@@ -80,6 +80,20 @@ class CertificateExpiryRemindersTest {
     }
 
     @Test
+    fun deniedAtPostTimeLeavesTheWindowEligibleWithoutReschedulingAnImmediateAlarm() = runBlocking {
+        val denied = CertificateExpiryReminders(context, references, Clock.fixed(now, ZoneOffset.UTC),
+            zoneId = { ZoneOffset.UTC }, showNotification = { false })
+        denied.setEnabled(true)
+        denied.refresh(deliver = true)
+        assertTrue(shadowOf(notifications).allNotifications.isEmpty())
+        assertTrue(shadowOf(alarms).scheduledAlarms.isEmpty())
+        reminders().refresh()
+        assertEquals(1, shadowOf(alarms).scheduledAlarms.size)
+        reminders().refresh(deliver = true)
+        assertEquals("Su certificado caduca en 30 días", title())
+    }
+
+    @Test
     fun deliveryIsOncePerWindowEvenAfterDismissalAndProcessRecreation() = runBlocking {
         reminders().setEnabled(true)
         reminders().refresh(deliver = true)
@@ -229,7 +243,7 @@ class CertificateExpiryRemindersTest {
     @Test
     fun timezoneChangesAreReadAgainByALongLivedScheduler() = runBlocking {
         var zone: ZoneId = ZoneOffset.UTC
-        val reminders = CertificateExpiryReminders(context, references, Clock.fixed(now, ZoneOffset.UTC)) { zone }
+        val reminders = CertificateExpiryReminders(context, references, Clock.fixed(now, ZoneOffset.UTC), zoneId = { zone })
         reminders.setEnabled(true)
         zone = ZoneId.of("Europe/Madrid")
         reminders.refresh()

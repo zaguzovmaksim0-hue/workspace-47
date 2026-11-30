@@ -60,8 +60,8 @@ internal class DocumentDownloadTransport(
     private val dns: Dns = publicDns(),
     private val clientBuilder: () -> OkHttpClient.Builder = { OkHttpClient.Builder() },
     private val trustManager: () -> X509TrustManager = ::systemTrustManager,
-    /** Every hop must be an address the browser could have opened: public HTTPS on 443. */
-    private val admit: (HttpUrl) -> Boolean = { PublicBrowserAddress.parse(it.toString()) != null },
+    /** Every hop must be an address the browser could have opened: public HTTPS. */
+    private val admit: (HttpUrl) -> Boolean = { PublicBrowserAddress.parseNavigation(it.toString()) != null },
 ) {
     private class HopTag { val sent = AtomicBoolean(false) }
     private sealed interface Outcome {
@@ -84,12 +84,17 @@ internal class DocumentDownloadTransport(
             var post = plan.form != null
             repeat(MAX_REDIRECTS + 1) {
                 if (!admit(url)) throw DocumentDownloadException(DocumentDownloadProblem.REDIRECT)
+                if (post && !sameOrigin(start, url)) throw DocumentDownloadException(DocumentDownloadProblem.REDIRECT)
                 val request = request(plan, url, post, received)
-                when (val outcome = exchange(clientFor(client, plan, url.host), request, plan, file, received, progress)) {
+                when (val outcome = exchange(clientFor(client, plan, url), request, plan, file, received, progress)) {
                     is Outcome.Done -> return outcome.staged
                     is Outcome.Redirect -> {
                         // Browsers turn a POST into a GET after 301/302/303; 307/308 keep it.
-                        if (outcome.code in 301..303) post = false
+                        if (outcome.code in 301..303) {
+                            post = false
+                        } else if (post && !sameOrigin(start, outcome.location)) {
+                            throw DocumentDownloadException(DocumentDownloadProblem.REDIRECT)
+                        }
                         url = outcome.location
                     }
                 }
@@ -118,8 +123,8 @@ internal class DocumentDownloadTransport(
         }.build()
 
     /** The certificate is offered only to the host of the certificate session. */
-    private fun clientFor(base: OkHttpClient, plan: DocumentDownloadPlan, host: String): OkHttpClient {
-        val identity = plan.clientIdentity?.takeIf { it.appliesTo(host) } ?: return base
+    private fun clientFor(base: OkHttpClient, plan: DocumentDownloadPlan, url: HttpUrl): OkHttpClient {
+        val identity = plan.clientIdentity?.takeIf { url.port == 443 && it.appliesTo(url.host) } ?: return base
         val keys = try { identity.keyManager() } catch (_: Exception) { null }
             ?: throw DocumentDownloadException(DocumentDownloadProblem.AUTHENTICATION)
         val trust = trustManager()
@@ -129,18 +134,18 @@ internal class DocumentDownloadTransport(
 
     private fun request(plan: DocumentDownloadPlan, url: HttpUrl, post: Boolean, received: ResponseCookies): Request {
         val page = plan.referrer
-        val sameOrigin = page.host.equals(url.host, ignoreCase = true)
+        val sameOrigin = page.host.equals(url.host, ignoreCase = true) && (if (page.port < 0) 443 else page.port) == url.port
         val builder = Request.Builder().url(url).tag(HopTag::class.java, HopTag())
             .header("User-Agent", plan.userAgent.ifEmpty { "FirmaMobile" })
             // strict-origin-when-cross-origin, the browser default.
-            .header("Referer", if (sameOrigin) page.toASCIIString() else "https://${page.host}/")
+            .header("Referer", if (sameOrigin) page.toASCIIString() else "${plan.sourceOrigin}/")
         val browser = plan.cookies?.takeIf {
-            DocumentDownloadPlan.site(page.host) == DocumentDownloadPlan.site(url.host)
+            url.port == 443 && DocumentDownloadPlan.site(page.host) == DocumentDownloadPlan.site(url.host)
         }?.let { runCatching { it.cookieFor(url.toString()) }.getOrNull() }
         cookieHeader(browser, received.forUrl(url))?.let { builder.header("Cookie", it) }
         val form = plan.form
         if (post && form != null) {
-            builder.header("Origin", "https://${page.host}")
+            builder.header("Origin", plan.sourceOrigin)
             builder.post(form.body().toRequestBody(form.contentType.toMediaType()))
         } else builder.get()
         return builder.build()
@@ -211,20 +216,26 @@ internal class DocumentDownloadTransport(
 
     /** Cookies set by servers within this one download chain; never written back to the browser. */
     private class ResponseCookies {
-        private val cookies = mutableListOf<Cookie>()
+        private val byPort = mutableMapOf<Int, MutableList<Cookie>>()
         @Synchronized fun save(url: HttpUrl, headers: List<String>) {
+            val cookies = byPort.getOrPut(url.port) { mutableListOf() }
             for (cookie in headers.take(64).mapNotNull { Cookie.parse(url, it) }) {
                 cookies.removeAll { it.name == cookie.name && it.domain == cookie.domain && it.path == cookie.path }
                 if (cookie.expiresAt > System.currentTimeMillis() && cookies.size < 64) cookies.add(cookie)
             }
         }
         @Synchronized fun forUrl(url: HttpUrl): List<Cookie> =
-            cookies.filter { it.matches(url) && it.expiresAt > System.currentTimeMillis() }
+            byPort[url.port].orEmpty().filter { it.matches(url) && it.expiresAt > System.currentTimeMillis() }
     }
 
     companion object {
         private const val MAX_REDIRECTS = 10
         private val REDIRECT_CODES = setOf(301, 302, 303, 307, 308)
+
+        private fun sameOrigin(first: HttpUrl, second: HttpUrl): Boolean =
+            first.scheme.equals(second.scheme, ignoreCase = true) &&
+                first.host.equals(second.host, ignoreCase = true) &&
+                first.port == second.port
 
         /** Browser cookies in their order, including same-named cookies for different paths;
          * a cookie the chain's server just set replaces the browser's cookies of that name. */

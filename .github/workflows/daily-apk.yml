@@ -27,12 +27,8 @@ jobs:
       - name: Require green CI and security on this exact commit
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          for workflow in ci.yml security.yml; do
-            gh run list --repo "$GITHUB_REPOSITORY" --workflow "$workflow" --commit "$GITHUB_SHA" --event push --limit 1 --json status,conclusion |
-              python3 -c 'import json,sys; r=json.load(sys.stdin); sys.exit(0 if r and r[0]["status"]=="completed" and r[0]["conclusion"]=="success" else "Exact-commit CI/security must pass before daily signing")'
-          done
+        run: python3 tools/verify_daily_ci.py
+      - uses: ./.github/actions/robolectric-sdks
       - name: Set up Java
         uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
         with:

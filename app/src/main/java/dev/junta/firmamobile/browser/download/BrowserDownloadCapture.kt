@@ -20,6 +20,7 @@ import java.util.Base64
 import java.util.UUID
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 import org.json.JSONArray
 
 /** UI-thread offer handling; request evidence itself is synchronized because
@@ -66,15 +67,15 @@ internal class BrowserDownloadCapture(private val view: WebView) {
             notice(R.string.document_download_busy); return false
         }
         val raw = url ?: return false
-        val page = view.url?.takeIf { PublicBrowserAddress.parse(it.substringBefore('#')) != null }
+        val page = view.url?.takeIf { PublicBrowserAddress.parseNavigation(it.substringBefore('#')) != null }
             ?: run { notice(R.string.document_download_unsupported); return false }
-        val guessedName = runCatching { URLUtil.guessFileName(raw, disposition, mimeType) }.getOrNull()
+        fun guessedName() = runCatching { URLUtil.guessFileName(raw, disposition, mimeType) }.getOrNull()
         return when (selectBrowserDownloadRoute(raw, evidence.methodOf(raw))) {
-            BrowserDownloadRoute.DATA -> offerData(page, raw, guessedName, mimeType, userAgent)
+            BrowserDownloadRoute.DATA -> start(DataRead(page, raw, disposition, mimeType, userAgent))
             BrowserDownloadRoute.BLOB -> start(BlobRead(page, raw, disposition, mimeType, userAgent))
-            BrowserDownloadRoute.POST -> start(FormRead(page, raw, guessedName, mimeType, length, userAgent))
+            BrowserDownloadRoute.POST -> start(FormRead(page, raw, guessedName(), mimeType, length, userAgent))
             BrowserDownloadRoute.UNSUPPORTED -> { notice(R.string.document_download_unsupported); false }
-            BrowserDownloadRoute.GET -> deliver(DocumentDownloadPlan.create(page, raw, guessedName, mimeType, length,
+            BrowserDownloadRoute.GET -> deliver(DocumentDownloadPlan.create(page, raw, guessedName(), mimeType, length,
                 userAgent, browserCookies, null, identityFor(raw)))
         }
     }
@@ -83,32 +84,19 @@ internal class BrowserDownloadCapture(private val view: WebView) {
         runCatching { clientIdentity(it) }.getOrNull()
     }
 
-    private fun offerData(page: String, raw: String, guessedName: String?, mimeType: String?, userAgent: String?): Boolean {
-        val document = DataUrlDocument.parse(raw) ?: run { notice(R.string.document_download_unsupported); return false }
-        val staged = try {
-            val file = StagedDocument.createFile(stagingDirectory())
-            try {
-                file.writeBytes(document.bytes)
-                StagedDocument(file, document.bytes.size.toLong(), sha256(document.bytes))
-            } catch (failure: Exception) { StagedDocument.abandon(file); throw failure }
-        } catch (_: Exception) { notice(R.string.document_download_failed); return false }
-        val type = document.mimeType ?: mimeType
-        val name = runCatching { URLUtil.guessFileName("data:", null, type) }.getOrNull() ?: guessedName
-        return deliver(DocumentDownloadPlan.inline(page, staged, name, type, userAgent))
-    }
-
     private fun start(read: PageRead): Boolean {
         pending = read
         notice(R.string.document_download_preparing, Toast.LENGTH_SHORT)
         // A renderer that disappears may never answer evaluateJavascript.
-        main.postDelayed({
+        main.postAtTime({
             if (pending === read) { read.cancel(); finish(read, null, R.string.document_download_failed) }
-        }, 75_000L)
+        }, read, android.os.SystemClock.uptimeMillis() + 75_000L)
         read.begin()
         return true
     }
 
     private fun finish(read: PageRead, plan: DocumentDownloadPlan?, failure: Int?) {
+        main.removeCallbacksAndMessages(read)
         if (pending !== read) { plan?.discard(); return }
         pending = null
         when {
@@ -148,7 +136,7 @@ internal class BrowserDownloadCapture(private val view: WebView) {
     private abstract inner class PageRead {
         protected var cancelled = false
         abstract fun begin()
-        open fun cancel() { cancelled = true }
+        open fun cancel() { cancelled = true; main.removeCallbacksAndMessages(this) }
         protected fun evaluate(script: String, result: (String?) -> Unit) {
             if (cancelled || closed) return
             try {
@@ -156,6 +144,87 @@ internal class BrowserDownloadCapture(private val view: WebView) {
             } catch (_: Exception) { done(null, R.string.document_download_failed) }
         }
         protected fun done(plan: DocumentDownloadPlan?, failure: Int?) { finish(this, plan, failure) }
+    }
+
+    private sealed interface DataOutcome {
+        class Ready(val staged: StagedDocument, val name: String?, val type: String?) : DataOutcome
+        class Failed(val message: Int) : DataOutcome
+    }
+
+    private inner class DataRead(
+        private val page: String,
+        private val raw: String,
+        private val disposition: String?,
+        private val mimeType: String?,
+        private val userAgent: String?,
+    ) : PageRead() {
+        private val worker: ExecutorService = Executors.newSingleThreadExecutor()
+        private val cancelledFlag = AtomicBoolean(false)
+        private val stagingDir = File(view.context.cacheDir, "browser-documents")
+
+        override fun begin() {
+            val started = runCatching {
+                worker.execute {
+                    val outcome = prepare()
+                    main.post { complete(outcome) }
+                }
+            }.isSuccess
+            if (!started) {
+                worker.shutdown()
+                done(null, R.string.document_download_failed)
+            }
+        }
+
+        override fun cancel() {
+            super.cancel()
+            cancelledFlag.set(true)
+            worker.shutdownNow()
+        }
+
+        private fun complete(outcome: DataOutcome) {
+            worker.shutdown()
+            when (outcome) {
+                is DataOutcome.Ready -> {
+                    val stillSamePage = view.url?.substringBefore('#') == page.substringBefore('#')
+                    when {
+                        cancelled || closed -> outcome.staged.close()
+                        !stillSamePage -> {
+                            outcome.staged.close()
+                            done(null, R.string.document_download_busy)
+                        }
+                        else -> done(
+                            DocumentDownloadPlan.inline(page, outcome.staged, outcome.name, outcome.type, userAgent),
+                            R.string.document_download_unsupported,
+                        )
+                    }
+                }
+                is DataOutcome.Failed -> if (!cancelled && !closed) done(null, outcome.message)
+            }
+        }
+
+        private fun prepare(): DataOutcome {
+            if (cancelledFlag.get()) return DataOutcome.Failed(R.string.document_download_failed)
+            var file: File? = null
+            try {
+                if (!stagingDir.isDirectory && !stagingDir.mkdirs()) return DataOutcome.Failed(R.string.document_download_failed)
+                val created = StagedDocument.createFile(stagingDir)
+                file = created
+                val decoded = created.outputStream().buffered().use { output ->
+                    DataUrlDocument.write(raw, output, active = { !cancelledFlag.get() })
+                }
+                val type = decoded.mimeType ?: mimeType
+                val name = runCatching { URLUtil.guessFileName("data:", disposition, type) }.getOrNull()
+                val staged = StagedDocument(created, decoded.receipt.bytes, decoded.receipt.sha256)
+                file = null
+                return DataOutcome.Ready(staged, name, type)
+            } catch (_: IllegalArgumentException) {
+                return DataOutcome.Failed(R.string.document_download_unsupported)
+            } catch (_: Exception) {
+                return DataOutcome.Failed(R.string.document_download_failed)
+            } finally {
+                file?.let(StagedDocument::abandon)
+            }
+        }
     }
 
     private inner class FormRead(
@@ -289,8 +358,6 @@ internal class BrowserDownloadCapture(private val view: WebView) {
         const val HANDLE_CHECK = "(typeof ${DownloadPageScript.HANDLE} === 'object')"
         /** Base64 characters per evaluateJavascript round trip; a multiple of four. */
         const val CHUNK = 512 * 1024
-
-        fun sha256(bytes: ByteArray) = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
 
         /** evaluateJavascript reports a JSON value: a quoted string, null, or a literal. */
         fun jsString(value: String?): String? = runCatching {

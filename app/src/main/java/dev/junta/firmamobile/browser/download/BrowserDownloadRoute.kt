@@ -7,9 +7,8 @@ internal fun selectBrowserDownloadRoute(url: String, method: ObservedMethod?): B
     url.regionMatches(0, "data:", 0, 5, ignoreCase = true) -> BrowserDownloadRoute.DATA
     url.regionMatches(0, "blob:", 0, 5, ignoreCase = true) -> BrowserDownloadRoute.BLOB
     else -> when (method) {
+        ObservedMethod.GET -> BrowserDownloadRoute.GET
         ObservedMethod.POST -> BrowserDownloadRoute.POST
-        ObservedMethod.OTHER -> BrowserDownloadRoute.UNSUPPORTED
-        // An unobserved address is the target of a redirect, which is a GET.
-        ObservedMethod.GET, null -> BrowserDownloadRoute.GET
+        ObservedMethod.OTHER, null -> BrowserDownloadRoute.UNSUPPORTED
     }
 }

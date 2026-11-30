@@ -36,7 +36,7 @@ var (
 	errServerUpstream   = errors.New("upstream unavailable")
 	errServerResponse   = errors.New("relay response failed")
 	errServerPump       = errors.New("relay pump failed")
-	errServerAudit      = errors.New("relay audit failed")
+	ErrServerAudit      = errors.New("relay audit failed")
 )
 
 // AuditRecorder accepts only already-sanitized AuditRecord values.
@@ -277,15 +277,15 @@ func (server *Server) finish(
 	record, err := NewAuditRecord(result, duration, pump)
 	if err != nil {
 		if primary == nil {
-			return errServerAudit
+			return ErrServerAudit
 		}
-		return errors.Join(primary, errServerAudit)
+		return errors.Join(primary, ErrServerAudit)
 	}
 	if err := server.auditRecorder.Record(record); err != nil {
 		if primary == nil {
-			return errServerAudit
+			return ErrServerAudit
 		}
-		return errors.Join(primary, errServerAudit)
+		return errors.Join(primary, ErrServerAudit)
 	}
 	return primary
 }

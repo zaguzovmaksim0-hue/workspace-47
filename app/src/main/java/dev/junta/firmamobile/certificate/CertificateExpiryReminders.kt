@@ -21,9 +21,10 @@ internal class CertificateExpiryReminders(
     ),
     private val clock: Clock = Clock.systemUTC(),
     private val zoneId: () -> ZoneId = ZoneId::systemDefault,
+    private val notifications: CertificateReminderNotifications = CertificateReminderNotifications(context.applicationContext),
+    private val showNotification: (Int) -> Boolean = notifications::show,
 ) {
     private val preferences = context.applicationContext.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
-    private val notifications = CertificateReminderNotifications(context.applicationContext)
 
     fun isEnabled(): Boolean = preferences.getBoolean(ENABLED, false)
 
@@ -85,11 +86,15 @@ internal class CertificateExpiryReminders(
             .mapNotNull { it.toIntOrNull() }.toSet()
         val next = CertificateExpiryReminderPolicy.next(validUntil, now, zone, delivered)
         if (deliver && next != null && !now.isBefore(next.at)) {
-            // Persist before notify: repeated broadcasts/process recreation cannot duplicate a window.
+            val days = CertificateExpirationPolicy.warning(validUntil, now, zone)?.daysRemaining ?: 0L
+            if (!showNotification(days.toInt())) {
+                // Permission or channel changed. A later refresh can schedule this same window.
+                notifications.cancelAlarm()
+                return
+            }
+            // The stable notification ID replaces an earlier post if storage failed after notify.
             delivered = delivered + next.thresholdDays
             persist(preferences.edit().putStringSet(DELIVERED, delivered.map { it.toString() }.toSet()))
-            val days = CertificateExpirationPolicy.warning(validUntil, now, zone)?.daysRemaining ?: 0L
-            notifications.show(days.toInt())
         }
         scheduleNext(validUntil, now, zone, delivered)
     }

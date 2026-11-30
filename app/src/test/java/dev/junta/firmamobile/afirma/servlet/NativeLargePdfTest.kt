@@ -35,6 +35,8 @@ class NativeLargePdfTest {
             signature.withBytes { signed ->
                 assertTrue(signed.size > original.size)
                 assertTrue(engine.verify(signed, original, identity.certificate, SigningAlgorithm.SHA256_WITH_RSA))
+                assertEquals(dev.junta.firmamobile.verification.OfflineCmsStatus.VERIFIED,
+                    dev.junta.firmamobile.verification.OfflinePadesVerifier.verify(signed).status)
                 PDDocument.load(signed).use { assertEquals(8, it.numberOfPages) }
                 val encoded = AfirmaIntermediateCipher.encode(signed, null)
                 assertTrue(encoded.length < AFIRMA_MAX_RESULT_CHARS)

@@ -24,7 +24,7 @@ internal fun BrowserPopupConfirmationDialog(onConfirm: () -> Unit, onCancel: () 
             TextButton(onClick = onConfirm) { Text(stringResource(R.string.browser_popup_confirmation_open)) }
         },
         dismissButton = {
-            TextButton(onClick = onCancel) { Text(stringResource(R.string.browser_popup_confirmation_cancel)) }
+            TextButton(onClick = onCancel, modifier = Modifier.testTag("browser-popup-cancel")) { Text(stringResource(R.string.browser_popup_confirmation_cancel)) }
         },
         modifier = Modifier.testTag("browser-popup-confirmation"),
     )

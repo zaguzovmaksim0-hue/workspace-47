@@ -1,46 +1,70 @@
 package dev.junta.firmamobile.browser.download
 
-import java.io.ByteArrayOutputStream
+import java.io.IOException
+import java.io.InputStream
+import java.io.OutputStream
 import java.util.Base64
 import java.util.Locale
 
-/** A document carried inside a data: address; nothing is requested from a server. */
-internal class DataUrlDocument private constructor(val mimeType: String?, val bytes: ByteArray) {
-    companion object {
-        fun parse(raw: String, limit: Long = DocumentDownloadPlan.MAX_BYTES): DataUrlDocument? {
-            if (!raw.regionMatches(0, "data:", 0, 5, ignoreCase = true)) return null
-            val comma = raw.indexOf(',')
-            if (comma < 0 || comma > 1024) return null
-            val header = raw.substring(5, comma)
-            val payload = raw.substring(comma + 1).substringBefore('#')
-            val parameters = header.split(';').map { it.trim() }
-            val base64 = parameters.drop(1).any { it.equals("base64", ignoreCase = true) }
-            val mime = parameters.first().lowercase(Locale.ROOT).takeIf { it.contains('/') }
-            return try {
-                val bytes = if (base64) {
-                    if (payload.length / 4L * 3 > limit + 3) return null
-                    val text = String(percentDecode(payload, limit * 2), Charsets.ISO_8859_1).filterNot { it.isWhitespace() }
-                    Base64.getDecoder().decode(text)
-                } else percentDecode(payload, limit)
-                if (bytes.size > limit) null else DataUrlDocument(mime, bytes)
-            } catch (_: IllegalArgumentException) { null }
-        }
+/** Decodes directly into bounded staging, without copying the URL or allocating the whole document. */
+internal object DataUrlDocument {
+    class Result(val mimeType: String?, val receipt: BoundedDocumentCopy.Receipt)
 
-        private fun percentDecode(value: String, limit: Long): ByteArray {
-            val out = ByteArrayOutputStream()
-            var index = 0
-            while (index < value.length) {
-                val c = value[index]
-                if (c == '%' && index + 2 < value.length) {
-                    val hex = value.substring(index + 1, index + 3).toIntOrNull(16)
-                    if (hex != null) { out.write(hex); index += 3; continue }
+    fun write(raw: String, output: OutputStream, limit: Long = DocumentDownloadPlan.MAX_BYTES,
+        active: () -> Boolean = { true }): Result {
+        require(raw.startsWith("data:", ignoreCase = true))
+        val comma = (5 until minOf(1025, raw.length)).firstOrNull { raw[it] == ',' }
+            ?: throw IllegalArgumentException("Missing data header")
+        val header = raw.substring(5, comma).split(';').map(String::trim)
+        val base64 = header.drop(1).any { it.equals("base64", ignoreCase = true) }
+        val mime = header.first().lowercase(Locale.ROOT).takeIf { '/' in it }
+        val payload = Payload(raw, comma + 1, base64, active)
+        val input = if (base64) Base64.getDecoder().wrap(payload) else payload
+        val receipt = BoundedDocumentCopy.copy(input, output, limit, active = active)
+        // The JDK decoder stops at the padding. Reject any additional encoded data.
+        require(!base64 || payload.read() == -1)
+        return Result(mime, receipt)
+    }
+
+    private class Payload(
+        val raw: String, var offset: Int, val base64: Boolean, val active: () -> Boolean,
+    ) : InputStream() {
+        private var encoded = ByteArray(0)
+        private var nextByte = 0
+        private var nextCheck = offset
+
+        override fun read(): Int {
+            if (nextByte < encoded.size) return encoded[nextByte++].toInt() and 255
+            while (offset < raw.length) {
+                if (offset >= nextCheck) {
+                    if (!active()) throw IOException("Document cancelled")
+                    nextCheck = offset + 4096
                 }
-                val code = c.code
-                if (code < 0x80) out.write(code) else out.write(c.toString().toByteArray(Charsets.UTF_8))
-                if (out.size() > limit) throw IllegalArgumentException("Data address too large")
-                index++
+                val c = raw[offset++]
+                if (c == '#') { offset = raw.length; return -1 }
+                val byte = when {
+                    c == '%' && offset + 1 < raw.length -> {
+                        val high = raw[offset].digitToIntOrNull(16)
+                        val low = raw[offset + 1].digitToIntOrNull(16)
+                        if (high == null || low == null) c.code else {
+                            offset += 2
+                            high * 16 + low
+                        }
+                    }
+                    c.code < 128 -> c.code
+                    else -> {
+                        val cp = raw.codePointAt(offset - 1)
+                        offset += Character.charCount(cp) - 1
+                        encoded = String(Character.toChars(cp)).toByteArray(Charsets.UTF_8)
+                        nextByte = 1
+                        encoded[0].toInt() and 255
+                    }
+                }
+                if (!base64 || byte !in ASCII_WHITESPACE) return byte
             }
-            return out.toByteArray()
+            return -1
         }
     }
+
+    private val ASCII_WHITESPACE = setOf(9, 10, 12, 13, 32)
 }

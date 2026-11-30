@@ -78,6 +78,45 @@ class DocumentDownloadTransportTest {
         val request = checkNotNull(f.server.takeRequest(1, TimeUnit.SECONDS))
         assertNull(request.headers["Cookie"]); assertEquals("https://portal.example/", request.headers["Referer"])
     }
+    @Test fun methodPreservingRedirectKeepsFormOnlyForTheApprovedOrigin() = fixture { f ->
+        for (code in listOf(307, 308)) {
+            for (target in listOf("https://other.example/file", "https://download.example:8443/file")) {
+                val before = f.server.requestCount
+                f.server.enqueue(MockResponse.Builder().code(code).addHeader("Location", target).build())
+                val form = checkNotNull(FormSubmission.encode(null, "UTF-8", listOf(FormEntry.Text("field", "fixture"))))
+                val plan = f.plan(form = form)
+                try {
+                    val failure = assertThrows(DocumentDownloadException::class.java) {
+                        runBlocking { f.transport.fetch(plan, f.directory) }
+                    }
+                    assertEquals(DocumentDownloadProblem.REDIRECT, failure.problem)
+                    assertEquals(before + 1, f.server.requestCount)
+                } finally { plan.discard() }
+            }
+            f.server.enqueue(MockResponse.Builder().code(code).addHeader("Location", "/same-origin").build())
+            f.server.enqueue(MockResponse.Builder().code(200).body("document").build())
+            val form = checkNotNull(FormSubmission.encode(null, "UTF-8", listOf(FormEntry.Text("field", "fixture"))))
+            val plan = f.plan(form = form)
+            try { runBlocking { f.transport.fetch(plan, f.directory) }.close() } finally { plan.discard() }
+            // Drain the two rejected redirects' first requests and the successful pair.
+            repeat(3) { assertNotNull(f.server.takeRequest(1, TimeUnit.SECONDS)) }
+            val final = checkNotNull(f.server.takeRequest(1, TimeUnit.SECONDS))
+            assertEquals("POST", final.method)
+            assertEquals("/same-origin", final.target)
+        }
+    }
+
+    @Test fun alternatePortRedirectSendsNoCookiesAndOnlyThePageOriginAsReferrer() = fixture { f ->
+        f.server.enqueue(MockResponse.Builder().code(302).addHeader("Location", "https://download.example:8443/receipt")
+            .addHeader("Set-Cookie", "hop=one; Secure").build())
+        f.server.enqueue(MockResponse.Builder().code(200).body("document").build())
+        val plan = f.plan(page = "https://download.example/private", cookies = CookieLookup { "session=one" })
+        runBlocking { f.transport.fetch(plan, f.directory) }.close()
+        assertNotNull(f.server.takeRequest(1, TimeUnit.SECONDS))
+        val second = checkNotNull(f.server.takeRequest(1, TimeUnit.SECONDS))
+        assertNull(second.headers["Cookie"])
+        assertEquals("https://download.example/", second.headers["Referer"])
+    }
     @Test fun confirmedFormIsResubmittedOnceWithItsOriginAndBody() = fixture { f ->
         f.server.enqueue(MockResponse.Builder().code(303).addHeader("Location", "/justificante.pdf").build())
         f.server.enqueue(MockResponse.Builder().code(200).addHeader("Content-Type", "application/pdf").body("%PDF-form").build())
@@ -212,17 +251,16 @@ class DocumentDownloadTransportTest {
         val dispatcher = Dispatcher()
         val transport = DocumentDownloadTransport(dns = dns, clientBuilder = {
             OkHttpClient.Builder().dispatcher(dispatcher).sslSocketFactory(trusted.sslSocketFactory(), trusted.trustManager)
+                .addInterceptor { chain ->
+                    val request = chain.request()
+                    chain.proceed(request.newBuilder().url(request.url.newBuilder().port(server.port).build()).build())
+                }
         }, trustManager = { trusted.trustManager },
             // The fixture server cannot listen on 443; only the port is relaxed.
             admit = { it.isHttps && it.host == "download.example" })
         fun plan(path: String = "/download", cookies: CookieLookup? = null, page: String = "https://download.example/",
             form: FormSubmission? = null, identity: ClientTlsIdentity? = null): DocumentDownloadPlan {
-            // Public entry admission supports 443 only. The test changes only
-            // the private transport fixture URL, not public caller policy.
-            val result = checkNotNull(DocumentDownloadPlan.create(page, "https://download.example$path", "test.pdf", "application/pdf", -1, "Fixture", cookies, form, identity))
-            val url = java.net.URI("https://download.example:${server.port}$path")
-            val field = DocumentDownloadPlan::class.java.getDeclaredField("url"); field.isAccessible = true; field.set(result, url)
-            return result
+            return checkNotNull(DocumentDownloadPlan.create(page, "https://download.example$path", "test.pdf", "application/pdf", -1, "Fixture", cookies, form, identity))
         }
     }
     private fun identity(held: HeldCertificate) = UnlockedIdentity(held.keyPair.private, held.certificate, listOf(held.certificate),

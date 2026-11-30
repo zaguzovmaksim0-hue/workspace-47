@@ -5,7 +5,7 @@ import com.tom_roush.pdfbox.pdmodel.PDDocument
 import dev.junta.firmamobile.afirma.servlet.NativePdfRevisionRange
 import dev.junta.firmamobile.afirma.servlet.NativePdfSignatureHistory
 import dev.junta.firmamobile.signing.BundledBouncyCastle
-import java.io.ByteArrayInputStream
+import dev.junta.firmamobile.afirma.servlet.NativeAfirmaLimits
 import org.bouncycastle.asn1.ASN1InputStream
 import org.bouncycastle.asn1.pkcs.PKCSObjectIdentifiers
 import org.bouncycastle.cert.X509CertificateHolder
@@ -43,7 +43,7 @@ internal fun offlineDisplayText(value: String): String = value.take(MAX_DISPLAY_
 }
 
 internal object OfflinePadesVerifier {
-    const val MAX_BYTES = 2_097_152
+    const val MAX_BYTES = NativeAfirmaLimits.PDF_OUTPUT_BYTES
 
     fun isPdf(bytes: ByteArray): Boolean = bytes.size >= PDF_HEADER.length &&
         PDF_HEADER.indices.all { bytes[it] == PDF_HEADER[it].code.toByte() }
@@ -53,7 +53,7 @@ internal object OfflinePadesVerifier {
         val snapshot = pdf.copyOf()
         return try {
             val memory = MemoryUsageSetting.setupMainMemoryOnly(MAX_PDF_MEMORY_BYTES)
-            PDDocument.load(ByteArrayInputStream(snapshot), memory).use { doc ->
+            PDDocument.load(snapshot, "", null, null, memory).use { doc ->
                 val history = checkNotNull(NativePdfSignatureHistory.inspectForVerification(snapshot, doc))
                 val signatures = history.map { entry ->
                     val signature = doc.signatureDictionaries.single { it.byteRange.toList() == entry.range }

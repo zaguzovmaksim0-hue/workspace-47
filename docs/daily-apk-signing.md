@@ -73,7 +73,7 @@ the daily channel cannot replace; see [private release signing](release-signing.
 ## Getting a signed daily APK
 
 Preconditions: the commit is on `main` and its `CI` and `Security` push runs
-completed successfully. The workflow re-checks this and stops otherwise.
+completed successfully. The latest full CI on that main commit must also pass both emulator jobs within 48 hours. Run CI manually with instrumentation enabled if fresh evidence is needed.
 Dispatching requires write access to the repository.
 
 GitHub web: *Actions → Signed daily APK → Run workflow → Branch: `main` → Run
@@ -159,7 +159,7 @@ the daily key.
 ## Trust boundary
 
 - Only `main` dispatches may run; checkout uses the exact dispatch SHA.
-- CI and security push workflows must have succeeded on that exact SHA.
+- CI and security push workflows must pass on that SHA, together with fresh full main CI including instrumentation and R8 startup.
 - Private material is provided only to the signing step, after Gradle finishes.
 - The `daily-signing` GitHub environment permits deployments only from `main`.
 - There is no debug fallback: without the four environment secrets the

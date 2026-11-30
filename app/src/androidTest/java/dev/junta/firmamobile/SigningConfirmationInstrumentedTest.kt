@@ -27,6 +27,9 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.isEnabled
 import androidx.test.core.app.ActivityScenario
@@ -233,44 +236,28 @@ val strings = checkNotNull(activityContext).resources
             )
             TestCertificateDependencies.install(repository, CertificateSession()).use {
                 ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-var activityContext: android.content.Context? = null
-scenario.onActivity { activityContext = it }
-val strings = checkNotNull(activityContext).resources
+                    val strings = InstrumentationRegistry.getInstrumentation().targetContext.resources
                     waitForText(strings.getString(R.string.browse_without_certificate))
                     rule.onNodeWithText(strings.getString(R.string.browse_without_certificate))
                         .performScrollTo().performClick()
                     waitForText(strings.getString(R.string.catalog_title))
-                    // The QA smoke OPEN command deliberately requires an
-                    // unlocked identity. Exercise the real catalog UI here.
-                    rule.onNode(hasScrollToIndexAction()).performScrollToIndex(2)
-                    rule.onNodeWithTag("public-web-address").performTextReplacement("Ovorion")
-                    // Catalog search combines DataStore preferences with input
-                    // asynchronously. Await the resolved state, not only the
-                    // editable text; opening an empty transitional list races it.
-                    var observedSearch = ""
-                    var resolvedItems = 0
-                    try {
-                        rule.waitUntil(timeoutMillis = 15_000) {
-                            var ready = false
-                            scenario.onActivity { activity ->
-                                val state = androidx.lifecycle.ViewModelProvider(activity)
-                                    .get(dev.junta.firmamobile.catalog.PortalCatalogViewModel::class.java).state.value
-                                observedSearch = state.searchText
-                                resolvedItems = state.sections.sumOf { it.items.size }
-                                ready = state.searchText == "Ovorion" && state.sections.any { section ->
-                                    section.items.any { it.portalId.value == OVORION_PORTAL_ID }
-                                }
-                            }
-                            ready
-                        }
-                    } catch (_: androidx.compose.ui.test.ComposeTimeoutException) {
-                        fail("Synthetic catalog query not resolved: query=$observedSearch itemCount=$resolvedItems")
+                    // Catalog keyboard and filtering have separate coverage. Seed its search
+                    // state before exercising the real portal navigation and TLS consent UI.
+                    scenario.onActivity { activity ->
+                        androidx.lifecycle.ViewModelProvider(activity)
+                            .get(dev.junta.firmamobile.catalog.PortalCatalogViewModel::class.java)
+                            .updateSearchText("Ovorion")
                     }
-                    rule.waitForIdle()
-                    // Hide the search IME before scrolling; text-node index 0
-                    // was unstable while insets and merged semantics changed.
-                    androidx.test.espresso.Espresso.closeSoftKeyboard()
-                    rule.waitForIdle()
+                    rule.waitUntil(timeoutMillis = 15_000) {
+                        var resolved = false
+                        scenario.onActivity { activity ->
+                            val state = androidx.lifecycle.ViewModelProvider(activity)
+                                .get(dev.junta.firmamobile.catalog.PortalCatalogViewModel::class.java).state.value
+                            resolved = state.searchText == "Ovorion" &&
+                                state.sections.any { section -> section.items.any { it.portalId.value == OVORION_PORTAL_ID } }
+                        }
+                        resolved
+                    }
                     val openTag = "catalog-open-$OVORION_PORTAL_ID"
                     rule.onNode(hasScrollToIndexAction()).performScrollToNode(hasTestTag(openTag))
                     rule.waitUntil(timeoutMillis = 10_000) {
@@ -350,7 +337,7 @@ val strings = checkNotNull(activityContext).resources
                     }
                     rule.onNodeWithTag("interactive-client-auth-unlock").assertIsDisplayed().performClick()
                     rule.onNodeWithContentDescription(strings.getString(R.string.certificate_password))
-                        .performScrollTo().performTextInput(TEST_PASSPHRASE)
+                        .performScrollTo().performSemanticsAction(SemanticsActions.SetText) { it(AnnotatedString(TEST_PASSPHRASE)) }
                     rule.onNodeWithText(strings.getString(R.string.unlock_certificate)).performScrollTo().performClick()
                     waitForText(strings.getString(R.string.continue_to_portal))
                     scenario.onActivity { activity ->

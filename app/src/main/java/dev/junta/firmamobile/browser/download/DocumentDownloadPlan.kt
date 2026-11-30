@@ -26,7 +26,7 @@ internal class DocumentDownloadPlan private constructor(
     internal val clientIdentity: ClientTlsIdentity?,
 ) {
     /** Same registrable domain (sede.example.es and www.example.es), as browsers scope cookies. */
-    val sameSite: Boolean get() = site(sourceOrigin.removePrefix("https://")) == site(targetOrigin.removePrefix("https://"))
+    val sameSite: Boolean get() = url?.let { site(referrer.host) == site(it.host) } ?: true
     val sendsSession: Boolean get() = cookies != null && sameSite
     val replaysForm: Boolean get() = form != null
     val isInline: Boolean get() = inline != null
@@ -41,21 +41,21 @@ internal class DocumentDownloadPlan private constructor(
         fun create(page: String, url: String, proposedName: String?, mimeType: String?, lengthHint: Long,
             userAgent: String?, cookies: CookieLookup? = null, form: FormSubmission? = null,
             clientIdentity: ClientTlsIdentity? = null): DocumentDownloadPlan? {
-            val source = PublicBrowserAddress.parse(page.substringBefore('#'))
+            val source = PublicBrowserAddress.parseNavigation(page.substringBefore('#'))
             // A fragment has no HTTP meaning; it is dropped, never sent.
-            val target = PublicBrowserAddress.parse(url.substringBefore('#'))
+            val target = PublicBrowserAddress.parseNavigation(url.substringBefore('#'))
             val ua = agent(userAgent)
             if (source == null || target == null || ua == null || lengthHint < -1 || lengthHint > MAX_BYTES) {
                 form?.close(); return null
             }
             return DocumentDownloadPlan(target, origin(source), origin(target), DownloadFileName.safe(proposedName),
-                mime(mimeType), lengthHint, ua, source, cookies, form, null,
-                clientIdentity?.takeIf { it.appliesTo(target.host) })
+                mime(mimeType), lengthHint, ua, source, cookies?.takeIf { standardPort(source) && standardPort(target) }, form, null,
+                clientIdentity?.takeIf { standardPort(source) && standardPort(target) && it.appliesTo(target.host) })
         }
 
         /** Takes ownership of [staged]; it is deleted when no plan is returned. */
         fun inline(page: String, staged: StagedDocument, proposedName: String?, mimeType: String?, userAgent: String?): DocumentDownloadPlan? {
-            val source = PublicBrowserAddress.parse(page.substringBefore('#'))
+            val source = PublicBrowserAddress.parseNavigation(page.substringBefore('#'))
             val ua = agent(userAgent)
             if (source == null || ua == null || staged.bytes > MAX_BYTES) { staged.close(); return null }
             return DocumentDownloadPlan(null, origin(source), origin(source), DownloadFileName.safe(proposedName),
@@ -70,7 +70,11 @@ internal class DocumentDownloadPlan private constructor(
         private fun mime(value: String?) = value?.substringBefore(';')?.trim()?.lowercase(java.util.Locale.ROOT)
             ?.takeIf { it.length <= 127 && MIME.matches(it) } ?: "application/octet-stream"
         private val MIME = Regex("[a-z0-9!#$&^_.+-]+/[a-z0-9!#$&^_.+-]+")
-        private fun origin(uri: URI) = "https://" + uri.host.lowercase(java.util.Locale.ROOT)
+        private fun standardPort(uri: URI) = uri.port == -1 || uri.port == 443
+        private fun origin(uri: URI): String {
+            val host = uri.host.lowercase(java.util.Locale.ROOT)
+            return if (standardPort(uri)) "https://$host" else "https://$host:${uri.port}"
+        }
     }
 }
 
