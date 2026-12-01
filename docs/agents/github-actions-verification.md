@@ -55,7 +55,7 @@ The current CI/security workflows provide the broad candidate gate:
   - release-signing fail-closed verification
 - **Android emulator instrumentation (nightly or explicit manual opt-in)**
   - API 36 x86_64 emulator on a standard GitHub-hosted Ubuntu runner
-  - `connectedQaAndroidTest`
+  - `connectedQaAndroidTest` runs the full synthetic selection across three AndroidJUnitRunner shards on separate API 36 devices. The aggregate check requires every shard to pass.
   - Runs nightly at 02:23 UTC on the default branch, or when manually dispatched with `run_instrumentation: true`; skipped on ordinary PRs and pushes. This is not part of the default no-E2E gate. Scheduled and manual runs use separate concurrency groups from push verification so they cannot cancel its exact-SHA evidence. GitHub schedules can be delayed and run only after this configuration reaches the default branch.
   - synthetic/local instrumentation only; no real user certificate or administrative submission
 - **Kotlin static analysis (detekt)**

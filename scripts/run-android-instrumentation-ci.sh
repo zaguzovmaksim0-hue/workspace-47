@@ -59,9 +59,12 @@ adb -e shell settings get system screen_off_timeout > "$state_dir/screen-off-tim
 adb -e shell settings get global stay_on_while_plugged_in > "$state_dir/stay-on.txt"
 capture_state ready
 
-# Do not mask the Gradle exit status. The sole synthetic-run exclusion is the
-# separate manual-only credential-gated RealE2eInstrumentedTest, which is run
-# by scripts/ci/run-real-e2e.sh; all synthetic tests and real exit codes remain.
-# Diagnostics run on both success and failure so a lost-focus regression can be
-# investigated directly.
-./gradlew connectedQaAndroidTest -Pandroid.testInstrumentationRunnerArguments.notClass=dev.junta.firmamobile.RealE2eInstrumentedTest --no-daemon --console=plain
+# AndroidJUnitRunner partitions the same complete suite over fresh devices. Only the
+# manual real-credential class is excluded. No failing test class or method is filtered.
+shard_args=()
+if [[ -n "${W47_INSTRUMENTATION_SHARD:-}" ]]; then
+  [[ "$W47_INSTRUMENTATION_SHARD" =~ ^[012]$ ]] || exit 64
+  shard_args+=("-Pandroid.testInstrumentationRunnerArguments.numShards=3"
+    "-Pandroid.testInstrumentationRunnerArguments.shardIndex=$W47_INSTRUMENTATION_SHARD")
+fi
+./gradlew connectedQaAndroidTest -Pandroid.testInstrumentationRunnerArguments.notClass=dev.junta.firmamobile.RealE2eInstrumentedTest "${shard_args[@]}" --no-daemon --console=plain

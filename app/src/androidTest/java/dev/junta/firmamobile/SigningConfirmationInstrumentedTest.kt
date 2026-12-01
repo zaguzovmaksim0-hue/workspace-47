@@ -26,11 +26,9 @@ import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.isEnabled
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -82,7 +80,7 @@ class SigningConfirmationInstrumentedTest {
                             .fetchSemanticsNodes().isNotEmpty()
                     }
                     rule.onNodeWithContentDescription(strings.getString(R.string.certificate_password))
-                        .performScrollTo().performTextInput(TEST_PASSPHRASE)
+                        .performScrollTo().performSemanticsAction(SemanticsActions.SetText) { it(AnnotatedString(TEST_PASSPHRASE)) }
                     rule.onNodeWithText(strings.getString(R.string.unlock_certificate)).performScrollTo().performClick()
                     waitForText(strings.getString(R.string.continue_to_portal))
                     rule.onNodeWithText(strings.getString(R.string.continue_to_portal)).performScrollTo().performClick()
@@ -165,7 +163,7 @@ val strings = checkNotNull(activityContext).resources
                     }
                     rule.onNodeWithContentDescription(strings.getString(R.string.certificate_password))
                         .performScrollTo()
-                        .performTextInput(TEST_PASSPHRASE)
+                        .performSemanticsAction(SemanticsActions.SetText) { it(AnnotatedString(TEST_PASSPHRASE)) }
                     rule.onNodeWithText(strings.getString(R.string.unlock_certificate))
                         .performScrollTo()
                         .performClick()
@@ -374,7 +372,7 @@ val strings = checkNotNull(activityContext).resources
                     // The QA smoke OPEN command deliberately requires an
                     // unlocked identity. Exercise the real catalog UI here.
                     rule.onNode(hasScrollToIndexAction()).performScrollToIndex(2)
-                    rule.onNodeWithTag("public-web-address").performTextReplacement("Ovorion")
+                    rule.onNodeWithTag("public-web-address").performSemanticsAction(SemanticsActions.SetText) { it(AnnotatedString("Ovorion")) }
                     // Catalog search combines DataStore preferences with input
                     // asynchronously. Await the resolved state, not only the
                     // editable text; opening an empty transitional list races it.
@@ -467,7 +465,7 @@ val strings = checkNotNull(activityContext).resources
                     }
                     rule.onNodeWithTag("native-afirma-unlock").assertIsDisplayed().performClick()
                     rule.onNodeWithContentDescription(strings.getString(R.string.certificate_password))
-                        .performScrollTo().performTextInput(TEST_PASSPHRASE)
+                        .performScrollTo().performSemanticsAction(SemanticsActions.SetText) { it(AnnotatedString(TEST_PASSPHRASE)) }
                     rule.onNodeWithText(strings.getString(R.string.unlock_certificate)).performScrollTo().performClick()
                     waitForText(strings.getString(R.string.continue_to_portal))
                     scenario.onActivity { activity ->
@@ -524,7 +522,7 @@ val strings = checkNotNull(activityContext).resources
                     }
                     rule.onNodeWithContentDescription(strings.getString(R.string.certificate_password))
                         .performScrollTo()
-                        .performTextInput(TEST_PASSPHRASE)
+                        .performSemanticsAction(SemanticsActions.SetText) { it(AnnotatedString(TEST_PASSPHRASE)) }
                     rule.onNodeWithText(strings.getString(R.string.unlock_certificate))
                         .performScrollTo()
                         .performClick()

@@ -62,3 +62,18 @@ test('does not start tests when the emulator never becomes awake', () => run({ M
   assert.equal(result.status, 66); assert.equal(existsSync(env.GRADLE_ARGS), false);
   assert.match(readFileSync(join(state, 'source.txt'), 'utf8'), /test_exit_code=66/);
 }));
+
+
+test('each configured AndroidJUnitRunner shard keeps the full synthetic selection', () => {
+  for (const index of ['0', '1', '2']) {
+    run({ W47_INSTRUMENTATION_SHARD: index }, ({ result, env }) => {
+      assert.equal(result.status, 0, result.stderr);
+      const args = JSON.parse(readFileSync(env.GRADLE_ARGS, 'utf8'));
+      assert.deepEqual(args, ['connectedQaAndroidTest',
+        '-Pandroid.testInstrumentationRunnerArguments.notClass=dev.junta.firmamobile.RealE2eInstrumentedTest',
+        '-Pandroid.testInstrumentationRunnerArguments.numShards=3',
+        '-Pandroid.testInstrumentationRunnerArguments.shardIndex=' + index,
+        '--no-daemon', '--console=plain']);
+    });
+  }
+});

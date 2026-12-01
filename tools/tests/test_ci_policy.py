@@ -184,7 +184,7 @@ class CiPolicyTest(unittest.TestCase):
             "./gradlew connectedQaAndroidTest "
             "-Pandroid.testInstrumentationRunnerArguments.notClass="
             "dev.junta.firmamobile.RealE2eInstrumentedTest "
-            "--no-daemon --console=plain"
+            '"${shard_args[@]}" --no-daemon --console=plain'
         )
         gradlew_lines = [
             line for line in harness.splitlines()
