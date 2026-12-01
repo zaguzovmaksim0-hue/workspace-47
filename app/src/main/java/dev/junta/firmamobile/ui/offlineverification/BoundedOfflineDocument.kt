@@ -1,14 +1,14 @@
 package dev.junta.firmamobile.ui.offlineverification
 
+import dev.junta.firmamobile.verification.OFFLINE_CMS_MAX_BYTES
+import dev.junta.firmamobile.verification.OFFLINE_CMS_MAX_CONTENT_BYTES
+import dev.junta.firmamobile.verification.OfflinePadesVerifier
 import java.io.Closeable
 import java.io.InputStream
 
-private const val MAX_OFFLINE_SIGNATURE_BYTES = 2_097_152
-private const val MAX_OFFLINE_ORIGINAL_BYTES = 524_288
-
 internal enum class OfflineInputKind(val maxBytes: Int) {
-    CMS(MAX_OFFLINE_SIGNATURE_BYTES),
-    ORIGINAL(MAX_OFFLINE_ORIGINAL_BYTES),
+    CMS(OfflinePadesVerifier.MAX_BYTES),
+    ORIGINAL(OFFLINE_CMS_MAX_CONTENT_BYTES),
 }
 
 /** The source is temporary and never included in UI state, diagnostics or saved state. */
@@ -33,47 +33,64 @@ internal object BoundedOfflineDocument {
         checkActive: () -> Unit,
     ): ByteArray {
         checkActive()
-        checkSize(source.declaredSize(), kind)
+        val declared = source.declaredSize()
+        checkSize(declared, kind.maxBytes)
         checkActive()
-        val scratch = ByteArray(kind.maxBytes + 1)
-        return try {
-            val size = source.open().use { document ->
-                checkSize(document.declaredSize, kind)
-                readInto(document.stream, scratch, kind, checkActive)
+        val buffer = ReadBuffer()
+        try {
+            source.open().use { document ->
+                checkSize(document.declaredSize, kind.maxBytes)
+                val limit = buffer.documentLimit(kind, document.stream, checkActive)
+                checkSize(declared, limit)
+                checkSize(document.declaredSize, limit)
+                buffer.readTo(document.stream, limit + 1, checkActive)
+                checkSize(buffer.size.toLong(), limit)
             }
-            // Close the source before allocating the returned, caller-owned snapshot.
             checkActive()
-            scratch.copyOf(size)
+            return buffer.bytes.copyOf(buffer.size)
         } finally {
-            scratch.fill(0)
+            buffer.bytes.fill(0)
         }
     }
 
-    private fun checkSize(size: Long?, kind: OfflineInputKind) {
-        if (size != null && size > kind.maxBytes.toLong()) throw OfflineInputTooLargeException()
-    }
+    private const val PDF_HEADER_LENGTH = 5
 
-    private fun readInto(
-        input: InputStream,
-        scratch: ByteArray,
-        kind: OfflineInputKind,
-        checkActive: () -> Unit,
-    ): Int {
+    private class ReadBuffer {
+        var bytes = ByteArray(DEFAULT_BUFFER_SIZE)
+            private set
         var size = 0
-        while (true) {
-            checkActive()
-            var received = input.read(scratch, size, scratch.size - size)
-            if (received == 0) {
-                // A broken provider must not turn zero-length progress into an infinite loop.
-                checkActive()
-                val next = input.read()
-                received = if (next < 0) -1 else 1
-                if (next >= 0) scratch[size] = next.toByte()
-            }
-            if (received < 0) break
-            size += received
-            if (size > kind.maxBytes) throw OfflineInputTooLargeException()
+            private set
+
+        fun documentLimit(kind: OfflineInputKind, input: InputStream, checkActive: () -> Unit): Int {
+            if (kind != OfflineInputKind.CMS) return kind.maxBytes
+            readTo(input, PDF_HEADER_LENGTH, checkActive)
+            return if (OfflinePadesVerifier.isPdf(bytes)) kind.maxBytes else OFFLINE_CMS_MAX_BYTES
         }
-        return size
+
+        fun readTo(input: InputStream, end: Int, checkActive: () -> Unit) {
+            while (size < end) {
+                checkActive()
+                if (size == bytes.size) {
+                    val grown = bytes.copyOf(minOf(bytes.size * 2, end))
+                    bytes.fill(0)
+                    bytes = grown
+                }
+                val count = readProgress(input, minOf(end, bytes.size) - size)
+                if (count < 0) break
+                size += count
+            }
+        }
+
+        private fun readProgress(input: InputStream, count: Int): Int {
+            val received = input.read(bytes, size, count)
+            if (received != 0) return received
+            val byte = input.read()
+            if (byte >= 0) bytes[size] = byte.toByte()
+            return if (byte < 0) -1 else 1
+        }
+    }
+
+    private fun checkSize(size: Long?, limit: Int) {
+        if (size != null && size > limit) throw OfflineInputTooLargeException()
     }
 }

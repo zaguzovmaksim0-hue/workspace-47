@@ -5,6 +5,7 @@ import android.net.Uri
 import android.net.http.SslError
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import android.text.TextUtils
 import android.text.method.ScrollingMovementMethod
 import android.view.View
@@ -46,6 +47,7 @@ class ProtocolProbeActivity : ComponentActivity() {
     private var detailsExpanded = false
     private var currentUrl = JuntaOriginPolicy.START_URL
     internal lateinit var protocolRecorderForTesting: ProtocolObservationRecorder
+    internal var observationClockMillis: () -> Long = SystemClock::elapsedRealtime
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -131,6 +133,7 @@ class ProtocolProbeActivity : ComponentActivity() {
         val logger = SanitizedLogger()
         val recorder = ProtocolObservationRecorder(
             logger = logger,
+            elapsedRealtimeMillis = { observationClockMillis() },
             onUpdated = { safeText ->
                 statusView.text = safeText.ifBlank { STATUS_WAITING }
             },

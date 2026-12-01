@@ -74,7 +74,8 @@ class DocumentDownloadPolicyTest {
     }
     @Test fun evidenceExpiresOrRejectsClockRollback() {
         var now = 100L; val e = DownloadRequestEvidence { now }
-        e.record(URL, "POST"); now += 60_000_000_000L; assertNull(e.methodOf(URL))
+        e.record(URL, "POST"); now += 61_000_000_000L; assertEquals(ObservedMethod.POST, e.methodOf(URL))
+        now += 60_000_000_000L; assertNull(e.methodOf(URL))
         e.record(URL, "POST"); now--; assertNull(e.methodOf(URL))
     }
     @Test fun evidenceIsBoundedButKeepsFormSubmissionsLongest() {
@@ -86,8 +87,26 @@ class DocumentDownloadPolicyTest {
         repeat(70) { e.record("$URL?p=$it", "POST") }
         assertNull(e.methodOf(URL)); assertEquals(ObservedMethod.POST, e.methodOf("$URL?p=69"))
     }
+    @Test fun catalogPortsKeepTheirOriginAndDoNotInheritHostOnlyCredentials() {
+        for (port in listOf(4443, 8443)) {
+            val origin = "https://download.example:$port"
+            val identity = ClientTlsIdentity("download.example") { null }
+            val offer = checkNotNull(DocumentDownloadPlan.create("$origin/page", "$origin/file", "receipt.pdf",
+                "application/pdf", 12, "test", CookieLookup { "fixture=value" }, clientIdentity = identity))
+            assertEquals(origin, offer.sourceOrigin)
+            assertEquals(origin, offer.targetOrigin)
+            assertNull(offer.clientIdentity)
+            assertFalse(offer.sendsSession)
+            val file = java.io.File.createTempFile("document-test", ".part")
+            val inline = checkNotNull(DocumentDownloadPlan.inline("$origin/page", StagedDocument(file, 0L, ""),
+                "receipt.pdf", "application/pdf", "test"))
+            assertEquals(origin, inline.sourceOrigin)
+            inline.discard()
+            assertFalse(file.exists())
+        }
+    }
     @Test fun unsafeUrlOrSizeDoesNotBecomeAnOffer() {
-        for (url in listOf("http://download.example/file", "https://user@download.example/file", "blob:https://download.example/id", "https://127.0.0.1/file", "https://download.example:8443/file")) {
+        for (url in listOf("http://download.example/file", "https://user@download.example/file", "blob:https://download.example/id", "https://127.0.0.1/file", "https://download.example:65536/file")) {
             assertNull(plan(url = url))
         }
         assertNull(plan(length = DocumentDownloadPlan.MAX_BYTES + 1)); assertNull(plan(length = -2))
@@ -134,13 +153,24 @@ class DocumentDownloadPolicyTest {
         } finally { dir.deleteRecursively() }
     }
     @Test fun dataAddressDecodesBase64AndPercentEncoding() {
-        val pdf = DataUrlDocument.parse("data:application/pdf;base64,JVBERi0xLjQ=")!!
-        assertEquals("application/pdf", pdf.mimeType); assertEquals("%PDF-1.4", String(pdf.bytes))
-        val text = DataUrlDocument.parse("data:,Hola%20mundo%C3%B1#frag")!!
-        assertNull(text.mimeType); assertEquals("Hola mundoñ", String(text.bytes, Charsets.UTF_8))
-        assertNull(DataUrlDocument.parse("https://download.example/file"))
-        assertNull(DataUrlDocument.parse("data:text/plain;base64,%%%"))
-        assertNull(DataUrlDocument.parse("data:,abcdef", limit = 3))
+        fun decode(raw: String, limit: Long = 100): Pair<String?, ByteArray>? = runCatching {
+            val out = ByteArrayOutputStream()
+            DataUrlDocument.write(raw, out, limit).mimeType to out.toByteArray()
+        }.getOrNull()
+        val pdf = decode("data:application/pdf;base64,JVBERi0xLjQ=")!!
+        assertEquals("application/pdf", pdf.first)
+        assertArrayEquals("%PDF-1.4".toByteArray(), pdf.second)
+        val text = decode("data:,Hola%20📄%C3%B1#frag")!!
+        assertArrayEquals("Hola 📄ñ".toByteArray(), text.second)
+        assertArrayEquals("a".toByteArray(), decode("data:;base64,YQ%3D%3D%0A")!!.second)
+        assertNull(decode("data:;base64,YQ==A"))
+        assertNull(decode("https://download.example/file"))
+        assertNull(decode("data:text/plain;base64,%%%"))
+        assertNull(decode("data:,abcdef", limit = 3))
+        val out = ByteArrayOutputStream()
+        assertThrows(IOException::class.java) { DataUrlDocument.write("data:,%41%41%41", out, 2) }
+        assertTrue(out.size() <= 2)
+        assertThrows(IOException::class.java) { DataUrlDocument.write("data:,a", out, active = { false }) }
     }
     @Test fun privateQueryIsPreservedForRequestButNotOriginsOrStringRepresentation() {
         val plan = plan(url = URL + "?token=do-not-display")!!

@@ -27,12 +27,14 @@ jobs:
       - name: Require green CI and security on this exact commit
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          for workflow in ci.yml security.yml; do
-            gh run list --repo "$GITHUB_REPOSITORY" --workflow "$workflow" --commit "$GITHUB_SHA" --event push --limit 1 --json status,conclusion |
-              python3 -c 'import json,sys; r=json.load(sys.stdin); sys.exit(0 if r and r[0]["status"]=="completed" and r[0]["conclusion"]=="success" else "Exact-commit CI/security must pass before daily signing")'
-          done
+        run: python3 tools/verify_daily_ci.py
+      - name: Restore instrumented Android SDKs
+        uses: actions/cache@cdf6c1fa76f9f475f3d7449005a359c84ca0f306 # v5.0.3
+        with:
+          path: .gradle/robolectric-sdks
+          key: robolectric-sdks-${{ hashFiles('scripts/ci/robolectric-sdks.sha256') }}
+      - name: Verify SDK checksums and prepare offline Robolectric
+        run: bash scripts/ci/prepare-robolectric-sdks.sh
       - name: Set up Java
         uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
         with:

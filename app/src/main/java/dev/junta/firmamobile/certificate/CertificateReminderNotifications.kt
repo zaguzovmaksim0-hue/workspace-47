@@ -33,6 +33,11 @@ internal class CertificateReminderNotifications(private val context: Context) {
         )
     }
 
+    fun ensureAvailable(): Boolean {
+        ensureChannel()
+        return available()
+    }
+
     fun available(): Boolean = hasPermission() && notifications.areNotificationsEnabled() &&
         notifications.getNotificationChannel(CHANNEL_ID)?.importance != NotificationManager.IMPORTANCE_NONE
 

@@ -159,17 +159,20 @@ class LocalFileSigningControllerTest {
         controller.load(token, "document") { byteArrayOf(1).inputStream() }
         controller.sign(token)
         var closed = false
-        controller.save(token) {
+        var discarded = 0
+        controller.save(token, discardUnfinished = { assertTrue(closed); discarded++ }) {
             object : ByteArrayOutputStream() {
                 override fun write(bytes: ByteArray, offset: Int, length: Int) { throw IOException("synthetic") }
                 override fun close() { closed = true }
             }
         }
         assertTrue(closed)
+        assertEquals(1, discarded)
         assertTrue(controller.state.value is LocalFileSigningState.Failed)
         var opened = false
-        controller.save(token) { opened = true; ByteArrayOutputStream() }
+        controller.save(token, discardUnfinished = { discarded++ }) { opened = true; ByteArrayOutputStream() }
         assertFalse(opened)
+        assertEquals(1, discarded)
     }
 
     @Test

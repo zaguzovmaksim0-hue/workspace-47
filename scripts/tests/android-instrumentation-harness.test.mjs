@@ -16,6 +16,7 @@ fs.appendFileSync(process.env.CALLS, JSON.stringify(args) + '\\n');
 if (args.join(' ') === '-e shell getprop ro.kernel.qemu') console.log(process.env.MOCK_QEMU);
 else if (args.join(' ') === '-e shell svc power stayon true' && process.env.MOCK_CANNOT_WAKE !== 'true') fs.writeFileSync(process.env.WAKE_MARKER, 'awake');
 else if (args.join(' ') === '-e shell dumpsys power') console.log('mWakefulness=' + (fs.existsSync(process.env.WAKE_MARKER) ? 'Awake' : 'Asleep'));
+else if (args.at(-1) === 'dumpsys window | grep mCurrentFocus') console.log(process.env.MOCK_FOCUS || '');
 else if (args.includes('dumpsys')) console.log('synthetic state');
 else if (args.includes('exec-out')) process.stdout.write('synthetic screenshot');
 else if (args.includes('get')) console.log('2147483647');
@@ -58,7 +59,35 @@ test('preserves the failing Gradle exit code while capturing diagnostics', () =>
   assert.equal(result.status, 37); assert(existsSync(join(state, 'after-window.txt')));
   assert.match(readFileSync(join(state, 'source.txt'), 'utf8'), /test_exit_code=37/);
 }));
+test('only a focused Pixel Launcher ANR is recovered on the disposable emulator', () => {
+  for (const [focus, expected] of [
+    ['Application Not Responding: com.google.android.apps.nexuslauncher', true],
+    ['Application Not Responding: dev.junta.firmamobile', false],
+    ['com.google.android.apps.nexuslauncher/.NexusLauncherActivity', false],
+  ]) {
+    run({ MOCK_FOCUS: 'mCurrentFocus=Window{51c16c9 u0 ' + focus + '}' }, ({ result, calls, state }) => {
+      assert.equal(result.status, 0, result.stderr);
+      assert.equal(calls.some(args => args.join(' ') === '-e shell am force-stop --user 0 com.google.android.apps.nexuslauncher'), expected);
+      assert.equal(existsSync(join(state, 'launcher-anr.txt')), expected);
+    });
+  }
+});
 test('does not start tests when the emulator never becomes awake', () => run({ MOCK_CANNOT_WAKE: 'true' }, ({ result, env, state }) => {
   assert.equal(result.status, 66); assert.equal(existsSync(env.GRADLE_ARGS), false);
   assert.match(readFileSync(join(state, 'source.txt'), 'utf8'), /test_exit_code=66/);
 }));
+
+
+test('each configured AndroidJUnitRunner shard keeps the full synthetic selection', () => {
+  for (const index of ['0', '1', '2']) {
+    run({ W47_INSTRUMENTATION_SHARD: index }, ({ result, env }) => {
+      assert.equal(result.status, 0, result.stderr);
+      const args = JSON.parse(readFileSync(env.GRADLE_ARGS, 'utf8'));
+      assert.deepEqual(args, ['connectedQaAndroidTest',
+        '-Pandroid.testInstrumentationRunnerArguments.notClass=dev.junta.firmamobile.RealE2eInstrumentedTest',
+        '-Pandroid.testInstrumentationRunnerArguments.numShards=3',
+        '-Pandroid.testInstrumentationRunnerArguments.shardIndex=' + index,
+        '--no-daemon', '--console=plain']);
+    });
+  }
+});

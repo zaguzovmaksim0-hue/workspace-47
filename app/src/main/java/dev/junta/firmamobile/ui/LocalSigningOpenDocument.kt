@@ -3,6 +3,7 @@ package dev.junta.firmamobile.ui
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.provider.DocumentsContract
 import android.provider.OpenableColumns
 import androidx.activity.result.contract.ActivityResultContracts
 import dev.junta.firmamobile.signing.LocalFileSigningController
@@ -41,8 +42,21 @@ internal fun loadLocalSigningFile(
 }
 
 internal fun saveLocalSigningFile(controller: LocalFileSigningController, token: Long, context: Context, uri: Uri) {
-    controller.save(token) {
+    val resolver = context.contentResolver
+    var discardable = false
+    // This URI comes only from the signature CREATE_DOCUMENT picker. Some providers
+    // can offer replacement; never truncate or delete a destination known to contain data.
+    controller.save(token, discardUnfinished = {
+        if (discardable) DocumentsContract.deleteDocument(resolver, uri)
+    }) {
         require(uri.scheme == "content")
-        checkNotNull(context.contentResolver.openOutputStream(uri, "wt"))
+        val size = runCatching {
+            resolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use {
+                if (it.moveToFirst() && !it.isNull(0)) it.getLong(0) else null
+            }
+        }.getOrNull()
+        require(size == null || size <= 0)
+        discardable = size == 0L && DocumentsContract.isDocumentUri(context, uri)
+        checkNotNull(resolver.openOutputStream(uri, "wt"))
     }
 }

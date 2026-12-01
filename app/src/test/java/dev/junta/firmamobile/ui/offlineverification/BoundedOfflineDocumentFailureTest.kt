@@ -51,12 +51,20 @@ class BoundedOfflineDocumentFailureTest {
     }
 
     @Test
-    fun signatureInputAcceptsExactlyTwoMiBAndEmptyOriginalRemainsPresentButEmpty() {
-        val source = SyntheticOfflineDocument(ByteArray(2_097_152) { 19 }, null)
-        val cms = BoundedOfflineDocument.read(source, OfflineInputKind.CMS) {}
-        assertEquals(2_097_152, cms.size)
-        assertTrue(cms.all { it == 19.toByte() })
-        cms.fill(0)
+    fun signatureInputUsesFormatSpecificLimitsAndEmptyOriginalRemainsPresent() {
+        val limit = OfflineInputKind.CMS.maxBytes
+        val pdf = ByteArray(limit) { 19 }.also { "%PDF-".toByteArray().copyInto(it) }
+        val read = BoundedOfflineDocument.read(SyntheticOfflineDocument(pdf, null), OfflineInputKind.CMS) {}
+        assertArrayEquals(pdf, read)
+        read.fill(0)
+        val cmsLimit = dev.junta.firmamobile.verification.OFFLINE_CMS_MAX_BYTES
+        val cms = SyntheticOfflineDocument(ByteArray(cmsLimit), null)
+        assertEquals(cmsLimit, BoundedOfflineDocument.read(cms, OfflineInputKind.CMS) {}.size)
+        for (bytes in listOf(ByteArray(cmsLimit + 1), pdf.copyOf(limit + 1))) {
+            assertThrows(OfflineInputTooLargeException::class.java) {
+                BoundedOfflineDocument.read(SyntheticOfflineDocument(bytes, null), OfflineInputKind.CMS) {}
+            }
+        }
         val empty = BoundedOfflineDocument.read(SyntheticOfflineDocument(byteArrayOf()), OfflineInputKind.ORIGINAL) {}
         assertArrayEquals(byteArrayOf(), empty)
     }
