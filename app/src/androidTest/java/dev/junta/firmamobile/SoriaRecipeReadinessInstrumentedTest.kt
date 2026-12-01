@@ -3,6 +3,8 @@ package dev.junta.firmamobile
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.view.ViewGroup
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import java.util.concurrent.CountDownLatch
@@ -69,10 +71,27 @@ class SoriaRecipeReadinessInstrumentedTest {
             scenario.onActivity { activity ->
                 (activity.application as JuntaFirmaApplication).sanitizedLogger.clear()
                 previous = field.get(activity) as? WebView
+                val lateScript = if (delayedHandler) {
+                    "setTimeout(() => { window.pulsarCertificado = () => { location.href = '$TARGET'; }; }, 1200);"
+                } else ""
+                val html = """
+                    <button id="b_certificado" type="button" onclick="pulsarCertificado();">ACCEDER</button>
+                    <button id="b_certificado" type="button" onclick="pulsarClave();">ACCEDER</button>
+                    <script>
+                    window.fixtureClicks = 0;
+                    document.addEventListener('click', () => { window.fixtureClicks++; }, true);
+                    $lateScript
+                    </script>
+                    """.trimIndent()
                 view = WebView(activity).apply {
                     settings.javaScriptEnabled = true
-                    settings.blockNetworkLoads = true
                     webViewClient = object : WebViewClient() {
+                        override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse {
+                            val page = request.isForMainFrame && request.url.toString() == SOURCE
+                            return if (page) WebResourceResponse("text/html", "UTF-8", html.byteInputStream())
+                            else WebResourceResponse("text/plain", "UTF-8", 404, "Not Found", emptyMap(), "".byteInputStream())
+                        }
+
                         override fun onPageFinished(view: WebView, url: String) {
                             if (url == SOURCE) finished.countDown()
                         }
@@ -83,23 +102,11 @@ class SoriaRecipeReadinessInstrumentedTest {
                         }
                     }
                 }
+                activity.addContentView(view, ViewGroup.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT,
+                ))
                 field.set(activity, view)
-                val lateScript = if (delayedHandler) {
-                    "setTimeout(() => { window.pulsarCertificado = () => { location.href = '$TARGET'; }; }, 1200);"
-                } else ""
-                view.loadDataWithBaseURL(
-                    SOURCE,
-                    """
-                    <button id="b_certificado" type="button" onclick="pulsarCertificado();">ACCEDER</button>
-                    <button id="b_certificado" type="button" onclick="pulsarClave();">ACCEDER</button>
-                    <script>
-                    window.fixtureClicks = 0;
-                    document.addEventListener('click', () => { window.fixtureClicks++; }, true);
-                    $lateScript
-                    </script>
-                    """.trimIndent(),
-                    "text/html", "UTF-8", null,
-                )
+                view.loadUrl(SOURCE)
             }
             try {
                 assertTrue(finished.await(10, TimeUnit.SECONDS))
@@ -108,6 +115,7 @@ class SoriaRecipeReadinessInstrumentedTest {
                 scenario.onActivity { activity ->
                     field.set(activity, previous)
                     view.stopLoading()
+                    (view.parent as? ViewGroup)?.removeView(view)
                     view.destroy()
                 }
             }

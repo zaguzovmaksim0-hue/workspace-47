@@ -47,6 +47,7 @@ import java.io.FileInputStream
 import java.io.InputStream
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
@@ -87,27 +88,40 @@ class SigningConfirmationInstrumentedTest {
                     waitForText(strings.getString(R.string.catalog_title))
                     openOvorionPortal(portalId = "diputacion-badajoz-portal")
                     waitForWebView(scenario)
+                    val intercepted = AtomicBoolean(false)
+                    val finished = AtomicBoolean(false)
                     scenario.onActivity {
                         checkNotNull(findWebView(it.window.decorView)).apply {
                             stopLoading()
-                            loadDataWithBaseURL(
-                                BADAJOZ_LOGIN_URL, SYNTHETIC_BADAJOZ_LOGIN, "text/html", "UTF-8", BADAJOZ_LOGIN_URL,
+                            webViewClient = PublicBrowserInstrumentedTest.LocalResponseClient(
+                                webViewClient, BADAJOZ_LOGIN_URL, finished, intercepted, SYNTHETIC_BADAJOZ_LOGIN,
                             )
+                            loadUrl(BADAJOZ_LOGIN_URL)
                         }
                     }
                     waitForWebViewTitle(scenario, SIGN_READY_TITLE)
+                    rule.waitUntil(timeoutMillis = 15_000) { finished.get() && intercepted.get() }
+                    // The initial catalog launch may have failed before the offline page took over.
+                    // The recipe's terminal-error guard should monitor this fixture's navigation.
+                    scenario.onActivity { (it.application as JuntaFirmaApplication).sanitizedLogger.clear() }
                     RealE2eInstrumentedTest().clickExactButton(
                         scenario, BADAJOZ_LOGIN_URL, "firmar", "Certificado digital", null,
                         "pulsarFirmarIdentificate();", waitForBadajozSignHook = true,
                     )
                     lateinit var signing: SigningOrchestrator
-                    rule.waitUntil(timeoutMillis = 15_000) {
-                        scenario.onActivity {
-                            signing = MainActivity::class.java.getDeclaredField("signing")
-                                .apply { isAccessible = true }.get(it) as SigningOrchestrator
+                    scenario.onActivity {
+                        signing = MainActivity::class.java.getDeclaredField("signing")
+                            .apply { isAccessible = true }.get(it) as SigningOrchestrator
+                    }
+                    try {
+                        rule.waitUntil(timeoutMillis = 15_000) {
+                            signing.visibleState(signing.ordinaryState.value, signing.batchState.value) is
+                                SigningUiState.AwaitingConfirmation
                         }
-                        signing.visibleState(signing.ordinaryState.value, signing.batchState.value) is
-                            SigningUiState.AwaitingConfirmation
+                    } catch (timeout: androidx.compose.ui.test.ComposeTimeoutException) {
+                        val records = (activity.application as JuntaFirmaApplication).sanitizedLogger.snapshot()
+                        throw AssertionError("Synthetic Badajoz consent missing. State=" +
+                            signing.ordinaryState.value.javaClass.simpleName + " " + records.takeLast(16), timeout)
                     }
                     val pending = signing.ordinaryState.value as SigningUiState.AwaitingConfirmation
                     rule.onNodeWithTag("signing-confirmation").assertIsDisplayed()

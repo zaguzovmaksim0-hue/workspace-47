@@ -24,6 +24,10 @@ capture_state() {
 finish() {
   local status=$?
   trap - EXIT
+  if [[ -n "${launcher_monitor_pid:-}" ]]; then
+    kill "$launcher_monitor_pid" 2>/dev/null || true
+    wait "$launcher_monitor_pid" 2>/dev/null || true
+  fi
   printf 'test_exit_code=%s\n' "$status" >> "$state_dir/source.txt"
   capture_state after
   if (( status != 0 )); then
@@ -58,6 +62,22 @@ grep -q 'mWakefulness=Awake' "$state_dir/ready-power.txt" || {
 adb -e shell settings get system screen_off_timeout > "$state_dir/screen-off-timeout.txt"
 adb -e shell settings get global stay_on_while_plugged_in > "$state_dir/stay-on.txt"
 capture_state ready
+
+# The Google APIs image can leave its own launcher ANR window in front of every
+# subsequent test Activity. Recover only this identified system package.
+clear_launcher_anr() {
+  local focus
+  focus=$(timeout 5s adb -e shell 'dumpsys window | grep mCurrentFocus') || return 0
+  if [[ "$focus" =~ mCurrentFocus=Window\{[[:xdigit:]]+[[:space:]]u0[[:space:]]Application[[:space:]]Not[[:space:]]Responding:[[:space:]]com\.google\.android\.apps\.nexuslauncher\} ]]; then
+    printf '%s %s\n' "$(date -u +%FT%TZ)" "$focus" >> "$state_dir/launcher-anr.txt"
+    timeout 5s adb -e shell am force-stop --user 0 com.google.android.apps.nexuslauncher || true
+  fi
+}
+clear_launcher_anr
+(
+  while sleep 3; do clear_launcher_anr; done
+) > "$state_dir/launcher-monitor.txt" 2>&1 &
+launcher_monitor_pid=$!
 
 # AndroidJUnitRunner partitions the same complete suite over fresh devices. Only the
 # manual real-credential class is excluded. No failing test class or method is filtered.
