@@ -83,18 +83,13 @@ internal class DocumentDownloadTransport(
             var url = start
             var post = plan.form != null
             repeat(MAX_REDIRECTS + 1) {
-                if (!admit(url)) throw DocumentDownloadException(DocumentDownloadProblem.REDIRECT)
-                if (post && !sameOrigin(start, url)) throw DocumentDownloadException(DocumentDownloadProblem.REDIRECT)
+                checkDestination(start, url, post)
                 val request = request(plan, url, post, received)
                 when (val outcome = exchange(clientFor(client, plan, url), request, plan, file, received, progress)) {
                     is Outcome.Done -> return outcome.staged
                     is Outcome.Redirect -> {
                         // Browsers turn a POST into a GET after 301/302/303; 307/308 keep it.
-                        if (outcome.code in 301..303) {
-                            post = false
-                        } else if (post && !sameOrigin(start, outcome.location)) {
-                            throw DocumentDownloadException(DocumentDownloadProblem.REDIRECT)
-                        }
+                        post = post && outcome.code in METHOD_PRESERVING_REDIRECTS
                         url = outcome.location
                     }
                 }
@@ -106,6 +101,12 @@ internal class DocumentDownloadTransport(
             throw DocumentDownloadException(DocumentDownloadProblem.NETWORK)
         } finally {
             base?.let { it.connectionPool.evictAll(); it.dispatcher.executorService.shutdown() }
+        }
+    }
+
+    private fun checkDestination(approved: HttpUrl, target: HttpUrl, post: Boolean) {
+        if (!admit(target) || (post && !sameOrigin(approved, target))) {
+            throw DocumentDownloadException(DocumentDownloadProblem.REDIRECT)
         }
     }
 
@@ -124,7 +125,9 @@ internal class DocumentDownloadTransport(
 
     /** The certificate is offered only to the host of the certificate session. */
     private fun clientFor(base: OkHttpClient, plan: DocumentDownloadPlan, url: HttpUrl): OkHttpClient {
-        val identity = plan.clientIdentity?.takeIf { url.port == 443 && it.appliesTo(url.host) } ?: return base
+        val identity = plan.clientIdentity?.takeIf {
+            url.port == DOWNLOAD_HTTPS_PORT && it.appliesTo(url.host)
+        } ?: return base
         val keys = try { identity.keyManager() } catch (_: Exception) { null }
             ?: throw DocumentDownloadException(DocumentDownloadProblem.AUTHENTICATION)
         val trust = trustManager()
@@ -134,13 +137,15 @@ internal class DocumentDownloadTransport(
 
     private fun request(plan: DocumentDownloadPlan, url: HttpUrl, post: Boolean, received: ResponseCookies): Request {
         val page = plan.referrer
-        val sameOrigin = page.host.equals(url.host, ignoreCase = true) && (if (page.port < 0) 443 else page.port) == url.port
+        val pagePort = if (page.port < 0) DOWNLOAD_HTTPS_PORT else page.port
+        val sameOrigin = page.host.equals(url.host, ignoreCase = true) && pagePort == url.port
         val builder = Request.Builder().url(url).tag(HopTag::class.java, HopTag())
             .header("User-Agent", plan.userAgent.ifEmpty { "FirmaMobile" })
             // strict-origin-when-cross-origin, the browser default.
             .header("Referer", if (sameOrigin) page.toASCIIString() else "${plan.sourceOrigin}/")
         val browser = plan.cookies?.takeIf {
-            url.port == 443 && DocumentDownloadPlan.site(page.host) == DocumentDownloadPlan.site(url.host)
+            url.port == DOWNLOAD_HTTPS_PORT &&
+                DocumentDownloadPlan.site(page.host) == DocumentDownloadPlan.site(url.host)
         }?.let { runCatching { it.cookieFor(url.toString()) }.getOrNull() }
         cookieHeader(browser, received.forUrl(url))?.let { builder.header("Cookie", it) }
         val form = plan.form
@@ -230,6 +235,7 @@ internal class DocumentDownloadTransport(
 
     companion object {
         private const val MAX_REDIRECTS = 10
+        private val METHOD_PRESERVING_REDIRECTS = setOf(307, 308)
         private val REDIRECT_CODES = setOf(301, 302, 303, 307, 308)
 
         private fun sameOrigin(first: HttpUrl, second: HttpUrl): Boolean =

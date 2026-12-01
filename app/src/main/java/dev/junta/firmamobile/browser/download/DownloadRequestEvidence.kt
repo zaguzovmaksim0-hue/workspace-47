@@ -48,6 +48,7 @@ internal class DownloadRequestEvidence(private val nowNanos: () -> Long = System
         private const val MAX_ENTRIES = 64
         internal const val MAX_AGE_NANOS = 120_000_000_000L
         /** A fragment never reaches the server, so it does not distinguish requests. */
-        fun key(url: String): String? = url.takeIf { it.length <= 8192 }?.substringBefore('#')?.takeIf { it.isNotBlank() }
+        fun key(url: String): String? =
+            url.takeIf { it.length <= 8192 }?.substringBefore('#')?.takeIf { it.isNotBlank() }
     }
 }

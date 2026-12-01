@@ -28,7 +28,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 tools/verify_daily_ci.py
-      - uses: ./.github/actions/robolectric-sdks
+      - name: Restore instrumented Android SDKs
+        uses: actions/cache@cdf6c1fa76f9f475f3d7449005a359c84ca0f306 # v5.0.3
+        with:
+          path: .gradle/robolectric-sdks
+          key: robolectric-sdks-${{ hashFiles('scripts/ci/robolectric-sdks.sha256') }}
+      - name: Verify SDK checksums and prepare offline Robolectric
+        run: bash scripts/ci/prepare-robolectric-sdks.sh
       - name: Set up Java
         uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
         with:

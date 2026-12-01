@@ -111,7 +111,7 @@ class OfflineVerificationDialogTest {
     @Test
     fun unsupportedAndOverLimitResultsNeverShowASuccessCount() {
         val cms = OfflineCmsFixtures.signed(byteArrayOf(8), listOf(OfflineCmsFixtures.signer("SHA1withRSA")))
-        val declared = java.util.concurrent.atomic.AtomicLong(2_097_153L)
+        val declared = java.util.concurrent.atomic.AtomicLong(OfflineInputKind.CMS.maxBytes + 1L)
         val backing = SyntheticOfflineDocument(cms)
         val source = object : OfflineDocumentSource {
             override fun declaredSize(): Long = declared.get()

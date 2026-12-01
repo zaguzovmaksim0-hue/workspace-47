@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 manifest="$PWD/scripts/ci/robolectric-sdks.sha256"
-sdk_dir="${RUNNER_TEMP:?}/w47-robolectric"
+sdk_dir="$PWD/.gradle/robolectric-sdks"
 mkdir -p "$sdk_dir"
 cd "$sdk_dir"
 while read -r digest name; do

@@ -21,7 +21,8 @@ internal class CertificateExpiryReminders(
     ),
     private val clock: Clock = Clock.systemUTC(),
     private val zoneId: () -> ZoneId = ZoneId::systemDefault,
-    private val notifications: CertificateReminderNotifications = CertificateReminderNotifications(context.applicationContext),
+    private val notifications: CertificateReminderNotifications =
+        CertificateReminderNotifications(context.applicationContext),
     private val showNotification: (Int) -> Boolean = notifications::show,
 ) {
     private val preferences = context.applicationContext.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
@@ -71,12 +72,7 @@ internal class CertificateExpiryReminders(
             persist(preferences.edit().putString(REFERENCE_KEY, key).remove(DELIVERED))
             cancel()
         }
-        if (!isEnabled() || validUntil == null) {
-            cancel()
-            return
-        }
-        notifications.ensureChannel()
-        if (!notifications.available()) {
+        if (!isEnabled() || validUntil == null || !notifications.ensureAvailable()) {
             cancel()
             return
         }

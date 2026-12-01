@@ -5,6 +5,8 @@ import java.net.URI
 import java.util.UUID
 import okhttp3.HttpUrl.Companion.toHttpUrl
 
+internal const val DOWNLOAD_HTTPS_PORT = 443
+
 /** Reads the browser's current cookies for one request address. */
 internal fun interface CookieLookup { fun cookieFor(url: String): String? }
 
@@ -49,7 +51,8 @@ internal class DocumentDownloadPlan private constructor(
                 form?.close(); return null
             }
             return DocumentDownloadPlan(target, origin(source), origin(target), DownloadFileName.safe(proposedName),
-                mime(mimeType), lengthHint, ua, source, cookies?.takeIf { standardPort(source) && standardPort(target) }, form, null,
+                mime(mimeType), lengthHint, ua, source,
+                cookies?.takeIf { standardPort(source) && standardPort(target) }, form, null,
                 clientIdentity?.takeIf { standardPort(source) && standardPort(target) && it.appliesTo(target.host) })
         }
 
@@ -70,7 +73,7 @@ internal class DocumentDownloadPlan private constructor(
         private fun mime(value: String?) = value?.substringBefore(';')?.trim()?.lowercase(java.util.Locale.ROOT)
             ?.takeIf { it.length <= 127 && MIME.matches(it) } ?: "application/octet-stream"
         private val MIME = Regex("[a-z0-9!#$&^_.+-]+/[a-z0-9!#$&^_.+-]+")
-        private fun standardPort(uri: URI) = uri.port == -1 || uri.port == 443
+        private fun standardPort(uri: URI) = uri.port == -1 || uri.port == DOWNLOAD_HTTPS_PORT
         private fun origin(uri: URI): String {
             val host = uri.host.lowercase(java.util.Locale.ROOT)
             return if (standardPort(uri)) "https://$host" else "https://$host:${uri.port}"

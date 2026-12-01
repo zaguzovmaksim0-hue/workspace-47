@@ -248,9 +248,11 @@ class DocumentDownloadTransportTest {
                 return listOf(InetAddress.getByName("127.0.0.1"))
             }
         }
-        val dispatcher = Dispatcher()
+        lateinit var dispatcher: Dispatcher
+            private set
         val transport = DocumentDownloadTransport(dns = dns, clientBuilder = {
-            OkHttpClient.Builder().dispatcher(dispatcher).sslSocketFactory(trusted.sslSocketFactory(), trusted.trustManager)
+            OkHttpClient.Builder().dispatcher(Dispatcher().also { dispatcher = it })
+                .sslSocketFactory(trusted.sslSocketFactory(), trusted.trustManager)
                 .addInterceptor { chain ->
                     val request = chain.request()
                     chain.proceed(request.newBuilder().url(request.url.newBuilder().port(server.port).build()).build())

@@ -205,8 +205,8 @@ internal class BrowserDownloadCapture(private val view: WebView) {
         private fun prepare(): DataOutcome {
             if (cancelledFlag.get()) return DataOutcome.Failed(R.string.document_download_failed)
             var file: File? = null
-            try {
-                if (!stagingDir.isDirectory && !stagingDir.mkdirs()) return DataOutcome.Failed(R.string.document_download_failed)
+            return try {
+                if (!stagingDir.isDirectory && !stagingDir.mkdirs()) throw java.io.IOException("Staging unavailable")
                 val created = StagedDocument.createFile(stagingDir)
                 file = created
                 val decoded = created.outputStream().buffered().use { output ->
@@ -216,11 +216,11 @@ internal class BrowserDownloadCapture(private val view: WebView) {
                 val name = runCatching { URLUtil.guessFileName("data:", disposition, type) }.getOrNull()
                 val staged = StagedDocument(created, decoded.receipt.bytes, decoded.receipt.sha256)
                 file = null
-                return DataOutcome.Ready(staged, name, type)
+                DataOutcome.Ready(staged, name, type)
             } catch (_: IllegalArgumentException) {
-                return DataOutcome.Failed(R.string.document_download_unsupported)
+                DataOutcome.Failed(R.string.document_download_unsupported)
             } catch (_: Exception) {
-                return DataOutcome.Failed(R.string.document_download_failed)
+                DataOutcome.Failed(R.string.document_download_failed)
             } finally {
                 file?.let(StagedDocument::abandon)
             }

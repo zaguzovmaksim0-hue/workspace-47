@@ -241,36 +241,21 @@ val strings = checkNotNull(activityContext).resources
                     rule.onNodeWithText(strings.getString(R.string.browse_without_certificate))
                         .performScrollTo().performClick()
                     waitForText(strings.getString(R.string.catalog_title))
-                    // Catalog keyboard and filtering have separate coverage. Seed its search
-                    // state before exercising the real portal navigation and TLS consent UI.
+                    // This test owns both the page and the TLS callback. Start with a
+                    // reserved hostname so loading a live portal cannot change the window.
+                    val origin = "https://tls-fixture.invalid"
                     scenario.onActivity { activity ->
                         androidx.lifecycle.ViewModelProvider(activity)
                             .get(dev.junta.firmamobile.catalog.PortalCatalogViewModel::class.java)
-                            .updateSearchText("Ovorion")
+                            .updateSearchText("$origin/start")
                     }
-                    rule.waitUntil(timeoutMillis = 15_000) {
-                        var resolved = false
-                        scenario.onActivity { activity ->
-                            val state = androidx.lifecycle.ViewModelProvider(activity)
-                                .get(dev.junta.firmamobile.catalog.PortalCatalogViewModel::class.java).state.value
-                            resolved = state.searchText == "Ovorion" &&
-                                state.sections.any { section -> section.items.any { it.portalId.value == OVORION_PORTAL_ID } }
-                        }
-                        resolved
-                    }
-                    val openTag = "catalog-open-$OVORION_PORTAL_ID"
-                    rule.onNode(hasScrollToIndexAction()).performScrollToNode(hasTestTag(openTag))
-                    rule.waitUntil(timeoutMillis = 10_000) {
-                        rule.onAllNodesWithTag(openTag).fetchSemanticsNodes().size == 1
-                    }
-                    rule.onNodeWithTag(openTag).assertIsDisplayed().performClick()
+                    rule.onNode(hasScrollToIndexAction()).performScrollToNode(hasTestTag("public-web-open-confirm"))
+                    rule.onNodeWithTag("public-web-open-confirm").assertIsEnabled().performClick()
                     waitForWebView(scenario)
                     var original: WebView? = null
                     val fixtureFinished = java.util.concurrent.atomic.AtomicBoolean(false)
                     val fixtureIntercepted = java.util.concurrent.atomic.AtomicBoolean(false)
-                    val fixtureUrl = checkNotNull(dev.junta.firmamobile.profile.BuiltInSiteProfiles.qaRegistry
-                        .profile(dev.junta.firmamobile.profile.ProfileId("junta-andalucia")))
-                        .startUrl.resolve("/__firmamobile_tls_fixture__").toASCIIString()
+                    val fixtureUrl = "$origin/retained-form"
                     scenario.onActivity { activity ->
                         original = checkNotNull(findWebView(activity.window.decorView)).apply {
                             stopLoading()

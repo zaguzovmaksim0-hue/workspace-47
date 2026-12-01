@@ -26,6 +26,12 @@ finish() {
   trap - EXIT
   printf 'test_exit_code=%s\n' "$status" >> "$state_dir/source.txt"
   capture_state after
+  if (( status != 0 )); then
+    # Retain host-side evidence even when the emulator itself has disappeared.
+    free -m > "$state_dir/after-host-memory.txt"
+    cat /sys/fs/cgroup/memory.events > "$state_dir/after-memory-events.txt" 2>/dev/null || true
+    sudo -n dmesg --color=never 2>/dev/null | grep -iE 'out of memory|oom-kill|killed process|segfault.*(qemu|emulator)|(qemu|emulator).*segfault'       | tail -30 > "$state_dir/after-emulator-kernel.txt" || true
+  fi
   exit "$status"
 }
 trap finish EXIT
@@ -37,6 +43,7 @@ capture_state before
 # unchanged; no production permission or security check is disabled.
 adb -e shell svc power stayon true
 adb -e shell settings put system screen_off_timeout 2147483647
+adb -e shell settings put system show_password 0
 adb -e shell input keyevent KEYCODE_WAKEUP
 adb -e shell wm dismiss-keyguard
 for attempt in {1..10}; do

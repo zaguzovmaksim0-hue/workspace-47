@@ -95,6 +95,26 @@ gh run watch <run-id> --exit-status
 gh run download <run-id> --name firmamobile-daily-<commit-sha> --dir firmamobile-daily
 ```
 
+### Keeping an approved daily build
+
+Maintainers can retain the exact signed bytes beyond artifact expiry in a **draft prerelease** under the repository's Releases tab. Use the tag `daily-<full-commit-sha>` and keep the four artifacts together. A draft is visible to repository maintainers. Publishing it publicly requires the separate release review.
+
+From a checkout of the approved commit, after downloading its successful signing run:
+
+```bash
+set -euo pipefail
+commit="$(git rev-parse HEAD)"
+test "$(cat firmamobile-daily/COMMIT.txt)" = "$commit"
+(cd firmamobile-daily && sha256sum --check SHA256SUMS)
+report="$(mktemp)"
+trap 'rm -f "$report"' EXIT
+apksigner verify --print-certs firmamobile-daily/firmamobile-daily.apk > "$report"
+python3 tools/verify_daily_apk_signature.py --report "$report" --expected config/signing/daily-cert-sha256.txt
+gh release create "daily-$commit" --draft --prerelease --target "$commit" \
+  --title "Daily APK $commit" --notes "Maintainer archive of the approved daily channel build." \
+  firmamobile-daily/{firmamobile-daily.apk,SHA256SUMS,COMMIT.txt,daily-certificate.txt}
+```
+
 APK artifacts of ordinary CI runs are signed with a disposable debug key. They
 are test artifacts, not daily updates.
 

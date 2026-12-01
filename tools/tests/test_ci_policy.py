@@ -110,6 +110,7 @@ class CiPolicyTest(unittest.TestCase):
     def test_workflows_are_read_only_and_sha_pinned(self) -> None:
         allowed = {
             "actions/checkout",
+            "actions/cache",
             "actions/setup-java",
             "actions/setup-go",
             "actions/setup-python",

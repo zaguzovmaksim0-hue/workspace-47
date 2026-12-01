@@ -36,43 +36,57 @@ internal object BoundedOfflineDocument {
         val declared = source.declaredSize()
         checkSize(declared, kind.maxBytes)
         checkActive()
-        // Inspect the signature header before selecting the PDF or CMS budget.
-        // Grow only as bytes arrive, including for providers with unknown or inaccurate sizes.
-        var scratch = ByteArray(DEFAULT_BUFFER_SIZE)
-        var size = 0
+        val buffer = ReadBuffer()
         try {
             source.open().use { document ->
-                var limit = kind.maxBytes
-                var sniff = kind == OfflineInputKind.CMS
+                checkSize(document.declaredSize, kind.maxBytes)
+                val limit = buffer.documentLimit(kind, document.stream, checkActive)
+                checkSize(declared, limit)
                 checkSize(document.declaredSize, limit)
-                while (true) {
-                    checkActive()
-                    if (sniff && size >= 5) {
-                        if (!OfflinePadesVerifier.isPdf(scratch)) limit = OFFLINE_CMS_MAX_BYTES
-                        checkSize(declared, limit)
-                        checkSize(document.declaredSize, limit)
-                        sniff = false
-                    }
-                    if (size == scratch.size) {
-                        val grown = scratch.copyOf(minOf(scratch.size * 2, limit + 1))
-                        scratch.fill(0)
-                        scratch = grown
-                    }
-                    val count = if (sniff) 5 - size else minOf(scratch.size - size, limit + 1 - size)
-                    val read = document.stream.read(scratch, size, count)
-                    if (read < 0) break
-                    if (read == 0) {
-                        val byte = document.stream.read()
-                        if (byte < 0) break
-                        scratch[size++] = byte.toByte()
-                    } else size += read
-                    if (size > limit) throw OfflineInputTooLargeException()
-                }
+                buffer.readTo(document.stream, limit + 1, checkActive)
+                checkSize(buffer.size.toLong(), limit)
             }
             checkActive()
-            return scratch.copyOf(size)
+            return buffer.bytes.copyOf(buffer.size)
         } finally {
-            scratch.fill(0)
+            buffer.bytes.fill(0)
+        }
+    }
+
+    private const val PDF_HEADER_LENGTH = 5
+
+    private class ReadBuffer {
+        var bytes = ByteArray(DEFAULT_BUFFER_SIZE)
+            private set
+        var size = 0
+            private set
+
+        fun documentLimit(kind: OfflineInputKind, input: InputStream, checkActive: () -> Unit): Int {
+            if (kind != OfflineInputKind.CMS) return kind.maxBytes
+            readTo(input, PDF_HEADER_LENGTH, checkActive)
+            return if (OfflinePadesVerifier.isPdf(bytes)) kind.maxBytes else OFFLINE_CMS_MAX_BYTES
+        }
+
+        fun readTo(input: InputStream, end: Int, checkActive: () -> Unit) {
+            while (size < end) {
+                checkActive()
+                if (size == bytes.size) {
+                    val grown = bytes.copyOf(minOf(bytes.size * 2, end))
+                    bytes.fill(0)
+                    bytes = grown
+                }
+                val count = readProgress(input, minOf(end, bytes.size) - size)
+                if (count < 0) break
+                size += count
+            }
+        }
+
+        private fun readProgress(input: InputStream, count: Int): Int {
+            val received = input.read(bytes, size, count)
+            if (received != 0) return received
+            val byte = input.read()
+            if (byte >= 0) bytes[size] = byte.toByte()
+            return if (byte < 0) -1 else 1
         }
     }
 

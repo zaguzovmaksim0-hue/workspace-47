@@ -4,7 +4,13 @@ import com.tom_roush.pdfbox.pdmodel.PDDocument
 import dev.junta.firmamobile.signing.LocalSignatureResult
 import dev.junta.firmamobile.signing.SigningAlgorithm
 import dev.junta.firmamobile.signing.freshSyntheticIdentity
+import dev.junta.firmamobile.ui.offlineverification.OfflineDocumentSource
+import dev.junta.firmamobile.ui.offlineverification.OfflineOpenedDocument
+import dev.junta.firmamobile.ui.offlineverification.OfflineVerificationOutcome
+import dev.junta.firmamobile.ui.offlineverification.OfflineVerificationWorker
 import java.io.ByteArrayOutputStream
+import java.nio.file.Files
+import kotlinx.coroutines.runBlocking
 import java.time.Clock
 import java.time.ZoneOffset
 import java.util.Base64
@@ -35,8 +41,19 @@ class NativeLargePdfTest {
             signature.withBytes { signed ->
                 assertTrue(signed.size > original.size)
                 assertTrue(engine.verify(signed, original, identity.certificate, SigningAlgorithm.SHA256_WITH_RSA))
-                assertEquals(dev.junta.firmamobile.verification.OfflineCmsStatus.VERIFIED,
-                    dev.junta.firmamobile.verification.OfflinePadesVerifier.verify(signed).status)
+                val file = Files.createTempFile("signed-fixture", ".pdf")
+                try {
+                    Files.write(file, signed)
+                    val source = object : OfflineDocumentSource {
+                        override fun declaredSize() = Files.size(file)
+                        override fun open() = OfflineOpenedDocument(Files.size(file), Files.newInputStream(file))
+                    }
+                    val result = runBlocking {
+                        OfflineVerificationWorker.verify(source, null) { _, _ -> error("Expected PDF verification") }
+                    }
+                    assertEquals(OfflineVerificationOutcome.VERIFIED, result.outcome)
+                    assertEquals(1, result.verifiedSigners)
+                } finally { Files.deleteIfExists(file) }
                 PDDocument.load(signed).use { assertEquals(8, it.numberOfPages) }
                 val encoded = AfirmaIntermediateCipher.encode(signed, null)
                 assertTrue(encoded.length < AFIRMA_MAX_RESULT_CHARS)
