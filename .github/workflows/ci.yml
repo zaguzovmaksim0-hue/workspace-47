@@ -17,6 +17,11 @@ on:
         type: boolean
         default: false
         required: false
+      signing_confirmation_only:
+        description: "Diagnostic: run only the original SigningConfirmation TLS scenario"
+        type: boolean
+        default: false
+        required: false
 
 permissions:
   contents: read
@@ -313,6 +318,8 @@ jobs:
       - name: Build QA APKs before starting emulator
         run: ./gradlew assembleQa assembleQaAndroidTest --no-daemon --console=plain
       - name: Run QA instrumentation on Android 16 emulator
+        env:
+          JFM_SIGNING_CONFIRMATION_ONLY: ${{ github.event_name == 'workflow_dispatch' && inputs.signing_confirmation_only }}
         uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
           api-level: 36

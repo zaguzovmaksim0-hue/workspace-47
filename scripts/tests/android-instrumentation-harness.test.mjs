@@ -33,6 +33,7 @@ function run(options, check) {
     const env = { ...process.env, PATH: bin + ':' + process.env.PATH,
       GITHUB_ACTIONS: 'true', CI: 'true', VERIFY_REF: 'synthetic-test-head',
       MOCK_QEMU: '1', MOCK_GRADLE_EXIT: '0', CALLS: join(dir, 'calls.jsonl'),
+      JFM_SIGNING_CONFIRMATION_ONLY: 'false', GITHUB_RUN_ID: '',
       WAKE_MARKER: join(dir, 'awake'), GRADLE_ARGS: join(dir, 'gradle-args.json'), ...options };
     const result = spawnSync('bash', [script], { cwd: dir, env, encoding: 'utf8', timeout: 20_000 });
     assert.equal(result.error, undefined);
@@ -55,6 +56,17 @@ test('prepares emulator and runs all synthetic tests excluding only credential-g
   assert.match(readFileSync(join(state, 'ready-power.txt'), 'utf8'), /Awake/);
   assert.match(readFileSync(join(state, 'after-power.txt'), 'utf8'), /Awake/);
   assert.match(readFileSync(join(state, 'source.txt'), 'utf8'), /test_exit_code=0/);
+}));
+test('can explicitly isolate the exact signing scenario without masking failures', () => run({
+  JFM_SIGNING_CONFIRMATION_ONLY: 'true', MOCK_GRADLE_EXIT: '37',
+}, ({ result, env, state }) => {
+  assert.equal(result.status, 37);
+  assert.deepEqual(JSON.parse(readFileSync(env.GRADLE_ARGS, 'utf8')), [
+    'connectedQaAndroidTest',
+    '-Pandroid.testInstrumentationRunnerArguments.class=dev.junta.firmamobile.SigningConfirmationInstrumentedTest#unknownTlsRequestCanUnlockWithoutReplacingTheBrowserOrAutoApproving',
+    '--no-daemon', '--console=plain',
+  ]);
+  assert.match(readFileSync(join(state, 'source.txt'), 'utf8'), /instrumentation_scope=signing-confirmation-only/);
 }));
 test('preserves the failing Gradle exit code while capturing diagnostics', () => run({ MOCK_GRADLE_EXIT: '37' }, ({ result, state }) => {
   assert.equal(result.status, 37); assert(existsSync(join(state, 'after-window.txt')));
