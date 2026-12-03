@@ -14,6 +14,14 @@ set -euo pipefail
 state_dir="app/build/outputs/instrumentation-device-state"
 mkdir -p "$state_dir"
 printf 'verify_ref=%s\n' "${VERIFY_REF:-unknown}" > "$state_dir/source.txt"
+# Stream before running Gradle, since the AVD may disappear before the EXIT trap.
+timeout 42m adb -e logcat -T 1 -b main -b system -b crash -b events -v threadtime \
+  > "$state_dir/live-logcat.txt" 2> "$state_dir/live-logcat-error.txt" &
+logcat_pid=$!
+capture_host() {
+  local stage="$1"
+  awk '/^(MemTotal|MemAvailable|SwapTotal|SwapFree):/' /proc/meminfo > "$state_dir/$stage-host-memory.txt" || true
+}
 capture_state() {
   local stage="$1" service
   for service in power window display activity; do
@@ -25,10 +33,25 @@ finish() {
   local status=$?
   trap - EXIT
   printf 'test_exit_code=%s\n' "$status" >> "$state_dir/source.txt"
+  timeout 8s adb devices -l > "$state_dir/after-adb-devices.txt" 2>&1 || true
+  timeout 8s adb -e logcat -d -b crash > "$state_dir/after-crash-buffer.txt" 2>&1 || true
+  capture_host after
+  if [[ "${RUNNER_OS:-}" == Linux ]] && ((status != 0)); then
+    timeout 5s sudo -n dmesg > "$state_dir/after-host-kernel.txt" 2>&1 || true
+  fi
   capture_state after
+  kill "$logcat_pid" 2>/dev/null || true
+  wait "$logcat_pid" 2>/dev/null || true
   exit "$status"
 }
 trap finish EXIT
+capture_host before
+{
+  printf 'persist.sys.locale='
+  timeout 8s adb -e shell getprop persist.sys.locale
+  printf 'ro.product.locale='
+  timeout 8s adb -e shell getprop ro.product.locale
+} > "$state_dir/device-locale.txt" 2>&1 || true
 capture_state before
 
 # A build can leave the fresh AVD idle for several minutes. The subsequent
