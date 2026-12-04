@@ -18,6 +18,8 @@ else if (args.join(' ') === '-e shell svc power stayon true' && process.env.MOCK
 else if (args.join(' ') === '-e shell dumpsys power') console.log('mWakefulness=' + (fs.existsSync(process.env.WAKE_MARKER) ? 'Awake' : 'Asleep'));
 else if (args.includes('dumpsys')) console.log('synthetic state');
 else if (args.includes('exec-out')) process.stdout.write('synthetic screenshot');
+else if (args.includes('logcat')) console.log(args.includes('-d') ? 'synthetic crash buffer' : 'synthetic live logcat');
+else if (args[0] === 'devices') console.log('List of devices attached');
 else if (args.includes('get')) console.log('2147483647');
 `;
 
@@ -31,6 +33,7 @@ function run(options, check) {
     const env = { ...process.env, PATH: bin + ':' + process.env.PATH,
       GITHUB_ACTIONS: 'true', CI: 'true', VERIFY_REF: 'synthetic-test-head',
       MOCK_QEMU: '1', MOCK_GRADLE_EXIT: '0', CALLS: join(dir, 'calls.jsonl'),
+      JFM_SIGNING_CONFIRMATION_ONLY: 'false', GITHUB_RUN_ID: '',
       WAKE_MARKER: join(dir, 'awake'), GRADLE_ARGS: join(dir, 'gradle-args.json'), ...options };
     const result = spawnSync('bash', [script], { cwd: dir, env, encoding: 'utf8', timeout: 20_000 });
     assert.equal(result.error, undefined);
@@ -47,16 +50,30 @@ test('refuses physical devices before any state-changing command', () => run({ M
 }));
 test('prepares emulator and runs all synthetic tests excluding only credential-gated real E2E', () => run({}, ({ result, calls, env, state }) => {
   assert.equal(result.status, 0, result.stderr);
-  assert(calls.every(args => args[0] === '-e'));
+  assert(calls.every(args => args[0] === '-e' || (args[0] === 'devices' && args[1] === '-l')));
   assert.deepEqual(JSON.parse(readFileSync(env.GRADLE_ARGS, 'utf8')), ['connectedQaAndroidTest', '-Pandroid.testInstrumentationRunnerArguments.notClass=dev.junta.firmamobile.RealE2eInstrumentedTest', '--no-daemon', '--console=plain']);
   assert.match(readFileSync(join(state, 'before-power.txt'), 'utf8'), /Asleep/);
   assert.match(readFileSync(join(state, 'ready-power.txt'), 'utf8'), /Awake/);
   assert.match(readFileSync(join(state, 'after-power.txt'), 'utf8'), /Awake/);
   assert.match(readFileSync(join(state, 'source.txt'), 'utf8'), /test_exit_code=0/);
 }));
+test('can explicitly isolate the exact signing scenario without masking failures', () => run({
+  JFM_SIGNING_CONFIRMATION_ONLY: 'true', MOCK_GRADLE_EXIT: '37',
+}, ({ result, env, state }) => {
+  assert.equal(result.status, 37);
+  assert.deepEqual(JSON.parse(readFileSync(env.GRADLE_ARGS, 'utf8')), [
+    'connectedQaAndroidTest',
+    '-Pandroid.testInstrumentationRunnerArguments.class=dev.junta.firmamobile.SigningConfirmationInstrumentedTest#unknownTlsRequestCanUnlockWithoutReplacingTheBrowserOrAutoApproving',
+    '--no-daemon', '--console=plain',
+  ]);
+  assert.match(readFileSync(join(state, 'source.txt'), 'utf8'), /instrumentation_scope=signing-confirmation-only/);
+}));
 test('preserves the failing Gradle exit code while capturing diagnostics', () => run({ MOCK_GRADLE_EXIT: '37' }, ({ result, state }) => {
   assert.equal(result.status, 37); assert(existsSync(join(state, 'after-window.txt')));
   assert.match(readFileSync(join(state, 'source.txt'), 'utf8'), /test_exit_code=37/);
+  assert.match(readFileSync(join(state, 'live-logcat.txt'), 'utf8'), /synthetic live logcat/);
+  assert.match(readFileSync(join(state, 'after-crash-buffer.txt'), 'utf8'), /synthetic crash buffer/);
+  assert.match(readFileSync(join(state, 'after-adb-devices.txt'), 'utf8'), /List of devices attached/);
 }));
 test('does not start tests when the emulator never becomes awake', () => run({ MOCK_CANNOT_WAKE: 'true' }, ({ result, env, state }) => {
   assert.equal(result.status, 66); assert.equal(existsSync(env.GRADLE_ARGS), false);

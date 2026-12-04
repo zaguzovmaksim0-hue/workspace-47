@@ -8,6 +8,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
+import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasTestTag
@@ -21,6 +22,8 @@ import androidx.compose.ui.test.performTextReplacement
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import dev.junta.firmamobile.browser.ClientCertPreferenceBarrierState
+import dev.junta.firmamobile.browser.ExternalAppLink
 import java.util.Collections
 import java.util.concurrent.atomic.AtomicBoolean
 import org.junit.Assert.*
@@ -51,13 +54,20 @@ class ExternalAppHandoffInstrumentedTest {
     }
 
     @Test fun fallbackRequiresItsOwnButtonAndIsNotPassedAsAnAppExtra() = withBrowser { scenario, view, launches ->
-        offer(scenario, view, "intent://login#Intent;scheme=sampleauth;S.browser_fallback_url=https%3A%2F%2Ffallback.synthetic.example%2Fcontinue;end")
+        val raw = "intent://login#Intent;scheme=sampleauth;S.browser_fallback_url=https%3A%2F%2Ffallback.synthetic.example%2Fcontinue;end"
+        val link = checkNotNull(ExternalAppLink.parse(raw)) { "Android must admit the synthetic fallback input" }
+        assertEquals("https://fallback.synthetic.example/continue", link.webFallback.toString())
+        assertNull(link.minimalIntent().extras)
+        offer(scenario, view, raw)
         rule.onNodeWithTag("external-app-dialog").assertIsDisplayed()
         assertTrue(launches.isEmpty())
         rule.onNodeWithTag("external-app-web").performClick()
         rule.waitForIdle(); assertEquals(1, launches.size)
-        assertEquals("https://fallback.synthetic.example/continue", launches.single().dataString)
-        assertNull(launches.single().extras); assertNull(launches.single().`package`)
+        val intent = launches.single()
+        assertEquals("https://fallback.synthetic.example/continue", intent.dataString)
+        assertEquals(Intent.ACTION_VIEW, intent.action)
+        assertEquals(setOf(Intent.CATEGORY_BROWSABLE), intent.categories)
+        assertNull(intent.extras); assertNull(intent.`package`)
     }
 
     @Test fun cancellationAndNavigationNeverLaunchTheOldLink() = withBrowser { scenario, view, launches ->
@@ -82,8 +92,11 @@ class ExternalAppHandoffInstrumentedTest {
         rule.waitUntil(timeoutMillis = 5_000) {
             var ready = false
             scenario.onActivity { activity ->
-                ready = findWebView(activity.window.decorView) === view && view.isShown && view.hasWindowFocus() &&
-                    activity.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
+                val app = activity.application as JuntaFirmaApplication
+                ready = findWebView(activity.window.decorView) === view && view.isAttachedToWindow &&
+                    view.isShown && view.hasWindowFocus() &&
+                    activity.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED) &&
+                    app.clientCertPreferenceCoordinator.state.value == ClientCertPreferenceBarrierState.IDLE
             }
             if (firstObservation) { focusedInitially = ready; firstObservation = false }
             ready
@@ -100,7 +113,22 @@ class ExternalAppHandoffInstrumentedTest {
                 override fun getRequestHeaders(): MutableMap<String, String> = mutableMapOf()
             }))
         }
-        rule.waitUntil(timeoutMillis = 5_000) { runCatching { rule.onNodeWithTag("external-app-dialog").assertIsDisplayed() }.isSuccess }
+        try {
+            rule.waitUntil(timeoutMillis = 5_000) {
+                runCatching { rule.onNodeWithTag("external-app-dialog").assertIsDisplayed() }.isSuccess
+            }
+        } catch (failure: ComposeTimeoutException) {
+            var state = ""
+            var navigationBlocked = "none"
+            scenario.onActivity { activity ->
+                val app = activity.application as JuntaFirmaApplication
+                state = "lifecycle=${activity.lifecycle.currentState};shown=${view.isShown};" +
+                    "focus=${view.hasWindowFocus()};barrier=${app.clientCertPreferenceCoordinator.state.value}"
+                navigationBlocked = app.sanitizedLogger.snapshot().lastOrNull { it.contains("event=NAVIGATION_BLOCKED") }
+                    ?: "none"
+            }
+            throw AssertionError("External consent missing after one navigation callback: $state; $navigationBlocked", failure)
+        }
     }
 
     private fun withBrowser(test: (ActivityScenario<MainActivity>, WebView, List<Intent>) -> Unit) {
@@ -139,7 +167,11 @@ class ExternalAppHandoffInstrumentedTest {
                 }
                 rule.waitUntil(timeoutMillis = 15_000) {
                     var ready = false
-                    scenario.onActivity { ready = view.url == local && view.title == "EXTERNAL_LOCAL_READY" && view.progress == 100 && view.hasWindowFocus() }
+                    scenario.onActivity { activity ->
+                        val barrier = (activity.application as JuntaFirmaApplication).clientCertPreferenceCoordinator.state.value
+                        ready = view.url == local && view.title == "EXTERNAL_LOCAL_READY" && view.progress == 100 &&
+                            view.hasWindowFocus() && barrier == ClientCertPreferenceBarrierState.IDLE
+                    }
                     ready && finished.get() && intercepted.get()
                 }
                 test(scenario, view, launches)

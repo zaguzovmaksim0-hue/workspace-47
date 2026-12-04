@@ -79,7 +79,9 @@ class BrowserPopupInstrumentedTest {
             }
             assertEquals(1, views.size)
             rule.onNodeWithTag("browser-popup-window").assertDoesNotExist()
-            rule.onNodeWithText("Cancelar").performClick()
+            var cancelLabel = ""
+            scenario.onActivity { cancelLabel = it.getString(R.string.browser_popup_confirmation_cancel) }
+            rule.onNodeWithText(cancelLabel).performClick()
             rule.onNodeWithTag("browser-popup-confirmation").assertDoesNotExist()
             scenario.onActivity { assertTrue(parent.isShown); assertEquals("PARENT_READY", parent.title) }
         }

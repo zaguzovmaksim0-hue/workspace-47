@@ -17,6 +17,16 @@ on:
         type: boolean
         default: false
         required: false
+      signing_confirmation_only:
+        description: "Diagnostic: run only the original SigningConfirmation TLS scenario"
+        type: boolean
+        default: false
+        required: false
+      instrumentation_swangle:
+        description: "Diagnostic fallback: use ANGLE + SwiftShader for Android instrumentation"
+        type: boolean
+        default: false
+        required: false
 
 permissions:
   contents: read
@@ -313,6 +323,8 @@ jobs:
       - name: Build QA APKs before starting emulator
         run: ./gradlew assembleQa assembleQaAndroidTest --no-daemon --console=plain
       - name: Run QA instrumentation on Android 16 emulator
+        env:
+          JFM_SIGNING_CONFIRMATION_ONLY: ${{ github.event_name == 'workflow_dispatch' && inputs.signing_confirmation_only }}
         uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
           api-level: 36
@@ -321,12 +333,51 @@ jobs:
           profile: pixel_7_pro
           disable-animations: true
           emulator-boot-timeout: 600
+          emulator-options: >-
+            -no-window -gpu ${{ inputs.instrumentation_swangle && 'swangle' || 'swiftshader_indirect' }}
+            -no-snapshot -noaudio -no-boot-anim -feature -Vulkan
+          pre-emulator-launch-script: python3 scripts/ci/capture-android-emulator.py install
           script: bash scripts/run-android-instrumentation-ci.sh
+      - name: Finalize QEMU wait status
+        if: always()
+        shell: bash
+        run: |
+          capture="$RUNNER_TEMP/jfm-qemu"
+          if [[ -f "$capture/start.json" ]]; then
+            for attempt in {1..10}; do
+              [[ ! -s "$capture/exit.json" ]] || break
+              sleep 1
+            done
+            if [[ -s "$capture/exit.json" ]]; then
+              cat "$capture/exit.json"
+            else
+              echo 'QEMU exit status was not observed after runner cleanup.' | tee "$capture/exit-unobserved.txt"
+            fi
+          fi
+      - name: Upload native emulator diagnostics
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: android-qemu-${{ env.VERIFY_REF }}
+          path: ${{ runner.temp }}/jfm-qemu/
+          if-no-files-found: warn
+          retention-days: 1
       - name: Upload instrumentation failure report
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: android-instrumentation-failure-${{ env.VERIFY_REF }}
+          path: |
+            app/build/reports/androidTests/connected/qa/
+            app/build/outputs/androidTest-results/connected/qa/
+          if-no-files-found: error
+          retention-days: 1
+
+      - name: Upload instrumentation results
+        if: success()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: android-instrumentation-results-${{ env.VERIFY_REF }}
           path: |
             app/build/reports/androidTests/connected/qa/
             app/build/outputs/androidTest-results/connected/qa/
@@ -429,7 +480,7 @@ jobs:
       - name: Install Python test dependencies
         run: python -m pip install --disable-pip-version-check --requirement tools/requirements.txt
       - name: Test AutoFirma JavaScript interoperability
-        run: node --test scripts/tests/afirma-interoperability.test.mjs scripts/tests/afirma-des-result.test.mjs scripts/tests/android-instrumentation-harness.test.mjs scripts/tests/afirma-relay.test.mjs
+        run: node --test scripts/tests/afirma-interoperability.test.mjs scripts/tests/afirma-des-result.test.mjs scripts/tests/android-instrumentation-harness.test.mjs scripts/tests/afirma-relay.test.mjs scripts/tests/release-r8-smoke.test.mjs
       - name: Run Python tests
         run: python -m unittest discover -s tools/tests -p 'test_*.py' -v
 
