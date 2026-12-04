@@ -142,14 +142,24 @@ class RealE2eSigningConfirmationInstrumentedTest {
                 "owner-changed" -> ownsRequest.set(false)
             }
             var covering: android.app.AlertDialog? = null
-            if (case == "covered") {
-                scenario.onActivity {
-                    covering = android.app.AlertDialog.Builder(it).setMessage("Synthetic blocking modal").show()
-                }
-                // Let the window manager transfer focus before probing the obscured consent.
-                android.os.SystemClock.sleep(300)
+            var coveringDecor: android.view.View? = null
+            val coveringFocused = CountDownLatch(1)
+            val coveringFocusListener = android.view.ViewTreeObserver.OnWindowFocusChangeListener { focused ->
+                if (focused) coveringFocused.countDown()
             }
             val result = try {
+                if (case == "covered") {
+                    scenario.onActivity {
+                        val dialog = android.app.AlertDialog.Builder(it).setMessage("Synthetic blocking modal").show()
+                        covering = dialog
+                        val decor = checkNotNull(dialog.window).decorView
+                        coveringDecor = decor
+                        decor.viewTreeObserver.addOnWindowFocusChangeListener(coveringFocusListener)
+                        if (decor.hasWindowFocus()) coveringFocused.countDown()
+                    }
+                    assertTrue("Covering window must gain focus before probing consent",
+                        coveringFocused.await(5, TimeUnit.SECONDS))
+                }
                 RealE2eSigningConfirmation.click(
                     activity = activity,
                     requestId = requestId,
@@ -161,7 +171,11 @@ class RealE2eSigningConfirmationInstrumentedTest {
                     timeoutMillis = if (case == "confirm") 5_000 else 1_500,
                 )
             } finally {
-                scenario.onActivity { covering?.dismiss() }
+                scenario.onActivity {
+                    coveringDecor?.viewTreeObserver?.takeIf { it.isAlive }
+                        ?.removeOnWindowFocusChangeListener(coveringFocusListener)
+                    covering?.dismiss()
+                }
             }
             if (case == "confirm") assertTrue(renderedFrames.get() > 2)
             return result to calls.get()

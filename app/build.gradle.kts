@@ -343,6 +343,8 @@ android {
 val javaToolchains = extensions.getByType<org.gradle.jvm.toolchain.JavaToolchainService>()
 
 tasks.withType<Test>().configureEach {
+    // Robolectric resolves Android sandbox SDKs separately from Gradle repositories.
+    systemProperty("robolectric.dependency.repo.url", "https://repo.maven.apache.org/maven2")
     // Robolectric 4.17 needs SharedSecrets for file-descriptor interception on JDK 21.
     jvmArgs("--add-opens=java.base/jdk.internal.access=ALL-UNNAMED")
     javaLauncher.set(

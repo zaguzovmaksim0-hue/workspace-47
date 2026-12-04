@@ -48,7 +48,7 @@ capture_state() {
 finish() {
   local status=$?
   trap - EXIT
-  printf 'test_exit_code=%s\n' "$status" >> "$state_dir/source.txt"
+  printf 'test_exit_code=%s\ntest_exit_at=%s\n' "$status" "$(date -u +%FT%TZ)" >> "$state_dir/source.txt"
   timeout 8s adb devices -l > "$state_dir/after-adb-devices.txt" 2>&1 || true
   timeout 8s adb -e logcat -d -b crash > "$state_dir/after-crash-buffer.txt" 2>&1 || true
   capture_host after

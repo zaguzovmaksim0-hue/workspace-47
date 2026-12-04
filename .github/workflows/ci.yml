@@ -22,6 +22,11 @@ on:
         type: boolean
         default: false
         required: false
+      instrumentation_swangle:
+        description: "Diagnostic fallback: use ANGLE + SwiftShader for Android instrumentation"
+        type: boolean
+        default: false
+        required: false
 
 permissions:
   contents: read
@@ -328,7 +333,35 @@ jobs:
           profile: pixel_7_pro
           disable-animations: true
           emulator-boot-timeout: 600
+          emulator-options: >-
+            -no-window -gpu ${{ inputs.instrumentation_swangle && 'swangle' || 'swiftshader_indirect' }}
+            -no-snapshot -noaudio -no-boot-anim -feature -Vulkan
+          pre-emulator-launch-script: python3 scripts/ci/capture-android-emulator.py install
           script: bash scripts/run-android-instrumentation-ci.sh
+      - name: Finalize QEMU wait status
+        if: always()
+        shell: bash
+        run: |
+          capture="$RUNNER_TEMP/jfm-qemu"
+          if [[ -f "$capture/start.json" ]]; then
+            for attempt in {1..10}; do
+              [[ ! -s "$capture/exit.json" ]] || break
+              sleep 1
+            done
+            if [[ -s "$capture/exit.json" ]]; then
+              cat "$capture/exit.json"
+            else
+              echo 'QEMU exit status was not observed after runner cleanup.' | tee "$capture/exit-unobserved.txt"
+            fi
+          fi
+      - name: Upload native emulator diagnostics
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: android-qemu-${{ env.VERIFY_REF }}
+          path: ${{ runner.temp }}/jfm-qemu/
+          if-no-files-found: warn
+          retention-days: 1
       - name: Upload instrumentation failure report
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
