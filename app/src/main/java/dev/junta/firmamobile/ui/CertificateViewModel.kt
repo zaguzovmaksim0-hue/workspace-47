@@ -279,9 +279,9 @@ class CertificateViewModel(
             expiresAt = expiresAt,
             observedAtMonotonicNanos = lease.observedAtMonotonicNanos,
         )
-        ensureActive()
+        currentCoroutineContext().ensureActive()
         if (!persisted && !clearFailedPersistence(locked)) return
-        ensureActive()
+        currentCoroutineContext().ensureActive()
         session.unlock(result.identity, lease)
         restoreSuppressed = false
         mutableState.value = CertificateUiState.Unlocked(
