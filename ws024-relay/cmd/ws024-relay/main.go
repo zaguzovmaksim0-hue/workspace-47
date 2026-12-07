@@ -73,7 +73,7 @@ type application struct {
 }
 
 type connectionServer interface {
-	ServeConn(context.Context, net.Conn) error
+	ServeConnWithRelease(context.Context, net.Conn, func()) error
 }
 
 type credentialFileDocument struct {
@@ -357,11 +357,20 @@ func serve(ctx context.Context, listener net.Listener, server connectionServer, 
 		return nil
 	}
 	slots := make(chan struct{}, maxActiveConnections)
+	// A separate cap bounds workers still finalizing audit after releasing
+	// their active connection slot. Audit cannot create an unbounded queue.
+	workers := make(chan struct{}, 2*maxActiveConnections)
 
 	for {
 		select {
+		case workers <- struct{}{}:
+		case <-sessionsCtx.Done():
+			return stopped()
+		}
+		select {
 		case slots <- struct{}{}:
 		case <-sessionsCtx.Done():
+			<-workers
 			return stopped()
 		}
 
@@ -369,6 +378,7 @@ func serve(ctx context.Context, listener net.Listener, server connectionServer, 
 		acceptedAt := time.Now()
 		if err != nil {
 			<-slots
+			<-workers
 			if sessionsCtx.Err() != nil {
 				return stopped()
 			}
@@ -377,6 +387,7 @@ func serve(ctx context.Context, listener net.Listener, server connectionServer, 
 		if sessionsCtx.Err() != nil {
 			_ = connection.Close()
 			<-slots
+			<-workers
 			return stopped()
 		}
 		connectionCtx, cancelConnection := context.WithDeadline(sessionsCtx, acceptedAt.Add(sessionDuration))
@@ -384,8 +395,16 @@ func serve(ctx context.Context, listener net.Listener, server connectionServer, 
 		go func() {
 			defer sessions.Done()
 			defer cancelConnection()
-			defer func() { <-slots }()
-			if err := server.ServeConn(connectionCtx, connection); errors.Is(err, relay.ErrServerAudit) {
+			defer func() { <-workers }()
+			var once sync.Once
+			release := func() {
+				once.Do(func() {
+					cancelConnection()
+					<-slots
+				})
+			}
+			defer release()
+			if err := server.ServeConnWithRelease(connectionCtx, connection, release); errors.Is(err, relay.ErrServerAudit) {
 				auditFailed.Store(true)
 				cancel(relay.ErrServerAudit)
 				_ = listener.Close()

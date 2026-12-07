@@ -184,6 +184,20 @@ func validServerConfig(config ServerConfig, pump PumpFunc, now func() time.Time)
 
 // ServeConn processes exactly one accepted raw TCP connection.
 func (server *Server) ServeConn(ctx context.Context, raw net.Conn) error {
+	return server.ServeConnWithRelease(ctx, raw, func() {})
+}
+
+// ServeConnWithRelease releases the caller's active-connection slot after
+// session teardown, before recording the audit outcome. The callback must
+// return promptly; it is called exactly once, including on early rejection.
+func (server *Server) ServeConnWithRelease(ctx context.Context, raw net.Conn, releaseConnection func()) error {
+	var once sync.Once
+	release := func() {
+		if releaseConnection != nil {
+			once.Do(releaseConnection)
+		}
+	}
+	defer release()
 	if server == nil || ctx == nil || raw == nil {
 		return errServerConnection
 	}
@@ -194,6 +208,14 @@ func (server *Server) ServeConn(ctx context.Context, raw net.Conn) error {
 	}
 
 	started := server.now()
+	result, pump, primary := server.serveSession(ctx, raw, peer)
+	release()
+	return server.finish(started, result, pump, primary)
+}
+
+// All session-owned resources are scoped to this function, never to the
+// potentially blocking audit operation performed by ServeConnWithRelease.
+func (server *Server) serveSession(ctx context.Context, raw net.Conn, peer netip.Addr) (AuditResultCode, PumpResult, error) {
 	ctx, cancelSession := context.WithTimeoutCause(ctx, server.pumpLimits.MaxSessionDuration, errPumpSessionDuration)
 	defer cancelSession()
 	sessionDeadline, _ := ctx.Deadline()
@@ -204,16 +226,16 @@ func (server *Server) ServeConn(ctx context.Context, raw net.Conn) error {
 	defer stopCancellation()
 
 	if err := downstream.SetDeadline(earlierDeadline(server.now().Add(server.handshakeTimeout), sessionDeadline)); err != nil {
-		return server.finish(started, AuditResultProtocolRejected, PumpResult{}, errServerTLS)
+		return AuditResultProtocolRejected, PumpResult{}, errServerTLS
 	}
 	if err := outerTLS.HandshakeContext(ctx); err != nil {
-		return server.finish(started, AuditResultProtocolRejected, PumpResult{}, errServerTLS)
+		return AuditResultProtocolRejected, PumpResult{}, errServerTLS
 	}
 	if outerTLS.ConnectionState().NegotiatedProtocol != "http/1.1" {
-		return server.finish(started, AuditResultProtocolRejected, PumpResult{}, errServerALPN)
+		return AuditResultProtocolRejected, PumpResult{}, errServerALPN
 	}
 	if err := downstream.SetDeadline(earlierDeadline(server.now().Add(server.connectHeaderTimeout), sessionDeadline)); err != nil {
-		return server.finish(started, AuditResultProtocolRejected, PumpResult{}, errServerProtocol)
+		return AuditResultProtocolRejected, PumpResult{}, errServerProtocol
 	}
 
 	headerBuffer := make([]byte, maximumHeaderBytes)
@@ -221,11 +243,11 @@ func (server *Server) ServeConn(ctx context.Context, raw net.Conn) error {
 	request, reader, err := readOwnedCONNECT(downstream, headerBuffer)
 	if err != nil {
 		_ = server.writeResponse(downstream, sessionDeadline, badRequestResponse)
-		return server.finish(started, AuditResultProtocolRejected, PumpResult{}, errServerProtocol)
+		return AuditResultProtocolRejected, PumpResult{}, errServerProtocol
 	}
 	if err := downstream.SetDeadline(sessionDeadline); err != nil {
 		clear(request.Credential)
-		return server.finish(started, AuditResultInternalFailure, PumpResult{}, errServerConnection)
+		return AuditResultInternalFailure, PumpResult{}, errServerConnection
 	}
 	credential := request.Credential
 	request.Credential = nil
@@ -234,13 +256,13 @@ func (server *Server) ServeConn(ctx context.Context, raw net.Conn) error {
 	credential = nil
 	if verifyErr != nil {
 		_ = server.writeResponse(downstream, sessionDeadline, unauthorizedResponse)
-		return server.finish(started, AuditResultCredentialRejected, PumpResult{}, errServerCredential)
+		return AuditResultCredentialRejected, PumpResult{}, errServerCredential
 	}
 
 	release, admitErr := server.admissionController.Admit(ctx, grant.ID, peer)
 	if admitErr != nil || release == nil {
 		_ = server.writeResponse(downstream, sessionDeadline, tooManyRequestsResponse)
-		return server.finish(started, AuditResultAdmissionRejected, PumpResult{}, errServerAdmission)
+		return AuditResultAdmissionRejected, PumpResult{}, errServerAdmission
 	}
 	defer release()
 
@@ -252,22 +274,22 @@ func (server *Server) ServeConn(ctx context.Context, raw net.Conn) error {
 			_ = upstreamRaw.Close()
 		}
 		_ = server.writeResponse(downstream, sessionDeadline, badGatewayResponse)
-		return server.finish(started, AuditResultUpstreamUnavailable, PumpResult{}, errServerUpstream)
+		return AuditResultUpstreamUnavailable, PumpResult{}, errServerUpstream
 	}
 	upstream := &onceCloseConn{Conn: upstreamRaw}
 	defer upstream.Close()
 
 	if err := server.writeResponse(downstream, sessionDeadline, successConnectResponse); err != nil {
-		return server.finish(started, AuditResultInternalFailure, PumpResult{}, errServerResponse)
+		return AuditResultInternalFailure, PumpResult{}, errServerResponse
 	}
 	pumpResult, pumpErr := server.pump(ctx, downstream, reader, upstream, server.pumpLimits)
 	if errors.Is(context.Cause(ctx), errPumpSessionDuration) || !server.now().Before(sessionDeadline) {
 		pumpErr = errPumpSessionDuration
 	}
 	if pumpErr != nil {
-		return server.finish(started, auditResultForPumpError(pumpErr), pumpResult, errServerPump)
+		return auditResultForPumpError(pumpErr), pumpResult, errServerPump
 	}
-	return server.finish(started, AuditResultSuccess, pumpResult, nil)
+	return AuditResultSuccess, pumpResult, nil
 }
 
 func (server *Server) finish(

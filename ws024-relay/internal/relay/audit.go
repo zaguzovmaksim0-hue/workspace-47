@@ -119,7 +119,13 @@ func (record AuditRecord) valid() bool {
 const auditWriteTimeout = 2 * time.Second
 
 // SafeAudit serializes complete JSON lines and fails closed on a stalled sink.
-// At most one writer goroutine can remain stuck in an arbitrary io.Writer.
+// A sink implementing SetWriteDeadline(time.Time) error should honor the
+// absolute deadline for pending and future writes. An io.Closer sink must
+// support concurrent Close and Write, with prompt Close interrupting writes.
+// SafeAudit owns the sink on failure and may close it permanently. Arbitrary
+// plain io.Writer sinks cannot be interrupted; at most one worker remains stuck.
+// A nonconforming Closer may also strand the single cancellation goroutine,
+// but cannot keep Record callers waiting or permit another write.
 type SafeAudit struct {
 	writer   io.Writer
 	gate     chan struct{}
@@ -143,6 +149,16 @@ func (audit *SafeAudit) fail() error {
 	return errAuditWrite
 }
 
+// interrupt is called only by the owner of the in-flight write, after the
+// failure latch is closed. Deadline-capable writers already have a deadline;
+// Close also handles sinks that do not support write deadlines (e.g. pipes).
+func (audit *SafeAudit) interrupt() {
+	if closer, ok := audit.writer.(io.Closer); ok {
+		// Do not let a broken Close implementation hold the audit gate.
+		go func() { _ = closer.Close() }()
+	}
+}
+
 func (audit *SafeAudit) Record(record AuditRecord) error {
 	if audit == nil || nilInterface(audit.writer) || audit.gate == nil {
 		return errInvalidAuditWriter
@@ -152,7 +168,8 @@ func (audit *SafeAudit) Record(record AuditRecord) error {
 		return err
 	}
 	encoded = append(encoded, '\n')
-	timer := time.NewTimer(audit.timeout)
+	deadline := time.Now().Add(audit.timeout)
+	timer := time.NewTimer(time.Until(deadline))
 	defer stopTimer(timer)
 	select {
 	case <-audit.failed:
@@ -172,14 +189,36 @@ func (audit *SafeAudit) Record(record AuditRecord) error {
 	}
 	done := make(chan error, 1)
 	go func() {
-		_, writeErr := writeAll(audit.writer, encoded)
-		clear(encoded)
-		done <- writeErr
+		var writeErr error
+		defer func() {
+			clear(encoded)
+			done <- writeErr
+		}()
+		if sink, ok := audit.writer.(interface{ SetWriteDeadline(time.Time) error }); ok {
+			// Some io.Closer implementations (notably regular files) expose
+			// this method but do not support deadlines. Close is the fallback.
+			if err := sink.SetWriteDeadline(deadline); err != nil {
+				if _, ok := audit.writer.(io.Closer); !ok {
+					writeErr = err
+					return
+				}
+			}
+		}
+		select {
+		case <-audit.failed:
+			writeErr = errAuditWrite
+			return
+		default:
+		}
+		_, writeErr = writeAll(audit.writer, encoded)
 	}()
 	select {
 	case <-timer.C:
-		return audit.fail()
+		err := audit.fail()
+		audit.interrupt()
+		return err
 	case <-audit.failed:
+		audit.interrupt()
 		return errAuditWrite
 	case writeErr := <-done:
 		if writeErr != nil {
