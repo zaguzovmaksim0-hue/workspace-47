@@ -18,6 +18,8 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.setMain
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import kotlin.random.Random
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -133,6 +135,70 @@ class PortalCatalogViewModelTest {
             assertEquals(CatalogLocationState.IDLE, model.state.value.locationState)
             collection.cancel()
         } finally { Dispatchers.resetMain() }
+    }
+
+    @Test
+    fun `quick filters keep flat unique matches and stored recent order`() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            val store = FakeCatalogPreferencesStore()
+            val model = PortalCatalogViewModel(repository, store, RegionDetector { RegionDetectionResult.Unavailable },
+                computationDispatcher = StandardTestDispatcher(testScheduler))
+            val collection = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { model.state.collect() }
+            advanceUntilIdle()
+            val allSections = model.state.value.sections
+            val ids = repository.portals().take(3).map { it.portalId }
+            model.selectFilter(PortalCatalogFilter.FAVORITES)
+            advanceUntilIdle()
+            assertTrue(model.state.value.sections.isEmpty())
+            model.toggleFavorite(ids[1])
+            model.recordOpened(ids[0])
+            model.recordOpened(ids[2])
+            model.recordOpened(ids[0])
+            advanceUntilIdle()
+            assertEquals(listOf(ids[1]), model.state.value.sections.single().items.map { it.portalId })
+            model.selectFilter(PortalCatalogFilter.RECENT)
+            advanceUntilIdle()
+            assertEquals(listOf(ids[0], ids[2]), model.state.value.sections.single().items.map { it.portalId })
+            model.updateSearchText("no-synthetic-match")
+            advanceUntilIdle()
+            assertTrue(model.state.value.sections.isEmpty())
+            model.updateSearchText("x".repeat(200))
+            advanceUntilIdle()
+            assertEquals(160, model.state.value.searchText.length)
+            model.updateSearchText("")
+            model.selectFilter(PortalCatalogFilter.ALL)
+            advanceUntilIdle()
+            assertEquals(PortalCatalogFilter.ALL, model.state.value.filter)
+            assertEquals(
+                allSections.flatMap { it.items }.map { it.portalId }.toSet(),
+                model.state.value.sections.flatMap { it.items }.map { it.portalId }.toSet(),
+            )
+            collection.cancel()
+        } finally { Dispatchers.resetMain() }
+    }
+
+    @Test
+    fun `seeded filtered sections never duplicate portals in 500 cases`() {
+        val random = Random(20261207)
+        val all = repository.portals()
+        repeat(500) {
+            val region = PortalRegionCode.entries.random(random)
+            val favorites = all.shuffled(random).take(random.nextInt(10)).map { it.portalId }.toSet()
+            val recent = all.shuffled(random).take(random.nextInt(9)).map { it.portalId }
+            val filter = listOf(PortalCatalogFilter.FAVORITES, PortalCatalogFilter.RECENT).random(random)
+            val query = PortalCatalogQuery(
+                searchText = listOf("", "sede", "firma electrónica", "missing").random(random),
+                selectedRegion = region, filter = filter, favoritePortalIds = favorites, recentPortalIds = recent,
+            )
+            val matches = repository.portals(query)
+            val sections = buildFilteredPortalSections(matches, query)
+            val ids = sections.flatMap { it.items }.map { it.portalId }
+            assertEquals(matches.map { it.portalId }, ids)
+            assertEquals(ids.distinct(), ids)
+            assertEquals(if (ids.isEmpty()) 0 else 1, sections.size)
+            if (filter == PortalCatalogFilter.RECENT) assertEquals(recent.filter { it in ids }, ids)
+        }
     }
 
     private class FakeCatalogPreferencesStore : CatalogPreferencesStore {

@@ -29,14 +29,14 @@ internal class CatalogSearchIndex<T>(
     private val orders = ConcurrentHashMap<Int, List<Indexed<T>>>()
 
     fun find(search: String, selectedRegion: Int?, accepts: (T) -> Boolean = { true }): List<T> {
-        val needle = normalize(search)
+        val tokens = normalize(search).split(catalogSearchWhitespace).filter(String::isNotEmpty)
         val selected = selectedRegion?.takeIf { it != 0 && it in groups } ?: 0
         val ordered = orders.getOrPut(selected) {
             val regionOrder = if (selected == 0) regions else listOf(selected) + regions.filterNot { it == selected }
             Collections.unmodifiableList(regionOrder.flatMap { groups.getValue(it) })
         }
         return ordered.asSequence()
-            .filter { accepts(it.value) && (needle.isEmpty() || it.fields.any { field -> needle in field }) }
+            .filter { row -> accepts(row.value) && tokens.all { token -> row.fields.any { token in it } } }
             .map { it.value }.toList()
     }
 
@@ -49,6 +49,7 @@ internal class CatalogSearchIndex<T>(
     }
 }
 
+private val catalogSearchWhitespace = Regex("[\\s\\p{Z}]+")
 private val catalogCombiningMarks = Regex("\\p{M}+")
 internal fun normalizeCatalogSearch(value: String): String = Normalizer.normalize(value, Normalizer.Form.NFD)
     .replace(catalogCombiningMarks, "").lowercase(Locale.ROOT).trim()

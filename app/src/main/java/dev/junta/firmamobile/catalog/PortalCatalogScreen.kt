@@ -108,6 +108,7 @@ fun PortalCatalogScreen(
     onUserMessageShown: () -> Unit,
     onOpenPublicWeb: ((java.net.URI) -> Unit)? = null,
     onOpenUniversalPortal: ((PortalCatalogItem) -> Unit)? = null,
+    onSelectFilter: (PortalCatalogFilter) -> Unit = {},
 ) {
     var regionPickerVisible by rememberSaveable { mutableStateOf(false) }
     var portalOptions by remember { mutableStateOf<PortalCatalogItem?>(null) }
@@ -131,6 +132,7 @@ fun PortalCatalogScreen(
             onBackToCertificate = onBackToCertificate,
             onChangeRegion = { regionPickerVisible = true },
             onShowPortalOptions = { portalOptions = it },
+            onSelectFilter = onSelectFilter,
         )
         CatalogSnackbarHost(
             snackbarHostState,
@@ -503,6 +505,7 @@ private fun CatalogScreenContent(
     onBackToCertificate: () -> Unit,
     onChangeRegion: () -> Unit,
     onShowPortalOptions: (PortalCatalogItem) -> Unit,
+    onSelectFilter: (PortalCatalogFilter) -> Unit,
 ) {
     val focusManager = LocalFocusManager.current
     val listState = rememberLazyListState()
@@ -533,10 +536,10 @@ private fun CatalogScreenContent(
             onHideKeyboard = { focusManager.clearFocus() },
             onBackToCertificate = onBackToCertificate,
             onChangeRegion = onChangeRegion,
+            onSelectFilter = onSelectFilter,
         )
         CatalogResults(
             state = state,
-            searching = searching,
             expandedSectionKeys = expandedSectionKeys,
             actions = CatalogSectionActions(
                 onToggleSection = { key ->
@@ -552,6 +555,10 @@ private fun CatalogScreenContent(
                 onShowPortalOptions = onShowPortalOptions,
             ),
             showFooterCopy = onOpenUniversalPortal != null,
+            onResetFilter = {
+                onSelectFilter(PortalCatalogFilter.ALL)
+                syncedAddress.resetSearch()
+            },
         )
     }
 }
@@ -567,6 +574,12 @@ private class SyncedCatalogAddressInput(
     fun update(value: CatalogAddressInput) {
         locallyEdited.value = true
         state.value = value
+    }
+
+    fun resetSearch() {
+        // A filter reset must not consume a transient manual URL draft.
+        if (!looksLikeCatalogAddress(input.text)) update(input.clear())
+        emitSearchText("")
     }
 
     fun emitSearchText(value: String) {
@@ -654,6 +667,7 @@ private fun LazyListScope.CatalogTopItems(
     onHideKeyboard: () -> Unit,
     onBackToCertificate: () -> Unit,
     onChangeRegion: () -> Unit,
+    onSelectFilter: (PortalCatalogFilter) -> Unit,
 ) {
     item(key = "catalog-header", contentType = "catalog-header") {
         val sections = state.sections
@@ -680,22 +694,26 @@ private fun LazyListScope.CatalogTopItems(
             modifier = Modifier.padding(top = 14.dp),
         )
     }
+    item(key = "catalog-filters", contentType = "catalog-filters") {
+        CatalogQuickFilters(state.filter, onSelectFilter)
+    }
 }
 
 @Suppress("FunctionNaming")
 private fun LazyListScope.CatalogResults(
     state: PortalCatalogUiState,
-    searching: Boolean,
     expandedSectionKeys: Set<String>,
     actions: CatalogSectionActions,
     showFooterCopy: Boolean,
+    onResetFilter: () -> Unit,
 ) {
     when {
         state.catalogLoading -> CatalogLoadingItem()
-        state.sections.isEmpty() -> CatalogEmptyItem()
+        state.sections.isEmpty() -> CatalogEmptyItem(state.filter, onResetFilter)
+        state.filter != PortalCatalogFilter.ALL -> catalogFlatRows(state, actions)
         else -> CatalogSections(
             state = state,
-            searching = searching,
+            searching = state.searchText.isNotBlank(),
             expandedSectionKeys = expandedSectionKeys,
             actions = actions,
         )
@@ -713,13 +731,9 @@ private fun LazyListScope.CatalogLoadingItem() {
 }
 
 @Suppress("FunctionNaming")
-private fun LazyListScope.CatalogEmptyItem() {
+private fun LazyListScope.CatalogEmptyItem(filter: PortalCatalogFilter, onResetFilter: () -> Unit) {
     item(key = "catalog-empty", contentType = "catalog-empty") {
-        CatalogEmptyNotice(
-            title = stringResource(R.string.catalog_empty_title),
-            text = stringResource(R.string.catalog_empty_copy),
-            modifier = Modifier.padding(top = 22.dp),
-        )
+        CatalogFilterEmptyNotice(filter, onResetFilter)
     }
 }
 
@@ -795,7 +809,7 @@ private fun LazyListScope.CatalogSection(
     }
 }
 
-private data class CatalogSectionActions(
+internal data class CatalogSectionActions(
     val onToggleSection: (String) -> Unit,
     val onToggleFavorite: (PortalId) -> Unit,
     val onOpenPortal: (PortalCatalogItem) -> Unit,

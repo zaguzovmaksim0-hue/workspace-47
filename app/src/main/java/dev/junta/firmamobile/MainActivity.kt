@@ -444,6 +444,7 @@ class MainActivity : ComponentActivity() {
                             },
                             onDismissLocationMessage = catalogViewModel::dismissLocationMessage,
                             onToggleFavorite = catalogViewModel::toggleFavorite,
+                            onSelectFilter = catalogViewModel::selectFilter,
                             onBackToCertificate = { navigation.showCertificate() },
                             onOpenPortal = { item ->
                                 when (val target = catalogRepository.resolveOpenTarget(item)) {

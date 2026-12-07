@@ -4,7 +4,6 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.keyframes
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -31,7 +30,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
@@ -66,7 +64,7 @@ private const val STAR_POP_DIP = 0.92f
 
 /**
  * One catalog row: the verification LED, name, organisation and domain open the site; the star
- * key keeps it at hand. Rare options stay behind long-press and the accessibility menu.
+ * key keeps it at hand. A separate options key also opens the long-press/accessibility menu.
  */
 @Suppress("LongParameterList", "FunctionNaming")
 @Composable
@@ -79,32 +77,33 @@ internal fun CatalogPortalCard(
     modifier: Modifier = Modifier,
 ) {
     val optionsLabel = stringResource(R.string.catalog_site_options)
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .pointerInput(portal.portalId, onOptions) {
-                detectTapGestures(onLongPress = { onOptions(portal) })
-            }
-            .semantics {
-                customActions = listOf(
-                    CustomAccessibilityAction(optionsLabel) { onOptions(portal); true },
+    Box(modifier = modifier.fillMaxWidth()) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                modifier = Modifier.weight(1f)
+                    .semantics {
+                        customActions = listOf(
+                            CustomAccessibilityAction(optionsLabel) { onOptions(portal); true },
+                        )
+                    }
+                    .testTag("catalog-card-${portal.portalId.value}"),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                CatalogPortalOpenSurface(
+                    portal = portal,
+                    optionsLabel = optionsLabel,
+                    onOpen = { onOpen(portal) },
+                    onOptions = { onOptions(portal) },
+                    modifier = Modifier.weight(1f),
+                )
+                CatalogFavoriteStar(
+                    isFavorite = isFavorite,
+                    onToggle = { onToggleFavorite(portal) },
+                    modifier = Modifier.testTag("catalog-favorite-${portal.portalId.value}"),
                 )
             }
-            .testTag("catalog-card-${portal.portalId.value}"),
-    ) {
-        CatalogPortalOpenSurface(
-            portal = portal,
-            optionsLabel = optionsLabel,
-            onOpen = { onOpen(portal) },
-            onOptions = { onOptions(portal) },
-        )
-        CatalogFavoriteStar(
-            isFavorite = isFavorite,
-            onToggle = { onToggleFavorite(portal) },
-            modifier = Modifier
-                .align(Alignment.CenterEnd)
-                .testTag("catalog-favorite-${portal.portalId.value}"),
-        )
+            CatalogPortalOptionsKey(portal, optionsLabel) { onOptions(portal) }
+        }
         FirmaDivider(modifier = Modifier.align(Alignment.BottomCenter))
     }
 }
@@ -117,12 +116,12 @@ private fun CatalogPortalOpenSurface(
     optionsLabel: String,
     onOpen: () -> Unit,
     onOptions: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val verified = portal.supportStatus == PortalSupportStatus.VERIFIED_E2E
     val ink = if (portal.canOpen) JuntaInk else JuntaMutedInk
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
+        modifier = modifier
             .heightIn(min = 72.dp)
             .combinedClickable(
                 interactionSource = remember { MutableInteractionSource() },
@@ -135,7 +134,7 @@ private fun CatalogPortalOpenSurface(
                 onClick = onOpen,
             )
             .testTag("catalog-open-${portal.portalId.value}")
-            .padding(start = 2.dp, top = 14.dp, end = 58.dp, bottom = 14.dp),
+            .padding(start = 2.dp, top = 14.dp, end = 4.dp, bottom = 14.dp),
     ) {
         FirmaLed(
             state = if (verified) FirmaLedState.ON else FirmaLedState.OFF,
@@ -144,6 +143,26 @@ private fun CatalogPortalOpenSurface(
         )
         Spacer(modifier = Modifier.width(16.dp))
         CatalogPortalTexts(portal, ink, modifier = Modifier.weight(1f))
+    }
+}
+
+@Composable
+private fun CatalogPortalOptionsKey(portal: PortalCatalogItem, label: String, onClick: () -> Unit) {
+    FirmaCompactKey(
+        onClick = onClick,
+        style = FirmaKeyStyle.LIGHT,
+        shape = CircleShape,
+        faceModifier = Modifier.size(width = 38.dp, height = 41.dp),
+        modifier = Modifier.testTag("catalog-options-${portal.portalId.value}").semantics {
+            contentDescription = label
+        },
+    ) {
+        Icon(
+            painter = painterResource(R.drawable.ic_browser_more),
+            contentDescription = null,
+            tint = JuntaMutedInk,
+            modifier = Modifier.size(19.dp),
+        )
     }
 }
 

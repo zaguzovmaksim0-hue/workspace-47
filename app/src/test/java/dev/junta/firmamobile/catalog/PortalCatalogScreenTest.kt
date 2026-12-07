@@ -969,6 +969,102 @@ class PortalCatalogScreenTest {
         }
     }
 
+    @Test
+    @Config(qualifiers = "es-rES-w600dp-h2000dp")
+    fun quickFilterChipsSwitchBetweenGroupedAndFlatRows() {
+        val portals = repository.portals().take(2)
+        val favorites = setOf(portals[0].portalId)
+        val recent = portals.reversed().map { it.portalId }
+        var filter by mutableStateOf(PortalCatalogFilter.ALL)
+        rule.setContent {
+            JuntaFirmaTheme {
+                PortalCatalogScreen(
+                    state = stateFor(favoritePortalIds = favorites, recentPortalIds = recent, filter = filter),
+                    onSearchTextChange = {}, onSelectRegion = {}, onUseLocation = {},
+                    onOpenLocationSettings = {}, onOpenAppSettings = {}, onDismissLocationMessage = {},
+                    onToggleFavorite = {}, onOpenPortal = {}, onBackToCertificate = {},
+                    onUserMessageShown = {}, onSelectFilter = { filter = it },
+                )
+            }
+        }
+        assertFilterSelected(PortalCatalogFilter.ALL)
+        rule.onNodeWithTag("catalog-filter-FAVORITES").performClick()
+        assertFilterSelected(PortalCatalogFilter.FAVORITES)
+        rule.onNodeWithTag("catalog-open-${portals[0].portalId.value}").assertIsDisplayed()
+        rule.onNodeWithTag("catalog-open-${portals[1].portalId.value}").assertDoesNotExist()
+        rule.onNodeWithText("Favoritos").assertDoesNotExist()
+
+        rule.onNodeWithTag("catalog-filter-RECENT").performClick()
+        assertFilterSelected(PortalCatalogFilter.RECENT)
+        val first = rule.onNodeWithTag("catalog-open-${portals[1].portalId.value}").fetchSemanticsNode()
+        val second = rule.onNodeWithTag("catalog-open-${portals[0].portalId.value}").fetchSemanticsNode()
+        assertTrue(first.boundsInRoot.top < second.boundsInRoot.top)
+        rule.onNodeWithText("Recientes").assertDoesNotExist()
+
+        rule.onNodeWithTag("catalog-filter-ALL").performClick()
+        assertFilterSelected(PortalCatalogFilter.ALL)
+        rule.onNodeWithText("Favoritos").assertIsDisplayed()
+    }
+
+    @Test
+    @Config(qualifiers = "es-rES-w600dp-h2000dp")
+    fun emptyQuickFilterCanResetToAllAndClearSearch() {
+        var filter by mutableStateOf(PortalCatalogFilter.FAVORITES)
+        var search by mutableStateOf("missing synthetic portal")
+        rule.setContent {
+            JuntaFirmaTheme {
+                PortalCatalogScreen(
+                    state = stateFor(searchText = search, filter = filter),
+                    onSearchTextChange = { search = it }, onSelectRegion = {}, onUseLocation = {},
+                    onOpenLocationSettings = {}, onOpenAppSettings = {}, onDismissLocationMessage = {},
+                    onToggleFavorite = {}, onOpenPortal = {}, onBackToCertificate = {},
+                    onUserMessageShown = {}, onSelectFilter = { filter = it },
+                )
+            }
+        }
+        assertFilterSelected(PortalCatalogFilter.FAVORITES)
+        rule.onNodeWithTag("catalog-filter-reset").assertIsDisplayed()
+        rule.onNodeWithTag("catalog-filter-RECENT").performClick()
+        assertFilterSelected(PortalCatalogFilter.RECENT)
+        rule.onNodeWithTag("catalog-filter-reset").performClick()
+        assertFilterSelected(PortalCatalogFilter.ALL)
+        rule.runOnIdle { assertEquals("", search) }
+        rule.onNodeWithTag("catalog-filter-reset").assertDoesNotExist()
+    }
+
+    @Test
+    @Config(qualifiers = "es-rES-w600dp-h2000dp")
+    fun resetFilterPreservesTransientManualAddress() {
+        var filter by mutableStateOf(PortalCatalogFilter.FAVORITES)
+        var search by mutableStateOf("")
+        val opened = mutableListOf<java.net.URI>()
+        val raw = "portal.example/a%2Fb?token=one+x#part"
+        rule.setContent {
+            JuntaFirmaTheme {
+                PortalCatalogScreen(
+                    state = stateFor(searchText = search, filter = filter),
+                    onSearchTextChange = { search = it }, onSelectRegion = {}, onUseLocation = {},
+                    onOpenLocationSettings = {}, onOpenAppSettings = {}, onDismissLocationMessage = {},
+                    onToggleFavorite = {}, onOpenPortal = {}, onBackToCertificate = {},
+                    onUserMessageShown = {}, onSelectFilter = { filter = it },
+                    onOpenPublicWeb = { opened += it },
+                )
+            }
+        }
+        rule.onNodeWithTag("public-web-address").performTextReplacement(raw)
+        rule.onNodeWithTag("catalog-filter-reset").performClick()
+        assertFilterSelected(PortalCatalogFilter.ALL)
+        rule.onNodeWithTag("public-web-address").assertTextContains(raw)
+        rule.runOnIdle { assertTrue(opened.isEmpty()); assertEquals("", search) }
+        rule.onNodeWithTag("public-web-open-confirm").performClick()
+        rule.runOnIdle { assertEquals(listOf(java.net.URI("https://$raw")), opened) }
+    }
+
+    private fun assertFilterSelected(filter: PortalCatalogFilter) {
+        val config = rule.onNodeWithTag("catalog-filter-${filter.name}").fetchSemanticsNode().config
+        assertTrue(config[SemanticsProperties.Selected])
+    }
+
     private fun setMutableCatalogContent(
         state: () -> PortalCatalogUiState,
         onSearchTextChange: (String) -> Unit,
@@ -1005,27 +1101,23 @@ class PortalCatalogScreenTest {
         selectedRegion: PortalRegionCode = PortalRegionCode.SPAIN,
         favoritePortalIds: Set<PortalId> = emptySet(),
         recentPortalIds: List<PortalId> = emptyList(),
+        filter: PortalCatalogFilter = PortalCatalogFilter.ALL,
     ): PortalCatalogUiState {
-        val items = repository.portals(
-            PortalCatalogQuery(
-                searchText = searchText,
-                selectedRegion = selectedRegion,
-                favoritePortalIds = favoritePortalIds,
-                recentPortalIds = recentPortalIds,
-            ),
+        val query = PortalCatalogQuery(
+            searchText = searchText,
+            selectedRegion = selectedRegion,
+            favoritePortalIds = favoritePortalIds,
+            recentPortalIds = recentPortalIds,
+            filter = filter,
         )
+        val items = repository.portals(query)
         return PortalCatalogUiState(
             searchText = searchText,
             selectedRegion = selectedRegion,
             favoritePortalIds = favoritePortalIds,
             recentPortalIds = recentPortalIds,
-            sections = buildPersonalizedPortalSections(
-                items = items,
-                selectedRegion = selectedRegion,
-                favoritePortalIds = favoritePortalIds,
-                recentPortalIds = recentPortalIds,
-                searching = searchText.isNotBlank(),
-            ),
+            filter = filter,
+            sections = buildFilteredPortalSections(items, query),
         )
     }
 

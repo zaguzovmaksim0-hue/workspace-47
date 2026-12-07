@@ -53,6 +53,7 @@ data class PortalCatalogUiState(
     val locationState: CatalogLocationState = CatalogLocationState.IDLE,
     val userMessage: CatalogUserMessage? = null,
     val catalogLoading: Boolean = false,
+    val filter: PortalCatalogFilter = PortalCatalogFilter.ALL,
 )
 
 class PortalCatalogViewModel(
@@ -62,6 +63,7 @@ class PortalCatalogViewModel(
     computationDispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) : ViewModel() {
     private val searchText = MutableStateFlow("")
+    private val filter = MutableStateFlow(PortalCatalogFilter.ALL)
     private val locationState = MutableStateFlow(CatalogLocationState.IDLE)
     private var detectionJob: Job? = null
     private val userMessage = MutableStateFlow<CatalogUserMessage?>(null)
@@ -71,27 +73,23 @@ class PortalCatalogViewModel(
     private val content = combine(
         preferencesStore.preferences(repository.portalIds),
         searchText,
-    ) { preferences, search ->
-        val items = repository.portals(
-            PortalCatalogQuery(
-                searchText = search,
-                favoritePortalIds = preferences.favoritePortalIds,
-                recentPortalIds = preferences.recentPortalIds,
-                selectedRegion = preferences.selectedRegion,
-            ),
+        filter,
+    ) { preferences, search, activeFilter ->
+        val query = PortalCatalogQuery(
+            searchText = search,
+            filter = activeFilter,
+            favoritePortalIds = preferences.favoritePortalIds,
+            recentPortalIds = preferences.recentPortalIds,
+            selectedRegion = preferences.selectedRegion,
         )
+        val items = repository.portals(query)
         PortalCatalogUiState(
             searchText = search,
             selectedRegion = preferences.selectedRegion,
             favoritePortalIds = preferences.favoritePortalIds,
             recentPortalIds = preferences.recentPortalIds,
-            sections = buildPersonalizedPortalSections(
-                items = items,
-                selectedRegion = preferences.selectedRegion,
-                favoritePortalIds = preferences.favoritePortalIds,
-                recentPortalIds = preferences.recentPortalIds,
-                searching = search.isNotBlank(),
-            ),
+            filter = activeFilter,
+            sections = buildFilteredPortalSections(items, query),
         )
     }.flowOn(computationDispatcher)
 
@@ -109,6 +107,10 @@ class PortalCatalogViewModel(
 
     fun updateSearchText(value: String) {
         searchText.value = value.take(MAX_SEARCH_CHARS)
+    }
+
+    fun selectFilter(value: PortalCatalogFilter) {
+        if (value in quickCatalogFilters) filter.value = value
     }
 
     fun selectRegion(region: PortalRegionCode) {
@@ -282,3 +284,30 @@ internal fun buildPersonalizedPortalSections(
         }
     }
 }
+
+internal val quickCatalogFilters = listOf(
+    PortalCatalogFilter.ALL,
+    PortalCatalogFilter.FAVORITES,
+    PortalCatalogFilter.RECENT,
+)
+
+internal fun buildFilteredPortalSections(
+    items: List<PortalCatalogItem>,
+    query: PortalCatalogQuery,
+): List<PortalCatalogSection> = when (query.filter) {
+    PortalCatalogFilter.FAVORITES -> flatPortalSection(PortalCatalogSectionKind.FAVORITES, items)
+    PortalCatalogFilter.RECENT -> flatPortalSection(PortalCatalogSectionKind.RECENT, items)
+    else -> buildPersonalizedPortalSections(
+        items,
+        query.selectedRegion ?: PortalRegionCode.SPAIN,
+        query.favoritePortalIds,
+        query.recentPortalIds,
+        query.searchText.isNotBlank(),
+    )
+}
+
+private fun flatPortalSection(
+    kind: PortalCatalogSectionKind,
+    items: List<PortalCatalogItem>,
+): List<PortalCatalogSection> =
+    if (items.isEmpty()) emptyList() else listOf(PortalCatalogSection(kind, items))
