@@ -13,6 +13,7 @@ internal class RelayResultTransport(
         return relayed ?: fallback.store(endpoint, sessionId, result)
     }
 
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     private suspend fun relayResult(
         endpoint: URI,
         sessionId: String,

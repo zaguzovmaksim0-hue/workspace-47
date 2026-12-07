@@ -378,7 +378,7 @@ class MainActivity : ComponentActivity() {
                             currentDestination?.route == AppNavigationRoutes.CATALOG
                         is AppDestination.Browser ->
                             currentDestination?.route == AppNavigationRoutes.BROWSER &&
-                                currentEntry?.arguments?.getString(
+                                currentEntry.arguments?.getString(
                                     AppNavigationRoutes.SESSION_ARG,
                                 ) == navigation.activeBrowserSessionId
                     }

@@ -1,7 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="signature_verification_title">CMS and PDF signature integrity</string>
-    <string name="signature_verification_scope">Local cryptographic check of CMS/CAdES and PDF/PAdES. Checks integrity and binding to the included certificate, not identity, certificate trust or validity. Revocation not checked (no OCSP/CRL). Dates are claimed; timestamps are not validated. XML/XAdES is unsupported.</string>
+    <string name="signature_verification_scope">
+        Local cryptographic check of CMS/CAdES and PDF/PAdES. Checks integrity and binding to the included
+        certificate, not identity, certificate trust or validity. Revocation not checked (no OCSP/CRL). Dates are
+        claimed; timestamps are not validated. XML/XAdES is unsupported. This check does not establish the legal
+        validity of the signature.
+    </string>
     <string name="signature_verification_limits">Local files only: PDF up to 10 MiB, CMS up to 1 MiB, original up to 512 KiB. The optional original is only for detached CMS; remove it for PDF. Up to 8 PDF signatures; RSA Adobe/ETSI approval profiles. Other profiles or encrypted documents are rejected.</string>
     <string name="signature_verification_pick">Select CMS signature or PDF</string>
     <string name="signature_verification_limit_exceeded">Limit exceeded: PDF 10 MiB, CMS 1 MiB, original 512 KiB. Integrity not checked.</string>

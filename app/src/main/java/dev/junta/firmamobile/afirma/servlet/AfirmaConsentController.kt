@@ -8,7 +8,6 @@ import java.security.MessageDigest
 import java.time.Duration
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.currentCoroutineContext
@@ -215,9 +214,9 @@ internal class AfirmaConsentController<Owner : Any>(
         job.invokeOnCompletion {
             if (!bodyEntered.get()) {
                 // A canceled scheduled coroutine may never enter its finally.
-                // Keep the owning dispatcher, but not the canceled parent Job,
-                // for this tiny idempotent cleanup. It performs no signing/I/O.
-                scope.launch(NonCancellable) {
+                // Enter cleanup even if the owning scope is already canceled.
+                // This tiny idempotent cleanup performs no signing/I/O.
+                scope.launchAfirmaCleanup {
                     if (current === pending) finish(pending, AfirmaConsentProblem.CANCELLED)
                     else pending.release()
                 }
@@ -274,9 +273,10 @@ internal class AfirmaConsentController<Owner : Any>(
         }
         pending.job = job
         job.invokeOnCompletion {
-            if (!entered.get()) scope.launch(NonCancellable) {
-                if (current === pending && pending.phase == AfirmaConsentPhase.CANCELLING) finish(pending, outcome.interrupt())
-                else pending.release()
+            if (!entered.get()) scope.launchAfirmaCleanup {
+                if (current === pending && pending.phase == AfirmaConsentPhase.CANCELLING) {
+                    finish(pending, outcome.interrupt())
+                } else pending.release()
             }
         }
         if (!job.start()) {

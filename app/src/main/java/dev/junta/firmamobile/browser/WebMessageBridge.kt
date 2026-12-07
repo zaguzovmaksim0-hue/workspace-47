@@ -229,7 +229,6 @@ class WebMessageBridge internal constructor(
         monotonicNanos = monotonicNanos,
         onTerminal = { requestId ->
             batchRuntime?.adapter?.abandon(requestId)
-            Unit
         },
     )
 
@@ -674,7 +673,7 @@ class WebMessageBridge internal constructor(
         val documentId = rawDocumentId
             ?.takeIf { DOCUMENT_UUID_PATTERN.matches(it) }
             ?.let { runCatching { UUID.fromString(it) }.getOrNull() }
-            ?.takeIf { it.toString() == rawDocumentId?.lowercase() }
+            ?.takeIf { it.toString() == rawDocumentId.lowercase() }
         val epoch = currentNavigationEpoch()
         if (documentId == null || epoch < 0L || epoch == Long.MAX_VALUE ||
             currentDocumentId()?.let { it != documentId } == true

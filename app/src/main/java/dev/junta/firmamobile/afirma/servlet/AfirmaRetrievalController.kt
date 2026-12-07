@@ -11,7 +11,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
@@ -118,7 +117,7 @@ internal class AfirmaRetrievalController<Owner : Any>(
         }
         pending.job = job
         job.invokeOnCompletion {
-            if (!entered.get()) scope.launch(NonCancellable) {
+            if (!entered.get()) scope.launchAfirmaCleanup {
                 if (current === pending) finish(pending, AfirmaRetrievalProblem.CANCELLED)
                 else pending.release()
             }

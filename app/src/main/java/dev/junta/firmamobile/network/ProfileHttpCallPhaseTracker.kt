@@ -9,7 +9,7 @@ import okhttp3.EventListener
 internal class ProfileHttpCallPhaseTracker : EventListener() {
     private val phase = AtomicReference(ProfileHttpFailurePhase.UNKNOWN)
 
-    override fun connectStart(call: Call, address: InetSocketAddress, proxy: Proxy) {
+    override fun connectStart(call: Call, inetSocketAddress: InetSocketAddress, proxy: Proxy) {
         advanceTo(ProfileHttpFailurePhase.TCP_BEFORE_HTTP_BYTES)
     }
 

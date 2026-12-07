@@ -1,6 +1,5 @@
 package dev.junta.firmamobile.ui.offlineverification
 
-import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -49,7 +48,7 @@ internal fun OfflineVerificationContent(
     onPickCms: () -> Unit,
     onPickOriginal: () -> Unit,
 ) {
-    val hasResult = state.document != null || state.outcome != null
+    val presentation = OfflineVerificationPresentation.from(state)
     Column(
         modifier = Modifier.verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -67,15 +66,13 @@ internal fun OfflineVerificationContent(
                 },
             )
         }
-        OfflineVerificationResult(state)
-        // A result is only meaningful together with what the local check does not prove.
-        if (hasResult) OfflineVerificationNote(stringResource(R.string.signature_verification_scope))
+        if (presentation != null) OfflineVerificationResult(presentation)
         if (state.hasSelection || state.busy || state.picking != null) {
             TextButton(onClick = controller::cancel, modifier = Modifier.testTag("offline-verification-cancel")) {
                 Text(stringResource(R.string.offline_verification_cancel))
             }
         }
-        OfflineVerificationDetails(showScope = !hasResult)
+        OfflineVerificationDetails(showScope = presentation == null)
     }
 }
 
@@ -203,26 +200,45 @@ private fun OfflineFileChoice(
 
 @Suppress("FunctionNaming") // Unit-returning Compose UI follows the framework naming convention.
 @Composable
-private fun OfflineVerificationResult(state: OfflineVerificationState) {
-    state.document?.let { document ->
-        offlineDocumentResult(document)
-        return
+private fun OfflineVerificationResult(presentation: OfflineVerificationPresentation) {
+    val resultModifier = if (presentation.isPdf) {
+        Modifier.testTag("offline-verification-document-result")
+    } else {
+        Modifier
     }
-    val outcome = state.outcome ?: return
-    val verified = outcome == OfflineVerificationOutcome.VERIFIED
-    OfflineResultSurface(positive = verified) {
-        Text(
-            text = stringResource(offlineOutcomeLabel(outcome)),
-            fontWeight = FontWeight.Medium,
-            modifier = Modifier.testTag("offline-verification-result").semantics { liveRegion = LiveRegionMode.Polite },
-        )
-        if (verified) {
-            Text(
-                stringResource(R.string.offline_verification_signer_count, state.verifiedSigners),
-                style = MaterialTheme.typography.bodySmall,
-            )
+    Column(modifier = resultModifier) {
+        OfflineResultSurface(positive = presentation.positive) {
+            OfflineVerificationSummary(presentation)
+            presentation.document?.let { offlineDocumentDetails(it) }
         }
     }
+}
+
+@Suppress("FunctionNaming")
+@Composable
+private fun OfflineVerificationSummary(presentation: OfflineVerificationPresentation) {
+    Text(
+        text = stringResource(presentation.headlineRes),
+        fontWeight = FontWeight.Medium,
+        modifier = Modifier.testTag("offline-verification-result").semantics { liveRegion = LiveRegionMode.Polite },
+    )
+    if (presentation.isPdf) {
+        val count = presentation.pdfCount
+        val label = if (count != null) {
+            stringResource(R.string.offline_verification_pdf_signer_count, count.verified, count.total)
+        } else {
+            stringResource(R.string.offline_verification_pdf_count_unavailable)
+        }
+        Text(label, style = MaterialTheme.typography.bodySmall)
+    }
+    presentation.cmsCount?.let {
+        Text(
+            stringResource(R.string.offline_verification_signer_count, it),
+            style = MaterialTheme.typography.bodySmall,
+        )
+    }
+    Text(stringResource(presentation.scopeRes), style = MaterialTheme.typography.bodySmall)
+    Text(stringResource(presentation.hintRes), fontWeight = FontWeight.Medium)
 }
 
 @Suppress("FunctionNaming") // Unit-returning Compose UI follows the framework naming convention.
@@ -249,52 +265,38 @@ private fun OfflineResultSurface(positive: Boolean, content: @Composable ColumnS
     }
 }
 
-@StringRes
-private fun offlineOutcomeLabel(outcome: OfflineVerificationOutcome): Int = when (outcome) {
-    OfflineVerificationOutcome.VERIFIED -> R.string.offline_verification_verified
-    OfflineVerificationOutcome.INVALID -> R.string.signature_verification_invalid
-    OfflineVerificationOutcome.UNSUPPORTED -> R.string.signature_verification_unsupported
-    OfflineVerificationOutcome.LIMIT_EXCEEDED -> R.string.signature_verification_limit_exceeded
-    OfflineVerificationOutcome.DETACHED_CONTENT_REQUIRED -> R.string.offline_verification_detached_required
-    OfflineVerificationOutcome.READ_FAILED -> R.string.offline_verification_read_failed
-}
-
 @Composable
-private fun offlineDocumentResult(document: OfflineDocumentVerification) {
-    val positive = document.signatures.isNotEmpty() && !document.unsignedChanges &&
-        document.signatures.all { it.verified }
-    Column(modifier = Modifier.testTag("offline-verification-document-result").semantics {
-        liveRegion = LiveRegionMode.Polite
-    }) {
-        OfflineResultSurface(positive = positive) {
-            if (document.signatures.isEmpty()) Text(stringResource(R.string.signature_verification_no_signatures))
-            if (document.unsignedChanges) Text(
-                stringResource(R.string.signature_verification_unsigned_changes),
-                fontWeight = FontWeight.Medium,
+private fun offlineDocumentDetails(document: OfflineDocumentVerification) {
+    if (document.signatures.isEmpty()) Text(stringResource(R.string.signature_verification_no_signatures))
+    if (document.unsignedChanges) {
+        Text(
+            stringResource(R.string.signature_verification_unsigned_changes),
+            fontWeight = FontWeight.Medium,
+        )
+    }
+    document.signatures.forEachIndexed { index, signature ->
+        val result = if (signature.verified) {
+            R.string.signature_verification_valid
+        } else {
+            R.string.offline_verification_revision_invalid
+        }
+        Text(
+            stringResource(R.string.signature_verification_signer, index + 1, signature.signer),
+            fontWeight = FontWeight.Medium,
+        )
+        Text(
+            stringResource(
+                R.string.signature_verification_date,
+                signature.claimedTime ?: stringResource(R.string.signature_verification_unknown_time),
+            ),
+            style = MaterialTheme.typography.bodySmall,
+        )
+        Text(stringResource(result), style = MaterialTheme.typography.bodySmall)
+        if (signature.laterChanges) {
+            Text(
+                stringResource(R.string.signature_verification_later_changes),
+                style = MaterialTheme.typography.bodySmall,
             )
-            document.signatures.forEachIndexed { index, signature ->
-                val result = if (signature.verified) {
-                    R.string.signature_verification_valid
-                } else {
-                    R.string.signature_verification_invalid
-                }
-                Text(
-                    stringResource(R.string.signature_verification_signer, index + 1, signature.signer),
-                    fontWeight = FontWeight.Medium,
-                )
-                Text(
-                    stringResource(R.string.signature_verification_date,
-                        signature.claimedTime ?: stringResource(R.string.signature_verification_unknown_time)),
-                    style = MaterialTheme.typography.bodySmall,
-                )
-                Text(stringResource(result), style = MaterialTheme.typography.bodySmall)
-                if (signature.laterChanges) {
-                    Text(
-                        stringResource(R.string.signature_verification_later_changes),
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                }
-            }
         }
     }
 }

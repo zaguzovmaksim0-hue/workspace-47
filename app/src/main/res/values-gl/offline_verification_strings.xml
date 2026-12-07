@@ -24,4 +24,27 @@
     <string name="offline_verification_limit_exceeded">Límite superado: CMS ata 1 MiB e orixinal ata 512 KiB. Integridade non comprobada.</string>
     <string name="offline_verification_detached_required">Esta sinatura separada necesita o contido orixinal. Selecciónao e preme Verificar.</string>
     <string name="offline_verification_read_failed">Non se puideron ler ou comprobar os ficheiros. Volve seleccionar ficheiros locais.</string>
+    <string name="offline_verification_pdf_signer_count">
+        Sinaturas con integridade da revisión comprobada: %1$d de %2$d
+    </string>
+    <string name="offline_verification_pdf_count_unavailable">Non se dispón dunha conta fiable de sinaturas.</string>
+    <string name="offline_verification_next_detached">
+        Selecciona o ficheiro orixinal correspondente e preme Verificar.
+    </string>
+    <string name="offline_verification_next_read_failed">
+        Volve seleccionar os ficheiros locais e preme Verificar.
+    </string>
+    <string name="offline_verification_next_limit">
+        Selecciona un ficheiro dentro dos límites indicados; non modifiques o documento asinado.
+    </string>
+    <string name="offline_verification_next_unsupported">
+        Usa un verificador compatible co formato e perfil de sinatura.
+    </string>
+    <string name="offline_verification_next_invalid">
+        Comproba que escolliches o ficheiro correcto. Se cómpre, pide unha nova copia asinada.
+    </string>
+    <string name="offline_verification_next_verified">
+        Para acreditar a validez xurídica, usa un servizo de validación que tamén comprobe o certificado.
+    </string>
+    <string name="offline_verification_revision_invalid">Integridade desta revisión non comprobada.</string>
 </resources>

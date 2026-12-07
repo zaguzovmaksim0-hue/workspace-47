@@ -24,4 +24,27 @@
     <string name="offline_verification_limit_exceeded">Límite excedido: CMS hasta 1 MiB y original hasta 512 KiB. Integridad no comprobada.</string>
     <string name="offline_verification_detached_required">Esta firma separada necesita el contenido original. Selecciónalo y pulsa Verificar.</string>
     <string name="offline_verification_read_failed">No se han podido leer o comprobar los archivos. Vuelve a seleccionar archivos locales.</string>
+    <string name="offline_verification_pdf_signer_count">
+        Firmas con integridad de la revisión comprobada: %1$d de %2$d
+    </string>
+    <string name="offline_verification_pdf_count_unavailable">No se dispone de un recuento fiable de firmas.</string>
+    <string name="offline_verification_next_detached">
+        Selecciona el archivo original correspondiente y pulsa Verificar.
+    </string>
+    <string name="offline_verification_next_read_failed">
+        Vuelve a seleccionar los archivos locales y pulsa Verificar.
+    </string>
+    <string name="offline_verification_next_limit">
+        Selecciona un archivo dentro de los límites indicados; no modifiques el documento firmado.
+    </string>
+    <string name="offline_verification_next_unsupported">
+        Usa un verificador compatible con el formato y perfil de firma.
+    </string>
+    <string name="offline_verification_next_invalid">
+        Comprueba que has elegido el archivo correcto. Si procede, pide una nueva copia firmada.
+    </string>
+    <string name="offline_verification_next_verified">
+        Para acreditar la validez jurídica, utiliza un servicio de validación que compruebe también el certificado.
+    </string>
+    <string name="offline_verification_revision_invalid">Integridad de esta revisión no comprobada.</string>
 </resources>

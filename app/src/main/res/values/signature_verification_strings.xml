@@ -1,7 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="signature_verification_title">Integridad de firmas CMS y PDF</string>
-    <string name="signature_verification_scope">Comprobación criptográfica local de CMS/CAdES y PDF/PAdES. Se comprueban la integridad y la correspondencia con el certificado incluido, no la identidad ni la confianza o vigencia del certificado. Revocación no comprobada (sin OCSP/CRL). Fechas declaradas, sin validar sellos de tiempo. XML/XAdES no compatible.</string>
+    <string name="signature_verification_scope">
+        Comprobación criptográfica local de CMS/CAdES y PDF/PAdES. Se comprueban la integridad y la correspondencia
+        con el certificado incluido, no la identidad ni la confianza o vigencia del certificado. Revocación no
+        comprobada (sin OCSP/CRL). Fechas declaradas, sin validar sellos de tiempo. XML/XAdES no compatible. Esta
+        comprobación no acredita la validez jurídica de la firma.
+    </string>
     <string name="signature_verification_limits">Solo archivos locales: PDF hasta 10 MiB, CMS hasta 1 MiB y original hasta 512 KiB. El original opcional solo es para CMS separado; elimínalo al verificar PDF. Hasta 8 firmas PDF; perfiles de aprobación RSA Adobe/ETSI. Otros perfiles o documentos cifrados se rechazan.</string>
     <string name="signature_verification_pick">Seleccionar firma CMS o PDF</string>
     <string name="signature_verification_limit_exceeded">Límite superado: PDF 10 MiB, CMS 1 MiB, original 512 KiB. Integridad no comprobada.</string>

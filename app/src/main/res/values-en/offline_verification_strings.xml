@@ -24,4 +24,23 @@
     <string name="offline_verification_limit_exceeded">Limit exceeded: CMS up to 1 MiB and original up to 512 KiB. Integrity not checked.</string>
     <string name="offline_verification_detached_required">This detached signature needs the original content. Select it and press Verify.</string>
     <string name="offline_verification_read_failed">The files could not be read or checked. Select local files again.</string>
+    <string name="offline_verification_pdf_signer_count">
+        Signatures with verified revision integrity: %1$d of %2$d
+    </string>
+    <string name="offline_verification_pdf_count_unavailable">A reliable signature count is unavailable.</string>
+    <string name="offline_verification_next_detached">Select the matching original file and press Verify.</string>
+    <string name="offline_verification_next_read_failed">Select the local files again and press Verify.</string>
+    <string name="offline_verification_next_limit">
+        Choose a file within the stated limits; do not modify the signed document.
+    </string>
+    <string name="offline_verification_next_unsupported">
+        Use a verifier that supports this signature format and profile.
+    </string>
+    <string name="offline_verification_next_invalid">
+        Check that you selected the correct file. If needed, request a new signed copy.
+    </string>
+    <string name="offline_verification_next_verified">
+        For legal validity, use a validation service that also checks the certificate.
+    </string>
+    <string name="offline_verification_revision_invalid">Integrity of this revision not verified.</string>
 </resources>
