@@ -2,6 +2,7 @@ package dev.junta.firmamobile.catalog
 
 import android.content.Context
 import androidx.datastore.core.DataStore
+import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
@@ -36,6 +37,7 @@ interface CatalogPreferencesStore {
 
 val Context.catalogPreferencesDataStore: DataStore<Preferences> by preferencesDataStore(
     name = "catalog_preferences",
+    corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
 )
 
 class PreferencesCatalogPreferencesStore(
@@ -60,15 +62,15 @@ class PreferencesCatalogPreferencesStore(
 
     override suspend fun toggleFavorite(portalId: PortalId) {
         dataStore.edit { preferences ->
-            val favorites = preferences[Keys.FAVORITES].orEmpty().toMutableSet()
-            if (!favorites.remove(portalId.value)) favorites.add(portalId.value)
-            preferences[Keys.FAVORITES] = favorites
+            val favorites = favoriteIds(preferences, null).toMutableSet()
+            if (!favorites.remove(portalId) && favorites.size < MAX_FAVORITE_PORTALS) favorites.add(portalId)
+            preferences[Keys.FAVORITES] = favorites.mapTo(linkedSetOf(), PortalId::value)
         }
     }
 
     override suspend fun recordRecent(portalId: PortalId) {
         dataStore.edit { preferences ->
-            val recent = decodeRecent(preferences[Keys.RECENT]).toMutableList()
+            val recent = recentIds(preferences, null).toMutableList()
             recent.remove(portalId)
             recent.add(0, portalId)
             preferences[Keys.RECENT] = encodeRecent(recent.take(MAX_RECENT_PORTALS))
@@ -77,25 +79,19 @@ class PreferencesCatalogPreferencesStore(
 
     override suspend fun sanitize(validPortalIds: Set<PortalId>) {
         dataStore.edit { preferences ->
-            val favorites = preferences[Keys.FAVORITES].orEmpty()
-                .mapNotNull(::portalIdOrNull)
-                .filterTo(linkedSetOf()) { it in validPortalIds }
-                .mapTo(linkedSetOf()) { it.value }
+            val favorites = favoriteIds(preferences, validPortalIds).mapTo(linkedSetOf(), PortalId::value)
             if (favorites.isEmpty()) preferences.remove(Keys.FAVORITES)
             else preferences[Keys.FAVORITES] = favorites
 
-            val recent = decodeRecent(preferences[Keys.RECENT])
-                .filter { it in validPortalIds }
-                .distinct()
-                .take(MAX_RECENT_PORTALS)
+            val recent = recentIds(preferences, validPortalIds)
             if (recent.isEmpty()) preferences.remove(Keys.RECENT)
             else preferences[Keys.RECENT] = encodeRecent(recent)
 
-            if (preferences[Keys.REGION]?.let { PortalRegionCode.fromWireValue(it) } == null) {
+            if (preferences.text(Keys.REGION)?.let { PortalRegionCode.fromWireValue(it) } == null) {
                 preferences.remove(Keys.REGION)
                 preferences.remove(Keys.REGION_SOURCE)
             } else if (
-                preferences[Keys.REGION_SOURCE]?.let(::selectionSourceOrNull) == null
+                preferences.text(Keys.REGION_SOURCE)?.let(::selectionSourceOrNull) == null
             ) {
                 preferences.remove(Keys.REGION_SOURCE)
             }
@@ -103,32 +99,39 @@ class PreferencesCatalogPreferencesStore(
     }
 
     private fun Preferences.toCatalogPreferences(validPortalIds: Set<PortalId>): CatalogPreferences {
-        val selectedRegion = this[Keys.REGION]
-            ?.let { PortalRegionCode.fromWireValue(it) }
-            ?: PortalRegionCode.SPAIN
-        val source = this[Keys.REGION_SOURCE]?.let(::selectionSourceOrNull)
-        val favorites = this[Keys.FAVORITES].orEmpty()
-            .mapNotNull(::portalIdOrNull)
-            .filterTo(linkedSetOf()) { it in validPortalIds }
-        val recent = decodeRecent(this[Keys.RECENT])
-            .filter { it in validPortalIds }
-            .distinct()
-            .take(MAX_RECENT_PORTALS)
-        return CatalogPreferences(selectedRegion, source, favorites, recent)
+        val region = text(Keys.REGION)?.let(PortalRegionCode::fromWireValue)
+        return CatalogPreferences(
+            region ?: PortalRegionCode.SPAIN,
+            region?.let { text(Keys.REGION_SOURCE)?.let(::selectionSourceOrNull) },
+            favoriteIds(this, validPortalIds),
+            recentIds(this, validPortalIds),
+        )
     }
 
-    private fun decodeRecent(raw: String?): List<PortalId> = raw.orEmpty()
-        .split(RECENT_SEPARATOR)
-        .filter(String::isNotBlank)
-        .mapNotNull(::portalIdOrNull)
+    private fun favoriteIds(preferences: Preferences, valid: Set<PortalId>?): Set<PortalId> {
+        val raw = preferences.asMap()[Keys.FAVORITES] as? Set<*> ?: return emptySet()
+        return raw.asSequence()
+            .filterIsInstance<String>()
+            .mapNotNull(::portalIdOrNull)
+            .filter { valid == null || it in valid }
+            .take(MAX_FAVORITE_PORTALS)
+            .toCollection(linkedSetOf())
+    }
+
+    private fun recentIds(preferences: Preferences, valid: Set<PortalId>?): List<PortalId> {
+        val raw = preferences.text(Keys.RECENT)?.takeIf { it.length <= MAX_RECENT_WIRE_CHARS } ?: return emptyList()
+        return raw.splitToSequence(RECENT_SEPARATOR)
+            .mapNotNull(::portalIdOrNull)
+            .filter { valid == null || it in valid }
+            .distinct()
+            .take(MAX_RECENT_PORTALS)
+            .toList()
+    }
 
     private fun encodeRecent(portalIds: List<PortalId>): String =
         portalIds.joinToString(RECENT_SEPARATOR) { it.value }
 
     private fun portalIdOrNull(raw: String): PortalId? = runCatching { PortalId(raw) }.getOrNull()
-
-    private fun selectionSourceOrNull(raw: String): CatalogRegionSelectionSource? =
-        runCatching { CatalogRegionSelectionSource.valueOf(raw) }.getOrNull()
 
     private object Keys {
         val REGION = stringPreferencesKey("selected_region")
@@ -140,5 +143,13 @@ class PreferencesCatalogPreferencesStore(
     private companion object {
         const val RECENT_SEPARATOR = "|"
         const val MAX_RECENT_PORTALS = 8
+        const val MAX_FAVORITE_PORTALS = 256
+        const val MAX_RECENT_WIRE_CHARS = 4_096
     }
 }
+
+// DataStore keys compare by name, even if an old or damaged preference has another type.
+private fun Preferences.text(key: Preferences.Key<String>) = asMap()[key] as? String
+
+private fun selectionSourceOrNull(raw: String): CatalogRegionSelectionSource? =
+    CatalogRegionSelectionSource.entries.firstOrNull { it.name == raw }

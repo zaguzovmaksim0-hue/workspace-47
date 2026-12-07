@@ -206,7 +206,7 @@ private class PublicStrictJson(private val source: String) {
         while (index < source.length) {
             val character = source[index++]
             when {
-                character == '"' -> return out.toString()
+                character == '"' -> return out.toString().also { require(it.hasCompleteSurrogates()) }
                 character == '\\' -> {
                     require(index < source.length)
                     when (val escaped = source[index++]) {
@@ -219,7 +219,7 @@ private class PublicStrictJson(private val source: String) {
                         'u' -> {
                             require(index + 4 <= source.length)
                             val hex = source.substring(index, index + 4)
-                            require(hex.all { it.isDigit() || it.lowercaseChar() in 'a'..'f' })
+                            require(hex.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' })
                             out.append(hex.toInt(16).toChar())
                             index += 4
                         }
@@ -261,5 +261,18 @@ private class PublicStrictJson(private val source: String) {
         false
     }
 
-    private fun peek() = source[index]
+    private fun peek() = source.getOrNull(index)
+}
+
+/** Catalogue keys and citizen-visible labels must represent Unicode scalar values. */
+private fun String.hasCompleteSurrogates(): Boolean {
+    var position = 0
+    while (position < length) {
+        val current = this[position++]
+        if (current.isSurrogate()) {
+            if (position == length || !Character.isSurrogatePair(current, this[position])) return false
+            position++
+        }
+    }
+    return true
 }
