@@ -4,6 +4,7 @@ import java.security.KeyStore
 import java.security.cert.CertificateException
 import java.security.cert.X509Certificate
 import java.time.Clock
+import java.time.Instant
 import javax.net.ssl.SSLEngine
 import javax.net.ssl.SSLContext
 import java.net.Socket
@@ -95,24 +96,39 @@ internal class ChainCompletingTrustManager(
 }
 
 /** Bounded path search only; the validation callback must still establish platform trust. */
-private class CertificateChainCompletion(
-    private val intermediates: List<X509Certificate>,
+internal class CertificateChainCompletion(
+    intermediates: List<X509Certificate>,
     private val clock: Clock,
 ) {
+    // Snapshot once: a caller-owned mutable list cannot change the path policy after construction.
+    private val bundled = intermediates.take(MAX_CANDIDATES + 1)
+
     fun find(
         chain: Array<X509Certificate>,
         validate: (Array<X509Certificate>) -> Unit,
     ): Array<X509Certificate>? {
         if (!canComplete(chain)) return null
-        val candidates = (chain.drop(1) + intermediates).distinct()
+        val candidates = (chain.drop(1) + bundled).distinct()
+        return if (candidates.size <= MAX_CANDIDATES) {
+            search(chain.first(), IssuerGraph(candidates, clock.instant()), validate)
+        } else {
+            null
+        }
+    }
+
+    private fun search(
+        leaf: X509Certificate,
+        issuers: IssuerGraph,
+        validate: (Array<X509Certificate>) -> Unit,
+    ): Array<X509Certificate>? {
         val pending = ArrayDeque<List<X509Certificate>>()
-        pending.add(listOf(chain.first()))
+        pending.add(listOf(leaf))
         var attempts = 0
         var accepted: Array<X509Certificate>? = null
         while (accepted == null && attempts < MAX_ATTEMPTS && pending.isNotEmpty()) {
             val path = pending.removeFirst()
             if (path.size >= MAX_CHAIN_LENGTH) continue
-            val extensions = extend(path, candidates)
+            val extensions = extend(path, issuers)
             while (accepted == null && attempts < MAX_ATTEMPTS && extensions.hasNext()) {
                 val completed = extensions.next()
                 attempts++
@@ -123,14 +139,14 @@ private class CertificateChainCompletion(
     }
 
     private fun canComplete(chain: Array<X509Certificate>): Boolean =
-        chain.isNotEmpty() && chain.size <= MAX_CHAIN_LENGTH && intermediates.size <= MAX_CANDIDATES
+        chain.isNotEmpty() && chain.size <= MAX_CHAIN_LENGTH && bundled.size <= MAX_CANDIDATES
 
     private fun extend(
         path: List<X509Certificate>,
-        candidates: List<X509Certificate>,
+        graph: IssuerGraph,
     ): Iterator<Array<X509Certificate>> =
-        candidates.asSequence()
-            .filter { it !in path && isIssuer(path.last(), it) }
+        graph.issuers(path.last()).asSequence()
+            .filterNot { it in path }
             .map { (path + it).toTypedArray() }
             .iterator()
 
@@ -144,13 +160,25 @@ private class CertificateChainCompletion(
             false
         }
 
-    private fun isIssuer(child: X509Certificate, issuer: X509Certificate): Boolean {
-        val now = clock.instant()
-        return issuer.subjectX500Principal == child.issuerX500Principal &&
-            issuer.basicConstraints >= 0 &&
-            (issuer.keyUsage?.getOrElse(KEY_CERT_SIGN_BIT) { false } != false) &&
-            issuer.notBefore.toInstant() <= now && now <= issuer.notAfter.toInstant() &&
-            runCatching { child.verify(issuer.publicKey) }.isSuccess
+    // Different cross-signed paths can revisit a child. Verify each candidate edge at most once
+    // per handshake, at a single time; neither failed nor accepted edges live past this search.
+    private class IssuerGraph(candidates: List<X509Certificate>, private val now: Instant) {
+        private val bySubject = candidates.groupBy { it.subjectX500Principal }
+        private val found = mutableMapOf<X509Certificate, List<X509Certificate>>()
+
+        fun issuers(child: X509Certificate): List<X509Certificate> = found.getOrPut(child) {
+            bySubject[child.issuerX500Principal].orEmpty().filter { issuer ->
+                issuer != child && issuer.basicConstraints >= 0 &&
+                    permitsSigning(issuer) && validNow(issuer) &&
+                    runCatching { child.verify(issuer.publicKey) }.isSuccess
+            }
+        }
+
+        private fun permitsSigning(issuer: X509Certificate): Boolean =
+            issuer.keyUsage?.getOrElse(KEY_CERT_SIGN_BIT) { false } != false
+
+        private fun validNow(issuer: X509Certificate): Boolean =
+            issuer.notBefore.toInstant() <= now && now <= issuer.notAfter.toInstant()
     }
 
     private companion object {

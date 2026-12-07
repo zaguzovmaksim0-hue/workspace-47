@@ -89,9 +89,8 @@ class SiteProfileRegistry(
     }
 
     private fun exactOrigin(uri: URI): ExactOrigin? {
-        if (!uri.scheme.equals("https", ignoreCase = true) || uri.host == null || uri.userInfo != null) return null
         if (uri.port != -1 && uri.port != 443) return null
-        return runCatching { ExactOrigin.parse("https://${uri.host}") }.getOrNull()
+        return uri.pinnedHttpsHost()
     }
 
     private fun acceptsBrowseOnlyUrl(profile: SiteProfile, uri: URI): Boolean =

@@ -174,7 +174,10 @@ class CertificateSession internal constructor(
         val currentMonotonic = monotonicNanos()
         require(!lease.isExpiredOrInvalid(currentMonotonic))
         unlockedIdentity = identity
-        lastSummary = identity.summary
+        lastSummary = identity.summary.copy(
+            ownerName = CertificateDisplayNamePolicy.visibleLabel(identity.summary.ownerName),
+            issuerName = CertificateDisplayNamePolicy.visibleLabel(identity.summary.issuerName),
+        )
         unlockLease = lease
         advanceGeneration()
     }
@@ -209,7 +212,7 @@ class CertificateSession internal constructor(
         val lease = unlockLease
         return when {
             identity != null && lease != null -> CertificateSessionState.Unlocked(
-                identity.summary,
+                checkNotNull(lastSummary),
                 lease.expiresAt,
             )
             lastSummary != null -> CertificateSessionState.Locked(checkNotNull(lastSummary))
@@ -238,7 +241,7 @@ class CertificateSession internal constructor(
             encoded.fill(0)
         }
         return CertificateSigningSnapshot(
-            summary = identity.summary,
+            summary = checkNotNull(lastSummary),
             fingerprint = fingerprint,
             generation = generation,
             observer = fingerprintObserver,

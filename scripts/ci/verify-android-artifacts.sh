@@ -1,28 +1,32 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-VARIANT="all"
-while [[ $# -gt 0 ]]; do
-  case "$1" in
-    --variant)
-      [[ $# -ge 2 ]] || { echo "Missing value for --variant" >&2; exit 1; }
-      VARIANT="$2"
-      shift 2
-      ;;
-    *)
-      echo "Unknown argument: $1" >&2
-      exit 1
-      ;;
-  esac
-done
-
-case "$VARIANT" in
-  all|debug|qa|optimized) ;;
-  *)
-    echo "Unsupported variant: $VARIANT (expected all|debug|qa|optimized)" >&2
-    exit 1
+# Release is deliberately not a member of --variant all: CI-built candidates
+# use a disposable/debug key, not the public distribution identity.
+variant=all
+signed_release=
+case $# in
+  0) ;;
+  2)
+    case "$1" in
+      --variant) variant=$2 ;;
+      --signed-release)
+        [[ -n "$2" ]] || { echo "Missing signed APK path" >&2; exit 64; }
+        case "$2" in /*) signed_release=$2 ;; *) signed_release="$PWD/$2" ;; esac
+        ;;
+      *) echo "Unknown verification mode: $1" >&2; exit 64 ;;
+    esac
     ;;
+  *) echo "Usage: $0 [--variant all|debug|qa|optimized | --signed-release APK]" >&2; exit 64 ;;
 esac
+case "$variant" in
+  all|debug|qa|optimized) ;;
+  *) echo "Unsupported variant: $variant" >&2; exit 64 ;;
+esac
+cd "$(dirname "$0")/../.."
+umask 077
+scratch=$(mktemp -d)
+trap 'rm -rf -- "$scratch"' EXIT
 
 find_build_tool() {
   local name=$1
@@ -60,96 +64,130 @@ forbidden_canaries=(
 
 verify_apk_signature() {
   local apk=$1
-  [[ -s "$apk" ]] || { echo "Missing APK: $apk" >&2; exit 1; }
+  [[ -f "$apk" && -s "$apk" ]] || { echo "Missing APK: $apk" >&2; exit 1; }
   "$ZIPALIGN" -c -p -v 4 "$apk" >/dev/null
-  local signature_report
-  signature_report=$(mktemp)
-  "$APKSIGNER" verify --verbose --print-certs "$apk" >"$signature_report"
-  grep -Eq '^Verified using v2 scheme .*: true$' "$signature_report"
-  grep -Fxq 'Number of signers: 1' "$signature_report"
-  rm -f "$signature_report"
+  "$APKSIGNER" verify --verbose --print-certs "$apk" >"$scratch/signature"
+  grep -Eq '^Verified using v2 scheme .*: true$' "$scratch/signature"
+  local signer_count
+  signer_count=$(sed -n '/^Number of signers:/p' "$scratch/signature")
+  [[ "$signer_count" == 'Number of signers: 1' ]] || { echo "APK must have exactly one signer" >&2; return 1; }
 }
 
 verify_no_canaries() {
-  local apk=$1
-  local strings_file
-  strings_file=$(mktemp)
-  unzip -p "$apk" | strings >"$strings_file"
+  local apk=$1 canary
+  unzip -p "$apk" | strings >"$scratch/strings"
   for canary in "${forbidden_canaries[@]}"; do
-    if grep -Fq "$canary" "$strings_file"; then
+    if grep -Fq "$canary" "$scratch/strings"; then
       echo "forbidden canary found in $apk" >&2
-      rm -f "$strings_file"
       exit 1
     fi
   done
-  rm -f "$strings_file"
+}
+
+# Require literal app-level false for android:allowBackup and
+# android:usesCleartextTraffic; absence is acceptable only for flags whose
+# Android default is false. QA, unlike release/optimized, is debuggable.
+verify_manifest() {
+  "$AAPT2" dump xmltree --file AndroidManifest.xml "$1" >"$scratch/manifest"
+  python3 - "$scratch/manifest" "$2" <<'PY'
+import re
+import sys
+from pathlib import Path
+
+mode = sys.argv[2]
+required = {"allowBackup", "usesCleartextTraffic"}
+flags = required | {"testOnly"} | ({"debuggable"} if mode == "release" else set())
+tree = Path(sys.argv[1]).read_text()
+stack, seen, applications = [], set(), 0
+for line in tree.splitlines():
+    node = re.match(r'^(\s*)E: (\S+)', line)
+    if node:
+        depth, name = len(node[1]), node[2]
+        while stack and stack[-1][0] >= depth:
+            stack.pop()
+        stack.append((depth, name))
+        if [item[1] for item in stack] == ["manifest", "application"]:
+            applications += 1
+        continue
+    if [item[1] for item in stack] != ["manifest", "application"]:
+        continue
+    attr = re.match(r'^\s*A: (?:http://schemas.android.com/apk/res/)?android:(\w+)(?:\([^)]*\))?=(.*)$', line)
+    if attr and attr[1] in flags:
+        if attr[1] in seen or attr[2].strip() != "false":
+            sys.exit(f"Unsafe or ambiguous application attribute: android:{attr[1]}")
+        seen.add(attr[1])
+if applications != 1 or not required.issubset(seen):
+    sys.exit("Missing application or explicit backup/cleartext policy in the merged APK")
+if mode == "release" and any(name in tree for name in (
+    "ProtocolProbeActivity", "E2eControl", "androidx.activity.ComponentActivity",
+)):
+    sys.exit("Debug control or Compose test host found in release APK")
+PY
+}
+
+verify_release_badging() {
+  "$AAPT2" dump badging "$1" >"$scratch/badging"
+  python3 - "$scratch/badging" <<'PY'
+import re
+import sys
+from pathlib import Path
+
+expected = re.findall(r"^versionName=(\d+\.\d+\.\d+)$", Path("version.properties").read_text(), re.M)
+lines = Path(sys.argv[1]).read_text().splitlines()
+package = [line for line in lines if line.startswith("package:")]
+if (len(expected) != 1 or len(package) != 1 or not package[0].startswith("package: name='dev.junta.firmamobile' ")
+        or f" versionName='{expected[0]}' " not in package[0] + " " or "application-label:'Firma Mobile'" not in lines):
+    sys.exit("Release package, version or label does not match the project")
+# Deliberately independent of the manifest: new direct or transitive grants need review.
+allowed = {"android.permission." + name for name in (
+    "INTERNET", "ACCESS_NETWORK_STATE", "ACCESS_COARSE_LOCATION", "POST_NOTIFICATIONS",
+    "RECEIVE_BOOT_COMPLETED", "HIDE_OVERLAY_WINDOWS", "USE_BIOMETRIC", "USE_FINGERPRINT",
+)} | {"dev.junta.firmamobile.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"}
+observed = set()
+for line in lines:
+    if line.startswith(("uses-permission", "uses-implied-permission")):
+        entry = re.fullmatch(r"uses-(?:implied-)?permission(?:-sdk-(?:23|m))?: name='([^']+)'(?: .*)?", line)
+        if not entry or entry[1] not in allowed:
+            sys.exit("Unexpected permission declaration in APK: " + line)
+        observed.add(entry[1])
+if "android.permission.INTERNET" not in observed:
+    sys.exit("Missing permission evidence for the portal APK")
+PY
 }
 
 verify_debug() {
   verify_apk_signature "$DEBUG_APK"
   verify_no_canaries "$DEBUG_APK"
 }
-
 verify_qa() {
   verify_apk_signature "$QA_APK"
   verify_apk_signature "$TEST_APK"
-  local manifest_report
-  manifest_report=$(mktemp)
-  "$AAPT2" dump xmltree --file AndroidManifest.xml "$QA_APK" >"$manifest_report"
-  grep -Eq 'android:allowBackup.*=false' "$manifest_report"
-  grep -Eq 'android:usesCleartextTraffic.*=false' "$manifest_report"
-  if grep -Eq 'android:testOnly.*=true' "$manifest_report"; then
-    echo "QA APK must not be testOnly" >&2
-    rm -f "$manifest_report"
-    exit 1
-  fi
-  rm -f "$manifest_report"
+  verify_manifest "$QA_APK" qa
   verify_no_canaries "$QA_APK"
 }
-
+verify_production_shape() {
+  local apk=$1
+  verify_release_badging "$apk"
+  verify_manifest "$apk" release
+  verify_no_canaries "$apk"
+  python3 tools/verify_legal_bundle.py --apk "$apk"
+}
 verify_optimized() {
   verify_apk_signature "$OPTIMIZED_APK"
-  local optimized_badging expected_version optimized_manifest
-  optimized_badging=$("$AAPT2" dump badging "$OPTIMIZED_APK")
-  expected_version=$(sed -n 's/^versionName=//p' version.properties)
-  [[ "$expected_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Invalid versionName in version.properties" >&2; exit 1; }
-  grep -Fq "versionName='$expected_version'" <<<"$optimized_badging"
-  grep -Fq "application-label:'Firma Mobile'" <<<"$optimized_badging"
-
-  optimized_manifest=$(mktemp)
-  "$AAPT2" dump xmltree --file AndroidManifest.xml "$OPTIMIZED_APK" >"$optimized_manifest"
-  if grep -Eq 'android:debuggable.*=true|android:testOnly.*=true|ProtocolProbeActivity|E2eControl' "$optimized_manifest"; then
-    echo "Optimized APK must not contain debug flags or debug control components" >&2
-    rm -f "$optimized_manifest"
-    exit 1
-  fi
-  grep -Eq 'android:allowBackup.*=false' "$optimized_manifest"
-  grep -Eq 'android:usesCleartextTraffic.*=false' "$optimized_manifest"
-  if grep -Fq 'androidx.activity.ComponentActivity' "$optimized_manifest"; then
-    echo "Optimized APK must not package the Compose test host Activity" >&2
-    rm -f "$optimized_manifest"
-    exit 1
-  fi
-  rm -f "$optimized_manifest"
-  verify_no_canaries "$OPTIMIZED_APK"
-  python3 tools/verify_legal_bundle.py --apk "$OPTIMIZED_APK"
+  verify_production_shape "$OPTIMIZED_APK"
 }
 
-case "$VARIANT" in
-  all)
-    verify_debug
-    verify_qa
-    verify_optimized
-    ;;
-  debug)
-    verify_debug
-    ;;
-  qa)
-    verify_qa
-    ;;
-  optimized)
-    verify_optimized
-    ;;
-esac
-
-echo "Android artifact verification passed ($VARIANT)"
+if [[ -n "$signed_release" ]]; then
+  verify_apk_signature "$signed_release"
+  python3 tools/verify_daily_apk_signature.py --report "$scratch/signature" --expected config/signing/daily-cert-sha256.txt
+  verify_production_shape "$signed_release"
+  echo "Signed distribution APK verification passed"
+else
+  case "$variant" in
+    all) verify_debug; verify_qa; verify_optimized ;;
+    debug) verify_debug ;;
+    qa) verify_qa ;;
+    optimized) verify_optimized ;;
+  esac
+  echo "Android artifact verification passed ($variant)"
+fi

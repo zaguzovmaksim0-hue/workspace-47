@@ -71,7 +71,12 @@ internal class CertificateExpiryReminders(
     }
 
     private suspend fun reconcile(deliver: Boolean) {
-        val reference = references.read()
+        val reference = try {
+            references.read()
+        } catch (malformed: IllegalArgumentException) {
+            // Let refreshSafely withdraw the stale alarm without treating unreadable metadata as a deletion.
+            throw IOException("Invalid certificate reminder metadata", malformed)
+        }
         val validUntil = reference?.summary?.validUntil
         val key = reference?.takeIf { validUntil != null }?.let(::referenceKey)
         if (preferences.getString(REFERENCE_KEY, null) != key) {
@@ -116,7 +121,11 @@ internal class CertificateExpiryReminders(
     }
 
     private fun referenceKey(reference: StoredCertificateReference): String {
-        val input = "${reference.uri}\u0000${reference.summary?.validUntil}".toByteArray(Charsets.UTF_8)
+        val input = buildString {
+            append(reference.uri).append('\u0000').append(reference.summary?.validUntil)
+            // Preserve ordinary-file history; each explicitly selected key has its own reminder windows.
+            reference.selectedCertificateSha256?.let { append('\u0000').append(it) }
+        }.toByteArray(Charsets.UTF_8)
         return Base64.getEncoder().encodeToString(MessageDigest.getInstance("SHA-256").digest(input))
     }
 
