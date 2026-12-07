@@ -35,7 +35,7 @@ const (
 	defaultConnectHeaderTimeout   = 10 * time.Second
 	defaultUpstreamConnectTimeout = 10 * time.Second
 	defaultIdleTimeout            = 30 * time.Second
-	defaultMaxSessionDuration     = 90 * time.Second
+	defaultMaxSessionDuration     = relay.MaxSessionDuration
 	defaultMaxBytesPerDirection   = int64(4 * 1024 * 1024)
 	defaultMaxPerCredential       = 2
 	defaultMaxPerPeer             = 4
@@ -334,8 +334,8 @@ func buildApplication(config cliConfig, auditWriter io.Writer) (*application, er
 	return &application{listen: config.listen, server: server}, nil
 }
 
-func serve(ctx context.Context, listener net.Listener, server connectionServer) (retErr error) {
-	if ctx == nil || listener == nil || server == nil {
+func serve(ctx context.Context, listener net.Listener, server connectionServer, sessionDuration time.Duration) (retErr error) {
+	if ctx == nil || listener == nil || server == nil || sessionDuration <= 0 || sessionDuration > relay.MaxSessionDuration {
 		return errServe
 	}
 	sessionsCtx, cancel := context.WithCancelCause(ctx)
@@ -366,6 +366,7 @@ func serve(ctx context.Context, listener net.Listener, server connectionServer) 
 		}
 
 		connection, err := listener.Accept()
+		acceptedAt := time.Now()
 		if err != nil {
 			<-slots
 			if sessionsCtx.Err() != nil {
@@ -378,11 +379,13 @@ func serve(ctx context.Context, listener net.Listener, server connectionServer) 
 			<-slots
 			return stopped()
 		}
+		connectionCtx, cancelConnection := context.WithDeadline(sessionsCtx, acceptedAt.Add(sessionDuration))
 		sessions.Add(1)
 		go func() {
 			defer sessions.Done()
+			defer cancelConnection()
 			defer func() { <-slots }()
-			if err := server.ServeConn(sessionsCtx, connection); errors.Is(err, relay.ErrServerAudit) {
+			if err := server.ServeConn(connectionCtx, connection); errors.Is(err, relay.ErrServerAudit) {
 				auditFailed.Store(true)
 				cancel(relay.ErrServerAudit)
 				_ = listener.Close()
@@ -404,7 +407,7 @@ func run(ctx context.Context, args []string, auditWriter io.Writer) error {
 	if err != nil {
 		return errServe
 	}
-	return serve(ctx, listener, application.server)
+	return serve(ctx, listener, application.server, config.maxSessionDuration)
 }
 
 func main() {

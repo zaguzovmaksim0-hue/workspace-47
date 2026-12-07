@@ -1,6 +1,7 @@
 package dev.junta.firmamobile.profile
 
 import android.content.Context
+import androidx.annotation.WorkerThread
 
 class ProfileScopePreferences(context: Context) {
     private val preferences = context.applicationContext.getSharedPreferences(
@@ -13,7 +14,8 @@ class ProfileScopePreferences(context: Context) {
     fun setVerifiedOnly(verifiedOnly: Boolean): Boolean =
         preferences.edit().putBoolean(VERIFIED_ONLY_KEY, verifiedOnly).commit()
 
-    /** One-time startup migration: the catalog no longer exposes this setting. */
+    /** Idempotent disk migration; the catalog no longer exposes this setting. */
+    @WorkerThread
     fun resetVerifiedOnly(): Boolean =
         if (verifiedOnly()) setVerifiedOnly(false) else false
 

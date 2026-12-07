@@ -116,23 +116,35 @@ func (record AuditRecord) valid() bool {
 		validByteBucket(record.upstreamBucket)
 }
 
-// SafeAudit serializes records as complete JSON lines under one lock so
-// concurrent sessions cannot interleave output.
+const auditWriteTimeout = 2 * time.Second
+
+// SafeAudit serializes complete JSON lines and fails closed on a stalled sink.
+// At most one writer goroutine can remain stuck in an arbitrary io.Writer.
 type SafeAudit struct {
-	mu     sync.Mutex
-	writer io.Writer
-	failed bool
+	writer   io.Writer
+	gate     chan struct{}
+	failed   chan struct{}
+	failOnce sync.Once
+	timeout  time.Duration
 }
 
 func NewSafeAudit(writer io.Writer) (*SafeAudit, error) {
 	if nilInterface(writer) {
 		return nil, errInvalidAuditWriter
 	}
-	return &SafeAudit{writer: writer}, nil
+	return &SafeAudit{
+		writer: writer, gate: make(chan struct{}, 1),
+		failed: make(chan struct{}), timeout: auditWriteTimeout,
+	}, nil
+}
+
+func (audit *SafeAudit) fail() error {
+	audit.failOnce.Do(func() { close(audit.failed) })
+	return errAuditWrite
 }
 
 func (audit *SafeAudit) Record(record AuditRecord) error {
-	if audit == nil || nilInterface(audit.writer) {
+	if audit == nil || nilInterface(audit.writer) || audit.gate == nil {
 		return errInvalidAuditWriter
 	}
 	encoded, err := record.MarshalJSON()
@@ -140,18 +152,46 @@ func (audit *SafeAudit) Record(record AuditRecord) error {
 		return err
 	}
 	encoded = append(encoded, '\n')
-	defer clear(encoded)
-
-	audit.mu.Lock()
-	defer audit.mu.Unlock()
-	if audit.failed {
+	timer := time.NewTimer(audit.timeout)
+	defer stopTimer(timer)
+	select {
+	case <-audit.failed:
+		clear(encoded)
 		return errAuditWrite
+	case <-timer.C:
+		clear(encoded)
+		return audit.fail()
+	case audit.gate <- struct{}{}:
 	}
-	if _, writeErr := writeAll(audit.writer, encoded); writeErr != nil {
-		audit.failed = true
+	defer func() { <-audit.gate }()
+	select {
+	case <-audit.failed:
+		clear(encoded)
 		return errAuditWrite
+	default:
 	}
-	return nil
+	done := make(chan error, 1)
+	go func() {
+		_, writeErr := writeAll(audit.writer, encoded)
+		clear(encoded)
+		done <- writeErr
+	}()
+	select {
+	case <-timer.C:
+		return audit.fail()
+	case <-audit.failed:
+		return errAuditWrite
+	case writeErr := <-done:
+		if writeErr != nil {
+			return audit.fail()
+		}
+		select {
+		case <-audit.failed:
+			return errAuditWrite
+		default:
+			return nil
+		}
+	}
 }
 
 func nilInterface(value any) bool {

@@ -9,9 +9,12 @@ import (
 	"time"
 )
 
+// MaxSessionDuration caps the entire accepted connection lifetime.
+const MaxSessionDuration = 90 * time.Second
+
 const (
 	maxPumpIdleTimeout          = 30 * time.Second
-	maxPumpSessionDuration      = 90 * time.Second
+	maxPumpSessionDuration      = MaxSessionDuration
 	maxPumpBytesPerDirection    = 4 * 1024 * 1024
 	defaultPumpDirectionBufSize = 32 * 1024
 	maxConsecutiveEmptyReads    = 100
@@ -156,16 +159,21 @@ func pumpWithBufferFactory(
 	}()
 
 	idleTimer := time.NewTimer(limits.IdleTimeout)
-	sessionTimer := time.NewTimer(limits.MaxSessionDuration)
+	// An earlier accepted-session deadline is already running in the context.
+	// Only standalone callers (or stricter pump limits) need a separate timer.
+	var sessionDone <-chan time.Time
+	if deadline, ok := ctx.Deadline(); !ok || time.Until(deadline) > limits.MaxSessionDuration {
+		sessionTimer := time.NewTimer(limits.MaxSessionDuration)
+		defer stopTimer(sessionTimer)
+		sessionDone = sessionTimer.C
+	}
 	defer stopTimer(idleTimer)
-	defer stopTimer(sessionTimer)
 
 	var result PumpResult
 	var terminalErr error
 	completed := 0
 	ctxDone := ctx.Done()
 	idleDone := idleTimer.C
-	sessionDone := sessionTimer.C
 	terminate := func(err error) {
 		if terminalErr != nil {
 			return
@@ -211,7 +219,11 @@ func pumpWithBufferFactory(
 			terminate(errPumpSessionDuration)
 
 		case <-ctxDone:
-			terminate(ctx.Err())
+			if errors.Is(context.Cause(ctx), errPumpSessionDuration) {
+				terminate(errPumpSessionDuration)
+			} else {
+				terminate(ctx.Err())
+			}
 		}
 	}
 

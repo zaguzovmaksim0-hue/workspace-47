@@ -113,10 +113,11 @@ func TestServerSuccessfulSessionDoesNotWaitForTLSCloseNotify(t *testing.T) {
 	}
 }
 
-func TestServerClearsConnectHeaderDeadlineBeforeCredentialVerification(t *testing.T) {
+func TestServerReplacesHeaderDeadlineWithAbsoluteSessionDeadline(t *testing.T) {
 	fixture := newServerFixture(t)
+	fixture.server.pumpLimits.MaxSessionDuration = 5 * time.Second
 	fixture.verifier.onVerify = func() {
-		fixture.verifier.deadlineCleared = fixture.raw != nil && fixture.raw.lastDeadline().IsZero()
+		fixture.verifier.deadlineMatches = fixture.raw != nil && fixture.raw.lastDeadline().Equal(fixture.verifier.deadline)
 	}
 	client, serverDone := fixture.start(t)
 	tlsClient := fixture.handshake(t, client)
@@ -129,8 +130,8 @@ func TestServerClearsConnectHeaderDeadlineBeforeCredentialVerification(t *testin
 	if err := <-serverDone; err != nil {
 		t.Fatalf("ServeConn() error = %v", err)
 	}
-	if !fixture.verifier.deadlineCleared {
-		t.Fatal("CONNECT header deadline was still active during credential verification")
+	if !fixture.verifier.deadlineMatches || fixture.verifier.deadline.IsZero() {
+		t.Fatal("CONNECT header deadline was not replaced by the absolute session deadline")
 	}
 }
 
@@ -862,6 +863,11 @@ func newServerFixture(t *testing.T) *serverFixture {
 
 func (fixture *serverFixture) start(t *testing.T) (net.Conn, <-chan error) {
 	t.Helper()
+	return fixture.startWithContext(t, context.Background())
+}
+
+func (fixture *serverFixture) startWithContext(t *testing.T, ctx context.Context) (net.Conn, <-chan error) {
+	t.Helper()
 	client, rawServer := net.Pipe()
 	serverConn := &remoteAddrConn{
 		Conn:   rawServer,
@@ -870,7 +876,7 @@ func (fixture *serverFixture) start(t *testing.T) (net.Conn, <-chan error) {
 	fixture.raw = serverConn
 	done := make(chan error, 1)
 	go func() {
-		done <- fixture.server.ServeConn(context.Background(), serverConn)
+		done <- fixture.server.ServeConn(ctx, serverConn)
 	}()
 	return client, done
 }
@@ -923,10 +929,12 @@ type recordingVerifier struct {
 	lastRaw         []byte
 	lastPeer        netip.Addr
 	onVerify        func()
-	deadlineCleared bool
+	deadlineMatches bool
+	deadline        time.Time
 }
 
-func (v *recordingVerifier) Verify(_ context.Context, raw []byte, peer netip.Addr) (CredentialGrant, error) {
+func (v *recordingVerifier) Verify(ctx context.Context, raw []byte, peer netip.Addr) (CredentialGrant, error) {
+	v.deadline, _ = ctx.Deadline()
 	v.calls++
 	v.sequence.add("verify")
 	v.lastRaw = raw
@@ -1153,4 +1161,33 @@ func equalStrings(a, b []string) bool {
 		}
 	}
 	return true
+}
+
+func TestServerPreservesAcceptDeadlineThroughHandshakeHeaderAndPump(t *testing.T) {
+	fixture := newServerFixture(t)
+	fixture.server.pumpLimits.MaxSessionDuration = 5 * time.Second
+	acceptedDeadline := time.Now().Add(2 * time.Second)
+	ctx, cancel := context.WithDeadline(context.Background(), acceptedDeadline)
+	defer cancel()
+	fixture.pump = func(ctx context.Context, downstream net.Conn, reader io.Reader, upstream net.Conn, limits PumpLimits) (PumpResult, error) {
+		deadline, ok := ctx.Deadline()
+		if !ok || !deadline.Equal(acceptedDeadline) {
+			return PumpResult{}, errors.New("session deadline restarted before pump")
+		}
+		return PumpResult{}, nil
+	}
+	client, done := fixture.startWithContext(t, ctx)
+	tlsClient := fixture.handshake(t, client)
+	if _, err := io.WriteString(tlsClient, validConnectWithCredential("qa-secret")); err != nil {
+		t.Fatal(err)
+	}
+	if got := readHeader(t, tlsClient); got != successConnectResponse {
+		t.Fatalf("response = %q", got)
+	}
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if !fixture.verifier.deadline.Equal(acceptedDeadline) || !fixture.raw.lastDeadline().Equal(acceptedDeadline) {
+		t.Fatal("credential verification or downstream socket extended the accepted deadline")
+	}
 }

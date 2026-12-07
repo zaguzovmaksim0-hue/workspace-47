@@ -74,6 +74,7 @@ internal fun verificationJournalContent(state: VerificationJournalState, onExpor
         ) { Text(stringResource(R.string.verification_journal_export)) }
         TextButton(
             onClick = onClear,
+            enabled = state.canClear,
             colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("verification-journal-clear"),
         ) { Text(stringResource(R.string.verification_journal_clear)) }

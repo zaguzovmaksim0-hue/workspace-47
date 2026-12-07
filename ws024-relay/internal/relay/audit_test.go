@@ -8,6 +8,7 @@ import (
 	"reflect"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -403,4 +404,59 @@ func (w *recoveringPartialAuditWriter) Write(p []byte) (int, error) {
 		return n, errors.New("synthetic partial writer failure")
 	}
 	return w.Buffer.Write(p)
+}
+
+type blockedAuditSink struct {
+	entered chan struct{}
+	release chan struct{}
+	calls   atomic.Int32
+}
+
+func (sink *blockedAuditSink) Write(data []byte) (int, error) {
+	if sink.calls.Add(1) == 1 {
+		close(sink.entered)
+	}
+	<-sink.release
+	return len(data), nil
+}
+
+func TestSafeAuditBlockedSinkFailsClosedAndUnblocksConcurrentCallers(t *testing.T) {
+	sink := &blockedAuditSink{entered: make(chan struct{}), release: make(chan struct{})}
+	defer close(sink.release)
+	audit, err := NewSafeAudit(sink)
+	if err != nil {
+		t.Fatal(err)
+	}
+	audit.timeout = 100 * time.Millisecond
+	record, err := NewAuditRecord(AuditResultSuccess, 0, PumpResult{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	results := make(chan error, 9)
+	go func() { results <- audit.Record(record) }()
+	select {
+	case <-sink.entered:
+	case <-time.After(time.Second):
+		t.Fatal("writer never entered")
+	}
+	for i := 0; i < 8; i++ {
+		go func() { results <- audit.Record(record) }()
+	}
+	timeout := time.After(2 * time.Second)
+	for i := 0; i < 9; i++ {
+		select {
+		case err := <-results:
+			if !errors.Is(err, errAuditWrite) {
+				t.Fatalf("blocked audit failure not reported: %v", err)
+			}
+		case <-timeout:
+			t.Fatal("blocked sink stalled relay callers")
+		}
+	}
+	if err := audit.Record(record); !errors.Is(err, errAuditWrite) {
+		t.Fatalf("poisoned sink accepted another record: %v", err)
+	}
+	if sink.calls.Load() != 1 {
+		t.Fatalf("hung sink received multiple writes: %d", sink.calls.Load())
+	}
 }

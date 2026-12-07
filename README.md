@@ -33,7 +33,7 @@ La clave privada no está en el repositorio ni en los artefactos: la custodia el
 
 Al tocar una sede del catálogo, se abre directamente en su modo específico si tiene un perfil activo y una vinculación válida para esta compilación. Las demás sedes y las direcciones escritas manualmente se abren en modo universal, sin adoptar los permisos de ningún perfil.
 
-El modo queda fijado durante esa sesión. Para abrir una sede del catálogo en modo universal de forma explícita, mantén pulsada su tarjeta y selecciona **Abrir en modo universal (sin perfil)**. Esto inicia una sesión nueva; los errores de firma y los cambios de página no cambian el modo automáticamente. Un perfil activo no equivale a una prueba E2E de todas sus operaciones: identificación, firma y devolución del resultado se verifican por separado.
+El modo queda fijado durante esa sesión. Los errores de firma y los cambios de página no cambian el modo automáticamente. Un perfil activo no equivale a una prueba E2E de todas sus operaciones: identificación, firma y devolución del resultado se verifican por separado.
 
 ## Certificados y privacidad
 

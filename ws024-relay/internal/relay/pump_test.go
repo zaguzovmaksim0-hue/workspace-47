@@ -568,3 +568,23 @@ type testAddr string
 
 func (a testAddr) Network() string { return "test" }
 func (a testAddr) String() string  { return string(a) }
+
+func TestPumpUsesEarlierAcceptedSessionDeadlineInsteadOfRestartingBudget(t *testing.T) {
+	downstream := newBlockingConn()
+	upstream := newBlockingConn()
+	limits := testPumpLimits()
+	limits.IdleTimeout = time.Second
+	limits.MaxSessionDuration = time.Second
+	ctx, cancel := context.WithTimeoutCause(context.Background(), 100*time.Millisecond, errPumpSessionDuration)
+	defer cancel()
+	started := time.Now()
+	_, err := Pump(ctx, downstream, downstream, upstream, limits)
+	if !errors.Is(err, errPumpSessionDuration) {
+		t.Fatalf("Pump() error = %v, want accepted session duration", err)
+	}
+	if elapsed := time.Since(started); elapsed >= 800*time.Millisecond {
+		t.Fatalf("accepted session deadline was restarted: %v", elapsed)
+	}
+	assertBlockingConnStopped(t, downstream)
+	assertBlockingConnStopped(t, upstream)
+}

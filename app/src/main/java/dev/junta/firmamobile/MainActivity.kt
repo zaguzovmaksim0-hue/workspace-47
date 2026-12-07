@@ -120,6 +120,7 @@ class MainActivity : ComponentActivity() {
 
     private var currentWebView: WebView? = null
     private val navigation = AppNavigationState()
+    private val verificationJournal = dev.junta.firmamobile.history.InMemoryOperationJournal()
     private val destination get() = navigation.destination
     internal val activeBrowserSession: AppBrowserSession?
         get() = navigation.activeBrowserSessionId?.let(navigation::resolveBrowserSession)
@@ -400,6 +401,7 @@ class MainActivity : ComponentActivity() {
                 ) {
                     composable(AppNavigationRoutes.CERTIFICATE) {
                         AppRoot(
+                            verificationJournal = verificationJournal,
                             state = certificateState.value,
                             onSelectCertificate = ::launchCertificatePicker,
                             onUnlock = certificateViewModel::unlock,
@@ -678,6 +680,7 @@ class MainActivity : ComponentActivity() {
                         ),
                     ) {
                         AppRoot(
+                            verificationJournal = verificationJournal,
                             state = certificateState.value,
                             onSelectCertificate = ::launchCertificatePicker,
                             onUnlock = certificateViewModel::unlock,
@@ -844,6 +847,7 @@ class MainActivity : ComponentActivity() {
         if (::catalogSmokeHook.isInitialized) catalogSmokeHook.stop()
         signing?.close()
         super.onDestroy()
+        verificationJournal.clear()
     }
 
     private fun externalAfirmaActive() = (application as JuntaFirmaApplication).signingAdmission.externalActive

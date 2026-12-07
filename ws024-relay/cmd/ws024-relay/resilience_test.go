@@ -35,7 +35,7 @@ func TestServeSaturatedAuditDrain(t *testing.T) {
 			return ctx.Err()
 		})
 		done := make(chan error, 1)
-		go func() { done <- serve(ctx, listener, server) }()
+		go func() { done <- serve(ctx, listener, server, defaultMaxSessionDuration) }()
 		select {
 		case <-full:
 		case <-time.After(3 * time.Second):

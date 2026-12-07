@@ -298,7 +298,7 @@ func TestServeBoundsPreAuthenticationConnections(t *testing.T) {
 	server := &blockingConnectionServer{}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
-	go func() { done <- serve(ctx, listener, server) }()
+	go func() { done <- serve(ctx, listener, server, defaultMaxSessionDuration) }()
 
 	deadline := time.Now().Add(time.Second)
 	for time.Now().Before(deadline) && server.active.Load() < int32(maxActiveConnections) {
@@ -357,7 +357,7 @@ func TestAuditFailureStopsAcceptingAndJoinsActiveSessions(t *testing.T) {
 		}
 	})
 	done := make(chan error, 1)
-	go func() { done <- serve(ctx, listener, server) }()
+	go func() { done <- serve(ctx, listener, server, defaultMaxSessionDuration) }()
 	for i := 0; i < 3; i++ {
 		conn, err := net.DialTimeout("tcp", listener.Addr().String(), time.Second)
 		if err != nil {
@@ -403,7 +403,7 @@ func TestAuditFailureSurvivesCompetingParentCancellation(t *testing.T) {
 		return errors.Join(ctx.Err(), relay.ErrServerAudit)
 	})
 	done := make(chan error, 1)
-	go func() { done <- serve(parentCtx, listener, server) }()
+	go func() { done <- serve(parentCtx, listener, server, defaultMaxSessionDuration) }()
 
 	conn, err := net.DialTimeout("tcp", listener.Addr().String(), time.Second)
 	if err != nil {
@@ -459,7 +459,7 @@ func TestServeStopsCleanlyWhenContextIsCancelled(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
-	go func() { done <- serve(ctx, listener, application.server) }()
+	go func() { done <- serve(ctx, listener, application.server, defaultMaxSessionDuration) }()
 	cancel()
 	select {
 	case err := <-done:

@@ -85,6 +85,7 @@ internal fun CatalogPortalCard(
                     modifier = Modifier.weight(1f),
                 )
                 CatalogFavoriteStar(
+                    displayName = portal.displayName,
                     isFavorite = isFavorite,
                     onToggle = { onToggleFavorite(portal) },
                     modifier = Modifier.testTag("catalog-favorite-${portal.portalId.value}"),
@@ -176,8 +177,16 @@ private fun PortalCatalogItem.organizationLine(): String =
 /** Star key: light when off, orange when the site is kept, with a small pop on change. */
 @Suppress("FunctionNaming")
 @Composable
-private fun CatalogFavoriteStar(isFavorite: Boolean, onToggle: () -> Unit, modifier: Modifier = Modifier) {
-    val label = stringResource(if (isFavorite) R.string.catalog_favorite_saved else R.string.catalog_favorite_add)
+private fun CatalogFavoriteStar(
+    displayName: String,
+    isFavorite: Boolean,
+    onToggle: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val label = stringResource(
+        if (isFavorite) R.string.catalog_favorite_remove_description else R.string.catalog_favorite_add_description,
+        displayName,
+    )
     val haptics = LocalHapticFeedback.current
     val pop = remember { Animatable(1f) }
     var shownFavorite by remember { mutableStateOf(isFavorite) }

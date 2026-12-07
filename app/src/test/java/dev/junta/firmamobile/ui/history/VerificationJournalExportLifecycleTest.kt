@@ -42,15 +42,15 @@ class VerificationJournalExportLifecycleTest {
     }
 
     @Test
-    fun clearAndCloseBeforeWorkerStartsCannotOpenAProvider() = runTest {
+    fun clearBeforeWorkerStartsPreservesExportButCloseCancelsIt() = runTest {
         for (dismiss in listOf(false, true)) {
             val owner = VerificationJournalController(journal(), this, StandardTestDispatcher(testScheduler))
             var opens = 0
             owner.exportTo(owner.beginExport()!!, JournalExportDestination { opens++; RecordingJournalOutput() })
             if (dismiss) owner.close() else owner.clear()
             advanceUntilIdle()
-            assertEquals(0, opens)
-            assertEquals(JournalExportStatus.IDLE, owner.state.value.exportStatus)
+            assertEquals(if (dismiss) 0 else 1, opens)
+            assertEquals(if (dismiss) JournalExportStatus.IDLE else JournalExportStatus.EXPORTED, owner.state.value.exportStatus)
             owner.close()
         }
     }
@@ -71,7 +71,7 @@ class VerificationJournalExportLifecycleTest {
     }
 
     @Test
-    fun clearDuringAnAlreadyRunningWriteCannotRevokeExternalBytesButSuppressesItsResultAndCleansOwnedBytes() = runTest {
+    fun clearDuringAnAlreadyRunningWritePreservesJournalAndExportResult() = runTest {
         val owner = VerificationJournalController(journal(), this, StandardTestDispatcher(testScheduler))
         var retained: ByteArray? = null
         var closes = 0
@@ -88,7 +88,9 @@ class VerificationJournalExportLifecycleTest {
         assertTrue(output.size() > 0) // External writes are not atomic and cannot be undone here.
         assertEquals(1, closes)
         assertTrue(retained!!.all { it == 0.toByte() })
-        assertEquals(JournalExportStatus.IDLE, owner.state.value.exportStatus)
+        assertEquals(JournalExportStatus.EXPORTED, owner.state.value.exportStatus)
+        assertEquals(1, owner.state.value.snapshot.entries.size)
+        owner.clear()
         assertTrue(owner.state.value.snapshot.entries.isEmpty())
         owner.close()
     }
