@@ -63,6 +63,24 @@ class ExternalAppLinkTest {
             assertNull(ExternalAppLink.parse("intent://start#Intent;scheme=sampleauth;S.browser_fallback_url=$target;end"))
         }
     }
+    @Test fun autoFirmaPlayStoreHttpsFallbackIsRejectedAcrossEncodedForms() {
+        val blockedFallbacks = listOf(
+            "https%3A%2F%2Fplay.google.com%2Fstore%2Fapps%2Fdetails%3Fid%3Des.gob.afirma",
+            "https%3A%2F%2Fmarket.android.com%2Fdetails%3Fid%3Des.gob.afirma",
+            "https%3A%2F%2Fplay.google.com%2Fstore%2Fsearch%3Fq%3Dautofirma",
+            "https%3A%2F%2FPLAY.GOOGLE.COM%2Fstore%2Fapps%2Fdetails%3Fid%3DES.GOB.AFIRMA",
+        )
+        for (target in blockedFallbacks) {
+            assertNull(
+                target,
+                ExternalAppLink.parse("intent://start#Intent;scheme=sampleauth;S.browser_fallback_url=$target;end"),
+            )
+        }
+        val allowed = ExternalAppLink.parse(
+            "intent://start#Intent;scheme=sampleauth;S.browser_fallback_url=https%3A%2F%2Fplay.google.com%2Fstore%2Fapps%2Fdetails%3Fid%3Dorg.example.other;end",
+        )
+        assertNotNull(allowed)
+    }
     @Test fun duplicateOrMalformedDirectivesAreRejectedRatherThanAmbiguouslyChosen() {
         for (suffix in listOf("scheme=sampleauth;scheme=other;end", "scheme=sampleauth;package=dev.one;package=dev.two;end", "scheme=sampleauth;component=;end", "scheme=sampleauth;end;", "scheme=sampleauth", ";scheme=sampleauth;end")) {
             assertNull(suffix, ExternalAppLink.parse("intent://start#Intent;$suffix"))

@@ -401,24 +401,27 @@ class JuntaNavigationPolicy(
             uri.scheme.equals("https", ignoreCase = true) &&
             uri.port in setOf(-1, 443)
 
-    private fun isAutoFirmaPlayStoreUrl(uri: Uri, rawUrl: String): Boolean {
-        val scheme = uri.scheme?.lowercase(Locale.ROOT)
-        val host = uri.host?.lowercase(Locale.ROOT)
-        val storeLocation = scheme == "market" ||
-            host == "play.google.com" ||
-            host == "market.android.com"
-        if (!storeLocation) return false
-        val packageId = try {
-            uri.getQueryParameter("id")
-        } catch (_: Exception) {
-            null
-        }
-        return packageId.equals(AUTOFIRMA_PACKAGE, ignoreCase = true) ||
-            rawUrl.contains(AUTOFIRMA_PACKAGE, ignoreCase = true) ||
-            rawUrl.contains("autofirma", ignoreCase = true)
-    }
+    private fun isAutoFirmaPlayStoreUrl(uri: Uri, rawUrl: String): Boolean =
+        Companion.isAutoFirmaPlayStoreUrl(uri, rawUrl)
 
     companion object {
+        internal fun isAutoFirmaPlayStoreUrl(uri: Uri, rawUrl: String): Boolean {
+            val scheme = uri.scheme?.lowercase(Locale.ROOT)
+            val host = uri.host?.lowercase(Locale.ROOT)
+            val storeLocation = scheme == "market" ||
+                host == "play.google.com" ||
+                host == "market.android.com"
+            if (!storeLocation) return false
+            val packageId = try {
+                uri.getQueryParameter("id")
+            } catch (_: Exception) {
+                null
+            }
+            return packageId.equals(AUTOFIRMA_PACKAGE, ignoreCase = true) ||
+                rawUrl.contains(AUTOFIRMA_PACKAGE, ignoreCase = true) ||
+                rawUrl.contains("autofirma", ignoreCase = true)
+        }
+
         private const val DEFAULT_HTTPS_PORT = 443
         internal const val AUTOFIRMA_PACKAGE = "es.gob.afirma"
         private val SEGURIDAD_SOCIAL_AUTOFIRMA_PROFILE_ID = ProfileId("seguridad-social-sede-autofirma")

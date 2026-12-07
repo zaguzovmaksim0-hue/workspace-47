@@ -814,6 +814,83 @@ class JuntaWebViewClientTest {
     }
 
     @Test
+    fun staleInPlaceGrantIsNotRepromotedAfterEpochAdvanceEvenOnMatchingUrl() {
+        val profileId = ProfileId("diputacion-tarragona-sede")
+        val target = "https://cert.valid.aoc.cat/o/oauth2/cert"
+        var epoch = 200L
+        var inPlaceCalls = 0
+        var interactiveCalls = 0
+        val callbacks = object : RecordingBrowserCallbacks() {
+            override fun onTopLevelNavigationStarted(url: String) {
+                super.onTopLevelNavigationStarted(url)
+                epoch++
+            }
+        }
+        val tarragonaClient = JuntaWebViewClient(
+            callbacks = callbacks,
+            logger = logger,
+            navigationPolicy = JuntaNavigationPolicy(profileId),
+            clientAuthAuthorizer = ClientAuthNavigationAuthorizer(BuiltInSiteProfiles.qaRegistry),
+            activeProfileId = { profileId },
+            currentNavigationEpoch = { epoch },
+            onInPlaceClientAuthChallenge = { _, _ -> inPlaceCalls++ },
+            onInteractiveClientAuthChallenge = { _, _ -> interactiveCalls++ },
+        )
+
+        tarragonaClient.onPageStarted(webView, TARRAGONA_VALID_SOURCE, null)
+        assertNull(tarragonaClient.shouldInterceptRequest(webView, request(target, method = "POST")))
+        // User triggers Back/Reload before delayed onPageStarted(target) fires.
+        epoch++
+        tarragonaClient.onPageStarted(webView, target, null)
+        tarragonaClient.onReceivedClientCertRequest(
+            webView,
+            RecordingClientCertRequest(requestHost = "cert.valid.aoc.cat"),
+        )
+
+        assertEquals(0, inPlaceCalls)
+        assertEquals(1, interactiveCalls)
+    }
+
+    @Test
+    fun shouldInterceptRequestDoesNotPublishGrantWhenEpochChangesMidFlight() {
+        val profileId = ProfileId("diputacion-tarragona-sede")
+        val target = "https://cert.valid.aoc.cat/o/oauth2/cert"
+        var epoch = 300L
+        var inPlaceCalls = 0
+        var interactiveCalls = 0
+        var interceptReads = 0
+        var bumpOnIntercept = false
+        val tarragonaClient = JuntaWebViewClient(
+            callbacks = RecordingBrowserCallbacks(),
+            logger = logger,
+            navigationPolicy = JuntaNavigationPolicy(profileId),
+            clientAuthAuthorizer = ClientAuthNavigationAuthorizer(BuiltInSiteProfiles.qaRegistry),
+            activeProfileId = { profileId },
+            currentNavigationEpoch = {
+                if (bumpOnIntercept) {
+                    interceptReads++
+                    if (interceptReads >= 3) epoch = 301L
+                }
+                epoch
+            },
+            onInPlaceClientAuthChallenge = { _, _ -> inPlaceCalls++ },
+            onInteractiveClientAuthChallenge = { _, _ -> interactiveCalls++ },
+        )
+
+        tarragonaClient.onPageStarted(webView, TARRAGONA_VALID_SOURCE, null)
+        bumpOnIntercept = true
+        assertNull(tarragonaClient.shouldInterceptRequest(webView, request(target, method = "POST")))
+        bumpOnIntercept = false
+        tarragonaClient.onReceivedClientCertRequest(
+            webView,
+            RecordingClientCertRequest(requestHost = "cert.valid.aoc.cat"),
+        )
+
+        assertEquals(0, inPlaceCalls)
+        assertEquals(1, interactiveCalls)
+    }
+
+    @Test
     fun malagaExactTopLevelPostArmsTheInPlaceClaveClientTlsChallenge() {
         val profileId = ProfileId("diputacion-malaga-instancia-general")
         var captured: AuthorizedClientAuthTarget? = null

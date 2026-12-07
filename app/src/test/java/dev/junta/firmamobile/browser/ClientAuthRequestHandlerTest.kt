@@ -473,6 +473,41 @@ class ClientAuthRequestHandlerTest {
         )
     }
 
+    @Test
+    fun certificateReplacementAfterConfirmationRejectsClientCertProceed() {
+        val replacement = dev.junta.firmamobile.signing.freshSyntheticIdentity()
+        val confirmedFingerprint = checkNotNull(clientAuthCertificateFingerprint(identity))
+        val replacementFingerprint = checkNotNull(clientAuthCertificateFingerprint(replacement))
+        assertNotEquals(confirmedFingerprint, replacementFingerprint)
+
+        var currentIdentity: UnlockedIdentity = identity
+        val diagnostics = mutableListOf<ClientAuthRequestDiagnostic>()
+        val clears = AtomicInteger()
+        val handler = ClientAuthRequestHandler(
+            grant = ClientAuthGrant(
+                authorized = authorized(monotonic),
+                navigationEpoch = 77L,
+                expectedCertificateFingerprint = confirmedFingerprint,
+            ),
+            identityProvider = { currentIdentity },
+            currentNavigationEpoch = { 77L },
+            clearClientCertPreferences = { clears.incrementAndGet() },
+            onDiagnostic = diagnostics::add,
+            clock = clock,
+            monotonicNanos = monotonic::nowNanos,
+        )
+
+        // Swap the active identity after confirmation and before the TLS challenge arrives.
+        currentIdentity = replacement
+        val request = RecordingRequest()
+        handler.handle(request)
+
+        assertEquals(0, request.proceeds)
+        assertEquals(1, request.ignores)
+        assertEquals(1, clears.get())
+        assertTrue(ClientAuthRequestDiagnostic.REJECTED_CERTIFICATE_MISMATCH in diagnostics)
+    }
+
     private fun aeatHandler(
         epoch: Long,
         currentEpoch: () -> Long = { epoch },

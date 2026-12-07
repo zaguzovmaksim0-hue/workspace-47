@@ -349,9 +349,12 @@ class JuntaWebViewClient(
 
     override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
         if (!isCurrentWebView(view)) return
+        val epochBeforeStart = currentNavigationEpoch()
         observedTopLevelUrl.set(url)
         val inPlaceTargetStart = pendingInPlaceClientAuth.get()?.let { pending ->
-            if (url == pending.authorized.target.toASCIIString()) {
+            if (pending.navigationEpoch == epochBeforeStart &&
+                url == pending.authorized.target.toASCIIString()
+            ) {
                 pending
             } else {
                 pendingInPlaceClientAuth.compareAndSet(pending, null)
@@ -359,7 +362,7 @@ class JuntaWebViewClient(
             }
         }
         val preconfirmedSourceStart = preconfirmedInPlaceSource.get()?.takeIf { preconfirmed ->
-            preconfirmed.navigationEpoch == currentNavigationEpoch() &&
+            preconfirmed.navigationEpoch == epochBeforeStart &&
                 url == preconfirmed.authorized.source.toASCIIString()
         }
         recordVeaAuthReturnDiagnostic(url)
@@ -398,6 +401,11 @@ class JuntaWebViewClient(
             }
         }
         clientAuthAuthorizer?.onTopLevelPageStarted(url, currentNavigationEpoch())
+    }
+
+    internal fun clearPendingClientAuth() {
+        pendingInPlaceClientAuth.set(null)
+        preconfirmedInPlaceSource.set(null)
     }
 
     internal fun armConfirmedInPlaceClientAuth(
@@ -515,17 +523,22 @@ class JuntaWebViewClient(
                 isMainFrame = true,
                 method = request.method,
             )
+            val requestEpoch = currentNavigationEpoch()
             clientAuthAuthorizer?.observeTopLevelResourceRequest(
                 activeProfileId = activeProfileId(),
                 currentUrl = observedTopLevelUrl.get(),
                 targetUrl = request.url.toString(),
                 method = request.method,
-                currentEpoch = currentNavigationEpoch(),
+                currentEpoch = requestEpoch,
                 isMainFrameRequest = true,
             )?.let { authorized ->
-                pendingInPlaceClientAuth.set(
-                    PendingInPlaceClientAuth(authorized, currentNavigationEpoch()),
-                )
+                if (currentNavigationEpoch() == requestEpoch) {
+                    val published = PendingInPlaceClientAuth(authorized, requestEpoch)
+                    pendingInPlaceClientAuth.set(published)
+                    if (currentNavigationEpoch() != requestEpoch) {
+                        pendingInPlaceClientAuth.compareAndSet(published, null)
+                    }
+                }
             }
         }
         return null
@@ -580,15 +593,14 @@ class JuntaWebViewClient(
         if (!request.isForMainFrame || !isCurrentWebView(view)) return
 
         val pending = pendingInPlaceClientAuth.get()
-        val retryablePreTlsTimeout =
+        val retryablePreTlsTimeout = pending != null &&
             (error.errorCode == ERROR_TIMEOUT ||
                 error.description.toString() == CHROMIUM_CONNECTION_TIMED_OUT) &&
-                pending?.wasPreconfirmedByUser == true &&
-                pending.navigationEpoch == currentNavigationEpoch() &&
-                pending.authorized.profileId == activeProfileId() &&
-                request.url.toString() == pending.authorized.target.toASCIIString()
+            pending.wasPreconfirmedByUser &&
+            pending.navigationEpoch == currentNavigationEpoch() &&
+            pending.authorized.profileId == activeProfileId() &&
+            request.url.toString() == pending.authorized.target.toASCIIString()
         if (retryablePreTlsTimeout &&
-            pending != null &&
             pendingInPlaceClientAuth.compareAndSet(pending, null)
         ) {
             val handled = runCatching {

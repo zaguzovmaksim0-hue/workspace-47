@@ -6,6 +6,7 @@ import android.webkit.ClientCertRequest
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.SslErrorHandler
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import dev.junta.firmamobile.certificate.UnlockedIdentity
@@ -14,20 +15,39 @@ import dev.junta.firmamobile.profile.matchesRequestContinuationUrl
 import dev.junta.firmamobile.profile.matchesReturnUrl
 import dev.junta.firmamobile.profile.strictClientAuthHttpsUri
 import dev.junta.firmamobile.security.MonotonicSecurityTime
+import java.io.ByteArrayInputStream
 import java.net.URI
+import java.security.MessageDigest
 import java.time.Clock
+import java.util.Base64
 import java.util.concurrent.atomic.AtomicBoolean
 
 internal data class ClientAuthGrant(
     val authorized: AuthorizedClientAuthTarget,
     val navigationEpoch: Long,
+    val expectedCertificateFingerprint: String? = null,
 )
+
+internal fun clientAuthCertificateFingerprint(identity: UnlockedIdentity): String? = runCatching {
+    val der = identity.certificate.encoded
+    try {
+        val digest = MessageDigest.getInstance("SHA-256").digest(der)
+        try {
+            Base64.getEncoder().encodeToString(digest)
+        } finally {
+            digest.fill(0)
+        }
+    } finally {
+        der.fill(0)
+    }
+}.getOrNull()
 
 internal enum class ClientAuthRequestDiagnostic(val stage: String) {
     CHALLENGE_RECEIVED("client-cert-received"),
     PROCEEDED("client-cert-proceeded"),
     REJECTED_TERMINAL("client-cert-rejected-terminal"),
     REJECTED_NO_IDENTITY("client-cert-rejected-no-identity"),
+    REJECTED_CERTIFICATE_MISMATCH("client-cert-rejected-certificate-mismatch"),
     REJECTED_EPOCH_TTL("client-cert-rejected-epoch-ttl"),
     REJECTED_HOST_PORT("client-cert-rejected-host-port"),
     REJECTED_ALGORITHM("client-cert-rejected-algorithm"),
@@ -98,6 +118,9 @@ internal class ClientAuthRequestHandler(
 
     fun hasProceeded(): Boolean = proceeded.get()
 
+    internal val expectedCertificateFingerprint: String?
+        get() = grant.expectedCertificateFingerprint
+
     fun isAuthFlowUrl(rawUrl: String): Boolean {
         if (!hasProceeded()) return false
         val uri = runCatching { URI(rawUrl) }.getOrNull() ?: return false
@@ -139,6 +162,14 @@ internal class ClientAuthRequestHandler(
     ): ClientAuthValidation {
         if (currentNavigationEpoch() != navigationEpoch || authorized.isExpiredOrInvalid(nowNanos)) {
             return ClientAuthValidation(false, ClientAuthRequestDiagnostic.REJECTED_EPOCH_TTL)
+        }
+        if (expectedCertificateFingerprint != null &&
+            clientAuthCertificateFingerprint(identity) != expectedCertificateFingerprint
+        ) {
+            return ClientAuthValidation(
+                false,
+                ClientAuthRequestDiagnostic.REJECTED_CERTIFICATE_MISMATCH,
+            )
         }
         val targetPort = if (authorized.target.port == -1) 443 else authorized.target.port
         if (!request.host.equals(authorized.target.host, ignoreCase = true) ||
@@ -201,9 +232,29 @@ internal class ClientAuthWebViewClient(
         return true
     }
 
+    override fun shouldInterceptRequest(
+        view: WebView,
+        request: WebResourceRequest,
+    ): WebResourceResponse? = when {
+        !isCurrentWebView(view) -> {
+            requestHandler.abandon()
+            blockedResponse()
+        }
+        request.isForMainFrame && !isAllowed(request.url.toString()) -> {
+            blockNavigation(notifyApplication = true)
+            blockedResponse()
+        }
+        else -> null
+    }
+
     override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
         if (!isCurrentWebView(view)) {
             requestHandler.abandon()
+            return
+        }
+        if (!isAllowed(url)) {
+            view.stopLoading()
+            blockNavigation(notifyApplication = true)
             return
         }
         val isInitialTarget = url == grant.authorized.target.toASCIIString() &&
@@ -280,5 +331,18 @@ internal class ClientAuthWebViewClient(
             ExactOrigin.parse("https://${it.host}")
         }
         return effectivePort == 443 && origin in returnOrigins
+    }
+
+    private fun blockedResponse(): WebResourceResponse = WebResourceResponse(
+        "text/plain",
+        "utf-8",
+        BLOCKED_HTTP_STATUS,
+        "Blocked",
+        emptyMap(),
+        ByteArrayInputStream(ByteArray(0)),
+    )
+
+    private companion object {
+        const val BLOCKED_HTTP_STATUS = 403
     }
 }

@@ -145,6 +145,12 @@ internal data class PendingInPlaceClientAuthChallenge(
     val authorized: AuthorizedClientAuthTarget,
     val request: ClientCertRequest,
     val navigationEpoch: Long,
+    val expectedCertificateFingerprint: String? = null,
+)
+
+internal data class PreconfirmedInPlaceClientAuth(
+    val authorized: AuthorizedClientAuthTarget,
+    val expectedCertificateFingerprint: String?,
 )
 
 internal fun certificateSelectionFingerprint(identity: UnlockedIdentity): String? = runCatching {

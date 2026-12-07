@@ -142,6 +142,34 @@ class SiteDataCleanerTest {
     }
 
     @Test
+    fun clearOriginSupportsValidNonDefaultHttpsPortsWithoutTouchingDefaultPort() {
+        for (port in listOf(443, 8443, 65_535)) {
+            val cookies = FakeCookieStore()
+            val storage = FakeSiteWebStorage()
+            val cleaner = SiteDataCleaner(cookies, storage)
+            val expectedOrigin = if (port == 443) "https://portal.example" else "https://portal.example:$port"
+
+            val result = cleaner.clearOrigin(
+                URI("https://portal.example:$port/private/page?q=1"),
+                capabilities(getCookieInfo = true),
+            )
+
+            assertEquals("port=$port", SiteClearResult.WEB_STORAGE_CLEARED_COOKIE_CLEAR_UNAVAILABLE, result)
+            assertEquals("port=$port", listOf(expectedOrigin), storage.deletedOrigins)
+            assertEquals("port=$port", listOf("$expectedOrigin/private/page"), cookies.infoUrls)
+        }
+        val invalidCleaner = SiteDataCleaner(FakeCookieStore(), FakeSiteWebStorage())
+        assertEquals(
+            SiteClearResult.FAILED,
+            invalidCleaner.clearOrigin(URI("https://portal.example:0/"), capabilities(true)),
+        )
+        assertEquals(
+            SiteClearResult.FAILED,
+            invalidCleaner.clearOrigin(URI("https://portal.example:65536/"), capabilities(true)),
+        )
+    }
+
+    @Test
     fun carneJovenSessionClearCoversBothPortalAndSharedAuthenticationOrigins() {
         val cookies = FakeCookieStore()
         val storage = FakeSiteWebStorage()

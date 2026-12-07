@@ -39,7 +39,7 @@ class SiteDataCleaner(
     ): SiteClearResult {
         val site = normalize(currentUrl) ?: return SiteClearResult.FAILED
         try {
-            webStorage.deleteOrigin(site.origin.serialized)
+            webStorage.deleteOrigin(site.serializedOrigin)
         } catch (_: Exception) {
             return SiteClearResult.FAILED
         }
@@ -52,7 +52,7 @@ class SiteDataCleaner(
             null
         } ?: return SiteClearResult.WEB_STORAGE_CLEARED_COOKIE_CLEAR_UNAVAILABLE
         val expirations = cookieInfo.mapNotNull { cookie ->
-            expirationHeader(cookie, site.origin.host)
+            expirationHeader(cookie, site.host)
         }
         // GET_COOKIE_INFO enumerates a URL, not all paths of an origin.
         // Even an empty result cannot prove that every site cookie is gone.
@@ -155,12 +155,18 @@ class SiteDataCleaner(
 
     private fun normalize(uri: URI): NormalizedSite? = runCatching {
         require(!uri.isOpaque && uri.scheme == HTTPS && uri.userInfo == null)
-        require(uri.port == -1 || uri.port == HTTPS_PORT)
+        val effectivePort = if (uri.port == -1) HTTPS_PORT else uri.port
+        require(effectivePort in MIN_PORT..MAX_PORT)
         require(uri.rawPath == null || uri.rawPath.startsWith('/'))
         val origin = ExactOrigin.parse("https://${requireNotNull(uri.host)}")
+        val serializedOrigin = if (effectivePort == HTTPS_PORT) {
+            origin.serialized
+        } else {
+            "${origin.serialized}:$effectivePort"
+        }
         val path = uri.rawPath?.takeIf(String::isNotEmpty) ?: "/"
         require(path.length <= MAX_PATH_CHARS && !path.any(Char::isISOControl))
-        NormalizedSite(origin, URI(origin.serialized + path))
+        NormalizedSite(origin.host, serializedOrigin, URI(serializedOrigin + path))
     }.getOrNull()
 
     private fun expirationHeader(raw: String, requestHost: String): String? {
@@ -219,13 +225,16 @@ class SiteDataCleaner(
     }
 
     private data class NormalizedSite(
-        val origin: ExactOrigin,
+        val host: String,
+        val serializedOrigin: String,
         val url: URI,
     )
 
     private companion object {
         const val HTTPS = "https"
         const val HTTPS_PORT = 443
+        const val MIN_PORT = 1
+        const val MAX_PORT = 65_535
         const val MAX_COOKIE_INFO_CHARS = 8192
         const val MAX_PATH_CHARS = 2048
         const val EXPIRED_AT = "Thu, 01 Jan 1970 00:00:00 GMT"

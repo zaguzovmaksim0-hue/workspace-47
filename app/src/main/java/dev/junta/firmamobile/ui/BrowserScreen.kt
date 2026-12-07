@@ -223,7 +223,7 @@ fun BrowserScreen(
     val dedicatedWebViewRef = remember { AtomicReference<TrustedJuntaWebView?>() }
     val inPlaceClientAuthHandlerRef = remember { AtomicReference<ClientAuthRequestHandler?>() }
     val preconfirmedInPlaceClientAuthRef = remember {
-        AtomicReference<AuthorizedClientAuthTarget?>()
+        AtomicReference<PreconfirmedInPlaceClientAuth?>()
     }
     val pendingNormalUrl = remember { AtomicReference<String?>() }
     val pendingClientAuthPostBody = remember { AtomicReference<ByteArray?>() }
@@ -284,6 +284,7 @@ fun BrowserScreen(
         mutableStateOf<AuthorizedClientAuthTarget?>(null)
     }
     var pendingClientAuthTargetEpoch by remember { mutableLongStateOf(-1L) }
+    var pendingClientAuthTargetFingerprint by remember { mutableStateOf<String?>(null) }
     var pendingInPlaceClientAuth by remember {
         mutableStateOf<PendingInPlaceClientAuthChallenge?>(null)
     }
@@ -518,6 +519,7 @@ fun BrowserScreen(
 
     fun advanceNavigationEpoch() {
         closePopup()
+        normalClientRef.get()?.clearPendingClientAuth()
         nativeRetrieval.invalidate()
         nativeAfirma.invalidate()
         nativeFallback.invalidate()
@@ -661,6 +663,7 @@ fun BrowserScreen(
 
     fun beginConfirmedInPlaceClientAuthPreparation(
         authorized: AuthorizedClientAuthTarget,
+        expectedCertificateFingerprint: String?,
     ) {
         cancelClientAuthClearCallback()
         val webView = webViewRef.get()
@@ -693,7 +696,9 @@ fun BrowserScreen(
                             recoverClientAuthPreparationFailure(requestAnotherClear = true)
                             return@post
                         }
-                        preconfirmedInPlaceClientAuthRef.set(authorized)
+                        preconfirmedInPlaceClientAuthRef.set(
+                            PreconfirmedInPlaceClientAuth(authorized, expectedCertificateFingerprint),
+                        )
                         webView.loadUrl(authorized.source.toASCIIString())
                     }
 
@@ -1139,7 +1144,9 @@ fun BrowserScreen(
             siteClearResult = runCatching {
                 siteDataCleaner.clearOrigin(URI(exactUrl), webViewCapabilities)
             }.getOrDefault(SiteClearResult.FAILED)
-            webView?.loadUrl(validatedEntryUrl)
+            if (siteClearResult != SiteClearResult.FAILED) {
+                webView?.loadUrl(validatedEntryUrl)
+            }
         },
         onClearSession = {
             // Lock first, even if every subsequent browser cleanup fails.
@@ -1369,6 +1376,8 @@ fun BrowserScreen(
                                     if (authorized.profileId == effectiveTopLevelProfileId) {
                                         pendingClientAuthPostBody.getAndSet(null)?.fill(0)
                                         pendingClientAuthTargetEpoch = navigationEpoch.longValue
+                                        pendingClientAuthTargetFingerprint =
+                                            clientCertificateIdentityProvider()?.let(::certificateSelectionFingerprint)
                                         pendingClientAuthTarget = authorized
                                     } else {
                                         logger.recordPortalCallback(
@@ -1390,8 +1399,10 @@ fun BrowserScreen(
                                         carneJovenPreTlsRetryController.reset()
                                         return@retry false
                                     }
+                                    val existingFingerprint =
+                                        preconfirmedInPlaceClientAuthRef.get()?.expectedCertificateFingerprint
                                     val refreshed = authorized.refreshedAfterUserConfirmation()
-                                    if (!liveClient.armConfirmedInPlaceClientAuth(
+                                    if (existingFingerprint == null || !liveClient.armConfirmedInPlaceClientAuth(
                                             refreshed,
                                             navigationEpoch.longValue,
                                         )
@@ -1399,7 +1410,9 @@ fun BrowserScreen(
                                         carneJovenPreTlsRetryController.reset()
                                         return@retry false
                                     }
-                                    preconfirmedInPlaceClientAuthRef.set(refreshed)
+                                    preconfirmedInPlaceClientAuthRef.set(
+                                        PreconfirmedInPlaceClientAuth(refreshed, existingFingerprint),
+                                    )
                                     browserError = null
                                     pageLoading = true
                                     liveWebView.stopLoading()
@@ -1431,6 +1444,8 @@ fun BrowserScreen(
                                             grant = ClientAuthGrant(
                                                 authorized = authorized,
                                                 navigationEpoch = navigationEpoch.longValue,
+                                                expectedCertificateFingerprint =
+                                                    currentHandler.expectedCertificateFingerprint,
                                             ),
                                             identityProvider = clientCertificateIdentityProvider,
                                             currentNavigationEpoch = { navigationEpoch.longValue },
@@ -1460,15 +1475,17 @@ fun BrowserScreen(
                                     }
                                     val preconfirmed = preconfirmedInPlaceClientAuthRef.getAndSet(null)
                                     if (preconfirmed != null &&
-                                        preconfirmed.profileId == authorized.profileId &&
-                                        preconfirmed.source == authorized.source &&
+                                        preconfirmed.authorized.profileId == authorized.profileId &&
+                                        preconfirmed.authorized.source == authorized.source &&
                                         authorized.profileId == effectiveTopLevelProfileId &&
-                                        !preconfirmed.isExpiredOrInvalid()
+                                        !preconfirmed.authorized.isExpiredOrInvalid()
                                     ) {
                                         val handler = ClientAuthRequestHandler(
                                             grant = ClientAuthGrant(
                                                 authorized = authorized,
                                                 navigationEpoch = navigationEpoch.longValue,
+                                                expectedCertificateFingerprint =
+                                                    preconfirmed.expectedCertificateFingerprint,
                                             ),
                                             identityProvider = clientCertificateIdentityProvider,
                                             currentNavigationEpoch = { navigationEpoch.longValue },
@@ -1494,6 +1511,9 @@ fun BrowserScreen(
                                             authorized = authorized,
                                             request = request,
                                             navigationEpoch = navigationEpoch.longValue,
+                                            expectedCertificateFingerprint =
+                                                clientCertificateIdentityProvider()
+                                                    ?.let(::certificateSelectionFingerprint),
                                         )
                                     } else {
                                         request.ignore()
@@ -1538,6 +1558,9 @@ fun BrowserScreen(
                                         } else {
                                             pendingClientAuthPostBody.getAndSet(request.postBody)?.fill(0)
                                             pendingClientAuthTargetEpoch = navigationEpoch.longValue
+                                            pendingClientAuthTargetFingerprint =
+                                                clientCertificateIdentityProvider()
+                                                    ?.let(::certificateSelectionFingerprint)
                                             pendingClientAuthTarget = request.authorized
                                         }
                                     },
@@ -1855,8 +1878,12 @@ fun BrowserScreen(
             certificateOwner = certificateState?.summary?.ownerName ?: stringResource(R.string.browser_no_unlocked_certificate),
             onContinue = {
                 // The grant window covers reaching this dialog; the user's decision time must not expire it.
+                val currentFingerprint =
+                    clientCertificateIdentityProvider()?.let(::certificateSelectionFingerprint)
                 if (pending.authorized.profileId != effectiveTopLevelProfileId ||
-                    pending.navigationEpoch != navigationEpoch.longValue
+                    pending.navigationEpoch != navigationEpoch.longValue ||
+                    pending.expectedCertificateFingerprint == null ||
+                    currentFingerprint != pending.expectedCertificateFingerprint
                 ) {
                     pending.request.ignore()
                     pendingInPlaceClientAuth = null
@@ -1867,6 +1894,7 @@ fun BrowserScreen(
                         grant = ClientAuthGrant(
                             authorized = pending.authorized.refreshedAfterUserConfirmation(),
                             navigationEpoch = pending.navigationEpoch,
+                            expectedCertificateFingerprint = pending.expectedCertificateFingerprint,
                         ),
                         identityProvider = clientCertificateIdentityProvider,
                         currentNavigationEpoch = { navigationEpoch.longValue },
@@ -1903,20 +1931,27 @@ fun BrowserScreen(
             host = authorized.target.host,
             certificateOwner = certificateState?.summary?.ownerName ?: stringResource(R.string.browser_no_unlocked_certificate),
             onContinue = {
+                val expectedFingerprint = pendingClientAuthTargetFingerprint
+                val currentFingerprint =
+                    clientCertificateIdentityProvider()?.let(::certificateSelectionFingerprint)
                 if (authorized.profileId != effectiveTopLevelProfileId ||
-                    pendingClientAuthTargetEpoch != navigationEpoch.longValue
+                    pendingClientAuthTargetEpoch != navigationEpoch.longValue ||
+                    expectedFingerprint == null ||
+                    currentFingerprint != expectedFingerprint
                 ) {
                     pendingClientAuthTarget = null
+                    pendingClientAuthTargetFingerprint = null
                     abandonClientAuth()
                 } else {
                     carneJovenPreTlsRetryController.reset()
                     val confirmedTarget = authorized.refreshedAfterUserConfirmation()
                     pendingClientAuthTarget = null
+                    pendingClientAuthTargetFingerprint = null
                     onCancelSigning(SigningCancelReason.NAVIGATION, null)
                     dispatchConfirmedClientAuthPreparation(
                         policy = confirmedTarget.policy,
                         beginInPlace = {
-                            beginConfirmedInPlaceClientAuthPreparation(confirmedTarget)
+                            beginConfirmedInPlaceClientAuthPreparation(confirmedTarget, expectedFingerprint)
                         },
                         beginDedicated = {
                             advanceNavigationEpoch()
@@ -1927,6 +1962,7 @@ fun BrowserScreen(
                                 ClientAuthGrant(
                                     authorized = confirmedTarget,
                                     navigationEpoch = navigationEpoch.longValue,
+                                    expectedCertificateFingerprint = expectedFingerprint,
                                 ),
                             )
                         },

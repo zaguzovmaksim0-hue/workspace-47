@@ -348,13 +348,46 @@ class ClientAuthWebViewClientTest {
         assertFalse(callbacks.events.contains("blocked:INVALID_URL"))
     }
 
-    private fun navigationRequest(rawUrl: String, isMainFrame: Boolean) =
+    @Test
+    fun dedicatedTlsWebViewBlocksCrossOriginMainFramePostAndUnexpectedPageStart() {
+        val epoch = AtomicInteger(21)
+        val clears = AtomicInteger()
+        val callbacks = RecordingCallbacks { epoch.incrementAndGet() }
+        val client = client(epoch, callbacks, clears)
+
+        val allowedPost = navigationRequest(TARGET, isMainFrame = true, method = "POST")
+        assertEquals(null, client.shouldInterceptRequest(webView, allowedPost))
+        assertEquals(0, clears.get())
+
+        val blockedPost = navigationRequest(
+            "https://attacker.example/exfiltrate",
+            isMainFrame = true,
+            method = "POST",
+        )
+        val response = client.shouldInterceptRequest(webView, blockedPost)
+        assertTrue(response != null && response.statusCode == 403)
+        assertEquals(1, clears.get())
+        assertEquals(listOf("blocked:INVALID_URL"), callbacks.events)
+
+        val unexpectedClient = client(AtomicInteger(22), RecordingCallbacks {}, AtomicInteger())
+        unexpectedClient.onPageStarted(webView, "https://attacker.example/post-result", null)
+        val certRequest = RecordingRequest()
+        unexpectedClient.onReceivedClientCertRequest(webView, certRequest)
+        assertEquals(0, certRequest.proceeds)
+        assertEquals(1, certRequest.ignores)
+    }
+
+    private fun navigationRequest(
+        rawUrl: String,
+        isMainFrame: Boolean,
+        method: String = "GET",
+    ) =
         object : WebResourceRequest {
             override fun getUrl(): Uri = Uri.parse(rawUrl)
             override fun isForMainFrame(): Boolean = isMainFrame
             override fun isRedirect(): Boolean = false
             override fun hasGesture(): Boolean = true
-            override fun getMethod(): String = "GET"
+            override fun getMethod(): String = method
             override fun getRequestHeaders(): Map<String, String> = emptyMap()
         }
 

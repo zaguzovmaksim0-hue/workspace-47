@@ -71,7 +71,9 @@ class ExternalAppLink private constructor(
                     val decoded = runCatching { URLDecoder.decode(encoded.replace("+", "%2B"), "UTF-8") }.getOrNull()
                         ?: return null
                     val admitted = PublicBrowserAddress.parse(decoded) ?: return null
-                    fallback = Uri.parse(admitted.toASCIIString())
+                    val candidate = Uri.parse(admitted.toASCIIString())
+                    if (JuntaNavigationPolicy.isAutoFirmaPlayStoreUrl(candidate, decoded)) return null
+                    fallback = candidate
                 }
                 data = scheme + ":" + raw.substring(7, start)
             }
