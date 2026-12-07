@@ -51,6 +51,10 @@ class JuntaNavigationPolicy(
         }
     }
 
+    /** Only the modern main-frame user-gesture path may request external consent. */
+    internal fun externalAppForConsent(targetUrl: String, currentPageUrl: String): ExternalAppLink? =
+        if (PublicBrowserAddress.parse(currentPageUrl) != null) ExternalAppLink.parse(targetUrl) else null
+
     fun decide(targetUrl: String, currentPageUrl: String?): NavigationDecision {
         if (targetUrl.length > AfirmaUriParser.MAX_URI_CHARS) {
             return NavigationDecision.Block(NavigationBlockReason.INVALID_URL)

@@ -80,4 +80,77 @@ class ExternalAppLinkTest {
             assertNull(raw.take(90), ExternalAppLink.parse(raw))
         }
     }
+
+    @Test fun contactLinksUseOnlyDialAndSendToWithCanonicalDestinations() {
+        val phone = checkNotNull(ExternalAppLink.parse("TEL:+34%20(956)-123.456"))
+        assertEquals("tel:+34956123456", phone.uri.toString())
+        assertEquals("+34956123456", phone.contactDestination)
+        assertContactIntent(phone, Intent.ACTION_DIAL)
+
+        val email = checkNotNull(ExternalAppLink.parse("MAILTO:ayuda+portal%40sede.es?subject=Informaci%C3%B3n"))
+        assertEquals("ayuda+portal@sede.es", email.contactDestination)
+        assertEquals("Información", email.contactSubject)
+        assertEquals("mailto:ayuda+portal@sede.es?subject=Informaci%C3%B3n", email.uri.toString())
+        assertContactIntent(email, Intent.ACTION_SENDTO)
+        assertFalse(email.toString().contains("ayuda"))
+        assertFalse(email.toString().contains("Información"))
+    }
+
+    @Test fun contactParserRejectsAmbiguousOrPrivilegedDestinations() {
+        val rejected = listOf(
+            "tel:", "tel://123", "tel:12", "tel:1234567890123456", "tel:123;ext=456",
+            "tel:123?call=true", "tel:*123%23", "tel:123#x", "tel:123%0A456", "tel:123%2523",
+            "mailto:", "mailto:user", "mailto://user@sede.es", "mailto:user@sede.es,other@sede.es",
+            "mailto:user@sede.es?body=secret", "mailto:user@sede.es?cc=other@sede.es",
+            "mailto:user@sede.es?subject=ok&subject=again", "mailto:user@sede.es?subject=ok%26bcc%3Devil",
+            "mailto:user@sede.es?subject=%0D%0ABcc", "mailto:user@sede.es?subject=%250a",
+            "mailto:user@sede.es?subject=%E2%80%AE", "mailto:user@sede.es?subject=%FF",
+            "mailto:user@sede.es?subject=%GG", "mailto:user@sede.es#fragment", "mailto:user@-sede.es",
+            "mailto:" + "a".repeat(65) + "@sede.es", "mailto:user@sede.es?subject=" + "a".repeat(201),
+            "intent://123#Intent;scheme=tel;end", "intent://user@sede.es#Intent;scheme=mailto;end",
+            "sms:123", "file:///etc/passwd",
+        )
+        for (raw in rejected) assertNull(raw.take(80), ExternalAppLink.parse(raw))
+    }
+
+    @Test fun seededFiveHundredContactPairsRejectInjectionAndPreserveSafeActions() {
+        val random = kotlin.random.Random(34956)
+        val attacks = listOf(
+            "%00", "%0a", "%0d", "%09", "%7f", "%C2%85", "%E2%80%AE", "%E2%81%A6", "%2526",
+            "%26bcc%3Devil", "&attachment=content%3A%2F%2Fprivate", "#fragment", "\n", "\u0000",
+        )
+        repeat(500) { index ->
+            val number = "+34" + random.nextInt(600000000, 999999999)
+            val address = "help$index+" + random.nextInt(10000) + "@sede.es"
+            val phone = checkNotNull(ExternalAppLink.parse("tel:$number"))
+            val email = checkNotNull(ExternalAppLink.parse("mailto:$address?subject=Consulta%20$index"))
+            assertContactIntent(phone, Intent.ACTION_DIAL)
+            assertContactIntent(email, Intent.ACTION_SENDTO)
+            assertEquals(number, phone.contactDestination)
+            assertEquals(address, email.contactDestination)
+            assertEquals("Consulta $index", email.contactSubject)
+            val attack = attacks[random.nextInt(attacks.size)]
+            assertNull(ExternalAppLink.parse("tel:$number$attack"))
+            assertNull(ExternalAppLink.parse("mailto:$address?subject=Consulta$attack"))
+            assertNull(ExternalAppLink.parse("mailto:$address?body=$index"))
+            assertNull(ExternalAppLink.parse("mailto:" + "x".repeat(255 + index) + "@sede.es"))
+            assertNull(ExternalAppLink.parse("intent://$number#Intent;scheme=tel;end"))
+            assertNull(ExternalAppLink.parse("intent://$address#Intent;scheme=mailto;end"))
+        }
+    }
+
+    private fun assertContactIntent(link: ExternalAppLink, action: String) {
+        val intent = link.minimalIntent()
+        assertEquals(action, intent.action)
+        assertEquals(link.uri, intent.data)
+        assertNull(intent.extras)
+        assertNull(intent.clipData)
+        assertNull(intent.component)
+        assertNull(intent.selector)
+        assertNull(intent.type)
+        assertNull(intent.identifier)
+        assertNull(intent.`package`)
+        assertEquals(0, intent.flags)
+        assertNull(link.fallbackIntent())
+    }
 }

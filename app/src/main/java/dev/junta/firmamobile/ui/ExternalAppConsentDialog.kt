@@ -18,10 +18,7 @@ import dev.junta.firmamobile.R
 
 @Composable
 internal fun ExternalAppConsentDialog(
-    sourceHost: String,
-    scheme: String,
-    requestedPackage: String?,
-    fallbackHost: String?,
+    details: ExternalAppConsentDetails,
     onOpenApp: () -> Unit,
     onOpenWeb: () -> Unit,
     onCancel: () -> Unit,
@@ -35,13 +32,19 @@ internal fun ExternalAppConsentDialog(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Text(stringResource(R.string.external_app_source, sourceHost))
-                Text(stringResource(R.string.external_app_scheme, scheme))
-                requestedPackage?.let { packageName ->
+                Text(stringResource(R.string.external_app_source, details.sourceHost))
+                Text(stringResource(R.string.external_app_scheme, details.scheme))
+                details.requestedPackage?.let { packageName ->
                     Text(stringResource(R.string.external_app_package, packageName))
                 }
+                details.contactDestination?.let { destination ->
+                    Text(stringResource(R.string.external_app_contact_destination, destination))
+                }
+                details.contactSubject?.let { subject ->
+                    Text(stringResource(R.string.external_app_contact_subject, subject))
+                }
                 Text(stringResource(R.string.external_app_copy))
-                fallbackHost?.let { host ->
+                details.fallbackHost?.let { host ->
                     TextButton(
                         onClick = onOpenWeb,
                         modifier = Modifier.testTag("external-app-web"),

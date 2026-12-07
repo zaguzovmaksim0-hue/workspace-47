@@ -597,10 +597,14 @@ class MainActivity : ComponentActivity() {
                         if (pendingExternalApp === request) clearExternalApp()
                     }
                     dev.junta.firmamobile.ui.ExternalAppConsentDialog(
-                        sourceHost = request.sourceHost,
-                        scheme = request.target.scheme,
-                        requestedPackage = request.target.packageName,
-                        fallbackHost = request.target.webFallback?.host,
+                        details = dev.junta.firmamobile.ui.ExternalAppConsentDetails(
+                            sourceHost = request.sourceHost,
+                            scheme = request.target.scheme,
+                            requestedPackage = request.target.packageName,
+                            fallbackHost = request.target.webFallback?.host,
+                            contactDestination = request.target.contactDestination,
+                            contactSubject = request.target.contactSubject,
+                        ),
                         onOpenApp = { launchExternalApp(request, fallback = false) },
                         onOpenWeb = { launchExternalApp(request, fallback = true) },
                         onCancel = ::clearExternalApp,

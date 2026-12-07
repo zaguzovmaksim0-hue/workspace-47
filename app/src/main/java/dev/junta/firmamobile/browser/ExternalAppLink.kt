@@ -13,10 +13,20 @@ class ExternalAppLink private constructor(
     val packageName: String?,
     val webFallback: Uri?,
     val scheme: String,
+    val contactDestination: String? = null,
+    val contactSubject: String? = null,
 ) {
-    fun minimalIntent(): Intent = Intent(Intent.ACTION_VIEW, uri)
-        .addCategory(Intent.CATEGORY_BROWSABLE)
-        .apply { if (packageName != null) setPackage(packageName) }
+    fun minimalIntent(): Intent = Intent(
+        when (scheme) {
+            "tel" -> Intent.ACTION_DIAL
+            "mailto" -> Intent.ACTION_SENDTO
+            else -> Intent.ACTION_VIEW
+        },
+        uri,
+    ).apply {
+        if (scheme != "tel" && scheme != "mailto") addCategory(Intent.CATEGORY_BROWSABLE)
+        if (packageName != null) setPackage(packageName)
+    }
 
     fun fallbackIntent(): Intent? = webFallback?.let {
         Intent(Intent.ACTION_VIEW, it).addCategory(Intent.CATEGORY_BROWSABLE)
@@ -40,6 +50,13 @@ class ExternalAppLink private constructor(
          * eventual ACTION_VIEW rather than forwarding flags/components/extras. */
         fun parse(raw: String): ExternalAppLink? {
             if (raw.isEmpty() || raw.length > MAX_CHARS || raw.any(::unsafeCharacter)) return null
+            val directScheme = raw.substringBefore(':').lowercase(Locale.ROOT)
+            if (directScheme == "tel" || directScheme == "mailto") {
+                val contact = ContactLinkPolicy.parse(raw) ?: return null
+                return ExternalAppLink(
+                    Uri.parse(contact.uri), null, null, directScheme, contact.destination, contact.subject,
+                )
+            }
             var data = raw
             var targetPackage: String? = null
             var fallback: Uri? = null

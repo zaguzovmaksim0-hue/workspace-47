@@ -8,4 +8,6 @@
     <string name="external_app_open">Ireki aplikazioa</string>
     <string name="external_app_fallback">Ireki ordezko web-aukera nabigatzailean: %1$s</string>
     <string name="external_app_cancel">Geratu hemen</string>
+    <string name="external_app_contact_destination">Helmuga: %1$s</string>
+    <string name="external_app_contact_subject">Gaia: %1$s</string>
 </resources>

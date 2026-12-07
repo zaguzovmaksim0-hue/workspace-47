@@ -345,4 +345,5 @@
     <string name="catalog_region_change">Canvia</string>
     <string name="catalog_favorite_add_description">Afegeix a preferits</string>
     <string name="catalog_favorite_remove_description">Treu dels preferits</string>
+    <string name="browser_desktop_site">Versió d’escriptori</string>
 </resources>

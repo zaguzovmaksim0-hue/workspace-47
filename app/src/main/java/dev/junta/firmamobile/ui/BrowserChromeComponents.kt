@@ -60,6 +60,8 @@ internal const val BROWSER_NOTICE_TAG = "browser_notice"
 /**
  * Native browser chrome only. The selected portal remains entirely owned by the WebView below it.
  */
+// Explicit action slots are consistent with BrowserLayout and keep each action independently testable.
+@Suppress("LongParameterList")
 @Composable
 internal fun IndustrialBrowserTopBar(
     host: String,
@@ -73,6 +75,8 @@ internal fun IndustrialBrowserTopBar(
     onDeleteAllBrowserDataRequested: () -> Unit,
     onOpenInBrowser: (() -> Unit)? = null,
     onShowSiteInformation: (() -> Unit)? = null,
+    desktopSite: Boolean = false,
+    onToggleDesktopSite: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
     windowInsets: WindowInsets = WindowInsets(0, 0, 0, 0),
 ) {
@@ -97,6 +101,8 @@ internal fun IndustrialBrowserTopBar(
                 BrowserOverflowMenu(
                     onShowSiteInformation = onShowSiteInformation?.let { show -> { menuExpanded = false; show() } },
                     onOpenInBrowser = onOpenInBrowser?.let { open -> { menuExpanded = false; open() } },
+                    desktopSite = desktopSite,
+                    onToggleDesktopSite = onToggleDesktopSite?.let { toggle -> { menuExpanded = false; toggle() } },
                     expanded = menuExpanded,
                     onDismissRequest = { menuExpanded = false },
                     onChangeCertificate = {
@@ -238,6 +244,8 @@ internal fun BrowserServiceIdentity(
     }
 }
 
+// Explicit action slots mirror the toolbar; no implicit dispatch from page-controlled data.
+@Suppress("LongParameterList")
 @Composable
 internal fun BrowserOverflowMenu(
     expanded: Boolean,
@@ -249,6 +257,8 @@ internal fun BrowserOverflowMenu(
     onDeleteAllBrowserDataRequested: () -> Unit,
     onOpenInBrowser: (() -> Unit)? = null,
     onShowSiteInformation: (() -> Unit)? = null,
+    desktopSite: Boolean = false,
+    onToggleDesktopSite: (() -> Unit)? = null,
 ) {
     DropdownMenu(
         expanded = expanded,
@@ -259,6 +269,7 @@ internal fun BrowserOverflowMenu(
         tonalElevation = 0.dp,
         shadowElevation = 6.dp,
     ) {
+        onToggleDesktopSite?.let { toggle -> DesktopSiteMenuItem(desktopSite, toggle) }
         onShowSiteInformation?.let { show ->
             BrowserMenuItem(
                 iconRes = R.drawable.ic_ui_info,

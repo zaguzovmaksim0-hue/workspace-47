@@ -145,6 +145,8 @@ internal fun BrowserLayout(
     onOpenInBrowser: (() -> Unit)? = null,
     certificateAvailable: Boolean = true,
     clearCurrentOriginOnly: Boolean = false,
+    desktopSite: Boolean = false,
+    onToggleDesktopSite: (() -> Unit)? = null,
     content: @Composable (Modifier) -> Unit,
 ) {
     var showSiteInformation by remember(currentUrl) { mutableStateOf(false) }
@@ -163,6 +165,8 @@ internal fun BrowserLayout(
                 onBack = onBack,
                 onHome = onHome,
                 onReload = onReload,
+                desktopSite = desktopSite,
+                onToggleDesktopSite = onToggleDesktopSite,
                 onChangeCertificate = onChangeCertificate,
                 onLockCertificate = onLockCertificate,
                 onClearCurrentSiteRequested = { confirmClearCurrentSite = true },

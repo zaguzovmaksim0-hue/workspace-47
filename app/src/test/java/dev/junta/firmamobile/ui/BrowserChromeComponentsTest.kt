@@ -111,4 +111,42 @@ class BrowserChromeComponentsTest {
         rule.onNodeWithText("Ayuda").assertDoesNotExist()
         rule.runOnIdle { assertEquals(listOf("retry"), events) }
     }
+
+    @Test
+    fun desktopSiteActionExposesCheckedStateAndToggles() {
+        rule.setContent {
+            JuntaFirmaTheme {
+                val desktop = androidx.compose.runtime.remember {
+                    androidx.compose.runtime.mutableStateOf(false)
+                }
+                IndustrialBrowserTopBar(
+                    host = "sede.example",
+                    onBack = {}, onHome = {}, onReload = {},
+                    onChangeCertificate = {}, onLockCertificate = {},
+                    onClearCurrentSiteRequested = {}, onClearSessionRequested = {},
+                    onDeleteAllBrowserDataRequested = {},
+                    desktopSite = desktop.value,
+                    onToggleDesktopSite = { desktop.value = !desktop.value },
+                )
+            }
+        }
+        rule.onNodeWithContentDescription("Más opciones").performClick()
+        rule.onNodeWithTag("browser-desktop-site").assert(
+            SemanticsMatcher.expectValue(
+                SemanticsProperties.ToggleableState, androidx.compose.ui.state.ToggleableState.Off,
+            ),
+        ).performClick()
+        rule.onNodeWithContentDescription("Más opciones").performClick()
+        rule.onNodeWithTag("browser-desktop-site").assert(
+            SemanticsMatcher.expectValue(
+                SemanticsProperties.ToggleableState, androidx.compose.ui.state.ToggleableState.On,
+            ),
+        ).performClick()
+        rule.onNodeWithContentDescription("Más opciones").performClick()
+        rule.onNodeWithTag("browser-desktop-site").assert(
+            SemanticsMatcher.expectValue(
+                SemanticsProperties.ToggleableState, androidx.compose.ui.state.ToggleableState.Off,
+            ),
+        )
+    }
 }

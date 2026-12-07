@@ -10,6 +10,7 @@ import dev.junta.firmamobile.BuildConfig
 
 @SuppressLint("SetJavaScriptEnabled")
 class TrustedJuntaWebView(context: Context) : WebView(context) {
+    private val defaultUserAgent = settings.userAgentString.orEmpty()
     private val chrome = JuntaWebChromeClient()
     private val downloads = dev.junta.firmamobile.browser.download.BrowserDownloadCapture(this)
     private var httpAuthClient: HttpAuthWebViewClient? = null
@@ -46,6 +47,12 @@ class TrustedJuntaWebView(context: Context) : WebView(context) {
             setAcceptThirdPartyCookies(this@TrustedJuntaWebView, false)
         }
         setWebContentsDebuggingEnabled(BuildConfig.ENABLE_WEBVIEW_CONTENTS_DEBUGGING)
+    }
+
+    /** Apply before the first navigation or through the owning browser's secure reload action. */
+    fun setDesktopSite(enabled: Boolean) {
+        val userAgent = if (enabled) BrowserUserAgentPolicy.desktop(defaultUserAgent) else defaultUserAgent
+        if (settings.userAgentString != userAgent) settings.userAgentString = userAgent
     }
 
     /** Window requests are handled only when an owning browser host opts in. */

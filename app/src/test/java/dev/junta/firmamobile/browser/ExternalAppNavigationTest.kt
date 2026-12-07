@@ -94,4 +94,27 @@ class ExternalAppNavigationTest {
         override fun getRequestHeaders(): MutableMap<String, String> = mutableMapOf()
     }
     private fun withFixture(test: (Fixture) -> Unit) { val f = Fixture(); try { test(f) } finally { f.view.destroy() } }
+
+    @Test fun contactLinksRequireTheSameGestureAndConfirmationPath() = withFixture { f ->
+        for (url in listOf("tel:+34956123456", "mailto:ayuda@sede.es?subject=Consulta")) {
+            val before = f.offers
+            for (request in listOf(
+                Request(url, main = false), Request(url, gesture = false),
+                Request(url, redirect = true), Request(url, methodName = "POST"),
+            )) {
+                assertTrue(f.client.shouldOverrideUrlLoading(f.view, request))
+            }
+            @Suppress("DEPRECATION")
+            val blocked = f.client.shouldOverrideUrlLoading(f.view, url)
+            assertTrue(blocked)
+            assertEquals(before, f.offers)
+            assertTrue(f.client.shouldOverrideUrlLoading(f.view, Request(url)))
+            assertEquals(before + 1, f.offers)
+            assertEquals(url, f.target!!.uri.toString())
+            assertEquals(0, f.legacyExternalCalls)
+        }
+        f.accept = false
+        assertTrue(f.client.shouldOverrideUrlLoading(f.view, Request("tel:010")))
+        assertEquals(0, f.legacyExternalCalls)
+    }
 }

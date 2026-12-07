@@ -10,9 +10,9 @@ ROOT = Path(__file__).resolve().parents[2]
 SOURCE = ROOT / "app/src/main/java/dev/junta/firmamobile/ui/BrowserChromeComponents.kt"
 BASELINE = ROOT / "config/detekt/baseline.xml"
 # Byte contracts were pinned to accepted main 54bf22e51225622ba4b9252cd781f8168958b8b3 and re-pinned
-# for the 0.2.18 visual refresh, which restyles only the imports and the components after the toolbar.
-PREFIX_SHA256 = "d507c0fda60fe44afc1e575ce8209fe84de0e4e2b997f77857b62230ec6c6672"
-SUFFIX_SHA256 = "2d2fd7be5ea8decc2b8816505ef46fcb5d49cc10669ba845cacd459b9001bcc9"
+# for the 0.2.18 visual refresh and session desktop mode toolbar slot.
+PREFIX_SHA256 = "9142f120641ff4c526a8b7aa30ef8feb3e57d01e05eb86ac3d68f20b26e00535"
+SUFFIX_SHA256 = "c0b7c1cd4d2093e626bc76827f914b630e858ffea1b57d649254cd59e596bf3a"
 TOOLBAR_BASELINE_IDS_SHA256 = "9ca0193c52e0b4cf91c6d0be793d7f0df36f816a068a0abcb6c00261f6a0d06a"
 OWNER = "IndustrialBrowserTopBar"
 HELPERS = ("browserToolbarSurface", "browserToolbarControls")
@@ -28,6 +28,8 @@ EXPECTED_SIGNATURE = """internal fun IndustrialBrowserTopBar(
     onDeleteAllBrowserDataRequested: () -> Unit,
     onOpenInBrowser: (() -> Unit)? = null,
     onShowSiteInformation: (() -> Unit)? = null,
+    desktopSite: Boolean = false,
+    onToggleDesktopSite: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
     windowInsets: WindowInsets = WindowInsets(0, 0, 0, 0),
 )"""
@@ -173,7 +175,8 @@ class BrowserToolbarDecompositionTest(unittest.TestCase):
                 self.assertEqual(args[name], "{menuExpanded=false" + name + "()}")
                 self.assertEqual(self.owner.count(name + "()"), 1)
         self.assertEqual(set(args), set(REQUIRED_MENU_ACTIONS) | {
-            "onShowSiteInformation", "onOpenInBrowser", "expanded", "onDismissRequest",
+            "onShowSiteInformation", "onOpenInBrowser", "desktopSite", "onToggleDesktopSite",
+            "expanded", "onDismissRequest",
         })
 
     def test_null_optional_items_are_not_replaced_with_no_op_callbacks(self) -> None:
@@ -182,6 +185,8 @@ class BrowserToolbarDecompositionTest(unittest.TestCase):
                          "onShowSiteInformation?.let{show->{menuExpanded=false;show()}}")
         self.assertEqual(args["onOpenInBrowser"],
                          "onOpenInBrowser?.let{open->{menuExpanded=false;open()}}")
+        self.assertEqual(args["onToggleDesktopSite"],
+                         "onToggleDesktopSite?.let{toggle->{menuExpanded=false;toggle()}}")
 
     def test_surface_insets_colors_height_and_separator_order_are_preserved(self) -> None:
         _, body = function_parts(self.source, "browserToolbarSurface")
