@@ -6,6 +6,7 @@ import com.tom_roush.pdfbox.pdmodel.common.PDRectangle
 import dev.junta.firmamobile.signing.LocalSignatureResult
 import dev.junta.firmamobile.signing.SigningAlgorithm
 import dev.junta.firmamobile.signing.nonExportableSyntheticIdentity
+import dev.junta.firmamobile.signing.syntheticEcIdentity
 import dev.junta.firmamobile.verification.OfflineCmsStatus
 import dev.junta.firmamobile.verification.OfflinePadesVerifier
 import java.io.ByteArrayOutputStream
@@ -92,6 +93,31 @@ class NativePadesVisiblePlacementTest {
             }
         }
         assertEquals(0, identity.encodedReads.get())
+    }
+
+    @Test fun visiblePlacementSupportsAllApprovedEcCurves() {
+        val algorithms = mapOf(
+            "secp256r1" to SigningAlgorithm.SHA256_WITH_ECDSA,
+            "secp384r1" to SigningAlgorithm.SHA384_WITH_ECDSA,
+            "secp521r1" to SigningAlgorithm.SHA512_WITH_ECDSA,
+        )
+        for ((curve, algorithm) in algorithms) {
+            val identity = syntheticEcIdentity(curve)
+            val clock = Clock.fixed(identity.certificate.notBefore.toInstant().plusSeconds(60), ZoneOffset.UTC)
+            val engine = NativePadesEngine(clock = clock)
+            val original = multiPagePdf()
+            val options = NativePadesOptions(visiblePlacement = NativePadesVisiblePlacement(2, 20, 30, 180, 90))
+            val result = engine.sign(original, identity, algorithm, options)
+            assertTrue(result.toString(), result is LocalSignatureResult.Success)
+            (result as LocalSignatureResult.Success).signature.use { signature ->
+                signature.withBytes { signed ->
+                    assertArrayEquals(original, signed.copyOf(original.size))
+                    assertTrue(engine.verify(signed, original, identity.certificate, algorithm, options))
+                    assertFalse(engine.verify(signed, original, identity.certificate, algorithm))
+                    assertEquals(OfflineCmsStatus.VERIFIED, OfflinePadesVerifier.verify(signed).status)
+                }
+            }
+        }
     }
 
     @Test fun documentBoundsAndWrongPageRejectBeforeSigning() {
