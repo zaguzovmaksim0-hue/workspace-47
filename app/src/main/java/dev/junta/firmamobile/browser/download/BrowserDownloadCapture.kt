@@ -15,6 +15,7 @@ import dev.junta.firmamobile.R
 import dev.junta.firmamobile.browser.PublicBrowserAddress
 import java.io.File
 import java.net.URLDecoder
+import java.security.MessageDigest
 import java.util.Base64
 import java.util.UUID
 import java.util.concurrent.ExecutorService
