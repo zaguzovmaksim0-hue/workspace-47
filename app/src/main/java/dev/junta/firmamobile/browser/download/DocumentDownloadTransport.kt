@@ -31,7 +31,12 @@ import okhttp3.Response
 
 internal enum class DocumentDownloadProblem { NETWORK, SERVER, REDIRECT, AUTHENTICATION, TOO_LARGE, NOT_DOCUMENT, CANCELLED, STORAGE }
 internal class DocumentDownloadException(val problem: DocumentDownloadProblem) : IOException("Document transfer: $problem")
-internal class StagedDocument(val file: File, val bytes: Long, val sha256: String) : AutoCloseable {
+internal class StagedDocument(
+    val file: File,
+    val bytes: Long,
+    val sha256: String,
+    val fileName: String? = null,
+) : AutoCloseable {
     init { synchronized(active) { active.add(file.absolutePath) } }
     override fun close() { abandon(file) }
     companion object {
@@ -204,7 +209,10 @@ internal class DocumentDownloadTransport(
                                     active = { continuation.isActive && !call.isCanceled() }, progress = progress)
                             } }
                             if (!continuation.isActive) throw DocumentDownloadException(DocumentDownloadProblem.CANCELLED)
-                            outcome = Outcome.Done(StagedDocument(file, receipt.bytes, receipt.sha256))
+                            val name = DownloadFileName.fromContentDisposition(
+                                it.headers("Content-Disposition").singleOrNull(),
+                            )
+                            outcome = Outcome.Done(StagedDocument(file, receipt.bytes, receipt.sha256, name))
                         }
                     } catch (failure: DocumentDownloadException) { problem = failure.problem }
                     catch (_: Exception) { problem = if (file.length() >= DocumentDownloadPlan.MAX_BYTES) DocumentDownloadProblem.TOO_LARGE else DocumentDownloadProblem.NETWORK }

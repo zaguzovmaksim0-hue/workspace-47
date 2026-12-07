@@ -49,14 +49,15 @@ class DocumentDownloadActivity : ComponentActivity() {
         setContent {
             dev.junta.firmamobile.ui.theme.JuntaFirmaTheme {
                 dev.junta.firmamobile.ui.FilterObscuredTouches()
-                DocumentDownloadScreen(model.plan, model.state, model.received, model.problem,
+                DocumentDownloadScreen(
+                    model.plan, DownloadPresentation(model.state, model.received, model.problem, model.fileName),
                     onStart = model::start,
                     onSave = {
                         if (model.beginPicker()) try {
                             destination.launch(Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
                                 addCategory(Intent.CATEGORY_OPENABLE)
                                 type = model.plan?.mimeType ?: "application/octet-stream"
-                                putExtra(Intent.EXTRA_TITLE, model.plan?.fileName ?: "documento.bin")
+                                putExtra(Intent.EXTRA_TITLE, model.fileName ?: "documento.bin")
                             })
                         } catch (_: Exception) { model.pickerCancelled() }
                     },
@@ -97,6 +98,8 @@ internal class DocumentDownloadModel(
         private set
     var problem by mutableStateOf<DocumentDownloadProblem?>(null)
         private set
+    var fileName by mutableStateOf(plan?.fileName)
+        private set
     private var staged: StagedDocument? = plan?.inline
     private var job: Job? = null
 
@@ -119,7 +122,10 @@ internal class DocumentDownloadModel(
                     }
                 }
                 if (state != DocumentDownloadState.FETCHING) { result.close(); return@launch }
-                staged = result; received = result.bytes; state = DocumentDownloadState.READY
+                staged = result
+                fileName = result.fileName ?: request.fileName
+                received = result.bytes
+                state = DocumentDownloadState.READY
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (failure: Exception) {
                 problem = (failure as? DocumentDownloadException)?.problem ?: DocumentDownloadProblem.NETWORK

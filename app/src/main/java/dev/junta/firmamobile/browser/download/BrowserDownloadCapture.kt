@@ -69,7 +69,7 @@ internal class BrowserDownloadCapture(private val view: WebView) {
         val raw = url ?: return false
         val page = view.url?.takeIf { PublicBrowserAddress.parseNavigation(it.substringBefore('#')) != null }
             ?: run { notice(R.string.document_download_unsupported); return false }
-        fun guessedName() = runCatching { URLUtil.guessFileName(raw, disposition, mimeType) }.getOrNull()
+        fun guessedName() = suggestedName(raw, disposition, mimeType)
         return when (selectBrowserDownloadRoute(raw, evidence.methodOf(raw))) {
             BrowserDownloadRoute.DATA -> start(DataRead(page, raw, disposition, mimeType, userAgent))
             BrowserDownloadRoute.BLOB -> start(BlobRead(page, raw, disposition, mimeType, userAgent))
@@ -213,7 +213,7 @@ internal class BrowserDownloadCapture(private val view: WebView) {
                     DataUrlDocument.write(raw, output, active = { !cancelledFlag.get() })
                 }
                 val type = decoded.mimeType ?: mimeType
-                val name = runCatching { URLUtil.guessFileName("data:", disposition, type) }.getOrNull()
+                val name = suggestedName("data:", disposition, type)
                 val staged = StagedDocument(created, decoded.receipt.bytes, decoded.receipt.sha256)
                 file = null
                 DataOutcome.Ready(staged, name, type)
@@ -285,7 +285,7 @@ internal class BrowserDownloadCapture(private val view: WebView) {
                 ?.takeIf { it.isNotEmpty() } ?: mimeType
             val label = parts.getOrNull(4)?.let { runCatching { URLDecoder.decode(it, "UTF-8") }.getOrNull() }
                 ?.takeIf { it.isNotEmpty() }
-            val name = label ?: runCatching { URLUtil.guessFileName(url, disposition, type) }.getOrNull()
+            val name = DownloadFileName.fromContentDisposition(disposition) ?: label ?: suggestedName(url, null, type)
             try {
                 val created = StagedDocument.createFile(stagingDirectory())
                 file = created; output = created.outputStream()
@@ -355,6 +355,10 @@ internal class BrowserDownloadCapture(private val view: WebView) {
     }
 
     private companion object {
+        fun suggestedName(url: String, disposition: String?, mimeType: String?): String? =
+            DownloadFileName.fromContentDisposition(disposition)
+                ?: runCatching { URLUtil.guessFileName(url, null, mimeType) }.getOrNull()
+
         const val HANDLE_CHECK = "(typeof ${DownloadPageScript.HANDLE} === 'object')"
         /** Base64 characters per evaluateJavascript round trip; a multiple of four. */
         const val CHUNK = 512 * 1024

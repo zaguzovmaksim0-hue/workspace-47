@@ -4,6 +4,8 @@ import java.text.Normalizer
 
 /** Advisory filename only; never a filesystem path or executable command. */
 internal object DownloadFileName {
+    fun fromContentDisposition(header: String?): String? = ContentDispositionFileName.parse(header)?.let(::safe)
+
     fun safe(suggested: String?): String {
         val raw = suggested.orEmpty().take(8192)
         val bounded = raw.substring(0, raw.offsetByCodePoints(0, minOf(4096, raw.codePointCount(0, raw.length))))
