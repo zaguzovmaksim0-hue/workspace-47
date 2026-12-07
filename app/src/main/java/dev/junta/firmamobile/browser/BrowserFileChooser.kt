@@ -30,7 +30,8 @@ class BrowserFileChooser(
     ): Boolean {
         // Do not replace a live picker: its eventual Activity result must never
         // be delivered to the callback of a newer document/request.
-        if (pickerOutstanding || !isCurrentView(view)) {
+        val epoch = navigationEpoch()
+        if (pickerOutstanding || epoch !in 0L until Long.MAX_VALUE || !isCurrentView(view)) {
             callback.onReceiveValue(null)
             return true
         }
@@ -48,14 +49,9 @@ class BrowserFileChooser(
             putExtra(Intent.EXTRA_ALLOW_MULTIPLE, params.mode == WebChromeClient.FileChooserParams.MODE_OPEN_MULTIPLE)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
-        pending = Pending(view, navigationEpoch(), params.mode == WebChromeClient.FileChooserParams.MODE_OPEN_MULTIPLE, callback)
+        pending = Pending(view, epoch, params.mode == WebChromeClient.FileChooserParams.MODE_OPEN_MULTIPLE, callback)
         pickerOutstanding = true
-        try {
-            launch(intent)
-        } catch (_: android.content.ActivityNotFoundException) {
-            pickerOutstanding = false
-            cancel()
-        } catch (_: SecurityException) {
+        if (!dispatchBrowserFilePicker { launch(intent) }) {
             pickerOutstanding = false
             cancel()
         }
@@ -100,4 +96,16 @@ class BrowserFileChooser(
     private companion object {
         const val MAX_FILES = 32
     }
+}
+
+/** A launcher unregistered during Activity teardown cannot deliver a later result. */
+internal fun dispatchBrowserFilePicker(launch: () -> Unit): Boolean = try {
+    launch()
+    true
+} catch (_: android.content.ActivityNotFoundException) {
+    false
+} catch (_: SecurityException) {
+    false
+} catch (_: IllegalStateException) {
+    false
 }

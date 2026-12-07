@@ -23,8 +23,17 @@ internal object UploadAcceptTypes {
     private val mime = Regex("[a-z0-9!#$&^_.+-]+/(?:[a-z0-9!#$&^_.+-]+|\\*)")
     private const val MAX_TYPES = 16
 
+    private const val MAX_HINT_ENTRIES = 64
+    private const val MAX_HINT_CHARS = 4096
+
     /** Empty means unrestricted, with no EXTRA_MIME_TYPES (including unknown signature extensions). */
     fun resolve(accept: Array<out String?>): List<String> {
+        // A hint affects convenience only. On excess leave every document selectable.
+        val bounded = accept.size <= MAX_HINT_ENTRIES && accept.sumOf { it?.length?.toLong() ?: 0L } <= MAX_HINT_CHARS
+        return if (bounded) parseHints(accept) else emptyList()
+    }
+
+    private fun parseHints(accept: Array<out String?>): List<String> {
         val types = linkedSetOf<String>()
         for (raw in accept) {
             if (raw == null) continue

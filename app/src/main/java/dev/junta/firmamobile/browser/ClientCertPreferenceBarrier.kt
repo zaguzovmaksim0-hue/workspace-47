@@ -10,10 +10,12 @@ enum class ClientCertPreferenceBarrierState {
     FAILED,
 }
 
-@ConsistentCopyVisibility
-data class ClientCertPreferenceBarrierToken internal constructor(
+class ClientCertPreferenceBarrierToken internal constructor(
     val generation: Long,
-)
+    private val owner: Any = Any(),
+) {
+    internal fun belongsTo(owner: Any): Boolean = this.owner === owner
+}
 
 /**
  * Generation-bound gate for WebView client-certificate preference clearing.
@@ -23,8 +25,9 @@ internal class ClientCertPreferenceBarrier<T : Any>(
     private val monotonicMillis: () -> Long = SystemClock::elapsedRealtime,
 ) {
     private var generation = 0L
+    private var owner = Any()
     private var currentState = ClientCertPreferenceBarrierState.IDLE
-    private var deadlineMillis = 0L
+    private var startedAtMillis = 0L
     private var pending: T? = null
 
     @Synchronized
@@ -32,17 +35,17 @@ internal class ClientCertPreferenceBarrier<T : Any>(
 
     @Synchronized
     fun beginClear(value: T): ClientCertPreferenceBarrierToken {
-        generation = nextGeneration(generation)
+        advanceGeneration()
         pending = value
-        deadlineMillis = safeDeadline(monotonicMillis())
+        startedAtMillis = monotonicMillis()
         currentState = ClientCertPreferenceBarrierState.CLEARING
-        return ClientCertPreferenceBarrierToken(generation)
+        return ClientCertPreferenceBarrierToken(generation, owner)
     }
 
     @Synchronized
     fun complete(token: ClientCertPreferenceBarrierToken): Boolean {
         if (!isCurrent(token) || currentState != ClientCertPreferenceBarrierState.CLEARING) return false
-        if (monotonicMillis() >= deadlineMillis) {
+        if (!withinClearWindow()) {
             failCurrent()
             return false
         }
@@ -56,15 +59,15 @@ internal class ClientCertPreferenceBarrier<T : Any>(
         val value = pending
         pending = null
         currentState = ClientCertPreferenceBarrierState.IDLE
-        generation = nextGeneration(generation)
-        deadlineMillis = 0L
+        advanceGeneration()
+        startedAtMillis = 0L
         return value
     }
 
     @Synchronized
     fun expire(token: ClientCertPreferenceBarrierToken): Boolean {
         if (!isCurrent(token) || currentState != ClientCertPreferenceBarrierState.CLEARING ||
-            monotonicMillis() < deadlineMillis
+            withinClearWindow()
         ) {
             return false
         }
@@ -83,36 +86,45 @@ internal class ClientCertPreferenceBarrier<T : Any>(
     fun consumeFailure(token: ClientCertPreferenceBarrierToken): Boolean {
         if (!isCurrent(token) || currentState != ClientCertPreferenceBarrierState.FAILED) return false
         pending = null
-        deadlineMillis = 0L
+        startedAtMillis = 0L
         currentState = ClientCertPreferenceBarrierState.IDLE
-        generation = nextGeneration(generation)
+        advanceGeneration()
         return true
     }
 
     @Synchronized
     fun invalidate() {
-        generation = nextGeneration(generation)
+        advanceGeneration()
         pending = null
-        deadlineMillis = 0L
+        startedAtMillis = 0L
         currentState = ClientCertPreferenceBarrierState.IDLE
     }
 
     private fun isCurrent(token: ClientCertPreferenceBarrierToken): Boolean =
-        token.generation == generation
+        token.generation == generation && token.belongsTo(owner)
 
     private fun failCurrent() {
         pending = null
-        deadlineMillis = 0L
+        startedAtMillis = 0L
         currentState = ClientCertPreferenceBarrierState.FAILED
     }
 
-    private fun safeDeadline(startMillis: Long): Long {
-        val timeout = CLEAR_TIMEOUT.toMillis()
-        return if (startMillis > Long.MAX_VALUE - timeout) Long.MAX_VALUE else startMillis + timeout
+    // elapsedRealtime is non-negative. Compare elapsed time, not an absolute deadline
+    // that may saturate early; a backward clock sample never authorizes a callback.
+    private fun withinClearWindow(): Boolean {
+        val now = monotonicMillis()
+        return startedAtMillis in 0L..now && now - startedAtMillis < CLEAR_TIMEOUT.toMillis()
     }
 
-    private fun nextGeneration(current: Long): Long =
-        if (current == Long.MAX_VALUE) 1L else current + 1L
+    private fun advanceGeneration() {
+        if (generation == Long.MAX_VALUE) {
+            // An old token cannot match a reused generation after rollover.
+            owner = Any()
+            generation = 1L
+        } else {
+            generation++
+        }
+    }
 
     companion object {
         val CLEAR_TIMEOUT: Duration = Duration.ofSeconds(3)
