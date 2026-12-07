@@ -87,40 +87,67 @@ class UniversalCatalogBrowserInstrumentedTest {
 
     @Test fun aReviewedPortalUsesItsProfileOnTheOrdinaryTap() = exercise("age-reg-redsara", alias = false)
     @Test fun anAliasUsesItsProfileAndPublishedLaunchOnTheOrdinaryTap() = exercise("age-pag-reg", alias = true)
+    @Test fun aCatalogOnlyPortalUsesTheUnifiedBrowserOnOneTap() =
+        exercise(null, alias = false)
+    @Test fun profiledHiddenIframeOffersNativeConsentOnce() =
+        exercise("age-reg-redsara", alias = false, iframe = true)
+    @Test fun unprofiledHiddenIframeOffersNativeConsentOnce() =
+        exercise(null, alias = false, iframe = true)
+    @Test fun profiledBlockedServletRelayAndDirectUriReachNativeConsent() =
+        exercise("age-reg-redsara", alias = false, relay = true)
+    @Test fun unprofiledBlockedServletRelayAndDirectUriReachNativeConsent() =
+        exercise(null, alias = false, relay = true)
     @Test fun typedCanonicalUrlKeepsNativeConsentWithoutTheBinding() =
         exercise("age-pag-reg", alias = true, typed = true)
     @Test fun typedSessionRedirectToAProfileStartNeverAdoptsThatBinding() =
         exercise("age-pag-reg", alias = true, typed = true, redirect = true)
 
-    @Suppress("LongMethod", "CyclomaticComplexMethod")
-    private fun exercise(portalId: String, alias: Boolean, typed: Boolean = false, redirect: Boolean = false) {
+    @Suppress("LongMethod", "CyclomaticComplexMethod", "LongParameterList")
+    private fun exercise(
+        portalId: String?, alias: Boolean, typed: Boolean = false, redirect: Boolean = false,
+        iframe: Boolean = false, relay: Boolean = false,
+    ) {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             var activityContext: android.content.Context? = null
             scenario.onActivity { activityContext = it }
             val strings = checkNotNull(activityContext).resources
             var target: URI? = null; var searchName = ""
+            var selectedId = ""
+            var binding: ProfileId? = null
             scenario.onActivity { activity ->
                 val catalog = activity.resources.openRawResource(R.raw.public_portal_catalog_v1).bufferedReader().use {
                     PublicPortalCatalogParser.parse(it.readText())
                 }
                 val repository =
                     PortalCatalogRepository(BuiltInSiteProfiles.runtimeRegistry, BuiltInSiteProfiles.catalog, catalog)
-                val item = repository.portals().single { it.portalId.value == portalId }
+                val item = if (portalId != null) {
+                    repository.portals().single { it.portalId.value == portalId }
+                } else {
+                    repository.portals().first { candidate ->
+                        repository.resolveOpenTarget(candidate) is PortalOpenTarget.PublicWeb &&
+                            catalog.entries.single { it.portalId == candidate.portalId }.launchUrl == null
+                    }
+                }
+                selectedId = item.portalId.value
                 val metadata = catalog.entries.single { it.portalId == item.portalId }
-                assertNotNull(
-                    "A reviewed profile must exist for this regression to test the changed default",
-                    repository.resolveLaunch(item))
+                val openTarget = checkNotNull(repository.resolveOpenTarget(item))
+                if (portalId == null) {
+                    assertTrue(openTarget is PortalOpenTarget.PublicWeb)
+                    assertEquals(null, openTarget.profileId)
+                } else {
+                    assertNotNull(repository.resolveLaunch(item))
+                    assertEquals(ProfileId("reg-age-redsara"), openTarget.profileId)
+                    assertEquals(PortalOpenTarget.InApp(checkNotNull(repository.resolveLaunch(item))), openTarget)
+                }
                 assertEquals(alias, metadata.launchUrl != null)
-                assertEquals(
-                    PortalOpenTarget.InApp(checkNotNull(repository.resolveLaunch(item))),
-                    repository.resolveOpenTarget(item))
-                target = repository.resolveOpenTarget(item)!!.entryUrl
+                binding = openTarget.profileId
+                target = openTarget.entryUrl
                 assertEquals(metadata.launchUrl ?: metadata.entryUrl, target)
                 searchName = metadata.displayName
             }
             val destination = checkNotNull(target)
             val initialUrl = if (redirect) URI("https://public.example/") else destination
-            val expectedBinding = if (typed) null else ProfileId("reg-age-redsara")
+            val expectedBinding = if (typed) null else binding
             val expectedTitle = expectedBinding?.let {
                 checkNotNull(BuiltInSiteProfiles.runtimeRegistry.profile(it)).displayName
             } ?: initialUrl.host
@@ -142,15 +169,15 @@ class UniversalCatalogBrowserInstrumentedTest {
                 rule.onNodeWithTag("public-web-address").performTextReplacement(searchName)
                 rule.waitUntil(timeoutMillis = 15_000) {
                     runCatching {
-                        rule.onNode(hasScrollToIndexAction()).performScrollToNode(hasTestTag("catalog-open-$portalId"))
+                        rule.onNode(hasScrollToIndexAction()).performScrollToNode(hasTestTag("catalog-open-$selectedId"))
                     }
-                    rule.onAllNodes(hasTestTag("catalog-open-$portalId")).fetchSemanticsNodes().isNotEmpty()
+                    rule.onAllNodes(hasTestTag("catalog-open-$selectedId")).fetchSemanticsNodes().isNotEmpty()
                 }
-                rule.onNodeWithTag("catalog-options-$portalId").assertDoesNotExist()
+                rule.onNodeWithTag("catalog-options-$selectedId").assertDoesNotExist()
                 rule.onNodeWithTag("catalog-site-options").assertDoesNotExist()
-                val open = rule.onNodeWithTag("catalog-open-$portalId")
+                val open = rule.onNodeWithTag("catalog-open-$selectedId")
                 assertFalse(open.fetchSemanticsNode().config.contains(SemanticsActions.OnLongClick))
-                rule.onNodeWithTag("catalog-favorite-$portalId").assertIsDisplayed()
+                rule.onNodeWithTag("catalog-favorite-$selectedId").assertIsDisplayed()
                 open.performClick()
             }
             rule.onNodeWithTag("public-browsing-notice").assertDoesNotExist()
@@ -188,7 +215,6 @@ class UniversalCatalogBrowserInstrumentedTest {
                 }
                 ready && completed.get() && intercepted.get()
             }
-            if (!typed) return@use
             if (redirect) {
                 completed.set(false); intercepted.set(false)
                 scenario.onActivity {
@@ -229,11 +255,38 @@ class UniversalCatalogBrowserInstrumentedTest {
                 scenario.onActivity { assertSame(view, findWebView(it.window.decorView)) }
                 return@use
             }
-            assertEquals("\"undefined\"", evaluate(view, "typeof window.JuntaFirmaMobile"))
+            if (expectedBinding == null) {
+                assertEquals("\"undefined\"", evaluate(view, "typeof window.JuntaFirmaMobile"))
+            }
             val request = "afirma://sign?id=Universal123&stservlet=https%3A%2F%2Fstorage.syn" +
                 "thetic.example%2Fput&format=CAdES&algorithm=SHA256withRSA&dat=QUJ" +
                 "DRA%3D%3D"
-            offer(view, scenario, request)
+            if (relay || iframe) {
+                assertTrue(WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT))
+                assertTrue(WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER))
+                rule.waitUntil(timeoutMillis = 5_000) {
+                    evaluate(view, "typeof window.FirmaMobileFrameDocumentId") == "\"string\""
+                }
+            }
+            if (relay) verifyBlockedServletRelay(view)
+            if (iframe) {
+                val quoted = org.json.JSONObject.quote(request)
+                assertEquals("true", evaluate(view, """
+                    (function() {
+                        var frame = document.createElement('iframe');
+                        frame.hidden = true;
+                        document.body.appendChild(frame);
+                        frame.src = $quoted;
+                        frame.setAttribute('src', $quoted);
+                        return !frame.hasAttribute('src');
+                    })()
+                """.trimIndent()))
+            } else {
+                offer(view, scenario, request)
+            }
+            rule.waitUntil(timeoutMillis = 10_000) {
+                rule.onAllNodes(hasTestTag("native-afirma-consent")).fetchSemanticsNodes().size == 1
+            }
             rule.onNodeWithTag("native-afirma-consent").assertIsDisplayed()
             rule.onNodeWithTag("native-afirma-unlock").assertIsDisplayed()
             rule.onNodeWithTag("native-afirma-confirm").assertDoesNotExist()
@@ -243,6 +296,24 @@ class UniversalCatalogBrowserInstrumentedTest {
             // cancellation, unlock, sign or send against an actual service.
         }
     }
+    private fun verifyBlockedServletRelay(view: WebView) {
+        // The fixture WebViewClient intercepts every request. A foreign response without
+        // CORS headers has status 0, exercising the real document-start XHR relay.
+        evaluate(view, """
+            (function() {
+                window.relayAnswer = '';
+                var xhr = new XMLHttpRequest();
+                xhr.open('GET', 'https://storage.synthetic.example/put?op=check');
+                xhr.onload = function() { window.relayAnswer = xhr.status + ':' + xhr.responseText; };
+                xhr.send();
+                return true;
+            })()
+        """.trimIndent())
+        rule.waitUntil(timeoutMillis = 10_000) {
+            evaluate(view, "window.relayAnswer") == "\"200:OK\""
+        }
+    }
+
     private fun assertBrowserBinding(
         scenario: ActivityScenario<MainActivity>,
         expected: ProfileId?,
