@@ -238,6 +238,16 @@ class CiPolicyTest(unittest.TestCase):
         self.assertIn("set +o pipefail", source)
         self.assertIn("set -o pipefail", source)
 
+    def test_ci_does_not_restore_cache_into_hosted_android_sdk(self) -> None:
+        source = self.read(CI)
+        self.assertNotIn("/usr/local/lib/android/sdk/", source)
+        self.assertNotIn("android-sdk-37.0-bt-36.0.0-v1", source)
+        self.assertEqual(4, source.count("run: bash scripts/ci/prepare-android-sdk.sh"))
+        helper = self.read(ROOT / "scripts/ci/prepare-android-sdk.sh")
+        self.assertIn('sdk_root="${RUNNER_TEMP:?}/firmamobile-android-sdk"', helper)
+        self.assertIn('sdkmanager --sdk_root="$sdk_root" --licenses', helper)
+        self.assertNotIn("sudo", helper)
+
     def test_candidate_apk_has_exact_head_provenance(self) -> None:
         source = self.read(CI)
         self.assertLess(source.index("Verify Android artifacts"), source.index("Retain verified QA candidate"))

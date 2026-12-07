@@ -2,7 +2,9 @@
 import itertools
 import os
 from pathlib import Path
+import shutil
 import subprocess
+import tempfile
 import unittest
 
 import yaml
@@ -102,6 +104,99 @@ class AndroidCiJobsTest(unittest.TestCase):
             self.assertEqual("${{ env.VERIFY_REF }}", checkout["with"]["ref"])
             self.assertEqual("false", checkout["with"]["persist-credentials"])
             self.assertNotIn("connectedQaAndroidTest", self.commands(job_id))
+
+    def test_toolchain_cache_targets_only_user_owned_sdk_packages(self):
+        cache_root = "${{ runner.temp }}/firmamobile-android-sdk"
+        paths = {
+            f"{cache_root}/platforms/android-37.0",
+            f"{cache_root}/build-tools/36.0.0",
+        }
+        for job_id in PARALLEL_ANDROID_JOBS:
+            with self.subTest(job=job_id):
+                steps = self.jobs[job_id]["steps"]
+                caches = [
+                    (index, step) for index, step in enumerate(steps)
+                    if step.get("uses", "").startswith("actions/cache@")
+                    and "android-sdk" in step.get("with", {}).get("key", "")
+                ]
+                self.assertEqual(1, len(caches))
+                index, cache = caches[0]
+                self.assertEqual(paths, set(cache["with"]["path"].splitlines()))
+                self.assertEqual(
+                    "android-sdk-user-owned-${{ runner.os }}-${{ runner.arch }}-37.0-bt-36.0.0-v2",
+                    cache["with"]["key"],
+                )
+                self.assertNotIn("restore-keys", cache["with"])
+                self.assertEqual(
+                    "bash scripts/ci/prepare-android-sdk.sh", steps[index + 1]["run"]
+                )
+                self.assertTrue(any(
+                    step.get("uses", "").startswith("android-actions/setup-android@")
+                    for step in steps[:index]
+                ))
+
+    def test_prepare_sdk_installs_only_missing_cached_packages_and_exports_root(self):
+        script = ROOT / "scripts/ci/prepare-android-sdk.sh"
+        for platform_hit, tools_hit in itertools.product((False, True), repeat=2):
+            with self.subTest(platform_hit=platform_hit, tools_hit=tools_hit):
+                with tempfile.TemporaryDirectory() as tmp:
+                    temp = Path(tmp)
+                    root = temp / "firmamobile-android-sdk"
+                    platform = root / "platforms/android-37.0"
+                    tools = root / "build-tools/36.0.0"
+                    if platform_hit:
+                        platform.mkdir(parents=True)
+                        (platform / "android.jar").touch()
+                    if tools_hit:
+                        tools.mkdir(parents=True)
+                        for name in ("aapt2", "apksigner", "zipalign"):
+                            binary = tools / name
+                            binary.touch()
+                            binary.chmod(0o700)
+                    else:
+                        # A partial restore must not count as a usable package.
+                        tools.mkdir(parents=True)
+                        (tools / "aapt2").touch()
+                    fake = temp / "sdkmanager"
+                    fake.write_text(
+                        f"#!{shutil.which('bash')}" + chr(10)
+                        + 'printf "%s|" "$@" >> "$SDK_CALLS"' + chr(10)
+                        + 'echo >> "$SDK_CALLS"' + chr(10)
+                    )
+                    fake.chmod(0o700)
+                    env = dict(
+                        os.environ,
+                        PATH=f"{temp}{os.pathsep}{os.environ['PATH']}",
+                        RUNNER_TEMP=tmp,
+                        ANDROID_HOME=str(temp / "hosted-sdk"),
+                        ANDROID_SDK_ROOT=str(temp / "hosted-sdk"),
+                        GITHUB_ENV=str(temp / "env"),
+                        GITHUB_PATH=str(temp / "path"),
+                        SDK_CALLS=str(temp / "calls"),
+                    )
+                    result = subprocess.run(
+                        ["bash", str(script)], env=env, text=True,
+                        capture_output=True, timeout=10,
+                    )
+                    self.assertEqual(0, result.returncode, result.stderr)
+                    expected = [f"--sdk_root={root}", "platform-tools"]
+                    if not platform_hit:
+                        expected.append("platforms;android-37.0")
+                    if not tools_hit:
+                        expected.append("build-tools;36.0.0")
+                    self.assertEqual(
+                        [f"--sdk_root={root}|--licenses|", "|".join(expected) + "|"],
+                        (temp / "calls").read_text().splitlines(),
+                    )
+                    self.assertEqual(
+                        [f"ANDROID_HOME={root}", f"ANDROID_SDK_ROOT={root}"],
+                        (temp / "env").read_text().splitlines(),
+                    )
+                    self.assertEqual(
+                        [str(root / "platform-tools")],
+                        (temp / "path").read_text().splitlines(),
+                    )
+                    self.assertFalse((temp / "hosted-sdk").exists())
 
     def test_split_jobs_retain_disjoint_failure_reports_and_cleanup_ci_signer(self):
         report_names = []
