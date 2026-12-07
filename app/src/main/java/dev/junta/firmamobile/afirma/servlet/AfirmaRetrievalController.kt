@@ -75,7 +75,7 @@ internal class AfirmaRetrievalController<Owner : Any>(
         publish(pending, null)
         if (current !== pending || !pending.loading || !valid(pending) || backgrounded || !canRespond()) {
             if (current === pending) finish(pending, AfirmaRetrievalProblem.CANCELLED)
-            return false
+            return true // A prompt and an attempt tombstone have already been published.
         }
         val entered = AtomicBoolean(false)
         val job = scope.launch(start = CoroutineStart.LAZY) {
@@ -122,7 +122,7 @@ internal class AfirmaRetrievalController<Owner : Any>(
                 else pending.release()
             }
         }
-        if (!job.start()) { finish(pending, AfirmaRetrievalProblem.CANCELLED); return false }
+        if (!job.start()) finish(pending, AfirmaRetrievalProblem.CANCELLED)
         return true
     }
 

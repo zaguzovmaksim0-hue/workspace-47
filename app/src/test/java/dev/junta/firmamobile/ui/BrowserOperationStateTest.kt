@@ -77,5 +77,11 @@ class BrowserOperationStateTest {
         }
     }
 
+    @Test fun preparationReservesEveryCompetingAdmission() {
+        val preparing = state(BrowserOperation.NATIVE_PREPARING)
+        BrowserAdmission.entries.forEach { assertTrue(it.name, preparing.blocks(it)) }
+        assertFalse(BrowserOperationState(emptySet()).blocks(BrowserAdmission.NATIVE_REQUEST))
+    }
+
     private fun state(operation: BrowserOperation) = BrowserOperationState(setOf(operation))
 }

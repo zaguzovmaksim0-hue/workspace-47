@@ -4,6 +4,9 @@ import android.net.Uri
 import dev.junta.firmamobile.afirma.AfirmaOperation
 import dev.junta.firmamobile.profile.ProfileId
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.json.JSONObject
 import org.junit.Assert.assertNull
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -18,6 +21,28 @@ import org.robolectric.annotation.SQLiteMode
 @SQLiteMode(SQLiteMode.Mode.LEGACY)
 class WebMessageRouterTest {
     private val router = WebMessageRouter(ProfileId("junta-andalucia"))
+
+    @Test
+    fun queuedReviewedUriCannotAcquireSameOriginReloadEpoch() {
+        val gate = NativeAfirmaDocumentGate<Any>()
+        val owner = Any()
+        val old = "0123456789abcdef0123456789abcdef"
+        val fresh = "abcdef0123456789abcdef0123456789"
+        fun route(id: String): WebBridgeMessage =
+            (router.route(
+                JSONObject(message("afirma://selectcert")).put("documentId", id).toString(),
+                TRUSTED_ORIGIN, true, nativeUriOnly = true,
+            ) as WebMessageRouteResult.NativeAccepted).message
+        val queued = route(old)
+        assertTrue(gate.commit(gate.probe(), owner, 1L, JSONObject.quote(old)))
+        assertTrue(gate.matches(owner, 1L, queued.documentId))
+        gate.invalidate()
+        assertFalse(gate.matches(owner, 2L, queued.documentId))
+        assertTrue(gate.commit(gate.probe(), owner, 2L, JSONObject.quote(fresh)))
+        assertFalse(gate.matches(owner, 2L, queued.documentId))
+        assertFalse(gate.matches(owner, 2L, null))
+        assertTrue(gate.matches(owner, 2L, route(fresh).documentId))
+    }
 
     @Test
     fun routesTrustedMainFrameAfirmaMessageUsingTheActualSourceOrigin() {

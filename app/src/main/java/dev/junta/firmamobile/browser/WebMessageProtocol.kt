@@ -13,6 +13,7 @@ data class WebBridgeMessage(
     val requestId: String,
     val uri: String,
     val sourceOrigin: TrustedOrigin,
+    val documentId: String? = null,
 )
 
 enum class WebMessageErrorCode {
@@ -33,6 +34,7 @@ sealed interface WebMessageParseResult {
 
 enum class WebMessageReplyStatus(val wireValue: String) {
     ACCEPTED("accepted"),
+    DUPLICATE("duplicate"),
     REJECTED("rejected"),
 }
 
@@ -88,6 +90,7 @@ object WebMessageProtocol {
                 requestId = requestId,
                 uri = rawUri,
                 sourceOrigin = trustedOrigin,
+                documentId = json.opt("documentId") as? String,
             ),
         )
     }

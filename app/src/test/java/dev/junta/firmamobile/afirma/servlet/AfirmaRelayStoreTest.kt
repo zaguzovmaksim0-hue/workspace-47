@@ -14,6 +14,48 @@ class AfirmaRelayStoreTest {
     private val store = AfirmaRelayStore(clock = { nowNanos })
 
     @Test
+    fun newerUploadSupersedesOldBeforeDelayedInvalidation() = runBlocking {
+        val first = AfirmaRelayStore.Scope(1L, "https://page.example")
+        val next = first.copy(epoch = 2L)
+        assertTrue(store.putUpload(first, "old", "old-data"))
+        assertTrue(store.putUpload(next, "new", "new-data"))
+        store.invalidate(1L)
+        assertEquals("new-data", store.takeUpload(next, "new"))
+        assertNull(store.takeUpload(first, "old"))
+        assertFalse(store.putUpload(first, "late", "late-data"))
+    }
+
+    @Test
+    fun retiredUploadCannotBeRecreated() = runBlocking {
+        val scope = AfirmaRelayStore.Scope(1L, "https://page.example")
+        assertTrue(store.putUpload(scope, "file", "data"))
+        store.invalidate(1L)
+        assertFalse(store.putUpload(scope, "file", "late"))
+        assertNull(store.takeUpload(scope, "file"))
+    }
+
+    @Test
+    fun terminalCloseRejectsAllLateAccessAndReleasesReceipt() = runBlocking {
+        val scope = AfirmaRelayStore.Scope(1L, "https://page.example")
+        assertTrue(store.expectResult(scope, "session"))
+        val receipt = checkNotNull(store.offerResult(scope, "session", "result"))
+        assertTrue(store.putUpload(scope, "file", "data"))
+        store.close()
+        val next = scope.copy(epoch = 2L)
+        assertFalse(store.awaitReceipt(receipt, 100))
+        assertFalse(store.markBlocked(next, scope.pageOrigin))
+        assertFalse(store.isBlocked(scope, scope.pageOrigin))
+        assertFalse(store.expectResult(next, "session"))
+        assertNull(store.offerResult(next, "session", "result"))
+        assertEquals(AfirmaRelayStore.PollResult.Pass, store.poll(scope, "session"))
+        assertFalse(store.withdraw(scope, "session"))
+        assertFalse(store.putUpload(next, "file", "data"))
+        assertNull(store.takeUpload(scope, "file"))
+        store.invalidate()
+        assertFalse(store.putUpload(next, "file", "data"))
+    }
+
+    @Test
     fun scopeRejectsNonHttpsAndMalformedOrigins() {
         listOf("http://page.example", "https://user:pass@page.example", "https://page.example/path?x=1")
             .forEach { origin ->

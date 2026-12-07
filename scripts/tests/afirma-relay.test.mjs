@@ -103,7 +103,7 @@ function createPage({ withBridge = true, inFrame = false, protocol = 'https:' } 
     postMessage(value) { sent.push(JSON.parse(value)); },
     onmessage: null
   };
-  const window = {};
+  const window = { FirmaMobileFrameDocumentId: "0123456789abcdef0123456789abcdef" };
   window.top = inFrame ? {} : window;
   if (withBridge) window.FirmaMobileAfirmaRelay = bridge;
   const location = { href: protocol + '//site.example.test/page', protocol };
@@ -187,7 +187,7 @@ test('blocked GET check sends origin and returns 200 OK exactly once', () => {
   xhr.respond(0);
   assert.deepEqual(calls, [], 'page must not see the native status 0 event');
   assert.deepEqual(page.sent[0], {
-    v: 1, rid: 1, op: 'check', servlet: 'https://servlet.example.test', id: null
+    v: 1, rid: 1, documentId: '0123456789abcdef0123456789abcdef', op: 'check', servlet: 'https://servlet.example.test', id: null
   });
   page.answer(1, 'ok');
   assert.deepEqual(calls, [['handler', 200, 'OK'], ['listener', 200, 'OK']]);
@@ -246,7 +246,7 @@ test('put success returns OK and forwards data unchanged', () => {
   const { seen } = blocked(page, 'POST', 'op=put&v=1_0&id=sign-01&dat=' + dat);
   assert.equal(seen.length, 0);
   assert.deepEqual(page.sent[0], {
-    v: 1, rid: 1, op: 'put', servlet: 'https://servlet.example.test',
+    v: 1, rid: 1, documentId: '0123456789abcdef0123456789abcdef', op: 'put', servlet: 'https://servlet.example.test',
     id: 'sign-01', dat
   });
   page.answer(1, 'ok');

@@ -498,6 +498,11 @@ class AfirmaShimGenerationTest(unittest.TestCase):
             "    wrappedMethods.add(wrappedMiniAppletMethod);",
             '    Object.defineProperty(wrappedMiniAppletMethod, "__jfmSignHook", {value: call === "SIGN"});\n'
             "    wrappedMethods.add(wrappedMiniAppletMethod);",
+        ).replace(
+            "      requestId: uriRequestId,\n      uri: value",
+            "      requestId: uriRequestId,\n"
+            "      documentId: window.FirmaMobileFrameDocumentId || null,\n"
+            "      uri: value",
         )
         self.assertEqual(expected_core, core)
 

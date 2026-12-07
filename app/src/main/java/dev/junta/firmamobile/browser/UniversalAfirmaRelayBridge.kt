@@ -13,6 +13,8 @@ import dev.junta.firmamobile.afirma.servlet.AfirmaResultTransport
 import dev.junta.firmamobile.afirma.servlet.AfirmaServletInvocation
 import dev.junta.firmamobile.afirma.servlet.AfirmaServletTransport
 import dev.junta.firmamobile.afirma.servlet.RelayResultTransport
+import dev.junta.firmamobile.afirma.servlet.PreparedAfirmaOperation
+import dev.junta.firmamobile.afirma.servlet.nativeOperation
 import dev.junta.firmamobile.afirma.servlet.relayServletOrigin
 import dev.junta.firmamobile.afirma.servlet.AfirmaServletInvocationParser
 import dev.junta.firmamobile.afirma.servlet.relayScopeFor
@@ -22,17 +24,60 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 
-internal suspend fun prepareRelayResultTransport(
+internal fun prepareRelayResultTransport(
     store: AfirmaRelayStore,
     scope: AfirmaRelayStore.Scope?,
     invocation: AfirmaServletInvocation,
+    onExpected: () -> Unit = {},
 ): AfirmaResultTransport {
     if (scope == null) return AfirmaServletTransport()
     val servletOrigin = relayServletOrigin(invocation.storageUrl)
     if (servletOrigin != null && store.isBlocked(scope, servletOrigin)) {
-        store.expectResult(scope, invocation.sessionId)
+        check(store.expectResult(scope, invocation.sessionId))
+        onExpected()
     }
     return RelayResultTransport(store, scope, AfirmaServletTransport())
+}
+
+/** Owns exactly the expectation created by this preparation, including cancelled deferred handoffs. */
+internal fun prepareRelayOperation(
+    store: AfirmaRelayStore,
+    scope: AfirmaRelayStore.Scope,
+    invocation: AfirmaServletInvocation,
+): PreparedAfirmaOperation {
+    val sessionId = invocation.sessionId
+    var expected = false
+    var prepared = false
+    try {
+        val transport = prepareRelayResultTransport(store, scope, invocation) { expected = true }
+        val operation = nativeOperation(invocation, transport)
+        prepared = true
+        return RelayPreparedOperation(operation) {
+            if (expected) store.withdraw(scope, sessionId)
+        }
+    } finally {
+        if (!prepared) {
+            invocation.close()
+            if (expected) store.withdraw(scope, sessionId)
+        }
+    }
+}
+
+private class RelayPreparedOperation(
+    private val operation: PreparedAfirmaOperation,
+    private val withdraw: () -> Unit,
+) : PreparedAfirmaOperation by operation {
+    private val closed = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    override fun close() {
+        if (closed.compareAndSet(false, true)) {
+            try {
+                operation.close()
+            } finally {
+                withdraw()
+            }
+        }
+    }
 }
 
 internal interface UniversalAfirmaRelayOperations {
@@ -66,6 +111,8 @@ internal class AfirmaRelayStoreOperations(
     ): Boolean = store.putUpload(scope, fileId, data)
 }
 
+internal class RelayDocumentAdmission(val epoch: Long, val matches: (String?) -> Boolean)
+
 internal class UniversalAfirmaRelayHandler(
     private val operations: UniversalAfirmaRelayOperations,
     private val currentEpoch: () -> Long,
@@ -76,12 +123,20 @@ internal class UniversalAfirmaRelayHandler(
         isMainFrame: Boolean,
         pageUrl: String,
         epoch: Long,
+    ): String? = handle(rawMessage, sourceOrigin, isMainFrame, pageUrl, RelayDocumentAdmission(epoch) { true })
+
+    suspend fun handle(
+        rawMessage: String,
+        sourceOrigin: String,
+        isMainFrame: Boolean,
+        pageUrl: String,
+        document: RelayDocumentAdmission,
     ): String? = route(
         rawMessage = rawMessage,
         sourceOrigin = sourceOrigin,
         isMainFrame = isMainFrame,
         pageUrl = pageUrl,
-        epoch = epoch,
+        document = document,
     )?.json()
 
     private suspend fun route(
@@ -89,14 +144,15 @@ internal class UniversalAfirmaRelayHandler(
         sourceOrigin: String,
         isMainFrame: Boolean,
         pageUrl: String,
-        epoch: Long,
+        document: RelayDocumentAdmission,
     ): RelayReply? = runCatching {
+        val epoch = document.epoch
         require(currentEpoch() == epoch)
         val scope = relayScopeFor(epoch, pageUrl) ?: error("invalid_page_scope")
         val origin = httpsOrigin(sourceOrigin) ?: error("invalid_source_origin")
         require(isMainFrame && origin == scope.pageOrigin)
         require(rawMessage.toByteArray(Charsets.UTF_8).size <= MAX_MESSAGE_BYTES)
-        val request = parseRequest(rawMessage) ?: error("invalid_relay_request")
+        val request = parseRequest(rawMessage, document.matches) ?: error("invalid_relay_request")
         operations.markBlocked(scope, request.servlet)
         val reply = when (request.op) {
             RelayOperation.CHECK -> RelayReply(request.rid, REPLY_OK)
@@ -115,8 +171,12 @@ internal class UniversalAfirmaRelayHandler(
         reply
     }.getOrNull()
 
-    private fun parseRequest(rawMessage: String): RelayRequest? = runCatching {
+    private fun parseRequest(
+        rawMessage: String,
+        documentIdMatches: (String?) -> Boolean,
+    ): RelayRequest? = runCatching {
         val json = JSONObject(rawMessage)
+        require(documentIdMatches(json.opt("documentId") as? String))
         val version = json.opt("v")
         require(version is Int && version == PROTOCOL_VERSION)
         val ridValue = json.opt("rid")
@@ -223,7 +283,10 @@ internal class UniversalAfirmaRelayBridge(
     private val scope: CoroutineScope,
     private val store: AfirmaRelayStore,
     private val currentEpoch: () -> Long,
+    private val documentGate: NativeAfirmaDocumentGate<WebView>,
+    private val isCurrent: (WebView) -> Boolean = { true },
 ) {
+    private var closed = false
     private val handler = UniversalAfirmaRelayHandler(
         operations = AfirmaRelayStoreOperations(store),
         currentEpoch = currentEpoch,
@@ -247,12 +310,19 @@ internal class UniversalAfirmaRelayBridge(
         ) { _, message, sourceOrigin, isMainFrame, replyProxy ->
             receive(message, sourceOrigin, isMainFrame, webView, replyProxy)
         }
-        val scriptHandler = WebViewCompat.addDocumentStartJavaScript(
-            webView,
-            script,
-            ORIGIN_RULES,
-        )
-        return UniversalAfirmaRelayBridgeAttachment(webView, scriptHandler)
+        var scriptInstalled = false
+        val scriptHandler = try {
+            WebViewCompat.addDocumentStartJavaScript(webView, script, ORIGIN_RULES)
+                .also { scriptInstalled = true }
+        } finally {
+            if (!scriptInstalled) WebViewCompat.removeWebMessageListener(webView, BRIDGE_NAME)
+        }
+        return AutoCloseable {
+            if (!closed) {
+                closed = true
+                UniversalAfirmaRelayBridgeAttachment(webView, scriptHandler).close()
+            }
+        }
     }
 
     private fun receive(
@@ -262,22 +332,31 @@ internal class UniversalAfirmaRelayBridge(
         webView: WebView,
         replyProxy: JavaScriptReplyProxy,
     ) {
+        if (closed || !isCurrent(webView)) return
         val rawMessage = message.data
         if (message.type != WebMessageCompat.TYPE_STRING || rawMessage == null) return
         val epoch = currentEpoch()
         val pageUrl = webView.url.orEmpty()
         scope.launch {
+            if (!ownsDocument(webView, epoch, pageUrl)) return@launch
             val reply = runCatching {
                 handler.handle(
                     rawMessage = rawMessage,
                     sourceOrigin = sourceOrigin.toString(),
                     isMainFrame = isMainFrame,
                     pageUrl = pageUrl,
-                    epoch = epoch,
+                    document = RelayDocumentAdmission(epoch) { documentGate.matches(webView, epoch, it) },
                 )
             }.getOrNull()
-            reply?.let { text -> runCatching { replyProxy.postMessage(text) } }
+            if (ownsDocument(webView, epoch, pageUrl)) {
+                reply?.let { text -> runCatching { replyProxy.postMessage(text) } }
+            }
         }
+    }
+
+    private fun ownsDocument(view: WebView, epoch: Long, page: String): Boolean {
+        val ownerLive = !closed && isCurrent(view)
+        return ownerLive && currentEpoch() == epoch && view.url == page && documentGate.isReady(view, epoch)
     }
 
     private companion object {
@@ -296,7 +375,10 @@ private class UniversalAfirmaRelayBridgeAttachment(
     override fun close() {
         if (closed) return
         closed = true
-        scriptHandler.remove()
-        WebViewCompat.removeWebMessageListener(webView, BRIDGE_NAME)
+        try {
+            scriptHandler.remove()
+        } finally {
+            WebViewCompat.removeWebMessageListener(webView, BRIDGE_NAME)
+        }
     }
 }

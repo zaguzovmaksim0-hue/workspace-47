@@ -807,7 +807,10 @@ private fun restoreReviewedLoginChanges(actual: String, aemetEnabled: Boolean): 
         .bufferedReader(Charsets.UTF_8).use { it.readText() }
     assertEquals(aemetEnabled, actual.contains(module))
     assertEquals(actual.indexOf(module), actual.lastIndexOf(module))
+    val uriDocBinding = "      documentId: window.FirmaMobileFrameDocumentId || null,\n"
+    assertTrue(actual.contains(uriDocBinding))
     return actual.replace(module, "")
+        .replace(uriDocBinding, "")
         .replace("  let matchesAemetSign = () => null;\n", "")
         .replace(
             "    const isExactAemetCall = matchesAemetSign(args, successCallback, errorCallback);\n" +

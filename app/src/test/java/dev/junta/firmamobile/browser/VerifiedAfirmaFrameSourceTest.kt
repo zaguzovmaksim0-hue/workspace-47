@@ -50,6 +50,12 @@ class VerifiedAfirmaFrameSourceTest {
             document.copy(navigationEpoch = -1L)))
     }
 
+    @Test fun parentDocumentIdDoesNotAuthorizeDifferentOriginOrEpoch() {
+        val next = document.copy(navigationEpoch = document.navigationEpoch + 1)
+        assertFalse(VerifiedAfirmaFrameSource.isCurrent(document, next))
+        assertFalse(VerifiedAfirmaFrameSource.permitsSource("https://portal.example:8443", true, next))
+    }
+
     @Test fun malformedEnvelopesAndControlCharactersAreRejected() {
         listOf(
             "", "a".repeat(32), "x".repeat(32) + "\n" + uri, document.documentId + ":" + uri,

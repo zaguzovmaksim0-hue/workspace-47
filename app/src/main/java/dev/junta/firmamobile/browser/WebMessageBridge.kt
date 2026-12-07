@@ -68,6 +68,7 @@ class WebMessageBridge internal constructor(
     caibBatchAdapter: CaibBatchBridgeAdapter? = null,
     burgosBatchAdapter: BurgosBatchBridgeAdapter? = null,
 ) {
+    internal var onNativeAfirmaRequest: ((WebBridgeMessage) -> NativeAfirmaOutcome)? = null
     private var batchDocumentId: UUID? = null
     private var batchDocumentEpoch: Long? = null
 
@@ -537,26 +538,25 @@ class WebMessageBridge internal constructor(
                 rawMessage = rawMessage,
                 sourceOrigin = sourceOrigin,
                 isMainFrame = isMainFrame,
+                nativeUriOnly = onNativeAfirmaRequest != null,
             )
         ) {
+            is WebMessageRouteResult.NativeAccepted -> {
+                val outcome = runCatching { onNativeAfirmaRequest?.invoke(result.message) }
+                    .getOrNull() ?: NativeAfirmaOutcome.Rejected
+                val status = outcome.replyStatus
+                val error = ERROR_NATIVE_HANDLER_FAILURE.takeIf { status == WebMessageReplyStatus.REJECTED }
+                if (error != null) logger.recordBrowserEvent(DiagnosticEventCode.WEB_MESSAGE_REJECTED)
+                reply(replyProxy, result.message.requestId, status, error)
+            }
             is WebMessageRouteResult.Accepted -> {
                 logger.recordAfirmaRequest(result.request)
                 val delivered = runCatching { onAfirmaRequest(result.request) }.isSuccess
-                if (delivered) {
-                    reply(
-                        replyProxy = replyProxy,
-                        requestId = result.requestId,
-                        status = WebMessageReplyStatus.ACCEPTED,
-                    )
-                } else {
-                    logger.recordBrowserEvent(DiagnosticEventCode.WEB_MESSAGE_REJECTED)
-                    reply(
-                        replyProxy = replyProxy,
-                        requestId = result.requestId,
-                        status = WebMessageReplyStatus.REJECTED,
-                        errorCode = ERROR_NATIVE_HANDLER_FAILURE,
-                    )
-                }
+                val outcome = if (delivered) NativeAfirmaOutcome.Consumed else NativeAfirmaOutcome.Rejected
+                val status = outcome.replyStatus
+                val error = ERROR_NATIVE_HANDLER_FAILURE.takeIf { status == WebMessageReplyStatus.REJECTED }
+                if (error != null) logger.recordBrowserEvent(DiagnosticEventCode.WEB_MESSAGE_REJECTED)
+                reply(replyProxy, result.requestId, status, error)
             }
             is WebMessageRouteResult.Rejected -> {
                 logger.recordBrowserEvent(DiagnosticEventCode.WEB_MESSAGE_REJECTED)
@@ -1161,3 +1161,10 @@ internal class MelillaBatchReplyRegistry(
         val REPLY_TTL: Duration = Duration.ofMinutes(2)
     }
 }
+
+private val NativeAfirmaOutcome.replyStatus: WebMessageReplyStatus
+    get() = when (this) {
+        NativeAfirmaOutcome.Consumed -> WebMessageReplyStatus.ACCEPTED
+        NativeAfirmaOutcome.Duplicate -> WebMessageReplyStatus.DUPLICATE
+        else -> WebMessageReplyStatus.REJECTED
+    }
