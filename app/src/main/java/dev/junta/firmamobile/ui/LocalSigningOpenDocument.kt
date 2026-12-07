@@ -2,11 +2,13 @@ package dev.junta.firmamobile.ui
 
 import android.content.Context
 import android.content.Intent
+import android.database.Cursor
 import android.net.Uri
 import android.provider.DocumentsContract
 import android.provider.OpenableColumns
 import androidx.activity.result.contract.ActivityResultContracts
 import dev.junta.firmamobile.signing.LocalFileSigningController
+import dev.junta.firmamobile.signing.openVerifiedLocalSigningDestination
 
 private const val LOCAL_SIGNING_NAME_MAX_CHARS = 160
 
@@ -41,23 +43,30 @@ internal fun loadLocalSigningFile(
     }
 }
 
-internal fun saveLocalSigningFile(controller: LocalFileSigningController, token: Long, context: Context, uri: Uri) {
+internal fun saveLocalSigningFile(
+    controller: LocalFileSigningController,
+    token: Long,
+    context: Context,
+    uri: Uri,
+    originalUri: Uri?,
+) {
     val resolver = context.contentResolver
     var discardable = false
-    // This URI comes only from the signature CREATE_DOCUMENT picker. Some providers
-    // can offer replacement; never truncate or delete a destination known to contain data.
+    // A replacement may be offered by a provider. Unknown size is not proof of emptiness.
     controller.save(token, discardUnfinished = {
         if (discardable) DocumentsContract.deleteDocument(resolver, uri)
     }) {
         require(uri.scheme == "content")
-        val size = runCatching {
-            resolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use {
-                if (it.moveToFirst() && !it.isNull(0)) it.getLong(0) else null
+        openVerifiedLocalSigningDestination(originalUri, uri, querySize = {
+            resolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { cursor ->
+                val index = cursor.getColumnIndex(OpenableColumns.SIZE)
+                if (index >= 0 && cursor.moveToFirst() && cursor.getType(index) == Cursor.FIELD_TYPE_INTEGER) {
+                    cursor.getLong(index).takeUnless { cursor.moveToNext() }
+                } else null
             }
-        }.getOrNull()
-        require(size == null || size == 0L)
-        val stream = checkNotNull(resolver.openOutputStream(uri, "wt"))
-        discardable = size == 0L && DocumentsContract.isDocumentUri(context, uri)
-        stream
+        }) {
+            val isDocument = DocumentsContract.isDocumentUri(context, uri)
+            checkNotNull(resolver.openOutputStream(uri, "wt")).also { discardable = isDocument }
+        }
     }
 }

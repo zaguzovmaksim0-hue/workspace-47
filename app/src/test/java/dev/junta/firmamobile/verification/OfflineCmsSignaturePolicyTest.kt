@@ -69,6 +69,12 @@ class OfflineCmsSignaturePolicyTest {
     private fun assertBoth(expected: OfflineCmsStatus, value: ASN1Encodable) {
         val cms = fixture.signed(fixture.attribute(PKCSObjectIdentifiers.id_aa_ets_sigPolicyId, value))
         assertEquals(expected, OfflineCmsVerifier.verify(cms).status)
+        val display = OfflineCmsVerifier.verifyForDisplay(cms, null)
+        assertEquals(expected, display.status)
+        if (expected == OfflineCmsStatus.UNSUPPORTED) {
+            assertEquals(0, display.verifiedSigners)
+            assertEquals(emptyList<OfflineDocumentSignature>(), display.displaySigners)
+        }
         val pdf = OfflinePadesVerifierTest.signedPdf(policy = value)
         assertEquals(expected, OfflinePadesVerifier.verify(pdf).status)
     }
@@ -77,6 +83,7 @@ class OfflineCmsSignaturePolicyTest {
         val cms = fixture.signed(fixture.attribute(PKCSObjectIdentifiers.id_aa_ets_sigPolicyId, value))
         val changed = OfflineCmsSignerInfoFixtures.tamperSignature(cms)
         assertEquals(OfflineCmsStatus.INVALID, OfflineCmsVerifier.verify(changed).status)
+        assertEquals(OfflineCmsStatus.INVALID, OfflineCmsVerifier.verifyForDisplay(changed, null).status)
         val pdf = OfflinePadesVerifierTest.signedPdf(policy = value)
         val offset = pdf.toString(Charsets.US_ASCII).indexOf("synthetic")
         pdf[offset] = 'S'.code.toByte()

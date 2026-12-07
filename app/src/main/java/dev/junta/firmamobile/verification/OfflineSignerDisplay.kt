@@ -1,9 +1,10 @@
 package dev.junta.firmamobile.verification
 
+import org.bouncycastle.asn1.ASN1String
 import org.bouncycastle.asn1.cms.CMSAttributes
 import org.bouncycastle.asn1.cms.Time
+import org.bouncycastle.asn1.x500.X500Name
 import org.bouncycastle.asn1.x500.style.BCStyle
-import org.bouncycastle.asn1.x500.style.IETFUtils
 import org.bouncycastle.cert.X509CertificateHolder
 import org.bouncycastle.cms.SignerInformation
 
@@ -31,10 +32,15 @@ internal fun offlineDisplayText(value: String): String = value.take(MAX_DISPLAY_
 
 /** Only bounded, untrusted certificate labels; never a verified identity or trusted timestamp. */
 internal fun offlineSignerName(certificate: X509CertificateHolder): String =
-    runCatching {
-        certificate.subject.getRDNs(BCStyle.CN).singleOrNull()?.first?.value
-            ?.let(IETFUtils::valueToString)?.let(::offlineDisplayText).orEmpty()
-    }.getOrDefault("")
+    runCatching { offlineSubjectName(certificate.subject) }.getOrDefault("")
+
+internal fun offlineSubjectName(subject: X500Name): String {
+    val cn = subject.getRDNs(BCStyle.CN)
+        .flatMap { it.typesAndValues.asList() }
+        .filter { it.type == BCStyle.CN }
+        .singleOrNull()?.value as? ASN1String
+    return cn?.string?.let(::offlineDisplayText).orEmpty()
+}
 
 internal fun offlineCmsDisplaySignature(
     signer: SignerInformation, certificate: X509CertificateHolder, verified: Boolean,

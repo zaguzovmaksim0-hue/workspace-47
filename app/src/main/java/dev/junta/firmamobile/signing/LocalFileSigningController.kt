@@ -24,6 +24,7 @@ internal sealed interface LocalFileSigningState {
     ) : LocalFileSigningState
     data object Signing : LocalFileSigningState
     class Ready(val token: Long, val name: String) : LocalFileSigningState
+    class AwaitingSave(val ready: Ready) : LocalFileSigningState
     data object Saving : LocalFileSigningState
     data object Saved : LocalFileSigningState
     class Failed(val reason: LocalSigningFailure) : LocalFileSigningState
@@ -126,15 +127,33 @@ internal class LocalFileSigningController(
         }
     }
 
+    /** Claim the picker synchronously, before launching any external activity. */
+    @Synchronized
+    fun requestSave(ready: LocalFileSigningState.Ready): LocalFileSigningState.AwaitingSave? {
+        if (ready.token != generation || mutableState.value !== ready) return null
+        return LocalFileSigningState.AwaitingSave(ready).also { mutableState.value = it }
+    }
+
+    /** Consume exactly one picker result before dispatching any output IO. */
+    @Synchronized
+    fun finishSavePicker(pending: LocalFileSigningState.AwaitingSave, selected: Boolean): Boolean {
+        val token = pending.ready.token
+        if (token != generation || mutableState.value !== pending) return false
+        mutableState.value = if (selected) {
+            LocalFileSigningState.Saving
+        } else {
+            LocalFileSigningState.Ready(token, pending.ready.name)
+        }
+        return selected
+    }
+
     fun save(token: Long, discardUnfinished: () -> Unit = {}, open: () -> OutputStream) {
         val (owned, readySnapshot) = synchronized(this) {
-            val ready = mutableState.value as? LocalFileSigningState.Ready
-            if (token != generation || ready?.token != token) return
-            val result = checkNotNull(signature)
+            if (token != generation || mutableState.value != LocalFileSigningState.Saving) return
+            val result = signature ?: return
             val snapshot = checkNotNull(readyCertificate)
             signature = null
             readyCertificate = null
-            mutableState.value = LocalFileSigningState.Saving
             result to snapshot
         }
         var attempted = false

@@ -1,5 +1,6 @@
 package dev.junta.firmamobile.ui
 
+import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -46,47 +47,61 @@ private fun localFileSigningAction(session: CertificateSession, unlocked: Boolea
     val scope = rememberCoroutineScope()
     var visible by remember { mutableStateOf(false) }
     var openToken by remember { mutableStateOf<Long?>(null) }
-    var saveToken by remember { mutableStateOf<Long?>(null) }
+    var savePicker by remember { mutableStateOf<LocalFileSigningState.AwaitingSave?>(null) }
+    var originalUri by remember { mutableStateOf<Uri?>(null) }
     val unnamed = stringResource(R.string.local_signing_unnamed)
     val picker = rememberLauncherForActivityResult(LocalSigningOpenDocument) { uri ->
         val token = openToken
         openToken = null
-        if (uri == null || token == null) {
-            controller.close()
-            visible = false
-        } else {
-            scope.launch(Dispatchers.IO) {
-                loadLocalSigningFile(controller, token, context, uri, unnamed)
+        if (token != null) {
+            if (uri == null) {
+                controller.close()
+                visible = false
+            } else {
+                originalUri = uri
+                scope.launch(Dispatchers.IO) {
+                    loadLocalSigningFile(controller, token, context, uri, unnamed)
+                }
             }
         }
     }
     val saver = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/pkcs7-signature"),
     ) { uri ->
-        val token = saveToken
-        saveToken = null
-        if (uri != null && token != null) {
+        val pending = savePicker
+        savePicker = null
+        val source = originalUri
+        if (pending != null && controller.finishSavePicker(pending, uri != null) && uri != null) {
             scope.launch(Dispatchers.IO) {
-                saveLocalSigningFile(controller, token, context, uri)
+                saveLocalSigningFile(controller, pending.ready.token, context, uri, source)
             }
         }
     }
     localFileSigningLifetime(controller, unlocked) { visible = false }
     val choose = {
-        visible = true
-        val token = controller.begin()
-        launchLocalSigningPicker(controller, token, { openToken = it }) { picker.launch(arrayOf("*/*")) }
+        if (openToken == null && savePicker == null && controller.state.value != LocalFileSigningState.Saving) {
+            visible = true
+            originalUri = null
+            val token = controller.begin()
+            launchLocalSigningPicker(controller, token, { openToken = it }) { picker.launch(arrayOf("*/*")) }
+        }
         Unit
     }
-    localFileSigningButton(unlocked, openToken != null || saveToken != null, choose)
+    localFileSigningButton(unlocked, openToken != null || savePicker != null || state == LocalFileSigningState.Saving, choose)
     if (visible) {
         localFileSigningDialog(
             state = state,
-            pickerPending = openToken != null || saveToken != null,
+            pickerPending = openToken != null || savePicker != null || state == LocalFileSigningState.Saving,
             onConfirm = { displayed ->
                 confirmLocalFileSigning(displayed, controller, scope) { ready ->
-                    launchLocalSigningPicker(controller, ready.token, { saveToken = it }) {
-                        saver.launch("${ready.name}.csig")
+                    if (savePicker == null) {
+                        controller.requestSave(ready)?.let { pending ->
+                            savePicker = pending
+                            runCatching { saver.launch("${ready.name}.csig") }.onFailure {
+                                savePicker = null
+                                controller.fail(ready.token)
+                            }
+                        }
                     }
                 }
             },
@@ -159,7 +174,7 @@ private fun localFileSigningDetails(state: LocalFileSigningState) {
         else -> Text(stringResource(when (state) {
             LocalFileSigningState.Loading -> R.string.local_signing_loading
             LocalFileSigningState.Signing -> R.string.local_signing_signing
-            is LocalFileSigningState.Ready -> R.string.local_signing_ready
+            is LocalFileSigningState.Ready, is LocalFileSigningState.AwaitingSave -> R.string.local_signing_ready
             LocalFileSigningState.Saving -> R.string.local_signing_saving
             LocalFileSigningState.Saved -> R.string.local_signing_saved
             is LocalFileSigningState.Failed -> localSigningFailureRes(state.reason)

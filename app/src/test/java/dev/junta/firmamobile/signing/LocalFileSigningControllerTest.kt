@@ -40,7 +40,7 @@ class LocalFileSigningControllerTest {
         assertTrue(controller.state.value is LocalFileSigningState.Ready)
         assertNull(review.document.sha256ForDisplay())
         val output = ByteArrayOutputStream()
-        controller.save(token) { output }
+        controller.saveAfterPicker(token) { output }
         val cms = output.toByteArray()
         assertNull(CMSSignedData(cms).signedContent)
         assertEquals(OfflineCmsStatus.VERIFIED, OfflineCmsVerifier.verify(cms, document).status)
@@ -60,7 +60,7 @@ class LocalFileSigningControllerTest {
         assertNull(review.document.sha256ForDisplay())
         controller.load(old, "stale") { error("Stale selection opened") }
         controller.sign(old)
-        controller.save(old) { error("Stale destination opened") }
+        controller.saveAfterPicker(old) { error("Stale destination opened") }
         assertTrue(controller.state.value is LocalFileSigningState.Loading)
         controller.load(current, "new") { byteArrayOf(2).inputStream() }
         controller.sign(old)
@@ -81,7 +81,7 @@ class LocalFileSigningControllerTest {
         assertEquals(BouncyCastleCadesSigner.MAX_INPUT_BYTES + 1, read)
         assertTrue(closed)
         assertEquals(LocalSigningFailure.LIMIT, (controller.state.value as LocalFileSigningState.Failed).reason)
-        controller.save(token) { error("Oversized input offered for saving") }
+        controller.saveAfterPicker(token) { error("Oversized input offered for saving") }
     }
 
     @Test
@@ -123,7 +123,7 @@ class LocalFileSigningControllerTest {
             if (replace) session.unlock(freshSyntheticIdentity()) else session.lock()
             controller.sign(token)
             assertTrue(controller.state.value is LocalFileSigningState.Failed)
-            controller.save(token) { error("Changed certificate offered for saving") }
+            controller.saveAfterPicker(token) { error("Changed certificate offered for saving") }
         }
     }
 
@@ -139,7 +139,7 @@ class LocalFileSigningControllerTest {
         broken.load(token, "document") { byteArrayOf(42).inputStream() }
         broken.sign(token)
         assertTrue(broken.state.value is LocalFileSigningState.Failed)
-        broken.save(token) { error("Invalid CMS offered for saving") }
+        broken.saveAfterPicker(token) { error("Invalid CMS offered for saving") }
         assertTrue(invalidCms.all { it == 0.toByte() })
         assertTrue(checkNotNull(ownedInput).all { it == 0.toByte() })
     }
@@ -157,7 +157,7 @@ class LocalFileSigningControllerTest {
         cancelled.sign(token)
         assertTrue(cancelled.state.value is LocalFileSigningState.Idle)
         assertTrue(lateCms.all { it == 0.toByte() })
-        cancelled.save(token) { error("Cancelled signature offered for saving") }
+        cancelled.saveAfterPicker(token) { error("Cancelled signature offered for saving") }
     }
 
     @Test
@@ -180,7 +180,7 @@ class LocalFileSigningControllerTest {
         controller.sign(token)
         var closed = false
         var discarded = 0
-        controller.save(token, discardUnfinished = { assertTrue(closed); discarded++ }) {
+        controller.saveAfterPicker(token, discardUnfinished = { assertTrue(closed); discarded++ }) {
             object : ByteArrayOutputStream() {
                 override fun write(bytes: ByteArray, offset: Int, length: Int) { throw IOException("synthetic") }
                 override fun close() { closed = true }
@@ -190,7 +190,7 @@ class LocalFileSigningControllerTest {
         assertEquals(1, discarded)
         assertTrue(controller.state.value is LocalFileSigningState.Failed)
         var opened = false
-        controller.save(token, discardUnfinished = { discarded++ }) { opened = true; ByteArrayOutputStream() }
+        controller.saveAfterPicker(token, discardUnfinished = { discarded++ }) { opened = true; ByteArrayOutputStream() }
         assertFalse(opened)
         assertEquals(1, discarded)
     }
@@ -201,7 +201,7 @@ class LocalFileSigningControllerTest {
         controller.load(token, "document") { byteArrayOf(1).inputStream() }
         controller.sign(token)
         var discarded = 0
-        controller.save(token, discardUnfinished = { discarded++ }) {
+        controller.saveAfterPicker(token, discardUnfinished = { discarded++ }) {
             throw IOException("provider rejected open")
         }
         assertEquals(0, discarded)
@@ -227,7 +227,7 @@ class LocalFileSigningControllerTest {
             guarded.sign(token)
             assertFalse(keyUsed)
             assertTrue(guarded.state.value is LocalFileSigningState.Failed)
-            guarded.save(token) { error("Revoked session must never reach save") }
+            guarded.saveAfterPicker(token) { error("Revoked session must never reach save") }
             guarded.close()
         }
     }
@@ -247,7 +247,7 @@ class LocalFileSigningControllerTest {
             revoke()
             var opened = false
             var discarded = 0
-            local.save(token, discardUnfinished = { discarded++ }) {
+            local.saveAfterPicker(token, discardUnfinished = { discarded++ }) {
                 opened = true
                 ByteArrayOutputStream()
             }
@@ -267,7 +267,7 @@ class LocalFileSigningControllerTest {
             local.load(token, "document") { "payload".encodeToByteArray().inputStream() }
             local.sign(token)
             var discarded = 0
-            local.save(token, discardUnfinished = { discarded++ }) {
+            local.saveAfterPicker(token, discardUnfinished = { discarded++ }) {
                 object : ByteArrayOutputStream() {
                     override fun write(bytes: ByteArray, offset: Int, length: Int) {
                         super.write(bytes, offset, length)
@@ -298,7 +298,7 @@ class LocalFileSigningControllerTest {
             ec.sign(token)
             assertTrue(curve, ec.state.value is LocalFileSigningState.Ready)
             val output = ByteArrayOutputStream()
-            ec.save(token) { output }
+            ec.saveAfterPicker(token) { output }
             val cms = output.toByteArray()
             assertNull(CMSSignedData(cms).signedContent)
             assertEquals(signatureOid, CMSSignedData(cms).signerInfos.signers.single().encryptionAlgOID)
@@ -316,8 +316,103 @@ class LocalFileSigningControllerTest {
         ec.sign(token)
         assertTrue(ec.state.value is LocalFileSigningState.Failed)
         var opened = false
-        ec.save(token) { opened = true; ByteArrayOutputStream() }
+        ec.saveAfterPicker(token) { opened = true; ByteArrayOutputStream() }
         assertFalse(opened)
+    }
+
+    @Test
+    fun pickerClaimSurvivesDelayedIoAndRepeatedTapsAndCallbacks() {
+        val token = readyDocument()
+        val ready = controller.state.value as LocalFileSigningState.Ready
+        val first = checkNotNull(controller.requestSave(ready))
+        assertNull(controller.requestSave(ready))
+        assertFalse(controller.finishSavePicker(first, selected = false))
+        val restored = controller.state.value as LocalFileSigningState.Ready
+        assertEquals(token, restored.token)
+        assertNull(controller.requestSave(ready))
+        val second = checkNotNull(controller.requestSave(restored))
+        assertFalse(controller.finishSavePicker(first, selected = true))
+        assertTrue(controller.finishSavePicker(second, selected = true))
+        assertTrue(controller.state.value is LocalFileSigningState.Saving)
+        // IO is deliberately not started until after all repeated events.
+        repeat(5) {
+            assertNull(controller.requestSave(restored))
+            assertFalse(controller.finishSavePicker(second, selected = true))
+            assertFalse(controller.finishSavePicker(second, selected = false))
+        }
+        var opens = 0
+        repeat(2) { controller.save(token) { opens++; ByteArrayOutputStream() } }
+        assertEquals(1, opens)
+        assertTrue(controller.state.value is LocalFileSigningState.Saved)
+    }
+
+    @Test
+    fun seededPickerCancellationsAndDelayedIoConsumeOnlyOneDestination() {
+        val random = java.util.Random(481729L)
+        val token = readyDocument()
+        repeat(32) {
+            val ready = controller.state.value as LocalFileSigningState.Ready
+            val pending = checkNotNull(controller.requestSave(ready))
+            repeat(random.nextInt(8) + 1) { assertNull(controller.requestSave(ready)) }
+            assertFalse(controller.finishSavePicker(pending, selected = false))
+            assertFalse(controller.finishSavePicker(pending, selected = true))
+        }
+        val ready = controller.state.value as LocalFileSigningState.Ready
+        val pending = checkNotNull(controller.requestSave(ready))
+        assertTrue(controller.finishSavePicker(pending, selected = true))
+        repeat(32) {
+            assertFalse(controller.finishSavePicker(pending, selected = random.nextBoolean()))
+            assertNull(controller.requestSave(ready))
+        }
+        var opens = 0
+        repeat(4) { controller.save(token) { opens++; ByteArrayOutputStream() } }
+        assertEquals(1, opens)
+    }
+
+    @Test
+    fun unsafeDestinationFailuresAreTypedAndNeverOpenOrDelete() {
+        for (case in listOf("unknown", "query-failed", "nonempty", "original")) {
+            val token = readyDocument()
+            val ready = controller.state.value as LocalFileSigningState.Ready
+            val pending = checkNotNull(controller.requestSave(ready))
+            assertTrue(controller.finishSavePicker(pending, selected = true))
+            var opens = 0
+            var deletes = 0
+            controller.save(token, discardUnfinished = { deletes++ }) {
+                openVerifiedLocalSigningDestination("original", if (case == "original") case else "target", {
+                    when (case) {
+                        "unknown" -> null
+                        "query-failed" -> throw IOException("query")
+                        "nonempty" -> 1L
+                        else -> 0L
+                    }
+                }) { opens++; ByteArrayOutputStream() }
+            }
+            assertEquals(case, LocalSigningFailure.SAVE, (controller.state.value as LocalFileSigningState.Failed).reason)
+            assertEquals(0, opens)
+            assertEquals(0, deletes)
+        }
+    }
+
+    private fun readyDocument(): Long {
+        val token = controller.begin()
+        controller.load(token, "document") { byteArrayOf(1).inputStream() }
+        controller.sign(token)
+        assertTrue(controller.state.value is LocalFileSigningState.Ready)
+        return token
+    }
+
+    private fun LocalFileSigningController.saveAfterPicker(
+        token: Long,
+        discardUnfinished: () -> Unit = {},
+        open: () -> java.io.OutputStream,
+    ) {
+        val ready = state.value as? LocalFileSigningState.Ready
+        if (ready?.token == token) {
+            val pending = checkNotNull(requestSave(ready))
+            assertTrue(finishSavePicker(pending, selected = true))
+        }
+        save(token, discardUnfinished, open)
     }
 
     private fun ecSession(curve: String): CertificateSession {
