@@ -31,7 +31,7 @@ internal class BrowserDownloadCapture(private val view: WebView) {
     private val main = Handler(Looper.getMainLooper())
     private var launcher: ((WebView, Intent) -> Boolean)? = null
     private var canRespond: () -> Boolean = { false }
-    private var clientIdentity: (String) -> ClientTlsIdentity? = { null }
+    private var clientIdentity: (java.net.URI, String) -> ClientTlsIdentity? = { _, _ -> null }
     private var pageScript: ScriptHandler? = null
     private var pending: PageRead? = null
     private var closed = false
@@ -47,15 +47,15 @@ internal class BrowserDownloadCapture(private val view: WebView) {
             } else null
         }.getOrNull()
     }
-    /** Supplies the certificate of a dedicated certificate session for its own host. */
-    fun setClientIdentity(provider: (String) -> ClientTlsIdentity?) { clientIdentity = provider }
+    /** Supplies a certificate only for an explicitly authorized download endpoint. */
+    fun setClientIdentity(provider: (java.net.URI, String) -> ClientTlsIdentity?) { clientIdentity = provider }
     fun observe(request: WebResourceRequest) {
         try { evidence.record(request.url.toString(), request.method) }
         catch (_: Exception) { evidence.clear() }
     }
     fun clear() { evidence.clear(); pending?.cancel(); pending = null }
     fun close() {
-        closed = true; clear(); launcher = null; canRespond = { false }; clientIdentity = { null }
+        closed = true; clear(); launcher = null; canRespond = { false }; clientIdentity = { _, _ -> null }
         runCatching { pageScript?.remove() }; pageScript = null
         view.setDownloadListener(null)
     }
@@ -76,12 +76,12 @@ internal class BrowserDownloadCapture(private val view: WebView) {
             BrowserDownloadRoute.POST -> start(FormRead(page, raw, guessedName(), mimeType, length, userAgent))
             BrowserDownloadRoute.UNSUPPORTED -> { notice(R.string.document_download_unsupported); false }
             BrowserDownloadRoute.GET -> deliver(DocumentDownloadPlan.create(page, raw, guessedName(), mimeType, length,
-                userAgent, browserCookies, null, identityFor(raw)))
+                userAgent, browserCookies, null, identityFor(raw, "GET")))
         }
     }
 
-    private fun identityFor(url: String) = PublicBrowserAddress.parse(url.substringBefore('#'))?.host?.let {
-        runCatching { clientIdentity(it) }.getOrNull()
+    private fun identityFor(url: String, method: String) = PublicBrowserAddress.parseNavigation(url.substringBefore('#'))?.let {
+        runCatching { clientIdentity(it, method) }.getOrNull()
     }
 
     private fun start(read: PageRead): Boolean {
@@ -235,7 +235,7 @@ internal class BrowserDownloadCapture(private val view: WebView) {
             evaluate("$HANDLE_CHECK ? ${DownloadPageScript.HANDLE}.form(${JSONArray(listOf(url)).toString().removeSurrounding("[", "]")}) : null") { json ->
                 when (val lookup = FormSubmission.fromPageRecord(json, url)) {
                     is FormSubmission.Lookup.Found -> done(DocumentDownloadPlan.create(page, url, name, mimeType, length,
-                        userAgent, browserCookies, lookup.submission, identityFor(url)), R.string.document_download_unsupported)
+                        userAgent, browserCookies, lookup.submission, identityFor(url, "POST")), R.string.document_download_unsupported)
                     FormSubmission.Lookup.HasFiles -> done(null, R.string.document_download_form_files)
                     FormSubmission.Lookup.Missing -> done(null, R.string.document_download_form_missing)
                 }

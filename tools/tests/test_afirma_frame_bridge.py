@@ -15,11 +15,25 @@ const source = fs.readFileSync(process.argv[1], "utf8");
 function environment(options = {}) {
     const document = {};
     const messages = [];
+    let observeCallback, observed, connected = false;
+    const frames = [], listeners = {}, timers = new Map();
+    let nextTimer = 0;
+    function flush() {
+        let turns = 0;
+        while ([...timers.values()].some(t => t.delay === 0)) {
+            assert.ok(++turns < 10000, "scan must yield and terminate");
+            const [id, timer] = [...timers.entries()].find(([_, t]) => t.delay === 0);
+            timers.delete(id); timer.callback();
+        }
+    }
     class Frame {
         constructor(owner = document) {
             this.ownerDocument = owner; this.attributes = {}; this.attributeNodes = {};
+            this.nodeType = 1; this.isConnected = true; frames.push(this);
         }
         setAttribute(name, value) { this.attributes[String(name).toLowerCase()] = value; }
+        getAttribute(name) { return this.attributes[name] ?? null; }
+        removeAttribute(name) { delete this.attributes[name]; }
         getAttributeNode(name) { return this.attributeNodes[name] || null; }
         setAttributeNode(attribute) {
             if (attribute.ownerElement && attribute.ownerElement !== this) throw new Error("InUseAttributeError");
@@ -43,10 +57,19 @@ function environment(options = {}) {
     document.createAttribute = function (name) {
         return { name, value: "", namespaceURI: null, ownerElement: null };
     };
+    document.getElementsByTagName = name => name === "iframe" ? frames.filter(f => f.ownerDocument === document && f.isConnected) : [];
     document.documentElement = { appendChild(frame) { return frame; } };
     const window = {
         HTMLIFrameElement: Frame,
-        crypto: { getRandomValues(array) { array.fill(23); return array; } }
+        MutationObserver: class {
+            constructor(callback) { observeCallback = callback; }
+            observe(target, options) { connected = true; observed = { target, options }; }
+            disconnect() { connected = false; }
+        },
+        crypto: { getRandomValues(array) { array.fill(23); return array; } },
+        setTimeout(callback, delay) { timers.set(++nextTimer, {callback, delay}); return nextTimer; },
+        clearTimeout(id) { timers.delete(id); },
+        addEventListener(name, callback) { listeners[name] = callback; }
     };
     window.top = options.subframe ? {} : window;
     if (!options.noBridge) {
@@ -62,7 +85,15 @@ function environment(options = {}) {
         Uint8Array
     });
     vm.runInContext("(" + source + ")(" + (options.limit || 16777216) + ")", context);
-    return { window, document, Frame, messages };
+    return { window, document, Frame, messages, observed, flush,
+        get connected() { return connected; },
+        event(name) { if (listeners[name]) listeners[name](); flush(); },
+        ack(accepted, index = messages.length - 1) {
+            const id = messages[index].split("\n")[1];
+            window.FirmaMobileFrameAfirma.onmessage({data: id + (accepted ? ":accepted" : ":rejected")});
+            flush();
+        },
+        mutate(records) { if (observeCallback && connected) observeCallback(records); flush(); } };
 }
 const request = "afirma://sign?dat=YWJj";
 {
@@ -70,7 +101,7 @@ const request = "afirma://sign?dat=YWJj";
     frame.src = request;
     assert.equal(frame.originalSrc, undefined);
     assert.equal(e.messages.length, 1);
-    assert.equal(e.messages[0], e.window.FirmaMobileFrameDocumentId + "\n" + request);
+    assert.equal(e.messages[0], e.window.FirmaMobileFrameDocumentId + "\n00000001\n" + request);
     assert.match(e.window.FirmaMobileFrameDocumentId, /^[0-9a-f]{32}$/);
     assert.equal(Object.getOwnPropertyDescriptor(e.window, "FirmaMobileFrameDocumentId").writable, false);
     assert.equal(Object.getOwnPropertyDescriptor(e.window, "FirmaMobileFrameDocumentId").configurable, false);
@@ -154,7 +185,105 @@ for (const options of [{subframe:true}, {insecure:true}, {noBridge:true}]) {
     assert.equal(frame.attributes.src, replacement.value);
     assert.deepEqual(e.messages, []);
 }
-process.stdout.write("13 document/frame scenarios passed\n");
+// Parser-created nested markup, equivalent to innerHTML/insertAdjacentHTML.
+{
+    const e = environment(), frame = new e.Frame();
+    frame.attributes.src = request;
+    const container = { nodeType: 1, ownerDocument: e.document, firstElementChild: frame };
+    frame.parentElement = container;
+    assert.equal(e.observed.target, e.document);
+    assert.equal(e.observed.options.subtree, true);
+    e.mutate([{type:"childList", addedNodes:[container]}]);
+    assert.equal(e.messages.length, 1);
+    assert.equal(frame.getAttribute("src"), request);
+    e.mutate([{type:"attributes", target:frame}, {type:"childList", addedNodes:[container]}]);
+    assert.equal(e.messages.length, 1);
+}
+{
+    const e = environment(), frame = new e.Frame();
+    frame.attributes.src = request;
+    e.mutate([{type:"attributes", target:frame}]);
+    assert.equal(e.messages.length, 1);
+    assert.equal(frame.getAttribute("src"), request);
+}
+{
+    const e = environment(), foreign = new e.Frame({}), detached = new e.Frame();
+    const ordinary = new e.Frame();
+    foreign.attributes.src = detached.attributes.src = request;
+    detached.isConnected = false;
+    ordinary.attributes.src = "https://portal.example/";
+    e.mutate([{type:"childList", addedNodes:[foreign, detached, ordinary]}]);
+    assert.deepEqual(e.messages, []);
+    assert.equal(foreign.getAttribute("src"), request);
+    assert.equal(detached.getAttribute("src"), request);
+    assert.equal(ordinary.getAttribute("src"), "https://portal.example/");
+}
+for (const options of [{subframe:true}, {insecure:true}, {noBridge:true},
+        {limit:16}, {throwOnMessage:true}]) {
+    const e = environment(options), frame = new e.Frame();
+    frame.attributes.src = request;
+    e.mutate([{type:"childList", addedNodes:[frame]}]);
+    assert.deepEqual(e.messages, []);
+    assert.equal(frame.getAttribute("src"), request);
+}
+{
+    const e = environment();
+    const frames = Array.from({length:3000}, () => new e.Frame());
+    frames.forEach(frame => { frame.attributes.src = request; });
+    e.mutate([{type:"childList", addedNodes:frames}]);
+    assert.equal(e.messages.length, 1);
+    e.ack(true);
+    assert.equal(frames[2999].getAttribute("src"), request);
+}
+// A late iframe is visible even after thousands of ordinary DOM nodes.
+{
+    const e = environment(), frame = new e.Frame();
+    frame.attributes.src = request;
+    const ordinary = Array.from({length: 3000}, () => ({nodeType: 1, ownerDocument: e.document}));
+    const container = {nodeType: 1, ownerDocument: e.document, children: [...ordinary, frame]};
+    e.mutate([{type:"childList", addedNodes:[container]}]);
+    assert.equal(e.messages.length, 1);
+    e.ack(false);
+    assert.equal(frame.getAttribute("src"), request);
+    e.mutate([{type:"attributes", target:frame}]);
+    assert.equal(e.messages.length, 1);
+}
+// The bridge serializes unique requests, coalesces duplicates and ignores stale replies.
+{
+    const e = environment(), a = new e.Frame(), b = new e.Frame(), c = new e.Frame();
+    a.src = request; b.src = request; c.src = request + "&id=2";
+    assert.equal(e.messages.length, 1);
+    e.ack(false);
+    assert.equal(a.originalSrc, request);
+    assert.equal(b.originalSrc, request);
+    assert.equal(e.messages.length, 2);
+    e.ack(true, 0);
+    assert.equal(c.originalSrc, undefined);
+    e.ack(false, 1);
+    assert.equal(c.originalSrc, request + "&id=2");
+}
+{
+    const e = environment(), a = new e.Frame();
+    a.src = request;
+    a.src = "https://portal.example/next";
+    e.ack(false);
+    assert.equal(a.originalSrc, "https://portal.example/next");
+}
+{
+    const e = environment(), frame = new e.Frame();
+    assert.equal(e.connected, true);
+    e.event("pagehide");
+    assert.equal(e.connected, false);
+    frame.attributes.src = request;
+    e.mutate([{type:"attributes", target:frame}]);
+    assert.equal(e.messages.length, 0);
+    e.event("pageshow");
+    assert.equal(e.connected, true);
+    assert.equal(e.messages.length, 1);
+    e.event("pagehide"); e.event("pageshow");
+    assert.equal(e.messages.length, 1);
+}
+process.stdout.write("26 document/frame scenarios passed\n");
 """
 
 

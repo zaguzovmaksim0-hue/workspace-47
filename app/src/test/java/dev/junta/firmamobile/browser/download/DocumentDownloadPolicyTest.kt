@@ -144,6 +144,55 @@ class DocumentDownloadPolicyTest {
             assertFalse(file.exists())
         }
     }
+    @Test fun dedicatedStandardPortIdentityCannotBeInheritedFromAnAlternatePortPage() {
+        val identity = ClientTlsIdentity("download.example") { null }
+        val offer = checkNotNull(DocumentDownloadPlan.create(
+            "https://download.example:8443/page", "https://download.example/file",
+            "receipt.pdf", "application/pdf", 12, "test", clientIdentity = identity,
+        ))
+        assertNull(offer.clientIdentity)
+    }
+
+    @Test fun explicitTransferRequiresExactSourceTargetMethodAndDiscardRevokesIt() {
+        val target = java.net.URI("https://download.example:8443/receipt")
+        val transfer = DownloadTransferAuthorization(target, "GET")
+        val identity = ClientTlsIdentity("download.example", 8443, transfer) { null }
+        val plan = checkNotNull(DocumentDownloadPlan.create(
+            "https://download.example:8443/page", target.toString(), "receipt.pdf",
+            "application/pdf", 12, "test", clientIdentity = identity,
+        ))
+        assertSame(identity, plan.clientIdentity)
+        assertTrue(identity.begin(target, "GET"))
+        plan.discard()
+        assertFalse(identity.isActive())
+        val rejected = DownloadTransferAuthorization(target, "GET")
+        val wrongSource = checkNotNull(DocumentDownloadPlan.create(
+            "https://download.example/page", target.toString(), "receipt.pdf",
+            "application/pdf", 12, "test",
+            clientIdentity = ClientTlsIdentity("download.example", 8443, rejected) { null },
+        ))
+        assertNull(wrongSource.clientIdentity)
+        assertTrue(rejected.isClosed())
+    }
+
+    @Test fun explicitlyConfirmedAlternatePortIsNotAHostWideCredential() {
+        val page = "https://download.example:8443/page"
+        val identity = ClientTlsIdentity("download.example", 8443) { null }
+        for (port in listOf(443, 8443, 4443)) {
+            val offer = checkNotNull(DocumentDownloadPlan.create(
+                page, "https://download.example:$port/file", "receipt.pdf", "application/pdf",
+                12, "test", clientIdentity = identity,
+            ))
+            assertEquals(port == 8443, offer.clientIdentity != null)
+            assertFalse(offer.sendsSession)
+        }
+        val foreign = checkNotNull(DocumentDownloadPlan.create(
+            page, "https://other.example:8443/file", "receipt.pdf", "application/pdf",
+            12, "test", clientIdentity = identity,
+        ))
+        assertNull(foreign.clientIdentity)
+    }
+
     @Test fun unsafeUrlOrSizeDoesNotBecomeAnOffer() {
         for (url in listOf("http://download.example/file", "https://user@download.example/file", "blob:https://download.example/id", "https://127.0.0.1/file", "https://download.example:65536/file")) {
             assertNull(plan(url = url))

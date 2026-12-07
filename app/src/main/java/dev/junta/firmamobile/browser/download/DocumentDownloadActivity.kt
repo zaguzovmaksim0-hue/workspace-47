@@ -70,7 +70,14 @@ class DocumentDownloadActivity : ComponentActivity() {
         private const val TICKET = "download-ticket"
         internal fun prepare(context: Context, plan: DocumentDownloadPlan): Intent? {
             val ticket = DocumentDownloadTickets.store.offer(plan) ?: return null
-            return Intent(context, DocumentDownloadActivity::class.java).putExtra(TICKET, ticket)
+            val handler = android.os.Handler(android.os.Looper.getMainLooper())
+            val expiry = Runnable { DocumentDownloadTickets.store.revoke(ticket) }
+            return if (handler.postDelayed(expiry, DownloadTicketStore.TTL_MILLIS)) {
+                Intent(context, DocumentDownloadActivity::class.java).putExtra(TICKET, ticket)
+            } else {
+                DocumentDownloadTickets.store.revoke(ticket)
+                null
+            }
         }
         internal fun revoke(intent: Intent) { intent.getStringExtra(TICKET)?.let(DocumentDownloadTickets.store::revoke) }
     }
@@ -132,9 +139,9 @@ internal class DocumentDownloadModel(
                 state = DocumentDownloadState.FAILED
             } finally {
                 // A form body is sent at most once; clear it from memory now.
-                request.form?.close()
+                request.discard()
             }
-        }
+        }.also { running -> running.invokeOnCompletion { request.discard() } }
     }
     fun beginPicker(): Boolean {
         if (state !in setOf(DocumentDownloadState.READY, DocumentDownloadState.SAVE_FAILED) || staged == null) return false

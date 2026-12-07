@@ -4,6 +4,7 @@ import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.webkit.WebView
+import androidx.webkit.JavaScriptReplyProxy
 import androidx.webkit.ScriptHandler
 import androidx.webkit.WebMessageCompat
 import androidx.webkit.WebViewCompat
@@ -11,7 +12,8 @@ import androidx.webkit.WebViewFeature
 import dev.junta.firmamobile.R
 import dev.junta.firmamobile.afirma.servlet.NativeAfirmaLimits
 
-/** Offers parent-owned AutoScript iframe requests through the existing consent flow. */
+/** Offers parent-owned AutoScript iframe requests (setter or DOM insertion).
+ * Every path uses the same top-frame, origin, document nonce and epoch checks. */
 internal class VerifiedAfirmaFrameBridge(
     private val currentEpoch: () -> Long,
     private val isCurrent: (WebView) -> Boolean,
@@ -48,8 +50,8 @@ private class AfirmaFrameAttachment(
     fun attach(script: String): AutoCloseable {
         try {
             WebViewCompat.addWebMessageListener(webView, BRIDGE_NAME, ORIGIN_RULES) {
-                    owner, message, sourceOrigin, isMainFrame, _ ->
-                receive(owner, message, sourceOrigin, isMainFrame)
+                    owner, message, sourceOrigin, isMainFrame, reply ->
+                receive(owner, message, sourceOrigin, isMainFrame, reply)
             }
             listenerAttached = true
             scriptHandler = WebViewCompat.addDocumentStartJavaScript(webView, script, ORIGIN_RULES)
@@ -59,54 +61,72 @@ private class AfirmaFrameAttachment(
         return this
     }
 
-    private fun receive(owner: WebView, message: WebMessageCompat, origin: Uri, isMainFrame: Boolean) {
+    private fun receive(
+        owner: WebView, message: WebMessageCompat, origin: Uri, isMainFrame: Boolean, reply: JavaScriptReplyProxy,
+    ) {
         if (!ownsWebView(owner) || message.type != WebMessageCompat.TYPE_STRING) return
         val request = message.data?.let(VerifiedAfirmaFrameSource::parseMessage) ?: return
         val document = AfirmaFrameDocument(owner.url.orEmpty(), currentEpoch(), request.documentId)
+        val acknowledge: (Boolean) -> Unit = { accepted ->
+            if (request.requestId.isNotEmpty()) {
+                runCatching { reply.postMessage(request.requestId + if (accepted) ":accepted" else ":rejected") }
+            }
+        }
         if (VerifiedAfirmaFrameSource.permitsSource(origin.toString(), isMainFrame, document)) {
             val uri = NativeAfirmaNavigation.extract(request.uri)
             when {
-                uri == null -> onRejected()
-                pending == document && pendingUri == uri -> Unit
-                pending?.navigationEpoch == document.navigationEpoch -> onRejected()
-                else -> verifyCurrentDocument(document, uri)
+                uri == null -> {
+                    acknowledge(false)
+                    onRejected()
+                }
+                pending == document && pendingUri == uri -> acknowledge(true)
+                pending?.navigationEpoch == document.navigationEpoch -> {
+                    acknowledge(false)
+                    onRejected()
+                }
+                else -> verifyCurrentDocument(document, uri, acknowledge)
             }
-        }
+        } else acknowledge(false)
     }
 
-    private fun verifyCurrentDocument(document: AfirmaFrameDocument, uri: String) {
+    private fun verifyCurrentDocument(document: AfirmaFrameDocument, uri: String, acknowledge: (Boolean) -> Unit) {
         abandonVerification()
         pending = document
         pendingUri = uri
         val expiry = Runnable {
             if (pending === document) {
                 abandonVerification()
+                acknowledge(false)
                 if (owns(document)) onRejected()
             }
         }
         timeout = expiry
         handler.postDelayed(expiry, VERIFICATION_TIMEOUT_MILLIS)
         try {
-            webView.evaluateJavascript(DOCUMENT_ID_PROBE) { result -> finishVerification(document, uri, result) }
+            webView.evaluateJavascript(DOCUMENT_ID_PROBE) { result ->
+                finishVerification(document, uri, result, acknowledge)
+            }
         } catch (_: Exception) {
             if (pending === document) {
                 abandonVerification()
+                acknowledge(false)
                 if (owns(document)) onRejected()
             }
         }
     }
 
-    private fun finishVerification(document: AfirmaFrameDocument, uri: String, result: String?) {
+    private fun finishVerification(
+        document: AfirmaFrameDocument, uri: String, result: String?, acknowledge: (Boolean) -> Unit,
+    ) {
         if (pending !== document) return
         abandonVerification()
-        if (!owns(document)) return
+        if (!owns(document)) { acknowledge(false); return }
         val id = VerifiedAfirmaFrameSource.documentIdFromJavascript(result)
-        if (id != null) {
-            val actual = AfirmaFrameDocument(webView.url.orEmpty(), currentEpoch(), id)
-            if (VerifiedAfirmaFrameSource.isCurrent(document, actual) &&
-                !onInvocation(webView, uri, document.pageUrl)
-            ) onRejected()
-        }
+        val actual = AfirmaFrameDocument(webView.url.orEmpty(), currentEpoch(), id.orEmpty())
+        val verified = VerifiedAfirmaFrameSource.isCurrent(document, actual)
+        val accepted = verified && runCatching { onInvocation(webView, uri, document.pageUrl) }.getOrDefault(false)
+        acknowledge(accepted)
+        if (verified && !accepted) onRejected()
     }
 
     private fun ownsWebView(owner: WebView): Boolean = !closed && owner === webView && isCurrent(owner)

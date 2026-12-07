@@ -1,8 +1,11 @@
 package dev.junta.firmamobile.browser
 
 import android.webkit.ClientCertRequest
+import dev.junta.firmamobile.browser.download.ClientTlsIdentity
+import dev.junta.firmamobile.certificate.CertificateSession
 import dev.junta.firmamobile.certificate.UnlockedIdentity
 import dev.junta.firmamobile.security.MonotonicSecurityTime
+import java.lang.ref.WeakReference
 import java.net.URI
 import java.security.MessageDigest
 import java.time.Clock
@@ -47,6 +50,7 @@ internal class InteractiveClientAuthController<Owner : Any>(
         val fingerprint: String?,
         val owner: String?,
         val problem: InteractiveClientAuthProblem?,
+        val generation: Long = 0L,
     )
 
     private class Pending<Owner : Any>(
@@ -63,14 +67,35 @@ internal class InteractiveClientAuthController<Owner : Any>(
 
     private data class Endpoint(val host: String, val port: Int) {
         val display: String get() = if (port == 443) host else "$host:$port"
+        fun downloadScope() = InteractiveTlsEndpoint(host, port)
     }
 
+    private class DownloadAuthorization<Owner : Any>(
+        val lease: InteractiveTlsDownloadLease<Owner>,
+        val generation: Long,
+        val pageOrigin: String,
+        val observer: AutoCloseable?,
+        identity: UnlockedIdentity,
+    ) {
+        val identity = WeakReference(identity)
+    }
+
+    @Volatile private var downloadAuthorization: DownloadAuthorization<Owner>? = null
     private var pending: Pending<Owner>? = null
     private var cachedFingerprint: String? = null
     private var cacheTimeout: ClientCertPreferenceTimeoutHandle? = null
     private var cacheToken: UUID? = null
     private var closed = false
     private var backgrounded = false
+    private var certificateSession: CertificateSession? = null
+    private var dispatchRevocation: (() -> Unit) -> Unit = { it() }
+
+    /** Bound once by the browser to the application's authoritative certificate session. */
+    fun bindCertificateSession(session: CertificateSession, dispatch: (() -> Unit) -> Unit = { it() }) {
+        check(certificateSession == null && pending == null && downloadAuthorization == null)
+        certificateSession = session
+        dispatchRevocation = dispatch
+    }
 
     fun offer(owner: Owner, epoch: Long, pageUrl: String, request: ClientCertRequest) {
         if (pending?.request === request) return
@@ -104,6 +129,11 @@ internal class InteractiveClientAuthController<Owner : Any>(
     /** Called after unlock/lock/import and on return; it never approves a request. */
     fun refreshIdentity() {
         val identity = runCatching(identityProvider).getOrNull()
+        downloadAuthorization?.let {
+            if (identity == null || identity !== it.identity.get() || currentGeneration() != it.generation) {
+                revokeCachedChoice()
+            }
+        }
         if (cachedFingerprint != null && (fingerprint(identity) != cachedFingerprint ||
                 runCatching { identity?.certificate?.checkValidity(java.util.Date.from(clock.instant())) }.isFailure)
         ) revokeCachedChoice()
@@ -143,11 +173,15 @@ internal class InteractiveClientAuthController<Owner : Any>(
         var replyAttempted = false
         return try {
             val chain = identity.chain.ifEmpty { listOf(identity.certificate) }.toTypedArray()
-            identity.withPrivateKey { privateKey ->
-                check(privateKey.algorithm.equals(identity.certificate.publicKey.algorithm, ignoreCase = true))
-                replyAttempted = true
-                current.request.proceed(privateKey, chain)
+            val reply = {
+                identity.withPrivateKey { privateKey ->
+                    check(privateKey.algorithm.equals(identity.certificate.publicKey.algorithm, ignoreCase = true))
+                    replyAttempted = true
+                    current.request.proceed(privateKey, chain)
+                }
             }
+            val session = certificateSession
+            if (session != null) session.withGeneration(observed.generation, identity, reply) else reply()
             cachedFingerprint = observed.fingerprint
             // Several endpoints may be approved in one browser session. A new
             // endpoint cannot silently extend the oldest cached selection.
@@ -158,6 +192,7 @@ internal class InteractiveClientAuthController<Owner : Any>(
                     if (cacheToken == token) revokeCachedChoice()
                 }
             }
+            issueDownloadLease(current, identity, checkNotNull(observed.fingerprint), observed.generation)
             true
         } catch (_: Exception) {
             // proceed may have reached Chromium before throwing. Never send a
@@ -196,8 +231,87 @@ internal class InteractiveClientAuthController<Owner : Any>(
         ignore(current.request)
     }
 
+    private fun issueDownloadLease(
+        current: Pending<Owner>, identity: UnlockedIdentity, fingerprint: String, generation: Long,
+    ) {
+        revokeDownloadLease()
+        val lease = InteractiveTlsDownloadLease(
+            current.owner, current.epoch, current.endpoint.downloadScope(), fingerprint, monotonicNanos(), generation,
+        )
+        val observer = certificateSession?.observeGeneration(generation) {
+            // Cancel the capability and live network call synchronously. Chromium's
+            // preference barrier is UI-owned and is cleared on its owning thread.
+            lease.revoke()
+            dispatchRevocation {
+                if (downloadAuthorization?.lease === lease) revokeCachedChoice()
+            }
+        }
+        downloadAuthorization = DownloadAuthorization(lease, generation, current.pageOrigin, observer, identity)
+        if (currentGeneration() != generation) revokeCachedChoice()
+    }
+
+    fun revokeDownloadLease() {
+        val authorization = downloadAuthorization
+        downloadAuthorization = null
+        authorization?.lease?.revoke()
+        authorization?.observer?.close()
+    }
+
+    fun onNavigation(owner: Owner?, oldEpoch: Long, nextEpoch: Long, url: String?) {
+        cancelPending()
+        val authorization = downloadAuthorization ?: return
+        val target = url?.let(::publicPageOrigin)?.let { URI(it) }?.let {
+            endpoint(it.host, if (it.port == -1) 443 else it.port)?.downloadScope()
+        }
+        val samePageOrigin = url?.let(::publicPageOrigin) == authorization.pageOrigin
+        if (owner == null || !samePageOrigin || currentGeneration() != authorization.generation) revokeCachedChoice()
+        else if (!authorization.lease.advance(owner, oldEpoch, nextEpoch, target)) revokeCachedChoice()
+    }
+
+    private fun currentGeneration() = certificateSession?.currentGeneration() ?: 0L
+
+    /** Reserve a single exact request; subsequent key-manager reads belong only to that transfer. */
+    fun downloadIdentity(
+        owner: Owner, epoch: Long, target: URI, method: String = "GET", canUseDownload: () -> Boolean = { true },
+    ): ClientTlsIdentity? {
+        val authorization = downloadAuthorization ?: return null
+        val endpoint = PublicBrowserAddress.parseNavigation(target.toASCIIString())?.let {
+            endpoint(it.host, if (it.port == -1) 443 else it.port)
+        }
+        return endpoint?.takeIf {
+            isCurrent(owner, epoch) && downloadIdentityFor(authorization, owner, it, canUseDownload) != null
+        }?.let {
+            authorization.lease.reserve(target, method)?.let { transfer ->
+                ClientTlsIdentity(it.host, it.port, transfer) {
+                    downloadIdentityFor(authorization, owner, it, canUseDownload)
+                }
+            }
+        }
+    }
+
+    private fun downloadIdentityFor(
+        authorization: DownloadAuthorization<Owner>,
+        owner: Owner,
+        endpoint: Endpoint,
+        canUseDownload: () -> Boolean,
+    ): UnlockedIdentity? = runCatching {
+        val epoch = authorization.lease.currentEpoch()
+        if (downloadAuthorization !== authorization || !isCurrent(owner, epoch)) return null
+        val identity = identityProvider()
+        val valid = canUseDownload() && identity != null && identity === authorization.identity.get() &&
+            runCatching { identity.certificate.checkValidity(java.util.Date.from(clock.instant())) }.isSuccess
+        val actualFingerprint = if (valid) fingerprint(identity) else null
+        identity.takeIf {
+            authorization.lease.permits(
+                owner, epoch, endpoint.downloadScope(),
+                InteractiveTlsSelection(actualFingerprint, currentGeneration()), monotonicNanos(),
+            )
+        }
+    }.getOrNull()
+
     /** Cache clearing deliberately does not mean deleting cookies or logging out. */
     fun revokeCachedChoice() {
+        revokeDownloadLease()
         cacheTimeout?.cancel()
         cacheTimeout = null
         cacheToken = null
@@ -246,13 +360,15 @@ internal class InteractiveClientAuthController<Owner : Any>(
     }
 
     private fun presentation(request: ClientCertRequest, identity: UnlockedIdentity?): Presentation {
-        if (identity == null) return Presentation(null, null, InteractiveClientAuthProblem.NO_CERTIFICATE)
+        if (identity == null) return Presentation(
+            null, null, InteractiveClientAuthProblem.NO_CERTIFICATE, currentGeneration(),
+        )
         val fingerprint = fingerprint(identity)
         val compatible = fingerprint != null && runCatching {
             clientCertificateRejection(request, identity, clock = clock) == null
         }.getOrDefault(false)
         return Presentation(fingerprint, identity.summary.ownerName,
-            if (compatible) null else InteractiveClientAuthProblem.INCOMPATIBLE_CERTIFICATE)
+            if (compatible) null else InteractiveClientAuthProblem.INCOMPATIBLE_CERTIFICATE, currentGeneration())
     }
 
     private fun fingerprint(identity: UnlockedIdentity?): String? = runCatching {

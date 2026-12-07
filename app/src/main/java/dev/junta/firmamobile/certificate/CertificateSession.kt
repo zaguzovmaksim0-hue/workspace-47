@@ -81,6 +81,36 @@ class CertificateSession internal constructor(
     // Every unlock and forget starts a new selection: a review taken before it never signs after it, even for
     // the identical certificate (forget then re-unlock, or A to B to A).
     private var generation = 0L
+    private val generationObservers = mutableSetOf<() -> Unit>()
+
+    @Synchronized
+    internal fun currentGeneration(): Long {
+        expireIfNeeded()
+        return generation
+    }
+
+    /** Registration and generation comparison are atomic with lock/replacement. */
+    @Synchronized
+    internal fun observeGeneration(expected: Long, revoke: () -> Unit): AutoCloseable {
+        expireIfNeeded()
+        if (generation == expected) generationObservers.add(revoke) else revoke()
+        return AutoCloseable { synchronized(this) { generationObservers.remove(revoke) } }
+    }
+
+    @Synchronized
+    internal fun <T> withGeneration(expected: Long, identity: UnlockedIdentity, action: () -> T): T {
+        expireIfNeeded()
+        check(expected == generation && unlockedIdentity === identity) { "Certificate authorization revoked" }
+        return action()
+    }
+
+    private fun advanceGeneration() {
+        check(generation != Long.MAX_VALUE)
+        generation++
+        val observers = generationObservers.toList()
+        generationObservers.clear()
+        observers.forEach { observer -> runCatching { observer() } }
+    }
 
     init {
         require(!unlockDuration.isNegative && !unlockDuration.isZero)
@@ -143,25 +173,25 @@ class CertificateSession internal constructor(
         identity.certificate.checkValidity(java.util.Date.from(now))
         val currentMonotonic = monotonicNanos()
         require(!lease.isExpiredOrInvalid(currentMonotonic))
-        generation++
         unlockedIdentity = identity
         lastSummary = identity.summary
         unlockLease = lease
+        advanceGeneration()
     }
 
     @Synchronized
     fun lock() {
-        generation++
         unlockedIdentity = null
         unlockLease = null
+        advanceGeneration()
     }
 
     @Synchronized
     fun forget() {
-        generation++
         unlockedIdentity = null
         lastSummary = null
         unlockLease = null
+        advanceGeneration()
     }
 
     @Synchronized

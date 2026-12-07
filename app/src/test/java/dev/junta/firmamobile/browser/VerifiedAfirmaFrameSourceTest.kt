@@ -15,6 +15,10 @@ class VerifiedAfirmaFrameSourceTest {
     @Test fun topDocumentWithMatchingOriginCanOfferRequest() {
         assertTrue(VerifiedAfirmaFrameSource.permitsSource("https://PORTAL.example:443", true, document))
         assertEquals(
+            AfirmaFrameMessage(document.documentId, uri, "00000001"),
+            VerifiedAfirmaFrameSource.parseMessage(document.documentId + "\n00000001\n" + uri),
+        )
+        assertEquals(
             AfirmaFrameMessage(document.documentId, uri),
             VerifiedAfirmaFrameSource.parseMessage(document.documentId + "\n" + uri),
         )
@@ -59,6 +63,7 @@ class VerifiedAfirmaFrameSourceTest {
     @Test fun malformedEnvelopesAndControlCharactersAreRejected() {
         listOf(
             "", "a".repeat(32), "x".repeat(32) + "\n" + uri, document.documentId + ":" + uri,
+            document.documentId + "\n00000001", document.documentId + "\n00000001\n",
             document.documentId + "\nhttps://portal.example/", document.documentId + "\n" + uri + "\nmore",
         ).forEach { assertNull(VerifiedAfirmaFrameSource.parseMessage(it)) }
     }

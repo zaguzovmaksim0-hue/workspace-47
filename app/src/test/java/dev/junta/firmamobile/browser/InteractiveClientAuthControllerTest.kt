@@ -1,7 +1,11 @@
 package dev.junta.firmamobile.browser
 
 import android.webkit.ClientCertRequest
+import dev.junta.firmamobile.certificate.CertificateSession
 import dev.junta.firmamobile.certificate.UnlockedIdentity
+import java.net.URI
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import dev.junta.firmamobile.signing.freshSyntheticIdentity
 import dev.junta.firmamobile.signing.nonExportableSyntheticIdentity
 import java.security.Principal
@@ -302,6 +306,121 @@ class InteractiveClientAuthControllerTest {
         assertEquals(token, f.prompt!!.token); assertEquals(0, f.request.ignores)
     }
 
+    @Test fun downloadRequiresConfirmedCallbackAndExactEndpoint() {
+        val f = Fixture()
+        val target = java.net.URI("https://sede.example.es:8443/receipt.pdf")
+        f.request.hostname = "sede.example.es"
+        f.request.serverPort = 8443
+        f.offer()
+        assertNull(f.controller.downloadIdentity(f.owner, f.epoch, target))
+        assertTrue(f.controller.confirm(f.prompt!!.token))
+        val download = checkNotNull(f.controller.downloadIdentity(f.owner, f.epoch, target))
+        assertTrue(download.appliesTo("sede.example.es", 8443))
+        assertNull(f.controller.downloadIdentity(f.owner, f.epoch, target))
+        assertNull(download.keyManager())
+        assertFalse(download.begin(target, "POST"))
+        assertTrue(download.begin(target, "GET"))
+        assertNotNull(download.keyManager())
+        assertFalse(download.begin(target, "GET"))
+        assertNull(f.controller.downloadIdentity(f.owner, f.epoch, java.net.URI("https://sede.example.es/file")))
+        assertNull(f.controller.downloadIdentity(f.owner, f.epoch, java.net.URI("https://other.example.es:8443/file")))
+        assertNull(f.controller.downloadIdentity(Any(), f.epoch, target))
+        assertNull(f.controller.downloadIdentity(f.owner, f.epoch + 1, target))
+        f.controller.revokeDownloadLease()
+        assertNull(download.keyManager())
+    }
+
+    @Test fun alreadyOfferedDownloadFailsAfterLockEvenIfIdentityReturns() {
+        val f = Fixture()
+        f.offer()
+        assertTrue(f.controller.confirm(f.prompt!!.token))
+        val target = java.net.URI("https://${f.request.hostname}:${f.request.serverPort}/receipt.pdf")
+        val download = checkNotNull(f.controller.downloadIdentity(f.owner, f.epoch, target))
+        assertTrue(download.begin(target, "GET"))
+        val manager = checkNotNull(download.keyManager())
+        val alias = manager.chooseClientAlias(arrayOf("RSA"), null, null)
+        assertNotNull(alias)
+        f.identity = null
+        assertNull(manager.getPrivateKey(alias))
+        assertNull(manager.getCertificateChain(alias))
+        f.identity = f.synthetic.identity
+        assertNull(download.keyManager())
+    }
+
+    @Test fun replacementAndCloseRevokeAlreadyOfferedDownload() {
+        val f = Fixture()
+        f.offer()
+        assertTrue(f.controller.confirm(f.prompt!!.token))
+        val target = java.net.URI("https://${f.request.hostname}/receipt.pdf")
+        val download = checkNotNull(f.controller.downloadIdentity(f.owner, f.epoch, target))
+        assertTrue(download.begin(target, "GET"))
+        f.identity = freshSyntheticIdentity()
+        f.controller.refreshIdentity()
+        assertNull(download.keyManager())
+        f.offer()
+        assertTrue(f.controller.confirm(f.prompt!!.token))
+        val replacement = checkNotNull(f.controller.downloadIdentity(f.owner, f.epoch, target))
+        assertTrue(replacement.begin(target, "GET"))
+        f.controller.close()
+        assertNull(replacement.keyManager())
+    }
+
+    @Test fun sameExactOriginNavigationPreservesSessionButCrossOriginOrPortRevokes() {
+        for ((next, allowed) in listOf(
+            "https://sede.example.es:8443/second" to true,
+            "https://other.example.es:8443/second" to false,
+            "https://sede.example.es/second" to false,
+        )) {
+            val f = Fixture()
+            f.bindSession()
+            f.request.hostname = "sede.example.es"
+            f.request.serverPort = 8443
+            f.offer(page = "https://sede.example.es:8443/login")
+            assertTrue(f.controller.confirm(f.prompt!!.token))
+            f.controller.onNavigation(f.owner, f.epoch, f.epoch + 1, next)
+            f.epoch++
+            val receipt = URI("https://sede.example.es:8443/receipt.pdf")
+            val download = f.controller.downloadIdentity(f.owner, f.epoch, receipt)
+            assertEquals(allowed, download != null)
+            download?.let {
+                assertTrue(it.begin(receipt, "GET"))
+                assertNotNull(it.keyManager())
+                assertTrue(it.finish())
+                assertNull(it.keyManager())
+            }
+            f.controller.close()
+        }
+    }
+
+    @Test fun sameOriginThenLockUnlockABARevokesBeforeAnyRefreshOrKeyCheck() {
+        val f = Fixture()
+        val session = f.bindSession()
+        f.offer(page = "https://${f.request.hostname}/login")
+        assertTrue(f.controller.confirm(f.prompt!!.token))
+        f.controller.onNavigation(f.owner, f.epoch, f.epoch + 1, "https://${f.request.hostname}/next")
+        f.epoch++
+        val receipt = URI("https://${f.request.hostname}/receipt.pdf")
+        val download = checkNotNull(f.controller.downloadIdentity(f.owner, f.epoch, receipt))
+        assertTrue(download.begin(receipt, "GET"))
+        val manager = checkNotNull(download.keyManager())
+        val alias = checkNotNull(manager.chooseClientAlias(arrayOf("RSA"), null, null))
+        val canceled = CountDownLatch(1)
+        download.transfer!!.watchCancellation { canceled.countDown() }
+        val revoker = Thread {
+            session.lock()
+            session.unlock(f.synthetic.identity)
+        }
+        revoker.start()
+        revoker.join(5000)
+        assertFalse(revoker.isAlive)
+        assertTrue(canceled.await(1, TimeUnit.SECONDS))
+        assertNull(manager.getPrivateKey(alias))
+        assertNull(manager.getCertificateChain(alias))
+        assertNull(download.keyManager())
+        assertNull(f.controller.downloadIdentity(f.owner, f.epoch, receipt))
+        f.controller.close()
+    }
+
     private class Fixture {
         val synthetic = nonExportableSyntheticIdentity()
         var identity: UnlockedIdentity? = synthetic.identity
@@ -324,8 +443,16 @@ class InteractiveClientAuthControllerTest {
             clock = Clock.fixed(synthetic.identity.summary.validFrom.plusSeconds(60), ZoneOffset.UTC),
             monotonicNanos = { now },
         )
-        fun offer(value: RecordingRequest = request) =
-            controller.offer(owner, epoch, "https://portal.example/path?private-state=not-displayed#section", value)
+        fun offer(value: RecordingRequest = request, page: String = "https://portal.example/path?private-state=not-displayed#section") =
+            controller.offer(owner, epoch, page, value)
+
+        fun bindSession(): CertificateSession = CertificateSession(
+            clock = Clock.fixed(synthetic.identity.summary.validFrom.plusSeconds(60), ZoneOffset.UTC),
+            monotonicNanos = { now },
+        ).also {
+            it.unlock(synthetic.identity)
+            controller.bindCertificateSession(it)
+        }
     }
 
     private class FakeScheduler : ClientCertPreferenceTimeoutScheduler {

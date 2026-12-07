@@ -10,28 +10,36 @@ internal data class AfirmaFrameDocument(
     val documentId: String,
 )
 
-internal data class AfirmaFrameMessage(val documentId: String, val uri: String)
+internal data class AfirmaFrameMessage(val documentId: String, val uri: String, val requestId: String = "")
 
 /** Browser-supplied frame metadata is authority; a URI or an iframe's parent is not. */
 internal object VerifiedAfirmaFrameSource {
     private val documentIdPattern = Regex("[0-9a-f]{32}")
     private const val DOCUMENT_ID_CHARS = 32
     private const val MESSAGE_PREFIX_CHARS = DOCUMENT_ID_CHARS + 1
+    private const val REQUEST_ID_CHARS = 8
+    private val requestIdPattern = Regex("[0-9a-f]{8}")
     private const val JSON_QUOTE_CHARS = 2
     private const val HTTPS_DEFAULT_PORT = 443
 
     fun parseMessage(raw: String): AfirmaFrameMessage? {
         if (!hasMessagePrefix(raw)) return null
         val documentId = raw.substring(0, DOCUMENT_ID_CHARS)
-        val uri = raw.substring(MESSAGE_PREFIX_CHARS)
-        return if (documentIdPattern.matches(documentId) &&
+        val payload = raw.substring(MESSAGE_PREFIX_CHARS)
+        val requestId = payload.substringBefore('\n').takeIf {
+            payload.indexOf('\n') == REQUEST_ID_CHARS && requestIdPattern.matches(it)
+        }.orEmpty()
+        val uri = if (requestId.isEmpty()) payload else payload.substring(REQUEST_ID_CHARS + 1)
+        val validUri = uri.length <= NativeAfirmaLimits.URI_CHARS &&
             uri.startsWith("afirma://", ignoreCase = true) && !uri.any(Char::isISOControl)
-        ) AfirmaFrameMessage(documentId, uri) else null
+        return if (documentIdPattern.matches(documentId) && validUri) {
+            AfirmaFrameMessage(documentId, uri, requestId)
+        } else null
     }
 
     private fun hasMessagePrefix(raw: String): Boolean =
         raw.length > MESSAGE_PREFIX_CHARS &&
-            raw.length <= NativeAfirmaLimits.URI_CHARS + MESSAGE_PREFIX_CHARS &&
+            raw.length <= NativeAfirmaLimits.URI_CHARS + MESSAGE_PREFIX_CHARS + REQUEST_ID_CHARS + 1 &&
             raw[DOCUMENT_ID_CHARS] == '\n'
 
     fun permitsSource(sourceOrigin: String, isMainFrame: Boolean, document: AfirmaFrameDocument): Boolean {

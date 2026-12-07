@@ -72,8 +72,10 @@ class TrustedJuntaWebView(context: Context) : WebView(context) {
         downloads.configure(canRespond, launch)
     }
 
-    /** [identity] returns the certificate session for a download host, or null. */
-    internal fun setDocumentDownloadClientIdentity(identity: (String) -> dev.junta.firmamobile.browser.download.ClientTlsIdentity?) {
+    /** [identity] returns the certificate session for a download endpoint, or null. */
+    internal fun setDocumentDownloadClientIdentity(
+        identity: (java.net.URI, String) -> dev.junta.firmamobile.browser.download.ClientTlsIdentity?,
+    ) {
         downloads.setClientIdentity(identity)
     }
 
