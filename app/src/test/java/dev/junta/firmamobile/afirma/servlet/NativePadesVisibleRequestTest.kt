@@ -13,7 +13,10 @@ class NativePadesVisibleRequestTest {
             "signaturePositionOnPageUpperRightY=100").joinToString("\n")
         val input = nativePadesFixture()
         val accepted = parse(input, properties = properties) as AfirmaServletParseResult.Accepted
-        NativeAfirmaOperation(accepted.invocation).use { assertEquals(1, it.details.visibleSignaturePage) }
+        NativeAfirmaOperation(accepted.invocation).use {
+            assertEquals(1, it.details.visibleSignaturePage)
+            assertEquals("10, 20, 200, 100", it.details.visibleSignaturePosition)
+        }
         val wrongPage = properties.replace("signaturePage=-1", "signaturePage=2")
         assertTrue(parse(input, wrongPage) is AfirmaServletParseResult.Invalid)
         val outside = properties.replace("UpperRightX=200", "UpperRightX=301")

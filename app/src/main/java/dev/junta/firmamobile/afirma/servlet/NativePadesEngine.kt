@@ -111,10 +111,13 @@ internal class NativePadesEngine(
         if (!PdfPreviewSource.hasPdfHeaderInPrefix(original) ||
             !PdfPreviewSource.hasPdfHeaderInPrefix(signedPdf)
         ) return false
-        val previous = load(original).use { NativePdfSignatureHistory.inspect(original, it) } ?: return false
+        val previous = load(original).use { source ->
+            val history = NativePdfSignatureHistory.inspect(original, source) ?: return false
+            history to NativePadesWidgetHistory.capture(source)
+        }
         load(signedPdf).use { document ->
             val all = NativePdfSignatureHistory.inspect(signedPdf, document) ?: return false
-            if (all.size != previous.size + 1 || all.dropLast(1) != previous) return false
+            if (all.size != previous.first.size + 1 || all.dropLast(1) != previous.first) return false
             val signature = document.signatureDictionaries.singleOrNull {
                 val range = it.byteRange
                 range?.size == 4 && range[2].toLong() + range[3] == signedPdf.size.toLong()
@@ -126,6 +129,7 @@ internal class NativePadesEngine(
                 signature.contactInfo != options.contact
             ) return false
             if (!NativePadesVisibleWidget.matches(document, signature, options.visiblePlacement)) return false
+            if (NativePadesWidgetHistory.capture(document, signature) != previous.second) return false
             val array = signature.cosObject.getDictionaryObject(COSName.BYTERANGE) as? com.tom_roush.pdfbox.cos.COSArray ?: return false
             if (array.size() != 4) return false
             val range = IntArray(4)

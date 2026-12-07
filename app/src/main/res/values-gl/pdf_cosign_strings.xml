@@ -3,4 +3,5 @@
     <string name="native_afirma_pdf_cosign">Engadir unha sinatura ao PDF xa asinado</string>
     <string name="native_afirma_pdf_prior_signatures">As sinaturas previas compatibles comprobaranse antes de engadir a nova. Comprobar a súa integridade non acredita a identidade nin a confianza dos seus certificados. Non se substitúe ningunha sinatura.</string>
     <string name="native_afirma_pdf_visible_page">Sinatura visible na páxina %1$d do PDF.</string>
+    <string name="native_afirma_pdf_visible_position">Selo branco con texto negro: coordenadas en puntos da páxina xirada (esquerda, abaixo, dereita, arriba): %1$s. Pode cubrir contido do PDF.</string>
 </resources>

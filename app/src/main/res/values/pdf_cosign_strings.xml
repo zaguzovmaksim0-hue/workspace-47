@@ -3,4 +3,5 @@
     <string name="native_afirma_pdf_cosign">Añadir una firma al PDF ya firmado</string>
     <string name="native_afirma_pdf_prior_signatures">Las firmas previas compatibles se comprobarán antes de añadir la nueva. Comprobar su integridad no acredita la identidad ni la confianza de sus certificados. No se sustituye ninguna firma.</string>
     <string name="native_afirma_pdf_visible_page">Firma visible en la página %1$d del PDF.</string>
+    <string name="native_afirma_pdf_visible_position">Sello blanco con texto negro: coordenadas en puntos de la página girada (izquierda, abajo, derecha, arriba): %1$s. Puede cubrir contenido del PDF.</string>
 </resources>

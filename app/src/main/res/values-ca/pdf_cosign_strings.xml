@@ -3,4 +3,5 @@
     <string name="native_afirma_pdf_cosign">Afegeix una signatura al PDF ja signat</string>
     <string name="native_afirma_pdf_prior_signatures">Les signatures prèvies compatibles es comprovaran abans d’afegir-ne la nova. Comprovar-ne la integritat no acredita la identitat ni la confiança dels seus certificats. No se substitueix cap signatura.</string>
     <string name="native_afirma_pdf_visible_page">Signatura visible a la pàgina %1$d del PDF.</string>
+    <string name="native_afirma_pdf_visible_position">Segell blanc amb text negre: coordenades en punts de la pàgina girada (esquerra, baix, dreta, dalt): %1$s. Pot tapar contingut del PDF.</string>
 </resources>

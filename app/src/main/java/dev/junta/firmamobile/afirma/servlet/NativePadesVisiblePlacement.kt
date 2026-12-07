@@ -12,7 +12,10 @@ internal data class NativePadesVisiblePlacement(
         require(page == LAST_PAGE || page in 1..MAX_PAGES)
         require(lowerLeftX in 0..MAX_POINT && lowerLeftY in 0..MAX_POINT)
         require(upperRightX in 0..MAX_POINT && upperRightY in 0..MAX_POINT)
-        require(upperRightX - lowerLeftX >= MIN_EDGE && upperRightY - lowerLeftY >= MIN_EDGE)
+        val width = upperRightX - lowerLeftX
+        val height = upperRightY - lowerLeftY
+        require(width in MIN_WIDTH..MAX_WIDTH && height in MIN_HEIGHT..MAX_HEIGHT)
+        require(width >= height * MIN_ASPECT && width <= height * MAX_ASPECT)
     }
 
     fun resolve(pageCount: Int): Int {
@@ -29,7 +32,12 @@ internal data class NativePadesVisiblePlacement(
         const val LAST_PAGE = -1
         private const val MAX_PAGES = 2_000
         private const val MAX_POINT = 14_400
-        private const val MIN_EDGE = 12
+        private const val MIN_WIDTH = 100
+        private const val MIN_HEIGHT = 24
+        private const val MAX_WIDTH = 480
+        private const val MAX_HEIGHT = 160
+        private const val MIN_ASPECT = 2
+        private const val MAX_ASPECT = 8
         private const val PAGE = "signaturePage"
         private val COORDINATES = listOf(
             "signaturePositionOnPageLowerLeftX", "signaturePositionOnPageLowerLeftY",

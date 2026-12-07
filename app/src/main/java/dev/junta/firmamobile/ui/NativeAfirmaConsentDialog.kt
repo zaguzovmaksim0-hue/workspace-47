@@ -173,6 +173,9 @@ internal fun NativeAfirmaConsentDialog(
                     Text(stringResource(R.string.native_afirma_pdf_visible_page, page),
                         Modifier.testTag("native-afirma-pdf-visible-page"))
                 }
+                prompt.details.visibleSignaturePosition?.let { position ->
+                    Text(stringResource(R.string.native_afirma_pdf_visible_position, position))
+                }
                 prompt.details.signaturePolicySummary?.let { policy ->
                     Text(stringResource(R.string.native_cades_policy_notice, policy), Modifier.testTag("native-cades-policy-notice"))
                 }
