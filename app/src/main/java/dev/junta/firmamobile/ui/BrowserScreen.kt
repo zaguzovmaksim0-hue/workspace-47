@@ -1199,6 +1199,11 @@ fun BrowserScreen(
             )
         }.getOrNull()
     }
+    val resolvedProfileId = currentResolution?.profile?.profileId
+    val isEffectiveProfileOrigin =
+        resolvedProfileId != null &&
+            effectiveTopLevelProfileId != null &&
+            resolvedProfileId == effectiveTopLevelProfileId
     Box(Modifier.fillMaxSize()) {
     Box(Modifier.fillMaxSize().then(
         if (activePopup?.requiresConfirmation == false) Modifier.alpha(0f).clearAndSetSemantics { } else Modifier,
@@ -1206,7 +1211,9 @@ fun BrowserScreen(
     BrowserLayout(
         clearCurrentOriginOnly = selectedServiceId == null,
         currentUrl = currentUrl,
-        profileName = currentResolution?.takeIf { it.origin in it.profile.initiatorOrigins }?.profile?.displayName,
+        profileName = currentResolution?.takeIf {
+            isEffectiveProfileOrigin && it.origin in it.profile.initiatorOrigins
+        }?.profile?.displayName,
         certificateOwner = certificateState?.summary?.ownerName ?: stringResource(R.string.browser_no_unlocked_certificate),
         certificateAvailable = certificateState != null,
         onOpenInBrowser = { webViewRef.get()?.url?.let { onOpenExternal(Uri.parse(it)) } },
