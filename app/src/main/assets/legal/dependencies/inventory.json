@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "configuration": "optimizedRuntimeClasspath",
-  "lock_sha256": "662f8fe9dd49245a4e374521e094409e8192eaf373dc165e03f2f7842c31bcc9",
+  "lock_sha256": "0d081caa49d01290d28d6923244921dc87b5773c836fc608ffe6980c3c14cb2f",
   "release_approved": false,
   "limitations": [
     "Cache evidence is not a resolved-artifact selection proof.",
@@ -2845,11 +2845,11 @@
       "cached_evidence_present": true
     },
     {
-      "coordinate": "androidx.webkit:webkit:1.17.1",
+      "coordinate": "androidx.webkit:webkit:1.18.0",
       "artifacts": [
         {
-          "file": "webkit-1.17.1.aar",
-          "sha256": "29dc7a9a32614828c97cf85951eb43c9e455157ab411e5e77d2ca4e72da28a36",
+          "file": "webkit-1.18.0.aar",
+          "sha256": "f15a0bd7d51f4bb8dffdd3a2cf5829f9a7de9ad4ba2682fa85d619032050581f",
           "notices": [
             {
               "entry": "META-INF/androidx/webkit/webkit/LICENSE.txt",
@@ -2861,8 +2861,8 @@
       ],
       "poms": [
         {
-          "file": "webkit-1.17.1.pom",
-          "sha256": "b5294d03f04cf806e975afe48a67e70180e6a1e74086e7e62a1fe64c4a636bae",
+          "file": "webkit-1.18.0.pom",
+          "sha256": "cfe9a0f8ab5d0c1b2cd8dfc052b83da4025f8065179f91535bf806960e76fdd7",
           "licenses": [
             {
               "name": "The Apache Software License, Version 2.0",
@@ -3336,18 +3336,18 @@
       "cached_evidence_present": true
     },
     {
-      "coordinate": "com.squareup.okhttp3:okhttp-android:5.5.0",
+      "coordinate": "com.squareup.okhttp3:okhttp-android:5.5.1",
       "artifacts": [
         {
           "file": "okhttp.aar",
-          "sha256": "6c7fd12f092e64ca2eae0b8a8023900c0d7ffec57888cf8abc8085c6f42e1dcc",
+          "sha256": "ce00fd7751cf7e4f28ba73a0287b3cc0c62b8b83f038e428592eeef189513ee1",
           "notices": []
         }
       ],
       "poms": [
         {
-          "file": "okhttp-android-5.5.0.pom",
-          "sha256": "9e707dd79d04b92a6da7f3fdd135ac6f55ff97e462e0c4daed29c6e894c965b4",
+          "file": "okhttp-android-5.5.1.pom",
+          "sha256": "d9aa6a615a54146f08ce0e298b382e79ebe310161992040b07ed52ed29de8c3b",
           "licenses": [
             {
               "name": "The Apache Software License, Version 2.0",
@@ -3359,12 +3359,12 @@
       "cached_evidence_present": true
     },
     {
-      "coordinate": "com.squareup.okhttp3:okhttp:5.5.0",
+      "coordinate": "com.squareup.okhttp3:okhttp:5.5.1",
       "artifacts": [],
       "poms": [
         {
-          "file": "okhttp-5.5.0.pom",
-          "sha256": "1e5299d973d19a225d741795d28c64298105fffe2e060f07282d2b24a4a1da37",
+          "file": "okhttp-5.5.1.pom",
+          "sha256": "a834a8f02cbcaaf6a3968b439596e14d528a32160d4b235d95f2ab51163bbf2f",
           "licenses": [
             {
               "name": "The Apache Software License, Version 2.0",

@@ -7,12 +7,12 @@ import unittest
 import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[2]
-VERSION = '1.17.1'
+VERSION = '1.18.0'
 COORDINATE = f'androidx.webkit:webkit:{VERSION}'
 HASHES = {
-    'aar': '29dc7a9a32614828c97cf85951eb43c9e455157ab411e5e77d2ca4e72da28a36',
-    'module': 'fee069430a913a43fa694ad466682f132d21251b62cd03655142ddafe15b52eb',
-    'pom': 'b5294d03f04cf806e975afe48a67e70180e6a1e74086e7e62a1fe64c4a636bae',
+    'aar': 'f15a0bd7d51f4bb8dffdd3a2cf5829f9a7de9ad4ba2682fa85d619032050581f',
+    'module': 'c7bde0832bf18b6213bf0b015cf36c9962d532ff777ae6962b55f3db43c3b5cc',
+    'pom': 'cfe9a0f8ab5d0c1b2cd8dfc052b83da4025f8065179f91535bf806960e76fdd7',
 }
 CONFIGURATIONS = {f'{variant}RuntimeClasspath' for variant in ['debug', 'qa', 'optimized', 'release']}
 
@@ -37,7 +37,7 @@ class WebKitDependencyPolicyTest(unittest.TestCase):
         validate_runtime_rows((ROOT / 'app/gradle.lockfile').read_text())
 
     def test_stale_split_rows_and_prereleases_are_rejected(self):
-        for bad in ['1.16.0', '1.18.0-rc01']:
+        for bad in ['1.16.0', '1.17.1', '1.18.0-rc01']:
             for versions in [(VERSION, bad), (bad, VERSION)]:
                 with self.subTest(versions=versions):
                     locked = '\n'.join(f'androidx.webkit:webkit:{v}={c}' for v, c in zip(
