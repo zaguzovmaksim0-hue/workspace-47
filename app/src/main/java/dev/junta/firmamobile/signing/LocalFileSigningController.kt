@@ -117,7 +117,7 @@ internal class LocalFileSigningController(
         }
     }
 
-    fun save(token: Long, open: () -> OutputStream) {
+    fun save(token: Long, discardUnfinished: () -> Unit = {}, open: () -> OutputStream) {
         val owned = synchronized(this) {
             val ready = mutableState.value as? LocalFileSigningState.Ready
             if (token != generation || ready?.token != token) return
@@ -126,10 +126,12 @@ internal class LocalFileSigningController(
             mutableState.value = LocalFileSigningState.Saving
             result
         }
+        var attempted = false
         try {
             owned.use { value ->
                 checkCurrent(token)
                 open().use { output ->
+                    attempted = true
                     value.withBytes { bytes ->
                         var offset = 0
                         while (offset < bytes.size) {
@@ -146,6 +148,7 @@ internal class LocalFileSigningController(
                 mutableState.value = LocalFileSigningState.Saved
             }
         } catch (_: Exception) {
+            if (attempted) runCatching(discardUnfinished)
             fail(token)
         }
     }

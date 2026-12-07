@@ -326,3 +326,15 @@ cada revisión o E2E, junto con conteos exactos por los ocho estados.
 [BDGEL]: https://datos.gob.es/es/catalogo/e05250001-base-general-de-datos-de-entidades-locales
 [DATOS-API]: https://datos.gob.es/es/accessible-apidata
 [RUCT]: https://www.ciencia.gob.es/Universidades/RUCT.html
+
+## Próximas verificaciones por operación
+
+El catálogo mantiene estas tres entradas en `IMPLEMENTED_NOT_E2E`. Para cada prueba física registra el commit, el perfil, la operación autorizada y el resultado anonimizado. Conserva por separado el acceso, la firma y la obtención del justificante.
+
+| Entrada | Primer resultado que comprobar | Evidencia adicional para una presentación |
+| --- | --- | --- |
+| AEAT · `aeat-sede` | Acceso con certificado al servicio seleccionado y retorno a la sesión | Confirmación de firma en ese trámite y justificante descargable |
+| Seguridad Social · `seguridad-social-sede` | Apertura explícita de AutoFirma para el flujo previsto y retorno al servicio | Aceptación del resultado por la sede y acceso al documento de respuesta |
+| Junta · `junta-andalucia-sede` | Selección del certificado en el perfil VEA-PEG y continuidad del formulario | Confirmación de la presentación y recuperación del justificante correspondiente |
+
+Una cancelación o un trámite sin justificante se registra como tal. El alcance de un perfil se amplía únicamente con la evidencia de la operación correspondiente.

@@ -177,6 +177,7 @@ class ProtocolProbeInstrumentedTest {
         instrumentation.uiAutomation.adoptShellPermissionIdentity(Manifest.permission.DUMP)
         try {
             launchProbeWithoutInitialLoad().use { scenario ->
+                setObservationClock(scenario, stepMillis = 1)
                 loadSyntheticPage(scenario, SYNTHETIC_IFRAME_THEN_MAIN_FRAME_PAGE)
 
                 val observation = awaitStatus(scenario, CORRELATED_OBSERVATION)
@@ -222,15 +223,23 @@ class ProtocolProbeInstrumentedTest {
     }
 
     @Test
-    fun windowOpenInsideSignUsesExactRequestIdCorrelation() {
+    fun windowOpenInsideSignUsesExactRequestIdCorrelation() = exerciseWindowOpen(expired = false)
+
+    @Test
+    fun windowOpenAfterTheCorrelationDeadlineFailsClosed() = exerciseWindowOpen(expired = true)
+
+    private fun exerciseWindowOpen(expired: Boolean) {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         instrumentation.uiAutomation.adoptShellPermissionIdentity(Manifest.permission.DUMP)
         try {
             launchProbeWithoutInitialLoad().use { scenario ->
+                setObservationClock(scenario, stepMillis = if (expired) 300 else 1)
                 loadSyntheticPage(scenario, SYNTHETIC_WINDOW_OPEN_PAGE)
 
-                val observation = awaitStatus(scenario, "correlation=REQUEST_ID")
-                assertTrue(observation, observation.contains(CORRELATED_OBSERVATION))
+                val expected = if (expired) "event=PROTOCOL_CORRELATION_REJECTED" else "correlation=REQUEST_ID"
+                val observation = awaitStatus(scenario, expected)
+                assertTrue(observation, observation.contains(expected))
+                assertEquals(observation, !expired, observation.contains(CORRELATED_OBSERVATION))
                 assertTrue(observation, observation.contains("argument.0.length=23"))
                 assertFalse(observation.contains(WINDOW_OPEN_CANARY))
                 assertHistoryExcludes(scenario, WINDOW_OPEN_CANARY)
@@ -238,6 +247,15 @@ class ProtocolProbeInstrumentedTest {
             }
         } finally {
             instrumentation.uiAutomation.dropShellPermissionIdentity()
+        }
+    }
+
+    // The test controls elapsed time between messages. WebView still supplies their actual
+    // order, document identity and request IDs, including window.open and the call-end callback.
+    private fun setObservationClock(scenario: ActivityScenario<ProtocolProbeActivity>, stepMillis: Long) {
+        scenario.onActivity { activity ->
+            var elapsed = 0L
+            activity.observationClockMillis = { elapsed.also { elapsed += stepMillis } }
         }
     }
 

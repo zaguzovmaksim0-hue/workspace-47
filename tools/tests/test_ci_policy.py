@@ -110,6 +110,7 @@ class CiPolicyTest(unittest.TestCase):
     def test_workflows_are_read_only_and_sha_pinned(self) -> None:
         allowed = {
             "actions/checkout",
+            "actions/cache",
             "actions/setup-java",
             "actions/setup-go",
             "actions/setup-python",
@@ -183,7 +184,7 @@ class CiPolicyTest(unittest.TestCase):
             "./gradlew connectedQaAndroidTest "
             "-Pandroid.testInstrumentationRunnerArguments.notClass="
             "dev.junta.firmamobile.RealE2eInstrumentedTest "
-            "--no-daemon --console=plain"
+            '"${shard_args[@]}" --no-daemon --console=plain'
         )
         gradlew_lines = [
             line for line in harness.splitlines()

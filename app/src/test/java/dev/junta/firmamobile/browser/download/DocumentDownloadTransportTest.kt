@@ -71,12 +71,121 @@ class DocumentDownloadTransportTest {
         assertEquals(DocumentDownloadProblem.REDIRECT, error.problem)
         assertEquals(11, f.server.requestCount); assertTrue(f.directory.listFiles().orEmpty().isEmpty())
     }
+    @Test fun crossSiteRedirectBackToSourceSiteNeverSendsBrowserCookies() = multiHostFixture { f ->
+        f.server.enqueue(MockResponse.Builder().code(302).addHeader("Location", "https://download.example/final.pdf").build())
+        f.server.enqueue(MockResponse.Builder().code(200).addHeader("Content-Type", "application/pdf").body("%PDF-final").build())
+        val plan = checkNotNull(DocumentDownloadPlan.create(
+            "https://download.example/page", "https://other.example/start", "test.pdf", "application/pdf", -1,
+            "Fixture", CookieLookup { "sid=synthetic" },
+        ))
+        assertFalse(plan.sendsSession)
+        assertNull(plan.cookies)
+        runBlocking { f.transport.fetch(plan, f.directory) }.use { assertEquals("%PDF-final", it.file.readText()) }
+        val first = checkNotNull(f.server.takeRequest(1, TimeUnit.SECONDS))
+        val second = checkNotNull(f.server.takeRequest(1, TimeUnit.SECONDS))
+        assertNull(first.headers["Cookie"])
+        assertNull(second.headers["Cookie"])
+    }
+
+    @Test fun sameSiteToForeignAndBackNeverReactivatesBrowserCookies() = multiHostFixture { f ->
+        f.server.enqueue(MockResponse.Builder().code(302).addHeader("Location", "https://other.example/bounce").build())
+        f.server.enqueue(MockResponse.Builder().code(302).addHeader("Location", "https://download.example/final.pdf").build())
+        f.server.enqueue(MockResponse.Builder().code(200).addHeader("Content-Type", "application/pdf").body("%PDF-final").build())
+        val plan = checkNotNull(DocumentDownloadPlan.create(
+            "https://download.example/page", "https://download.example/start", "test.pdf", "application/pdf", -1,
+            "Fixture", CookieLookup { "sid=synthetic" },
+        ))
+        assertTrue(plan.sendsSession)
+        runBlocking { f.transport.fetch(plan, f.directory) }.use { assertEquals("%PDF-final", it.file.readText()) }
+        val first = checkNotNull(f.server.takeRequest(1, TimeUnit.SECONDS))
+        val second = checkNotNull(f.server.takeRequest(1, TimeUnit.SECONDS))
+        val third = checkNotNull(f.server.takeRequest(1, TimeUnit.SECONDS))
+        assertEquals("sid=synthetic", first.headers["Cookie"])
+        assertNull(second.headers["Cookie"])
+        assertNull(third.headers["Cookie"])
+    }
+
+    @Test fun redirectChainBrowserCookieInvariantHoldsAcrossRandomizedHops() = multiHostFixture { f ->
+        val rng = java.util.Random(470638L)
+        val origins = listOf(
+            "https://download.example" to true,
+            "https://download.example:4443" to false,
+            "https://download.example:8443" to false,
+            "https://other.example" to false,
+        )
+        repeat(30) { caseIndex ->
+            val hopCount = 1 + rng.nextInt(4)
+            val chain = List(hopCount) { origins[rng.nextInt(origins.size)] }
+            val provideCookies = rng.nextBoolean()
+            val cookies = if (provideCookies) CookieLookup { "sid=synthetic" } else null
+            for (i in 0 until hopCount - 1) {
+                val nextUrl = "${chain[i + 1].first}/hop-$caseIndex-${i + 1}"
+                f.server.enqueue(MockResponse.Builder().code(302).addHeader("Location", nextUrl).build())
+            }
+            f.server.enqueue(MockResponse.Builder().code(200).addHeader("Content-Type", "application/pdf").body("%PDF").build())
+            val plan = checkNotNull(DocumentDownloadPlan.create(
+                "https://download.example/page", "${chain[0].first}/hop-$caseIndex-0", "test.pdf",
+                "application/pdf", -1, "Fixture", cookies,
+            ))
+            runBlocking { f.transport.fetch(plan, f.directory) }.close()
+            var stillSameSite = plan.sendsSession
+            for (i in 0 until hopCount) {
+                stillSameSite = stillSameSite && chain[i].second
+                val req = checkNotNull(f.server.takeRequest(1, TimeUnit.SECONDS))
+                if (stillSameSite) {
+                    assertEquals("case=$caseIndex hop=$i", "sid=synthetic", req.headers["Cookie"])
+                } else {
+                    assertNull("case=$caseIndex hop=$i", req.headers["Cookie"])
+                }
+            }
+        }
+    }
+
     @Test fun anotherSiteDoesNotReceiveThePageCookies() = fixture { f ->
         f.server.enqueue(MockResponse.Builder().code(200).addHeader("Content-Type", "application/pdf").body("%PDF").build())
         val plan = f.plan(page = "https://portal.example/page", cookies = CookieLookup { "sid=synthetic" })
         runBlocking { f.transport.fetch(plan, f.directory) }.close()
         val request = checkNotNull(f.server.takeRequest(1, TimeUnit.SECONDS))
         assertNull(request.headers["Cookie"]); assertEquals("https://portal.example/", request.headers["Referer"])
+    }
+    @Test fun methodPreservingRedirectKeepsFormOnlyForTheApprovedOrigin() = fixture { f ->
+        for (code in listOf(307, 308)) {
+            for (target in listOf("https://other.example/file", "https://download.example:8443/file")) {
+                val before = f.server.requestCount
+                f.server.enqueue(MockResponse.Builder().code(code).addHeader("Location", target).build())
+                val form = checkNotNull(FormSubmission.encode(null, "UTF-8", listOf(FormEntry.Text("field", "fixture"))))
+                val plan = f.plan(form = form)
+                try {
+                    val failure = assertThrows(DocumentDownloadException::class.java) {
+                        runBlocking { f.transport.fetch(plan, f.directory) }
+                    }
+                    assertEquals(DocumentDownloadProblem.REDIRECT, failure.problem)
+                    assertEquals(before + 1, f.server.requestCount)
+                } finally { plan.discard() }
+            }
+            f.server.enqueue(MockResponse.Builder().code(code).addHeader("Location", "/same-origin").build())
+            f.server.enqueue(MockResponse.Builder().code(200).body("document").build())
+            val form = checkNotNull(FormSubmission.encode(null, "UTF-8", listOf(FormEntry.Text("field", "fixture"))))
+            val plan = f.plan(form = form)
+            try { runBlocking { f.transport.fetch(plan, f.directory) }.close() } finally { plan.discard() }
+            // Drain the two rejected redirects' first requests and the successful pair.
+            repeat(3) { assertNotNull(f.server.takeRequest(1, TimeUnit.SECONDS)) }
+            val final = checkNotNull(f.server.takeRequest(1, TimeUnit.SECONDS))
+            assertEquals("POST", final.method)
+            assertEquals("/same-origin", final.target)
+        }
+    }
+
+    @Test fun alternatePortRedirectSendsNoCookiesAndOnlyThePageOriginAsReferrer() = fixture { f ->
+        f.server.enqueue(MockResponse.Builder().code(302).addHeader("Location", "https://download.example:8443/receipt")
+            .addHeader("Set-Cookie", "hop=one; Secure").build())
+        f.server.enqueue(MockResponse.Builder().code(200).body("document").build())
+        val plan = f.plan(page = "https://download.example/private", cookies = CookieLookup { "session=one" })
+        runBlocking { f.transport.fetch(plan, f.directory) }.close()
+        assertNotNull(f.server.takeRequest(1, TimeUnit.SECONDS))
+        val second = checkNotNull(f.server.takeRequest(1, TimeUnit.SECONDS))
+        assertNull(second.headers["Cookie"])
+        assertEquals("https://download.example/", second.headers["Referer"])
     }
     @Test fun confirmedFormIsResubmittedOnceWithItsOriginAndBody() = fixture { f ->
         f.server.enqueue(MockResponse.Builder().code(303).addHeader("Location", "/justificante.pdf").build())
@@ -201,28 +310,45 @@ class DocumentDownloadTransportTest {
         } finally { StagedDocument.abandon(live); dir.deleteRecursively() }
     }
 
-    private class Fixture(val server: MockWebServer, val trusted: HandshakeCertificates) {
+    private fun multiHostFixture(block: (Fixture) -> Unit) {
+        val hosts = setOf("download.example", "other.example")
+        val certBuilder = HeldCertificate.Builder().commonName("download.example")
+        hosts.forEach { certBuilder.addSubjectAlternativeName(it) }
+        val certificate = certBuilder.build()
+        val served = HandshakeCertificates.Builder().heldCertificate(certificate).build()
+        val trusted = HandshakeCertificates.Builder().addTrustedCertificate(certificate.certificate).build()
+        val server = MockWebServer(); server.useHttps(served.sslSocketFactory()); server.start(InetAddress.getByName("127.0.0.1"), 0)
+        val fixture = Fixture(server, trusted, hosts)
+        try { block(fixture) } finally { server.close(); fixture.directory.deleteRecursively() }
+    }
+
+    private class Fixture(
+        val server: MockWebServer,
+        val trusted: HandshakeCertificates,
+        private val allowedHosts: Set<String> = setOf("download.example"),
+    ) {
         val directory = Files.createTempDirectory("document-test-").toFile()
         val dns = object : Dns {
             override fun lookup(hostname: String): List<InetAddress> {
-                check(hostname == "download.example")
+                check(hostname in allowedHosts)
                 return listOf(InetAddress.getByName("127.0.0.1"))
             }
         }
-        val dispatcher = Dispatcher()
+        lateinit var dispatcher: Dispatcher
+            private set
         val transport = DocumentDownloadTransport(dns = dns, clientBuilder = {
-            OkHttpClient.Builder().dispatcher(dispatcher).sslSocketFactory(trusted.sslSocketFactory(), trusted.trustManager)
+            OkHttpClient.Builder().dispatcher(Dispatcher().also { dispatcher = it })
+                .sslSocketFactory(trusted.sslSocketFactory(), trusted.trustManager)
+                .addInterceptor { chain ->
+                    val request = chain.request()
+                    chain.proceed(request.newBuilder().url(request.url.newBuilder().port(server.port).build()).build())
+                }
         }, trustManager = { trusted.trustManager },
             // The fixture server cannot listen on 443; only the port is relaxed.
-            admit = { it.isHttps && it.host == "download.example" })
+            admit = { it.isHttps && it.host in allowedHosts })
         fun plan(path: String = "/download", cookies: CookieLookup? = null, page: String = "https://download.example/",
             form: FormSubmission? = null, identity: ClientTlsIdentity? = null): DocumentDownloadPlan {
-            // Public entry admission supports 443 only. The test changes only
-            // the private transport fixture URL, not public caller policy.
-            val result = checkNotNull(DocumentDownloadPlan.create(page, "https://download.example$path", "test.pdf", "application/pdf", -1, "Fixture", cookies, form, identity))
-            val url = java.net.URI("https://download.example:${server.port}$path")
-            val field = DocumentDownloadPlan::class.java.getDeclaredField("url"); field.isAccessible = true; field.set(result, url)
-            return result
+            return checkNotNull(DocumentDownloadPlan.create(page, "https://download.example$path", "test.pdf", "application/pdf", -1, "Fixture", cookies, form, identity))
         }
     }
     private fun identity(held: HeldCertificate) = UnlockedIdentity(held.keyPair.private, held.certificate, listOf(held.certificate),

@@ -35,8 +35,8 @@ class BrowserDownloadRouteTest {
     }
 
     @Test
-    fun unobservedRedirectTargetUsesGet() {
-        assertEquals(BrowserDownloadRoute.GET,
+    fun unknownRedirectMethodRequiresNewEvidence() {
+        assertEquals(BrowserDownloadRoute.UNSUPPORTED,
             selectBrowserDownloadRoute("https://download.synthetic.example/redirected.pdf", null))
     }
 

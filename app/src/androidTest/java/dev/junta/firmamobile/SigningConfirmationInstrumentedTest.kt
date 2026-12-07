@@ -26,8 +26,9 @@ import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performTextInput
-import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.isEnabled
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -46,6 +47,7 @@ import java.io.FileInputStream
 import java.io.InputStream
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
@@ -79,34 +81,47 @@ class SigningConfirmationInstrumentedTest {
                             .fetchSemanticsNodes().isNotEmpty()
                     }
                     rule.onNodeWithContentDescription(strings.getString(R.string.certificate_password))
-                        .performScrollTo().performTextInput(TEST_PASSPHRASE)
+                        .performScrollTo().performSemanticsAction(SemanticsActions.SetText) { it(AnnotatedString(TEST_PASSPHRASE)) }
                     rule.onNodeWithText(strings.getString(R.string.unlock_certificate)).performScrollTo().performClick()
                     waitForText(strings.getString(R.string.continue_to_portal))
                     rule.onNodeWithText(strings.getString(R.string.continue_to_portal)).performScrollTo().performClick()
                     waitForText(strings.getString(R.string.catalog_title))
                     openOvorionPortal(portalId = "diputacion-badajoz-portal")
                     waitForWebView(scenario)
+                    val intercepted = AtomicBoolean(false)
+                    val finished = AtomicBoolean(false)
                     scenario.onActivity {
                         checkNotNull(findWebView(it.window.decorView)).apply {
                             stopLoading()
-                            loadDataWithBaseURL(
-                                BADAJOZ_LOGIN_URL, SYNTHETIC_BADAJOZ_LOGIN, "text/html", "UTF-8", BADAJOZ_LOGIN_URL,
+                            webViewClient = PublicBrowserInstrumentedTest.LocalResponseClient(
+                                webViewClient, BADAJOZ_LOGIN_URL, finished, intercepted, SYNTHETIC_BADAJOZ_LOGIN,
                             )
+                            loadUrl(BADAJOZ_LOGIN_URL)
                         }
                     }
                     waitForWebViewTitle(scenario, SIGN_READY_TITLE)
+                    rule.waitUntil(timeoutMillis = 15_000) { finished.get() && intercepted.get() }
+                    // The initial catalog launch may have failed before the offline page took over.
+                    // The recipe's terminal-error guard should monitor this fixture's navigation.
+                    scenario.onActivity { (it.application as JuntaFirmaApplication).sanitizedLogger.clear() }
                     RealE2eInstrumentedTest().clickExactButton(
                         scenario, BADAJOZ_LOGIN_URL, "firmar", "Certificado digital", null,
                         "pulsarFirmarIdentificate();", waitForBadajozSignHook = true,
                     )
                     lateinit var signing: SigningOrchestrator
-                    rule.waitUntil(timeoutMillis = 15_000) {
-                        scenario.onActivity {
-                            signing = MainActivity::class.java.getDeclaredField("signing")
-                                .apply { isAccessible = true }.get(it) as SigningOrchestrator
+                    scenario.onActivity {
+                        signing = MainActivity::class.java.getDeclaredField("signing")
+                            .apply { isAccessible = true }.get(it) as SigningOrchestrator
+                    }
+                    try {
+                        rule.waitUntil(timeoutMillis = 15_000) {
+                            signing.visibleState(signing.ordinaryState.value, signing.batchState.value) is
+                                SigningUiState.AwaitingConfirmation
                         }
-                        signing.visibleState(signing.ordinaryState.value, signing.batchState.value) is
-                            SigningUiState.AwaitingConfirmation
+                    } catch (timeout: androidx.compose.ui.test.ComposeTimeoutException) {
+                        val records = (activity.application as JuntaFirmaApplication).sanitizedLogger.snapshot()
+                        throw AssertionError("Synthetic Badajoz consent missing. State=" +
+                            signing.ordinaryState.value.javaClass.simpleName + " " + records.takeLast(16), timeout)
                     }
                     val pending = signing.ordinaryState.value as SigningUiState.AwaitingConfirmation
                     rule.onNodeWithTag("signing-confirmation").assertIsDisplayed()
@@ -162,7 +177,7 @@ val strings = checkNotNull(activityContext).resources
                     }
                     rule.onNodeWithContentDescription(strings.getString(R.string.certificate_password))
                         .performScrollTo()
-                        .performTextInput(TEST_PASSPHRASE)
+                        .performSemanticsAction(SemanticsActions.SetText) { it(AnnotatedString(TEST_PASSPHRASE)) }
                     rule.onNodeWithText(strings.getString(R.string.unlock_certificate))
                         .performScrollTo()
                         .performClick()
@@ -233,57 +248,26 @@ val strings = checkNotNull(activityContext).resources
             )
             TestCertificateDependencies.install(repository, CertificateSession()).use {
                 ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-var activityContext: android.content.Context? = null
-scenario.onActivity { activityContext = it }
-val strings = checkNotNull(activityContext).resources
+                    val strings = InstrumentationRegistry.getInstrumentation().targetContext.resources
                     waitForText(strings.getString(R.string.browse_without_certificate))
                     rule.onNodeWithText(strings.getString(R.string.browse_without_certificate))
                         .performScrollTo().performClick()
                     waitForText(strings.getString(R.string.catalog_title))
-                    // The QA smoke OPEN command deliberately requires an
-                    // unlocked identity. Exercise the real catalog UI here.
-                    rule.onNode(hasScrollToIndexAction()).performScrollToIndex(2)
-                    rule.onNodeWithTag("public-web-address").performTextReplacement("Ovorion")
-                    // Catalog search combines DataStore preferences with input
-                    // asynchronously. Await the resolved state, not only the
-                    // editable text; opening an empty transitional list races it.
-                    var observedSearch = ""
-                    var resolvedItems = 0
-                    try {
-                        rule.waitUntil(timeoutMillis = 15_000) {
-                            var ready = false
-                            scenario.onActivity { activity ->
-                                val state = androidx.lifecycle.ViewModelProvider(activity)
-                                    .get(dev.junta.firmamobile.catalog.PortalCatalogViewModel::class.java).state.value
-                                observedSearch = state.searchText
-                                resolvedItems = state.sections.sumOf { it.items.size }
-                                ready = state.searchText == "Ovorion" && state.sections.any { section ->
-                                    section.items.any { it.portalId.value == OVORION_PORTAL_ID }
-                                }
-                            }
-                            ready
-                        }
-                    } catch (_: androidx.compose.ui.test.ComposeTimeoutException) {
-                        fail("Synthetic catalog query not resolved: query=$observedSearch itemCount=$resolvedItems")
+                    // This test owns both the page and the TLS callback. Start with a
+                    // reserved hostname so loading a live portal cannot change the window.
+                    val origin = "https://tls-fixture.invalid"
+                    scenario.onActivity { activity ->
+                        androidx.lifecycle.ViewModelProvider(activity)
+                            .get(dev.junta.firmamobile.catalog.PortalCatalogViewModel::class.java)
+                            .updateSearchText("$origin/start")
                     }
-                    rule.waitForIdle()
-                    // Hide the search IME before scrolling; text-node index 0
-                    // was unstable while insets and merged semantics changed.
-                    androidx.test.espresso.Espresso.closeSoftKeyboard()
-                    rule.waitForIdle()
-                    val openTag = "catalog-open-$OVORION_PORTAL_ID"
-                    rule.onNode(hasScrollToIndexAction()).performScrollToNode(hasTestTag(openTag))
-                    rule.waitUntil(timeoutMillis = 10_000) {
-                        rule.onAllNodesWithTag(openTag).fetchSemanticsNodes().size == 1
-                    }
-                    rule.onNodeWithTag(openTag).assertIsDisplayed().performClick()
+                    rule.onNode(hasScrollToIndexAction()).performScrollToNode(hasTestTag("public-web-open-confirm"))
+                    rule.onNodeWithTag("public-web-open-confirm").assertIsEnabled().performClick()
                     waitForWebView(scenario)
                     var original: WebView? = null
                     val fixtureFinished = java.util.concurrent.atomic.AtomicBoolean(false)
                     val fixtureIntercepted = java.util.concurrent.atomic.AtomicBoolean(false)
-                    val fixtureUrl = checkNotNull(dev.junta.firmamobile.profile.BuiltInSiteProfiles.qaRegistry
-                        .profile(dev.junta.firmamobile.profile.ProfileId("junta-andalucia")))
-                        .startUrl.resolve("/__firmamobile_tls_fixture__").toASCIIString()
+                    val fixtureUrl = "$origin/retained-form"
                     scenario.onActivity { activity ->
                         original = checkNotNull(findWebView(activity.window.decorView)).apply {
                             stopLoading()
@@ -350,7 +334,7 @@ val strings = checkNotNull(activityContext).resources
                     }
                     rule.onNodeWithTag("interactive-client-auth-unlock").assertIsDisplayed().performClick()
                     rule.onNodeWithContentDescription(strings.getString(R.string.certificate_password))
-                        .performScrollTo().performTextInput(TEST_PASSPHRASE)
+                        .performScrollTo().performSemanticsAction(SemanticsActions.SetText) { it(AnnotatedString(TEST_PASSPHRASE)) }
                     rule.onNodeWithText(strings.getString(R.string.unlock_certificate)).performScrollTo().performClick()
                     waitForText(strings.getString(R.string.continue_to_portal))
                     scenario.onActivity { activity ->
@@ -402,7 +386,7 @@ val strings = checkNotNull(activityContext).resources
                     // The QA smoke OPEN command deliberately requires an
                     // unlocked identity. Exercise the real catalog UI here.
                     rule.onNode(hasScrollToIndexAction()).performScrollToIndex(2)
-                    rule.onNodeWithTag("public-web-address").performTextReplacement("Ovorion")
+                    rule.onNodeWithTag("public-web-address").performSemanticsAction(SemanticsActions.SetText) { it(AnnotatedString("Ovorion")) }
                     // Catalog search combines DataStore preferences with input
                     // asynchronously. Await the resolved state, not only the
                     // editable text; opening an empty transitional list races it.
@@ -495,7 +479,7 @@ val strings = checkNotNull(activityContext).resources
                     }
                     rule.onNodeWithTag("native-afirma-unlock").assertIsDisplayed().performClick()
                     rule.onNodeWithContentDescription(strings.getString(R.string.certificate_password))
-                        .performScrollTo().performTextInput(TEST_PASSPHRASE)
+                        .performScrollTo().performSemanticsAction(SemanticsActions.SetText) { it(AnnotatedString(TEST_PASSPHRASE)) }
                     rule.onNodeWithText(strings.getString(R.string.unlock_certificate)).performScrollTo().performClick()
                     waitForText(strings.getString(R.string.continue_to_portal))
                     scenario.onActivity { activity ->
@@ -552,7 +536,7 @@ val strings = checkNotNull(activityContext).resources
                     }
                     rule.onNodeWithContentDescription(strings.getString(R.string.certificate_password))
                         .performScrollTo()
-                        .performTextInput(TEST_PASSPHRASE)
+                        .performSemanticsAction(SemanticsActions.SetText) { it(AnnotatedString(TEST_PASSPHRASE)) }
                     rule.onNodeWithText(strings.getString(R.string.unlock_certificate))
                         .performScrollTo()
                         .performClick()

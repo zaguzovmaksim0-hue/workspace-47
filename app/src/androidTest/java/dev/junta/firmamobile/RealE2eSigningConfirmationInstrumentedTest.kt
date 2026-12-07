@@ -16,6 +16,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.onClick
@@ -87,6 +89,8 @@ class RealE2eSigningConfirmationInstrumentedTest {
         val renderedFrames = AtomicInteger()
         val calls = AtomicInteger()
         val composed = CountDownLatch(1)
+        val dialogLayout = CountDownLatch(1)
+        val fixtureWindow = AtomicReference<android.view.View>()
         ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
             lateinit var activity: ComponentActivity
             scenario.onActivity {
@@ -108,7 +112,11 @@ class RealE2eSigningConfirmationInstrumentedTest {
                                     modifier = Modifier.testTag("signing-confirmation"),
                                     onDismissRequest = {},
                                     confirmButton = {
-                                        Column {
+                                        val view = LocalView.current
+                                        Column(Modifier.onGloballyPositioned {
+                                            fixtureWindow.set(view)
+                                            dialogLayout.countDown()
+                                        }) {
                                             repeat(if (case == "duplicate") 2 else 1) {
                                                 Box(Modifier.size(64.dp)
                                                     .testTag("signing-confirmation-confirm").semantics {
@@ -134,6 +142,16 @@ class RealE2eSigningConfirmationInstrumentedTest {
                 }
             }
             assertTrue(composed.await(5, TimeUnit.SECONDS))
+            if (case in setOf("disabled", "duplicate", "no-action", "false-callback")) {
+                assertTrue("Fixture dialog did not lay out: $case", dialogLayout.await(8, TimeUnit.SECONDS))
+                val focusDeadline = android.os.SystemClock.elapsedRealtime() + 5_000
+                var focused = false
+                while (!focused && android.os.SystemClock.elapsedRealtime() < focusDeadline) {
+                    scenario.onActivity { focused = fixtureWindow.get().hasWindowFocus() }
+                    if (!focused) android.os.SystemClock.sleep(30)
+                }
+                assertTrue("Fixture dialog did not receive focus: $case", focused)
+            }
             // Changed before probing: a timed post raced the frame-clocked consent arming on slow emulators.
             when (case) {
                 "expired" -> state.set(SigningUiState.Failed(requestId, SigningErrorCode.REQUEST_EXPIRED))
@@ -158,7 +176,7 @@ class RealE2eSigningConfirmationInstrumentedTest {
                         if (case == "ui-query-failed") error("synthetic-private-diagnostic")
                         ownsRequest.get()
                     },
-                    timeoutMillis = if (case == "confirm") 5_000 else 1_500,
+                    timeoutMillis = if (case in setOf("no-dialog", "covered")) 1_500 else 5_000,
                 )
             } finally {
                 scenario.onActivity { covering?.dismiss() }

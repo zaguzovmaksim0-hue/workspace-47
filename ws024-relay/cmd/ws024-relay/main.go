@@ -18,6 +18,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -333,36 +334,59 @@ func buildApplication(config cliConfig, auditWriter io.Writer) (*application, er
 	return &application{listen: config.listen, server: server}, nil
 }
 
-func serve(ctx context.Context, listener net.Listener, server connectionServer) error {
+func serve(ctx context.Context, listener net.Listener, server connectionServer) (retErr error) {
 	if ctx == nil || listener == nil || server == nil {
 		return errServe
 	}
-	stopClose := context.AfterFunc(ctx, func() { _ = listener.Close() })
+	sessionsCtx, cancel := context.WithCancelCause(ctx)
+	stopClose := context.AfterFunc(sessionsCtx, func() { _ = listener.Close() })
 	defer stopClose()
+	var auditFailed atomic.Bool
 	var sessions sync.WaitGroup
-	defer sessions.Wait()
+	defer func() {
+		cancel(nil)
+		sessions.Wait()
+		if auditFailed.Load() {
+			retErr = relay.ErrServerAudit
+		}
+	}()
+	stopped := func() error {
+		if auditFailed.Load() || errors.Is(context.Cause(sessionsCtx), relay.ErrServerAudit) {
+			return relay.ErrServerAudit
+		}
+		return nil
+	}
 	slots := make(chan struct{}, maxActiveConnections)
 
 	for {
 		select {
 		case slots <- struct{}{}:
-		case <-ctx.Done():
-			return nil
+		case <-sessionsCtx.Done():
+			return stopped()
 		}
 
 		connection, err := listener.Accept()
 		if err != nil {
 			<-slots
-			if ctx.Err() != nil {
-				return nil
+			if sessionsCtx.Err() != nil {
+				return stopped()
 			}
 			return errServe
+		}
+		if sessionsCtx.Err() != nil {
+			_ = connection.Close()
+			<-slots
+			return stopped()
 		}
 		sessions.Add(1)
 		go func() {
 			defer sessions.Done()
 			defer func() { <-slots }()
-			_ = server.ServeConn(ctx, connection)
+			if err := server.ServeConn(sessionsCtx, connection); errors.Is(err, relay.ErrServerAudit) {
+				auditFailed.Store(true)
+				cancel(relay.ErrServerAudit)
+				_ = listener.Close()
+			}
 		}()
 	}
 }
@@ -387,7 +411,11 @@ func main() {
 	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer cancel()
 	if err := run(ctx, os.Args[1:], os.Stdout); err != nil {
-		_, _ = fmt.Fprintln(os.Stderr, "ws024-relay: startup failed")
+		if errors.Is(err, relay.ErrServerAudit) {
+			_, _ = fmt.Fprintln(os.Stderr, "ws024-relay: audit unavailable")
+		} else {
+			_, _ = fmt.Fprintln(os.Stderr, "ws024-relay: service failed")
+		}
 		os.Exit(1)
 	}
 }

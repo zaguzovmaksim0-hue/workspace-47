@@ -24,8 +24,19 @@ capture_state() {
 finish() {
   local status=$?
   trap - EXIT
+  set +e
+  if [[ -n "${launcher_monitor_pid:-}" ]]; then
+    kill "$launcher_monitor_pid" 2>/dev/null || true
+    wait "$launcher_monitor_pid" 2>/dev/null || true
+  fi
   printf 'test_exit_code=%s\n' "$status" >> "$state_dir/source.txt"
   capture_state after
+  if (( status != 0 )); then
+    # Retain host-side evidence even when the emulator itself has disappeared.
+    free -m > "$state_dir/after-host-memory.txt" 2>&1 || true
+    cat /sys/fs/cgroup/memory.events > "$state_dir/after-memory-events.txt" 2>/dev/null || true
+    timeout 5s sudo -n dmesg --color=never 2>/dev/null | grep -iE 'out of memory|oom-kill|killed process|segfault.*(qemu|emulator)|(qemu|emulator).*segfault' | tail -30 > "$state_dir/after-emulator-kernel.txt" || true
+  fi
   exit "$status"
 }
 trap finish EXIT
@@ -37,6 +48,7 @@ capture_state before
 # unchanged; no production permission or security check is disabled.
 adb -e shell svc power stayon true
 adb -e shell settings put system screen_off_timeout 2147483647
+adb -e shell settings put system show_password 0
 adb -e shell input keyevent KEYCODE_WAKEUP
 adb -e shell wm dismiss-keyguard
 for attempt in {1..10}; do
@@ -52,9 +64,35 @@ adb -e shell settings get system screen_off_timeout > "$state_dir/screen-off-tim
 adb -e shell settings get global stay_on_while_plugged_in > "$state_dir/stay-on.txt"
 capture_state ready
 
-# Do not mask the Gradle exit status. The sole synthetic-run exclusion is the
-# separate manual-only credential-gated RealE2eInstrumentedTest, which is run
-# by scripts/ci/run-real-e2e.sh; all synthetic tests and real exit codes remain.
-# Diagnostics run on both success and failure so a lost-focus regression can be
-# investigated directly.
-./gradlew connectedQaAndroidTest -Pandroid.testInstrumentationRunnerArguments.notClass=dev.junta.firmamobile.RealE2eInstrumentedTest --no-daemon --console=plain
+# The Google APIs image can leave its own launcher ANR window in front of every
+# subsequent test Activity. Recover only this identified system package.
+clear_launcher_anr() {
+  local focus
+  focus=$(timeout 5s adb -e shell 'dumpsys window | grep mCurrentFocus') || return 0
+  if [[ "$focus" =~ mCurrentFocus=Window\{[[:xdigit:]]+[[:space:]]u0[[:space:]]Application[[:space:]]Not[[:space:]]Responding:[[:space:]]com\.google\.android\.apps\.nexuslauncher\} ]]; then
+    printf '%s %s\n' "$(date -u +%FT%TZ)" "$focus" >> "$state_dir/launcher-anr.txt"
+    timeout 5s adb -e shell am force-stop --user 0 com.google.android.apps.nexuslauncher || true
+  fi
+}
+clear_launcher_anr
+(
+  sleep_pid=
+  trap '[[ -n "$sleep_pid" ]] && kill "$sleep_pid" 2>/dev/null || true; exit 0' TERM INT
+  while :; do
+    sleep 3 &
+    sleep_pid=$!
+    wait "$sleep_pid" || break
+    clear_launcher_anr
+  done
+) > "$state_dir/launcher-monitor.txt" 2>&1 &
+launcher_monitor_pid=$!
+
+# AndroidJUnitRunner partitions the same complete suite over fresh devices. Only the
+# manual real-credential class is excluded. No failing test class or method is filtered.
+shard_args=()
+if [[ -n "${W47_INSTRUMENTATION_SHARD:-}" ]]; then
+  [[ "$W47_INSTRUMENTATION_SHARD" =~ ^[012]$ ]] || exit 64
+  shard_args+=("-Pandroid.testInstrumentationRunnerArguments.numShards=3"
+    "-Pandroid.testInstrumentationRunnerArguments.shardIndex=$W47_INSTRUMENTATION_SHARD")
+fi
+./gradlew connectedQaAndroidTest -Pandroid.testInstrumentationRunnerArguments.notClass=dev.junta.firmamobile.RealE2eInstrumentedTest "${shard_args[@]}" --no-daemon --console=plain

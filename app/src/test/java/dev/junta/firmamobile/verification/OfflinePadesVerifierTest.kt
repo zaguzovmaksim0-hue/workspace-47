@@ -68,7 +68,7 @@ class OfflinePadesVerifierTest {
         val unsigned = OfflinePadesVerifier.verify(fixture())
         assertEquals(OfflineCmsStatus.INVALID, unsigned.status)
         assertTrue(unsigned.document!!.signatures.isEmpty())
-        assertEquals(OfflineCmsStatus.LIMIT_EXCEEDED, OfflinePadesVerifier.verify(ByteArray(2_097_153)).status)
+        assertEquals(OfflineCmsStatus.LIMIT_EXCEEDED, OfflinePadesVerifier.verify(ByteArray(OfflinePadesVerifier.MAX_BYTES + 1)).status)
     }
 
     @Test fun malformedRangeAndHiddenOldFieldFailClosed() {

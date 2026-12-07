@@ -12,7 +12,7 @@ internal object DownloadPageScript {
   'use strict';
   try {
     if (window.top !== window || location.protocol !== 'https:' || window.__firmaMobileDownloads) return;
-    var MAX = ${DocumentDownloadPlan.MAX_BYTES}, MAX_FORM = ${FormSubmission.MAX_BODY}, AGE = 60000;
+    var MAX = ${DocumentDownloadPlan.MAX_BYTES}, MAX_FORM = ${FormSubmission.MAX_BODY}, AGE = 120000;
     var blobs = new Map(), held = 0, names = new Map(), reads = new Map(), lastForm = null;
     function forget(url) {
       var blob = blobs.get(url);

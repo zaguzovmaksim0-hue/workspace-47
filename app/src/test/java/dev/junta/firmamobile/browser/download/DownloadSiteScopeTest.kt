@@ -31,6 +31,7 @@ class DownloadSiteScopeTest {
     @Test fun publicSuffixIsNotASharedSite() {
         val plan = DocumentDownloadPlan.create("https://uno.gob.es/p", "https://dos.gob.es/f", "a.pdf", null, 1, "agent", lookup)!!
         assertFalse(plan.sameSite); assertFalse(plan.sendsSession)
+        assertNull(plan.cookies)
         assertEquals("uno.gob.es", DocumentDownloadPlan.site("uno.gob.es"))
     }
 }

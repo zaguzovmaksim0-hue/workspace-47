@@ -172,9 +172,15 @@ class UniversalCatalogBrowserInstrumentedTest {
                 rule.onNodeWithText(strings.getString(R.string.browser_site_information)).performClick()
                 rule.onNodeWithTag("public-browsing-notice").assertIsDisplayed()
                 rule.onNodeWithTag("browser-site-information-close").performClick()
-                offer(view, scenario, "afirma://unsupported")
-                rule.onNodeWithText(strings.getString(R.string.native_afirma_unsupported)).assertIsDisplayed()
-                rule.onNodeWithText("Modo específico del portal").assertDoesNotExist()
+                // A recognized operation with an unsupported parameter reaches the native fallback.
+                offer(view, scenario, "afirma://sign?unsupportedfixture=1")
+                val refusal = strings.getString(R.string.native_afirma_unsupported)
+                rule.waitUntil(timeoutMillis = 5_000) {
+                    rule.onAllNodes(androidx.compose.ui.test.hasText(refusal)).fetchSemanticsNodes().isNotEmpty()
+                }
+                rule.onNodeWithText(refusal).assertIsDisplayed()
+                rule.onNodeWithText(strings.getString(R.string.native_afirma_close)).performClick()
+                assertEquals("\"undefined\"", evaluate(view, "typeof window.JuntaFirmaMobile"))
                 scenario.onActivity { assertSame(view, findWebView(it.window.decorView)) }
                 return@use
             }

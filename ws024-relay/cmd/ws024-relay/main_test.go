@@ -22,6 +22,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/zaguzovmaksim0-hue/workspace-47/ws024-relay/internal/relay"
 )
 
 func TestParseConfigRequiresExplicitListenTLSAndCredentials(t *testing.T) {
@@ -322,6 +324,106 @@ func TestServeBoundsPreAuthenticationConnections(t *testing.T) {
 	}
 	if got := server.maxActive.Load(); got > int32(maxActiveConnections) {
 		t.Fatalf("maximum active connections = %d, cap = %d", got, maxActiveConnections)
+	}
+}
+
+type serveConnectionFunc func(context.Context, net.Conn) error
+
+func (f serveConnectionFunc) ServeConn(ctx context.Context, conn net.Conn) error { return f(ctx, conn) }
+
+func TestAuditFailureStopsAcceptingAndJoinsActiveSessions(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+	defer cancel()
+	var calls atomic.Int32
+	ready := make(chan struct{})
+	exited := make(chan struct{})
+	server := serveConnectionFunc(func(ctx context.Context, conn net.Conn) error {
+		defer conn.Close()
+		switch calls.Add(1) {
+		case 1:
+			close(ready)
+			<-ctx.Done()
+			close(exited)
+			return ctx.Err()
+		case 2:
+			return errors.New("single session ended")
+		default:
+			return errors.Join(errors.New("session ended"), relay.ErrServerAudit)
+		}
+	})
+	done := make(chan error, 1)
+	go func() { done <- serve(ctx, listener, server) }()
+	for i := 0; i < 3; i++ {
+		conn, err := net.DialTimeout("tcp", listener.Addr().String(), time.Second)
+		if err != nil {
+			t.Fatal(err)
+		}
+		conn.Close()
+		if i == 0 {
+			select {
+			case <-ready:
+			case <-ctx.Done():
+				t.Fatal("missing first session")
+			}
+		}
+	}
+	select {
+	case err := <-done:
+		if !errors.Is(err, relay.ErrServerAudit) {
+			t.Fatalf("missing audit failure: %v", err)
+		}
+		select {
+		case <-exited:
+		default:
+			t.Fatal("active session was not joined")
+		}
+	case <-ctx.Done():
+		t.Fatal("audit failure did not stop listener")
+	}
+}
+
+func TestAuditFailureSurvivesCompetingParentCancellation(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	parentCtx, cancelParent := context.WithCancel(context.Background())
+	defer cancelParent()
+	ready := make(chan struct{})
+	server := serveConnectionFunc(func(ctx context.Context, conn net.Conn) error {
+		defer conn.Close()
+		close(ready)
+		<-ctx.Done()
+		return errors.Join(ctx.Err(), relay.ErrServerAudit)
+	})
+	done := make(chan error, 1)
+	go func() { done <- serve(parentCtx, listener, server) }()
+
+	conn, err := net.DialTimeout("tcp", listener.Addr().String(), time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	select {
+	case <-ready:
+	case <-time.After(2 * time.Second):
+		t.Fatal("session never started")
+	}
+	// Cancel parent before audit error is returned during session drain.
+	cancelParent()
+	select {
+	case err := <-done:
+		if !errors.Is(err, relay.ErrServerAudit) {
+			t.Fatalf("expected ErrServerAudit to survive parent cancellation, got %v", err)
+		}
+	case <-time.After(4 * time.Second):
+		t.Fatal("serve did not finish after parent cancellation")
 	}
 }
 
