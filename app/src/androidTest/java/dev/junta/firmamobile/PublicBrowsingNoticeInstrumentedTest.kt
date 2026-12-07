@@ -55,8 +55,8 @@ class PublicBrowsingNoticeInstrumentedTest {
             lateinit var title: String
             lateinit var explanation: String
             scenario.onActivity { activity ->
-                title = activity.getString(R.string.public_browsing_title)
-                explanation = activity.getString(R.string.public_browsing_explanation)
+                title = activity.getString(R.string.browser_consent_title)
+                explanation = activity.getString(R.string.browser_consent_explanation)
                 activity.setContent {
                     val density = LocalDensity.current
                     CompositionLocalProvider(

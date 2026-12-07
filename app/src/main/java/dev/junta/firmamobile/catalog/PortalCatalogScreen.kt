@@ -1,7 +1,6 @@
 package dev.junta.firmamobile.catalog
 
 import androidx.activity.compose.BackHandler
-import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -40,7 +39,6 @@ import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -81,7 +79,6 @@ import dev.junta.firmamobile.ui.JuntaBackdrop
 import dev.junta.firmamobile.ui.JuntaFieldShape
 import dev.junta.firmamobile.ui.JuntaIconBubble
 import dev.junta.firmamobile.ui.JuntaMonogram
-import dev.junta.firmamobile.ui.JuntaPanelShape
 import dev.junta.firmamobile.ui.JuntaPrimaryButton
 import dev.junta.firmamobile.ui.JuntaTone
 import dev.junta.firmamobile.ui.firmaBodyRecess
@@ -107,11 +104,9 @@ fun PortalCatalogScreen(
     onBackToCertificate: () -> Unit,
     onUserMessageShown: () -> Unit,
     onOpenPublicWeb: ((java.net.URI) -> Unit)? = null,
-    onOpenUniversalPortal: ((PortalCatalogItem) -> Unit)? = null,
     onSelectFilter: (PortalCatalogFilter) -> Unit = {},
 ) {
     var regionPickerVisible by rememberSaveable { mutableStateOf(false) }
-    var portalOptions by remember { mutableStateOf<PortalCatalogItem?>(null) }
     val snackbarHostState = remember { SnackbarHostState() }
 
     BackHandler(onBack = onBackToCertificate)
@@ -126,12 +121,10 @@ fun PortalCatalogScreen(
             state = state,
             onSearchTextChange = onSearchTextChange,
             onOpenPublicWeb = onOpenPublicWeb,
-            onOpenUniversalPortal = onOpenUniversalPortal,
             onToggleFavorite = onToggleFavorite,
             onOpenPortal = onOpenPortal,
             onBackToCertificate = onBackToCertificate,
             onChangeRegion = { regionPickerVisible = true },
-            onShowPortalOptions = { portalOptions = it },
             onSelectFilter = onSelectFilter,
         )
         CatalogSnackbarHost(
@@ -143,13 +136,9 @@ fun PortalCatalogScreen(
     CatalogOverlays(
         state = state,
         regionPickerVisible = regionPickerVisible,
-        portalOptions = portalOptions,
         onSelectRegion = onSelectRegion,
         onUseLocation = onUseLocation,
-        onToggleFavorite = onToggleFavorite,
-        onOpenUniversalPortal = onOpenUniversalPortal,
         onDismissRegionPicker = { regionPickerVisible = false },
-        onDismissPortalOptions = { portalOptions = null },
     )
 
     LocationResultDialog(
@@ -175,13 +164,9 @@ fun PortalCatalogScreen(
 private fun CatalogOverlays(
     state: PortalCatalogUiState,
     regionPickerVisible: Boolean,
-    portalOptions: PortalCatalogItem?,
     onSelectRegion: (PortalRegionCode) -> Unit,
     onUseLocation: () -> Unit,
-    onToggleFavorite: (PortalId) -> Unit,
-    onOpenUniversalPortal: ((PortalCatalogItem) -> Unit)?,
     onDismissRegionPicker: () -> Unit,
-    onDismissPortalOptions: () -> Unit,
 ) {
     if (regionPickerVisible) {
         RegionPickerSheet(
@@ -193,17 +178,6 @@ private fun CatalogOverlays(
                 onSelectRegion(region)
                 onDismissRegionPicker()
             },
-        )
-    }
-
-    portalOptions?.let { portal ->
-        PortalOptionsDialog(
-            portal = portal,
-            isFavorite = portal.portalId in state.favoritePortalIds,
-            canOpenUniversalPortal = onOpenUniversalPortal != null && portal.isEnabled,
-            onDismiss = onDismissPortalOptions,
-            onToggleFavorite = onToggleFavorite,
-            onOpenUniversalPortal = onOpenUniversalPortal,
         )
     }
 
@@ -499,12 +473,10 @@ private fun CatalogScreenContent(
     state: PortalCatalogUiState,
     onSearchTextChange: (String) -> Unit,
     onOpenPublicWeb: ((java.net.URI) -> Unit)?,
-    onOpenUniversalPortal: ((PortalCatalogItem) -> Unit)?,
     onToggleFavorite: (PortalId) -> Unit,
     onOpenPortal: (PortalCatalogItem) -> Unit,
     onBackToCertificate: () -> Unit,
     onChangeRegion: () -> Unit,
-    onShowPortalOptions: (PortalCatalogItem) -> Unit,
     onSelectFilter: (PortalCatalogFilter) -> Unit,
 ) {
     val focusManager = LocalFocusManager.current
@@ -552,9 +524,7 @@ private fun CatalogScreenContent(
                 },
                 onToggleFavorite = onToggleFavorite,
                 onOpenPortal = onOpenPortal,
-                onShowPortalOptions = onShowPortalOptions,
             ),
-            showFooterCopy = onOpenUniversalPortal != null,
             onResetFilter = {
                 onSelectFilter(PortalCatalogFilter.ALL)
                 syncedAddress.resetSearch()
@@ -704,7 +674,6 @@ private fun LazyListScope.CatalogResults(
     state: PortalCatalogUiState,
     expandedSectionKeys: Set<String>,
     actions: CatalogSectionActions,
-    showFooterCopy: Boolean,
     onResetFilter: () -> Unit,
 ) {
     when {
@@ -718,9 +687,7 @@ private fun LazyListScope.CatalogResults(
             actions = actions,
         )
     }
-    if (showFooterCopy) {
-        CatalogFooterCopyItem()
-    }
+    CatalogFooterCopyItem()
 }
 
 @Suppress("FunctionNaming")
@@ -802,7 +769,6 @@ private fun LazyListScope.CatalogSection(
                 portal = portal,
                 isFavorite = portal.portalId in favoritePortalIds,
                 onOpen = actions.onOpenPortal,
-                onOptions = actions.onShowPortalOptions,
                 onToggleFavorite = { actions.onToggleFavorite(it.portalId) },
             )
         }
@@ -813,7 +779,6 @@ internal data class CatalogSectionActions(
     val onToggleSection: (String) -> Unit,
     val onToggleFavorite: (PortalId) -> Unit,
     val onOpenPortal: (PortalCatalogItem) -> Unit,
-    val onShowPortalOptions: (PortalCatalogItem) -> Unit,
 )
 
 private val collapsibleSectionKinds = setOf(
@@ -1111,89 +1076,4 @@ private fun CatalogOpenAddressButton(onClick: () -> Unit) {
         modifier = Modifier.testTag("public-web-open-confirm"),
         iconRes = R.drawable.ic_ui_open_in_new,
     )
-}
-
-@Suppress("LongParameterList", "FunctionNaming")
-@Composable
-private fun PortalOptionsDialog(
-    portal: PortalCatalogItem,
-    isFavorite: Boolean,
-    canOpenUniversalPortal: Boolean,
-    onDismiss: () -> Unit,
-    onToggleFavorite: (PortalId) -> Unit,
-    onOpenUniversalPortal: ((PortalCatalogItem) -> Unit)?,
-) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        icon = { JuntaMonogram(name = portal.organization, size = 48.dp) },
-        title = { Text(portal.displayName, maxLines = 3, overflow = TextOverflow.Ellipsis) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                PortalOptionRow(
-                    iconRes = if (isFavorite) R.drawable.ic_ui_star else R.drawable.ic_ui_star_outline,
-                    tone = JuntaTone.SAFFRON,
-                    text = stringResource(
-                        if (isFavorite) R.string.catalog_favorite_saved else R.string.catalog_favorite_add,
-                    ),
-                    modifier = Modifier.testTag("catalog-option-favorite"),
-                    onClick = {
-                        onDismiss()
-                        onToggleFavorite(portal.portalId)
-                    },
-                )
-                if (canOpenUniversalPortal && onOpenUniversalPortal != null) {
-                    PortalOptionRow(
-                        iconRes = R.drawable.ic_ui_shield,
-                        tone = JuntaTone.VIOLET,
-                        text = stringResource(R.string.catalog_open_universal_without_profile),
-                        modifier = Modifier.testTag("catalog-open-universal-${portal.portalId.value}"),
-                        onClick = {
-                            onDismiss()
-                            onOpenUniversalPortal(portal)
-                        },
-                    )
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.catalog_options_close))
-            }
-        },
-        shape = JuntaPanelShape,
-        containerColor = JuntaPaperElevated,
-        modifier = Modifier.testTag("catalog-site-options"),
-    )
-}
-
-/** One option of the long-press menu: a colour tile and a label, the whole row is the target. */
-@Suppress("FunctionNaming")
-@Composable
-private fun PortalOptionRow(
-    @DrawableRes iconRes: Int,
-    tone: JuntaTone,
-    text: String,
-    modifier: Modifier,
-    onClick: () -> Unit,
-) {
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .heightIn(min = 56.dp)
-            .clip(JuntaFieldShape)
-            .background(MaterialTheme.colorScheme.surfaceVariant)
-            .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        JuntaIconBubble(iconRes = iconRes, tone = tone, size = 36.dp, iconSize = 18.dp)
-        Text(
-            text = text,
-            modifier = Modifier.weight(1f),
-            color = JuntaInk,
-            style = MaterialTheme.typography.bodyLarge,
-            fontWeight = FontWeight.Medium,
-        )
-    }
 }

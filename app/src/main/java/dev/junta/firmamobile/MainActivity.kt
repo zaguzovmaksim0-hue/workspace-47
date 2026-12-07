@@ -41,7 +41,6 @@ import dev.junta.firmamobile.browser.download.DocumentDownloadActivity
 import dev.junta.firmamobile.catalog.PortalCatalogViewModel
 import dev.junta.firmamobile.catalog.PortalCatalogRepository
 import dev.junta.firmamobile.catalog.PortalCatalogScreen
-import dev.junta.firmamobile.catalog.PortalOpenTarget
 import dev.junta.firmamobile.catalog.PublicPortalCatalogParser
 import dev.junta.firmamobile.certificate.CertificateRepository
 import dev.junta.firmamobile.network.JuntaOriginPolicy
@@ -447,32 +446,12 @@ class MainActivity : ComponentActivity() {
                             onSelectFilter = catalogViewModel::selectFilter,
                             onBackToCertificate = { navigation.showCertificate() },
                             onOpenPortal = { item ->
-                                when (val target = catalogRepository.resolveOpenTarget(item)) {
-                                    is PortalOpenTarget.InApp -> {
-                                        cancelSigning(SigningCancelReason.NAVIGATION)
-                                        currentWebView = null
-                                        catalogViewModel.recordOpened(item.portalId)
-                                        navigation.openBrowser(
-                                            profileId = target.launch.profileId,
-                                            entryUrl = target.launch.entryUrl,
-                                        )
-                                    }
-                                    is PortalOpenTarget.PublicWeb -> {
-                                        cancelSigning(SigningCancelReason.NAVIGATION)
-                                        currentWebView = null
-                                        catalogViewModel.recordOpened(item.portalId)
-                                        navigation.openBrowser(profileId = null, entryUrl = target.entryUrl)
-                                    }
-                                    null -> catalogViewModel.onOpenFailed()
-                                }
-                            },
-                            onOpenUniversalPortal = { item ->
-                                val target = catalogRepository.resolveUniversalOpenTarget(item)
+                                val target = catalogRepository.resolveOpenTarget(item)
                                 if (target == null) catalogViewModel.onOpenFailed() else {
                                     cancelSigning(SigningCancelReason.NAVIGATION)
                                     currentWebView = null
                                     catalogViewModel.recordOpened(item.portalId)
-                                    navigation.openBrowser(profileId = null, entryUrl = target.entryUrl)
+                                    navigation.openBrowser(profileId = target.profileId, entryUrl = target.entryUrl)
                                 }
                             },
                             onUserMessageShown = catalogViewModel::onUserMessageShown,

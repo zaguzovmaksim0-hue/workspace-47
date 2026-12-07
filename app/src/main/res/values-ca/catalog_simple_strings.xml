@@ -1,9 +1,6 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
     <string name="catalog_open_site">Obre el lloc</string>
-    <string name="catalog_site_options">Opcions del lloc</string>
-    <string name="catalog_options_hint">Toca opcions o mantén premuda una seu.</string>
-    <string name="catalog_options_close">Tanca</string>
     <string name="catalog_loading">Carregant seus…</string>
     <string name="catalog_filter_all">Tots</string>
     <string name="catalog_filter_favorites">Només preferits</string>

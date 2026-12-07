@@ -131,7 +131,6 @@ import dev.junta.firmamobile.profile.ExactOrigin
 import dev.junta.firmamobile.profile.matchesReturnUrl
 import dev.junta.firmamobile.profile.ProfileId
 import dev.junta.firmamobile.profile.SiteProfile
-import dev.junta.firmamobile.profile.TrustMode
 import dev.junta.firmamobile.security.SanitizedLogger
 import dev.junta.firmamobile.signing.SigningCancelReason
 import dev.junta.firmamobile.signing.SigningReplySink
@@ -1200,36 +1199,14 @@ fun BrowserScreen(
             )
         }.getOrNull()
     }
-    val resolvedProfileId = currentResolution?.profile?.profileId
-    val isEffectiveProfileOrigin =
-        resolvedProfileId != null &&
-            effectiveTopLevelProfileId != null &&
-            resolvedProfileId == effectiveTopLevelProfileId
-    val trustLabel = when {
-        clientAuthGrant != null ||
-            (isEffectiveProfileOrigin && effectiveProfile?.clientAuthPolicy != null) ->
-            stringResource(R.string.browser_trust_client_auth)
-        isEffectiveProfileOrigin &&
-            currentResolution.origin in
-                (effectiveProfile?.initiatorOrigins ?: emptySet()) &&
-            effectiveProfile?.capabilities?.contains(
-                dev.junta.firmamobile.profile.Capability.SIGN,
-            ) == true ->
-            stringResource(R.string.browser_trust_signing)
-        isEffectiveProfileOrigin -> stringResource(R.string.browser_trust_browse)
-        else -> stringResource(R.string.browser_trust_browse_only)
-    }
     Box(Modifier.fillMaxSize()) {
     Box(Modifier.fillMaxSize().then(
         if (activePopup?.requiresConfirmation == false) Modifier.alpha(0f).clearAndSetSemantics { } else Modifier,
     )) {
     BrowserLayout(
-        publicBrowsing = selectedServiceId == null,
+        clearCurrentOriginOnly = selectedServiceId == null,
         currentUrl = currentUrl,
-        profileName = effectiveProfile?.displayName
-            ?: selectedProfile?.displayName
-            ?: stringResource(R.string.app_name),
-        trustLabel = trustLabel,
+        profileName = currentResolution?.takeIf { it.origin in it.profile.initiatorOrigins }?.profile?.displayName,
         certificateOwner = certificateState?.summary?.ownerName ?: stringResource(R.string.browser_no_unlocked_certificate),
         certificateAvailable = certificateState != null,
         onOpenInBrowser = { webViewRef.get()?.url?.let { onOpenExternal(Uri.parse(it)) } },

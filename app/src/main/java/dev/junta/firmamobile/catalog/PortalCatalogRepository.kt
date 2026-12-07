@@ -76,12 +76,12 @@ class PortalCatalogRepository(
      * Otherwise open the bundled public launch in a separate session without profile authority.
      */
     fun resolveOpenTarget(item: PortalCatalogItem): PortalOpenTarget? =
-        resolveLaunch(item)?.let(PortalOpenTarget::InApp) ?: resolveUniversalOpenTarget(item)
+        resolveLaunch(item)?.let(PortalOpenTarget::InApp) ?: resolvePublicFallback(item)
 
-    /** Explicit universal recovery launch; never carries or adopts a catalog profile. */
-    fun resolveUniversalOpenTarget(item: PortalCatalogItem): PortalOpenTarget.PublicWeb? {
-        val metadata = publicCatalog.entries.singleOrNull { it.portalId == item.portalId } ?: return null
-        if (item.entryUrl.toASCIIString() != metadata.entryUrl.toASCIIString()) return null
+    /** Internal fallback; never carries or adopts a catalog profile. */
+    private fun resolvePublicFallback(item: PortalCatalogItem): PortalOpenTarget.PublicWeb? {
+        val metadata = publicCatalog.entries.singleOrNull { it.portalId == item.portalId }
+            ?.takeIf { it.entryUrl.toASCIIString() == item.entryUrl.toASCIIString() } ?: return null
         val destination = metadata.launchUrl ?: metadata.entryUrl
         return PublicBrowserAddress.parseNavigation(destination.toASCIIString())?.let(PortalOpenTarget::PublicWeb)
     }

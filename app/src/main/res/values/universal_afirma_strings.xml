@@ -1,7 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="catalog_open_universal_afirma">Abrir con AutoFirma</string>
-    <string name="catalog_open_universal_without_profile">Abrir en modo universal (sin perfil)</string>
-    <string name="catalog_universal_afirma_copy">Solo las sedes marcadas como verificadas se han comprobado de principio a fin con esta aplicación.</string>
+    <string name="catalog_verification_copy">Solo las sedes marcadas como verificadas se han comprobado de principio a fin con esta aplicación.</string>
     <string name="native_afirma_reason">Código técnico: %1$s</string>
 </resources>

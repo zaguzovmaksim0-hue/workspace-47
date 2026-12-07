@@ -6,7 +6,10 @@ import dev.junta.firmamobile.profile.BuiltInSiteProfiles
 import dev.junta.firmamobile.profile.ProfileId
 import dev.junta.firmamobile.profile.SiteProfileRegistry
 import java.net.URI
-import org.junit.Assert.*
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -58,7 +61,7 @@ class PortalUnprofiledLaunchTest {
         )
         assertNull(release.resolveLaunch(item))
         assertNull(release.resolveLaunch(altered))
-        assertEquals(release.resolveUniversalOpenTarget(item), release.resolveOpenTarget(altered))
+        assertEquals(release.resolveOpenTarget(item), release.resolveOpenTarget(altered))
     }
 
     @Test fun forgedUrlOrPortalIdIsRejected() {

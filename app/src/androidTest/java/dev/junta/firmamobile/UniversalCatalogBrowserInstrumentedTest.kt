@@ -1,7 +1,6 @@
 package dev.junta.firmamobile
 
 import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.semantics.SemanticsActions
 import android.net.Uri
 import android.view.View
 import android.view.ViewGroup
@@ -36,7 +35,10 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
-import org.junit.Assert.*
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.After
 import org.junit.Before
 import org.junit.Rule
@@ -51,7 +53,9 @@ class UniversalCatalogBrowserInstrumentedTest {
     private var networkSink: ServerSocket? = null
 
     @Before fun trapInitialPortalTraffic() {
-        assertTrue("Synthetic launch tests require WebView proxy override", WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE))
+        assertTrue(
+            "Synthetic launch tests require WebView proxy override",
+            WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE))
         val sink = ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))
         networkSink = sink
         val applied = CountDownLatch(1)
@@ -79,12 +83,13 @@ class UniversalCatalogBrowserInstrumentedTest {
 
     @Test fun aReviewedPortalUsesItsProfileOnTheOrdinaryTap() = exercise("age-reg-redsara", alias = false)
     @Test fun anAliasUsesItsProfileAndPublishedLaunchOnTheOrdinaryTap() = exercise("age-pag-reg", alias = true)
-    @Test fun manualUniversalRecoveryKeepsNativeConsentWithoutTheProfile() =
-        exercise("age-pag-reg", alias = true, universal = true)
-    @Test fun aUniversalRedirectToAProfileStartNeverOffersOrAdoptsThatProfile() =
-        exercise("age-pag-reg", alias = true, universal = true, redirect = true)
+    @Test fun typedCanonicalUrlKeepsNativeConsentWithoutTheBinding() =
+        exercise("age-pag-reg", alias = true, typed = true)
+    @Test fun typedSessionRedirectToAProfileStartNeverAdoptsThatBinding() =
+        exercise("age-pag-reg", alias = true, typed = true, redirect = true)
 
-    private fun exercise(portalId: String, alias: Boolean, universal: Boolean = false, redirect: Boolean = false) {
+    @Suppress("LongMethod", "CyclomaticComplexMethod")
+    private fun exercise(portalId: String, alias: Boolean, typed: Boolean = false, redirect: Boolean = false) {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             var activityContext: android.content.Context? = null
             scenario.onActivity { activityContext = it }
@@ -94,77 +99,99 @@ class UniversalCatalogBrowserInstrumentedTest {
                 val catalog = activity.resources.openRawResource(R.raw.public_portal_catalog_v1).bufferedReader().use {
                     PublicPortalCatalogParser.parse(it.readText())
                 }
-                val repository = PortalCatalogRepository(BuiltInSiteProfiles.runtimeRegistry, BuiltInSiteProfiles.catalog, catalog)
+                val repository =
+                    PortalCatalogRepository(BuiltInSiteProfiles.runtimeRegistry, BuiltInSiteProfiles.catalog, catalog)
                 val item = repository.portals().single { it.portalId.value == portalId }
                 val metadata = catalog.entries.single { it.portalId == item.portalId }
-                assertNotNull("A reviewed profile must exist for this regression to test the changed default", repository.resolveLaunch(item))
+                assertNotNull(
+                    "A reviewed profile must exist for this regression to test the changed default",
+                    repository.resolveLaunch(item))
                 assertEquals(alias, metadata.launchUrl != null)
-                assertEquals(PortalOpenTarget.InApp(checkNotNull(repository.resolveLaunch(item))), repository.resolveOpenTarget(item))
-                target = repository.resolveUniversalOpenTarget(item)!!.entryUrl
+                assertEquals(
+                    PortalOpenTarget.InApp(checkNotNull(repository.resolveLaunch(item))),
+                    repository.resolveOpenTarget(item))
+                target = repository.resolveOpenTarget(item)!!.entryUrl
                 assertEquals(metadata.launchUrl ?: metadata.entryUrl, target)
                 searchName = metadata.displayName
             }
             rule.waitUntil(timeoutMillis = 15_000) {
-                rule.onAllNodes(androidx.compose.ui.test.hasText(strings.getString(R.string.browse_without_certificate))).fetchSemanticsNodes().isNotEmpty()
+                rule.onAllNodes(
+                    androidx.compose.ui.test.hasText(strings.getString(R.string.browse_without_certificate)),
+                )
+                    .fetchSemanticsNodes().isNotEmpty()
             }
             rule.onNodeWithText(strings.getString(R.string.browse_without_certificate)).performScrollTo().performClick()
-            rule.onNode(hasScrollToIndexAction()).performScrollToNode(hasTestTag("catalog-universal-afirma"))
-            rule.onNodeWithTag("catalog-universal-afirma").assertIsDisplayed()
+            rule.onNode(hasScrollToIndexAction()).performScrollToNode(hasTestTag("catalog-verification-copy"))
+            rule.onNodeWithTag("catalog-verification-copy").assertIsDisplayed()
             // The search field is a lazy header and may be composed out after scrolling to a card.
             rule.onNode(hasScrollToIndexAction()).performScrollToNode(hasTestTag("public-web-address"))
-            rule.onNodeWithTag("public-web-address").performTextReplacement(searchName)
-            rule.onNodeWithTag("catalog-open-profile-$portalId").assertDoesNotExist()
-            // The search filters asynchronously; keep scrolling until the filtered card is composed.
-            rule.waitUntil(timeoutMillis = 15_000) {
-                runCatching { rule.onNode(hasScrollToIndexAction()).performScrollToNode(hasTestTag("catalog-open-$portalId")) }
-                rule.onAllNodes(hasTestTag("catalog-open-$portalId")).fetchSemanticsNodes().isNotEmpty()
-            }
-            if (universal) {
-                val options = rule.onNodeWithTag("catalog-card-$portalId").fetchSemanticsNode().config[SemanticsActions.CustomActions]
-                rule.runOnIdle { check(options.single().action()) }
-                rule.onNodeWithTag("catalog-open-universal-$portalId").assertIsDisplayed().performClick()
+            if (typed) {
+                rule.onNodeWithTag("public-web-address").performTextReplacement(checkNotNull(target).toASCIIString())
+                rule.onNodeWithTag("public-web-open-confirm").performClick()
             } else {
+                rule.onNodeWithTag("public-web-address").performTextReplacement(searchName)
+                rule.waitUntil(timeoutMillis = 15_000) {
+                    runCatching {
+                        rule.onNode(hasScrollToIndexAction()).performScrollToNode(hasTestTag("catalog-open-$portalId"))
+                    }
+                    rule.onAllNodes(hasTestTag("catalog-open-$portalId")).fetchSemanticsNodes().isNotEmpty()
+                }
+                rule.onNodeWithTag("catalog-options-$portalId").assertDoesNotExist()
+                rule.onNodeWithTag("catalog-site-options").assertDoesNotExist()
                 rule.onNodeWithTag("catalog-open-$portalId").performClick()
             }
             rule.onNodeWithTag("public-browsing-notice").assertDoesNotExist()
             rule.onNodeWithContentDescription(strings.getString(R.string.browser_action_more)).performClick()
             rule.onNodeWithText(strings.getString(R.string.browser_site_information)).performClick()
-            if (universal) rule.onNodeWithTag("public-browsing-notice").assertIsDisplayed()
-            else rule.onNodeWithTag("public-browsing-notice").assertDoesNotExist()
+            rule.onNodeWithTag("public-browsing-notice").assertIsDisplayed()
             rule.onNodeWithTag("browser-site-information-close").performClick()
             var current: WebView? = null
-            rule.waitUntil(timeoutMillis = 15_000) { scenario.onActivity { current = findWebView(it.window.decorView) }; current != null }
+            rule.waitUntil(timeoutMillis = 15_000) {
+                scenario.onActivity { current = findWebView(it.window.decorView) }
+                current != null
+            }
             val view = checkNotNull(current); val destination = checkNotNull(target)
             lateinit var originalClient: android.webkit.WebViewClient
-            val fixture = URI("https", null, destination.host, -1, "/__firmamobile_universal_fixture__", null, null).toASCIIString()
+            val fixture =
+                URI("https",
+                null, destination.host, -1, "/__firmamobile_universal_fixture__", null, null).toASCIIString()
             val completed = AtomicBoolean(false); val intercepted = AtomicBoolean(false)
             scenario.onActivity {
                 view.stopLoading()
                 originalClient = view.webViewClient
-                view.webViewClient = PublicBrowserInstrumentedTest.LocalResponseClient(originalClient, fixture, completed, intercepted,
-                    "<html><head><title>UNIVERSAL_AFIRMA_READY</title></head><body><input id='draft' value='retained'></body></html>")
+                view.webViewClient = PublicBrowserInstrumentedTest.LocalResponseClient(
+                    originalClient, fixture, completed, intercepted,
+                    "<html><head><title>UNIVERSAL_AFIRMA_READY</title></head><body><in" +
+                        "put id='draft' value='retained'></body></html>")
                 view.loadUrl(fixture)
             }
             rule.waitUntil(timeoutMillis = 15_000) {
                 var ready = false
                 scenario.onActivity { activity ->
                     ready = view.url == fixture && view.title == "UNIVERSAL_AFIRMA_READY" && view.progress == 100 &&
-                        view.isShown && view.hasWindowFocus() && activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
-                        (activity.application as JuntaFirmaApplication).clientCertPreferenceCoordinator.state.value == ClientCertPreferenceBarrierState.IDLE
+                        view.isShown &&
+                            view.hasWindowFocus() &&
+                                activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
+                        (activity.application as JuntaFirmaApplication).clientCertPreferenceCoordinator.state.value ==
+                            ClientCertPreferenceBarrierState.IDLE
                 }
                 ready && completed.get() && intercepted.get()
             }
-            if (!universal) return@use
+            if (!typed) return@use
             if (redirect) {
                 completed.set(false); intercepted.set(false)
                 scenario.onActivity {
-                    view.webViewClient = PublicBrowserInstrumentedTest.LocalResponseClient(originalClient, destination.toASCIIString(), completed, intercepted,
+                    view.webViewClient = PublicBrowserInstrumentedTest.LocalResponseClient(
+                        originalClient, destination.toASCIIString(), completed, intercepted,
                         "<html><head><title>REDIRECT_READY</title></head><body>Local reviewed start</body></html>")
-                    view.evaluateJavascript("location.replace(${org.json.JSONObject.quote(destination.toASCIIString())})", null)
+                    view.evaluateJavascript(
+                        "location.replace(${org.json.JSONObject.quote(destination.toASCIIString())})", null,
+                    )
                 }
                 rule.waitUntil(timeoutMillis = 15_000) {
                     var ready = false
-                    scenario.onActivity { ready = view.url == destination.toASCIIString() && view.title == "REDIRECT_READY" }
+                    scenario.onActivity { ready = view.url == destination.toASCIIString() &&
+                        view.title == "REDIRECT_READY" }
                     ready && completed.get() && intercepted.get()
                 }
                 assertEquals("\"undefined\"", evaluate(view, "typeof window.JuntaFirmaMobile"))
@@ -194,7 +221,9 @@ class UniversalCatalogBrowserInstrumentedTest {
                 return@use
             }
             assertEquals("\"undefined\"", evaluate(view, "typeof window.JuntaFirmaMobile"))
-            val request = "afirma://sign?id=Universal123&stservlet=https%3A%2F%2Fstorage.synthetic.example%2Fput&format=CAdES&algorithm=SHA256withRSA&dat=QUJDRA%3D%3D"
+            val request = "afirma://sign?id=Universal123&stservlet=https%3A%2F%2Fstorage.syn" +
+                "thetic.example%2Fput&format=CAdES&algorithm=SHA256withRSA&dat=QUJ" +
+                "DRA%3D%3D"
             offer(view, scenario, request)
             rule.onNodeWithTag("native-afirma-consent").assertIsDisplayed()
             rule.onNodeWithTag("native-afirma-unlock").assertIsDisplayed()
@@ -223,6 +252,7 @@ class UniversalCatalogBrowserInstrumentedTest {
         rule.waitUntil(timeoutMillis = 5_000) { result.get() != null }
         return checkNotNull(result.get())
     }
+    @Suppress("ReturnCount")
     private fun findWebView(view: View): WebView? {
         if (view is WebView) return view
         if (view is ViewGroup) for (i in 0 until view.childCount) findWebView(view.getChildAt(i))?.let { return it }

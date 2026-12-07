@@ -1,9 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="catalog_open_site">Ireki gunea</string>
-    <string name="catalog_site_options">Gunearen aukerak</string>
-    <string name="catalog_options_hint">Sakatu aukerak edo eduki sakatuta atari bat.</string>
-    <string name="catalog_options_close">Itxi</string>
     <string name="catalog_loading">Egoitzak kargatzen…</string>
     <string name="catalog_filter_all">Guztiak</string>
     <string name="catalog_filter_favorites">Gogokoak soilik</string>

@@ -1,9 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="catalog_open_site">Open site</string>
-    <string name="catalog_site_options">Site options</string>
-    <string name="catalog_options_hint">Tap options or touch and hold a site.</string>
-    <string name="catalog_options_close">Close</string>
     <string name="catalog_loading">Loading sites…</string>
     <string name="catalog_filter_all">All</string>
     <string name="catalog_filter_favorites">Favorites only</string>

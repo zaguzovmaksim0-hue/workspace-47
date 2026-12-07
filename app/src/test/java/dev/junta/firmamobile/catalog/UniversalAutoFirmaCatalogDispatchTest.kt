@@ -21,7 +21,10 @@ import dev.junta.firmamobile.security.SanitizedLogger
 import java.net.URI
 import java.net.URLEncoder
 import java.util.Base64
-import org.junit.Assert.*
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -29,7 +32,7 @@ import org.robolectric.annotation.ConscryptMode
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.annotation.SQLiteMode
 
-/** The real bundled catalog -> universal target -> real WebViewClient -> real
+/** The real bundled catalog -> canonical target -> real WebViewClient -> real
  * native parser/operation selection. No website, key, network or government
  * transaction is used, and this is not presented as a live-portal E2E test. */
 @RunWith(RobolectricTestRunner::class)
@@ -37,6 +40,7 @@ import org.robolectric.annotation.SQLiteMode
 @GraphicsMode(GraphicsMode.Mode.LEGACY)
 @SQLiteMode(SQLiteMode.Mode.LEGACY)
 class UniversalAutoFirmaCatalogDispatchTest {
+    @Suppress("NestedBlockDepth")
     @Test fun everyBundledPortalReachesTheSameNativeEngineInBothBuildTrustModes() {
         val profiles = BuiltInSiteProfiles.catalog
         val bundled = loadBundledPublicPortalCatalog()
@@ -49,15 +53,15 @@ class UniversalAutoFirmaCatalogDispatchTest {
             val view = WebView(ApplicationProvider.getApplicationContext<Context>())
             try {
                 for (item in repository.portals()) {
-                    val target = checkNotNull(repository.resolveUniversalOpenTarget(item)) { item.portalId.value }
+                    val target = checkNotNull(repository.resolveOpenTarget(item)) { item.portalId.value }
                     val page = target.entryUrl.toASCIIString()
                     for ((label, raw) in inputs) {
                         var calls = 0
                         val client = JuntaWebViewClient(
                             callbacks = NoLegacyGrant(), logger = SanitizedLogger(),
-                            navigationPolicy = JuntaNavigationPolicy(null, registry),
+                            navigationPolicy = JuntaNavigationPolicy(target.profileId, registry),
                             currentPageUrl = { page }, isActiveWebView = { it === view },
-                            activeProfileId = { null },
+                            activeProfileId = { target.profileId },
                             onNativeAfirmaInvocation = { owner, uri, source ->
                                 assertSame(view, owner); assertEquals(page, source); calls++
                                 when (val parsed = AfirmaServletInvocationParser.parse(uri, source)) {
@@ -71,7 +75,7 @@ class UniversalAutoFirmaCatalogDispatchTest {
                                 }
                                 true
                             },
-                        )
+                        ).apply { requireUnifiedNativeAdmission = true }
                         assertTrue("${item.portalId.value}/$label", client.shouldOverrideUrlLoading(view, Request(raw)))
                         assertEquals("Exactly one common handler for ${item.portalId.value}/$label", 1, calls)
                         exercised++
@@ -80,7 +84,9 @@ class UniversalAutoFirmaCatalogDispatchTest {
             } finally { view.destroy() }
         }
         assertEquals(bundled.entries.size * inputs.size * 2, exercised)
-        println("UNIVERSAL_AFIRMA_CATALOG entries=${bundled.entries.size} buildModes=2 requestsPerEntry=${inputs.size} dispatchChecks=$exercised liveGovernmentSignatures=0")
+        println("UNIVERSAL_AFIRMA_CATALOG entries=${bundled.entries.size} buildModes=2 " +
+            "requestsPerEntry=${inputs.size} dispatchChecks=$exercised " +
+            "liveGovernmentSignatures=0")
     }
 
     @Test fun genericCoverageDoesNotGrantIframeOrStaleViewTheParentAuthority() {
@@ -91,7 +97,7 @@ class UniversalAutoFirmaCatalogDispatchTest {
             navigationPolicy = JuntaNavigationPolicy(null, BuiltInSiteProfiles.qaRegistry),
             currentPageUrl = { "https://portal.synthetic.example/" }, isActiveWebView = { current },
             onNativeAfirmaInvocation = { _, _, _ -> calls++; true },
-        )
+        ).apply { requireUnifiedNativeAdmission = true }
         try {
             val uri = UniversalAutoFirmaFixtures.requests().first().second
             client.shouldOverrideUrlLoading(view, Request(uri, main = false))
@@ -101,7 +107,11 @@ class UniversalAutoFirmaCatalogDispatchTest {
         } finally { view.destroy() }
     }
 
-    private class Request(private val raw: String, private val main: Boolean = true, private val methodName: String = "GET") : WebResourceRequest {
+    private class Request(
+        private val raw: String,
+        private val main: Boolean = true,
+        private val methodName: String = "GET",
+    ) : WebResourceRequest {
         override fun getUrl() = Uri.parse(raw)
         override fun isForMainFrame() = main
         override fun isRedirect() = false
@@ -111,8 +121,11 @@ class UniversalAutoFirmaCatalogDispatchTest {
     }
     private class NoLegacyGrant : BrowserNavigationCallbacks {
         override fun openExternal(uri: Uri) { fail("Common native operation must not escape to an external browser") }
-        override fun openOfficialAutoFirma(uri: Uri) = Unit // Negative-frame case stays on the existing fail-closed route.
-        override fun onAfirmaRequest(request: AfirmaRequest) { fail("No profile-based signing authority may be inherited") }
+        // Negative-frame case stays on the existing fail-closed route.
+        override fun openOfficialAutoFirma(uri: Uri) = Unit
+        override fun onAfirmaRequest(request: AfirmaRequest) {
+            fail("No profile-based signing authority may be inherited")
+        }
         override fun onNavigationBlocked(reason: NavigationBlockReason) = Unit
         override fun onBrowserError(error: BrowserErrorCode) { fail("No browser error expected") }
     }

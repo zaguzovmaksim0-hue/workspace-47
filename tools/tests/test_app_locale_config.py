@@ -32,7 +32,7 @@ class AppLocaleConfigTest(unittest.TestCase):
         source = (ROOT / 'app/src/main/java/dev/junta/firmamobile/ui/BrowserLayout.kt').read_text()
         self.assertNotRegex(source, r'trustLabel\s*:\s*String\s*=\s*"')
         self.assertRegex(source,
-            r'trustLabel\s*:\s*String\s*=\s*stringResource\(\s*R\.string\.browser_trust_signing\s*\)')
+            r'trustLabel\s*:\s*String\s*=\s*stringResource\(\s*R\.string\.browser_site_status\s*\)')
 
     def test_native_result_summaries_use_resources_instead_of_spanish_literals(self):
         source = ROOT / 'app/src/main/java/dev/junta/firmamobile'

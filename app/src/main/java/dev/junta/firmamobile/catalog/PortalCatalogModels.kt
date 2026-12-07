@@ -184,9 +184,18 @@ data class PortalLaunchTarget(
 )
 
 sealed interface PortalOpenTarget {
-    data class InApp(val launch: PortalLaunchTarget) : PortalOpenTarget
-    /** Ordinary browsing only; never carries a signing/TLS profile grant. */
-    data class PublicWeb(val entryUrl: URI) : PortalOpenTarget
+    val entryUrl: URI
+    val profileId: ProfileId?
+
+    data class InApp(val launch: PortalLaunchTarget) : PortalOpenTarget {
+        override val entryUrl: URI get() = launch.entryUrl
+        override val profileId: ProfileId get() = launch.profileId
+    }
+
+    /** Normal browser session without a catalog binding; native consent still applies. */
+    data class PublicWeb(override val entryUrl: URI) : PortalOpenTarget {
+        override val profileId: ProfileId? get() = null
+    }
 }
 
 data class PortalCatalogQuery(
