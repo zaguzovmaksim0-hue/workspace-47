@@ -7,6 +7,11 @@ import dev.junta.firmamobile.signing.LocalSignatureError
 import dev.junta.firmamobile.signing.LocalSignatureResult
 import dev.junta.firmamobile.signing.SigningAlgorithm
 import dev.junta.firmamobile.signing.rsaContentSigner
+import dev.junta.firmamobile.signing.jcaName
+import java.io.OutputStream
+import org.bouncycastle.cert.X509CertificateHolder
+import org.bouncycastle.operator.ContentSigner
+import org.bouncycastle.operator.DefaultSignatureAlgorithmIdentifierFinder
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.time.Clock
@@ -59,20 +64,14 @@ internal class NativeCadesCounterSignEngine(
         return try {
             val history = checkNotNull(NativeCadesHistory.inspect(input, maxInputBytes))
             history.use {
-                val additions = when (options.target) {
-                    NativeCounterSignTarget.LEAFS -> history.counts.leaves
-                    NativeCounterSignTarget.TREE -> history.counts.total
-                    NativeCounterSignTarget.SIGNERS -> error("Local named targets are unsupported")
-                }
-                require(history.counts.total + additions <= NativeCadesHistory.MAX_SIGNERS)
-                require(options.requestedDetached == null || options.requestedDetached == history.detached)
+                val additions = additions(history, options)
                 identity.certificate.checkValidity(Date.from(clock.instant()))
                 val certificates = combinedCertificates(history, identity)
-                val signer = CounterSigner(identity, algorithm, options.policy)
-                val roots = history.envelope.signerInfos.signers.map { rewrite(it, options.target, signer) }
-                val original = history.structure
-                val combined = SignedData(original.digestAlgorithms, original.encapContentInfo,
-                    certificates, original.crLs, DERSet(roots.toTypedArray()))
+                val signer = CounterSigner(JcaX509CertificateHolder(identity.certificate), algorithm, options.policy)
+                checkOutputShape(history, options.target, certificates, signer)
+                val combined = rewritten(history, options.target, certificates) { parent ->
+                    signer.sign(parent, requireNotNull(identity.rsaContentSigner(algorithm, provider, SecureRandom())))
+                }
                 output = ContentInfo(PKCSObjectIdentifiers.signedData, combined).getEncoded(ASN1Encoding.DER)
                 if (checkNotNull(output).size > maxOutputBytes) throw OutputLimit()
                 val after = checkNotNull(NativeCadesHistory.inspect(checkNotNull(output), maxOutputBytes))
@@ -111,23 +110,67 @@ internal class NativeCadesCounterSignEngine(
         return DERSet(distinct.toTypedArray())
     }
 
+    /** Public-data-only admission; the actual certificate shape is checked again before key access. */
+    fun preflight(encoded: ByteArray, algorithm: SigningAlgorithm, options: NativeCounterSignOptions): Int? =
+        runCatching {
+            checkNotNull(NativeCadesHistory.inspect(encoded, maxInputBytes)).use { history ->
+                val count = additions(history, options)
+                val signer = CounterSigner(history.certificates.first(), algorithm, options.policy)
+                checkOutputShape(history, options.target, history.structure.certificates, signer)
+                count
+            }
+        }.getOrNull()
+
+    private fun additions(history: NativeCadesHistory, options: NativeCounterSignOptions): Int {
+        val count = when (options.target) {
+            NativeCounterSignTarget.LEAFS -> history.counts.leaves
+            NativeCounterSignTarget.TREE -> history.counts.total
+            NativeCounterSignTarget.SIGNERS -> error("Named targets are unsupported")
+        }
+        require(history.counts.total + count <= NativeCadesHistory.MAX_SIGNERS)
+        require(options.requestedDetached == null || options.requestedDetached == history.detached)
+        return count
+    }
+
+    private fun checkOutputShape(history: NativeCadesHistory, target: NativeCounterSignTarget,
+        certificates: ASN1Set, signer: CounterSigner) {
+        // Generate the same ASN.1 shape using a non-cryptographic, public-data-only signer.
+        // Signature octets are primitive, so their length cannot change nesting depth.
+        val shape = rewritten(history, target, certificates) { parent ->
+            signer.sign(parent, ShapeSigner(signer.algorithm))
+        }
+        val bytes = ContentInfo(PKCSObjectIdentifiers.signedData, shape).getEncoded(ASN1Encoding.DER)
+        try {
+            if (bytes.size > maxOutputBytes) throw OutputLimit()
+            require(NativeCmsBounds.accepts(bytes, maxOutputBytes))
+        } finally { bytes.fill(0) }
+    }
+
+    private fun rewritten(history: NativeCadesHistory, target: NativeCounterSignTarget,
+        certificates: ASN1Set, generator: (SignerInformation) -> SignerInfo): SignedData {
+        val roots = history.envelope.signerInfos.signers.map { rewrite(it, target, generator) }
+        val original = history.structure
+        return SignedData(original.digestAlgorithms, original.encapContentInfo,
+            certificates, original.crLs, DERSet(roots.toTypedArray()))
+    }
+
     private fun rewrite(signer: SignerInformation, target: NativeCounterSignTarget,
-        generator: CounterSigner): SignerInfo {
+        generator: (SignerInformation) -> SignerInfo): SignerInfo {
         val children = signer.counterSignatures.signers.toList()
         val rewritten = children.map { rewrite(it, target, generator) }.toMutableList()
         if (target == NativeCounterSignTarget.TREE || children.isEmpty()) {
-            rewritten += generator.sign(signer)
+            rewritten += generator(signer)
         }
         return NativeCadesCounterHistory.withChildren(signer, rewritten)
     }
 
     private inner class CounterSigner(
-        private val identity: UnlockedIdentity,
-        private val algorithm: SigningAlgorithm,
+        private val certificate: X509CertificateHolder,
+        val algorithm: SigningAlgorithm,
         private val policy: NativeCadesPolicy?,
     ) {
-        fun sign(parent: SignerInformation): SignerInfo {
-            val hash = MessageDigest.getInstance("SHA-256").digest(identity.certificate.encoded)
+        fun sign(parent: SignerInformation, signer: ContentSigner): SignerInfo {
+            val hash = MessageDigest.getInstance("SHA-256").digest(certificate.encoded)
             val reference = SigningCertificateV2(ESSCertIDv2(hash))
             val attributes = java.util.Hashtable<ASN1ObjectIdentifier, Attribute>().apply {
                 put(PKCSObjectIdentifiers.id_aa_signingCertificateV2,
@@ -136,12 +179,11 @@ internal class NativeCadesCounterSignEngine(
                     Attribute(CMSAttributes.signingTime, DERSet(Time(Date.from(clock.instant())))))
                 policy?.let { put(NativeCadesPolicy.ATTRIBUTE_OID, it.attribute()) }
             }
-            val signer = requireNotNull(identity.rsaContentSigner(algorithm, provider, SecureRandom()))
             val digestProvider = JcaDigestCalculatorProviderBuilder().setProvider(provider).build()
             val builder = JcaSignerInfoGeneratorBuilder(digestProvider)
                 .setSignedAttributeGenerator(DefaultSignedAttributeTableGenerator(AttributeTable(attributes)))
             val generator = CMSSignedDataGenerator().apply {
-                addSignerInfoGenerator(builder.build(signer, JcaX509CertificateHolder(identity.certificate)))
+                addSignerInfoGenerator(builder.build(signer, certificate))
             }
             val fresh = generator.generateCounterSigners(parent).signers.single()
             require(fresh.isCounterSignature && fresh.signedAttributes[CMSAttributes.contentType] == null)
@@ -149,6 +191,14 @@ internal class NativeCadesCounterSignEngine(
             require(NativeCadesPolicy.matches(fresh.signedAttributes, policy))
             return fresh.toASN1Structure()
         }
+    }
+
+    private class ShapeSigner(algorithm: SigningAlgorithm) : ContentSigner {
+        private val identifier = DefaultSignatureAlgorithmIdentifierFinder().find(algorithm.jcaName())
+        private val sink = object : OutputStream() { override fun write(value: Int) = Unit }
+        override fun getAlgorithmIdentifier() = identifier
+        override fun getOutputStream(): OutputStream = sink
+        override fun getSignature() = ByteArray(1)
     }
 
     private class OutputLimit : Exception()

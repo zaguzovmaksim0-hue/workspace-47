@@ -4,15 +4,17 @@ import dev.junta.firmamobile.signing.SigningAlgorithm
 import java.util.Locale
 
 internal class NativeBatchItem(val id: String, val format: String, val operation: String,
-    val dataReference: String, val extraProperties: Map<String, String>) {
+    val dataReference: String, extraProperties: Map<String, String>) {
+    val extraProperties: Map<String, String> = java.util.Collections.unmodifiableMap(LinkedHashMap(extraProperties))
     override fun toString() = "NativeBatchItem(format=$format,operation=$operation)"
 }
 
 /** Bounded declaration of a batch. Service-only metadata is retained in the
  * original descriptor; the client never interprets it as local instructions. */
 internal class NativeBatchDescriptor(val json: Boolean, val algorithm: SigningAlgorithm,
-    val stopOnError: Boolean, val items: List<NativeBatchItem>,
+    val stopOnError: Boolean, items: List<NativeBatchItem>,
     val wireAlgorithm: NativeWireSignatureAlgorithm = NativeWireSignatureAlgorithm.fromNominal(algorithm)) {
+    val items: List<NativeBatchItem> = java.util.Collections.unmodifiableList(items.toList())
     init { require(wireAlgorithm.nominal == algorithm) }
 
     fun resolvedPayload(original: ByteArray, concrete: SigningAlgorithm): ByteArray {
@@ -104,7 +106,8 @@ internal class NativeBatchDescriptor(val json: Boolean, val algorithm: SigningAl
             require(data.length in 1..NativeAfirmaLimits.DOCUMENT_BASE64_CHARS && data.none(Char::isISOControl))
             val properties = encoded?.takeIf(String::isNotEmpty)?.let(AfirmaServletInvocationParser::properties).orEmpty()
             if (op == "countersign") {
-                require(NativeCounterSignTarget.parse(properties[NativeCounterSignTarget.PROPERTY]) != null)
+                require(NativeCounterSignTarget.parse(properties[NativeCounterSignTarget.PROPERTY]) in
+                    setOf(NativeCounterSignTarget.LEAFS, NativeCounterSignTarget.TREE))
             }
             require(id.none { it in '\u202a'..'\u202e' || it in '\u2066'..'\u2069' })
             return NativeBatchItem(id, format, op, data, properties)

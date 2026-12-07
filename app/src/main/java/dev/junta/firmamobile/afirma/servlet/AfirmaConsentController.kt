@@ -39,6 +39,7 @@ internal data class AfirmaConsentDetails(
     val multiPhaseFormat: NativeMultiPhaseFormat? = null,
     val visibleSignaturePage: Int? = null,
     val visibleSignaturePosition: String? = null,
+    val counterSignScope: NativeCounterSignScope? = null,
 )
 
 internal sealed interface AfirmaResultSummary {

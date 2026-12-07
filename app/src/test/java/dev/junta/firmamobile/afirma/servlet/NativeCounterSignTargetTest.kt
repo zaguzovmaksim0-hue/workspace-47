@@ -9,7 +9,7 @@ import org.junit.Test
 class NativeCounterSignTargetTest {
     @Test fun omissionAndCaseVariantsUseTheOfficialScope() {
         for (format in listOf("CAdEStri", "PAdEStri", "XAdEStri")) {
-            for ((input, expected) in listOf(null to "leafs", "LeAfS" to "leafs", "TREE" to "tree", "Signers" to "signers")) {
+            for ((input, expected) in listOf(null to "leafs", "LeAfS" to "leafs", "TREE" to "tree")) {
                 val parsed = single(format, input) as AfirmaServletParseResult.Accepted
                 parsed.invocation.use {
                     assertEquals(AfirmaServletOperation.COUNTERSIGN, it.operation)
@@ -27,8 +27,8 @@ class NativeCounterSignTargetTest {
         repeat(480) { index ->
             val base = targets.random(random)
             val variant = base.map { if (random.nextBoolean()) it.uppercaseChar() else it }.joinToString("")
-            val valid = index % 2 == 0
-            val input = if (valid) variant else variant + random.nextInt(10_000)
+            val valid = index % 2 == 0 && base != "signers"
+            val input = if (index % 2 == 0) variant else variant + random.nextInt(10_000)
             val format = listOf("CAdEStri", "PAdEStri", "XAdEStri").random(random)
             val parsed = single(format, input)
             if (valid) {
@@ -47,7 +47,7 @@ class NativeCounterSignTargetTest {
     }
 
     @Test fun blankPluralAndWhitespaceVariantsNeverFallBackToTheDefault() {
-        for (value in listOf("", "leaves", "nodes", "all", "tree ", "signer")) {
+        for (value in listOf("", "leaves", "nodes", "all", "tree ", "signer", "signers", "SIGNERS")) {
             assertEquals(AfirmaServletParseResult.Unsupported("countersign_target_not_supported"), single("CAdEStri", value))
             for (json in listOf(true, false)) assertNull(NativeBatchDescriptor.parse(batch(value, "CAdES", json), json))
         }

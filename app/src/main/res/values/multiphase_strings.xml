@@ -4,9 +4,13 @@
     <string name="native_multiphase_count">Documentos en el lote: %1$d</string>
     <string name="native_multiphase_delegated">Firma delegada: al confirmar se enviarán el certificado público y los datos o referencias al servicio indicado. El servicio prepara los datos PRE que firmará tu clave; el teléfono no puede demostrar que un PRE opaco corresponde al documento mostrado. Continúa solo si confías en ese servicio. Un lote puede terminar parcialmente o ser guardado por el servicio antes de que vuelva la respuesta.</string>
     <string name="native_multiphase_cosign">Añadir firma al documento</string>
-    <string name="native_multiphase_countersign">Contrafirma mediante el servicio</string>
+    <string name="native_multiphase_countersign">Añadir mi firma para confirmar firmas anteriores mediante el servicio</string>
     <string name="native_multiphase_batch">Firma por lotes</string>
     <string name="native_multiphase_result">El servicio devolvió un resultado. No acredita por sí solo la aceptación del trámite.</string>
     <string name="native_multiphase_batch_result">Documentos: %1$d; resultado positivo: %2$d; otros resultados: %3$d.</string>
-    <string name="native_local_countersign">Contrafirmar firmas existentes localmente</string>
+    <string name="native_local_countersign">Añadir mi firma para confirmar firmas anteriores en este dispositivo</string>
+    <string name="native_countersign_scope_leafs">Confirmar solo las firmas finales (las que aún no tienen una firma de confirmación).</string>
+    <string name="native_countersign_scope_tree">Confirmar todas las firmas anteriores.</string>
+    <string name="native_countersign_scope_count">Firmas que se van a confirmar: %1$d</string>
+    <string name="native_countersign_scope_invalid">No se ha podido comprobar esta firma. No se firmará este documento.</string>
 </resources>

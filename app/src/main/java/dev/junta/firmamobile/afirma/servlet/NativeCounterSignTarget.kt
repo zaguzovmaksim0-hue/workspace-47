@@ -12,6 +12,9 @@ internal enum class NativeCounterSignTarget(val wireName: String) {
     companion object {
         const val PROPERTY = "target"
 
+        fun supported(value: String?): NativeCounterSignTarget? =
+            parse(value)?.takeUnless { it == SIGNERS }
+
         fun parse(value: String?): NativeCounterSignTarget? =
             if (value == null) LEAFS else entries.singleOrNull { it.wireName == value.lowercase(Locale.ROOT) }
     }

@@ -4,9 +4,13 @@
     <string name="native_multiphase_count">Documents al lot: %1$d</string>
     <string name="native_multiphase_delegated">Signatura delegada: en confirmar s’enviaran el certificat públic i les dades o referències al servei indicat. El servei prepara les dades PRE que signarà la teva clau; el telèfon no pot demostrar que un PRE opac correspon al document mostrat. Continua només si confies en aquest servei. Un lot pot acabar parcialment o el servei el pot desar abans que torni la resposta.</string>
     <string name="native_multiphase_cosign">Afegeix una signatura al document</string>
-    <string name="native_multiphase_countersign">Contrasignatura mitjançant el servei</string>
+    <string name="native_multiphase_countersign">Afegir la meva signatura per confirmar signatures anteriors mitjançant el servei</string>
     <string name="native_multiphase_batch">Signatura per lots</string>
     <string name="native_multiphase_result">El servei ha retornat un resultat. Això no acredita per si sol l’acceptació del tràmit.</string>
     <string name="native_multiphase_batch_result">Documents: %1$d; resultat positiu: %2$d; altres resultats: %3$d.</string>
-    <string name="native_local_countersign">Contrasignar signatures existents localment</string>
+    <string name="native_local_countersign">Afegir la meva signatura per confirmar signatures anteriors en aquest dispositiu</string>
+    <string name="native_countersign_scope_leafs">Confirmar només les signatures finals (les que encara no tenen una signatura de confirmació).</string>
+    <string name="native_countersign_scope_tree">Confirmar totes les signatures anteriors.</string>
+    <string name="native_countersign_scope_count">Signatures que es confirmaran: %1$d</string>
+    <string name="native_countersign_scope_invalid">No s’ha pogut comprovar aquesta signatura. No se signarà aquest document.</string>
 </resources>

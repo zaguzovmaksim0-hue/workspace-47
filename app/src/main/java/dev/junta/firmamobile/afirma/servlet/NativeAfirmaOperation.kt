@@ -47,7 +47,7 @@ internal class NativeAfirmaOperation(
                     invocation.padesOptions?.let { "PDF · PAdES · ${it.subFilter}" }
                         ?: invocation.xadesOptions?.let { "XAdES · ${it.packaging}" }
                         ?: invocation.precalculatedHash?.let { "CAdES · precomputed ${it.digestName} · detached" }
-                        ?: if (invocation.counterSignTarget != null) "CAdES · counter-sign · ${invocation.counterSignTarget?.wireName}"
+                        ?: if (invocation.counterSignTarget != null) "CAdES"
                         else if (invocation.cadesCoSign)
                             "CAdES · co-sign · ${if (invocation.detached) "detached" else "attached"}"
                         else if (invocation.detached) "CAdES · detached" else "CAdES · attached"
@@ -58,6 +58,11 @@ internal class NativeAfirmaOperation(
                     invocation.operation != AfirmaServletOperation.SELECT_CERTIFICATE) {
                     MessageDigest.getInstance("SHA-256").digest(payload).joinToString("") { "%02x".format(it) }
                 } else null,
+                counterSignScope = invocation.counterSignTarget?.let { target ->
+                    NativeCounterSignScope(target, checkNotNull(NativeCadesCounterSignEngine(clock).preflight(
+                        payload, checkNotNull(invocation.algorithm),
+                        NativeCounterSignOptions(target, invocation.detached, invocation.cadesPolicy))))
+                },
                 requiresExactCertificate = invocation.requiresExactCertificate,
                 visibleSignaturePage = visible?.let { it.pageIndex + 1 },
                 visibleSignaturePosition = invocation.padesOptions?.visiblePlacement?.let {

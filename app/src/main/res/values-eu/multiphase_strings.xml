@@ -4,9 +4,13 @@
     <string name="native_multiphase_count">Sortako dokumentuak: %1$d</string>
     <string name="native_multiphase_delegated">Eskuordetutako sinadura: baieztatzean, ziurtagiri publikoa eta datuak edo erreferentziak adierazitako zerbitzura bidaliko dira. Zerbitzuak zure gakoak sinatuko dituen PRE datuak prestatzen ditu; telefonoak ezin du frogatu PRE opaku bat erakutsitako dokumentuari dagokionik. Jarraitu soilik zerbitzu horretaz fidatzen bazara. Sorta bat partzialki amaitu daiteke, edo zerbitzuak erantzuna itzuli aurretik gorde dezake.</string>
     <string name="native_multiphase_cosign">Gehitu sinadura dokumentuari</string>
-    <string name="native_multiphase_countersign">Kontrasinadura zerbitzuaren bidez</string>
+    <string name="native_multiphase_countersign">Gehitu nire sinadura zerbitzuaren bidez aurreko sinadurak berresteko</string>
     <string name="native_multiphase_batch">Sortakako sinadura</string>
     <string name="native_multiphase_result">Zerbitzuak emaitza bat itzuli du. Horrek bakarrik ez du izapidea onartu dela frogatzen.</string>
     <string name="native_multiphase_batch_result">Dokumentuak: %1$d; emaitza positiboak: %2$d; bestelako emaitzak: %3$d.</string>
-    <string name="native_local_countersign">Dauden sinadurak lokalean kontrasinatu</string>
+    <string name="native_local_countersign">Gehitu nire sinadura gailu honetan aurreko sinadurak berresteko</string>
+    <string name="native_countersign_scope_leafs">Berretsi azken sinadurak soilik (oraindik berrespen-sinadurarik ez dutenak).</string>
+    <string name="native_countersign_scope_tree">Berretsi aurreko sinadura guztiak.</string>
+    <string name="native_countersign_scope_count">Berretsiko diren sinadurak: %1$d</string>
+    <string name="native_countersign_scope_invalid">Ezin izan da sinadura hau egiaztatu. Dokumentu hau ez da sinatuko.</string>
 </resources>

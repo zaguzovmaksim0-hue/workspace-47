@@ -315,8 +315,16 @@ internal object AfirmaServletInvocationParser {
         val local = flag("localBatchProcess")
         if (local && values.keys.any { it in setOf("batchpresignerurl", "batchpostsignerurl") })
             invalid("conflicting_local_batch_services")
+        if (local && batch.stopOnError) validateLocalCountersignBatch(batch)
         remoteOptions = batchServices(batch, local)
         detached = true
+    }
+
+    private fun validateLocalCountersignBatch(batch: NativeBatchDescriptor) {
+        val invalidCounter = batch.items.filter { it.operation == "countersign" }.any {
+            NativeBatchConsentReview.counterSignScope(it, batch.algorithm, true)?.targetCount == null
+        }
+        if (invalidCounter) invalid("invalid_local_countersign")
     }
 
     private fun InvocationBuildState.batchServices(batch: NativeBatchDescriptor, local: Boolean): NativeRemoteOptions {
@@ -389,11 +397,12 @@ internal object AfirmaServletInvocationParser {
         if (op != AfirmaServletOperation.COUNTERSIGN) return
         val target = NativeCounterSignTarget.parse(properties[NativeCounterSignTarget.PROPERTY])
             ?: unsupported("countersign_target_not_supported")
+        if (target == NativeCounterSignTarget.SIGNERS)
+            unsupported(if (remote) "countersign_target_not_supported"
+                else "local_countersign_named_targets_not_implemented")
         if (remote) {
             properties = properties + (NativeCounterSignTarget.PROPERTY to target.wireName)
         } else {
-            if (target == NativeCounterSignTarget.SIGNERS)
-                unsupported("local_countersign_named_targets_not_implemented")
             counterSignTarget = target
             properties = properties - NativeCounterSignTarget.PROPERTY
         }
@@ -499,6 +508,11 @@ internal object AfirmaServletInvocationParser {
                 unsupported(if (counterSignTarget != null) "countersign_packaging_change_not_implemented"
                     else "cosign_packaging_change_not_implemented")
             detached = preservedMode
+            counterSignTarget?.let { target ->
+                if (NativeCadesCounterSignEngine().preflight(bytes, checkNotNull(algorithm),
+                        NativeCounterSignOptions(target, detached, cadesPolicy)) == null)
+                    invalid("invalid_local_countersign")
+            }
         }
     }
 

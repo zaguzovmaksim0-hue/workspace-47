@@ -1,6 +1,11 @@
 package dev.junta.firmamobile.afirma.servlet
 
 import java.util.Base64
+import java.net.URI
+import java.net.URLEncoder
+import dev.junta.firmamobile.signing.OpaqueRsaFixture
+import dev.junta.firmamobile.signing.SigningAlgorithm
+import kotlin.random.Random
 import kotlinx.coroutines.runBlocking
 import org.bouncycastle.cms.CMSSignedData
 import org.junit.Assert.*
@@ -30,7 +35,7 @@ class NativeCadesCounterSignOperationTest {
         }, f.clock)
         try {
             assertEquals("countersign", operation.details.operation)
-            assertTrue(operation.details.format!!.contains("tree"))
+            assertEquals(NativeCounterSignScope(NativeCounterSignTarget.TREE, 1), operation.details.counterSignScope)
             assertEquals(AfirmaDeliveryResult.ACKNOWLEDGED, operation.execute(f.second.identity) { approvals++ })
             assertEquals(1, sends)
             assertEquals(1, approvals)
@@ -68,9 +73,64 @@ class NativeCadesCounterSignOperationTest {
             AfirmaDeliveryResult.ACKNOWLEDGED
         }, f.clock)
         try {
+            assertEquals(listOf(NativeCounterSignScope(NativeCounterSignTarget.LEAFS, 1),
+                NativeCounterSignScope(NativeCounterSignTarget.LEAFS)),
+                operation.details.batchReview!!.documents.map { it.counterSignScope })
             assertEquals(AfirmaDeliveryResult.ACKNOWLEDGED, operation.execute(f.second.identity) { approvals++ })
             assertEquals(1, approvals)
         } finally { operation.close(); prior.fill(0); descriptor.fill(0) }
+    }
+
+    @Test fun namedRemoteTargetsCannotReachNetworkOrPrivateKeyEvenThroughConstructedInvocations() =
+        OpaqueRsaFixture.use { key ->
+            val endpoint = URI("https://service.example/tri")
+            val payload = "abc".toByteArray()
+            var networkCalls = 0
+            val service = NativeSigningServiceTransport { _, _ ->
+                networkCalls++; error("Forbidden service call")
+            }
+            val storage = AfirmaResultTransport { _, _, _ ->
+                networkCalls++; error("Forbidden storage call")
+            }
+            for (target in listOf("signers", "SIGNERS", "SiGnErS")) {
+                val remote = NativeRemoteOptions("CAdES", endpoint, endpoint, mapOf("target" to target))
+                val item = NativeBatchItem("one", "CAdES", "countersign", "YWJj", mapOf("target" to target))
+                val batch = NativeBatchDescriptor(true, SigningAlgorithm.SHA256_WITH_RSA, false, listOf(item))
+                val batchRemote = NativeRemoteOptions("batch", endpoint, endpoint, emptyMap(), batch)
+                for ((op, options) in listOf(AfirmaServletOperation.COUNTERSIGN to remote,
+                    AfirmaServletOperation.BATCH to batchRemote)) {
+                    AfirmaServletInvocation(AfirmaServletMetadata(op, "https://portal.example", endpoint,
+                        "Target123", null, SigningAlgorithm.SHA256_WITH_RSA, true, remoteOptions = options), payload).use {
+                        assertThrows(IllegalArgumentException::class.java) {
+                            NativeMultiPhaseOperation(it, service, storage, f.clock)
+                        }
+                    }
+                }
+            }
+            assertEquals(0, networkCalls)
+            assertEquals(0, key.initializations.get())
+        }
+
+    @Test fun stopOnErrorRejectsAnyInvalidLocalCounterBeforeConsent() = OpaqueRsaFixture.use { key ->
+        val random = Random(0x15B)
+        val prior = f.signed(false)
+        val valid = mapOf("id" to "good", "format" to "CAdES", "suboperation" to "countersign",
+            "datareference" to Base64.getEncoder().encodeToString(prior))
+        val sign = mapOf("id" to "ordinary", "format" to "CAdES", "datareference" to "YWJj")
+        repeat(24) {
+            val invalid = mapOf("id" to "bad", "format" to "CAdES", "suboperation" to "countersign",
+                "datareference" to Base64.getEncoder().encodeToString(random.nextBytes(random.nextInt(1, 30))))
+            val descriptor = NativeProtocolJson.encode(mapOf("algorithm" to "SHA256withRSA",
+                "stoponerror" to true, "singlesigns" to listOf(valid, sign, invalid).shuffled(random)))
+            val fields = mapOf("id" to "CounterBatch123", "stservlet" to "https://storage.example/put",
+                "dat" to Base64.getEncoder().encodeToString(descriptor), "jsonbatch" to "true",
+                "localBatchProcess" to "true")
+            val query = fields.entries.joinToString("&") { (k, v) -> "$k=" + URLEncoder.encode(v, "UTF-8") }
+            assertEquals(AfirmaServletParseResult.Invalid("invalid_local_countersign"),
+                AfirmaServletInvocationParser.parse("afirma://batch?$query", "https://portal.example"))
+        }
+        assertEquals(0, key.initializations.get())
+        prior.fill(0)
     }
 
     private fun assertNested(encoded: ByteArray) {

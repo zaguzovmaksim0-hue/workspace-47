@@ -3,8 +3,12 @@ package dev.junta.firmamobile.afirma.servlet
 import dev.junta.firmamobile.signing.BundledBouncyCastle
 import org.bouncycastle.asn1.ASN1Encoding
 import org.bouncycastle.asn1.ASN1OctetString
+import org.bouncycastle.asn1.DERSet
 import org.bouncycastle.asn1.cms.Attribute
 import org.bouncycastle.asn1.cms.CMSAttributes
+import org.bouncycastle.asn1.cms.ContentInfo
+import org.bouncycastle.asn1.cms.SignedData
+import org.bouncycastle.asn1.pkcs.PKCSObjectIdentifiers
 import org.bouncycastle.asn1.cms.SignerInfo
 import org.bouncycastle.cert.X509CertificateHolder
 import org.bouncycastle.cms.SignerInformation
@@ -37,32 +41,61 @@ internal object NativeCadesCounterHistory {
     /** Reconstruct only the unsigned attribute set; no signed field may change. */
     fun withChildren(signer: SignerInformation, children: List<SignerInfo>): SignerInfo {
         val old = signer.toASN1Structure()
-        val unsigned = if (children.isEmpty()) null else org.bouncycastle.asn1.DERSet(
-            Attribute(CMSAttributes.counterSignature, org.bouncycastle.asn1.DERSet(children.toTypedArray())),
+        val siblings = signer.unsignedAttributes?.toASN1EncodableVector()?.let { all ->
+            (0 until all.size()).map { Attribute.getInstance(all.get(it)) }
+                .filter { it.attrType != CMSAttributes.counterSignature }
+        }.orEmpty()
+        val counters = if (children.isEmpty()) emptyList() else listOf(
+            Attribute(CMSAttributes.counterSignature, DERSet(children.toTypedArray())),
         )
+        val attributes = siblings + counters
         return SignerInfo(old.sid, old.digestAlgorithm, old.authenticatedAttributes,
-            old.digestEncryptionAlgorithm, old.encryptedDigest, unsigned).also {
+            old.digestEncryptionAlgorithm, old.encryptedDigest,
+            attributes.takeIf { it.isNotEmpty() }?.let { DERSet(it.toTypedArray()) }).also {
             require(it.version == old.version)
         }
     }
 
-    private fun signedRecord(signer: SignerInformation): SignerInfo = withChildren(signer, emptyList())
+    private fun signedRecord(signer: SignerInformation): SignerInfo = signer.toASN1Structure().let {
+        SignerInfo(it.sid, it.digestAlgorithm, it.authenticatedAttributes,
+            it.digestEncryptionAlgorithm, it.encryptedDigest, null)
+    }
 
     private fun children(signer: SignerInformation): List<SignerInformation> {
         val unsigned = signer.unsignedAttributes ?: return emptyList()
-        require(unsigned.size() == 1)
-        val counter = requireNotNull(unsigned[CMSAttributes.counterSignature])
-        require(counter.attrValues.size() in 1..NativeCadesHistory.MAX_SIGNERS)
+        validateTimestampShape(unsigned.getAll(PKCSObjectIdentifiers.id_aa_signatureTimeStampToken))
+        val counters = unsigned.getAll(CMSAttributes.counterSignature)
+        var count = 0
+        for (index in 0 until counters.size()) {
+            val values = Attribute.getInstance(counters.get(index)).attrValues
+            require(values.size() in 1..NativeCadesHistory.MAX_SIGNERS)
+            count += values.size()
+            require(count <= NativeCadesHistory.MAX_SIGNERS)
+        }
         val children = signer.counterSignatures.signers.toList()
-        require(children.size == counter.attrValues.size() && children.all { it.isCounterSignature })
+        require(children.size == count && children.all { it.isCounterSignature })
         return children
     }
 
+    /** Preserve signature timestamp tokens as evidence, without asserting TSA trust.
+     * Reject malformed token envelopes rather than carrying a false timestamp forward. */
+    private fun validateTimestampShape(attributes: org.bouncycastle.asn1.ASN1EncodableVector) {
+        for (index in 0 until attributes.size()) {
+            val values = Attribute.getInstance(attributes.get(index)).attrValues
+            require(values.size() > 0)
+            for (value in 0 until values.size()) {
+                val token = ContentInfo.getInstance(values.getObjectAt(value))
+                require(token.contentType == PKCSObjectIdentifiers.signedData)
+                val data = SignedData.getInstance(token.content)
+                require(data.encapContentInfo.contentType == PKCSObjectIdentifiers.id_ct_TSTInfo)
+                require(data.encapContentInfo.content is ASN1OctetString && data.signerInfos.size() == 1)
+            }
+        }
+    }
+
     private fun verifyChild(signer: SignerInformation, certificates: List<X509CertificateHolder>) {
-        require(NativeCadesHistory.simpleParameters(signer.digestAlgorithmID))
-        require(NativeCadesHistory.simpleParameters(signer.toASN1Structure().digestEncryptionAlgorithm))
-        require(NativePdfSignerAlgorithms.fromOids(signer.digestAlgOID, signer.encryptionAlgOID) != null)
         val certificate = certificates.filter(signer.sid::match).single()
+        NativeCadesHistory.validateSignerAlgorithm(signer, certificate)
         val attributes = requireNotNull(signer.signedAttributes)
         val vector = attributes.toASN1EncodableVector()
         require(vector.size() in 2..MAX_SIGNED_ATTRIBUTES)

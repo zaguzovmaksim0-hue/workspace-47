@@ -24,7 +24,14 @@ internal class NativeMultiPhaseOperation(
     private val storage: AfirmaResultTransport = AfirmaServletTransport(),
     private val clock: Clock = Clock.systemUTC(),
 ) : PreparedAfirmaOperation {
-    private val remote = checkNotNull(invocation.remoteOptions)
+    private val remote = checkNotNull(invocation.remoteOptions).also { options ->
+        if (invocation.operation == AfirmaServletOperation.COUNTERSIGN) {
+            requireNotNull(NativeCounterSignTarget.supported(options.properties[NativeCounterSignTarget.PROPERTY]))
+        }
+        options.batch?.items?.filter { it.operation == "countersign" }?.forEach {
+            requireNotNull(NativeCounterSignTarget.supported(it.extraProperties[NativeCounterSignTarget.PROPERTY]))
+        }
+    }
     private val formatPresentation = when {
         remote.batch != null && remote.localBatch && remote.batch.items.any {
             it.operation == "cosign" && it.format.equals("CAdES", true)
@@ -63,6 +70,14 @@ internal class NativeMultiPhaseOperation(
         resultSummary = NativeBatchProtocol.summary(outcomes)
     }
 
+    private val batchReview = remote.batch?.let { batch ->
+        NativeBatchConsentReview.from(batch, remote.localBatch).also { review ->
+            require(!remote.localBatch || !batch.stopOnError || review.documents.none {
+                it.operation == "countersign" && it.counterSignScope?.targetCount == null
+            })
+        }
+    }
+
     override val details: AfirmaConsentDetails = invocation.payloadCopy().let { bytes ->
         try { AfirmaConsentDetails(invocation.sourceOrigin, destination(invocation.storageUrl),
             invocation.operation.name.lowercase(), if (remote.batch != null) "Batch" else remote.presentationFormat,
@@ -72,7 +87,10 @@ internal class NativeMultiPhaseOperation(
             multiPhaseFormat = formatPresentation,
             serviceDestinations = listOfNotNull(remote.preUrl, remote.postUrl).map(::destination).distinct(),
             batchItems = remote.batch?.items?.size, delegatedSigning = !remote.localBatch,
-            batchReview = remote.batch?.let { NativeBatchConsentReview.from(it, remote.localBatch) },
+            counterSignScope = if (invocation.operation == AfirmaServletOperation.COUNTERSIGN)
+                NativeCounterSignScope(checkNotNull(NativeCounterSignTarget.supported(
+                    remote.properties[NativeCounterSignTarget.PROPERTY]))) else null,
+            batchReview = batchReview,
             requiresExactCertificate = invocation.requiresExactCertificate,
             providedDigestItems = if (remote.localBatch) remote.batch?.items?.count {
                 it.operation == "sign" && it.format.equals("CAdES", true) &&
@@ -237,6 +255,9 @@ internal class NativeMultiPhaseOperation(
             if (failed && batch.stopOnError) { rows += linkedMapOf("id" to item.id, "result" to "SKIPPED"); continue }
             var bytes: ByteArray? = null
             try {
+                if (item.operation == "countersign") {
+                    requireNotNull(batchReview?.documents?.get(rows.size)?.counterSignScope?.targetCount)
+                }
                 bytes = AfirmaServletInvocationParser.strictBase64(
                     item.dataReference, NativeAfirmaLimits.DOCUMENT_BYTES,
                 )

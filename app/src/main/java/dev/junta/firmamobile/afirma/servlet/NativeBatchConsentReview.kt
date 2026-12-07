@@ -1,11 +1,17 @@
 package dev.junta.firmamobile.afirma.servlet
 
 import java.security.MessageDigest
+import dev.junta.firmamobile.signing.SigningAlgorithm
 import java.util.Collections
+
+internal data class NativeCounterSignScope(val target: NativeCounterSignTarget, val targetCount: Int? = null) {
+    init { require(target != NativeCounterSignTarget.SIGNERS && (targetCount == null || targetCount > 0)) }
+}
 
 /** Display-only snapshot of this prepared request. Never retains references or document bytes. */
 internal class NativeBatchConsentReview private constructor(val documents: List<Document>) {
-    class Document internal constructor(val identifier: String, val evidence: Evidence?, val operation: String)
+    class Document internal constructor(val identifier: String, val evidence: Evidence?, val operation: String,
+        val counterSignScope: NativeCounterSignScope? = null)
     class Evidence internal constructor(val bytes: Int, val sha256: String)
 
     companion object {
@@ -17,10 +23,32 @@ internal class NativeBatchConsentReview private constructor(val documents: List<
             require(batch.items.size in 1..MAX_DOCUMENTS)
             val documents = batch.items.map { item ->
                 Document(NativeBatchDisplayText.bounded(item.id, MAX_IDENTIFIER_CODE_POINTS),
-                    evidence(item, localBatch), item.operation)
+                    evidence(item, localBatch), item.operation,
+                    counterSignScope(item, batch.algorithm, localBatch))
             }
             return NativeBatchConsentReview(Collections.unmodifiableList(documents))
         }
+
+        fun counterSignScope(item: NativeBatchItem, algorithm: SigningAlgorithm,
+            localBatch: Boolean): NativeCounterSignScope? {
+            if (item.operation != "countersign") return null
+            val target = requireNotNull(NativeCounterSignTarget.supported(
+                item.extraProperties[NativeCounterSignTarget.PROPERTY]))
+            val count = if (localBatch) localCounterCount(item, algorithm, target) else null
+            return NativeCounterSignScope(target, count)
+        }
+
+        private fun localCounterCount(item: NativeBatchItem, algorithm: SigningAlgorithm,
+            target: NativeCounterSignTarget): Int? = runCatching {
+            require(item.format.equals("CAdES", true))
+            val properties = item.extraProperties - NativeCounterSignTarget.PROPERTY
+            val options = AfirmaServletInvocationParser.cadesOptions(properties, false, algorithm)
+            val bytes = AfirmaServletInvocationParser.strictBase64(item.dataReference, MAX_DOCUMENT_BYTES)
+            try {
+                NativeCadesCounterSignEngine().preflight(bytes, algorithm,
+                    NativeCounterSignOptions(target, options.detached.takeIf { "mode" in properties }, options.policy))
+            } finally { bytes.fill(0) }
+        }.getOrNull()
 
         private fun evidence(item: NativeBatchItem, localBatch: Boolean): Evidence? {
             // A service reference, provided digest or existing signature is not original content.
