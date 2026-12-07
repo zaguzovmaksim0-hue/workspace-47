@@ -45,7 +45,7 @@ internal class NativeMultiPhaseOperation(
             } else null
         }.toMap()
         NativeRemoteOptions.wireFormat(remote.format) == "pades" -> mapOf(
-            0 to PdfPreviewSource.fromLocalInput(NativeAfirmaLimits.PDF_INPUT_BYTES) {
+            0 to PdfPreviewSource.fromLocalInput(NativeAfirmaLimits.PDF_INPUT_BYTES, allowLeadingPrefix = true) {
                 check(!closed && !started.get())
                 invocation.payloadCopy()
             },
@@ -65,7 +65,7 @@ internal class NativeMultiPhaseOperation(
 
     override val details: AfirmaConsentDetails = invocation.payloadCopy().let { bytes ->
         try { AfirmaConsentDetails(invocation.sourceOrigin, destination(invocation.storageUrl),
-            invocation.operation.name.lowercase(), if (remote.batch != null) "Batch" else remote.format,
+            invocation.operation.name.lowercase(), if (remote.batch != null) "Batch" else remote.presentationFormat,
             checkNotNull(invocation.algorithm).let { with(NativeTriphaseCodec) { it.wireName() } }, bytes.size,
             MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) },
             externalContext = invocation.externalContext,

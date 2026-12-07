@@ -16,11 +16,13 @@ internal class NativeRemoteOptions(
 ) {
     val properties: Map<String, String> = LinkedHashMap(properties)
     init {
-        require(format.isNotBlank() && format.length <= 128)
+        require(format.isNotBlank() && format.length <= 128 && !format.equals("AUTO", true))
         require(if (localBatch) batch?.json == true && preUrl == null && postUrl == null else
             preUrl != null && postUrl != null && AfirmaEndpointPolicy.accepts(preUrl) && AfirmaEndpointPolicy.accepts(postUrl))
         require(properties.size <= 64 && properties.entries.sumOf { it.key.length + it.value.length } <= 16_384)
     }
+    val presentationFormat: String get() = if (format == "pades") "PAdES" else format
+
     override fun toString() = "NativeRemoteOptions(batch=${batch?.items?.size ?: 0},local=$localBatch)"
     companion object {
         fun isTriphaseFormat(label: String): Boolean = label.lowercase(Locale.ROOT) in setOf(

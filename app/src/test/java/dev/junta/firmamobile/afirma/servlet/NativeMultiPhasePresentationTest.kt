@@ -12,7 +12,8 @@ class NativeMultiPhasePresentationTest {
             acceptedGeneral("sign", fields).use { invocation ->
                 nativeOperation(invocation).use { operation ->
                     assertEquals(NativeMultiPhaseFormat.TRIPHASE, operation.details.multiPhaseFormat)
-                    assertEquals(checkNotNull(invocation.remoteOptions).format, operation.details.format)
+                    val expected = if (format == "PAdEStri") "PAdES" else format.removeSuffix("tri")
+                    assertEquals(expected, operation.details.format)
                     assertEquals(listOf("https://service.example/tri"), operation.details.serviceDestinations)
                     assertTrue(operation.details.delegatedSigning)
                 }

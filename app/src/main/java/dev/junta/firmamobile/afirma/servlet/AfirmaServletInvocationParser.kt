@@ -1,6 +1,7 @@
 package dev.junta.firmamobile.afirma.servlet
 
 import dev.junta.firmamobile.signing.SigningAlgorithm
+import dev.junta.firmamobile.signing.PdfPreviewSource
 import java.io.ByteArrayOutputStream
 import java.net.URI
 import java.nio.ByteBuffer
@@ -325,12 +326,13 @@ internal object AfirmaServletInvocationParser {
     }
 
     private fun InvocationBuildState.readSignature() {
-        val format = values["format"] ?: invalid("missing_format")
-        if (format.isBlank()) invalid("missing_format")
+        val requestedFormat = values["format"] ?: invalid("missing_format")
+        if (requestedFormat.isBlank()) invalid("missing_format")
         val serviceValues = listOfNotNull(values["serverurl"],
             properties["serverUrl"], properties["serverurl"]).distinct()
         if (serviceValues.size > 1) invalid("conflicting_triphase_service")
-        val remote = NativeRemoteOptions.isTriphaseFormat(format) || serviceValues.isNotEmpty()
+        val remote = NativeRemoteOptions.isTriphaseFormat(requestedFormat) || serviceValues.isNotEmpty()
+        val format = resolveFormat(requestedFormat)
         val pdf = NativePadesOptions.acceptsFormat(format)
         val xades = NativeXadesOptions.acceptsFormat(format)
         validateLocalFormat(format, remote, pdf, xades)
@@ -355,6 +357,27 @@ internal object AfirmaServletInvocationParser {
             readCadesOptions()
         }
         readSignatureData(pdf, remote, format)
+    }
+
+    private fun InvocationBuildState.resolveFormat(requested: String): String {
+        if (!requested.equals("AUTO", true)) return requested
+        val bytes = decodeSignatureData()
+        payload = bytes
+        val concrete = try {
+            AutoFirmaFormatResolver.resolve(bytes)
+        } catch (error: AutoFirmaFormatResolver.Rejected) {
+            when (error.failure) {
+                AutoFirmaFormatResolver.Failure.EMPTY -> invalid("empty_auto_payload")
+                AutoFirmaFormatResolver.Failure.FACTURAE -> unsupported("facturae_not_implemented")
+                AutoFirmaFormatResolver.Failure.UNSAFE_XML -> unsupported("unsafe_auto_xml")
+            }
+        }
+        // An attached CMS can contain a PDF header within its own prefix.
+        // On co-sign, recognize an existing CMS container before treating it as a PDF.
+        val possibleCms = concrete == AutoFirmaFormatResolver.Format.PADES
+        val format = if (pdfCoSign && possibleCms && NativeCadesHistory.isDetached(bytes) != null
+        ) AutoFirmaFormatResolver.Format.CADES else concrete
+        return format.label
     }
 
     private fun InvocationBuildState.validateLocalFormat(
@@ -423,9 +446,7 @@ internal object AfirmaServletInvocationParser {
     }
 
     private fun InvocationBuildState.readSignatureData(pdf: Boolean, remote: Boolean, format: String) {
-        val encoded = values["dat"] ?: unsupported("interactive_file_selection_required")
-        if (encoded.startsWith("http:", true) || encoded.startsWith("https:", true)) unsupported("remote_data")
-        val bytes = payloadBase64(encoded, NativeAfirmaLimits.DOCUMENT_BYTES)
+        val bytes = payload ?: decodeSignatureData()
         payload = bytes
         // Like AutoFirma, an expPolicy CAdES request without mode is implicit below 1 MiB.
         if (cadesModeFromPolicy) detached = bytes.size >= NativeSignaturePolicyExpansion.CADES_IMPLICIT_LIMIT_BYTES
@@ -439,6 +460,12 @@ internal object AfirmaServletInvocationParser {
         if (pdf && !remote) requirePdf(bytes)
     }
 
+    private fun InvocationBuildState.decodeSignatureData(): ByteArray {
+        val encoded = values["dat"] ?: unsupported("interactive_file_selection_required")
+        if (encoded.startsWith("http:", true) || encoded.startsWith("https:", true)) unsupported("remote_data")
+        return payloadBase64(encoded, NativeAfirmaLimits.DOCUMENT_BYTES)
+    }
+
     private fun InvocationBuildState.preserveCosignMode(bytes: ByteArray, remote: Boolean, format: String) {
         if (!remote && pdfCoSign && format.equals("CAdES", true)) {
             val preservedMode = NativeCadesHistory.isDetached(bytes) ?: invalid("cades_signature_expected")
@@ -449,7 +476,7 @@ internal object AfirmaServletInvocationParser {
     }
 
     private fun requirePdf(bytes: ByteArray) {
-        if (bytes.size < 5 || !bytes.copyOfRange(0, 5).contentEquals(byteArrayOf(37, 80, 68, 70, 45))) {
+        if (!PdfPreviewSource.hasPdfHeaderInPrefix(bytes)) {
             invalid("pdf_data_expected")
         }
     }

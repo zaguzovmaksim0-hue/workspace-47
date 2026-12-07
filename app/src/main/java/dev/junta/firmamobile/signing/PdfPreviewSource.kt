@@ -8,12 +8,13 @@ import kotlin.math.sqrt
 class PdfPreviewSource internal constructor(
     private val maxBytes: Int,
     private val release: () -> Unit = {},
+    private val allowLeadingPrefix: Boolean = false,
     private var load: (() -> ByteArray)?,
 ) : Closeable {
     internal fun <T> withBytes(block: (ByteArray) -> T): T {
         val bytes = synchronized(this) { checkNotNull(load).invoke() }
         return try {
-            require(bytes.size <= maxBytes && isPdf(bytes))
+            require(bytes.size <= maxBytes && validHeader(bytes, allowLeadingPrefix))
             block(bytes)
         } finally { bytes.fill(0) }
     }
@@ -27,13 +28,29 @@ class PdfPreviewSource internal constructor(
     internal companion object {
         private const val HEADER = "%PDF-"
 
+        private const val HEADER_PREFIX_BYTES = 1024
+
         fun isPdf(bytes: ByteArray): Boolean = bytes.size >= HEADER.length &&
             HEADER.indices.all { bytes[it] == HEADER[it].code.toByte() }
 
-        fun fromLocalInput(maxBytes: Int, load: () -> ByteArray): PdfPreviewSource? {
+        fun hasPdfHeaderInPrefix(bytes: ByteArray): Boolean =
+            (0..(min(bytes.size, HEADER_PREFIX_BYTES) - HEADER.length)).any { offset ->
+                HEADER.indices.all { bytes[offset + it] == HEADER[it].code.toByte() }
+            }
+
+        private fun validHeader(bytes: ByteArray, allowLeadingPrefix: Boolean): Boolean =
+            if (allowLeadingPrefix) hasPdfHeaderInPrefix(bytes) else isPdf(bytes)
+
+        fun fromLocalInput(
+            maxBytes: Int,
+            allowLeadingPrefix: Boolean = false,
+            load: () -> ByteArray,
+        ): PdfPreviewSource? {
             val probe = try { load() } catch (_: Exception) { return null }
             return try {
-                if (probe.size <= maxBytes && isPdf(probe)) PdfPreviewSource(maxBytes, load = load) else null
+                if (probe.size <= maxBytes && validHeader(probe, allowLeadingPrefix)) {
+                    PdfPreviewSource(maxBytes, allowLeadingPrefix = allowLeadingPrefix, load = load)
+                } else null
             } finally { probe.fill(0) }
         }
 
