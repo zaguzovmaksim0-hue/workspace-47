@@ -140,26 +140,36 @@ internal class LocalFileSigningController(
                     checkNotNull(session.identityForSigning(snapshot))
                     open().use { output ->
                         attempted = true
-                        value.withBytes { bytes ->
-                            var offset = 0
-                            while (offset < bytes.size) {
-                                checkCurrent(token)
-                                checkNotNull(session.identityForSigning(snapshot))
-                                val count = minOf(DEFAULT_BUFFER_SIZE, bytes.size - offset)
-                                output.write(bytes, offset, count)
-                                offset += count
-                            }
-                        }
+                        writeSignatureChunks(token, snapshot, value, output)
                     }
                 }
-            }
-            synchronized(this) {
-                checkCurrent(token)
-                mutableState.value = LocalFileSigningState.Saved
+                synchronized(this) {
+                    checkCurrent(token)
+                    checkNotNull(session.identityForSigning(snapshot))
+                    mutableState.value = LocalFileSigningState.Saved
+                }
             }
         } catch (_: Exception) {
             if (attempted) runCatching(discardUnfinished)
             fail(token)
+        }
+    }
+
+    private fun writeSignatureChunks(
+        token: Long,
+        snapshot: CertificateSigningSnapshot,
+        value: LocalSignature,
+        output: OutputStream,
+    ) {
+        value.withBytes { bytes ->
+            var offset = 0
+            while (offset < bytes.size) {
+                checkCurrent(token)
+                checkNotNull(session.identityForSigning(snapshot))
+                val count = minOf(DEFAULT_BUFFER_SIZE, bytes.size - offset)
+                output.write(bytes, offset, count)
+                offset += count
+            }
         }
     }
 

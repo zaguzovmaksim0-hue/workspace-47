@@ -18,6 +18,14 @@ data class CertificateEntryChoice(
     val certificateSha256: String,
 )
 
+internal interface PrivateKeyAccessGate {
+    fun <T> access(privateKey: PrivateKey, block: (PrivateKey) -> T): T
+}
+
+private object DirectPrivateKeyAccessGate : PrivateKeyAccessGate {
+    override fun <T> access(privateKey: PrivateKey, block: (PrivateKey) -> T): T = block(privateKey)
+}
+
 class UnlockedIdentity internal constructor(
     private val privateKey: PrivateKey,
     val certificate: X509Certificate,
@@ -25,20 +33,21 @@ class UnlockedIdentity internal constructor(
     val summary: CertificateSummary,
     /** Where an AndroidKeyStore copy lives; null for an in-memory PKCS#12 key. */
     internal val keystorePlacement: KeystorePlacement? = null,
-    private val isAuthorized: () -> Boolean = { true },
+    private val accessGate: PrivateKeyAccessGate = DirectPrivateKeyAccessGate,
 ) {
-    internal fun <T> withPrivateKey(block: (PrivateKey) -> T): T {
-        check(isAuthorized()) { "Signing authorization revoked" }
-        return block(privateKey)
-    }
+    internal fun <T> withPrivateKey(block: (PrivateKey) -> T): T =
+        accessGate.access(privateKey, block)
 
-    internal fun boundTo(authorization: () -> Boolean): UnlockedIdentity = UnlockedIdentity(
+    internal fun gatedBy(gate: PrivateKeyAccessGate): UnlockedIdentity = UnlockedIdentity(
         privateKey = privateKey,
         certificate = certificate,
         chain = chain,
         summary = summary,
         keystorePlacement = keystorePlacement,
-        isAuthorized = { isAuthorized() && authorization() },
+        accessGate = object : PrivateKeyAccessGate {
+            override fun <T> access(privateKey: PrivateKey, block: (PrivateKey) -> T): T =
+                gate.access(privateKey) { key -> accessGate.access(key, block) }
+        },
     )
 }
 

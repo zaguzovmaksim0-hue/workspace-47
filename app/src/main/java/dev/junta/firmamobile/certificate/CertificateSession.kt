@@ -245,13 +245,21 @@ class CertificateSession internal constructor(
         }
     }
 
-    /** Returns an identity view that revalidates the snapshot lease at the exact private-key boundary. */
+    /** Returns an identity view that linearizes private-key entry under this session's monitor. */
     @Synchronized
     internal fun revocableIdentityForSigning(
         expected: CertificateSigningSnapshot,
-    ): UnlockedIdentity? = identityForSigning(expected)?.boundTo {
-        identityForSigning(expected) != null
-    }
+    ): UnlockedIdentity? = identityForSigning(expected)?.gatedBy(
+        object : PrivateKeyAccessGate {
+            override fun <T> access(
+                privateKey: java.security.PrivateKey,
+                block: (java.security.PrivateKey) -> T,
+            ): T = synchronized(this@CertificateSession) {
+                check(identityForSigning(expected) != null) { "Signing authorization revoked" }
+                block(privateKey)
+            }
+        },
+    )
 
     private fun expireIfNeeded() {
         val lease = unlockLease ?: return

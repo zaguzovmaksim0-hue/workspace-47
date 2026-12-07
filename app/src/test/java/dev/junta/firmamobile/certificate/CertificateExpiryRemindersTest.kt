@@ -13,6 +13,10 @@ import java.time.Clock
 import java.time.Instant
 import java.time.ZoneId
 import java.time.ZoneOffset
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -340,16 +344,21 @@ class CertificateExpiryRemindersTest {
             shadowOf(alarms).scheduledAlarms.single().triggerAtTime,
         )
 
-        val cancelled = runCatching {
+        val committed = CompletableDeferred<Unit>()
+        val job = launch(Dispatchers.Default) {
             reminders.changeReference {
                 references.write(reference("content://synthetic/later").let {
                     it.copy(summary = it.summary!!.copy(validUntil = Instant.parse("2026-12-23T12:00:00Z")))
                 })
-                throw kotlinx.coroutines.CancellationException("caller cancelled after commit")
+                committed.complete(Unit)
+                awaitCancellation()
             }
-        }.exceptionOrNull()
+        }
+        committed.await()
+        job.cancel()
+        job.join()
 
-        assertTrue(cancelled is kotlinx.coroutines.CancellationException)
+        assertTrue(job.isCancelled)
         assertEquals(
             Instant.parse("2026-11-23T00:00:00Z").toEpochMilli(),
             shadowOf(alarms).scheduledAlarms.single().triggerAtTime,
