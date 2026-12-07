@@ -77,6 +77,24 @@ class AfirmaConfigurationXmlTest {
         assertFalse(parsed.toString().contains("Request-123"))
     }
 
+    @Test fun ownedScratchErasedOnSuccessAndEveryErrorExit() {
+        val rng = kotlin.random.Random(20261207)
+        repeat(128) {
+            val text = "é + " + rng.nextInt().toString()
+            val buffer = ByteArray(128) { 0x55 }
+            assertEquals(text, AfirmaConfigurationXml.decodeForm(form(text), "appname", buffer))
+            assertTrue(buffer.all { it == 0.toByte() })
+        }
+        for (invalid in listOf("prefix%GG", "prefix%", "prefix%A0", "prefix%00", "prefix%ED%A0%80")) {
+            val buffer = ByteArray(128) { 0x55 }
+            assertThrows(Exception::class.java) { AfirmaConfigurationXml.decodeForm(invalid, "appname", buffer) }
+            assertTrue(buffer.all { it == 0.toByte() })
+        }
+        val tiny = ByteArray(2) { 0x55 }
+        assertThrows(Exception::class.java) { AfirmaConfigurationXml.decodeForm("prefix", "appname", tiny) }
+        assertTrue(tiny.all { it == 0.toByte() })
+    }
+
     private fun form(value: String) = URLEncoder.encode(value, "UTF-8")
     private fun parse(xml: String) = AfirmaConfigurationXml.parse(xml.toByteArray(Charsets.UTF_8))
     private fun invalid(xml: String) { assertThrows(Exception::class.java) { parse(xml) } }

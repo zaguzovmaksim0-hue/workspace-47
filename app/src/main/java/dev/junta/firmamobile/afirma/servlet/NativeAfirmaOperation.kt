@@ -202,6 +202,6 @@ internal class NativeAfirmaOperation(
             SigningAlgorithm.SHA512_WITH_RSA -> "SHA512withRSA"
             SigningAlgorithm.SHA512_WITH_ECDSA -> "SHA512withECDSA"
         }
-        fun safeDestination(uri: URI): String = URI("https", null, uri.host, uri.port, uri.path, null, null).toASCIIString()
+        fun safeDestination(uri: URI): String = AfirmaEndpointPolicy.recipient(uri)
     }
 }

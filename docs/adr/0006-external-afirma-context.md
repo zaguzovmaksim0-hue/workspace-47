@@ -12,7 +12,7 @@ admission locally; MainActivity owns ordinary/batch signing separately and cance
 on background. Launching another Activity can therefore cancel a live operation
 before that Activity checks admission.
 
-## Decision
+## Historical decision (October 2026; retrieval refusal superseded below)
 
 Implement the task's core-only fallback. Parse external syntax through the same
 servlet parser with a distinct immutable external context and no source page.
@@ -29,7 +29,7 @@ integration must first share admission with the existing portal owners; it must
 reject an incoming delivery while busy without changing the current operation.
 The parser/controller API is not proof of safe Android lifecycle integration.
 
-## Consequences
+## Historical consequences (before Android integration)
 
 No incoming external URI executes in the shipped application yet. The core can
 review all native operation kinds, without inventing TrustedOrigin, selecting a
@@ -37,7 +37,7 @@ profile or using WebView state. TLS/public DNS/no redirects/no retries, limits,
 cookies and client-TLS policy remain unchanged. Unknown caller authenticity is
 an accepted owner risk, never a trust claim. No result Intent is introduced.
 
-## Alternatives
+## Historical alternatives
 
 - Export a separate receiver Activity now: rejected because its launch can
   background/cancel a portal operation before busy admission is available.
@@ -45,7 +45,7 @@ an accepted owner risk, never a trust claim. No result Intent is introduced.
   defer until shared ownership can cover all signing, retrieval, popup and Client
   TLS paths and their Android delivery tests. Borrowing a page origin is rejected.
 
-## Payoff trigger
+## Historical payoff trigger (met)
 
 A shared admission contract covers portal signing, retrieval, Client TLS and
 external deliveries without backgrounding or cancelling the current operation.
@@ -89,7 +89,7 @@ Robolectric covers cold and warm delivery, busy in both directions, background
 before confirmation, cancel, rejection and expiry. Physical interoperability
 with real callers remains unverified.
 
-## Refusal diagnostics (2026-11-10)
+## Historical refusal diagnostics (2026-11-10)
 
 The controller now returns typed, bounded refusal outcomes and MainActivity maps
 those outcomes to fixed localized messages. External indirect retrieval, the
@@ -99,11 +99,23 @@ operation. This does not expand the authorization above. The current limits and
 requirements for future retrieval/WebSocket work are recorded in the
 [external protocol boundary review](../compatibility/2026-11-10-external-autofirma-protocol-boundary.md).
 
-## December 2026 extension: external indirect retrieval
+## Current decision (December 2026): external indirect retrieval
 
 The previous refusal of external `fileid` retrieval is superseded by a bounded,
 explicitly approved fetch using the separate external context. Retrieval and
 signing have distinct consent tokens; shared admission is held across their
 handoff. No website provenance is inferred, and recursive retrieval, background
-retry and consent suppression remain forbidden. See the updated
+retry and consent suppression remain forbidden.
+
+Current invariants: two-step consent (download, then a separate signing or
+certificate consent); canonical query-free HTTPS recipient display matches the
+network endpoint; depth=1, no recursion; legacy DES/ECB/NoPadding (eight-character
+key), explicit AES/CBC/PKCS5Padding (key and IV), or bounded plaintext XML when no
+cipher is configured. No AES-ECB and no cipher downgrade. The result cipher is
+independent of the retrieval cipher. A resumed, visible, focused, keyguard-unlocked
+Activity or its registered own dialog holds a single-delivery lease. Pause, lock,
+multi-window, owner focus loss or destruction revokes authorization; no network
+start, confirmation or handoff without the lease. A bounded own-dialog focus
+transition grants no authority while neither owner window is focused.
+See the updated
 [protocol boundary](../compatibility/2026-11-10-external-autofirma-protocol-boundary.md).

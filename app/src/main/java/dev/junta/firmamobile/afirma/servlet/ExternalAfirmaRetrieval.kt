@@ -12,7 +12,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
-import okhttp3.HttpUrl.Companion.toHttpUrl
 
 internal class ExternalAfirmaFetchSupport(
     val resolver: AfirmaRequestResolver = AfirmaDeferredResolver(),
@@ -42,9 +41,7 @@ internal class ExternalAfirmaRetrieval(
     private class Pending(val request: AfirmaDeferredInvocation, val born: Long) {
         val context = checkNotNull(request.externalContext)
         var prompt = ExternalAfirmaFetchPrompt(UUID.randomUUID(), request.retrievalDisplay,
-            request.expectedStorageUrl?.let {
-                java.net.URI("https", null, it.host, it.port, it.path, null, null).toASCIIString()
-            }, request.operation)
+            request.expectedStorageUrl?.let(AfirmaEndpointPolicy::recipient), request.operation)
         var job: Job? = null
     }
 
@@ -160,7 +157,7 @@ internal class ExternalAfirmaRetrieval(
 }
 
 private fun fetchFingerprint(request: AfirmaDeferredInvocation): String {
-    val bytes = (request.retrievalUrl.toASCIIString().toHttpUrl().toString() + "\u0000" + request.fileId)
+    val bytes = (AfirmaEndpointPolicy.canonical(request.retrievalUrl).toString() + "\u0000" + request.fileId)
         .toByteArray(Charsets.UTF_8)
     return try { MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) } }
     finally { bytes.fill(0) }

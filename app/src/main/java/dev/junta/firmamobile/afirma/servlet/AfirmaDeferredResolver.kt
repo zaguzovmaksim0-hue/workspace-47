@@ -7,7 +7,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
-import okhttp3.HttpUrl.Companion.toHttpUrl
 
 internal fun interface AfirmaRequestResolver {
     suspend fun resolve(request: AfirmaDeferredInvocation): PreparedAfirmaOperation
@@ -103,6 +102,6 @@ internal class AfirmaDeferredResolver(
     }
 
     private fun sameEndpoint(expected: URI, actual: String): Boolean = runCatching {
-        AfirmaEndpointPolicy.accepts(URI(actual)) && expected.toASCIIString().toHttpUrl() == actual.toHttpUrl()
+        AfirmaEndpointPolicy.canonical(expected) == AfirmaEndpointPolicy.canonical(URI(actual))
     }.getOrDefault(false)
 }

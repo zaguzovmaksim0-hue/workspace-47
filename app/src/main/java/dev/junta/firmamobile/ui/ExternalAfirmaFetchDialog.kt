@@ -25,6 +25,9 @@ internal fun ExternalAfirmaFetchDialog(
     prompt: ExternalAfirmaFetchPrompt,
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
+    ownerGeneration: Long? = null,
+    onOwnerWindow: ((Long, android.view.View, Boolean?) -> Unit)? = null,
+    canOwnerConfirm: ((Long, android.view.View) -> Boolean)? = null,
 ) {
     val armed = rememberConsentArmed(prompt.token)
     val reviewing = !prompt.loading && prompt.problem == null
@@ -34,6 +37,7 @@ internal fun ExternalAfirmaFetchDialog(
         properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
         title = { Text(stringResource(R.string.afirma_retrieval_title)) },
         text = {
+            ExternalOwnerWindow(ownerGeneration, onOwnerWindow)
             FilterObscuredTouches()
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(stringResource(R.string.external_afirma_fetch_warning))
@@ -47,13 +51,13 @@ internal fun ExternalAfirmaFetchDialog(
                 }
                 if (prompt.problem != null) {
                     Text(stringResource(fetchFailureLabel(prompt.problem)))
-                    Text(stringResource(R.string.afirma_retrieval_restart))
+                    Text(stringResource(R.string.external_afirma_fetch_restart))
                 }
             }
         },
         confirmButton = {
             if (reviewing) {
-                TextButton(onClick = onConfirm, enabled = armed,
+                TextButton(onClick = externalOwnerClick(ownerGeneration, canOwnerConfirm, onConfirm), enabled = armed,
                     modifier = Modifier.testTag("external-afirma-fetch-confirm")) {
                     Text(stringResource(R.string.external_afirma_fetch_confirm))
                 }

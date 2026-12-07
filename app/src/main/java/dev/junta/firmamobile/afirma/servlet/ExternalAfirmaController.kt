@@ -36,6 +36,7 @@ internal class ExternalAfirmaController(
     val retrieval = ExternalAfirmaRetrieval(scope, fetchSupport.resolver, canRespond, fetchSupport.onPrompt,
         { context, operation ->
             val accepted = runCatching {
+                check(canRespond())
                 check(!ExternalAfirmaReplay.ledger.contains(context.requestSha256))
                 owner = context
                 consent.offer(context, 0L, ExternalOnceOperation(operation, context))
@@ -142,4 +143,4 @@ internal fun matchesReview(invocation: AfirmaServletInvocation, details: AfirmaC
 }
 
 private fun recipient(uri: URI): String =
-    URI("https", null, uri.host, uri.port, uri.path, null, null).toASCIIString()
+    AfirmaEndpointPolicy.recipient(uri)

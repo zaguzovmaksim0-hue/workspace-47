@@ -178,14 +178,79 @@ class ExternalAfirmaRetrievalTest {
         controller.close()
     }
 
-    private class TestOperation(private val invocation: AfirmaServletInvocation) : PreparedAfirmaOperation {
+    @Test fun lockBetweenConfirmationAndNetworkStartPreventsResolver() {
+        var unlocked = true
+        var fetch: ExternalAfirmaFetchPrompt? = null
+        var calls = 0
+        val controller = ExternalAfirmaController(CoroutineScope(Dispatchers.Unconfined + Job()), { unlocked },
+            { error("identity forbidden") }, { error("inline forbidden") }, { assertNull(it) },
+            fetchSupport = ExternalAfirmaFetchSupport(AfirmaRequestResolver {
+                calls++
+                error("network forbidden")
+            }, onPrompt = {
+                fetch = it
+                if (it?.loading == true) unlocked = false
+            }))
+        assertEquals(ExternalAfirmaReceiveResult.OFFERED, controller.receiveResult(raw(UUID.randomUUID().toString())))
+        val token = fetch!!.token
+        assertFalse(controller.retrieval.confirm(token))
+        assertEquals(0, calls)
+        assertEquals(AfirmaRetrievalProblem.CANCELLED, fetch!!.problem)
+        unlocked = true
+        assertFalse(controller.retrieval.confirm(token))
+        controller.close()
+    }
+
+    @Test fun registeredDialogFocusAllowsFetchButLockBeforeHandoffRejectsAndClosesResult() {
+        var activity = true
+        var dialog = false
+        var unlocked = true
+        var fetch: ExternalAfirmaFetchPrompt? = null
+        var calls = 0
+        var closed = 0
+        val window = Any()
+        val lease = ExternalAfirmaOwnerLease({ unlocked }, { activity })
+        assertTrue(lease.acquire())
+        val resolver = AfirmaDeferredResolver(
+            AfirmaRequestTransport { _, _ ->
+                calls++
+                AfirmaRetrievedBytes(xml("payload".toByteArray()).toByteArray())
+            }, operationFactory = {
+                unlocked = false
+                TestOperation(it) { closed++ }
+            }, parsingDispatcher = Dispatchers.Unconfined)
+        val controller = ExternalAfirmaController(CoroutineScope(Dispatchers.Unconfined + Job()), lease::valid,
+            { error("identity forbidden after lock") }, { error("inline forbidden") }, { assertNull(it) },
+            fetchSupport = ExternalAfirmaFetchSupport(resolver, onPrompt = { fetch = it }))
+        assertEquals(ExternalAfirmaReceiveResult.OFFERED, controller.receiveResult(raw(UUID.randomUUID().toString())))
+        val token = fetch!!.token
+        lease.expectDialog()
+        lease.register(lease.generation!!, window) { dialog }
+        activity = false
+        assertFalse(lease.valid())
+        dialog = true
+        lease.windowChanged(lease.generation!!, window)
+        assertTrue(lease.ownsFocusedDialog(lease.generation!!, window))
+        assertTrue(controller.retrieval.confirm(token))
+        assertEquals(1, calls)
+        assertEquals(1, closed)
+        assertEquals(AfirmaRetrievalProblem.CANCELLED, fetch!!.problem)
+        controller.onBackground()
+        assertTrue(lease.revoke())
+        unlocked = true
+        assertFalse(controller.retrieval.confirm(token))
+        controller.close()
+    }
+
+    private class TestOperation(private val invocation: AfirmaServletInvocation,
+        private val onClose: () -> Unit = {}) : PreparedAfirmaOperation {
         override val details = AfirmaConsentDetails(null, "https://storage.example/put", "sign", "CAdES", "SHA256withRSA",
             invocation.dataSize, MessageDigest.getInstance("SHA-256").digest(invocation.payloadCopy())
                 .joinToString("") { "%02x".format(it) }, externalContext = invocation.externalContext)
         override fun certificateCompatible(identity: UnlockedIdentity) = true
         override suspend fun execute(identity: UnlockedIdentity, authorizeUpload: suspend () -> Unit): AfirmaDeliveryResult =
             error("fetch must not sign")
-        override fun close() = invocation.close()
+        override fun close() { invocation.close(); onClose() }
     }
 
     private suspend fun expectProblem(expected: AfirmaRetrievalProblem, resolve: suspend () -> PreparedAfirmaOperation) {

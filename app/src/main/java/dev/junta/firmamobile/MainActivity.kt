@@ -126,6 +126,15 @@ class MainActivity : ComponentActivity() {
         get() = navigation.activeBrowserSessionId?.let(navigation::resolveBrowserSession)
     private val certificatePanelVisible get() = navigation.certificatePanelVisible
     private var signing: SigningOrchestrator? = null
+    private val externalOwnerLease = dev.junta.firmamobile.afirma.servlet.ExternalAfirmaOwnerLease(
+        eligible = ::externalWindowEligible,
+        activityFocused = ::hasWindowFocus,
+    )
+    private val externalScreenOffReceiver = object : android.content.BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (intent.action == Intent.ACTION_SCREEN_OFF) revokeExternalOwner()
+        }
+    }
     private var externalAfirma: dev.junta.firmamobile.afirma.servlet.ExternalAfirmaController? = null
     private var externalAfirmaPrompt by mutableStateOf<dev.junta.firmamobile.afirma.servlet.AfirmaConsentPrompt?>(null)
     private var externalFetchPrompt by
@@ -302,16 +311,18 @@ class MainActivity : ComponentActivity() {
         )
         externalAfirma = dev.junta.firmamobile.afirma.servlet.ExternalAfirmaController(
             scope = lifecycleScope,
-            canRespond = { lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED) },
+            canRespond = externalOwnerLease::valid,
             identityProvider = { app.certificateSession.identityForSigning() },
             prepare = { dev.junta.firmamobile.afirma.servlet.nativeOperation(it) },
             onPrompt = {
+                if (it != null && externalAfirmaPrompt == null) expectExternalDialog()
                 externalAfirmaPrompt = it
-                if (it == null && externalFetchPrompt == null) app.signingAdmission.releaseExternal(this)
+                if (it == null && externalFetchPrompt == null) releaseExternalOwner()
             },
             fetchSupport = dev.junta.firmamobile.afirma.servlet.ExternalAfirmaFetchSupport(onPrompt = {
+                if (it != null && externalFetchPrompt == null) expectExternalDialog()
                 externalFetchPrompt = it
-                if (it == null && externalAfirmaPrompt == null) app.signingAdmission.releaseExternal(this)
+                if (it == null && externalAfirmaPrompt == null) releaseExternalOwner()
             }),
         )
         window.decorView.post(::drainExternalAfirma)
@@ -623,7 +634,7 @@ class MainActivity : ComponentActivity() {
                     LaunchedEffect(prompt.token, prompt.phase) {
                         while (prompt.phase != dev.junta.firmamobile.afirma.servlet.AfirmaConsentPhase.FINISHED) {
                             kotlinx.coroutines.delay(EXTERNAL_AFIRMA_TICK_MILLIS)
-                            externalAfirma?.tick()
+                            tickExternalOwner()
                         }
                     }
                     // Hidden, not cancelled, while the user unlocks a certificate for it.
@@ -631,9 +642,12 @@ class MainActivity : ComponentActivity() {
                         dev.junta.firmamobile.ui.NativeAfirmaConsentDialog(
                             prompt = prompt,
                             onConfirm = { externalAfirma?.confirm(prompt.token) },
-                            onUnlock = { navigation.showCertificatePanel() },
+                            onUnlock = { expectExternalDialog(); navigation.showCertificatePanel() },
                             onCancel = { externalAfirma?.cancel(prompt.token) },
                             onDismiss = { externalAfirma?.dismiss(prompt.token) },
+                            ownerGeneration = externalOwnerLease.generation,
+                            onOwnerWindow = ::externalDialogWindow,
+                            canOwnerConfirm = externalOwnerLease::ownsFocusedDialog,
                         )
                     }
                 }
@@ -679,6 +693,7 @@ class MainActivity : ComponentActivity() {
                         onDismissRequest = {
                             // A dismissed panel must not keep the typed password for a later entry choice.
                             certificateViewModel.cancelCertificateChoice()
+                            if (externalAfirmaPrompt != null) expectExternalDialog()
                             navigation.hideCertificatePanel()
                         },
                         properties = androidx.compose.ui.window.DialogProperties(
@@ -686,6 +701,10 @@ class MainActivity : ComponentActivity() {
                             securePolicy = androidx.compose.ui.window.SecureFlagPolicy.SecureOn,
                         ),
                     ) {
+                        dev.junta.firmamobile.ui.ExternalOwnerWindow(
+                            externalOwnerLease.generation.takeIf { externalAfirmaPrompt != null },
+                            ::externalDialogWindow,
+                        )
                         AppRoot(
                             verificationJournal = verificationJournal,
                             state = certificateState.value,
@@ -694,7 +713,10 @@ class MainActivity : ComponentActivity() {
                         onRestoreSavedUnlock = certificateViewModel::restoreSavedUnlock,
                             onLock = certificateViewModel::lock,
                             onForget = certificateViewModel::forget,
-                            onContinue = { navigation.hideCertificatePanel() },
+                            onContinue = {
+                                if (externalAfirmaPrompt != null) expectExternalDialog()
+                                navigation.hideCertificatePanel()
+                            },
                         )
                     }
                 }
@@ -704,6 +726,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        ContextCompat.registerReceiver(this, externalScreenOffReceiver,
+            android.content.IntentFilter(Intent.ACTION_SCREEN_OFF), ContextCompat.RECEIVER_NOT_EXPORTED)
         (application as JuntaFirmaApplication).certificateUnlockAuthentication.bind(this)
         certificateViewModel.onAppForegrounded()
         externalAfirma?.onForeground()
@@ -717,7 +741,69 @@ class MainActivity : ComponentActivity() {
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
+        reconcileExternalOwner()
         if (hasFocus) drainExternalAfirma()
+    }
+
+    override fun onPause() {
+        revokeExternalOwner()
+        super.onPause()
+    }
+
+    override fun onMultiWindowModeChanged(isInMultiWindowMode: Boolean, newConfig: android.content.res.Configuration) {
+        super.onMultiWindowModeChanged(isInMultiWindowMode, newConfig)
+        if (isInMultiWindowMode) revokeExternalOwner()
+    }
+
+    private fun externalWindowEligible(): Boolean =
+        lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED) &&
+            !isInMultiWindowMode && !isFinishing && !isDestroyed && window.decorView.isShown &&
+            window.decorView.windowVisibility == android.view.View.VISIBLE &&
+            getSystemService(android.app.KeyguardManager::class.java)?.isKeyguardLocked == false
+
+    private fun externalDialogWindow(generation: Long, view: android.view.View, present: Boolean?) {
+        if (externalOwnerLease.generation != generation) return
+        when (present) {
+            true -> externalOwnerLease.register(generation, view) {
+                view.isAttachedToWindow && view.isShown && view.windowVisibility == android.view.View.VISIBLE &&
+                    view.hasWindowFocus()
+            }
+            false -> externalOwnerLease.unregister(generation, view)
+            null -> externalOwnerLease.windowChanged(generation, view)
+        }
+        reconcileExternalOwner()
+    }
+
+    private fun expectExternalDialog() { externalOwnerLease.expectDialog() }
+
+    private fun reconcileExternalOwner() {
+        if (!externalWindowEligible()) {
+            revokeExternalOwner()
+        } else if (!externalOwnerLease.valid()) {
+            val transition = externalOwnerLease.transition
+            if (transition == null) {
+                revokeExternalOwner()
+            } else {
+                // Start the bounded gap only when focus actually leaves our windows.
+                window.decorView.postDelayed({
+                    if (externalOwnerLease.endTransition(transition)) externalAfirma?.onBackground()
+                }, 500L)
+            }
+        }
+    }
+
+    private fun tickExternalOwner() {
+        reconcileExternalOwner()
+        if (externalOwnerLease.transition == null || externalOwnerLease.valid()) externalAfirma?.tick()
+    }
+
+    private fun revokeExternalOwner() {
+        if (externalOwnerLease.revoke()) externalAfirma?.onBackground()
+    }
+
+    private fun releaseExternalOwner() {
+        externalOwnerLease.revoke()
+        (application as JuntaFirmaApplication).signingAdmission.releaseExternal(this)
     }
 
     /** Admits a parked external afirma delivery only into a resumed, focused, unlocked window, or reports why
@@ -728,13 +814,16 @@ class MainActivity : ComponentActivity() {
             LaunchedEffect(prompt.token, prompt.problem) {
                 while (prompt.problem == null) {
                     kotlinx.coroutines.delay(EXTERNAL_AFIRMA_TICK_MILLIS)
-                    externalAfirma?.tick()
+                    tickExternalOwner()
                 }
             }
             dev.junta.firmamobile.ui.ExternalAfirmaFetchDialog(
                 prompt = prompt,
                 onConfirm = { externalAfirma?.retrieval?.confirm(prompt.token) },
                 onDismiss = { externalAfirma?.retrieval?.dismiss(prompt.token) },
+                ownerGeneration = externalOwnerLease.generation,
+                onOwnerWindow = ::externalDialogWindow,
+                canOwnerConfirm = externalOwnerLease::ownsFocusedDialog,
             )
         }
     }
@@ -751,8 +840,7 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun readyForExternalConsent(): Boolean = hasWindowFocus() &&
-        getSystemService(android.app.KeyguardManager::class.java)?.isKeyguardLocked == false
+    private fun readyForExternalConsent(): Boolean = hasWindowFocus() && externalWindowEligible()
 
     private fun externalAfirmaOutcome(app: JuntaFirmaApplication, busy: Boolean): Int? =
         when (val delivery = app.externalAfirmaInbox.take()) {
@@ -761,21 +849,25 @@ class MainActivity : ComponentActivity() {
             is dev.junta.firmamobile.afirma.external.ExternalAfirmaDelivery.Fresh -> when {
                 busy || !app.signingAdmission.tryAcquireExternal(this) -> R.string.external_afirma_busy
                 else -> {
-                    val result = externalAfirma?.receiveResult(delivery.rawUri)
-                        ?: dev.junta.firmamobile.afirma.servlet.ExternalAfirmaReceiveResult.UNAVAILABLE
-                    if (result != dev.junta.firmamobile.afirma.servlet.ExternalAfirmaReceiveResult.OFFERED) {
-                        app.signingAdmission.releaseExternal(this)
+                    val result = if (externalOwnerLease.acquire()) {
+                        externalAfirma?.onForeground()
+                        externalAfirma?.receiveResult(delivery.rawUri)
+                    } else null
+                    val outcome = result ?: dev.junta.firmamobile.afirma.servlet.ExternalAfirmaReceiveResult.UNAVAILABLE
+                    if (outcome != dev.junta.firmamobile.afirma.servlet.ExternalAfirmaReceiveResult.OFFERED) {
+                        releaseExternalOwner()
                     }
-                    dev.junta.firmamobile.afirma.external.externalAfirmaMessage(result)
+                    dev.junta.firmamobile.afirma.external.externalAfirmaMessage(outcome)
                 }
             }
         }
 
     override fun onStop() {
+        unregisterReceiver(externalScreenOffReceiver)
         clearExternalApp()
         if (::catalogSmokeHook.isInitialized) catalogSmokeHook.stop()
         cancelSigning(SigningCancelReason.BACKGROUND)
-        externalAfirma?.onBackground()
+        revokeExternalOwner()
         certificateViewModel.onAppBackgrounded()
         super.onStop()
     }
@@ -861,6 +953,7 @@ class MainActivity : ComponentActivity() {
     override fun onDestroy() {
         navigation.clearBrowserSessions()
         (application as JuntaFirmaApplication).certificateUnlockAuthentication.unbind(this)
+        revokeExternalOwner()
         externalAfirma?.close()
         externalAfirma = null
         (application as JuntaFirmaApplication).signingAdmission.let {

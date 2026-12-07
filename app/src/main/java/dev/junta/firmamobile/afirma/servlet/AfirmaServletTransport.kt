@@ -19,6 +19,8 @@ import okhttp3.CookieJar
 import okhttp3.Dns
 import okhttp3.EventListener
 import okhttp3.FormBody
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody
@@ -48,6 +50,14 @@ internal fun interface AfirmaRequestTransport {
 }
 
 internal object AfirmaEndpointPolicy {
+    fun canonical(uri: URI): HttpUrl {
+        require(accepts(uri)) { "Invalid AutoFirma endpoint" }
+        return uri.toASCIIString().toHttpUrl()
+    }
+
+    /** Same encoded path, authority and non-default port as the actual HTTP request. */
+    fun recipient(uri: URI): String = canonical(uri).newBuilder().query(null).build().toString()
+
     private val DNS = Regex("[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+", RegexOption.IGNORE_CASE)
     fun accepts(uri: URI): Boolean = runCatching {
         val text = uri.toASCIIString()
@@ -92,7 +102,7 @@ internal class AfirmaServletTransport(
                 encodedForm.writeTo(sink)
             }
         }
-        val request = runCatching { Request.Builder().url(endpoint.toASCIIString()).post(requestBody).build() }
+        val request = runCatching { Request.Builder().url(AfirmaEndpointPolicy.canonical(endpoint)).post(requestBody).build() }
             .getOrNull() ?: return AfirmaDeliveryResult.NOT_SENT
         if (request.url.queryParameterNames.any { it.lowercase(java.util.Locale.ROOT) in RESERVED_QUERY_KEYS }) {
             return AfirmaDeliveryResult.NOT_SENT
@@ -165,7 +175,7 @@ internal class AfirmaServletTransport(
                 form.writeTo(sink)
             }
         }
-        val request = runCatching { Request.Builder().url(endpoint.toASCIIString()).post(body).build() }
+        val request = runCatching { Request.Builder().url(AfirmaEndpointPolicy.canonical(endpoint)).post(body).build() }
             .getOrNull() ?: throw AfirmaRetrievalException(AfirmaRetrievalProblem.NOT_SENT)
         if (request.url.queryParameterNames.any { it.lowercase(java.util.Locale.ROOT) in RESERVED_QUERY_KEYS }) {
             throw AfirmaRetrievalException(AfirmaRetrievalProblem.NOT_SENT)

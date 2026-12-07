@@ -31,7 +31,7 @@ internal class AfirmaDeferredInvocation(
     private var ownedCipher = cipher.aes?.copy()
     private var closed = false
     private val requested = AtomicBoolean(false)
-    val retrievalDisplay: String = URI("https", null, retrievalUrl.host, retrievalUrl.port, retrievalUrl.path, null, null).toASCIIString()
+    val retrievalDisplay: String = AfirmaEndpointPolicy.recipient(retrievalUrl)
 
     @Synchronized fun begin() {
         check(!closed && requested.compareAndSet(false, true)) { "Retrieval already consumed or closed" }

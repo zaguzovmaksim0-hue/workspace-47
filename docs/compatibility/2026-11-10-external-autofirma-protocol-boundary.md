@@ -5,7 +5,8 @@
 This review covers Android external `afirma:` delivery, including links opened
 from Chrome. It does not establish interoperability with a live portal. No real
 E2E, emulator run, certificate use or loopback listener is claimed.
-The December 2026 extension implements explicitly authorized external retrieval.
+The November refusal of indirect retrieval is historical. The current December 2026
+extension implements explicitly authorized external retrieval.
 
 The existing authorization decision is [ADR 0006](../adr/0006-external-afirma-context.md):
 an unknown external caller can request an explicitly confirmed native operation.
@@ -37,18 +38,26 @@ External indirect requests use a separate immutable external context, never a
 browser source origin or a trusted portal profile. The initial native review
 identifies the unverified caller, query-free retrieval endpoint, requested
 operation and expected result destination (or unknown if not supplied).
-No network request is made until explicit fetch confirmation.
+No network request is made until explicit fetch confirmation. This is two-step
+consent (download, then a separate signing or certificate consent). Recipients
+use the validated network HttpUrl, retaining its canonical encoded path and
+non-default port; query values are never shown.
 
 The envelope binds the operation, file ID, retrieval URL, optional response ID
 and storage URL, and cipher. The existing transport uses one bounded HTTPS POST
 with `op=get&v=1_0&id=<fileid>`, public-address DNS checks, no redirects,
 no automatic retries, cookies, proxy or client TLS credentials. A short-lived
 single-use authorization and replay ledger prevent repeat destructive reads.
-Dismissal or backgrounding cancels retrieval; the same admission remains held
+A resumed, visible, focused, keyguard-unlocked Activity or its registered own
+dialog holds a single-delivery lease. Pause, lock, multi-window, owner focus loss
+or destruction revokes authorization; no network start, confirmation or handoff
+without the lease. A bounded own-dialog focus transition grants no authority
+while neither owner window is focused. Dismissal or backgrounding cancels
+retrieval; the same admission remains held
 through the handoff to native signing consent.
 
 The decrypted configuration must be a supported, bounded XML request;
-nested retrieval, inconsistent operation/response ID/storage URL, invalid
+depth=1, no recursion; nested retrieval, inconsistent operation/response ID/storage URL, invalid
 endpoint, reserved query keys and external consent suppression are refused.
 Owned byte buffers are cleared on success and failure; immutable JVM strings
 cannot be guaranteed to be erased. The second review binds the actual payload
@@ -62,7 +71,7 @@ uses eight-character legacy `key`, DES/ECB/NoPadding and its padding prefix;
 [AesServerCipher](https://github.com/ctt-gob-es/clienteafirma/blob/0d7f3cf01fb65d2be5b245622d2c8f490f36e718/afirma-crypto-cipher2/src/main/java/es/gob/afirma/ciphers/AesServerCipher.java)
 uses AES/CBC/PKCS5Padding with explicit Base64 key and IV in `cipher`.
 AES-ECB with a 16-character legacy `key` is not this protocol and remains
-unsupported. No cipher downgrade is attempted. With no cipher, only bounded
+unsupported. No AES-ECB and no cipher downgrade. With no cipher, only bounded
 plaintext XML is accepted. Result encryption is configured by the retrieved
 invocation; outer retrieval keys are not silently reused for signing results.
 

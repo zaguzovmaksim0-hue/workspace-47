@@ -49,6 +49,9 @@ internal fun NativeAfirmaConsentDialog(
     onUnlock: () -> Unit,
     onCancel: () -> Unit,
     onDismiss: () -> Unit,
+    ownerGeneration: Long? = null,
+    onOwnerWindow: ((Long, android.view.View, Boolean?) -> Unit)? = null,
+    canOwnerConfirm: ((Long, android.view.View) -> Boolean)? = null,
 ) {
     var detailsExpanded by remember(prompt.token) { mutableStateOf(false) }
     var previewIndex by remember(prompt.token) { mutableStateOf(prompt.pdfPreviews.keys.firstOrNull()) }
@@ -77,6 +80,7 @@ internal fun NativeAfirmaConsentDialog(
             }
         },
         text = {
+            ExternalOwnerWindow(ownerGeneration, onOwnerWindow)
             FilterObscuredTouches()
             Column(Modifier.fillMaxWidth().heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -273,12 +277,12 @@ internal fun NativeAfirmaConsentDialog(
                 )
                 review && prompt.canConfirm -> ConsentPrimaryButton(
                     text = stringResource(if (prompt.details.operation == "selectcert") R.string.native_afirma_send_certificate else R.string.native_afirma_sign_and_send),
-                    onClick = onConfirm, modifier = Modifier.testTag("native-afirma-confirm"),
+                    onClick = externalOwnerClick(ownerGeneration, canOwnerConfirm, onConfirm), modifier = Modifier.testTag("native-afirma-confirm"),
                     enabled = confirmArmed,
                 )
                 review -> ConsentPrimaryButton(
                     text = stringResource(R.string.interactive_tls_unlock),
-                    onClick = onUnlock, modifier = Modifier.testTag("native-afirma-unlock"),
+                    onClick = externalOwnerClick(ownerGeneration, canOwnerConfirm, onUnlock), modifier = Modifier.testTag("native-afirma-unlock"),
                 )
             }
         },

@@ -11,8 +11,7 @@ internal class ExternalAfirmaContext private constructor(
     val deliveryId: UUID = UUID.randomUUID()
 
     fun withRetrieval(endpoint: java.net.URI): ExternalAfirmaContext =
-        ExternalAfirmaContext(requestSha256, java.net.URI("https", null, endpoint.host, endpoint.port,
-            endpoint.path, null, null).toASCIIString())
+        ExternalAfirmaContext(requestSha256, AfirmaEndpointPolicy.recipient(endpoint))
 
     override fun toString(): String = "ExternalAfirmaContext(deliveryId=$deliveryId)"
 
