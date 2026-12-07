@@ -13,11 +13,13 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -27,6 +29,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -37,11 +40,13 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import dev.junta.firmamobile.R
 import dev.junta.firmamobile.certificate.CertificateUnlockRetention
+import dev.junta.firmamobile.ui.theme.Firma
 import dev.junta.firmamobile.ui.theme.JuntaInk
 import dev.junta.firmamobile.ui.theme.JuntaMutedInk
 import kotlin.math.roundToInt
 
 private const val RETENTION_DISABLED_ALPHA = 0.5f
+private const val RETENTION_STACK_FONT_SCALE = 1.3f
 private const val THUMB_DAMPING = 0.78f
 private val TrackShape = RoundedCornerShape(15.dp)
 private val ThumbShape = RoundedCornerShape(11.dp)
@@ -72,10 +77,15 @@ internal fun CertificateUnlockRetentionSelector(
             style = MaterialTheme.typography.bodyMedium,
         )
         Spacer(modifier = Modifier.height(8.dp))
-        Box(
+        if (LocalDensity.current.fontScale >= RETENTION_STACK_FONT_SCALE) {
+            RetentionRadioList(selected, enabled) {
+                haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                onSelected(it)
+            }
+        } else Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(52.dp)
+                .height(56.dp)
                 .firmaBodyRecess(TrackShape, depth = 3.dp)
                 .padding(4.dp)
                 .selectableGroup()
@@ -153,11 +163,41 @@ private fun RowScope.RetentionPosition(
     ) {
         Text(
             text = stringResource(option.labelResource()),
-            color = if (chosen) JuntaInk else JuntaMutedInk,
+            color = if (chosen) Firma.keyLightInk else JuntaInk,
             style = MaterialTheme.typography.labelLarge,
             fontWeight = if (chosen) FontWeight.Medium else FontWeight.Normal,
             textAlign = TextAlign.Center,
-            maxLines = 1,
         )
+    }
+}
+
+/** At larger text sizes the full-width choices can grow without clipping their labels. */
+@Suppress("FunctionNaming")
+@Composable
+private fun RetentionRadioList(
+    selected: CertificateUnlockRetention,
+    enabled: Boolean,
+    onSelected: (CertificateUnlockRetention) -> Unit,
+) {
+    Column(Modifier.fillMaxWidth().selectableGroup().testTag("certificate-retention-menu")) {
+        CertificateUnlockRetention.entries.forEach { option ->
+            val chosen = option == selected
+            Row(
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                    .selectable(selected = chosen, enabled = enabled, role = Role.RadioButton) {
+                        if (!chosen) onSelected(option)
+                    }
+                    .testTag("certificate-retention-${option.name}")
+                    .padding(vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                RadioButton(selected = chosen, onClick = null, enabled = enabled)
+                Text(
+                    text = stringResource(option.labelResource()),
+                    modifier = Modifier.weight(1f).padding(start = 12.dp),
+                    style = MaterialTheme.typography.labelLarge,
+                )
+            }
+        }
     }
 }
