@@ -1,6 +1,7 @@
 package dev.junta.firmamobile.browser
 
 import java.net.URI
+import kotlin.random.Random
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -27,7 +28,7 @@ class SiteDataCleanerTest {
     }
 
     @Test
-    fun supportedCookieInfoExpiresOnlyNamesAtTheirExactDomainAndPath() {
+    fun configuredSessionExpiresOnlyCookiesAtTheirMatchingDomainAndPath() {
         val secretOne = "secret-one"
         val secretTwo = "secret-two"
         val cookies = FakeCookieStore(
@@ -39,7 +40,7 @@ class SiteDataCleanerTest {
         val storage = FakeSiteWebStorage()
         val cleaner = SiteDataCleaner(cookies, storage)
 
-        val result = cleaner.clearOrigin(
+        val result = cleaner.clearSessionOrigin(
             URI("https://tramita.unizar.es/private/path?ticket=redacted#fragment"),
             capabilities(getCookieInfo = true),
         )
@@ -66,7 +67,7 @@ class SiteDataCleanerTest {
         val cookies = FakeCookieStore(cookieInfo = emptyList())
         val cleaner = SiteDataCleaner(cookies, FakeSiteWebStorage())
         assertEquals(SiteClearResult.WEB_STORAGE_CLEARED_COOKIE_CLEAR_UNAVAILABLE,
-            cleaner.clearOrigin(URI("https://example.org/"), capabilities(true)))
+            cleaner.clearSessionOrigin(URI("https://example.org/"), capabilities(true)))
         assertTrue(cookies.writes.isEmpty())
         assertEquals(0, cookies.removeAllCalls)
     }
@@ -79,7 +80,7 @@ class SiteDataCleanerTest {
         val storage = FakeSiteWebStorage()
         val cleaner = SiteDataCleaner(cookies, storage)
 
-        val result = cleaner.clearOrigin(
+        val result = cleaner.clearSessionOrigin(
             URI("https://tramita.unizar.es/private"),
             capabilities(getCookieInfo = true),
         )
@@ -101,7 +102,7 @@ class SiteDataCleanerTest {
         )
         val storage = FakeSiteWebStorage()
 
-        val result = SiteDataCleaner(cookies, storage).clearOrigin(
+        val result = SiteDataCleaner(cookies, storage).clearSessionOrigin(
             URI("https://tramita.unizar.es/private"),
             capabilities(getCookieInfo = true),
         )
@@ -235,18 +236,18 @@ class SiteDataCleanerTest {
     }
 
     @Test
-    fun globalDeletionTreatsNoCookiesRemovedAsSuccessfulCompletion() {
+    fun legacyNoCookiesIsCompletedButDoesNotConfirmAllWebsiteStorage() {
         val cookies = FakeCookieStore(removeAllResult = false)
         val storage = FakeSiteWebStorage()
         val cleaner = SiteDataCleaner(cookies, storage)
-        var callback: Boolean? = null
+        var callback: GlobalSiteClearResult? = null
 
-        cleaner.clearAllConfirmed { callback = it }
+        cleaner.clearAllWithResult { callback = it }
 
         assertEquals(1, cookies.removeAllCalls)
         assertEquals(1, storage.deleteAllCalls)
         assertEquals(0, cookies.flushCalls)
-        assertEquals(true, callback)
+        assertEquals(GlobalSiteClearResult.PARTIAL, callback)
     }
 
     @Test
@@ -295,18 +296,90 @@ class SiteDataCleanerTest {
     }
 
     @Test
-    fun globalDeletionRunsOnlyThroughTheSeparatelyConfirmedMethod() {
+    fun legacyFlushStillDoesNotConfirmAllWebsiteStorage() {
         val cookies = FakeCookieStore(removeAllResult = true)
         val storage = FakeSiteWebStorage()
         val cleaner = SiteDataCleaner(cookies, storage)
-        var callback: Boolean? = null
+        var callback: GlobalSiteClearResult? = null
 
-        cleaner.clearAllConfirmed { callback = it }
+        cleaner.clearAllWithResult { callback = it }
 
         assertEquals(1, cookies.removeAllCalls)
         assertEquals(1, storage.deleteAllCalls)
         assertEquals(1, cookies.flushCalls)
-        assertEquals(true, callback)
+        assertEquals(GlobalSiteClearResult.PARTIAL, callback)
+    }
+
+    @Test
+    fun fullDeletionIsConfirmedOnlyByTheProviderCallbackAndExactlyOnce() {
+        var completion: (() -> Unit)? = null
+        val storage = FakeSiteWebStorage(modernDelete = { done -> completion = done; true })
+        val cookies = FakeCookieStore()
+        val outcomes = mutableListOf<GlobalSiteClearResult>()
+        SiteDataCleaner(cookies, storage).clearAllWithResult { outcomes += it }
+        assertTrue(outcomes.isEmpty())
+        checkNotNull(completion).invoke()
+        checkNotNull(completion).invoke()
+        assertEquals(listOf(GlobalSiteClearResult.CONFIRMED), outcomes)
+        assertEquals(1, storage.modernSignals)
+        assertEquals(0, storage.deleteAllCalls)
+        assertEquals(0, cookies.removeAllCalls)
+    }
+
+    @Test
+    fun supportedApiErrorIsNotReportedAsLegacyOrConfirmed() {
+        val storage = FakeSiteWebStorage(modernDelete = { error("provider unavailable") })
+        val outcomes = mutableListOf<GlobalSiteClearResult>()
+        SiteDataCleaner(FakeCookieStore(), storage).clearAllWithResult { outcomes += it }
+        assertEquals(listOf(GlobalSiteClearResult.FAILED), outcomes)
+        assertEquals(0, storage.deleteAllCalls)
+    }
+
+    @Test
+    fun seededCompletionOrderCannotMixIndependentRequests() {
+        val callbacks = mutableListOf<() -> Unit>()
+        val storage = FakeSiteWebStorage(modernDelete = { done -> callbacks += done; true })
+        val cleaner = SiteDataCleaner(FakeCookieStore(), storage)
+        val results = Array(25) { mutableListOf<Boolean>() }
+        results.forEach { bucket -> cleaner.clearAllConfirmed { bucket += it } }
+        for (index in results.indices.shuffled(Random(20261207))) {
+            assertTrue(results[index].isEmpty())
+            callbacks[index]()
+            callbacks[index]()
+            assertEquals(listOf(true), results[index])
+        }
+    }
+
+    @Test
+    fun seededExactOriginClearNeverTouchesSiblingDomainsPortsOrGlobalData() {
+        val random = Random(20261207)
+        repeat(24) {
+            val host = "s" + random.nextInt(10_000) + ".sede.example"
+            val storage = FakeSiteWebStorage(modernDelete = { error("would broaden exact origin") })
+            val cookies = FakeCookieStore(cookieInfo = listOf("key=value; Path=/", "wide=value; Domain=.sede.example"))
+            val cleaner = SiteDataCleaner(cookies, storage)
+            val result = cleaner.clearOrigin(URI("https://$host:443/x?token=omit"), capabilities(random.nextBoolean()))
+            assertEquals(SiteClearResult.WEB_STORAGE_CLEARED_COOKIE_CLEAR_UNAVAILABLE, result)
+            assertEquals(listOf("https://$host"), storage.deletedOrigins)
+            assertEquals(SiteClearResult.FAILED, cleaner.clearOrigin(URI("https://$host:8443/x"), capabilities(true)))
+            assertEquals(listOf("https://$host"), storage.deletedOrigins)
+            assertEquals(0, storage.modernSignals)
+            assertEquals(0, storage.deleteAllCalls)
+            assertTrue(cookies.infoUrls.isEmpty())
+            assertTrue(cookies.writes.isEmpty())
+            assertEquals(0, cookies.removeSessionCalls)
+            assertEquals(0, cookies.removeAllCalls)
+        }
+    }
+
+    @Test
+    fun legacyOutcomeMapsToUnconfirmedEvenWhenAllCookieOperationsComplete() {
+        val results = mutableListOf<Boolean>()
+        val storage = FakeSiteWebStorage()
+        val cookies = FakeCookieStore(removeAllResult = true)
+        SiteDataCleaner(cookies, storage).clearAllConfirmed { results += it }
+        assertEquals(listOf(false), results)
+        assertEquals(1, cookies.flushCalls)
     }
 
     private fun capabilities(getCookieInfo: Boolean) = WebViewProfileCapabilities(
@@ -321,7 +394,15 @@ class SiteDataCleanerTest {
     private class FakeSiteWebStorage(
         private val failDeleteOrigin: Boolean = false,
         private val failDeleteAll: Boolean = false,
+        private val modernDelete: ((() -> Unit) -> Boolean)? = null,
     ) : SiteWebStorage {
+        var modernSignals = 0
+
+        override fun deleteBrowsingDataIfSupported(onComplete: () -> Unit): Boolean {
+            modernSignals += 1
+            return modernDelete?.invoke(onComplete) ?: false
+        }
+
         val deletedOrigins = mutableListOf<String>()
         var deleteAllCalls = 0
 

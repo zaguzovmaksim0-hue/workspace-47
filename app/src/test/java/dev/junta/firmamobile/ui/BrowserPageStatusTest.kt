@@ -116,7 +116,7 @@ class BrowserPageStatusTest {
     }
 
     @Test
-    fun limitedSiteCleanupShowsItsExistingNoticeWithoutRetry() {
+    fun limitedSiteCleanupExplainsUnconfirmedDataWithoutRetry() {
         val state = mutableStateOf(
             BrowserPageStatusState(siteClearResult = SiteClearResult.WEB_STORAGE_CLEARED_COOKIE_CLEAR_UNAVAILABLE),
         )
@@ -124,8 +124,7 @@ class BrowserPageStatusTest {
         showStatus(state, events)
 
         rule.onNodeWithText(
-            "Se borró el almacenamiento del sitio. No se puede garantizar la eliminación de todas sus cookies; " +
-                "pueden quedar cookies de otras rutas.",
+            "No se puede confirmar que se hayan borrado todos los datos de este sitio. Pueden quedar datos y cookies.",
         ).assertIsDisplayed()
         assertLiveRegion(LiveRegionMode.Assertive)
         rule.onNodeWithContentDescription("Reintentar").assertDoesNotExist()
