@@ -8,6 +8,7 @@ import hashlib
 from datetime import datetime, timedelta, timezone
 import json
 import subprocess
+import sys
 from pathlib import Path
 import tempfile
 import unittest
@@ -646,6 +647,44 @@ class PublicPortalCatalogGeneratorTest(unittest.TestCase):
         self.assertIn("reg-age", ciencia["limitations"].lower())
         self.assertIn("qa", ciencia["limitations"].lower())
         self.assertIn("e2e", ciencia["limitations"].lower())
+
+    def test_new_citizen_portals_are_public_only_and_searchable(self) -> None:
+        catalog = GENERATOR.generate(SOURCE, SITE_PROFILES)
+        entries = {entry["portalId"]: entry for entry in catalog["entries"]}
+        expected = {
+            "age-mi-carpeta-ciudadana": ("ES", "https://carpetaciudadana.gob.es/"),
+            "age-muface-sede": ("ES", "https://sede.muface.gob.es/"),
+            "age-sepe-sede-directa": ("ES", "https://sede.sepe.gob.es/"),
+            "age-clave-portal": ("ES", "https://clave.gob.es/"),
+            "murcia-sede-general": ("ES-MC", "https://sede.carm.es/"),
+            "navarra-sede-general": ("ES-NC", "https://www.navarra.es/es/tramites"),
+            "la-rioja-oficina-general": ("ES-RI", "https://web.larioja.org/oficina-electronica/"),
+            "ceuta-sede-general": ("ES-CE", "https://sede.ceuta.es/"),
+            "melilla-sede-general": ("ES-ML", "https://sede.melilla.es/"),
+            "asturias-miprincipado-general": ("ES-AS", "https://miprincipado.asturias.es/"),
+        }
+        for key, (region, url) in expected.items():
+            entry = entries[key]
+            self.assertEqual((region, url), (entry["regionCode"], entry["entryUrl"]))
+            self.assertEqual("CATALOGED", entry["catalogStatus"])
+            self.assertEqual("BROWSE_ONLY", entry["inventoryStatus"])
+            self.assertIsNone(entry["profileId"])
+            self.assertNotIn("launchUrl", entry)
+            self.assertEqual([], entry["observedMechanisms"])
+            self.assertEqual([], entry["observedSignatureFormats"])
+        self.assertEqual(set(expected), {key for key, entry in entries.items() if entry["profileId"] is None})
+        self.assertEqual("ES-CB", entries["cantabria-sede"]["regionCode"])
+
+    def test_generator_check_is_read_only_and_detects_stale_output(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "catalog.json"
+            command = [sys.executable, str(GENERATOR_PATH), "--source", str(SOURCE),
+                       "--profiles", str(SITE_PROFILES), "--output", str(output)]
+            self.assertEqual(0, subprocess.run(command, capture_output=True).returncode)
+            self.assertEqual(0, subprocess.run(command + ["--check"], capture_output=True).returncode)
+            output.write_bytes(b"stale")
+            self.assertNotEqual(0, subprocess.run(command + ["--check"], capture_output=True).returncode)
+            self.assertEqual(b"stale", output.read_bytes())
 
     def test_committed_resource_is_byte_for_byte_reproducible(self) -> None:
         catalog = GENERATOR.generate(SOURCE, SITE_PROFILES)
@@ -1764,7 +1803,7 @@ class PublicPortalCatalogGeneratorTest(unittest.TestCase):
     def test_every_profile_has_one_canonical_exact_entry_or_launch_owner(self) -> None:
         catalog = GENERATOR.generate(SOURCE, SITE_PROFILES)
         entries = catalog["entries"]
-        self.assertEqual(182, len(entries))
+        self.assertEqual(192, len(entries))
         self.assertEqual(len(entries), len({entry["entryUrl"] for entry in entries}))
         profiles = json.loads(SITE_PROFILES.read_text(encoding="utf-8"))["profiles"]
         for profile in profiles:

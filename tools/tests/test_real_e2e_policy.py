@@ -779,10 +779,10 @@ class RealE2ePolicyTest(unittest.TestCase):
             )
             self.assertEqual(0, completed.returncode, completed.stderr)
             shard = completed.stdout.splitlines()
-            self.assertIn(len(shard), {30, 31})
+            self.assertIn(len(shard), {32, 33})
             shards.extend(shard)
         expected = {row["portalId"] for row in json.loads(CATALOG.read_text())["entries"]}
-        self.assertEqual(182, len(shards))
+        self.assertEqual(192, len(shards))
         self.assertEqual(expected, set(shards))
 
     def test_carne_joven_recipe_is_exact_and_same_origin_only(self) -> None:
@@ -2064,7 +2064,7 @@ class RealE2ePolicyTest(unittest.TestCase):
         self.assertEqual(0, completed.returncode, completed.stderr)
         actual = completed.stdout.splitlines()
         self.assertEqual(expected, actual)
-        self.assertEqual(182, len(actual))
+        self.assertEqual(192, len(actual))
 
     def test_report_helper_single_portal_filter_is_exact(self) -> None:
         selected = "junta-andalucia-carne-joven"

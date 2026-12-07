@@ -30,7 +30,7 @@ class CatalogRepositoryIndexTest {
     @Test fun everyRegionAndAccentSearchKeepsThePreviousOrderingAndMembership() {
         for (mode in listOf(BuildTrustPolicy.QA, BuildTrustPolicy.RELEASE)) {
             val repo = repository(mode); val all = repo.portals()
-            assertEquals(182, all.size)
+            assertEquals(192, all.size)
             for (region in listOf(null) + PortalRegionCode.entries)
                 for (text in listOf("", "sede", "CÁDIZ", "registro", "universidad", "xxyy-not-found")) {
                 val query = PortalCatalogQuery(searchText = text, selectedRegion = region)
@@ -117,7 +117,7 @@ class CatalogRepositoryIndexTest {
         assertEquals(listOf(all.first()), repo.portals(q))
         favorites.clear(); favorites += all.last().portalId
         assertEquals(listOf(all.last()), repo.portals(q))
-        assertEquals(182, repo.portals().size)
+        assertEquals(192, repo.portals().size)
     }
 
     @Test fun seededQueriesAndFiltersMatchReferenceIn500Cases() {
