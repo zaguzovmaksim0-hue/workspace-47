@@ -72,7 +72,7 @@ internal class SoftwareEcCadesEngine(
     ): Boolean {
         val signer = SoftwareEcCadesEnvelope.readSigner(cmsDer)
         val signature = buffers.own(signer.encryptedDigest.octets)
-        if (signature.isEmpty() || signature.size > algorithm.maxDerBytes) return false
+        if (!algorithm.acceptsDerSignature(signature)) return false
         val actualAttributes = requireNotNull(signer.authenticatedAttributes)
         buffers.encode(actualAttributes, limits.maxSignedAttributesBytes,
             SoftwareEcCadesError.SIGNED_ATTRIBUTES_TOO_LARGE)

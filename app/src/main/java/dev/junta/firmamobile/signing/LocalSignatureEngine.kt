@@ -72,7 +72,7 @@ class JcaLocalSignatureEngine internal constructor(
             if (signatureBytes.size > maxOutputBytes) {
                 return LocalSignatureResult.Failure(LocalSignatureError.OUTPUT_TOO_LARGE)
             }
-            if (!verify(jcaAlgorithm, inputCopy, signatureBytes, identity)) {
+            if (!verify(algorithm, inputCopy, signatureBytes, identity)) {
                 return LocalSignatureResult.Failure(LocalSignatureError.SIGNATURE_FAILED)
             }
             generatedSignature = null
@@ -88,15 +88,16 @@ class JcaLocalSignatureEngine internal constructor(
     }
 
     private fun verify(
-        algorithm: String,
+        algorithm: SigningAlgorithm,
         input: ByteArray,
         signatureBytes: ByteArray,
         identity: UnlockedIdentity,
-    ): Boolean = Signature.getInstance(algorithm).run {
-        initVerify(identity.certificate.publicKey)
-        update(input)
-        verify(signatureBytes)
-    }
+    ): Boolean = algorithm.ecAlgorithm()?.acceptsDerSignature(signatureBytes) != false &&
+        Signature.getInstance(algorithm.jcaName()).run {
+            initVerify(identity.certificate.publicKey)
+            update(input)
+            verify(signatureBytes)
+        }
 
     companion object {
         const val MAX_INPUT_BYTES = 524_288

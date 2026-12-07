@@ -1,5 +1,7 @@
 package dev.junta.firmamobile.signing
 
+import org.bouncycastle.crypto.signers.StandardDSAEncoding
+
 /** Bounded structural preflight before BC parsing; not a general-purpose ASN.1 parser. */
 internal object SoftwareEcCadesDerGate {
     private const val MAX_DEPTH = 24
@@ -52,5 +54,17 @@ internal object SoftwareEcCadesDerGate {
             require(position < boundary)
             return bytes[position++].toInt() and OCTET_MASK
         }
+    }
+}
+
+/** JCA providers differ in what their DER decoders accept. Require the exact two-INTEGER
+ * representation and 1 <= r,s < n before invoking a verifier, including Android-backed paths. */
+internal fun SoftwareEcSignatureAlgorithm.acceptsDerSignature(bytes: ByteArray): Boolean {
+    if (bytes.isEmpty() || bytes.size > maxDerBytes) return false
+    return try {
+        val order = SoftwareEcCurvePolicy.parameters(this).order
+        StandardDSAEncoding.INSTANCE.decode(order, bytes).all { it.signum() > 0 }
+    } catch (_: Exception) {
+        false
     }
 }
