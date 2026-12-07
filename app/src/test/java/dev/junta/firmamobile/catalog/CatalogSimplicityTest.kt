@@ -122,6 +122,64 @@ class CatalogSimplicityTest {
         }
     }
 
+    @Test fun favoriteSectionHasTheSameSingleTapTarget() =
+        assertSectionLaunch(PortalCatalogSectionKind.FAVORITES, PortalCatalogFilter.FAVORITES)
+
+    @Test fun recentSectionHasTheSameSingleTapTarget() =
+        assertSectionLaunch(PortalCatalogSectionKind.RECENT, PortalCatalogFilter.RECENT)
+
+    private fun assertSectionLaunch(kind: PortalCatalogSectionKind, filter: PortalCatalogFilter) {
+        state.value = PortalCatalogUiState(
+            favoritePortalIds = setOf(portal.portalId),
+            recentPortalIds = listOf(portal.portalId),
+            sections = listOf(PortalCatalogSection(kind, listOf(portal))),
+            filter = filter,
+        )
+        show()
+        scrollToCard()
+        val open = rule.onNodeWithTag("catalog-open-${portal.portalId.value}")
+        assertFalse(open.fetchSemanticsNode().config.contains(SemanticsActions.OnLongClick))
+        rule.onNodeWithTag("catalog-site-options").assertDoesNotExist()
+        open.performClick()
+        rule.runOnIdle {
+            assertEquals(listOf(repo.resolveOpenTarget(portal)), opened)
+            assertTrue(favorites.isEmpty())
+        }
+        rule.onNodeWithTag("catalog-site-options").assertDoesNotExist()
+    }
+
+    @Test fun spanishCardUsesOnlyLocalizedOpenAction() = assertLocalizedOpen("Abrir sitio")
+
+    @Test
+    @Config(qualifiers = "en-rGB-w400dp-h1200dp")
+    fun englishCardUsesOnlyLocalizedOpenAction() = assertLocalizedOpen("Open site")
+
+    @Test
+    @Config(qualifiers = "ca-rES-w400dp-h1200dp")
+    fun catalanCardUsesOnlyLocalizedOpenAction() = assertLocalizedOpen("Obre el lloc")
+
+    @Test
+    @Config(qualifiers = "gl-rES-w400dp-h1200dp")
+    fun galicianCardUsesOnlyLocalizedOpenAction() = assertLocalizedOpen("Abrir sitio")
+
+    @Test
+    @Config(qualifiers = "eu-rES-w400dp-h1200dp")
+    fun basqueCardUsesOnlyLocalizedOpenAction() = assertLocalizedOpen("Ireki gunea")
+
+    private fun assertLocalizedOpen(expectedLabel: String) {
+        showOne()
+        scrollToCard()
+        val open = rule.onNodeWithTag("catalog-open-${portal.portalId.value}")
+        val semantics = open.fetchSemanticsNode().config
+        assertEquals(expectedLabel, semantics[SemanticsActions.OnClick].label)
+        assertFalse(semantics.contains(SemanticsActions.OnLongClick))
+        rule.onAllNodes(hasClickAction() and hasAnyAncestor(hasTestTag(cardTag())), useUnmergedTree = true)
+            .assertCountEquals(2)
+        open.performClick()
+        rule.runOnIdle { assertEquals(listOf(repo.resolveOpenTarget(portal)), opened) }
+        rule.onNodeWithTag("catalog-site-options").assertDoesNotExist()
+    }
+
     @Test fun geolocationIsHiddenUntilTheRegionPickerAndStillNeedsAnExplicitTap() {
         showOne()
         rule.onNodeWithText("Usar mi ubicación").assertDoesNotExist()

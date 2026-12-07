@@ -8,6 +8,7 @@ import android.view.ViewGroup
 import android.webkit.WebView
 import androidx.activity.ComponentDialog
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasTestTag
@@ -22,6 +23,8 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
+import dev.junta.firmamobile.browser.ClientCertPreferenceClearer
+import dev.junta.firmamobile.browser.ClientCertPreferenceCoordinator
 import dev.junta.firmamobile.certificate.CertificateEntryChoice
 import dev.junta.firmamobile.certificate.CertificateErrorCode
 import dev.junta.firmamobile.certificate.CertificateGateway
@@ -69,6 +72,12 @@ class MainActivityRootNavigationTest {
         assertEquals(
             PackageManager.PERMISSION_GRANTED,
             app.checkSelfPermission(Manifest.permission.HIDE_OVERLAY_WINDOWS),
+        )
+        // Robolectric's ShadowWebView.clearClientCertPreferences is a no-op that never invokes
+        // its completion callback; keep the real coordinator barrier but complete the platform
+        // clear callback so reopening the browser after exit exercises the real barrier path.
+        app.clientCertPreferenceCoordinator = ClientCertPreferenceCoordinator(
+            clearer = ClientCertPreferenceClearer { onCleared -> onCleared() },
         )
         scenario = ActivityScenario.launch(MainActivity::class.java)
         awaitHome()
@@ -154,6 +163,52 @@ class MainActivityRootNavigationTest {
         awaitBrowser()
         assertLoadedUrl("https://reg.redsara.es/es/")
         assertBoundProfile("reg-age-redsara")
+    }
+
+    @Test fun favoriteFilterOpensTheSameBrowserWithOneTap() {
+        val id = "age-pag-reg"
+        findPortal("Punto de Acceso General", id)
+        val star = rule.onNodeWithTag("catalog-favorite-$id")
+        if (star.fetchSemanticsNode().config[SemanticsProperties.ContentDescription].contains("Favorito")) {
+            star.performClick()
+        }
+        rule.waitUntil(20_000) {
+            star.fetchSemanticsNode().config[SemanticsProperties.ContentDescription].contains("Guardado")
+        }
+        openFromFilter("FAVORITES", id)
+        assertLoadedUrl("https://reg.redsara.es/es/")
+        assertBoundProfile("reg-age-redsara")
+    }
+
+    @Test fun recentFilterReopensTheSameBrowserWithOneTap() {
+        val id = "age-pag-reg"
+        findPortal("Punto de Acceso General", id)
+        rule.onNodeWithTag("catalog-open-$id").performClick()
+        awaitBrowser()
+        rule.onNodeWithContentDescription("Atrás").performClick()
+        rule.onNodeWithTag("catalog-list").assertIsDisplayed()
+        openFromFilter("RECENT", id)
+        assertLoadedUrl("https://reg.redsara.es/es/")
+        assertBoundProfile("reg-age-redsara")
+    }
+
+    private fun openFromFilter(filter: String, portalId: String) {
+        val list = rule.onNodeWithTag("catalog-list")
+        list.performScrollToNode(hasTestTag("catalog-filter-$filter"))
+        val chip = rule.onNodeWithTag("catalog-filter-$filter")
+        chip.performScrollTo().performClick()
+        rule.waitUntil(20_000) {
+            chip.fetchSemanticsNode().config[SemanticsProperties.Selected]
+        }
+        val tag = "catalog-open-$portalId"
+        rule.waitUntil(20_000) {
+            runCatching { list.performScrollToNode(hasTestTag(tag)) }.isSuccess
+        }
+        val open = rule.onNodeWithTag(tag)
+        assertFalse(open.fetchSemanticsNode().config.contains(SemanticsActions.OnLongClick))
+        rule.onNodeWithTag("catalog-site-options").assertDoesNotExist()
+        open.performClick()
+        awaitBrowser()
     }
 
     @Test fun typingAProfileStartStillOpensASeparatePublicSession() {
