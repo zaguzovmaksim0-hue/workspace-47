@@ -116,7 +116,7 @@ class AfirmaServletInvocationParserTest {
     }
 
     @Test fun limitsAreCheckedBeforeDecodingUnboundedInput() {
-        invalid(sign(mapOf("dat" to "A".repeat(800000))))
+        invalid(sign(mapOf("dat" to "A".repeat(NativeAfirmaLimits.DOCUMENT_BASE64_CHARS + 4))))
         invalid("afirma://sign?x=" + "a".repeat(NativeAfirmaLimits.URI_CHARS))
         invalid(sign() + (1..70).joinToString("") { "&field$it=x" })
     }
