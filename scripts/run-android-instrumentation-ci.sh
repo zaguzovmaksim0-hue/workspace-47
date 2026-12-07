@@ -24,6 +24,7 @@ capture_state() {
 finish() {
   local status=$?
   trap - EXIT
+  set +e
   if [[ -n "${launcher_monitor_pid:-}" ]]; then
     kill "$launcher_monitor_pid" 2>/dev/null || true
     wait "$launcher_monitor_pid" 2>/dev/null || true
@@ -32,9 +33,9 @@ finish() {
   capture_state after
   if (( status != 0 )); then
     # Retain host-side evidence even when the emulator itself has disappeared.
-    free -m > "$state_dir/after-host-memory.txt"
+    free -m > "$state_dir/after-host-memory.txt" 2>&1 || true
     cat /sys/fs/cgroup/memory.events > "$state_dir/after-memory-events.txt" 2>/dev/null || true
-    sudo -n dmesg --color=never 2>/dev/null | grep -iE 'out of memory|oom-kill|killed process|segfault.*(qemu|emulator)|(qemu|emulator).*segfault'       | tail -30 > "$state_dir/after-emulator-kernel.txt" || true
+    timeout 5s sudo -n dmesg --color=never 2>/dev/null | grep -iE 'out of memory|oom-kill|killed process|segfault.*(qemu|emulator)|(qemu|emulator).*segfault' | tail -30 > "$state_dir/after-emulator-kernel.txt" || true
   fi
   exit "$status"
 }
@@ -75,7 +76,14 @@ clear_launcher_anr() {
 }
 clear_launcher_anr
 (
-  while sleep 3; do clear_launcher_anr; done
+  sleep_pid=
+  trap '[[ -n "$sleep_pid" ]] && kill "$sleep_pid" 2>/dev/null || true; exit 0' TERM INT
+  while :; do
+    sleep 3 &
+    sleep_pid=$!
+    wait "$sleep_pid" || break
+    clear_launcher_anr
+  done
 ) > "$state_dir/launcher-monitor.txt" 2>&1 &
 launcher_monitor_pid=$!
 

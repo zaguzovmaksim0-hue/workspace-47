@@ -130,8 +130,8 @@ internal class LocalFileSigningController(
         try {
             owned.use { value ->
                 checkCurrent(token)
-                attempted = true
                 open().use { output ->
+                    attempted = true
                     value.withBytes { bytes ->
                         var offset = 0
                         while (offset < bytes.size) {

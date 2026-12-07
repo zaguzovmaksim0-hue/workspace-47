@@ -387,6 +387,46 @@ func TestAuditFailureStopsAcceptingAndJoinsActiveSessions(t *testing.T) {
 	}
 }
 
+func TestAuditFailureSurvivesCompetingParentCancellation(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	parentCtx, cancelParent := context.WithCancel(context.Background())
+	defer cancelParent()
+	ready := make(chan struct{})
+	server := serveConnectionFunc(func(ctx context.Context, conn net.Conn) error {
+		defer conn.Close()
+		close(ready)
+		<-ctx.Done()
+		return errors.Join(ctx.Err(), relay.ErrServerAudit)
+	})
+	done := make(chan error, 1)
+	go func() { done <- serve(parentCtx, listener, server) }()
+
+	conn, err := net.DialTimeout("tcp", listener.Addr().String(), time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	select {
+	case <-ready:
+	case <-time.After(2 * time.Second):
+		t.Fatal("session never started")
+	}
+	// Cancel parent before audit error is returned during session drain.
+	cancelParent()
+	select {
+	case err := <-done:
+		if !errors.Is(err, relay.ErrServerAudit) {
+			t.Fatalf("expected ErrServerAudit to survive parent cancellation, got %v", err)
+		}
+	case <-time.After(4 * time.Second):
+		t.Fatal("serve did not finish after parent cancellation")
+	}
+}
+
 func TestServeStopsCleanlyWhenContextIsCancelled(t *testing.T) {
 	dir := t.TempDir()
 	certPath, keyPath := writeTestTLSFiles(t, dir)

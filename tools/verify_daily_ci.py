@@ -4,7 +4,16 @@ import os
 import subprocess
 from datetime import datetime, timedelta, timezone
 
-FULL_JOBS = {"Android emulator instrumentation", "Android release R8 startup smoke"}
+AGGREGATE_JOBS = frozenset({
+    "Android emulator instrumentation",
+    "Android release R8 startup smoke",
+})
+FULL_JOBS = frozenset({
+    *AGGREGATE_JOBS,
+    "Android instrumentation shard 0",
+    "Android instrumentation shard 1",
+    "Android instrumentation shard 2",
+})
 MAX_AGE = timedelta(hours=48)
 
 
@@ -17,6 +26,17 @@ def green(row):
     return row is not None and row["status"] == "completed" and row["conclusion"] == "success"
 
 
+def index_required_jobs(job_rows):
+    matched = {}
+    for job in job_rows:
+        name = job.get("name")
+        if name in FULL_JOBS:
+            if name in matched:
+                raise ValueError(f"Duplicate required CI job in evidence: {name}")
+            matched[name] = job
+    return matched
+
+
 def require_evidence(ci, security, sha, jobs_for, now):
     if not all(green(latest_run(runs, sha, "push")) for runs in (ci, security)):
         raise ValueError("CI and Security push runs must pass on this main commit")
@@ -26,12 +46,12 @@ def require_evidence(ci, security, sha, jobs_for, now):
     for run in candidates:
         if run["status"] != "completed":
             raise ValueError("A newer full CI candidate is still in progress")
-        jobs = {j["name"]: j for j in jobs_for(run) if j["name"] in FULL_JOBS}
-        if (run["event"] == "workflow_dispatch" and jobs.keys() == FULL_JOBS
+        jobs = index_required_jobs(jobs_for(run))
+        if (run["event"] == "workflow_dispatch" and AGGREGATE_JOBS <= jobs.keys()
                 and all(j["conclusion"] == "skipped" for j in jobs.values())):
             continue
         if not green(run) or jobs.keys() != FULL_JOBS or not all(green(j) for j in jobs.values()):
-            raise ValueError("Latest full CI must pass both Android emulator jobs")
+            raise ValueError("Latest full CI must pass all Android emulator jobs and shards")
         started = datetime.fromisoformat(run["run_started_at"].replace("Z", "+00:00"))
         if timedelta() <= now - started <= MAX_AGE:
             return run["id"]

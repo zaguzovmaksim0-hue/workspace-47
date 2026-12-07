@@ -82,9 +82,11 @@ internal class DocumentDownloadTransport(
             val received = ResponseCookies()
             var url = start
             var post = plan.form != null
+            var sameSiteChain = plan.sendsSession
             repeat(MAX_REDIRECTS + 1) {
                 checkDestination(start, url, post)
-                val request = request(plan, url, post, received)
+                sameSiteChain = sameSiteChain && isSameSiteStandardPort(plan.referrer, url)
+                val request = request(plan, url, post, sameSiteChain, received)
                 when (val outcome = exchange(clientFor(client, plan, url), request, plan, file, received, progress)) {
                     is Outcome.Done -> return outcome.staged
                     is Outcome.Redirect -> {
@@ -135,7 +137,13 @@ internal class DocumentDownloadTransport(
         return base.newBuilder().sslSocketFactory(context.socketFactory, trust).build()
     }
 
-    private fun request(plan: DocumentDownloadPlan, url: HttpUrl, post: Boolean, received: ResponseCookies): Request {
+    private fun request(
+        plan: DocumentDownloadPlan,
+        url: HttpUrl,
+        post: Boolean,
+        allowBrowserCookies: Boolean,
+        received: ResponseCookies,
+    ): Request {
         val page = plan.referrer
         val pagePort = if (page.port < 0) DOWNLOAD_HTTPS_PORT else page.port
         val sameOrigin = page.host.equals(url.host, ignoreCase = true) && pagePort == url.port
@@ -143,10 +151,8 @@ internal class DocumentDownloadTransport(
             .header("User-Agent", plan.userAgent.ifEmpty { "FirmaMobile" })
             // strict-origin-when-cross-origin, the browser default.
             .header("Referer", if (sameOrigin) page.toASCIIString() else "${plan.sourceOrigin}/")
-        val browser = plan.cookies?.takeIf {
-            url.port == DOWNLOAD_HTTPS_PORT &&
-                DocumentDownloadPlan.site(page.host) == DocumentDownloadPlan.site(url.host)
-        }?.let { runCatching { it.cookieFor(url.toString()) }.getOrNull() }
+        val browser = plan.cookies?.takeIf { allowBrowserCookies }
+            ?.let { runCatching { it.cookieFor(url.toString()) }.getOrNull() }
         cookieHeader(browser, received.forUrl(url))?.let { builder.header("Cookie", it) }
         val form = plan.form
         if (post && form != null) {
@@ -237,6 +243,10 @@ internal class DocumentDownloadTransport(
         private const val MAX_REDIRECTS = 10
         private val METHOD_PRESERVING_REDIRECTS = setOf(307, 308)
         private val REDIRECT_CODES = setOf(301, 302, 303, 307, 308)
+
+        private fun isSameSiteStandardPort(page: java.net.URI, url: HttpUrl): Boolean =
+            url.port == DOWNLOAD_HTTPS_PORT &&
+                DocumentDownloadPlan.site(page.host) == DocumentDownloadPlan.site(url.host)
 
         private fun sameOrigin(first: HttpUrl, second: HttpUrl): Boolean =
             first.scheme.equals(second.scheme, ignoreCase = true) &&

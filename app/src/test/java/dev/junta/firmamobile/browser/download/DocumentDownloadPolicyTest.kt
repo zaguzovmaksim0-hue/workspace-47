@@ -59,12 +59,51 @@ class DocumentDownloadPolicyTest {
         assertEquals(1L, BoundedDocumentCopy.copy(odd, out, 16).bytes)
         assertArrayEquals(byteArrayOf(65), out.toByteArray())
     }
-    @Test fun latestRequestForAnAddressDecidesItsMethodInAnyFrame() {
-        val e = DownloadRequestEvidence { 100 }
+    @Test fun latestRequestForAnAddressNeverSilentlyDowngradesFreshNonGetToGet() {
+        var now = 100L
+        val e = DownloadRequestEvidence { now }
         e.record(URL, "GET"); assertEquals(ObservedMethod.GET, e.methodOf(URL))
         e.record(URL, "POST"); assertEquals(ObservedMethod.POST, e.methodOf(URL))
+        // Conflicting GET while POST is still fresh must fail closed rather than downgrade.
+        e.record(URL, "GET"); assertEquals(ObservedMethod.OTHER, e.methodOf(URL))
+        e.record(URL, "POST"); assertEquals(ObservedMethod.OTHER, e.methodOf(URL))
+        // Once the window expires or evidence is cleared, a fresh GET succeeds.
+        now += DownloadRequestEvidence.MAX_AGE_NANOS
+        assertNull(e.methodOf(URL))
         e.record(URL, "GET"); assertEquals(ObservedMethod.GET, e.methodOf(URL))
         e.record(URL, "PUT"); assertEquals(ObservedMethod.OTHER, e.methodOf(URL))
+        e.clear()
+        e.record(URL, "GET"); assertEquals(ObservedMethod.GET, e.methodOf(URL))
+    }
+
+    @Test fun downloadRequestEvidencePropertyNeverReturnsGetAfterFreshNonGet() {
+        val rng = java.util.Random(470638L)
+        val urls = listOf("$URL/a", "$URL/b", "$URL/c", "$URL/d")
+        val methods = listOf("GET", "POST", "PUT", "DELETE")
+        var now = 1_000L
+        val evidence = DownloadRequestEvidence { now }
+        // Track last non-GET timestamp per URL to check fail-closed invariant.
+        val lastNonGetAt = mutableMapOf<String, Long>()
+        repeat(250) {
+            when (rng.nextInt(10)) {
+                0 -> {
+                    evidence.clear()
+                    lastNonGetAt.clear()
+                }
+                1, 2 -> now += rng.nextLong(DownloadRequestEvidence.MAX_AGE_NANOS + 10L)
+                else -> {
+                    val u = urls[rng.nextInt(urls.size)]
+                    val m = methods[rng.nextInt(methods.size)]
+                    evidence.record(u, m)
+                    if (m != "GET") lastNonGetAt[u] = now
+                    val observed = evidence.methodOf(u)
+                    val nonGet = lastNonGetAt[u]
+                    if (nonGet != null && now - nonGet < DownloadRequestEvidence.MAX_AGE_NANOS) {
+                        assertNotEquals("Fresh non-GET downgraded to GET for $u", ObservedMethod.GET, observed)
+                    }
+                }
+            }
+        }
     }
     @Test fun unobservedRedirectTargetHasNoEvidenceAndFragmentsDoNotMatter() {
         val e = DownloadRequestEvidence { 100 }

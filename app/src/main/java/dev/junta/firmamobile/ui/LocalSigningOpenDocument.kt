@@ -55,8 +55,9 @@ internal fun saveLocalSigningFile(controller: LocalFileSigningController, token:
                 if (it.moveToFirst() && !it.isNull(0)) it.getLong(0) else null
             }
         }.getOrNull()
-        require(size == null || size <= 0)
+        require(size == null || size == 0L)
+        val stream = checkNotNull(resolver.openOutputStream(uri, "wt"))
         discardable = size == 0L && DocumentsContract.isDocumentUri(context, uri)
-        checkNotNull(resolver.openOutputStream(uri, "wt"))
+        stream
     }
 }

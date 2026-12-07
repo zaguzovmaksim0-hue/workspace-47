@@ -18,6 +18,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -333,20 +334,24 @@ func buildApplication(config cliConfig, auditWriter io.Writer) (*application, er
 	return &application{listen: config.listen, server: server}, nil
 }
 
-func serve(ctx context.Context, listener net.Listener, server connectionServer) error {
+func serve(ctx context.Context, listener net.Listener, server connectionServer) (retErr error) {
 	if ctx == nil || listener == nil || server == nil {
 		return errServe
 	}
 	sessionsCtx, cancel := context.WithCancelCause(ctx)
 	stopClose := context.AfterFunc(sessionsCtx, func() { _ = listener.Close() })
 	defer stopClose()
+	var auditFailed atomic.Bool
 	var sessions sync.WaitGroup
 	defer func() {
 		cancel(nil)
 		sessions.Wait()
+		if auditFailed.Load() {
+			retErr = relay.ErrServerAudit
+		}
 	}()
 	stopped := func() error {
-		if errors.Is(context.Cause(sessionsCtx), relay.ErrServerAudit) {
+		if auditFailed.Load() || errors.Is(context.Cause(sessionsCtx), relay.ErrServerAudit) {
 			return relay.ErrServerAudit
 		}
 		return nil
@@ -368,12 +373,19 @@ func serve(ctx context.Context, listener net.Listener, server connectionServer) 
 			}
 			return errServe
 		}
+		if sessionsCtx.Err() != nil {
+			_ = connection.Close()
+			<-slots
+			return stopped()
+		}
 		sessions.Add(1)
 		go func() {
 			defer sessions.Done()
 			defer func() { <-slots }()
 			if err := server.ServeConn(sessionsCtx, connection); errors.Is(err, relay.ErrServerAudit) {
+				auditFailed.Store(true)
 				cancel(relay.ErrServerAudit)
+				_ = listener.Close()
 			}
 		}()
 	}

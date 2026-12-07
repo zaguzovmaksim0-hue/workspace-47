@@ -50,9 +50,10 @@ internal class DocumentDownloadPlan private constructor(
             if (source == null || target == null || ua == null || lengthHint < -1 || lengthHint > MAX_BYTES) {
                 form?.close(); return null
             }
+            val sameSiteInitial = site(source.host) == site(target.host)
             return DocumentDownloadPlan(target, origin(source), origin(target), DownloadFileName.safe(proposedName),
                 mime(mimeType), lengthHint, ua, source,
-                cookies?.takeIf { standardPort(source) && standardPort(target) }, form, null,
+                cookies?.takeIf { standardPort(source) && standardPort(target) && sameSiteInitial }, form, null,
                 clientIdentity?.takeIf { standardPort(source) && standardPort(target) && it.appliesTo(target.host) })
         }
 

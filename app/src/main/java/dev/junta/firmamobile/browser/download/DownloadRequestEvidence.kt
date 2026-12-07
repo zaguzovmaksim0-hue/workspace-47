@@ -17,12 +17,20 @@ internal class DownloadRequestEvidence(private val nowNanos: () -> Long = System
             "POST" -> ObservedMethod.POST
             else -> ObservedMethod.OTHER
         }
-        // Re-insert so that the most recent request for an address wins.
-        entries.remove(key); entries[key] = Entry(observed, time)
+        val previous = entries[key]?.takeIf(::isFresh)
+        val resolved = when {
+            previous == null || previous.method == observed -> observed
+            // JSF pages routinely load with GET and post back to the same URL.
+            previous.method == ObservedMethod.GET && observed == ObservedMethod.POST -> ObservedMethod.POST
+            // Never silently downgrade a fresh non-GET (e.g. POST/OTHER) to GET.
+            else -> ObservedMethod.OTHER
+        }
+        // Re-insert so that the most recent observation keeps its freshness position.
+        entries.remove(key); entries[key] = Entry(resolved, time)
         // A server may take seconds to generate a document while the page keeps
-        // loading resources; evict ordinary requests before a form submission.
+        // loading resources; evict ordinary GET requests before non-GET evidence.
         if (entries.size > MAX_ENTRIES) {
-            val victim = entries.entries.firstOrNull { it.value.method != ObservedMethod.POST } ?: entries.entries.first()
+            val victim = entries.entries.firstOrNull { it.value.method == ObservedMethod.GET } ?: entries.entries.first()
             entries.remove(victim.key)
         }
     }

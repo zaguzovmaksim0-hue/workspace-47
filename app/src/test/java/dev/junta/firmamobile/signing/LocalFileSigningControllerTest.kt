@@ -176,6 +176,20 @@ class LocalFileSigningControllerTest {
     }
 
     @Test
+    fun failedOpenBeforeStreamCreationNeverCallsDiscardUnfinished() {
+        val controller = LocalFileSigningController(unlockedSession())
+        val token = controller.begin()
+        controller.load(token, "document") { byteArrayOf(1).inputStream() }
+        controller.sign(token)
+        var discarded = 0
+        controller.save(token, discardUnfinished = { discarded++ }) {
+            throw IOException("provider rejected open")
+        }
+        assertEquals(0, discarded)
+        assertTrue(controller.state.value is LocalFileSigningState.Failed)
+    }
+
+    @Test
     fun inMemoryP256AndP384KeysProduceVerifiedDetachedEcdsaCms() {
         for ((curve, signatureOid) in listOf(
             "secp256r1" to "1.2.840.10045.4.3.2",

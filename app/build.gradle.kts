@@ -344,7 +344,10 @@ val javaToolchains = extensions.getByType<org.gradle.jvm.toolchain.JavaToolchain
 
 val robolectricSdkDirectory = providers.environmentVariable("W47_ROBOLECTRIC_DIR")
 tasks.withType<Test>().configureEach {
-    robolectricSdkDirectory.orNull?.let { systemProperty("robolectric.dependency.dir", it) }
+    robolectricSdkDirectory.orNull?.let {
+        systemProperty("robolectric.dependency.dir", it)
+        systemProperty("robolectric.offline", "true")
+    }
     systemProperty("robolectric.dependency.repo.url", "https://repo.maven.apache.org/maven2")
     // Robolectric 4.17 needs SharedSecrets for file-descriptor interception on JDK 21.
     jvmArgs("--add-opens=java.base/jdk.internal.access=ALL-UNNAMED")
