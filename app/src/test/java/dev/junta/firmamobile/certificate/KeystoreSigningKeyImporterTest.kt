@@ -138,6 +138,36 @@ class KeystoreSigningKeyImporterTest {
         assertEquals(SigningKeyImportResult.Failed(SigningKeyImportFailure.UNSUPPORTED_KEY), result)
     }
 
+    @Test fun exportableKeyEncodingIsWipedBeforeRejection() {
+        val retainedEncoding = byteArrayOf(0x30, 0x7f, 0x01, 0x55, 0x42, 0x6a)
+        val fakeKey = object : java.security.PrivateKey {
+            override fun getAlgorithm(): String = "RSA"
+            override fun getFormat(): String = "PKCS#8"
+            override fun getEncoded(): ByteArray = retainedEncoding
+        }
+        val deleted = mutableListOf<String>()
+        val backend = object : SigningKeyStoreBackend {
+            override val strongBoxAvailable: Boolean = false
+            override fun importKey(
+                alias: String,
+                key: java.security.PrivateKey,
+                chain: List<X509Certificate>,
+                placement: KeystorePlacement,
+            ) = Unit
+            override fun privateKey(alias: String): java.security.PrivateKey = fakeKey
+            override fun securityLevel(alias: String) = KeystoreSecurityLevel.TRUSTED_ENVIRONMENT
+            override fun certificateChain(alias: String) = emptyList<X509Certificate>()
+            override fun aliases() = emptySet<String>()
+            override fun delete(alias: String) { deleted += alias }
+        }
+
+        val result = KeystoreSigningKeyImporter(backend).importIdentity(identity, allowTrustedEnvironment = true)
+
+        assertEquals(SigningKeyImportResult.Failed(SigningKeyImportFailure.KEY_EXPORTABLE), result)
+        assertEquals(1, deleted.size)
+        assertTrue(retainedEncoding.all { it == 0.toByte() })
+    }
+
     private fun selfSigned(keyPair: KeyPair): X509Certificate {
         val name = X500Name("CN=EC sintetico")
         val holder = JcaX509v3CertificateBuilder(

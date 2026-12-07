@@ -41,5 +41,5 @@ internal fun journalCreateDocumentPicker(controller: VerificationJournalControll
 /** Only a transient reference; no display-name query, persistence grant, logging or sharing. */
 private class SafJournalExportDestination(private val resolver: ContentResolver, private val uri: Uri) :
     JournalExportDestination {
-    override fun open() = resolver.openOutputStream(uri, "w")
+    override fun open() = resolver.openOutputStream(uri, "wt")
 }

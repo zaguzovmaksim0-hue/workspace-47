@@ -3,7 +3,6 @@ package dev.junta.firmamobile.certificate
 import dev.junta.firmamobile.signing.SoftwareEcCurvePolicy
 import dev.junta.firmamobile.signing.SoftwareEcSignatureAlgorithm
 import java.io.ByteArrayInputStream
-import java.io.ByteArrayOutputStream
 import java.io.EOFException
 import java.io.IOException
 import java.io.InputStream
@@ -318,7 +317,7 @@ private fun readPkcs12KeyStore(bytes: ByteArray, password: CharArray): KeyStore 
     }
 
 private fun readBounded(input: InputStream): ByteArray? {
-    val output = ClearingByteArrayOutputStream()
+    val output = BoundedClearingAccumulator(Pkcs12Loader.MAX_INPUT_BYTES)
     val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
     return try {
         var total = 0
@@ -336,10 +335,42 @@ private fun readBounded(input: InputStream): ByteArray? {
     }
 }
 
-private class ClearingByteArrayOutputStream : ByteArrayOutputStream() {
+/** Bounded byte accumulator that zeroes every superseded backing array on growth. */
+internal class BoundedClearingAccumulator(
+    private val maxBytes: Int,
+    initialCapacity: Int = DEFAULT_BUFFER_SIZE,
+    private val allocate: (Int) -> ByteArray = ::ByteArray,
+) {
+    private var buf: ByteArray = allocate(minOf(maxBytes, maxOf(1, initialCapacity)))
+    private var count: Int = 0
+
+    fun write(source: ByteArray, offset: Int, length: Int) {
+        require(length >= 0 && count <= maxBytes - length) { "Input exceeds bounded capacity" }
+        if (length == 0) return
+        ensureCapacity(count + length)
+        source.copyInto(buf, destinationOffset = count, startIndex = offset, endIndex = offset + length)
+        count += length
+    }
+
+    fun toByteArray(): ByteArray = buf.copyOf(count)
+
     fun clear() {
         buf.fill(0)
-        reset()
+        count = 0
+    }
+
+    private fun ensureCapacity(required: Int) {
+        if (required <= buf.size) return
+        val doubled = if (buf.size > maxBytes / GROWTH_FACTOR) maxBytes else buf.size * GROWTH_FACTOR
+        val nextCapacity = minOf(maxBytes, maxOf(required, doubled))
+        val next = allocate(nextCapacity)
+        buf.copyInto(next, destinationOffset = 0, startIndex = 0, endIndex = count)
+        buf.fill(0)
+        buf = next
+    }
+
+    private companion object {
+        const val GROWTH_FACTOR = 2
     }
 }
 

@@ -9,6 +9,7 @@ import java.time.Instant
 import java.time.ZoneId
 import java.util.Base64
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -49,8 +50,13 @@ internal class CertificateExpiryReminders(
     // Serialize reference writes/deletion with delivery, not just their asynchronous UI effects.
     suspend fun changeReference(change: suspend () -> Unit) = withContext(Dispatchers.IO) {
         mutex.withLock {
-            change()
-            refreshSafely(deliver = false)
+            try {
+                change()
+            } finally {
+                withContext(NonCancellable) {
+                    refreshSafely(deliver = false)
+                }
+            }
         }
     }
 

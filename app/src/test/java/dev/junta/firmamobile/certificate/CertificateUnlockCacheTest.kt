@@ -436,6 +436,43 @@ class CertificateUnlockCacheTest {
         assertNull(restarted.restore(reference, now.plusSeconds(1)))
     }
 
+    @Test
+    fun promptCancellationAcrossDispatcherHandoffZeroesRestoredPassword() = runTest {
+        val storage = MemoryRecordStorage()
+        val bootTime = MutableBootTimeSource()
+        val sessionMonotonic = MutableSessionMonotonicClock()
+        val cache = EncryptedCertificateUnlockCache(
+            storage = storage,
+            keyProvider = FixedKeyProvider(testKey()),
+            bootTimeSource = bootTime::read,
+            sessionMonotonicNanos = sessionMonotonic::nowNanos,
+            ioDispatcher = Dispatchers.IO,
+        )
+        assertTrue(
+            cache.store(
+                reference,
+                "secret-handoff".toCharArray(),
+                now,
+                now.plus(Duration.ofHours(24)),
+                sessionMonotonic.nowNanos(),
+            ),
+        )
+        val captured = java.util.concurrent.atomic.AtomicReference<CachedCertificateUnlock?>(null)
+        val jobRef = java.util.concurrent.atomic.AtomicReference<kotlinx.coroutines.Job?>(null)
+        val job = async(Dispatchers.Default, start = kotlinx.coroutines.CoroutineStart.LAZY) {
+            cache.restoreObserved(reference, now.plusSeconds(1)) { allocated ->
+                captured.set(allocated)
+                checkNotNull(jobRef.get()).cancel()
+            }
+        }
+        jobRef.set(job)
+        job.start()
+        job.join()
+        assertTrue(job.isCancelled)
+        val allocated = checkNotNull(captured.get())
+        assertTrue(allocated.password.all { it == '\u0000' })
+    }
+
     private class FailedDeletionStorage(private val throwOnClear: Boolean) : CertificateUnlockRecordStorage {
         var bytes: ByteArray? = null
         override fun read() = bytes?.copyOf()

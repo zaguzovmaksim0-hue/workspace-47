@@ -331,6 +331,31 @@ class CertificateExpiryRemindersTest {
         assertTrue(shadowOf(notifications).allNotifications.isEmpty())
     }
 
+    @Test
+    fun cancelledReferenceChangeStillReconcilesCommittedReminderState() = runBlocking {
+        val reminders = reminders()
+        reminders.setEnabled(true)
+        assertEquals(
+            Instant.parse("2026-10-24T00:00:00Z").toEpochMilli(),
+            shadowOf(alarms).scheduledAlarms.single().triggerAtTime,
+        )
+
+        val cancelled = runCatching {
+            reminders.changeReference {
+                references.write(reference("content://synthetic/later").let {
+                    it.copy(summary = it.summary!!.copy(validUntil = Instant.parse("2026-12-23T12:00:00Z")))
+                })
+                throw kotlinx.coroutines.CancellationException("caller cancelled after commit")
+            }
+        }.exceptionOrNull()
+
+        assertTrue(cancelled is kotlinx.coroutines.CancellationException)
+        assertEquals(
+            Instant.parse("2026-11-23T00:00:00Z").toEpochMilli(),
+            shadowOf(alarms).scheduledAlarms.single().triggerAtTime,
+        )
+    }
+
     private fun reminders(at: Instant = now) = CertificateExpiryReminders(
         context, references, Clock.fixed(at, ZoneOffset.UTC), { ZoneOffset.UTC },
     )

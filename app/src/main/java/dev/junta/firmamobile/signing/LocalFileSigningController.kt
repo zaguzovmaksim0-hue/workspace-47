@@ -41,6 +41,7 @@ internal class LocalFileSigningController(
     private var generation = 0L
     private var document: ByteArray? = null
     private var certificate: CertificateSigningSnapshot? = null
+    private var readyCertificate: CertificateSigningSnapshot? = null
     private var signature: LocalSignature? = null
 
     @Synchronized
@@ -94,10 +95,11 @@ internal class LocalFileSigningController(
             Triple(bytes, snapshot, review.name)
         }
         val (bytes, snapshot, name) = pending
+        var ownedSnapshot: CertificateSigningSnapshot? = snapshot
         var generated: LocalSignature? = null
         try {
             checkCurrent(token)
-            val identity = checkNotNull(session.identityForSigning(snapshot))
+            val identity = checkNotNull(session.revocableIdentityForSigning(snapshot))
             generated = signDetached(bytes, identity)
             checkCurrent(token)
             check(generated.withBytes { OfflineCmsVerifier.verify(it, bytes).status } == OfflineCmsStatus.VERIFIED)
@@ -106,39 +108,47 @@ internal class LocalFileSigningController(
                 checkNotNull(session.identityForSigning(snapshot))
                 signature = generated
                 generated = null
+                readyCertificate = ownedSnapshot
+                ownedSnapshot = null
                 mutableState.value = LocalFileSigningState.Ready(token, name)
             }
         } catch (_: Exception) {
             fail(token)
         } finally {
             bytes.fill(0)
-            snapshot.close()
+            ownedSnapshot?.close()
             generated?.close()
         }
     }
 
     fun save(token: Long, discardUnfinished: () -> Unit = {}, open: () -> OutputStream) {
-        val owned = synchronized(this) {
+        val (owned, readySnapshot) = synchronized(this) {
             val ready = mutableState.value as? LocalFileSigningState.Ready
             if (token != generation || ready?.token != token) return
             val result = checkNotNull(signature)
+            val snapshot = checkNotNull(readyCertificate)
             signature = null
+            readyCertificate = null
             mutableState.value = LocalFileSigningState.Saving
-            result
+            result to snapshot
         }
         var attempted = false
         try {
-            owned.use { value ->
-                checkCurrent(token)
-                open().use { output ->
-                    attempted = true
-                    value.withBytes { bytes ->
-                        var offset = 0
-                        while (offset < bytes.size) {
-                            checkCurrent(token)
-                            val count = minOf(DEFAULT_BUFFER_SIZE, bytes.size - offset)
-                            output.write(bytes, offset, count)
-                            offset += count
+            readySnapshot.use { snapshot ->
+                owned.use { value ->
+                    checkCurrent(token)
+                    checkNotNull(session.identityForSigning(snapshot))
+                    open().use { output ->
+                        attempted = true
+                        value.withBytes { bytes ->
+                            var offset = 0
+                            while (offset < bytes.size) {
+                                checkCurrent(token)
+                                checkNotNull(session.identityForSigning(snapshot))
+                                val count = minOf(DEFAULT_BUFFER_SIZE, bytes.size - offset)
+                                output.write(bytes, offset, count)
+                                offset += count
+                            }
                         }
                     }
                 }
@@ -161,6 +171,8 @@ internal class LocalFileSigningController(
         document = null
         certificate?.close()
         certificate = null
+        readyCertificate?.close()
+        readyCertificate = null
         signature?.close()
         signature = null
         mutableState.value = LocalFileSigningState.Idle

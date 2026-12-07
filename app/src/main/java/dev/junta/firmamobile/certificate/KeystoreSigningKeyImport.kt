@@ -107,7 +107,7 @@ internal class KeystoreSigningKeyImporter(
         val key = checkNotNull(backend.privateKey(alias))
         val level = backend.securityLevel(alias)
         val failure = when {
-            key.encoded != null -> SigningKeyImportFailure.KEY_EXPORTABLE
+            isExportable(key) -> SigningKeyImportFailure.KEY_EXPORTABLE
             !level.acceptableFor(placement) -> SigningKeyImportFailure.NOT_HARDWARE_BACKED
             !signsEveryAlgorithm(key, certificate, placement) -> SigningKeyImportFailure.CHALLENGE_FAILED
             else -> null
@@ -118,6 +118,12 @@ internal class KeystoreSigningKeyImporter(
             placement == KeystorePlacement.STRONGBOX && failure == SigningKeyImportFailure.CHALLENGE_FAILED -> null
             else -> SigningKeyImportResult.Failed(failure)
         }
+    }
+
+    private fun isExportable(key: PrivateKey): Boolean {
+        val encoded = key.encoded ?: return false
+        encoded.fill(0)
+        return true
     }
 
     private fun signsEveryAlgorithm(key: PrivateKey, certificate: X509Certificate, placement: KeystorePlacement) =

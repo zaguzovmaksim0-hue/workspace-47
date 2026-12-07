@@ -25,8 +25,21 @@ class UnlockedIdentity internal constructor(
     val summary: CertificateSummary,
     /** Where an AndroidKeyStore copy lives; null for an in-memory PKCS#12 key. */
     internal val keystorePlacement: KeystorePlacement? = null,
+    private val isAuthorized: () -> Boolean = { true },
 ) {
-    internal fun <T> withPrivateKey(block: (PrivateKey) -> T): T = block(privateKey)
+    internal fun <T> withPrivateKey(block: (PrivateKey) -> T): T {
+        check(isAuthorized()) { "Signing authorization revoked" }
+        return block(privateKey)
+    }
+
+    internal fun boundTo(authorization: () -> Boolean): UnlockedIdentity = UnlockedIdentity(
+        privateKey = privateKey,
+        certificate = certificate,
+        chain = chain,
+        summary = summary,
+        keystorePlacement = keystorePlacement,
+        isAuthorized = { isAuthorized() && authorization() },
+    )
 }
 
 enum class CertificateErrorCode {

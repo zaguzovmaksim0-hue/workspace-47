@@ -151,6 +151,7 @@ class CertificateSession internal constructor(
 
     @Synchronized
     fun lock() {
+        generation++
         unlockedIdentity = null
         unlockLease = null
     }
@@ -242,6 +243,14 @@ class CertificateSession internal constructor(
         } finally {
             currentFingerprint.fill(0)
         }
+    }
+
+    /** Returns an identity view that revalidates the snapshot lease at the exact private-key boundary. */
+    @Synchronized
+    internal fun revocableIdentityForSigning(
+        expected: CertificateSigningSnapshot,
+    ): UnlockedIdentity? = identityForSigning(expected)?.boundTo {
+        identityForSigning(expected) != null
     }
 
     private fun expireIfNeeded() {
