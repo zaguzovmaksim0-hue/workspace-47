@@ -12,6 +12,7 @@ object IfefSessionWarmup {
 
     private const val PORTAL_PREFIX = "/portalCiudadano/"
     private const val ENTIDADES_PATH = "/portalCiudadano/portal/entidades.do"
+    private const val HTTPS_PORT = 443
 
     fun shouldWarmUp(targetUrl: String, alreadyWarmed: Boolean): Boolean {
         val uri = runCatching { URI(targetUrl) }.getOrNull()
@@ -23,10 +24,7 @@ object IfefSessionWarmup {
 
         return !alreadyWarmed &&
             uri != null &&
-            uri.scheme.equals("https", ignoreCase = true) &&
-            uri.host.equals(IFEF_HOST, ignoreCase = true) &&
-            uri.userInfo == null &&
-            uri.port == -1 &&
+            isPortalOrigin(uri) &&
             uri.path?.startsWith(PORTAL_PREFIX) == true &&
             uri.path != PORTAL_PREFIX &&
             uri.path != ENTIDADES_PATH &&
@@ -35,10 +33,13 @@ object IfefSessionWarmup {
 
     internal fun isWarmupChainUrl(url: String): Boolean {
         val uri = runCatching { URI(url) }.getOrNull() ?: return false
-        return uri.scheme.equals("https", ignoreCase = true) &&
-            uri.host.equals(IFEF_HOST, ignoreCase = true) &&
-            (uri.path.isNullOrEmpty() || uri.path == "/" || uri.path == ENTIDADES_PATH)
+        return isPortalOrigin(uri) &&
+            (uri.rawPath.isNullOrEmpty() || uri.rawPath == "/" || uri.rawPath == ENTIDADES_PATH)
     }
+
+    private fun isPortalOrigin(uri: URI): Boolean =
+        uri.scheme.equals("https", ignoreCase = true) && uri.host.equals(IFEF_HOST, ignoreCase = true) &&
+            uri.rawUserInfo == null && (uri.port == -1 || uri.port == HTTPS_PORT)
 }
 
 /**
@@ -54,52 +55,54 @@ class IfefSessionWarmupController(
     private val scheduleTimeout: (() -> Unit) -> Unit,
     private val loadTarget: (String) -> Unit,
 ) {
-    private var pendingTarget: String? = null
+    private class Attempt(val target: String, epoch: Long) {
+        var lastStartedUrl: String? = null
+        var lastStartedEpoch: Long = epoch
+    }
+
+    private var pending: Attempt? = null
 
     var warmed: Boolean = false
         private set
 
-    @Suppress("UnusedParameter")
     fun startIfEligible(targetUrl: String, navigationEpoch: Long): Boolean {
-        val isEligible = !warmed &&
-            pendingTarget == null &&
+        val eligible = pending == null && navigationEpoch.isUsablePortalEpoch() &&
             IfefSessionWarmup.shouldWarmUp(targetUrl, alreadyWarmed = warmed)
-
-        if (isEligible) {
-            pendingTarget = targetUrl
-            scheduleTimeout { onTimeout() }
+        if (eligible) {
+            val attempt = Attempt(targetUrl, navigationEpoch)
+            pending = attempt
+            scheduleTimeout { complete(attempt) }
             loadTarget(IfefSessionWarmup.WARMUP_URL)
         }
-        return isEligible
+        return eligible
     }
 
-    @Suppress("UnusedParameter")
     fun onNavigationStarted(startedUrl: String, navigationEpoch: Long) {
-        if (pendingTarget != null &&
-            !IfefSessionWarmup.isWarmupChainUrl(startedUrl)
-        ) {
-            clear()
+        val active = pending ?: return
+        if (navigationEpoch >= active.lastStartedEpoch) {
+            if (navigationEpoch.isUsablePortalEpoch() && IfefSessionWarmup.isWarmupChainUrl(startedUrl)) {
+                active.lastStartedUrl = startedUrl
+                active.lastStartedEpoch = navigationEpoch
+            } else {
+                pending = null
+            }
         }
     }
 
-    @Suppress("UnusedParameter")
     fun onPageFinished(finishedUrl: String, navigationEpoch: Long) {
-        val target = pendingTarget ?: return
-        if (!IfefSessionWarmup.isWarmupChainUrl(finishedUrl)) return
-
-        warmed = true
-        clear()
-        loadTarget(target)
+        val active = pending ?: return
+        // BrowserScreen reports starts before advancing its epoch and finishes afterwards.
+        if (finishedUrl == active.lastStartedUrl && navigationEpoch.isUsablePortalEpoch() &&
+            navigationEpoch in active.lastStartedEpoch..(active.lastStartedEpoch + 1)
+        ) {
+            complete(active)
+        }
     }
 
-    private fun onTimeout() {
-        val target = pendingTarget ?: return
+    private fun complete(attempt: Attempt) {
+        if (pending !== attempt) return
+        pending = null
         warmed = true
-        clear()
-        loadTarget(target)
-    }
-
-    private fun clear() {
-        pendingTarget = null
+        loadTarget(attempt.target)
     }
 }

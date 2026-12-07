@@ -13,9 +13,11 @@ import dev.junta.firmamobile.network.MelillaBatchUrlPolicy
 import dev.junta.firmamobile.network.MelillaBatchUrlValidation
 import dev.junta.firmamobile.network.TrustedOrigin
 import dev.junta.firmamobile.profile.ProfileId
+import dev.junta.firmamobile.security.BoundedReplayLedger
 import dev.junta.firmamobile.signing.SigningErrorCode
 import java.io.StringReader
 import java.net.URI
+import java.time.Duration
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 import org.json.JSONObject
@@ -297,6 +299,7 @@ private class StaBatchBridgeAdapter(
             )
         }
 
+        if (RegionalBridgeJson.keys(rawMessage) == null) return rejected(null, SigningErrorCode.INVALID_REQUEST)
         val json = try {
             JSONObject(rawMessage)
         } catch (_: Exception) {
@@ -308,20 +311,10 @@ private class StaBatchBridgeAdapter(
         }
 
         val requestId = json.strictUuid(REQUEST_ID_FIELD)
-        if (!hasStrictJsonKeys(rawMessage)) {
-            return rejected(requestId, SigningErrorCode.INVALID_REQUEST)
-        }
         val currentEpoch = currentNavigationEpoch()
-        if (navigationEpoch < 0L || navigationEpoch == Long.MAX_VALUE ||
-            currentEpoch?.let { it != navigationEpoch } == true
-        ) {
-            invalidateActiveDocument()
+        if (!navigationEpoch.isUsablePortalEpoch() || currentEpoch?.let { it != navigationEpoch } == true) {
             return rejected(requestId, SigningErrorCode.NAVIGATION_CHANGED)
         }
-        if (lastNavigationEpoch?.let { it != navigationEpoch } == true) {
-            invalidateActiveDocument()
-        }
-        lastNavigationEpoch = navigationEpoch
         if (!isMainFrame) {
             return rejected(requestId, SigningErrorCode.NAVIGATION_CHANGED)
         }
@@ -349,7 +342,12 @@ private class StaBatchBridgeAdapter(
             if (json.keySet() != BATCH_CANCEL_KEYS) {
                 return rejected(canonicalRequestId, SigningErrorCode.INVALID_REQUEST)
             }
-            invalidateDocument(documentId)
+            if (activeRequestId != canonicalRequestId || activeDocumentId != documentId ||
+                lastNavigationEpoch != navigationEpoch
+            ) {
+                return rejected(canonicalRequestId, SigningErrorCode.PROTOCOL_FAILED)
+            }
+            abandon(canonicalRequestId)
             return MelillaBatchBridgeRouteResult.Cancelled(canonicalRequestId, documentId)
         }
 
@@ -469,6 +467,13 @@ private class StaBatchBridgeAdapter(
             )
         }
 
+        if (lastNavigationEpoch?.let { it > navigationEpoch } == true ||
+            lastNavigationEpoch != navigationEpoch && activeDocumentId == documentId
+        ) {
+            return rejected(canonicalRequestId, SigningErrorCode.NAVIGATION_CHANGED)
+        }
+        if (lastNavigationEpoch != navigationEpoch) invalidateActiveDocument()
+        lastNavigationEpoch = navigationEpoch
         if (activeRequestId != null || canonicalRequestId in seenRequestIds) {
             return rejected(canonicalRequestId, SigningErrorCode.PROTOCOL_FAILED)
         }
@@ -540,49 +545,7 @@ private class StaBatchBridgeAdapter(
         code: SigningErrorCode,
     ): MelillaBatchBridgeRouteResult = MelillaBatchBridgeRouteResult.Rejected(requestId, code)
 
-    private fun isExactContractOrigin(uri: Uri): Boolean =
-        uri.scheme == contract.origin.scheme &&
-            uri.host == contract.origin.host &&
-            uri.port in setOf(-1, contract.origin.port) &&
-            uri.encodedUserInfo == null &&
-            uri.path.isNullOrEmpty() &&
-            uri.query == null &&
-            uri.fragment == null
-
-    private fun hasStrictJsonKeys(raw: String): Boolean = try {
-        JsonReader(StringReader(raw)).use { reader ->
-            reader.isLenient = false
-            readJsonValue(reader, 0)
-            reader.peek() == JsonToken.END_DOCUMENT
-        }
-    } catch (_: Exception) {
-        false
-    }
-
-    private fun readJsonValue(reader: JsonReader, depth: Int) {
-        require(depth <= MAX_JSON_DEPTH)
-        when (reader.peek()) {
-            JsonToken.BEGIN_OBJECT -> {
-                val names = linkedSetOf<String>()
-                reader.beginObject()
-                while (reader.hasNext()) {
-                    require(names.add(reader.nextName()))
-                    readJsonValue(reader, depth + 1)
-                }
-                reader.endObject()
-            }
-            JsonToken.BEGIN_ARRAY -> {
-                reader.beginArray()
-                while (reader.hasNext()) readJsonValue(reader, depth + 1)
-                reader.endArray()
-            }
-            JsonToken.STRING -> reader.nextString()
-            JsonToken.NUMBER -> reader.nextString()
-            JsonToken.BOOLEAN -> reader.nextBoolean()
-            JsonToken.NULL -> reader.nextNull()
-            else -> error("unexpected JSON token")
-        }
-    }
+    private fun isExactContractOrigin(uri: Uri): Boolean = uri.isRegionalHttpsOrigin(contract.origin.host)
 
     private fun hasStrictDocumentKeys(document: JSONObject): Boolean =
         document.keySet().all { it in DOCUMENT_ALLOWED_KEYS }
@@ -646,7 +609,6 @@ private class StaBatchBridgeAdapter(
         private const val DEFAULT_FORMAT = "CAdES"
         private const val DEFAULT_SUBOPERATION = "sign"
         private const val MAX_OPAQUE_VALUE_CHARS = 1_024
-        private const val MAX_JSON_DEPTH = 16
         private const val MAX_SEEN_REQUESTS = 64
         private const val MAX_INVALIDATED_DOCUMENTS = 64
 
@@ -715,7 +677,7 @@ class MelillaBatchReplyChannel internal constructor(
                 .put("status", "success")
                 .put("validationResponse", validationResponse)
                 .toString()
-            if (message.length > MelillaBatchBridgeAdapter.MAX_MESSAGE_CHARS) {
+            if (message.length > MelillaBatchBridgeAdapter.MAX_MESSAGE_CHARS || !canDeliver()) {
                 return false
             }
             postMessage(message)
@@ -756,11 +718,10 @@ class MelillaBatchReplyChannel internal constructor(
         return true
     }
 
-
     private fun isValidResponse(raw: String): Boolean = when (validationMode) {
-        BatchReplyValidationMode.STRICT_JSON -> isStrictJsonValue(raw)
+        BatchReplyValidationMode.STRICT_JSON -> RegionalBridgeJson.isValidValue(raw)
         BatchReplyValidationMode.BASE64_XML ->
-            raw.isNotEmpty() && BASE64_XML.matches(raw) && runCatching {
+            isPaddedRegionalBase64(raw) && runCatching {
                 val decoded = java.util.Base64.getDecoder().decode(raw)
                 val ok = decoded.isNotEmpty() && decoded.size <= MelillaBatchBridgeAdapter.MAX_MESSAGE_CHARS &&
                     decoded.toString(Charsets.UTF_8).trimStart().startsWith("<")
@@ -768,47 +729,105 @@ class MelillaBatchReplyChannel internal constructor(
                 ok
             }.getOrDefault(false)
     }
+}
 
-    private fun isStrictJsonValue(raw: String): Boolean = try {
+/** Strict streaming preflight before Android builds a recursive JSON object graph. */
+internal object RegionalBridgeJson {
+    private const val MAX_DEPTH = 16
+
+    fun keys(raw: String): Set<String>? = try {
         JsonReader(StringReader(raw)).use { reader ->
             reader.isLenient = false
-            readJsonValue(reader, 0)
+            objectKeys(reader, 0).takeIf { reader.peek() == JsonToken.END_DOCUMENT }
+        }
+    } catch (_: Exception) {
+        null
+    }
+
+    fun isValidValue(raw: String): Boolean = try {
+        JsonReader(StringReader(raw)).use { reader ->
+            reader.isLenient = false
+            readValue(reader, 0)
             reader.peek() == JsonToken.END_DOCUMENT
         }
     } catch (_: Exception) {
         false
     }
 
-    private fun readJsonValue(reader: JsonReader, depth: Int) {
-        require(depth <= MAX_JSON_DEPTH)
+    private fun objectKeys(reader: JsonReader, depth: Int): Set<String> {
+        val names = mutableSetOf<String>()
+        reader.beginObject()
+        while (reader.hasNext()) {
+            require(names.add(reader.nextName()))
+            readValue(reader, depth + 1)
+        }
+        reader.endObject()
+        return names
+    }
+
+    private fun readValue(reader: JsonReader, depth: Int) {
+        require(depth <= MAX_DEPTH)
         when (reader.peek()) {
-            JsonToken.BEGIN_OBJECT -> {
-                val names = linkedSetOf<String>()
-                reader.beginObject()
-                while (reader.hasNext()) {
-                    require(names.add(reader.nextName()))
-                    readJsonValue(reader, depth + 1)
-                }
-                reader.endObject()
-            }
+            JsonToken.BEGIN_OBJECT -> objectKeys(reader, depth)
             JsonToken.BEGIN_ARRAY -> {
                 reader.beginArray()
-                while (reader.hasNext()) readJsonValue(reader, depth + 1)
+                while (reader.hasNext()) readValue(reader, depth + 1)
                 reader.endArray()
             }
-            JsonToken.STRING -> reader.nextString()
-            JsonToken.NUMBER -> reader.nextString()
-            JsonToken.BOOLEAN -> reader.nextBoolean()
-            JsonToken.NULL -> reader.nextNull()
-            else -> error("unexpected JSON token")
+            JsonToken.STRING, JsonToken.NUMBER, JsonToken.BOOLEAN, JsonToken.NULL -> reader.skipValue()
+            else -> throw IllegalArgumentException("Unexpected JSON token")
         }
+    }
+}
+
+/** XML ports use a request-specific lease; a stale cancel never invalidates its successor. */
+internal class RegionalXmlBatchLease {
+    private data class Owner(val requestId: UUID, val documentId: UUID, val epoch: Long)
+    private var owner: Owner? = null
+    private val seen = BoundedReplayLedger<UUID>(retention = Duration.ofMinutes(REPLAY_MINUTES), maxEntries = CAPACITY)
+
+    val busy: Boolean get() = owner != null
+
+    fun acquire(requestId: UUID, documentId: UUID, epoch: Long): Boolean {
+        if (busy || !seen.recordNew(requestId)) return false
+        owner = Owner(requestId, documentId, epoch)
+        return true
+    }
+
+    fun cancel(requestId: UUID, documentId: UUID, epoch: Long): Boolean =
+        owner == Owner(requestId, documentId, epoch) && release(requestId)
+
+    fun release(requestId: UUID?): Boolean {
+        val active = owner
+        if (active == null || (requestId != null && requestId != active.requestId)) return false
+        seen.refresh(active.requestId)
+        owner = null
+        return true
+    }
+
+    fun invalidate(documentId: UUID?) {
+        if (owner?.documentId == documentId) release(null)
     }
 
     private companion object {
-        const val MAX_JSON_DEPTH = 16
-        val BASE64_XML = Regex("(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?")
+        const val REPLAY_MINUTES = 5L
+        const val CAPACITY = 64
     }
 }
+
+/** WebMessage origins are serialized origins, not arbitrary URLs with paths or credentials. */
+internal fun Uri.isRegionalHttpsOrigin(host: String): Boolean {
+    val origin = "https://$host"
+    val wire = toString()
+    return wire == origin || wire == "$origin:443"
+}
+
+internal fun Long.isUsablePortalEpoch() = this in 0 until Long.MAX_VALUE
+
+/** Android's strict standard decoder checks the alphabet and padding; require complete quartets first. */
+internal fun isPaddedRegionalBase64(value: String) = value.isNotEmpty() && value.length % BASE64_QUARTET == 0
+
+private const val BASE64_QUARTET = 4
 
 /** The one place a batch portal origin string becomes a [TrustedOrigin]; the catalog pins the same string. */
 internal fun httpsTrustedOrigin(origin: String) = TrustedOrigin("https", URI(origin).host, HTTPS_PORT)

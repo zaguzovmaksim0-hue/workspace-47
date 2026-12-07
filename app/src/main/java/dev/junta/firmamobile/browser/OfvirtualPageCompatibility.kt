@@ -1,7 +1,7 @@
 package dev.junta.firmamobile.browser
 
-import android.net.Uri
 import android.webkit.WebView
+import java.net.URI
 
 /**
  * Narrow compatibility patch for the legacy Junta Oficina Virtual pages.
@@ -11,22 +11,29 @@ import android.webkit.WebView
  * on the exact HTTPS ws072 /ofvirtual/ origin and does not read forms, cookies or signing payloads.
  */
 internal object OfvirtualPageCompatibility {
+    private const val HOST = "ws072.juntadeandalucia.es"
+    private const val PATH_PREFIX = "/ofvirtual/"
+    private const val HTTPS_PORT = 443
+
     fun apply(webView: WebView, rawUrl: String) {
         if (!appliesTo(rawUrl)) return
         webView.evaluateJavascript(SCRIPT, null)
     }
 
     internal fun appliesTo(rawUrl: String): Boolean = runCatching {
-        val uri = Uri.parse(rawUrl)
+        val uri = URI(rawUrl)
         uri.scheme.equals("https", ignoreCase = true) &&
             uri.host.equals(HOST, ignoreCase = true) &&
-            (uri.port == -1 || uri.port == HTTPS_PORT) &&
-            uri.path.orEmpty().startsWith(PATH_PREFIX)
+            uri.rawUserInfo == null && (uri.port == -1 || uri.port == HTTPS_PORT) &&
+            uri.normalize().rawPath.orEmpty().startsWith(PATH_PREFIX)
     }.getOrDefault(false)
 
     internal const val SCRIPT = """
         (() => {
           "use strict";
+          // onPageFinished and script execution may belong to different documents.
+          if (location.origin !== "https://$HOST" || !location.pathname.startsWith("$PATH_PREFIX") ||
+              location.username || location.password) return;
 
           const marker = "__jfmOfvirtualCompatibilityInstalled";
           const applyTextFix = () => {
@@ -139,7 +146,4 @@ internal object OfvirtualPageCompatibility {
         })();
     """
 
-    private const val HOST = "ws072.juntadeandalucia.es"
-    private const val PATH_PREFIX = "/ofvirtual/"
-    private const val HTTPS_PORT = 443
 }
