@@ -1,5 +1,6 @@
 package dev.junta.firmamobile.afirma.servlet
 
+import dev.junta.firmamobile.certificate.BoundedClearingAccumulator
 import dev.junta.firmamobile.network.PublicIpAddressPolicy
 import dev.junta.firmamobile.network.chainCompletingSslContext
 import dev.junta.firmamobile.network.chainCompletingTrustManager
@@ -45,7 +46,10 @@ internal class NativeHttpsSigningService(
     override suspend fun exchange(endpoint: URI, form: Map<String, String>): AfirmaRetrievedBytes {
         require(AfirmaEndpointPolicy.accepts(endpoint) && form.size in 1..32)
         require(form.keys.all { it.matches(Regex("[A-Za-z][A-Za-z0-9_]{0,63}")) })
-        require(form.values.sumOf { it.length.toLong() } <= 4_194_304L)
+        require(NativeAfirmaLimits.acceptsPhaseForm(form))
+        val maxResponse = if (form["op"] == "post" && "doc" in form) {
+            NativeAfirmaLimits.PHASE_POST_WIRE_BYTES
+        } else NativeAfirmaLimits.PHASE_METADATA_BYTES
         val encoded = FormBody.Builder().apply { form.forEach { (key, value) -> add(key, value) } }.build()
         val sent = AtomicBoolean(false)
         val body = object : RequestBody() {
@@ -80,25 +84,7 @@ internal class NativeHttpsSigningService(
                     try {
                         response.use {
                             if (it.code != 200) throw NativeServiceException(sent.get(), it.code)
-                            val source = it.body
-                            if (source.contentLength() > MAX_RESPONSE) throw NativeServiceException(sent.get())
-                            val buffer = java.io.ByteArrayOutputStream()
-                            source.byteStream().use { input ->
-                                val chunk = ByteArray(8192)
-                                try {
-                                    while (true) {
-                                        val n = input.read(chunk)
-                                        if (n == -1) break
-                                        if (buffer.size() + n > MAX_RESPONSE) throw NativeServiceException(sent.get())
-                                        buffer.write(chunk, 0, n)
-                                    }
-                                } finally { chunk.fill(0) }
-                            }
-                            val bytes = buffer.toByteArray()
-                            if (bytes.isEmpty() || source.contentLength() >= 0 && bytes.size.toLong() != source.contentLength()) {
-                                bytes.fill(0); throw NativeServiceException(sent.get())
-                            }
-                            result = AfirmaRetrievedBytes(bytes)
+                            result = readResponse(it.body, maxResponse, sent.get())
                         }
                     } catch (e: Exception) { failure = e }
                     finally { releaseClient() }
@@ -110,5 +96,36 @@ internal class NativeHttpsSigningService(
             })
         }
     }
-    private companion object { const val MAX_RESPONSE = 2_097_152 }
+
+    private fun readResponse(
+        source: okhttp3.ResponseBody,
+        maxResponse: Int,
+        sent: Boolean,
+    ): AfirmaRetrievedBytes {
+        val buffer = BoundedClearingAccumulator(maxResponse)
+        try {
+            require(source.contentLength() <= maxResponse)
+            source.byteStream().use { input -> readBounded(input, buffer) }
+            val bytes = buffer.toByteArray()
+            if (bytes.isEmpty() || source.contentLength() >= 0 && bytes.size.toLong() != source.contentLength()) {
+                bytes.fill(0)
+                throw NativeServiceException(sent)
+            }
+            return AfirmaRetrievedBytes(bytes)
+        } catch (_: IllegalArgumentException) {
+            throw NativeServiceException(sent)
+        } finally { buffer.clear() }
+    }
+
+    private fun readBounded(input: java.io.InputStream, buffer: BoundedClearingAccumulator) {
+        val chunk = ByteArray(DEFAULT_BUFFER_SIZE)
+        try {
+            while (true) {
+                val count = input.read(chunk)
+                if (count == -1) break
+                buffer.write(chunk, 0, count)
+            }
+        } finally { chunk.fill(0) }
+    }
+
 }

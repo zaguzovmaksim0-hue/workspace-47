@@ -65,7 +65,10 @@ class NativeXadesEngineTest {
         val id = nonExportableSyntheticIdentity(); val engine = NativeXadesEngine(generalClockFor(id.identity))
         val opt = NativeXadesOptions(NativeXadesPackaging.DETACHED, "application/octet-stream", null)
         assertTrue(engine.sign(byteArrayOf(), id.identity, SigningAlgorithm.SHA256_WITH_RSA, opt) is LocalSignatureResult.Failure)
-        assertTrue(engine.sign(ByteArray(524_289), id.identity, SigningAlgorithm.SHA256_WITH_RSA, opt) is LocalSignatureResult.Failure)
+        assertTrue(
+            engine.sign(ByteArray(NativeXadesEngine.MAX_INPUT + 1), id.identity,
+                SigningAlgorithm.SHA256_WITH_RSA, opt) is LocalSignatureResult.Failure
+        )
         assertEquals(0, id.encodedReads.get())
     }
     private fun payload(p: NativeXadesPackaging) = if (p == NativeXadesPackaging.ENVELOPED)

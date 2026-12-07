@@ -6,37 +6,62 @@ import java.nio.charset.CodingErrorAction
 /** Duplicate-rejecting bounded JSON, avoiding platform-version differences in
  * JSONObject's duplicate-name behavior. Only protocol data, never evaluation. */
 internal object NativeProtocolJson {
-    fun parse(bytes: ByteArray): Map<String, Any?> {
-        require(bytes.size in 2..2_097_152)
+    private const val DEFAULT_BYTES = 2_097_152
+    private const val DEFAULT_STRING_CHARS = 1_048_576
+
+    fun parseBatchDescriptor(bytes: ByteArray): Map<String, Any?> =
+        parse(bytes, NativeAfirmaLimits.BATCH_DESCRIPTOR_BYTES, NativeAfirmaLimits.DOCUMENT_BASE64_CHARS)
+
+    fun parseBatchResult(bytes: ByteArray): Map<String, Any?> =
+        parse(bytes, NativeAfirmaLimits.BATCH_RESULT_BYTES, NativeAfirmaLimits.BATCH_SIGNATURE_CHARS)
+
+    fun parse(
+        bytes: ByteArray,
+        maxBytes: Int = DEFAULT_BYTES,
+        maxStringChars: Int = DEFAULT_STRING_CHARS,
+    ): Map<String, Any?> {
+        require(bytes.size in 2..maxBytes)
         val text = Charsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
             .onUnmappableCharacter(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(bytes)).toString()
-        return Reader(text).read()
+        return Reader(text, maxStringChars).read()
     }
-    fun encode(value: Any?): ByteArray {
+    fun encodeBatchDescriptor(value: Any?): ByteArray =
+        encode(value, NativeAfirmaLimits.BATCH_DESCRIPTOR_BYTES, NativeAfirmaLimits.DOCUMENT_BASE64_CHARS)
+
+    fun encodeBatchResult(value: Any?): ByteArray =
+        encode(value, NativeAfirmaLimits.BATCH_RESULT_BYTES, NativeAfirmaLimits.BATCH_SIGNATURE_CHARS)
+
+    fun encode(
+        value: Any?,
+        maxBytes: Int = DEFAULT_BYTES,
+        maxStringChars: Int = DEFAULT_STRING_CHARS,
+    ): ByteArray {
         var count = 0
         fun write(v: Any?, depth: Int): String {
             require(depth <= 16 && ++count <= 10_000)
             return when (v) {
                 null -> "null"
                 is Boolean, is Long, is Int -> v.toString()
-                is String -> buildString {
-                    require(v.length <= 1_048_576)
-                    append('"')
-                    for (c in v) when (c) {
-                        '"' -> append("\\\""); '\\' -> append("\\\\")
-                        '\n' -> append("\\n"); '\r' -> append("\\r"); '\t' -> append("\\t")
-                        else -> if (c.code < 32) append("\\u%04x".format(c.code)) else append(c)
-                    }
-                    append('"')
-                }
+                is String -> quote(v, maxStringChars)
                 is Map<*, *> -> { require(v.size <= 128); v.entries.joinToString(",", "{", "}") { (k, item) -> require(k is String); write(k, depth + 1) + ":" + write(item, depth + 1) } }
                 is List<*> -> { require(v.size <= 128); v.joinToString(",", "[", "]") { write(it, depth + 1) } }
                 else -> error("Unsupported JSON value")
             }
         }
-        return write(value, 0).toByteArray().also { require(it.size <= 2_097_152) }
+        return write(value, 0).toByteArray().also { require(it.size <= maxBytes) }
     }
-    private class Reader(private val text: String) {
+    private fun quote(v: String, maxStringChars: Int): String = buildString {
+        require(v.length <= maxStringChars)
+        append('"')
+        for (c in v) when (c) {
+            '"' -> append("\\\""); '\\' -> append("\\\\")
+            '\n' -> append("\\n"); '\r' -> append("\\r"); '\t' -> append("\\t")
+            else -> if (c.code < 32) append("\\u%04x".format(c.code)) else append(c)
+        }
+        append('"')
+    }
+
+    private class Reader(private val text: String, private val maxStringChars: Int) {
         private var at = 0
         private var nodes = 0
         fun read(): Map<String, Any?> {
@@ -83,7 +108,7 @@ internal object NativeProtocolJson {
             while (at < text.length) {
                 val c = text[at++]
                 if (c == '"') return result.toString()
-                require(c.code >= 32 && result.length < 1_048_576)
+                require(c.code >= 32 && result.length < maxStringChars)
                 if (c != '\\') result.append(c) else {
                     require(at < text.length)
                     when (val escape = text[at++]) {

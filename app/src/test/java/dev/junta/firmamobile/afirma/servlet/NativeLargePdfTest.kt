@@ -80,8 +80,8 @@ class NativeLargePdfTest {
         } finally { bytes.fill(0) }
     }
 
-    @Test fun oversizedPdfIsRejectedAndOtherFormatsRetainTheirExistingBudget() {
-        for ((format, size) in listOf("PAdES" to 8 * MIB + 1, "CAdES" to 524_289)) {
+    @Test fun oversizedDocumentsAreRejected() {
+        for ((format, size) in listOf("PAdES" to 8 * MIB + 1, "CAdES" to NativeAfirmaLimits.DOCUMENT_BYTES + 1)) {
             val bytes = ByteArray(size)
             "%PDF-1.4\n".toByteArray().copyInto(bytes)
             try {

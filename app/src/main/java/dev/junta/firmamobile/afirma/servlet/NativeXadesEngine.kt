@@ -57,7 +57,7 @@ internal class NativeXadesEngine(private val clock: Clock = Clock.systemUTC()) {
         options: NativeXadesOptions
     ): LocalSignatureResult = raw.use { signature ->
         value.textContent = signature.withBytes { b64(it) }
-        val output = NativeSigningXml.serialize(document)
+        val output = NativeSigningXml.serialize(document, MAX_OUTPUT)
         if (!verify(output, payload, certificate, algorithm, options)) {
             output.fill(0); LocalSignatureResult.Failure(LocalSignatureError.SIGNATURE_FAILED)
         } else LocalSignatureResult.Success(LocalSignature(output))
@@ -66,7 +66,7 @@ internal class NativeXadesEngine(private val clock: Clock = Clock.systemUTC()) {
     fun verify(encoded: ByteArray, payload: ByteArray, certificate: X509Certificate,
         algorithm: SigningAlgorithm, options: NativeXadesOptions): Boolean = runCatching {
         require(payload.isNotEmpty() && payload.size <= MAX_INPUT && encoded.size <= MAX_OUTPUT)
-        val doc = NativeSigningXml.parse(encoded)
+        val doc = NativeSigningXml.parse(encoded, MAX_OUTPUT)
         val signatures = doc.getElementsByTagNameNS(DS, "Signature")
         require(signatures.length == 1)
         val signature = signatures.item(0) as Element
@@ -124,12 +124,20 @@ internal class NativeXadesEngine(private val clock: Clock = Clock.systemUTC()) {
                 require(dataReference.getAttribute("URI").isEmpty())
                 require(signature.parentNode === doc.documentElement)
                 val original = NativeSigningXml.parse(payload, MAX_INPUT)
-                val clone = NativeSigningXml.parse(encoded)
+                val clone = NativeSigningXml.parse(encoded, MAX_OUTPUT)
                 clone.getElementsByTagNameNS(DS, "Signature").item(0).let { it.parentNode.removeChild(it) }
-                val covered = NativeSigningXml.canonical(clone)
-                require(MessageDigest.isEqual(covered, NativeSigningXml.canonical(original)))
-                require(transforms(dataReference) == listOf(ENVELOPED, NativeSigningXml.C14N))
-                covered
+                val covered = NativeSigningXml.canonical(clone, MAX_OUTPUT)
+                var accepted = false
+                try {
+                    val originalBytes = NativeSigningXml.canonical(original, MAX_OUTPUT)
+                    try { require(MessageDigest.isEqual(covered, originalBytes)) }
+                    finally { originalBytes.fill(0) }
+                    require(transforms(dataReference) == listOf(ENVELOPED, NativeSigningXml.C14N))
+                    accepted = true
+                    covered
+                } finally {
+                    if (!accepted) covered.fill(0)
+                }
             }
             NativeXadesPackaging.EXTERNALLY_DETACHED -> {
                 require(dataReference.getAttribute("URI") == externalId(payload) && transforms(dataReference).isEmpty())
@@ -153,25 +161,32 @@ internal class NativeXadesEngine(private val clock: Clock = Clock.systemUTC()) {
                             doc.documentElement.nodeName == "AFIRMA"
                     )
                 }
-                decode(target.textContent, MAX_INPUT).also { require(MessageDigest.isEqual(it, payload)) }
+                decode(target.textContent, MAX_INPUT).also {
+                    if (!MessageDigest.isEqual(it, payload)) {
+                        it.fill(0)
+                        error("XAdES content mismatch")
+                    }
+                }
             }
         }
-        val referenceData = listOf(
-            dataBytes, NativeSigningXml.canonical(properties), NativeSigningXml.canonical(keyInfo)
-        )
-        for (index in references.indices) {
-            val ref = references[index]
-            require(one(ref, DS, "DigestMethod").getAttribute("Algorithm") == digestUri(algorithm))
-            if (index > 0) require(transforms(ref) == listOf(NativeSigningXml.C14N))
-            require(MessageDigest.isEqual(
-                digest(referenceData[index], algorithm),
-                decode(one(ref, DS, "DigestValue").textContent, MAX_DIGEST_BYTES)
-            ))
-        }
-        val signatureValue = decode(one(signature, DS, "SignatureValue").textContent, MAX_SIGNATURE_BYTES)
-        Signature.getInstance(algorithm.jcaName()).run {
-            initVerify(certificate.publicKey); update(NativeSigningXml.canonical(info)); verify(signatureValue)
-        }
+        try {
+            val referenceData = listOf(
+                dataBytes, NativeSigningXml.canonical(properties), NativeSigningXml.canonical(keyInfo)
+            )
+            for (index in references.indices) {
+                val ref = references[index]
+                require(one(ref, DS, "DigestMethod").getAttribute("Algorithm") == digestUri(algorithm))
+                if (index > 0) require(transforms(ref) == listOf(NativeSigningXml.C14N))
+                require(MessageDigest.isEqual(
+                    digest(referenceData[index], algorithm),
+                    decode(one(ref, DS, "DigestValue").textContent, MAX_DIGEST_BYTES)
+                ))
+            }
+            val signatureValue = decode(one(signature, DS, "SignatureValue").textContent, MAX_SIGNATURE_BYTES)
+            Signature.getInstance(algorithm.jcaName()).run {
+                initVerify(certificate.publicKey); update(NativeSigningXml.canonical(info)); verify(signatureValue)
+            }
+        } finally { dataBytes.fill(0) }
     }.getOrDefault(false)
 
     private class Shape(val document: Document, val info: Element, val value: Element)
@@ -258,7 +273,7 @@ internal class NativeXadesEngine(private val clock: Clock = Clock.systemUTC()) {
                 // including processing instructions before and after its root.
                 dataUri = ""; dataTransforms = listOf(ENVELOPED, NativeSigningXml.C14N)
                 doc.documentElement.removeChild(signature)
-                covered = NativeSigningXml.canonical(doc)
+                covered = NativeSigningXml.canonical(doc, MAX_OUTPUT)
                 doc.documentElement.appendChild(signature)
             }
             NativeXadesPackaging.EXTERNALLY_DETACHED -> {
@@ -266,9 +281,13 @@ internal class NativeXadesEngine(private val clock: Clock = Clock.systemUTC()) {
             }
             else -> { dataUri = "#$dataId"; dataTransforms = listOf(BASE64_TRANSFORM); covered = payload }
         }
-        info.appendChild(reference(doc, dataUri, covered, algorithm, dataTransforms).apply {
-            setAttribute("Id", referenceId)
-        })
+        try {
+            info.appendChild(reference(doc, dataUri, covered, algorithm, dataTransforms).apply {
+                setAttribute("Id", referenceId)
+            })
+        } finally {
+            if (covered !== payload) covered.fill(0)
+        }
         info.appendChild(reference(
             doc, "#$stem-props", NativeSigningXml.canonical(props), algorithm, listOf(NativeSigningXml.C14N)
         ).apply { setAttribute("Type", SIGNED_PROPERTIES) })
@@ -341,7 +360,7 @@ internal class NativeXadesEngine(private val clock: Clock = Clock.systemUTC()) {
         private const val SHA256_URI = "http://www.w3.org/2001/04/xmlenc#sha256"
         private const val ENVELOPED = DS + "enveloped-signature"
         private const val BASE64_TRANSFORM = DS + "base64"
-        const val MAX_INPUT = 524_288
-        const val MAX_OUTPUT = 2_097_152
+        const val MAX_INPUT = NativeAfirmaLimits.DOCUMENT_BYTES
+        const val MAX_OUTPUT = NativeAfirmaLimits.XADES_OUTPUT_BYTES
     }
 }

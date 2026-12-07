@@ -14,11 +14,13 @@ internal class NativeBatchDescriptor(val json: Boolean, val algorithm: SigningAl
     val stopOnError: Boolean, val items: List<NativeBatchItem>) {
     companion object {
         fun parse(bytes: ByteArray, json: Boolean): NativeBatchDescriptor? = runCatching {
-            require(bytes.isNotEmpty() && bytes.size <= 524_288)
-            if (json) parseJson(bytes) else parseXml(bytes)
+            require(bytes.isNotEmpty() && bytes.size <= NativeAfirmaLimits.BATCH_DESCRIPTOR_BYTES)
+            val batch = if (json) parseJson(bytes) else parseXml(bytes)
+            require(NativeAfirmaLimits.acceptsBatchReferences(batch.items.map { it.dataReference }))
+            batch
         }.getOrNull()
         private fun parseJson(bytes: ByteArray): NativeBatchDescriptor {
-            val root = NativeTriphaseCodec.objectValue(NativeProtocolJson.parse(bytes))
+            val root = NativeTriphaseCodec.objectValue(NativeProtocolJson.parseBatchDescriptor(bytes))
             require(root.keys.all { it in setOf("algorithm", "format", "suboperation", "extraparams", "stoponerror", "singlesigns") })
             for (field in listOf("format", "suboperation", "extraparams")) {
                 require(!root.containsKey(field) || root[field] is String) { "Batch default must be text" }
@@ -26,7 +28,7 @@ internal class NativeBatchDescriptor(val json: Boolean, val algorithm: SigningAl
             val algorithm = algorithm(root["algorithm"] as? String ?: error("Missing algorithm"))
             val stop = if (root.containsKey("stoponerror")) boolean(root["stoponerror"]) else false
             val rows = root["singlesigns"] as? List<*> ?: error("Missing documents")
-            require(rows.size in 1..32)
+            require(rows.size in 1..NativeAfirmaLimits.BATCH_ITEMS)
             val items = rows.map { value ->
                 val row = NativeTriphaseCodec.objectValue(value)
                 require(row.keys.all { it in setOf("id", "datareference", "format", "suboperation", "extraparams") })
@@ -43,12 +45,12 @@ internal class NativeBatchDescriptor(val json: Boolean, val algorithm: SigningAl
             return NativeBatchDescriptor(true, algorithm, stop, items)
         }
         private fun parseXml(bytes: ByteArray): NativeBatchDescriptor {
-            val root = NativeSigningXml.parse(bytes, 524_288).documentElement
+            val root = NativeSigningXml.parse(bytes, NativeAfirmaLimits.BATCH_DESCRIPTOR_BYTES).documentElement
             require(root.nodeName == "signbatch" && root.namespaceURI.isNullOrEmpty())
             require((0 until root.attributes.length).all { root.attributes.item(it).nodeName in setOf("algorithm", "stoponerror", "concurrenttimeout") })
             val algorithm = algorithm(root.getAttribute("algorithm"))
             val rule = boolean(root.getAttribute("stoponerror").ifEmpty { "false" })
-            val rows = NativeSigningXml.children(root); require(rows.size in 1..32)
+            val rows = NativeSigningXml.children(root); require(rows.size in 1..NativeAfirmaLimits.BATCH_ITEMS)
             val items = rows.map { row ->
                 require(row.nodeName == "singlesign" && row.namespaceURI.isNullOrEmpty() && row.attributes.length == 1 && (row.hasAttribute("Id") || row.hasAttribute("id")))
                 val parts = NativeSigningXml.children(row)
@@ -83,7 +85,7 @@ internal class NativeBatchDescriptor(val json: Boolean, val algorithm: SigningAl
             require(id.length in 1..256 && id.none(Char::isISOControl))
             require(format.length in 1..128 && format.none(Char::isISOControl))
             val op = operation.lowercase(Locale.ROOT); require(op in setOf("sign", "cosign", "countersign"))
-            require(data.length in 1..699_052 && data.none(Char::isISOControl))
+            require(data.length in 1..NativeAfirmaLimits.DOCUMENT_BASE64_CHARS && data.none(Char::isISOControl))
             val properties = encoded?.takeIf(String::isNotEmpty)?.let(AfirmaServletInvocationParser::properties).orEmpty()
             require(id.none { it in '\u202a'..'\u202e' || it in '\u2066'..'\u2069' })
             return NativeBatchItem(id, format, op, data, properties)

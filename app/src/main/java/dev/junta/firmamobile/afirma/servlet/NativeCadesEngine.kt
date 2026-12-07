@@ -233,8 +233,8 @@ internal class NativeCadesEngine(
             SigningAlgorithm.SHA384_WITH_RSA -> "2.16.840.1.101.3.4.2.2"
             SigningAlgorithm.SHA512_WITH_RSA -> "2.16.840.1.101.3.4.2.3"
         }
-        const val MAX_INPUT_BYTES = 524_288
-        const val MAX_OUTPUT_BYTES = 2_097_152
+        const val MAX_INPUT_BYTES = NativeAfirmaLimits.DOCUMENT_BYTES
+        const val MAX_OUTPUT_BYTES = NativeAfirmaLimits.CADES_OUTPUT_BYTES
         private const val SHA_256 = "SHA-256"
     }
 }

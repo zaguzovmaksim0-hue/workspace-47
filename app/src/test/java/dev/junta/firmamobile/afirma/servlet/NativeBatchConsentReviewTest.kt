@@ -84,7 +84,8 @@ class NativeBatchConsentReviewTest {
         val review = NativeBatchConsentReview.from(batch((32 downTo 1).map { item("$it", "") }), true)
         assertEquals((32 downTo 1).map { "$it" }, review.documents.map { it.identifier })
         assertTrue(review.documents.all { it.evidence == null })
-        assertNull(NativeBatchConsentReview.from(batch(listOf(item("large", "A".repeat(699_056)))), true)
+        val large = item("large", "A".repeat(NativeAfirmaLimits.DOCUMENT_BASE64_CHARS + 4))
+        assertNull(NativeBatchConsentReview.from(batch(listOf(large)), true)
             .documents.single().evidence)
         for (count in listOf(0, 33)) assertThrows(IllegalArgumentException::class.java) {
             NativeBatchConsentReview.from(batch(List(count) { item("$it", "YWJj") }), true)
