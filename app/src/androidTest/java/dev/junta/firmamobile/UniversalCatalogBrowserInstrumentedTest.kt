@@ -6,7 +6,9 @@ import android.view.View
 import android.view.ViewGroup
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
@@ -28,6 +30,7 @@ import dev.junta.firmamobile.catalog.PortalCatalogRepository
 import dev.junta.firmamobile.catalog.PublicPortalCatalogParser
 import dev.junta.firmamobile.catalog.PortalOpenTarget
 import dev.junta.firmamobile.profile.BuiltInSiteProfiles
+import dev.junta.firmamobile.profile.ProfileId
 import java.net.URI
 import java.net.InetAddress
 import java.net.ServerSocket
@@ -36,6 +39,7 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -114,6 +118,12 @@ class UniversalCatalogBrowserInstrumentedTest {
                 assertEquals(metadata.launchUrl ?: metadata.entryUrl, target)
                 searchName = metadata.displayName
             }
+            val destination = checkNotNull(target)
+            val initialUrl = if (redirect) URI("https://public.example/") else destination
+            val expectedBinding = if (typed) null else ProfileId("reg-age-redsara")
+            val expectedTitle = expectedBinding?.let {
+                checkNotNull(BuiltInSiteProfiles.runtimeRegistry.profile(it)).displayName
+            } ?: initialUrl.host
             rule.waitUntil(timeoutMillis = 15_000) {
                 rule.onAllNodes(
                     androidx.compose.ui.test.hasText(strings.getString(R.string.browse_without_certificate)),
@@ -126,7 +136,7 @@ class UniversalCatalogBrowserInstrumentedTest {
             // The search field is a lazy header and may be composed out after scrolling to a card.
             rule.onNode(hasScrollToIndexAction()).performScrollToNode(hasTestTag("public-web-address"))
             if (typed) {
-                rule.onNodeWithTag("public-web-address").performTextReplacement(checkNotNull(target).toASCIIString())
+                rule.onNodeWithTag("public-web-address").performTextReplacement(initialUrl.toASCIIString())
                 rule.onNodeWithTag("public-web-open-confirm").performClick()
             } else {
                 rule.onNodeWithTag("public-web-address").performTextReplacement(searchName)
@@ -138,23 +148,24 @@ class UniversalCatalogBrowserInstrumentedTest {
                 }
                 rule.onNodeWithTag("catalog-options-$portalId").assertDoesNotExist()
                 rule.onNodeWithTag("catalog-site-options").assertDoesNotExist()
-                rule.onNodeWithTag("catalog-open-$portalId").performClick()
+                val open = rule.onNodeWithTag("catalog-open-$portalId")
+                assertFalse(open.fetchSemanticsNode().config.contains(SemanticsActions.OnLongClick))
+                rule.onNodeWithTag("catalog-favorite-$portalId").assertIsDisplayed()
+                open.performClick()
             }
             rule.onNodeWithTag("public-browsing-notice").assertDoesNotExist()
-            rule.onNodeWithContentDescription(strings.getString(R.string.browser_action_more)).performClick()
-            rule.onNodeWithText(strings.getString(R.string.browser_site_information)).performClick()
-            rule.onNodeWithTag("public-browsing-notice").assertIsDisplayed()
-            rule.onNodeWithTag("browser-site-information-close").performClick()
+            assertBrowserBinding(scenario, expectedBinding, initialUrl)
+            assertCommonConsentNotice(strings, expectedTitle)
             var current: WebView? = null
             rule.waitUntil(timeoutMillis = 15_000) {
                 scenario.onActivity { current = findWebView(it.window.decorView) }
                 current != null
             }
-            val view = checkNotNull(current); val destination = checkNotNull(target)
+            val view = checkNotNull(current)
             lateinit var originalClient: android.webkit.WebViewClient
             val fixture =
                 URI("https",
-                null, destination.host, -1, "/__firmamobile_universal_fixture__", null, null).toASCIIString()
+                null, initialUrl.host, -1, "/__firmamobile_universal_fixture__", null, null).toASCIIString()
             val completed = AtomicBoolean(false); val intercepted = AtomicBoolean(false)
             scenario.onActivity {
                 view.stopLoading()
@@ -195,10 +206,8 @@ class UniversalCatalogBrowserInstrumentedTest {
                     ready && completed.get() && intercepted.get()
                 }
                 assertEquals("\"undefined\"", evaluate(view, "typeof window.JuntaFirmaMobile"))
-                rule.onNodeWithContentDescription(strings.getString(R.string.browser_action_more)).performClick()
-                rule.onNodeWithText(strings.getString(R.string.browser_site_information)).performClick()
-                rule.onNodeWithTag("public-browsing-notice").assertIsDisplayed()
-                rule.onNodeWithTag("browser-site-information-close").performClick()
+                assertBrowserBinding(scenario, null, initialUrl)
+                assertCommonConsentNotice(strings, destination.host)
                 rule.waitUntil(timeoutMillis = 15_000) {
                     var focused = false
                     scenario.onActivity { activity ->
@@ -234,6 +243,26 @@ class UniversalCatalogBrowserInstrumentedTest {
             // cancellation, unlock, sign or send against an actual service.
         }
     }
+    private fun assertBrowserBinding(
+        scenario: ActivityScenario<MainActivity>,
+        expected: ProfileId?,
+        entryUrl: URI,
+    ) {
+        scenario.onActivity { activity ->
+            val session = checkNotNull(activity.activeBrowserSession)
+            assertEquals(expected, session.profileId)
+            assertEquals(entryUrl, session.entryUrl)
+        }
+    }
+
+    private fun assertCommonConsentNotice(strings: android.content.res.Resources, expectedTitle: String) {
+        rule.onNodeWithContentDescription(strings.getString(R.string.browser_action_more)).performClick()
+        rule.onNodeWithText(strings.getString(R.string.browser_site_information)).performClick()
+        rule.onNodeWithTag("public-browsing-notice").assertIsDisplayed()
+        rule.onNodeWithTag("browser_profile_title").assertTextEquals(expectedTitle)
+        rule.onNodeWithTag("browser-site-information-close").performClick()
+    }
+
     private fun offer(view: WebView, scenario: ActivityScenario<MainActivity>, request: String) {
         scenario.onActivity {
             assertTrue(view.webViewClient.shouldOverrideUrlLoading(view, object : WebResourceRequest {

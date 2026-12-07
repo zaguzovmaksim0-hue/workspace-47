@@ -7,6 +7,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.webkit.WebView
 import androidx.activity.ComponentDialog
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasTestTag
@@ -28,6 +29,8 @@ import dev.junta.firmamobile.certificate.CertificateLoadResult
 import dev.junta.firmamobile.certificate.CertificateSelectionResult
 import dev.junta.firmamobile.certificate.CertificateSummary
 import dev.junta.firmamobile.certificate.StoredCertificateReference
+import dev.junta.firmamobile.profile.BuiltInSiteProfiles
+import dev.junta.firmamobile.profile.ProfileId
 import java.time.Instant
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -117,6 +120,7 @@ class MainActivityRootNavigationTest {
         openPublicBrowser()
         rule.onNodeWithText("Sin certificado desbloqueado").assertIsDisplayed()
         assertCommonConsentNotice("public.example")
+        assertBrowserBinding(null)
         assertLoadedUrl(PUBLIC_URL)
         rule.onNodeWithContentDescription("Inicio de la aplicación").performClick()
         rule.onNodeWithTag("catalog-list").assertIsDisplayed()
@@ -140,7 +144,7 @@ class MainActivityRootNavigationTest {
         rule.onNodeWithTag("catalog-open-junta-andalucia-ovorion").performClick()
         awaitBrowser()
         assertLoadedUrl(OVORION_URL)
-        assertCommonConsentNotice()
+        assertBoundProfile("junta-andalucia")
         rule.onNodeWithText("Sin certificado desbloqueado").assertIsDisplayed()
     }
 
@@ -149,7 +153,7 @@ class MainActivityRootNavigationTest {
         rule.onNodeWithTag("catalog-open-age-pag-reg").performClick()
         awaitBrowser()
         assertLoadedUrl("https://reg.redsara.es/es/")
-        assertCommonConsentNotice()
+        assertBoundProfile("reg-age-redsara")
     }
 
     @Test fun typingAProfileStartStillOpensASeparatePublicSession() {
@@ -159,6 +163,7 @@ class MainActivityRootNavigationTest {
         awaitBrowser()
         assertLoadedUrl(OVORION_URL)
         assertCommonConsentNotice("www.juntadeandalucia.es")
+        assertBrowserBinding(null)
     }
 
     @Test fun publicNavigationToAProfileStartKeepsTheSameUnprofiledSession() {
@@ -169,7 +174,8 @@ class MainActivityRootNavigationTest {
             original.webViewClient.onPageStarted(original, OVORION_URL, null)
             original.webViewClient.onPageFinished(original, OVORION_URL)
         }
-        assertCommonConsentNotice()
+        assertCommonConsentNotice("www.juntadeandalucia.es")
+        assertBrowserBinding(null)
         scenario.onActivity { assertSame(original, browser(it)) }
         rule.onNodeWithText("Modo específico del portal").assertDoesNotExist()
     }
@@ -332,16 +338,31 @@ class MainActivityRootNavigationTest {
         }
         rule.onNodeWithTag("catalog-list")
             .performScrollToNode(hasTestTag("catalog-open-$portalId"))
+        val open = rule.onNodeWithTag("catalog-open-$portalId")
+        assertFalse(open.fetchSemanticsNode().config.contains(SemanticsActions.OnLongClick))
+        rule.onNodeWithTag("catalog-favorite-$portalId").assertIsDisplayed()
+        rule.onNodeWithTag("catalog-options-$portalId").assertDoesNotExist()
+        rule.onNodeWithTag("catalog-site-options").assertDoesNotExist()
     }
 
-    private fun assertCommonConsentNotice(expectedHostTitle: String? = null) {
+    private fun assertBrowserBinding(expected: ProfileId?) {
+        scenario.onActivity { activity ->
+            assertEquals(expected, checkNotNull(activity.activeBrowserSession).profileId)
+        }
+    }
+
+    private fun assertBoundProfile(id: String) {
+        val profileId = ProfileId(id)
+        assertBrowserBinding(profileId)
+        assertCommonConsentNotice(checkNotNull(BuiltInSiteProfiles.runtimeRegistry.profile(profileId)).displayName)
+    }
+
+    private fun assertCommonConsentNotice(expectedTitle: String) {
         rule.onNodeWithContentDescription("Más opciones").performClick()
         rule.onNodeWithText("Información del sitio").performClick()
         rule.onNodeWithTag("public-browsing-notice").assertIsDisplayed()
         rule.onNodeWithText("Certificado y firma").assertIsDisplayed()
-        if (expectedHostTitle != null) {
-            rule.onNodeWithTag("browser_profile_title").assertTextEquals(expectedHostTitle)
-        }
+        rule.onNodeWithTag("browser_profile_title").assertTextEquals(expectedTitle)
         rule.onNodeWithTag("browser-site-information-close").performClick()
     }
 

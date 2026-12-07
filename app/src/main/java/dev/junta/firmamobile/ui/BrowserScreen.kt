@@ -1297,15 +1297,25 @@ fun BrowserScreen(
             if (profile == null) {
                 // No fabricated profile: clear only the displayed public site's
                 // data and report any platform cookie limitation accurately.
-                siteClearResult = runCatching {
-                    siteDataCleaner.clearOrigin(URI(currentUrl), webViewCapabilities)
+                globalClearResult = null
+                val originCleared = runCatching {
+                    siteDataCleaner.clearOrigin(URI(webView?.url ?: currentUrl), webViewCapabilities)
                 }.getOrDefault(SiteClearResult.FAILED)
+                siteClearResult = originCleared
                 val clearRequest = sessionDataClearLease.begin(null)
                 clientCertPreferenceCoordinator.requestClear { _, result ->
                     mainHandler.post {
                         if (!sessionDataClearLease.consume(clearRequest)) return@post
-                        if (result == ClientCertPreferenceClearResult.CLEARED) onExitBrowser()
-                        else browserError = BrowserErrorCode.CLIENT_CERT_PREFERENCES
+                        pageLoading = false
+                        completeUnboundSessionClear(
+                            originCleared,
+                            result,
+                            notify = { message ->
+                                android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_LONG).show()
+                            },
+                            onPreferenceFailure = { browserError = BrowserErrorCode.CLIENT_CERT_PREFERENCES },
+                            onExitBrowser = onExitBrowser,
+                        )
                     }
                 }
             } else {

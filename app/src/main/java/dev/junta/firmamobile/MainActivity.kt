@@ -121,6 +121,8 @@ class MainActivity : ComponentActivity() {
     private var currentWebView: WebView? = null
     private val navigation = AppNavigationState()
     private val destination get() = navigation.destination
+    internal val activeBrowserSession: AppBrowserSession?
+        get() = navigation.activeBrowserSessionId?.let(navigation::resolveBrowserSession)
     private val certificatePanelVisible get() = navigation.certificatePanelVisible
     private var signing: SigningOrchestrator? = null
     private var externalAfirma: dev.junta.firmamobile.afirma.servlet.ExternalAfirmaController? = null
