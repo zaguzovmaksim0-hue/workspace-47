@@ -128,6 +128,7 @@ internal class NativeAfirmaSaveFlow(
         val request: AfirmaSaveInvocation,
         val current: () -> Boolean,
         val transport: suspend () -> AfirmaResultTransport,
+        val onRelease: () -> Unit,
         val born: Long,
         val token: String = UUID.randomUUID().toString(),
     ) {
@@ -137,6 +138,16 @@ internal class NativeAfirmaSaveFlow(
 
         fun isLive(owner: Pending?, now: Long): Boolean =
             owner === this && current() && now - born in 0..LIFETIME_MS
+
+        private var released = false
+
+        fun release() {
+            if (!released) {
+                released = true
+                request.close()
+                onRelease()
+            }
+        }
 
         fun finish(ledger: SavePickerLedger) {
             if (ledger.token == token) ledger.clear()
@@ -149,12 +160,12 @@ internal class NativeAfirmaSaveFlow(
     private var job: Job? = null
     val hasPending: Boolean get() = pending != null || ledger.busy
     fun offer(request: AfirmaSaveInvocation, current: () -> Boolean,
-        transport: suspend () -> AfirmaResultTransport): Boolean {
+        onRelease: () -> Unit = {}, transport: suspend () -> AfirmaResultTransport): Boolean {
         if (hasPending || !foreground() || !current()) {
             request.close()
             return false
         }
-        pending = Pending(request, current, transport, now())
+        pending = Pending(request, current, transport, onRelease, now())
         return true
     }
 
@@ -197,7 +208,7 @@ internal class NativeAfirmaSaveFlow(
     fun invalidate() {
         job?.cancel()
         job = null
-        pending?.request?.close()
+        pending?.release()
         pending = null
         ledger.release(this)
     }
@@ -223,7 +234,7 @@ internal class NativeAfirmaSaveFlow(
                     value.delivery = AfirmaDeliveryResult.UNCERTAIN
                     value.finish(ledger)
                 }
-            } finally { value.request.close() }
+            } finally { value.release() }
         }
     }
 

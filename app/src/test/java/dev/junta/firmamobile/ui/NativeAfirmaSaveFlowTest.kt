@@ -152,6 +152,23 @@ class NativeAfirmaSaveFlowTest {
         replacement.invalidate()
     }
 
+    @Test fun relayExpectationIsReleasedExactlyOnceAfterCancellationOrInvalidation() = runTest {
+        for (complete in listOf(false, true)) {
+            val ledger = SavePickerLedger(mutableStateOf(null))
+            val flow = flow(ledger)
+            var released = 0
+            assertTrue(flow.offer(request(), { true }, onRelease = { released++ }) { error("No relay") })
+            if (complete) {
+                flow.cancelReview(checkNotNull(flow.pending))
+                runCurrent()
+                assertEquals(1, released)
+            }
+            flow.invalidate()
+            flow.invalidate()
+            assertEquals(1, released)
+        }
+    }
+
     @Test fun livePickerCancellationIsReportedAsCancellationNotInterruption() = runTest {
         val ledger = SavePickerLedger(mutableStateOf(null))
         val flow = flow(ledger)

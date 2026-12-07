@@ -110,6 +110,16 @@ class AfirmaSaveInvocationTest {
             is AfirmaServletParseResult.Unsupported)
     }
 
+    @Test fun localizedSignAndSaveFallbackIsIndependentOfWireAlgorithm() {
+        for (algorithm in listOf("SHA256withRSA", "SHA384withRSA", "SHA512withRSA",
+            "SHA256withECDSA", "SHA384withECDSA", "SHA512withECDSA", "NONEwithECDSA")) {
+            val request = "afirma://signandsave?algorithm=$algorithm&format=CAdES&dat=YQ"
+            val expected = AfirmaServletParseResult.Unsupported("signandsave_not_implemented")
+            assertEquals(expected, AfirmaServletInvocationParser.parse(request, PAGE))
+            assertEquals(expected, AfirmaServletInvocationParser.parseExternal(request))
+        }
+    }
+
     @Test fun staleOwnerNeverCreatesTransportAndVersionSpecificRepliesAreExact() = runTest {
         val parsed = AfirmaServletInvocationParser.parse(uri(mapOf(
             "dat" to "YQ", "id" to "x", "stservlet" to STORAGE)), PAGE) as AfirmaServletParseResult.Save

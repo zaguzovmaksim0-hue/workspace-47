@@ -695,15 +695,21 @@ fun BrowserScreen(
             request.close()
             return false
         }
+        fun releaseExpectation() {
+            if (expected && scope != null) {
+                expected = false
+                request.replySession?.let { afirmaRelayStore.withdraw(scope, it) }
+            }
+        }
         val offered = nativeSave.offer(request, current = {
             nativeDocumentCurrent(token.owner, token.epoch, page)
-        }, transport = {
+        }, onRelease = ::releaseExpectation, transport = {
             if (expected) initialTransport else
-                prepareRelayResultTransport(afirmaRelayStore, scope, request.replyEndpoint, request.replySession)
+                prepareRelayResultTransport(afirmaRelayStore, scope, request.replyEndpoint, request.replySession) {
+                    expected = true
+                }
         })
-        if (!offered && expected && scope != null) {
-            request.replySession?.let { afirmaRelayStore.withdraw(scope, it) }
-        }
+        if (!offered) releaseExpectation()
         return offered
     }
 
@@ -1735,7 +1741,8 @@ fun BrowserScreen(
                                     !externalAfirmaActive() && webViewRef.get() === webView &&
                                     lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
                                     !certificatePanelVisible && currentSigningState is SigningUiState.Idle &&
-                                    !nativeAdmission.isPreparing && !nativeAfirma.hasPending && !nativeSave.hasPending &&
+                                    !nativeAdmission.isPreparing && !nativeAfirma.hasPending &&
+                                    !nativeSave.hasPending &&
                                     !nativeFallback.hasPending && !nativeRetrieval.hasPending &&
                                     interactivePrompt == null && pendingRequest == null && pendingCertificateSelection == null &&
                                     pendingInPlaceClientAuth == null && pendingClientAuthTarget == null &&
