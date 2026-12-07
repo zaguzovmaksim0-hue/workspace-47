@@ -172,6 +172,15 @@ class UniversalCatalogBrowserInstrumentedTest {
                 rule.onNodeWithText(strings.getString(R.string.browser_site_information)).performClick()
                 rule.onNodeWithTag("public-browsing-notice").assertIsDisplayed()
                 rule.onNodeWithTag("browser-site-information-close").performClick()
+                rule.waitUntil(timeoutMillis = 15_000) {
+                    var focused = false
+                    scenario.onActivity { activity ->
+                        focused = view.isShown && view.hasWindowFocus() &&
+                            activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+                    }
+                    focused &&
+                        rule.onAllNodes(hasTestTag("browser-site-information-close")).fetchSemanticsNodes().isEmpty()
+                }
                 // A recognized operation with an unsupported parameter reaches the native fallback.
                 offer(view, scenario, "afirma://sign?unsupportedfixture=1")
                 val refusal = strings.getString(R.string.native_afirma_unsupported)

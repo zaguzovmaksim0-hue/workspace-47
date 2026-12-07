@@ -44,6 +44,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalConfiguration
@@ -58,6 +59,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
@@ -166,6 +168,7 @@ private fun BrowseWithoutCertificate(onContinue: () -> Unit) {
 
 /** Lowercase wordmark, the disclosure under it and the device status LED. */
 @Suppress("FunctionNaming") // Compose UI naming convention.
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 private fun HomeHeader(state: CertificateUiState) {
     val appName = stringResource(R.string.app_name)
@@ -177,6 +180,7 @@ private fun HomeHeader(state: CertificateUiState) {
                 modifier = Modifier
                     .testTag("jfm-brand-title")
                     .clearAndSetSemantics {
+                        testTagsAsResourceId = true
                         text = AnnotatedString(appName)
                         heading()
                     },

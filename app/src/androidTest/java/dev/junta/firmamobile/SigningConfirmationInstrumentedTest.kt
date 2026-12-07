@@ -286,8 +286,12 @@ val strings = checkNotNull(activityContext).resources
                             var ready = false
                             scenario.onActivity { activity ->
                                 val view = findWebView(activity.window.decorView)
+                                val barrier = (activity.application as JuntaFirmaApplication)
+                                    .clientCertPreferenceCoordinator.state.value
                                 ready = view === original && view?.url == fixtureUrl &&
                                     view?.title == "TLS_FIXTURE_READY" && view?.progress == 100 &&
+                                    view?.isShown == true && view?.hasWindowFocus() == true &&
+                                    barrier == dev.junta.firmamobile.browser.ClientCertPreferenceBarrierState.IDLE &&
                                     activity.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
                             }
                             ready && fixtureFinished.get() && fixtureIntercepted.get()
@@ -296,26 +300,50 @@ val strings = checkNotNull(activityContext).resources
                         var state = ""
                         scenario.onActivity { activity ->
                             val view = findWebView(activity.window.decorView)
+                            val barrier = (activity.application as JuntaFirmaApplication)
+                                .clientCertPreferenceCoordinator.state.value
                             state = "sameView=${view === original};localUrl=${view?.url == fixtureUrl};" +
-                                "titleMatches=${view?.title == "TLS_FIXTURE_READY"};progress=${view?.progress}"
+                                "titleMatches=${view?.title == "TLS_FIXTURE_READY"};progress=${view?.progress};" +
+                                "shown=${view?.isShown};focus=${view?.hasWindowFocus()};barrier=$barrier"
                         }
                         throw AssertionError("Local TLS fixture failed before issuing any certificate callback: " +
                             "$state;intercepted=${fixtureIntercepted.get()};finished=${fixtureFinished.get()}", failure)
                     }
+                    // Settle Compose/NavHost transitions so the browser NavBackStackEntry reaches RESUMED.
+                    rule.waitForIdle()
+                    rule.waitUntil(timeoutMillis = 15_000) {
+                        rule.onAllNodesWithContentDescription(strings.getString(R.string.browser_action_more))
+                            .fetchSemanticsNodes().isNotEmpty()
+                    }
+                    rule.waitForIdle()
                     var proceeded = 0
                     var ignored = 0
+                    var ignoreStack = ""
                     val request = object : ClientCertRequest() {
                         override fun getHost() = "auth.synthetic.example"
                         override fun getPort() = 443
                         override fun getKeyTypes() = arrayOf("RSA")
                         override fun getPrincipals(): Array<java.security.Principal> = emptyArray()
                         override fun proceed(key: java.security.PrivateKey, chain: Array<java.security.cert.X509Certificate>) { proceeded++ }
-                        override fun ignore() { ignored++ }
+                        override fun ignore() {
+                            ignored++
+                            if (ignoreStack.isEmpty()) {
+                                ignoreStack = Throwable("Synthetic TLS ignore call site")
+                                    .stackTrace.take(8).joinToString(" <- ")
+                            }
+                        }
                         override fun cancel() { error("No sticky cancellation in this flow") }
                     }
-                    scenario.onActivity {
+                    var immediateIgnored = -1
+                    var externalActive = false
+                    var barrierAtCallback = ""
+                    scenario.onActivity { activity ->
                         val view = checkNotNull(original)
+                        val app = activity.application as JuntaFirmaApplication
+                        externalActive = app.signingAdmission.externalActive
+                        barrierAtCallback = app.clientCertPreferenceCoordinator.state.value.name
                         view.webViewClient.onReceivedClientCertRequest(view, request)
+                        immediateIgnored = ignored
                     }
                     // Observe the one issued Chromium callback; do not invoke it again.
                     try {
@@ -328,7 +356,8 @@ val strings = checkNotNull(activityContext).resources
                             val view = findWebView(activity.window.decorView)
                             state = "lifecycle=${activity.lifecycle.currentState};sameView=${original === view};" +
                                 "progress=${view?.progress};localTitle=${view?.title == "TLS_FIXTURE_READY"};" +
-                                "ignored=$ignored;proceeded=$proceeded"
+                                "ignored=$ignored;immediateIgnored=$immediateIgnored;proceeded=$proceeded;" +
+                                "barrier=$barrierAtCallback;externalActive=$externalActive;stack=$ignoreStack"
                         }
                         throw AssertionError("TLS consent missing after the original callback: $state", failure)
                     }

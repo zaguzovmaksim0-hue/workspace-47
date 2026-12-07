@@ -19,6 +19,7 @@ import dev.junta.firmamobile.afirma.servlet.*
 import dev.junta.firmamobile.ui.AfirmaRetrievalDialog
 import dev.junta.firmamobile.ui.NativeAfirmaConsentDialog
 import java.net.URLEncoder
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.*
 import org.junit.Rule
@@ -49,7 +50,9 @@ class AfirmaRetrievalInstrumentedTest {
 
     @Test fun decryptedDescriptorOpensFreshSigningReviewWithoutUsingACertificateOrSigning() {
         val ready = CompletableDeferred<Unit>()
-        var downloads = 0; var consentCount = 0; var unlocks = 0
+        var downloads = 0
+        val consentCount = AtomicInteger()
+        val unlocks = AtomicInteger()
         ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
             scenario.onActivity { activity -> activity.setContent {
                 val scope = rememberCoroutineScope()
@@ -68,7 +71,7 @@ class AfirmaRetrievalInstrumentedTest {
                         }),
                         isCurrent = { o, e -> o === owner && e == 1L }, canRespond = { true },
                         onPrompt = { loaderPrompt.value = it }, onPrepared = { o, e, operation ->
-                            consentCount++; assertEquals(4, operation.details.payloadBytes)
+                            consentCount.incrementAndGet(); assertEquals(4, operation.details.payloadBytes)
                             consent.offer(o, e, operation)
                         },
                     )
@@ -77,13 +80,13 @@ class AfirmaRetrievalInstrumentedTest {
                 DisposableEffect(loader, consent) { onDispose { loader.close(); consent.close() } }
                 loaderPrompt.value?.let { p -> AfirmaRetrievalDialog(p, { loader.cancel(p.token) }, { loader.dismiss(p.token) }) }
                 signPrompt.value?.let { p -> NativeAfirmaConsentDialog(p,
-                    onConfirm = { fail("No unlocked certificate or consent in this fixture") }, onUnlock = { unlocks++ },
+                    onConfirm = { fail("No unlocked certificate or consent in this fixture") }, onUnlock = { unlocks.incrementAndGet() },
                     onCancel = { consent.cancel(p.token) }, onDismiss = { consent.dismiss(p.token) }) }
             } }
             rule.onNodeWithTag("afirma-retrieval-progress").assertIsDisplayed()
             rule.onNodeWithTag("native-afirma-confirm").assertDoesNotExist()
-            rule.runOnIdle { assertEquals(1, downloads); assertEquals(0, consentCount); ready.complete(Unit) }
-            rule.waitUntil(timeoutMillis = 15_000) { consentCount == 1 }
+            rule.runOnIdle { assertEquals(1, downloads); assertEquals(0, consentCount.get()); ready.complete(Unit) }
+            rule.waitUntil(timeoutMillis = 15_000) { consentCount.get() == 1 }
             rule.onNodeWithTag("afirma-retrieval-dialog").assertDoesNotExist()
             try {
                 rule.waitUntil(timeoutMillis = 15_000) {
@@ -91,14 +94,14 @@ class AfirmaRetrievalInstrumentedTest {
                 }
             } catch (error: androidx.compose.ui.test.ComposeTimeoutException) {
                 throw AssertionError(
-                    "unlock button missing; consent=$consentCount unlocks=$unlocks tree=" +
+                    "unlock button missing; consent=${consentCount.get()} unlocks=${unlocks.get()} tree=" +
                         rule.onAllNodes(androidx.compose.ui.test.isRoot()).printToString(),
                     error,
                 )
             }
             rule.onNodeWithTag("native-afirma-unlock").assertIsDisplayed().performClick()
             rule.onNodeWithTag("native-afirma-confirm").assertDoesNotExist()
-            rule.runOnIdle { assertEquals(1, downloads); assertEquals(1, consentCount); assertEquals(1, unlocks) }
+            rule.runOnIdle { assertEquals(1, downloads); assertEquals(1, consentCount.get()); assertEquals(1, unlocks.get()) }
             rule.onNodeWithTag("native-afirma-cancel").performClick()
             rule.onNodeWithTag("native-afirma-close").performClick()
         }
