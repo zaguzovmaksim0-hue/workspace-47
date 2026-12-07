@@ -32,6 +32,23 @@ class UniversalAfirmaRelayBridgeTest {
     private val handler = UniversalAfirmaRelayHandler(operations) { epoch }
 
     @Test
+    fun delayedOldEpochInvalidationPreservesNewDocumentRelayState() = runTest {
+        val store = AfirmaRelayStore()
+        val retired = AfirmaRelayStore.Scope(1L, PAGE_ORIGIN)
+        val current = AfirmaRelayStore.Scope(2L, PAGE_ORIGIN)
+        assertTrue(store.markBlocked(retired, SERVLET))
+        assertTrue(store.expectResult(retired, "old"))
+        assertTrue(store.markBlocked(current, SERVLET))
+        assertTrue(store.expectResult(current, "new"))
+        store.invalidate(1L)
+        assertFalse(store.markBlocked(retired, SERVLET))
+        assertFalse(store.expectResult(retired, "old"))
+        assertEquals(AfirmaRelayStore.PollResult.Pass, store.poll(retired, "old"))
+        assertTrue(store.isBlocked(current, SERVLET))
+        assertEquals(AfirmaRelayStore.PollResult.Wait, store.poll(current, "new"))
+    }
+
+    @Test
     fun rejectsNonMainFramesWithoutMarkingServlet() = runTest {
         assertNull(handler.handle(checkMessage(), PAGE_ORIGIN, false, PAGE_URL, epoch))
         assertFalse(operations.markBlockedCalled)

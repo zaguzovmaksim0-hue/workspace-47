@@ -8,6 +8,12 @@ import java.net.URI
 /** Extract a recognized protocol request for parsing or an explicit refusal.
  * Recognition grants no signing capability. Never execute the site's Intent object. */
 internal object NativeAfirmaNavigation {
+    fun recognizes(raw: String): Boolean =
+        raw.startsWith("afirma:", ignoreCase = true) ||
+            (raw.startsWith("intent:", ignoreCase = true) &&
+                (raw.contains("scheme=afirma", ignoreCase = true) ||
+                    raw.contains("package=" + JuntaNavigationPolicy.AUTOFIRMA_PACKAGE, ignoreCase = true)))
+
     fun extract(raw: String): String? {
         if (raw.isBlank() || raw.length > NativeAfirmaLimits.URI_CHARS || raw.any(Char::isISOControl)) return null
         val scheme = raw.substringBefore(':', "")

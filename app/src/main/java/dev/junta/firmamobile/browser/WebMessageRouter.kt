@@ -10,6 +10,8 @@ sealed interface WebMessageRouteResult {
         val request: AfirmaRequest,
     ) : WebMessageRouteResult
 
+    data class NativeAccepted(val message: WebBridgeMessage) : WebMessageRouteResult
+
     data class Rejected(
         val requestId: String?,
         val errorCode: String,
@@ -24,29 +26,38 @@ class WebMessageRouter(
         rawMessage: String,
         sourceOrigin: Uri,
         isMainFrame: Boolean,
+        nativeUriOnly: Boolean = false,
     ): WebMessageRouteResult {
-        val parsed = when (
+        return when (
             val result = WebMessageProtocol.parse(
                 rawMessage = rawMessage,
                 sourceOrigin = sourceOrigin,
                 expectedProfileId = profileId,
             )
         ) {
-            is WebMessageParseResult.Success -> result.message
-            is WebMessageParseResult.Failure -> {
-                return WebMessageRouteResult.Rejected(
-                    requestId = null,
-                    errorCode = result.code.name,
-                )
+            is WebMessageParseResult.Success -> routeParsed(result.message, isMainFrame, nativeUriOnly)
+            is WebMessageParseResult.Failure -> WebMessageRouteResult.Rejected(null, result.code.name)
+        }
+    }
+
+    private fun routeParsed(
+        parsed: WebBridgeMessage,
+        isMainFrame: Boolean,
+        nativeUriOnly: Boolean,
+    ): WebMessageRouteResult = when {
+        !isMainFrame -> WebMessageRouteResult.Rejected(parsed.requestId, ERROR_NOT_MAIN_FRAME)
+        nativeUriOnly -> {
+            val canonical = NativeAfirmaNavigation.extract(parsed.uri)
+            if (canonical == null) {
+                WebMessageRouteResult.Rejected(parsed.requestId, WebMessageErrorCode.INVALID_URI.name)
+            } else {
+                WebMessageRouteResult.NativeAccepted(parsed.copy(uri = canonical))
             }
         }
-        if (!isMainFrame) {
-            return WebMessageRouteResult.Rejected(
-                requestId = parsed.requestId,
-                errorCode = ERROR_NOT_MAIN_FRAME,
-            )
-        }
+        else -> routeLegacy(parsed)
+    }
 
+    private fun routeLegacy(parsed: WebBridgeMessage): WebMessageRouteResult {
         return when (
             val decision = navigationPolicy.decide(
                 targetUrl = parsed.uri,

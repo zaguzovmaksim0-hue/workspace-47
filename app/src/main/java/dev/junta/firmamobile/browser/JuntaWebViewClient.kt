@@ -82,6 +82,7 @@ class JuntaWebViewClient(
     private val onNativeAfirmaInvocation: (WebView, String, String) -> Boolean = { _, _, _ -> false },
     private val onExternalAppRequest: (WebView, ExternalAppLink) -> Boolean = { _, _ -> false },
 ) : WebViewClient() {
+    internal var requireUnifiedNativeAdmission = false
     private val observedTopLevelUrl = AtomicReference<String?>(null)
     private val lastMainFrameRequest = AtomicReference<MainFrameRequest?>(null)
     private val pendingInPlaceClientAuth = AtomicReference<PendingInPlaceClientAuth?>(null)
@@ -127,9 +128,22 @@ class JuntaWebViewClient(
         isRedirect: Boolean = false,
     ): Boolean {
         if (!isCurrentWebView(view)) return true
+        val nativeRoute = requireUnifiedNativeAdmission &&
+            NativeAfirmaNavigation.recognizes(targetUrl)
+        val modernGet = isModernMainFrame && method.equals(GET_METHOD, ignoreCase = true)
+        if (nativeRoute && !modernGet) {
+            callbacks.onNavigationBlocked(NavigationBlockReason.UNSUPPORTED_AFIRMA_FRAME)
+            return true
+        }
         if (isModernMainFrame && method.equals(GET_METHOD, ignoreCase = true)) {
             val nativeUri = NativeAfirmaNavigation.extract(targetUrl)
             val page = currentPageUrl(view)
+            if (nativeRoute) {
+                if (nativeUri == null || page == null || !onNativeAfirmaInvocation.invoke(view, nativeUri, page)) {
+                    callbacks.onNavigationBlocked(NavigationBlockReason.INVALID_AFIRMA_URI)
+                }
+                return true
+            }
             if (nativeUri != null && page != null && onNativeAfirmaInvocation(view, nativeUri, page)) return true
             // Ordinary app links are not a new AutoFirma trust path. Only the
             // current, visible main-frame user click can offer a separate
@@ -255,7 +269,7 @@ class JuntaWebViewClient(
                 false
             }
             is NavigationDecision.OpenOfficialAutoFirma -> {
-                if (!isModernMainFrame || !method.equals(GET_METHOD, ignoreCase = true)) {
+                if (requireUnifiedNativeAdmission || !modernGet) {
                     logger.recordNavigationEvent(
                         code = DiagnosticEventCode.NAVIGATION_BLOCKED,
                         rawUrl = targetUrl,
@@ -312,7 +326,7 @@ class JuntaWebViewClient(
                 true
             }
             is NavigationDecision.HandleAfirma -> {
-                if (!isModernMainFrame) {
+                if (requireUnifiedNativeAdmission || !isModernMainFrame) {
                     logger.recordNavigationEvent(
                         code = DiagnosticEventCode.NAVIGATION_BLOCKED,
                         rawUrl = targetUrl,

@@ -11,6 +11,7 @@ internal enum class BrowserOperation {
     LEGACY_AFIRMA,
     INTERACTIVE_CLIENT_AUTH,
     NATIVE_AFIRMA,
+    NATIVE_PREPARING,
     NATIVE_FALLBACK,
     RETRIEVAL,
     CLIENT_AUTH_PREPARATION,
@@ -50,7 +51,7 @@ internal class BrowserOperationState(operations: Set<BrowserOperation>) {
 
 private val NATIVE_SLOT_OWNERS = setOf(
     BrowserOperation.EXTERNAL_AFIRMA, BrowserOperation.POPUP, BrowserOperation.NATIVE_AFIRMA,
-    BrowserOperation.NATIVE_FALLBACK, BrowserOperation.RETRIEVAL,
+    BrowserOperation.NATIVE_FALLBACK, BrowserOperation.RETRIEVAL, BrowserOperation.NATIVE_PREPARING,
 )
 private val NATIVE_REQUEST_BLOCKERS = NATIVE_SLOT_OWNERS + setOf(
     BrowserOperation.IN_PLACE_CLIENT_AUTH, BrowserOperation.CLIENT_AUTH_TARGET,

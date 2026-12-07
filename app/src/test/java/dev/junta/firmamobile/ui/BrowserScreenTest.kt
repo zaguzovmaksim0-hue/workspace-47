@@ -41,6 +41,20 @@ class BrowserScreenTest {
     val rule = createComposeRule()
 
     @Test
+    fun genericTransportOwnsBothHooksAndCleansUpPartialAttachment() {
+        val events = mutableListOf<String>()
+        val relay = { events += "relay-attached"; AutoCloseable { events += "relay-closed" } }
+        val frame = { events += "frame-attached"; AutoCloseable { events += "frame-closed" } }
+        val transport = checkNotNull(attachNormalNativeTransport(relay, frame))
+        assertEquals(listOf("relay-attached", "frame-attached"), events)
+        transport.close()
+        assertEquals(listOf("relay-attached", "frame-attached", "frame-closed", "relay-closed"), events)
+        events.clear()
+        assertEquals(null, attachNormalNativeTransport(relay) { error("frame unavailable") })
+        assertEquals(listOf("relay-attached", "relay-closed"), events)
+    }
+
+    @Test
     fun confirmedClientAuthDispatchPreservesInPlaceAndDedicatedBoundaries() {
         val veaPolicy = checkNotNull(
             BuiltInSiteProfiles.qaRegistry

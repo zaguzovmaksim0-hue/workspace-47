@@ -43,6 +43,7 @@ private class AfirmaFrameAttachment(
     private var scriptHandler: ScriptHandler? = null
     private var pending: AfirmaFrameDocument? = null
     private var timeout: Runnable? = null
+    private var pendingUri: String? = null
 
     fun attach(script: String): AutoCloseable {
         try {
@@ -52,8 +53,8 @@ private class AfirmaFrameAttachment(
             }
             listenerAttached = true
             scriptHandler = WebViewCompat.addDocumentStartJavaScript(webView, script, ORIGIN_RULES)
-        } catch (_: Exception) {
-            close()
+        } finally {
+            if (scriptHandler == null) close()
         }
         return this
     }
@@ -64,10 +65,11 @@ private class AfirmaFrameAttachment(
         val document = AfirmaFrameDocument(owner.url.orEmpty(), currentEpoch(), request.documentId)
         if (VerifiedAfirmaFrameSource.permitsSource(origin.toString(), isMainFrame, document)) {
             val uri = NativeAfirmaNavigation.extract(request.uri)
-            if (uri == null || pending?.navigationEpoch == document.navigationEpoch) {
-                onRejected()
-            } else {
-                verifyCurrentDocument(document, uri)
+            when {
+                uri == null -> onRejected()
+                pending == document && pendingUri == uri -> Unit
+                pending?.navigationEpoch == document.navigationEpoch -> onRejected()
+                else -> verifyCurrentDocument(document, uri)
             }
         }
     }
@@ -75,6 +77,7 @@ private class AfirmaFrameAttachment(
     private fun verifyCurrentDocument(document: AfirmaFrameDocument, uri: String) {
         abandonVerification()
         pending = document
+        pendingUri = uri
         val expiry = Runnable {
             if (pending === document) {
                 abandonVerification()
@@ -115,16 +118,20 @@ private class AfirmaFrameAttachment(
         timeout?.let(handler::removeCallbacks)
         timeout = null
         pending = null
+        pendingUri = null
     }
 
     override fun close() {
         if (closed) return
         closed = true
         abandonVerification()
-        scriptHandler?.remove()
-        scriptHandler = null
-        if (listenerAttached) WebViewCompat.removeWebMessageListener(webView, BRIDGE_NAME)
-        listenerAttached = false
+        try {
+            scriptHandler?.remove()
+        } finally {
+            scriptHandler = null
+            if (listenerAttached) WebViewCompat.removeWebMessageListener(webView, BRIDGE_NAME)
+            listenerAttached = false
+        }
     }
 
     private companion object {

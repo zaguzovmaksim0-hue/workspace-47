@@ -131,6 +131,25 @@ class JuntaWebViewClientTest {
         }
     }
 
+    @Test
+    fun reviewedRejectedNativeGetDoesNotInvokeLegacyOrOfficialFallback() {
+        var nativeCalls = 0
+        val reviewed = JuntaWebViewClient(
+            callbacks = callbacks,
+            logger = logger,
+            navigationPolicy = JuntaNavigationPolicy(ProfileId("junta-andalucia")),
+            currentPageUrl = { TRUSTED_PAGE },
+            onNativeAfirmaInvocation = { _, _, _ -> nativeCalls++; false },
+        ).also { it.requireUnifiedNativeAdmission = true }
+        for (target in universalAfirmaTargets()) {
+            assertTrue(reviewed.shouldOverrideUrlLoading(webView, request(target)))
+        }
+        assertEquals(universalAfirmaTargets().size, nativeCalls)
+        assertTrue(callbacks.events.all { it.startsWith("blocked:") })
+        assertTrue(reviewed.shouldOverrideUrlLoading(webView, request("afirma://unknown?x=1")))
+        assertEquals(universalAfirmaTargets().size, nativeCalls)
+    }
+
     private fun profilelessClient(
         invoke: (WebView, String, String) -> Boolean,
     ) = JuntaWebViewClient(

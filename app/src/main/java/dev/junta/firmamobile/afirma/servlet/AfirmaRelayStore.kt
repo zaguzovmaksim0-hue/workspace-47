@@ -28,8 +28,10 @@ internal class AfirmaRelayStore(
     private val sessionRegistry = SessionRegistry(clock)
     private val uploadRegistry = UploadRegistry(clock)
     private val blockedOrigins = HashMap<Scope, MutableSet<String>>()
+    private var retiredEpoch = Long.MIN_VALUE
 
     suspend fun markBlocked(scope: Scope, servletOrigin: String): Boolean = mutex.withLock {
+        if (scope.epoch <= retiredEpoch) return@withLock false
         val normalizedScope = scope.normalized()
         val origin = requireHttpsOrigin(servletOrigin)
         val origins = blockedOrigins.getOrPut(normalizedScope) { mutableSetOf() }
@@ -41,34 +43,54 @@ internal class AfirmaRelayStore(
     }
 
     suspend fun isBlocked(scope: Scope, servletOrigin: String): Boolean = mutex.withLock {
-        blockedOrigins[scope.normalized()]?.contains(requireHttpsOrigin(servletOrigin)) == true
+        scope.epoch > retiredEpoch &&
+            blockedOrigins[scope.normalized()]?.contains(requireHttpsOrigin(servletOrigin)) == true
     }
 
     suspend fun expectResult(scope: Scope, sessionId: String): Boolean =
-        sessionRegistry.expect(scope.normalized(), sessionId)
+        mutex.withLock {
+            if (scope.epoch <= retiredEpoch) false else sessionRegistry.expect(scope.normalized(), sessionId)
+        }
 
     suspend fun offerResult(scope: Scope, sessionId: String, text: String): Deferred<Boolean>? =
-        sessionRegistry.offer(scope.normalized(), sessionId, text)
+        mutex.withLock {
+            if (scope.epoch <= retiredEpoch) null else sessionRegistry.offer(scope.normalized(), sessionId, text)
+        }
 
     suspend fun poll(scope: Scope, sessionId: String): PollResult =
-        sessionRegistry.poll(scope.normalized(), sessionId)
+        mutex.withLock {
+            if (scope.epoch <= retiredEpoch) PollResult.Pass else sessionRegistry.poll(scope.normalized(), sessionId)
+        }
 
     suspend fun awaitReceipt(receipt: Deferred<Boolean>, timeoutMillis: Long): Boolean =
         withTimeoutOrNull(timeoutMillis) { receipt.await() } ?: false
 
     suspend fun withdraw(scope: Scope, sessionId: String): Boolean =
-        sessionRegistry.withdraw(scope.normalized(), sessionId)
+        mutex.withLock {
+            if (scope.epoch <= retiredEpoch) false else sessionRegistry.withdraw(scope.normalized(), sessionId)
+        }
 
     suspend fun putUpload(scope: Scope, fileId: String, data: String): Boolean =
-        uploadRegistry.put(scope.normalized(), fileId, data)
+        mutex.withLock {
+            if (scope.epoch <= retiredEpoch) false else uploadRegistry.put(scope.normalized(), fileId, data)
+        }
 
     suspend fun takeUpload(scope: Scope, fileId: String): String? =
-        uploadRegistry.take(scope.normalized(), fileId)
+        mutex.withLock {
+            if (scope.epoch <= retiredEpoch) null else uploadRegistry.take(scope.normalized(), fileId)
+        }
 
-    suspend fun invalidate(): Unit = mutex.withLock {
-        blockedOrigins.clear()
-        sessionRegistry.invalidate()
-        uploadRegistry.invalidate()
+    suspend fun invalidate(throughEpoch: Long? = null): Unit = mutex.withLock {
+        if (throughEpoch == null) {
+            blockedOrigins.clear()
+            sessionRegistry.invalidate()
+            uploadRegistry.invalidate()
+        } else {
+            retiredEpoch = maxOf(retiredEpoch, throughEpoch)
+            blockedOrigins.keys.removeAll { it.epoch <= retiredEpoch }
+            sessionRegistry.invalidateThrough(retiredEpoch)
+            uploadRegistry.invalidateThrough(retiredEpoch)
+        }
     }
 
     private class Session(val createdAtNanos: Long) {
@@ -131,6 +153,13 @@ internal class AfirmaRelayStore(
             sessions.clear()
         }
 
+        suspend fun invalidateThrough(epoch: Long): Unit = mutex.withLock {
+            val retired = sessions.keys.filter { it.epoch <= epoch }
+            retired.forEach { scope ->
+                sessions.remove(scope)?.values?.forEach { it.consumed.complete(false) }
+            }
+        }
+
         private fun remove(scope: Scope, sessionId: String, consumed: Boolean): Boolean {
             val bySession = sessions[scope]
             val session = bySession?.remove(sessionId)
@@ -177,6 +206,10 @@ internal class AfirmaRelayStore(
 
         suspend fun invalidate(): Unit = mutex.withLock {
             pendingUpload = null
+        }
+
+        suspend fun invalidateThrough(epoch: Long): Unit = mutex.withLock {
+            if (pendingUpload?.scope?.epoch?.let { it <= epoch } == true) pendingUpload = null
         }
 
         private fun purgeExpired() {

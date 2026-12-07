@@ -223,7 +223,9 @@ internal class UniversalAfirmaRelayBridge(
     private val scope: CoroutineScope,
     private val store: AfirmaRelayStore,
     private val currentEpoch: () -> Long,
+    private val isCurrent: (WebView) -> Boolean = { true },
 ) {
+    private var closed = false
     private val handler = UniversalAfirmaRelayHandler(
         operations = AfirmaRelayStoreOperations(store),
         currentEpoch = currentEpoch,
@@ -247,12 +249,19 @@ internal class UniversalAfirmaRelayBridge(
         ) { _, message, sourceOrigin, isMainFrame, replyProxy ->
             receive(message, sourceOrigin, isMainFrame, webView, replyProxy)
         }
-        val scriptHandler = WebViewCompat.addDocumentStartJavaScript(
-            webView,
-            script,
-            ORIGIN_RULES,
-        )
-        return UniversalAfirmaRelayBridgeAttachment(webView, scriptHandler)
+        var scriptInstalled = false
+        val scriptHandler = try {
+            WebViewCompat.addDocumentStartJavaScript(webView, script, ORIGIN_RULES)
+                .also { scriptInstalled = true }
+        } finally {
+            if (!scriptInstalled) WebViewCompat.removeWebMessageListener(webView, BRIDGE_NAME)
+        }
+        return AutoCloseable {
+            if (!closed) {
+                closed = true
+                UniversalAfirmaRelayBridgeAttachment(webView, scriptHandler).close()
+            }
+        }
     }
 
     private fun receive(
@@ -262,11 +271,13 @@ internal class UniversalAfirmaRelayBridge(
         webView: WebView,
         replyProxy: JavaScriptReplyProxy,
     ) {
+        if (closed || !isCurrent(webView)) return
         val rawMessage = message.data
         if (message.type != WebMessageCompat.TYPE_STRING || rawMessage == null) return
         val epoch = currentEpoch()
         val pageUrl = webView.url.orEmpty()
         scope.launch {
+            if (!ownsDocument(webView, epoch, pageUrl)) return@launch
             val reply = runCatching {
                 handler.handle(
                     rawMessage = rawMessage,
@@ -276,8 +287,15 @@ internal class UniversalAfirmaRelayBridge(
                     epoch = epoch,
                 )
             }.getOrNull()
-            reply?.let { text -> runCatching { replyProxy.postMessage(text) } }
+            if (ownsDocument(webView, epoch, pageUrl)) {
+                reply?.let { text -> runCatching { replyProxy.postMessage(text) } }
+            }
         }
+    }
+
+    private fun ownsDocument(view: WebView, epoch: Long, page: String): Boolean {
+        val ownerLive = !closed && isCurrent(view)
+        return ownerLive && currentEpoch() == epoch && view.url == page
     }
 
     private companion object {
@@ -296,7 +314,10 @@ private class UniversalAfirmaRelayBridgeAttachment(
     override fun close() {
         if (closed) return
         closed = true
-        scriptHandler.remove()
-        WebViewCompat.removeWebMessageListener(webView, BRIDGE_NAME)
+        try {
+            scriptHandler.remove()
+        } finally {
+            WebViewCompat.removeWebMessageListener(webView, BRIDGE_NAME)
+        }
     }
 }

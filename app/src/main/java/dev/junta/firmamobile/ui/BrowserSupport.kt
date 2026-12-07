@@ -229,3 +229,26 @@ internal fun profileRequiresWebMessageBridge(
             capability == dev.junta.firmamobile.profile.Capability.AFIRMA_URI
     } == true
 }
+
+
+/** Both generic hooks form one lease; a reviewed profile owns a separate lease. */
+internal fun attachNormalNativeTransport(
+    attachRelay: () -> AutoCloseable,
+    attachFrame: () -> AutoCloseable,
+): AutoCloseable? = runCatching {
+    val relay = attachRelay()
+    var attached = false
+    try {
+        val frame = attachFrame()
+        attached = true
+        AutoCloseable {
+            try {
+                frame.close()
+            } finally {
+                relay.close()
+            }
+        }
+    } finally {
+        if (!attached) relay.close()
+    }
+}.getOrNull()

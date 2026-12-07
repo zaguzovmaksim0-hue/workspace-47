@@ -33,6 +33,7 @@ sealed interface WebMessageParseResult {
 
 enum class WebMessageReplyStatus(val wireValue: String) {
     ACCEPTED("accepted"),
+    DUPLICATE("duplicate"),
     REJECTED("rejected"),
 }
 
