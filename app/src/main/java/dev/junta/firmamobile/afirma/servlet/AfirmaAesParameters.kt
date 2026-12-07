@@ -1,6 +1,7 @@
 package dev.junta.firmamobile.afirma.servlet
 
 import java.io.Closeable
+import java.security.GeneralSecurityException
 import java.util.Base64
 import javax.crypto.Cipher
 import javax.crypto.spec.IvParameterSpec
@@ -25,8 +26,12 @@ internal class AfirmaAesParameters(key: ByteArray, iv: ByteArray) : Closeable {
     }
 
     @Synchronized fun decode(encoded: String): ByteArray {
-        val ciphertext = AfirmaServletInvocationParser.strictBase64(
-            encoded, NativeAfirmaLimits.CONFIGURATION_BYTES + 16)
+        checkNotNull(ownedKey)
+        return decodeCarrier { decrypt(encoded) }
+    }
+
+    private fun decrypt(encoded: String): ByteArray {
+        val ciphertext = BoundedBase64.decode(encoded, NativeAfirmaLimits.CONFIGURATION_BYTES + 16)
         return try {
             require(ciphertext.isNotEmpty() && ciphertext.size % 16 == 0)
             val cipher = Cipher.getInstance("AES/CBC/PKCS5Padding")
@@ -34,7 +39,7 @@ internal class AfirmaAesParameters(key: ByteArray, iv: ByteArray) : Closeable {
             val plaintext = cipher.doFinal(ciphertext)
             if (plaintext.size > NativeAfirmaLimits.CONFIGURATION_BYTES) {
                 plaintext.fill(0)
-                error("Payload exceeds limit")
+                throw IllegalArgumentException("Invalid carrier")
             }
             plaintext
         } finally { ciphertext.fill(0) }
@@ -42,6 +47,16 @@ internal class AfirmaAesParameters(key: ByteArray, iv: ByteArray) : Closeable {
 
     @Synchronized override fun close() { ownedKey?.fill(0); ownedIv?.fill(0); ownedKey = null; ownedIv = null }
     override fun toString() = "AfirmaAesParameters(redacted)"
+}
+
+/** A malformed wire value has one outward failure; provider padding details and causes stay private.
+ * This is not a MAC: the legacy wire protocols still depend on authenticated transport. */
+internal inline fun <T> decodeCarrier(decode: () -> T): T = try {
+    decode()
+} catch (_: IllegalArgumentException) {
+    throw IllegalArgumentException("Invalid AutoFirma carrier")
+} catch (_: GeneralSecurityException) {
+    throw IllegalArgumentException("Invalid AutoFirma carrier")
 }
 
 /** Bounded, flat string-only JSON object. Checks duplicate decoded names before
