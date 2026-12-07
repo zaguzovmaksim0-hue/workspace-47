@@ -4,9 +4,6 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -19,6 +16,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
@@ -101,7 +99,7 @@ private fun localFileSigningAction(session: CertificateSession, unlocked: Boolea
 }
 
 @Composable
-private fun localFileSigningDialog(
+internal fun localFileSigningDialog(
     state: LocalFileSigningState,
     pickerPending: Boolean,
     onConfirm: (LocalFileSigningState) -> Unit,
@@ -109,27 +107,32 @@ private fun localFileSigningDialog(
     onClose: () -> Unit,
 ) {
     val armed = rememberConsentArmed(state)
-    AlertDialog(
+    AccessibleConsentDialog(
         onDismissRequest = onClose,
+        modifier = Modifier.testTag("local-signing-dialog"),
         properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
         icon = { JuntaIconBubble(iconRes = R.drawable.ic_ui_signature, tone = JuntaTone.CORAL) },
         title = { Text(stringResource(R.string.local_signing_title), textAlign = TextAlign.Center) },
         text = {
             FilterObscuredTouches()
             Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text(stringResource(R.string.local_signing_scope))
                 localFileSigningDetails(state)
                 if (!pickerPending) {
-                    TextButton(onClick = onChoose) { Text(stringResource(R.string.local_signing_choose)) }
+                    TextButton(
+                        onClick = onChoose,
+                        modifier = consentActionModifier(),
+                    ) { Text(stringResource(R.string.local_signing_choose)) }
                 }
             }
         },
         confirmButton = {
             if (state is LocalFileSigningState.Review || state is LocalFileSigningState.Ready) {
-                TextButton(onClick = { onConfirm(state) }, enabled = !pickerPending &&
+                TextButton(onClick = { onConfirm(state) },
+                    modifier = consentActionModifier(Modifier.testTag("local-signing-confirm")),
+                    enabled = !pickerPending &&
                     (state !is LocalFileSigningState.Review || armed)) {
                     Text(stringResource(if (state is LocalFileSigningState.Review) {
                         R.string.signing_confirm
@@ -138,7 +141,9 @@ private fun localFileSigningDialog(
             }
         },
         dismissButton = {
-            TextButton(onClick = onClose) { Text(stringResource(R.string.close)) }
+            TextButton(onClick = onClose, modifier = consentActionModifier(Modifier.testTag("local-signing-cancel"))) {
+                Text(stringResource(if (state is LocalFileSigningState.Review) R.string.cancel else R.string.close))
+            }
         },
     )
 }
@@ -147,7 +152,7 @@ private fun localFileSigningDialog(
 private fun localFileSigningDetails(state: LocalFileSigningState) {
     when (state) {
         is LocalFileSigningState.Review -> {
-            Text(stringResource(R.string.local_signing_name, state.name))
+            Text(stringResource(R.string.local_signing_name, state.name), Modifier.testTag("local-signing-name"))
             Text(stringResource(R.string.signing_document_bytes, state.document.byteCount))
             Text(stringResource(R.string.signing_document_sha256, state.document.sha256ForDisplay().orEmpty()))
             Text(stringResource(R.string.signing_certificate, state.certificateOwner))

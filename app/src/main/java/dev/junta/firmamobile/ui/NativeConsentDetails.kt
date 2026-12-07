@@ -87,7 +87,7 @@ internal fun ConsentPdfPreview(prompt: AfirmaConsentPrompt, review: Boolean) {
             prompt.pdfPreviews.isNotEmpty())) {
         if (prompt.details.batchItems != null) {
             prompt.pdfPreviews.keys.forEach { index ->
-                TextButton(onClick = { previewIndex = index }) {
+                TextButton(onClick = { previewIndex = index }, modifier = consentActionModifier()) {
                     Text(stringResource(R.string.signing_batch_document_number, index + 1))
                 }
             }

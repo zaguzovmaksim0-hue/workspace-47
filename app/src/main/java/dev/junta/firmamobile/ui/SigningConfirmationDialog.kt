@@ -2,9 +2,6 @@ package dev.junta.firmamobile.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -33,7 +30,7 @@ internal fun SigningConfirmationDialog(
     onCancel: () -> Unit,
 ) {
     val confirmArmed = rememberConsentArmed(state.requestId)
-    AlertDialog(
+    AccessibleConsentDialog(
         modifier = Modifier.testTag("signing-confirmation"),
         onDismissRequest = onCancel,
         properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
@@ -41,7 +38,6 @@ internal fun SigningConfirmationDialog(
         text = {
             FilterObscuredTouches()
             Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text(stringResource(R.string.signing_site, state.siteHost))
@@ -75,13 +71,16 @@ internal fun SigningConfirmationDialog(
             TextButton(
                 onClick = onConfirm,
                 enabled = confirmArmed,
-                modifier = Modifier.testTag("signing-confirmation-confirm"),
+                modifier = consentActionModifier(Modifier.testTag("signing-confirmation-confirm")),
             ) {
                 Text(stringResource(R.string.signing_confirm))
             }
         },
         dismissButton = {
-            TextButton(onClick = onCancel) {
+            TextButton(
+                onClick = onCancel,
+                modifier = consentActionModifier(Modifier.testTag("signing-confirmation-cancel")),
+            ) {
                 Text(stringResource(R.string.cancel))
             }
         },
@@ -107,8 +106,10 @@ private fun BatchSigningDocuments(state: SigningUiState.AwaitingConfirmation) {
     )
     TextButton(
         onClick = { expanded = !expanded },
-        modifier = Modifier.testTag("signing-batch-documents-toggle")
-            .semantics { stateDescription = expansionState },
+        modifier = consentActionModifier(
+            Modifier.testTag("signing-batch-documents-toggle")
+                .semantics { stateDescription = expansionState },
+        ),
     ) {
         Text(
             stringResource(

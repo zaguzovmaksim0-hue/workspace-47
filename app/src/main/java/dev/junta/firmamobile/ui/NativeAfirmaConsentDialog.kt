@@ -8,9 +8,6 @@ import dev.junta.firmamobile.ui.theme.JuntaTeal
 import dev.junta.firmamobile.ui.theme.JuntaPaperElevated
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -44,18 +41,19 @@ internal fun NativeAfirmaConsentDialog(
     val finished = prompt.phase == AfirmaConsentPhase.FINISHED
     val review = prompt.phase == AfirmaConsentPhase.REVIEW
     val external = prompt.details.externalContext != null
-    AlertDialog(
+    AccessibleConsentDialog(
         onDismissRequest = if (finished || review) actions.onDismiss else actions.onCancel,
         modifier = Modifier.testTag("native-afirma-consent"),
         properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
         shape = JuntaPanelShape,
         containerColor = JuntaPaperElevated,
         tonalElevation = 0.dp,
+        bodyModifier = Modifier.fillMaxWidth().heightIn(max = 420.dp),
         title = { ConsentTitle(prompt, finished, review) },
         text = {
             ExternalOwnerWindow(owner?.generation, owner?.onWindow)
             FilterObscuredTouches()
-            Column(Modifier.fillMaxWidth().heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
+            Column(Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 ConsentOperation(prompt)
                 ConsentExternalWarning(prompt, external)
@@ -127,7 +125,9 @@ private fun ConsentDismiss(prompt: AfirmaConsentPrompt, onCancel: () -> Unit) {
     val cancelling = prompt.phase == AfirmaConsentPhase.CANCELLING
     if (!finished) TextButton(
         onClick = onCancel,
-        modifier = Modifier.testTag(if (cancelling) "native-afirma-stop-cancel" else "native-afirma-cancel"),
+        modifier = consentActionModifier(Modifier.testTag(
+            if (cancelling) "native-afirma-stop-cancel" else "native-afirma-cancel",
+        )),
     ) {
         Text(stringResource(when {
             review && !external -> R.string.native_afirma_cancel_notify

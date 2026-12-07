@@ -1,0 +1,169 @@
+package dev.junta.firmamobile.ui
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.test.assertHasClickAction
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
+import dev.junta.firmamobile.afirma.servlet.AfirmaConsentDetails
+import dev.junta.firmamobile.afirma.servlet.AfirmaConsentPhase
+import dev.junta.firmamobile.afirma.servlet.AfirmaConsentPrompt
+import dev.junta.firmamobile.browser.InteractiveClientAuthPrompt
+import dev.junta.firmamobile.profile.CompatibilityStatus
+import dev.junta.firmamobile.signing.ActualDocumentMetadata
+import dev.junta.firmamobile.signing.LocalFileSigningState
+import dev.junta.firmamobile.signing.SensitiveSigningCopyObserver
+import dev.junta.firmamobile.signing.SigningUiState
+import dev.junta.firmamobile.testing.createComposeRule
+import dev.junta.firmamobile.ui.theme.JuntaFirmaTheme
+import java.util.UUID
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.ConscryptMode
+import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.SQLiteMode
+
+@RunWith(RobolectricTestRunner::class)
+@ConscryptMode(ConscryptMode.Mode.OFF)
+@GraphicsMode(GraphicsMode.Mode.LEGACY)
+@SQLiteMode(SQLiteMode.Mode.LEGACY)
+@Config(qualifiers = "es-rES-w320dp-h568dp-mdpi")
+class ConsentFontScaleTest {
+    @get:Rule val rule = createComposeRule()
+
+    @Test fun portalSigningKeepsOriginOperationAndActionsReachable() {
+        val events = mutableListOf<String>()
+        val state = SigningUiState.AwaitingConfirmation(
+            requestId = UUID.randomUUID(),
+            siteHost = HOST,
+            profileName = "Junta de Andalucía",
+            compatibilityStatus = CompatibilityStatus.VERIFIED_E2E,
+            safeDescription = "Autenticación con certificado",
+            format = "CAdES",
+            algorithm = "SHA256withRSA",
+            certificateOwner = OWNER,
+            requiresLegacySha1Warning = false,
+        )
+        show {
+            SigningConfirmationDialog(state, { events += "sign" }, { events += "cancel" })
+        }
+        checkReview("signing-confirmation-confirm", "signing-confirmation-cancel", listOf(
+            "Sitio: $HOST", "Sede: Junta de Andalucía", "Operación: Autenticación con certificado",
+        ), events)
+    }
+
+    @Test fun nativeSigningKeepsOriginAndBatchSummaryReachable() {
+        val events = mutableListOf<String>()
+        val prompt = AfirmaConsentPrompt(
+            UUID.randomUUID(),
+            AfirmaConsentDetails("https://$HOST", "https://firma.example.invalid",
+                "batch", "CAdES", "SHA256withRSA", 128, "a".repeat(64), batchItems = 12),
+            AfirmaConsentPhase.REVIEW, OWNER, null,
+        )
+        show {
+            NativeAfirmaConsentDialog(prompt, { events += "sign" }, {}, { events += "cancel" }, {})
+        }
+        checkReview("native-afirma-confirm", "native-afirma-cancel", listOf(
+            "https://$HOST", "Documentos en el lote: 12",
+        ), events)
+    }
+
+    @Test fun localSigningKeepsFilenameAndActionsReachable() {
+        val events = mutableListOf<String>()
+        val name = "Solicitud-de-protección-internacional-y-documentación-adicional-2026.pdf"
+        val document = ActualDocumentMetadata(128, ByteArray(32), SensitiveSigningCopyObserver {})
+        try {
+            val state = LocalFileSigningState.Review(1L, name, document, OWNER)
+            show {
+                localFileSigningDialog(state, false, { events += "sign" }, {}, { events += "cancel" })
+            }
+            checkReview("local-signing-confirm", "local-signing-cancel", listOf(
+                "Archivo: $name", "Certificado: $OWNER",
+            ), events)
+        } finally {
+            document.close()
+        }
+    }
+
+    @Test fun certificateApprovalKeepsServerAndBothActionsReachable() {
+        val events = mutableListOf<String>()
+        val prompt = InteractiveClientAuthPrompt(UUID.randomUUID(), HOST, "https://$HOST", OWNER, null)
+        show {
+            InteractiveClientAuthDialog(prompt, { events += "sign" }, {}, { events += "cancel" })
+        }
+        checkReview("interactive-client-auth-confirm", "interactive-client-auth-cancel", listOf(
+            "https://$HOST", "no una firma de documentos",
+        ), events, substring = true)
+    }
+
+    @Test fun inPlaceCertificateApprovalKeepsActionsReachable() {
+        val events = mutableListOf<String>()
+        show {
+            ClientAuthConfirmationDialog("Administración de prueba", HOST, OWNER,
+                { events += "sign" }, { events += "cancel" })
+        }
+        checkReview("client-auth-confirmation-continue", "client-auth-confirmation-cancel", listOf(
+            HOST, OWNER,
+        ), events, substring = true)
+    }
+
+    private fun show(content: @Composable () -> Unit) {
+        RuntimeEnvironment.setFontScale(2f)
+        rule.setContent {
+            val density = LocalDensity.current.density
+            CompositionLocalProvider(LocalDensity provides Density(density, fontScale = 2f)) {
+                JuntaFirmaTheme { content() }
+            }
+        }
+        rule.mainClock.advanceTimeBy(CONSENT_ARM_DELAY_MS + 200)
+        rule.waitForIdle()
+    }
+
+    private fun checkReview(
+        confirmTag: String,
+        cancelTag: String,
+        reviewTexts: List<String>,
+        events: List<String>,
+        substring: Boolean = false,
+    ) {
+        val confirm = rule.onNodeWithTag(confirmTag).assertIsDisplayed().assertIsEnabled().assertHasClickAction()
+        val cancel = rule.onNodeWithTag(cancelTag).assertIsDisplayed().assertIsEnabled().assertHasClickAction()
+        val confirmBounds = confirm.getUnclippedBoundsInRoot()
+        val cancelBounds = cancel.getUnclippedBoundsInRoot()
+        assertTrue(confirmBounds.height >= 48.dp && confirmBounds.width >= 48.dp)
+        assertTrue(cancelBounds.height >= 48.dp && cancelBounds.width >= 48.dp)
+        assertTrue(confirmBounds.bottom <= cancelBounds.top)
+        for (reviewText in reviewTexts) {
+            val node = rule.onNodeWithText(reviewText, substring = substring)
+            node.performScrollTo().assertIsDisplayed()
+            assertTrue(node.getUnclippedBoundsInRoot().width <= 320.dp)
+            confirm.assertIsDisplayed()
+            cancel.assertIsDisplayed()
+            assertEquals(confirmBounds, confirm.getUnclippedBoundsInRoot())
+            assertEquals(cancelBounds, cancel.getUnclippedBoundsInRoot())
+        }
+        rule.runOnIdle { assertTrue(events.isEmpty()) }
+        confirm.performClick()
+        cancel.performClick()
+        rule.runOnIdle { assertEquals(listOf("sign", "cancel"), events) }
+    }
+
+    private companion object {
+        const val HOST = "sede-electronica-documentacion-administrativa.example.invalid"
+        const val OWNER = "María de los Ángeles Fernández-García"
+    }
+}
