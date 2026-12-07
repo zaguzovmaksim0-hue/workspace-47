@@ -16,8 +16,14 @@ internal class CertificateFileCatalog(
 ) {
     /** Saves [uri] as an inactive entry: nothing is selected, unlocked or scheduled. */
     suspend fun add(uri: Uri): CertificateSelectionResult = withContext(ioDispatcher) {
+        if (!isCertificateProviderDocument(uri)) {
+            return@withContext CertificateSelectionResult.Failure(CertificateSelectionErrorCode.INVALID_URI)
+        }
         val inspected = documentAccess.inspectCertificate(uri)
         if (inspected !is CertificateSelectionResult.Success) return@withContext inspected
+        if (inspected.reference.size == 0L) {
+            return@withContext CertificateSelectionResult.Failure(CertificateSelectionErrorCode.DOCUMENT_UNAVAILABLE)
+        }
         val failure = documentAccess.grantAndPersist(uri, store) { store.add(inspected.reference) }
         if (failure == null) inspected else CertificateSelectionResult.Failure(failure)
     }

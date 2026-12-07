@@ -149,7 +149,7 @@ internal object CertificateReferenceCatalogCodec {
         }
     }
 
-    private fun validate(catalog: StoredCertificateCatalog) {
+    internal fun validate(catalog: StoredCertificateCatalog) {
         require(catalog.entries.size <= MAX_ENTRIES)
         require(catalog.entries.map { it.id }.toSet().size == catalog.entries.size)
         require(catalog.entries.mapNotNull { it.reference?.uri }.let { it.toSet().size == it.size })
