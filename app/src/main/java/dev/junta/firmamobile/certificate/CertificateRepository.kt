@@ -195,7 +195,7 @@ internal fun CertificateDocumentAccess.inspectCertificate(uri: Uri): Certificate
             uri = uri,
             displayName = CertificateDisplayNamePolicy.sanitize(rawDisplayName),
             mimeType = checkNotNull(normalizedMime),
-            size = metadata?.size?.takeIf { it >= 0 },
+            size = metadata.size?.takeIf { it >= 0 },
             summary = null,
         ),
     )

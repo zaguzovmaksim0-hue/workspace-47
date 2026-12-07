@@ -80,7 +80,7 @@ internal class NativeHttpsSigningService(
                     try {
                         response.use {
                             if (it.code != 200) throw NativeServiceException(sent.get(), it.code)
-                            val source = it.body ?: throw NativeServiceException(sent.get())
+                            val source = it.body
                             if (source.contentLength() > MAX_RESPONSE) throw NativeServiceException(sent.get())
                             val buffer = java.io.ByteArrayOutputStream()
                             source.byteStream().use { input ->

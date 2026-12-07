@@ -24,4 +24,27 @@
     <string name="offline_verification_limit_exceeded">Límit excedit: CMS fins a 1 MiB i original fins a 512 KiB. Integritat no comprovada.</string>
     <string name="offline_verification_detached_required">Aquesta signatura separada necessita el contingut original. Selecciona’l i prem Verificar.</string>
     <string name="offline_verification_read_failed">No s’han pogut llegir o comprovar els fitxers. Torna a seleccionar fitxers locals.</string>
+    <string name="offline_verification_pdf_signer_count">
+        Signatures amb integritat de la revisió comprovada: %1$d de %2$d
+    </string>
+    <string name="offline_verification_pdf_count_unavailable">No es disposa d’un recompte fiable de signatures.</string>
+    <string name="offline_verification_next_detached">
+        Selecciona el fitxer original corresponent i prem Verificar.
+    </string>
+    <string name="offline_verification_next_read_failed">
+        Torna a seleccionar els fitxers locals i prem Verificar.
+    </string>
+    <string name="offline_verification_next_limit">
+        Selecciona un fitxer dins dels límits indicats; no modifiquis el document signat.
+    </string>
+    <string name="offline_verification_next_unsupported">
+        Fes servir un verificador compatible amb el format i el perfil de signatura.
+    </string>
+    <string name="offline_verification_next_invalid">
+        Comprova que has triat el fitxer correcte. Si cal, demana una nova còpia signada.
+    </string>
+    <string name="offline_verification_next_verified">
+        Per acreditar la validesa jurídica, fes servir un servei de validació que també comprovi el certificat.
+    </string>
+    <string name="offline_verification_revision_invalid">Integritat d’aquesta revisió no comprovada.</string>
 </resources>

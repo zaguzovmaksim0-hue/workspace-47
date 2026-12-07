@@ -126,7 +126,7 @@ internal class AfirmaServletTransport(
                     val value = response.use {
                         try {
                             val body = it.body
-                            if (it.code != 200 || body == null) return@use AfirmaDeliveryResult.REJECTED
+                            if (it.code != 200) return@use AfirmaDeliveryResult.REJECTED
                             val source = body.source()
                             if (source.request(MAX_ACK_BYTES + 1L)) return@use AfirmaDeliveryResult.REJECTED
                             val bytes = source.readByteArray()
@@ -197,8 +197,8 @@ internal class AfirmaServletTransport(
                     var failure: AfirmaRetrievalException? = null
                     try {
                         response.use {
-                            if (it.code != 200 || it.body == null) throw AfirmaRetrievalException(AfirmaRetrievalProblem.UNAVAILABLE)
-                            val body = checkNotNull(it.body)
+                            if (it.code != 200) throw AfirmaRetrievalException(AfirmaRetrievalProblem.UNAVAILABLE)
+                            val body = it.body
                             if (body.contentLength() > AfirmaDeferredInvocation.MAX_WIRE_BYTES) {
                                 throw AfirmaRetrievalException(AfirmaRetrievalProblem.TOO_LARGE)
                             }

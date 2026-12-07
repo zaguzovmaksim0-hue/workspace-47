@@ -53,7 +53,7 @@ internal class AppBrowserSessionRegistry {
     private fun withResolvedProfile(session: AppBrowserSession): AppBrowserSession? =
         when (session.profileId) {
             null -> session
-            else -> session.profileId?.let(::resolveProfileOrNull)?.let { session }
+            else -> resolveProfileOrNull(session.profileId)?.let { session }
         }
 
     private fun resolveProfileOrNull(profileId: ProfileId) =

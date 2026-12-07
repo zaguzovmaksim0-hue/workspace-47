@@ -141,6 +141,12 @@ class OfflineVerificationDialogTest {
         rule.onNodeWithTag("offline-verification-verify").performClick()
         awaitOutcome(OfflineVerificationOutcome.INVALID)
         val context = RuntimeEnvironment.getApplication()
+        rule.onNodeWithTag("offline-verification-result").performScrollTo().assertExists()
+        rule.onNodeWithText(text(R.string.signature_verification_invalid)).assertExists()
+        val count = context.getString(R.string.offline_verification_pdf_signer_count, 2, 2)
+        rule.onNodeWithText(count).performScrollTo().assertExists()
+        rule.onNodeWithText(text(R.string.signature_verification_scope)).performScrollTo().assertExists()
+        rule.onNodeWithText(text(R.string.offline_verification_next_invalid)).performScrollTo().assertExists()
         for (index in 1..2) {
             val label = context.getString(R.string.signature_verification_signer, index, "CN=Synthetic PDF signer")
             rule.onNodeWithText(label).performScrollTo().assertExists()

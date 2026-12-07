@@ -24,4 +24,27 @@
     <string name="offline_verification_limit_exceeded">Muga gaindituta: CMS gehienez 1 MiB eta jatorrizkoa gehienez 512 KiB. Osotasuna ez da egiaztatu.</string>
     <string name="offline_verification_detached_required">Sinadura bereizi honek jatorrizko edukia behar du. Hautatu eta sakatu Egiaztatu.</string>
     <string name="offline_verification_read_failed">Ezin izan dira fitxategiak irakurri edo egiaztatu. Hautatu berriro tokiko fitxategiak.</string>
+    <string name="offline_verification_pdf_signer_count">
+        Berrikuspenaren osotasuna egiaztatuta duten sinadurak: %1$d / %2$d
+    </string>
+    <string name="offline_verification_pdf_count_unavailable">Ez dago sinadura kopuru fidagarririk.</string>
+    <string name="offline_verification_next_detached">
+        Hautatu dagokion jatorrizko fitxategia eta sakatu Egiaztatu.
+    </string>
+    <string name="offline_verification_next_read_failed">
+        Hautatu berriro tokiko fitxategiak eta sakatu Egiaztatu.
+    </string>
+    <string name="offline_verification_next_limit">
+        Hautatu adierazitako mugen barruko fitxategi bat; ez aldatu sinatutako dokumentua.
+    </string>
+    <string name="offline_verification_next_unsupported">
+        Erabili sinaduraren formatua eta profila onartzen dituen egiaztatzaile bat.
+    </string>
+    <string name="offline_verification_next_invalid">
+        Egiaztatu fitxategi egokia hautatu duzula. Beharrezkoa bada, eskatu sinatutako kopia berri bat.
+    </string>
+    <string name="offline_verification_next_verified">
+        Balio juridikoa egiaztatzeko, erabili ziurtagiria ere egiaztatzen duen baliozkotze-zerbitzu bat.
+    </string>
+    <string name="offline_verification_revision_invalid">Berrikuspen honen osotasuna ez da egiaztatu.</string>
 </resources>
