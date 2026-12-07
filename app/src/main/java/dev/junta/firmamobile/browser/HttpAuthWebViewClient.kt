@@ -41,6 +41,7 @@ internal class HttpAuthWebViewClient(
     private val observeDownloadRequest: (WebResourceRequest) -> Unit = {},
     private val observePopupRequest: (WebResourceRequest) -> Unit = {},
     private val invalidatePopupDownload: () -> Unit = {},
+    private val popupPageStarted: (String) -> Unit = {},
 ) : WebViewClient() {
     private var epoch = 0L
     private var closed = false
@@ -181,6 +182,7 @@ internal class HttpAuthWebViewClient(
     fun close() { closed = true; controller.close(); release() }
 
     override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
+        popupPageStarted(url)
         controller.invalidate(); epoch++; delegate.onPageStarted(view, url, favicon)
     }
     override fun onPageFinished(view: WebView, url: String) = delegate.onPageFinished(view, url)
@@ -197,7 +199,10 @@ internal class HttpAuthWebViewClient(
         return handled
     }
     @Suppress("DEPRECATION")
-    override fun shouldOverrideUrlLoading(view: WebView, url: String) = delegate.shouldOverrideUrlLoading(view, url)
+    override fun shouldOverrideUrlLoading(view: WebView, url: String): Boolean {
+        invalidatePopupDownload()
+        return delegate.shouldOverrideUrlLoading(view, url)
+    }
     override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
         observeDownloadRequest(request)
         return delegate.shouldInterceptRequest(view, request)

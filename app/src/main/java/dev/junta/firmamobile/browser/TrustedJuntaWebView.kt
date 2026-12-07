@@ -24,7 +24,7 @@ class TrustedJuntaWebView(context: Context) : WebView(context) {
         httpAuthClient?.close()
         downloads.clear()
         val wrapped = HttpAuthWebViewClient(
-            client, downloads::observe, downloads::observePopup, downloads::invalidatePopup,
+            client, downloads::observe, downloads::observePopup, downloads::invalidatePopup, downloads::popupPageStarted,
         )
         httpAuthClient = wrapped
         super.setWebViewClient(wrapped)

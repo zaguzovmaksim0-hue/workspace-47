@@ -48,10 +48,18 @@ internal class BrowserDownloadCapture(private val view: WebView) {
         popupBinding = null
     }
 
-    fun observePopup(request: WebResourceRequest) {
+    fun observePopup(request: WebResourceRequest) = observePopupRequest(request, intercepted = false)
+
+    fun popupPageStarted(url: String) {
+        popupBinding?.provenance?.pageStarted(view, url)
+    }
+
+    private fun observePopupRequest(request: WebResourceRequest, intercepted: Boolean) {
         try {
             if (request.isForMainFrame) {
-                popupBinding?.provenance?.observe(view, request.url.toString(), request.method, request.isRedirect)
+                val record = popupBinding?.provenance
+                if (intercepted) record?.intercept(view, request.url.toString(), request.method, request.isRedirect)
+                else record?.observe(view, request.url.toString(), request.method, request.isRedirect)
             }
         } catch (_: Exception) {
             invalidatePopup()
@@ -82,7 +90,7 @@ internal class BrowserDownloadCapture(private val view: WebView) {
     fun observe(request: WebResourceRequest) {
         try {
             evidence.record(request.url.toString(), request.method)
-            observePopup(request)
+            observePopupRequest(request, intercepted = true)
         } catch (_: Exception) {
             evidence.clear()
             invalidatePopup()
@@ -95,7 +103,10 @@ internal class BrowserDownloadCapture(private val view: WebView) {
         view.setDownloadListener(null)
     }
 
-    internal fun offer(url: String?, userAgent: String?, disposition: String?, mimeType: String?, length: Long): Boolean {
+    internal fun offer(url: String?, userAgent: String?, disposition: String?, mimeType: String?, length: Long): Boolean =
+        withPopupDownloadAttempt(::invalidatePopup) { offerDownload(url, userAgent, disposition, mimeType, length) }
+
+    private fun offerDownload(url: String?, userAgent: String?, disposition: String?, mimeType: String?, length: Long): Boolean {
         if (launcher == null || closed || !view.isAttachedToWindow) return false
         // A dialog over the page (site information, a system prompt) takes window focus.
         if (!view.isShown || !view.hasWindowFocus() || pending != null || !runCatching(canRespond).getOrDefault(false)) {

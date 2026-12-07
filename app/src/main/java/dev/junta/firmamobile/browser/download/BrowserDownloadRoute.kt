@@ -18,8 +18,13 @@ internal fun selectBrowserDownloadRoute(url: String, method: ObservedMethod?): B
 /** Pure capture decision shared by the listener and JVM regression tests. */
 internal class BrowserDownloadSource(val page: String, val method: ObservedMethod?, val fromPopup: Boolean = false) {
     // The fallback knows only the opener origin, never an authenticated child page.
-    fun allowsBrowserCookiesAt(url: String): Boolean =
-        !fromPopup || PopupDownloadProvenance.exactOrigin(url) == page
+    private var popupCookiesRevoked = false
+
+    @Synchronized fun allowsBrowserCookiesAt(url: String): Boolean {
+        if (!fromPopup) return true
+        if (PopupDownloadProvenance.exactOrigin(url) != page) popupCookiesRevoked = true
+        return !popupCookiesRevoked
+    }
 }
 
 internal fun resolveBrowserDownloadSource(
@@ -36,3 +41,11 @@ internal fun resolveBrowserDownloadSource(
             ?.let { BrowserDownloadSource(it, ObservedMethod.GET, fromPopup = true) }
     }
 }
+
+/** A listener callback is a one-shot opportunity, including rejected offers. */
+internal inline fun <T> withPopupDownloadAttempt(revoke: () -> Unit, offer: () -> T): T =
+    try {
+        offer()
+    } finally {
+        revoke()
+    }
