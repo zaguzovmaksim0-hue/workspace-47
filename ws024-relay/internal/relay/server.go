@@ -217,7 +217,7 @@ func (server *Server) ServeConn(ctx context.Context, raw net.Conn) error {
 	reader := bufio.NewReaderSize(downstream, maximumHeaderBytes)
 	request, err := ParseFixedCONNECT(reader, maximumHeaderBytes)
 	if err != nil {
-		_ = writeFixedResponse(downstream, badRequestResponse)
+		_ = server.writeResponse(downstream, badRequestResponse)
 		return server.finish(started, AuditResultProtocolRejected, PumpResult{}, errServerProtocol)
 	}
 	if err := downstream.SetDeadline(time.Time{}); err != nil {
@@ -230,13 +230,13 @@ func (server *Server) ServeConn(ctx context.Context, raw net.Conn) error {
 	clear(credential)
 	credential = nil
 	if verifyErr != nil {
-		_ = writeFixedResponse(downstream, unauthorizedResponse)
+		_ = server.writeResponse(downstream, unauthorizedResponse)
 		return server.finish(started, AuditResultCredentialRejected, PumpResult{}, errServerCredential)
 	}
 
 	release, admitErr := server.admissionController.Admit(ctx, grant.ID, peer)
 	if admitErr != nil || release == nil {
-		_ = writeFixedResponse(downstream, tooManyRequestsResponse)
+		_ = server.writeResponse(downstream, tooManyRequestsResponse)
 		return server.finish(started, AuditResultAdmissionRejected, PumpResult{}, errServerAdmission)
 	}
 	defer release()
@@ -248,13 +248,13 @@ func (server *Server) ServeConn(ctx context.Context, raw net.Conn) error {
 		if upstreamRaw != nil {
 			_ = upstreamRaw.Close()
 		}
-		_ = writeFixedResponse(downstream, badGatewayResponse)
+		_ = server.writeResponse(downstream, badGatewayResponse)
 		return server.finish(started, AuditResultUpstreamUnavailable, PumpResult{}, errServerUpstream)
 	}
 	upstream := &onceCloseConn{Conn: upstreamRaw}
 	defer upstream.Close()
 
-	if err := writeFixedResponse(downstream, successConnectResponse); err != nil {
+	if err := server.writeResponse(downstream, successConnectResponse); err != nil {
 		return server.finish(started, AuditResultInternalFailure, PumpResult{}, errServerResponse)
 	}
 	pumpResult, pumpErr := server.pump(ctx, downstream, reader, upstream, server.pumpLimits)
@@ -301,6 +301,20 @@ func normalizedPeer(address net.Addr) (netip.Addr, bool) {
 	}
 	peer = peer.Unmap()
 	return peer, peer.IsValid() && peer.Zone() == ""
+}
+
+// Bound all response writes independently of the already-cleared header deadline.
+func (server *Server) writeResponse(conn net.Conn, response string) error {
+	if err := conn.SetWriteDeadline(server.now().Add(server.connectHeaderTimeout)); err != nil {
+		return errServerResponse
+	}
+	if err := writeFixedResponse(conn, response); err != nil {
+		return err
+	}
+	if err := conn.SetWriteDeadline(time.Time{}); err != nil {
+		return errServerResponse
+	}
+	return nil
 }
 
 func writeFixedResponse(writer io.Writer, response string) error {

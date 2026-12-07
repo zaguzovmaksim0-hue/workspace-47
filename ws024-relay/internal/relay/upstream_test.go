@@ -227,3 +227,13 @@ func (c *fakeConn) RemoteAddr() net.Addr               { return c.remote }
 func (c *fakeConn) SetDeadline(_ time.Time) error      { return nil }
 func (c *fakeConn) SetReadDeadline(_ time.Time) error  { return nil }
 func (c *fakeConn) SetWriteDeadline(_ time.Time) error { return nil }
+
+func TestFixedUpstreamDialerClosesTypedNilPeer(t *testing.T) {
+	resolver := &fakeResolver{addrs: []netip.Addr{netip.MustParseAddr("8.8.8.8")}}
+	conn := &fakeConn{remote: (*net.TCPAddr)(nil)}
+	dialer := &fakeTCPDialer{conn: conn}
+	got, ip, err := NewFixedUpstreamDialer(resolver, dialer).DialContext(context.Background())
+	if !errors.Is(err, errUpstreamPeer) || got != nil || ip.IsValid() || !conn.closed {
+		t.Fatal("typed nil peer was not rejected and closed")
+	}
+}
