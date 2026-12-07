@@ -853,7 +853,9 @@ fun BrowserScreen(
                         webView.loadUrl(authorized.source.toASCIIString())
                     }
 
-                    ClientCertPreferenceClearResult.FAILED -> {
+                    ClientCertPreferenceClearResult.FAILED,
+                    ClientCertPreferenceClearResult.SUPERSEDED,
+                    -> {
                         recoverClientAuthPreparationFailure(requestAnotherClear = false)
                     }
                 }
@@ -884,7 +886,9 @@ fun BrowserScreen(
                         clientAuthGrant = grant
                     }
 
-                    ClientCertPreferenceClearResult.FAILED -> {
+                    ClientCertPreferenceClearResult.FAILED,
+                    ClientCertPreferenceClearResult.SUPERSEDED,
+                    -> {
                         recoverClientAuthPreparationFailure(requestAnotherClear = false)
                     }
                 }
@@ -901,12 +905,19 @@ fun BrowserScreen(
                 when (result) {
                     ClientCertPreferenceClearResult.CLEARED -> {
                         browserError = null
-                        pageLoading = true
-                        webViewRecreationEpoch++
+                        pageLoading =
+                            clientCertPreferenceCoordinator.state.value == ClientCertPreferenceBarrierState.IDLE
+                        if (pageLoading) webViewRecreationEpoch++
                     }
 
                     ClientCertPreferenceClearResult.FAILED -> {
                         browserError = BrowserErrorCode.CLIENT_CERT_PREFERENCES
+                        pageLoading = false
+                    }
+
+                    ClientCertPreferenceClearResult.SUPERSEDED -> {
+                        // Only the replacement can settle the process barrier.
+                        // Release our local lease; the barrier drives creation and Retry.
                         pageLoading = false
                     }
                 }
