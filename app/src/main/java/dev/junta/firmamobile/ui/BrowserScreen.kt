@@ -29,6 +29,12 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.LaunchedEffect
@@ -62,7 +68,7 @@ import dev.junta.firmamobile.afirma.servlet.AfirmaConsentPhase
 import dev.junta.firmamobile.afirma.servlet.AfirmaServletInvocationParser
 import dev.junta.firmamobile.afirma.servlet.AfirmaServletParseResult
 import dev.junta.firmamobile.afirma.servlet.NativeAfirmaOperation
-import dev.junta.firmamobile.afirma.servlet.nativeOperation
+import dev.junta.firmamobile.afirma.servlet.PreparedAfirmaOperation
 import dev.junta.firmamobile.afirma.servlet.AfirmaDeferredResolver
 import dev.junta.firmamobile.afirma.servlet.AfirmaRetrievalController
 import dev.junta.firmamobile.afirma.servlet.AfirmaRetrievalPrompt
@@ -106,10 +112,11 @@ import dev.junta.firmamobile.browser.SiteDataCleaner
 import dev.junta.firmamobile.browser.TrustedJuntaWebView
 import dev.junta.firmamobile.browser.WebMessageBridge
 import dev.junta.firmamobile.browser.UniversalAfirmaRelayBridge
+import dev.junta.firmamobile.browser.NativeAfirmaDocumentGate
 import dev.junta.firmamobile.browser.NativeAfirmaAdmission
 import dev.junta.firmamobile.browser.NativeAfirmaOutcome
 import dev.junta.firmamobile.browser.NativeAfirmaNavigation
-import dev.junta.firmamobile.browser.prepareRelayResultTransport
+import dev.junta.firmamobile.browser.prepareRelayOperation
 import dev.junta.firmamobile.browser.ValenciaCertificateSelectionBridgeAdapter
 import dev.junta.firmamobile.browser.XuntaCertificateSelectionBridgeAdapter
 import dev.junta.firmamobile.browser.WebMessageBridgeAttachment
@@ -406,6 +413,13 @@ fun BrowserScreen(
             (clientCertPreferenceState != ClientCertPreferenceBarrierState.IDLE || clientAuthPreparing)
 
     val nativeAdmission = remember { NativeAfirmaAdmission<WebView>() }
+    val nativeDocumentGate = remember { NativeAfirmaDocumentGate<WebView>() }
+    val nativePreparationJob = remember { AtomicReference<Job?>() }
+
+    fun cancelNativePreparation() {
+        nativePreparationJob.getAndSet(null)?.cancel()
+        nativeAdmission.cancelPreparation()
+    }
 
     fun operationState(
         retrievalPending: Boolean = false,
@@ -446,7 +460,8 @@ fun BrowserScreen(
                     transport = RelayRequestTransport(afirmaRelayStore, scope, AfirmaServletTransport()),
                     operationFactory = { invocation ->
                         check(ownsNativeDocument(source) && nativeBarrierClear())
-                        nativeOperation(invocation, prepareRelayResultTransport(afirmaRelayStore, scope, invocation))
+                        check(nativeAdmission.claimResponse(source, invocation.sessionId))
+                        prepareRelayOperation(afirmaRelayStore, scope, invocation)
                     },
                 ).resolve(request)
             },
@@ -468,14 +483,16 @@ fun BrowserScreen(
                     false
                 } else {
                     nativeConsentSource.set(source)
-                    nativeAfirma.offer(owner, epoch, operation)
+                    val accepted = nativeAfirma.offer(owner, epoch, operation)
+                    if (!accepted) nativeConsentSource.compareAndSet(source, null)
+                    accepted
                 }
             },
         )
     }
     DisposableEffect(nativeRetrieval) { onDispose { nativeRetrieval.close() } }
     DisposableEffect(afirmaRelayStore) {
-        onDispose { nativeAfirmaScope.launch { afirmaRelayStore.invalidate() } }
+        onDispose { afirmaRelayStore.close() }
     }
     LaunchedEffect(nativeRetrieval, nativeRetrievalPrompt?.token, nativeRetrievalPrompt?.loading) {
         while (nativeRetrievalPrompt?.loading == true) { delay(1_000); nativeRetrieval.tick() }
@@ -510,36 +527,59 @@ fun BrowserScreen(
         token: NativeAfirmaAdmission.Reservation<WebView>,
         page: String,
         invocation: dev.junta.firmamobile.afirma.servlet.AfirmaServletInvocation,
-    ) {
+    ): NativeAfirmaOutcome {
         val owner = token.owner
         val epoch = token.epoch
-        nativeAfirmaScope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+        var outcome = NativeAfirmaOutcome.Rejected
+        // Relay registration and native operation creation do not suspend. The
+        // undispatched job therefore returns the actual synchronous handoff ACK.
+        nativeAfirmaScope.launch(start = CoroutineStart.UNDISPATCHED) {
+            val job = checkNotNull(coroutineContext[Job])
+            nativePreparationJob.set(job)
+            var operation: PreparedAfirmaOperation? = null
+            var accepted = false
             try {
-                val operation = runCatching {
-                    nativeOperation(
-                        invocation,
-                        prepareRelayResultTransport(afirmaRelayStore, relayScopeFor(epoch, page), invocation),
-                    )
-                }.getOrElse {
-                    invocation.close()
+                coroutineContext.ensureActive()
+                operation = try {
+                    prepareRelayOperation(afirmaRelayStore, AfirmaRelayStore.Scope(epoch, token.origin), invocation)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
                     null
                 }
+                coroutineContext.ensureActive()
                 val current = nativeAdmission.owns(token) && nativeSourceCurrent(owner, epoch, page) &&
                     !operationState(nativeRetrieval.hasPending, preparing = false)
                         .blocks(BrowserAdmission.NATIVE_REQUEST)
-                if (!current) {
-                    operation?.close()
-                    afirmaRelayStore.withdraw(AfirmaRelayStore.Scope(epoch, token.origin), invocation.sessionId)
-                } else if (operation == null) {
-                    nativeFallback.offer(owner, epoch, null, NATIVE_OPERATION_UNAVAILABLE)
-                } else {
-                    nativeConsentSource.set(token)
-                    nativeAfirma.offer(owner, epoch, operation)
+                if (current) {
+                    accepted = if (operation == null) {
+                        nativeFallback.offer(owner, epoch, null, NATIVE_OPERATION_UNAVAILABLE)
+                    } else {
+                        nativeConsentSource.set(token)
+                        coroutineContext.ensureActive()
+                        nativeAfirma.offer(owner, epoch, checkNotNull(operation))
+                    }
+                    if (accepted) outcome = NativeAfirmaOutcome.Consumed
                 }
             } finally {
-                nativeAdmission.release(token)
+                try {
+                    if (!accepted) {
+                        nativeConsentSource.compareAndSet(token, null)
+                        withContext(NonCancellable) {
+                            operation?.close() ?: invocation.close()
+                        }
+                    }
+                } finally {
+                    if (accepted || nativeAfirma.hasPending || nativeFallback.hasPending) {
+                        nativeAdmission.release(token)
+                    } else {
+                        nativeAdmission.rollback(token)
+                    }
+                    nativePreparationJob.compareAndSet(job, null)
+                }
             }
         }
+        return outcome
     }
 
     fun admitParsedNative(
@@ -552,7 +592,7 @@ fun BrowserScreen(
             navigationPolicy.decide(uri, page) is dev.junta.firmamobile.browser.NavigationDecision.OpenOfficialAutoFirma
         val transaction = when (parsed) {
             is AfirmaServletParseResult.Accepted -> parsed.invocation.sessionId
-            is AfirmaServletParseResult.Deferred -> parsed.invocation.expectedResponseId ?: parsed.invocation.fileId
+            is AfirmaServletParseResult.Deferred -> parsed.invocation.expectedResponseId
             else -> null
         }
         val result = nativeAdmission.reserve(
@@ -560,17 +600,18 @@ fun BrowserScreen(
             eligible = parsed !is AfirmaServletParseResult.Invalid || officialFallback,
             busy = operationState(nativeRetrieval.hasPending).blocks(BrowserAdmission.NATIVE_REQUEST),
         )
-        if (result != NativeAfirmaOutcome.Consumed) {
-            when (parsed) {
-                is AfirmaServletParseResult.Accepted -> parsed.invocation.close()
-                is AfirmaServletParseResult.Deferred -> parsed.invocation.close()
-                else -> Unit
-            }
-        } else if (parsed is AfirmaServletParseResult.Accepted) {
-            prepareNativeAfirma(token, page, parsed.invocation)
-        } else {
-            try {
+        return when {
+            result != NativeAfirmaOutcome.Consumed -> {
                 when (parsed) {
+                    is AfirmaServletParseResult.Accepted -> parsed.invocation.close()
+                    is AfirmaServletParseResult.Deferred -> parsed.invocation.close()
+                    else -> Unit
+                }
+                result
+            }
+            parsed is AfirmaServletParseResult.Accepted -> prepareNativeAfirma(token, page, parsed.invocation)
+            else -> try {
+                val accepted = when (parsed) {
                     is AfirmaServletParseResult.Deferred -> {
                         nativeRetrievalSource.set(token)
                         nativeRetrieval.offer(token.owner, token.epoch, parsed.invocation)
@@ -579,13 +620,17 @@ fun BrowserScreen(
                         nativeFallback.offer(token.owner, token.epoch, uri, parsed.reason)
                     is AfirmaServletParseResult.Invalid ->
                         nativeFallback.offer(token.owner, token.epoch, uri, parsed.reason)
-                    else -> Unit
+                    else -> false
                 }
+                if (!accepted) {
+                    nativeRetrievalSource.compareAndSet(token, null)
+                    nativeAdmission.rollback(token)
+                    NativeAfirmaOutcome.Rejected
+                } else NativeAfirmaOutcome.Consumed
             } finally {
                 nativeAdmission.release(token)
             }
         }
-        return result
     }
 
     fun offerNativeAfirma(owner: WebView, rawUri: String, page: String): NativeAfirmaOutcome {
@@ -606,17 +651,19 @@ fun BrowserScreen(
     }
 
     fun advanceNavigationEpoch() {
+        nativeDocumentGate.invalidate()
         closePopup()
         nativeRetrieval.invalidate()
         nativeAfirma.invalidate()
         nativeFallback.invalidate()
         interactiveClientAuth.cancelPending()
         bridgeAttachmentLease.current()?.abandonMiniAppletRequests()
+        cancelNativePreparation()
         nativeAdmission.clear()
         nativeConsentSource.set(null)
         nativeRetrievalSource.set(null)
         val retiredEpoch = navigationEpoch.longValue
-        nativeAfirmaScope.launch { afirmaRelayStore.invalidate(retiredEpoch) }
+        afirmaRelayStore.invalidate(retiredEpoch)
         check(navigationEpoch.longValue != Long.MAX_VALUE)
         navigationEpoch.longValue++
         onNavigationEpochChanged(navigationEpoch.longValue)
@@ -938,7 +985,9 @@ fun BrowserScreen(
             }
 
             override fun onAfirmaRequest(request: AfirmaRequest) {
-                offerReviewedNative(request.rawUri, request.origin.serialized)
+                // Normal WebViews require unified modern admission; this legacy
+                // callback carries no verified document identity.
+                onNavigationBlocked(NavigationBlockReason.INVALID_AFIRMA_URI)
             }
 
             override fun onNavigationBlocked(reason: NavigationBlockReason) {
@@ -946,7 +995,8 @@ fun BrowserScreen(
             }
 
             override fun onBrowserError(error: BrowserErrorCode) {
-                nativeAdmission.cancelPreparation()
+                nativeDocumentGate.invalidate()
+                cancelNativePreparation()
                 nativeRetrieval.invalidate()
                 nativeAfirma.invalidate()
                 nativeFallback.invalidate()
@@ -976,6 +1026,7 @@ fun BrowserScreen(
             }
 
             override fun onTopLevelNavigationStarted(url: String) {
+                nativeDocumentGate.invalidate()
                 ifefWarmupController.onNavigationStarted(url, navigationEpoch.longValue)
                 val inPlaceHandler = inPlaceClientAuthHandlerRef.get()
                 val continuingConfirmedClientAuth =
@@ -1006,6 +1057,19 @@ fun BrowserScreen(
 
             override fun onTopLevelUrlChanged(url: String) {
                 currentUrl = safeBrowserDisplayUrl(url)
+            }
+
+            override fun onTopLevelPageCommitted(view: WebView, url: String) {
+                val epoch = navigationEpoch.longValue
+                if (!nativeDocumentCurrent(view, epoch, url)) return
+                val probe = nativeDocumentGate.probe()
+                runCatching {
+                    view.evaluateJavascript(NativeAfirmaDocumentGate.DOCUMENT_ID_PROBE) { result ->
+                        if (nativeDocumentCurrent(view, epoch, url)) {
+                            nativeDocumentGate.commit(probe, view, epoch, result)
+                        }
+                    }
+                }
             }
 
             override fun onTopLevelPageFinished(url: String) {
@@ -1044,7 +1108,8 @@ fun BrowserScreen(
     BackHandler(onBack = ::goBack)
     DisposableEffect(selectedServiceId, onCancelSigning, clientCertPreferenceCoordinator) {
         onDispose {
-            nativeAdmission.cancelPreparation()
+            nativeDocumentGate.invalidate()
+            cancelNativePreparation()
             nativeRetrieval.invalidate()
             nativeAfirma.invalidate()
             nativeFallback.invalidate()
@@ -1082,7 +1147,7 @@ fun BrowserScreen(
                 wasBackgrounded = true
                 val expectedReturn = currentMayRetainExternalReturn()
                 if (!expectedReturn) closePopup()
-                nativeAdmission.cancelPreparation()
+                cancelNativePreparation()
                 nativeRetrieval.onBackground()
                 nativeAfirma.onBackground(expectedReturn)
                 interactiveClientAuth.onBackground(expectedReturn)
@@ -1607,6 +1672,7 @@ fun BrowserScreen(
                                         scope = nativeAfirmaScope,
                                         store = afirmaRelayStore,
                                         currentEpoch = { navigationEpoch.longValue },
+                                        documentGate = nativeDocumentGate,
                                         isCurrent = { owner ->
                                             webViewRef.get() === owner && normalClientRef.get() === client
                                         },
@@ -1615,7 +1681,10 @@ fun BrowserScreen(
                                 attachFrame = {
                                     dev.junta.firmamobile.browser.VerifiedAfirmaFrameBridge(
                                         currentEpoch = { navigationEpoch.longValue },
-                                        isCurrent = { owner -> webViewRef.get() === owner },
+                                        isCurrent = { owner ->
+                                            webViewRef.get() === owner &&
+                                                nativeDocumentGate.isReady(owner, navigationEpoch.longValue)
+                                        },
                                         onInvocation = { owner, raw, page ->
                                             offerNativeAfirma(owner, raw, page) != NativeAfirmaOutcome.Rejected
                                         },
@@ -1700,7 +1769,11 @@ fun BrowserScreen(
                                     currentPageUrl = { webView.url },
                                 ).also { bridge ->
                                     bridge.onNativeAfirmaRequest = { request ->
-                                        if (webViewRef.get() === webView) {
+                                        if (webViewRef.get() === webView &&
+                                            nativeDocumentGate.matches(
+                                                webView, navigationEpoch.longValue, request.documentId,
+                                            )
+                                        ) {
                                             offerReviewedNative(request.uri, request.sourceOrigin.serialized)
                                         } else NativeAfirmaOutcome.Rejected
                                     }
@@ -1846,6 +1919,8 @@ fun BrowserScreen(
                             dedicatedClientRef.getAndSet(null)?.abandon()
                         }
                         if (webViewRef.compareAndSet(webView, null)) {
+                            nativeDocumentGate.invalidate()
+                            cancelNativePreparation()
                             nativeAdmission.clear()
                             nativeConsentSource.set(null)
                             nativeRetrievalSource.set(null)
@@ -1854,7 +1929,7 @@ fun BrowserScreen(
                             nativeFallback.invalidate()
                             interactiveClientAuth.cancelPending()
                             val retiredEpoch = navigationEpoch.longValue
-                            nativeAfirmaScope.launch { afirmaRelayStore.invalidate(retiredEpoch) }
+                            afirmaRelayStore.invalidate(retiredEpoch)
                             normalClientRef.set(null)
                             onWebViewChanged(null)
                         }

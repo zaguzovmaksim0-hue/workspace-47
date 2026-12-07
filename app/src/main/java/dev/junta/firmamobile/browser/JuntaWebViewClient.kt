@@ -59,6 +59,8 @@ interface BrowserNavigationCallbacks {
     fun onTopLevelUrlChanged(url: String) = Unit
 
     fun onTopLevelPageFinished(url: String) = Unit
+
+    fun onTopLevelPageCommitted(view: WebView, url: String) = Unit
 }
 
 class JuntaWebViewClient(
@@ -157,7 +159,7 @@ class JuntaWebViewClient(
             }
         }
         if (isModernMainFrame) {
-            recordVeaAuthReturnDiagnostic(targetUrl)
+            recordVeaAuthReturnDiagnostic(logger, targetUrl)
             val continuation = resolveConfirmedClientAuthContinuationUrl(targetUrl)
             if (continuation != null && continuation.profileId == activeProfileId() &&
                 !continuation.isExpiredOrInvalid()
@@ -376,7 +378,7 @@ class JuntaWebViewClient(
             preconfirmed.navigationEpoch == currentNavigationEpoch() &&
                 url == preconfirmed.authorized.source.toASCIIString()
         }
-        recordVeaAuthReturnDiagnostic(url)
+        recordVeaAuthReturnDiagnostic(logger, url)
         logger.recordNavigationEvent(
             code = DiagnosticEventCode.PAGE_STARTED,
             rawUrl = url,
@@ -449,6 +451,12 @@ class JuntaWebViewClient(
         onInPlaceClientAuthChallenge(checkNotNull(pending).authorized, request)
     }
 
+    override fun onPageCommitVisible(view: WebView, url: String) {
+        if (isCurrentWebView(view) && view.url == url && observedTopLevelUrl.get() == url) {
+            callbacks.onTopLevelPageCommitted(view, url)
+        }
+    }
+
     override fun onPageFinished(view: WebView, url: String) {
         if (!isCurrentWebView(view)) return
         observedTopLevelUrl.set(url)
@@ -517,7 +525,7 @@ class JuntaWebViewClient(
                     )
                 }
             }
-            recordVeaAuthReturnDiagnostic(request.url.toString())
+            recordVeaAuthReturnDiagnostic(logger, request.url.toString())
             // Any other main-frame request (e.g. a POST) replaces the source: its redirect must not borrow a GET.
             lastMainFrameRequest.set(
                 MainFrameRequest(request.url.toString(), currentNavigationEpoch())
@@ -646,48 +654,11 @@ class JuntaWebViewClient(
         return true
     }
 
-    private fun recordVeaAuthReturnDiagnostic(rawUrl: String) {
-        val uri = runCatching { URI(rawUrl) }.getOrNull() ?: return
-        if (!uri.scheme.equals("https", ignoreCase = true)) return
-        val host = uri.host?.lowercase() ?: return
-        val names = uri.rawQuery
-            ?.split('&')
-            ?.mapNotNull { part -> part.substringBefore('=').takeIf(String::isNotEmpty) }
-            ?.toSet()
-            .orEmpty()
-        val stage = when {
-            host == "api-veaja.cloud.juntadeandalucia.es" &&
-                uri.rawPath == "/auth/returnLogin" && names == setOf("resCode") ->
-                "vea-auth-return-rescode"
-
-            host == "api-veaja.cloud.juntadeandalucia.es" &&
-                uri.rawPath == "/auth/returnLogin" && names.isNotEmpty() ->
-                "vea-auth-return-shape-" + names.sorted().joinToString("-")
-
-            host == "veaja.cloud.juntadeandalucia.es" &&
-                uri.rawPath == "/authFacade" && names == setOf("token", "redirectUrl") ->
-                "vea-auth-success"
-
-            host == "veaja.cloud.juntadeandalucia.es" &&
-                uri.rawPath == "/authFacade" && names == setOf("error", "redirectUrl") ->
-                "vea-auth-error"
-
-            else -> null
-        } ?: return
-        logger.recordPortalCallback(stage = stage, host = host)
-    }
-
     private fun isCurrentWebView(view: WebView): Boolean = try {
         isActiveWebView(view)
     } catch (_: Exception) {
         false
     }
-
-    private data class PreconfirmedInPlaceSource(
-        val authorized: AuthorizedClientAuthTarget,
-        val navigationEpoch: Long,
-        val sourceObserved: Boolean,
-    )
 
     // Names the first reason an in-place grant cannot answer this challenge; null when it can.
     private fun inPlaceFallbackStage(pending: PendingInPlaceClientAuth?, request: ClientCertRequest): String? {
@@ -708,33 +679,12 @@ class JuntaWebViewClient(
         }
     }
 
-    private data class PendingInPlaceClientAuth(
-        val authorized: AuthorizedClientAuthTarget,
-        val navigationEpoch: Long,
-        val wasPreconfirmedByUser: Boolean = false,
-    )
-
     private companion object {
         const val HTTP_ERROR_START = 400
         const val NANOS_PER_SECOND = 1_000_000_000L
         val EXPIRED_FALLBACK_BUCKETS = listOf(15L to "lt15s", 30L to "15-30s", 60L to "30-60s")
         const val CHROMIUM_CONNECTION_TIMED_OUT = "net::ERR_CONNECTION_TIMED_OUT"
         const val BLANK_DOCUMENT_RESULT = "blank"
-        val BLANK_DOCUMENT_PROBE = """
-            (() => {
-              const body = document.body;
-              if (!body) return 'blank';
-              const text = (body.innerText || '').trim();
-              if (text.length > 0) return 'content';
-              const visible = Array.from(body.querySelectorAll('*')).some((element) => {
-                const rect = element.getBoundingClientRect();
-                const style = getComputedStyle(element);
-                return rect.width > 0 && rect.height > 0 &&
-                  style.display !== 'none' && style.visibility !== 'hidden';
-              });
-              return visible ? 'content' : 'blank';
-            })()
-        """.trimIndent()
         const val BLANK_DOCUMENT_SETTLE_MILLIS = 3_000L
         const val UNKNOWN_METHOD = "UNKNOWN"
         const val GET_METHOD = "GET"
@@ -743,4 +693,56 @@ class JuntaWebViewClient(
             ClientAuthTransitionMode.REDIRECT_AFTER_SOURCE,
         )
     }
+}
+
+private data class PreconfirmedInPlaceSource(
+    val authorized: AuthorizedClientAuthTarget,
+    val navigationEpoch: Long,
+    val sourceObserved: Boolean,
+)
+
+private data class PendingInPlaceClientAuth(
+    val authorized: AuthorizedClientAuthTarget,
+    val navigationEpoch: Long,
+    val wasPreconfirmedByUser: Boolean = false,
+)
+
+private val BLANK_DOCUMENT_PROBE = """
+    (() => {
+      const body = document.body;
+      if (!body) return 'blank';
+      const text = (body.innerText || '').trim();
+      if (text.length > 0) return 'content';
+      const visible = Array.from(body.querySelectorAll('*')).some((element) => {
+        const rect = element.getBoundingClientRect();
+        const style = getComputedStyle(element);
+        return rect.width > 0 && rect.height > 0 &&
+          style.display !== 'none' && style.visibility !== 'hidden';
+      });
+      return visible ? 'content' : 'blank';
+    })()
+""".trimIndent()
+
+private fun recordVeaAuthReturnDiagnostic(logger: SanitizedLogger, rawUrl: String) {
+    val uri = runCatching { URI(rawUrl) }.getOrNull()
+        ?.takeIf { it.scheme.equals("https", ignoreCase = true) } ?: return
+    val host = uri.host?.lowercase() ?: return
+    val names = uri.rawQuery?.split('&')
+        ?.mapNotNull { part -> part.substringBefore('=').takeIf(String::isNotEmpty) }
+        ?.toSet().orEmpty()
+    veaAuthStage(host, uri.rawPath, names)?.let { logger.recordPortalCallback(stage = it, host = host) }
+}
+
+private fun veaAuthStage(host: String, path: String?, names: Set<String>): String? = when {
+    host == "api-veaja.cloud.juntadeandalucia.es" && path == "/auth/returnLogin" -> when {
+        names == setOf("resCode") -> "vea-auth-return-rescode"
+        names.isNotEmpty() -> "vea-auth-return-shape-" + names.sorted().joinToString("-")
+        else -> null
+    }
+    host == "veaja.cloud.juntadeandalucia.es" && path == "/authFacade" -> when (names) {
+        setOf("token", "redirectUrl") -> "vea-auth-success"
+        setOf("error", "redirectUrl") -> "vea-auth-error"
+        else -> null
+    }
+    else -> null
 }

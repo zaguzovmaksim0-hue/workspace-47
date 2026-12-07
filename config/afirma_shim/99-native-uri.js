@@ -31,6 +31,7 @@
     bridge.postMessage(JSON.stringify({
       type: "AFIRMA_URI",
       requestId: uriRequestId,
+      documentId: window.FirmaMobileFrameDocumentId || null,
       uri: value
     }));
     return true;

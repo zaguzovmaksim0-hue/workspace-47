@@ -13,6 +13,7 @@ data class WebBridgeMessage(
     val requestId: String,
     val uri: String,
     val sourceOrigin: TrustedOrigin,
+    val documentId: String? = null,
 )
 
 enum class WebMessageErrorCode {
@@ -89,6 +90,7 @@ object WebMessageProtocol {
                 requestId = requestId,
                 uri = rawUri,
                 sourceOrigin = trustedOrigin,
+                documentId = json.opt("documentId") as? String,
             ),
         )
     }

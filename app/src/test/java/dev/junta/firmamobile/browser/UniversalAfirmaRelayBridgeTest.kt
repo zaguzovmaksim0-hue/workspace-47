@@ -32,6 +32,52 @@ class UniversalAfirmaRelayBridgeTest {
     private val handler = UniversalAfirmaRelayHandler(operations) { epoch }
 
     @Test
+    fun queuedPutAndGetCannotAcquireReloadedDocumentEpoch() = runTest {
+        val gate = NativeAfirmaDocumentGate<Any>()
+        val owner = Any()
+        val old = "0123456789abcdef0123456789abcdef"
+        val fresh = "abcdef0123456789abcdef0123456789"
+        assertTrue(gate.commit(gate.probe(), owner, epoch, JSONObject.quote(old)))
+        val queued = listOf(putMessage("old-data"), getMessage()).map {
+            JSONObject(it).put("documentId", old).toString()
+        }
+        val pendingProbe = gate.probe()
+        gate.invalidate()
+        epoch++
+        assertFalse(gate.commit(pendingProbe, owner, epoch, JSONObject.quote(old)))
+        assertFalse(gate.commit(gate.probe(), owner, epoch, JSONObject.quote(old)))
+        suspend fun deliver(raw: String) = handler.handle(
+            raw, PAGE_ORIGIN, true, PAGE_URL, RelayDocumentAdmission(epoch) { gate.matches(owner, epoch, it) },
+        )
+        queued.forEach { assertNull(deliver(it)) }
+        assertTrue(gate.commit(gate.probe(), owner, epoch, JSONObject.quote(fresh)))
+        queued.forEach { assertNull(deliver(it)) }
+        assertFalse(operations.markBlockedCalled)
+        assertFalse(operations.putUploadCalled)
+        assertEquals(0, operations.pollCalls)
+        assertTrue(deliver(JSONObject(putMessage("new-data")).put("documentId", fresh).toString()) != null)
+        assertTrue(deliver(JSONObject(getMessage()).put("documentId", fresh).toString()) != null)
+        assertEquals("new-data", operations.uploadData)
+        assertEquals(1, operations.pollCalls)
+    }
+
+    @Test
+    fun rejectedPreparedOperationWithdrawsOnlyItsOwnExpectation() = runTest {
+        val store = AfirmaRelayStore()
+        val scope = AfirmaRelayStore.Scope(epoch, PAGE_ORIGIN)
+        assertTrue(store.markBlocked(scope, SERVLET))
+        val invocation = resultInvocation()
+        val session = invocation.sessionId
+        val operation = prepareRelayOperation(store, scope, invocation)
+        assertEquals(AfirmaRelayStore.PollResult.Wait, store.poll(scope, session))
+        operation.close()
+        assertEquals(AfirmaRelayStore.PollResult.Pass, store.poll(scope, session))
+        assertTrue(store.expectResult(scope, session))
+        operation.close()
+        assertEquals(AfirmaRelayStore.PollResult.Wait, store.poll(scope, session))
+    }
+
+    @Test
     fun delayedOldEpochInvalidationPreservesNewDocumentRelayState() = runTest {
         val store = AfirmaRelayStore()
         val retired = AfirmaRelayStore.Scope(1L, PAGE_ORIGIN)
@@ -224,6 +270,7 @@ class UniversalAfirmaRelayBridgeTest {
     private class FakeRelayOperations : UniversalAfirmaRelayOperations {
         var markBlockedCalled = false
         var putUploadCalled = false
+        var pollCalls = 0
         var uploadData: String? = null
         var nextPollResult: AfirmaRelayStore.PollResult = AfirmaRelayStore.PollResult.Pass
         var onMarkBlocked: () -> Unit = {}
@@ -240,7 +287,10 @@ class UniversalAfirmaRelayBridgeTest {
         override suspend fun poll(
             scope: AfirmaRelayStore.Scope,
             sessionId: String,
-        ): AfirmaRelayStore.PollResult = nextPollResult
+        ): AfirmaRelayStore.PollResult {
+            pollCalls++
+            return nextPollResult
+        }
 
         override suspend fun putUpload(
             scope: AfirmaRelayStore.Scope,

@@ -160,6 +160,8 @@
       return;
     }
 
+    const documentId = window.FirmaMobileFrameDocumentId;
+    if (typeof documentId !== 'string' || !/^[0-9a-f]{32}$/.test(documentId)) return;
     const rid = ++nextRid;
     const entry = { rid, xhr: this, state, timer: null };
     state.rid = rid;
@@ -167,7 +169,7 @@
     entry.timer = setTimeout(() => settle(entry, null), REPLY_TIMEOUT);
     try {
       bridge.postMessage(JSON.stringify({
-        v: 1, rid, ...state.request
+        v: 1, rid, documentId, ...state.request
       }));
     } catch (_) {
       cancel(state);

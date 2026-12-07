@@ -12,10 +12,16 @@ internal class NativeAfirmaAdmission<Owner : Any>(private val capacity: Int = 12
         val origin: String,
         val page: String = origin,
     )
-    private data class Entry(val origin: String, val digest: String, val transaction: String?)
+    private class Entry<Owner>(
+        val token: Reservation<Owner>,
+        val digest: String,
+        var transaction: String?,
+    ) {
+        val origin: String get() = token.origin
+    }
     private var owner: Owner? = null
     private var epoch = Long.MIN_VALUE
-    private val entries = mutableListOf<Entry>()
+    private val entries = mutableListOf<Entry<Owner>>()
     var reservation: Reservation<Owner>? = null
         private set
     val isPreparing: Boolean get() = reservation != null
@@ -43,7 +49,7 @@ internal class NativeAfirmaAdmission<Owner : Any>(private val capacity: Int = 12
             sameTransaction -> NativeAfirmaOutcome.Rejected
             busy || isPreparing || entries.size >= capacity -> NativeAfirmaOutcome.Rejected
             else -> {
-                entries += Entry(source.origin, digest, transaction)
+                entries += Entry(source, digest, transaction)
                 reservation = source
                 NativeAfirmaOutcome.Consumed
             }
@@ -60,6 +66,25 @@ internal class NativeAfirmaAdmission<Owner : Any>(private val capacity: Int = 12
 
     fun release(token: Reservation<Owner>) {
         if (owns(token)) reservation = null
+    }
+
+    /** Bind the actual response identity, independently of the destructive retrieval key. */
+    fun claimResponse(token: Reservation<Owner>, sessionId: String): Boolean {
+        val entry = entries.singleOrNull { it.token === token } ?: return false
+        val transaction = digest(sessionId)
+        val compatible = entry.transaction == null || entry.transaction == transaction
+        val available = compatible &&
+            entries.none { it !== entry && it.origin == token.origin && it.transaction == transaction }
+        if (available) entry.transaction = transaction
+        return available
+    }
+
+    /** Only an unstarted handoff may roll back its own reservation. */
+    fun rollback(token: Reservation<Owner>) {
+        if (owns(token)) {
+            entries.removeAll { it.token === token }
+            reservation = null
+        }
     }
 
     fun cancelPreparation() {

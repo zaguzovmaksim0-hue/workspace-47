@@ -32,7 +32,7 @@ import org.robolectric.annotation.SQLiteMode
 @ConscryptMode(ConscryptMode.Mode.OFF)
 @GraphicsMode(GraphicsMode.Mode.LEGACY)
 @SQLiteMode(SQLiteMode.Mode.LEGACY)
-class BrowserSecurityRegressionTest {
+class BrowserProfileSecurityRegressionTest {
     private val qaRegistry = SiteProfileRegistry(
         BuiltInSiteProfiles.catalog,
         BuildTrustPolicy.QA,
@@ -67,11 +67,14 @@ class BrowserSecurityRegressionTest {
         )
 
         assertTrue("Browser URL policy must be profile-scoped", "selectedProfileId = selectedServiceId" in screenSource)
-        assertTrue("Navigation policy must be profile-scoped", "JuntaNavigationPolicy(selectedServiceId)" in screenSource)
-        assertTrue("WebView client must receive the scoped policy", "navigationPolicy = navigationPolicy" in screenSource)
+        assertTrue("Navigation policy must be profile-scoped",
+            "JuntaNavigationPolicy(selectedServiceId)" in screenSource)
+        assertTrue("WebView client must receive the scoped policy",
+            "navigationPolicy = navigationPolicy" in screenSource)
         assertTrue("Bridge must receive the selected profile", "profileId = selectedServiceId" in screenSource)
         assertTrue("Bridge origin rules must be profile-scoped", "webMessageOriginRules(profileId)" in bridgeSource)
-        assertFalse("Bridge must not use the global origin-rule union", "JuntaOriginPolicy.webMessageOriginRules," in bridgeSource)
+        assertFalse("Bridge must not use the global origin-rule union",
+            "JuntaOriginPolicy.webMessageOriginRules," in bridgeSource)
         assertTrue("Signing coordinator origin must be selected-profile scoped", "signingOriginFor(" in activitySource)
     }
 
@@ -298,11 +301,11 @@ class BrowserSecurityRegressionTest {
         assertTrue("Public cleanup must lock before fallible browser work",
             publicLock >= 0 && publicLock < epochIndex && publicClear > epochIndex && publicPreferences > publicClear)
         assertTrue(
-            "Closing the certificate session must invalidate the active navigation before deleting profile session state",
+            "Closing the certificate session must invalidate navigation before deleting profile session state",
             epochIndex >= 0 && clearIndex in (epochIndex + 1) until preferenceIndex,
         )
         assertTrue(
-            "Closing the certificate session must clear WebView client-certificate preferences after deleting profile session state",
+            "Closing the certificate session must clear client-certificate preferences after deleting profile state",
             preferenceIndex in (clearIndex + 1) until exitIndex,
         )
         assertTrue(
@@ -333,7 +336,7 @@ class BrowserSecurityRegressionTest {
             "clearCache(true)" in currentSiteBlock,
         )
         assertTrue(
-            "Global clear must remove the WebView resource cache after stopping the initiating view and before global cookie/storage deletion",
+            "Global clear must remove the resource cache after stopping the view and before cookie/storage deletion",
             stopLoadingIndex >= 0 && clearCacheIndex in (stopLoadingIndex + 1) until globalDeletionIndex,
         )
     }
@@ -446,6 +449,52 @@ class BrowserSecurityRegressionTest {
         )
     }
 
+    private fun profile(id: String) = BuiltInSiteProfiles.catalog.profiles.single {
+        it.profileId == ProfileId(id)
+    }
+
+    private fun juntaMessage(): String = JSONObject()
+        .put("type", "MINIAPPLET_SIGN")
+        .put("documentId", DOCUMENT_ID)
+        .put("requestId", REQUEST_ID)
+        .put("dataB64", Base64.getEncoder().encodeToString("payload".encodeToByteArray()))
+        .put("algorithm", "SHA1withRSA")
+        .put("format", "CAdES")
+        .put("extraProperties", "mode=explicit")
+        .toString()
+
+    private fun signingContext(origin: TrustedOrigin, epoch: Long) = SigningContext(
+        profileId = "reg-age-redsara",
+        profileVersion = 1,
+        origin = origin,
+        navigationId = NavigationId(DOCUMENT_ID),
+        navigationEpoch = epoch,
+        observedAt = Instant.parse("2030-01-01T00:00:00Z"),
+    )
+
+    private fun projectFileExists(relativePath: String): Boolean {
+        val userDirectory = requireNotNull(System.getProperty("user.dir")) {
+            "user.dir system property is unavailable"
+        }
+        var directory = File(userDirectory).canonicalFile
+        repeat(8) {
+            if (File(directory, relativePath).isFile) return true
+            directory = directory.parentFile ?: return@repeat
+        }
+        return false
+    }
+
+    private companion object {
+        const val DOCUMENT_ID = "123e4567-e89b-42d3-a456-426614174111"
+        const val REQUEST_ID = "123e4567-e89b-42d3-a456-426614174000"
+    }
+}
+
+@RunWith(RobolectricTestRunner::class)
+@ConscryptMode(ConscryptMode.Mode.OFF)
+@GraphicsMode(GraphicsMode.Mode.LEGACY)
+@SQLiteMode(SQLiteMode.Mode.LEGACY)
+class BrowserSecurityRegressionTest {
     @Test
     fun signingTtlAndReplayPathsUseMonotonicBoundedStateOnly() {
         val pendingSource = projectSource(
@@ -492,8 +541,8 @@ class BrowserSecurityRegressionTest {
     fun legacyUriBridgeCannotBypassTheNativePreparationInterlock() {
         val source = projectSource("app/src/main/java/dev/junta/firmamobile/ui/BrowserScreen.kt")
         val handler = source.substringAfter(
-            "val handleAfirmaRequest: (AfirmaRequest) -> Unit =", missingDelimiterValue = "",
-        ).substringBefore("val portalBusyNow: () -> Boolean =")
+            "fun admitParsedNative(", missingDelimiterValue = "",
+        ).substringBefore("fun advanceNavigationEpoch()")
         assertTrue(
             "Legacy URI notifications must use the current native admission state",
             "operationState(nativeRetrieval.hasPending).blocks(BrowserAdmission.NATIVE_REQUEST)" in handler,
@@ -515,9 +564,16 @@ class BrowserSecurityRegressionTest {
                 BrowserOperationState(setOf(operation)).blocks(BrowserAdmission.NATIVE_REQUEST),
             )
         }
-        assertTrue("Pending URI dialog assignment must be guarded", "if (!busy) pendingRequest = request" in handler)
-        assertTrue("The validated WebMessageBridge URI path must use the guarded handler", "onAfirmaRequest = handleAfirmaRequest" in source)
-        assertTrue("Preparation is canceled on background, not silently restarted", "nativeRetrieval.onBackground()" in source)
+        assertTrue("Reservation must precede every native handoff",
+            handler.indexOf("nativeAdmission.reserve(") in 0 until handler.indexOf("prepareNativeAfirma(token"))
+        assertTrue("Modern GET must use unified admission", "offerNativeAfirma(owner, rawUri, page)" in source)
+        assertTrue("Verified parent must use unified admission", "offerNativeAfirma(owner, raw, page)" in source)
+        assertTrue("Reviewed URI must use unified admission",
+            "offerReviewedNative(request.uri, request.sourceOrigin.serialized)" in source)
+        assertTrue("Reviewed URI must converge on the same handler",
+            "offerNativeAfirma(owner, rawUri, page)" in source.substringAfter("fun offerReviewedNative("))
+        assertTrue("Preparation is canceled on background, not silently restarted",
+            "nativeRetrieval.onBackground()" in source)
     }
 
     @Test
@@ -559,7 +615,8 @@ class BrowserSecurityRegressionTest {
         assertTrue(
             "Renderer, disposal, profile and background paths must use process cleanup",
             "DisposableEffect(selectedServiceId, onCancelSigning, clientCertPreferenceCoordinator)" in screenSource &&
-                "DisposableEffect(selectedServiceId, lifecycleOwner, clientCertPreferenceCoordinator, nativeRetrieval, nativeAfirma)" in screenSource &&
+                ("DisposableEffect(selectedServiceId, lifecycleOwner, clientCertPreferenceCoordinator, " +
+                    "nativeRetrieval, nativeAfirma)") in screenSource &&
                 "Lifecycle.Event.ON_STOP" in screenSource &&
                 "abandonClientAuth" in screenSource,
         )
@@ -689,6 +746,80 @@ class BrowserSecurityRegressionTest {
     }
 
     @Test
+    fun tunnelRouteDiagnosticsRequireActiveSigningRequestOwnership() {
+        val source = projectSource(
+            "app/src/main/java/dev/junta/firmamobile/MainActivity.kt",
+        )
+        val callbackBlock = source
+            .substringAfter(
+                "private fun onTunnelRouteEvent(requestId: UUID, event: TunnelRouteEvent) {",
+                missingDelimiterValue = "",
+            )
+            .substringBefore("\n    private fun activeWebViewMatches")
+
+        val orchestratorSource = projectSource(
+            "app/src/main/java/dev/junta/firmamobile/SigningOrchestrator.kt",
+        )
+        assertTrue(
+            "Tunnel route diagnostics must be emitted only after active request ownership is accepted",
+            callbackBlock.isNotEmpty() &&
+                "if (signing?.onTunnelRouteEvent(requestId, event) == true) {" in callbackBlock &&
+                "signingCoordinator.onTunnelRouteEvent(requestId, event)" in orchestratorSource &&
+                "sanitizedLogger.recordTunnelRouteEvent(event)" in callbackBlock,
+        )
+    }
+
+    @Test
+    fun javascriptDialogsLeaveTheDecisionToTheUserInsteadOfAutoAnswering() {
+        val source = projectSource(
+            "app/src/main/java/dev/junta/firmamobile/browser/JuntaWebChromeClient.kt",
+        )
+        for (name in listOf("onJsAlert", "onJsBeforeUnload", "onJsConfirm", "onJsPrompt")) {
+            val block = source.substringAfter("override fun $name(", missingDelimiterValue = "")
+                .substringBefore("\n    override fun ")
+            assertTrue("$name must delegate the visible decision to WebView", block.contains("): Boolean = false"))
+            assertFalse("$name must not accept for the user", block.contains("result.confirm()"))
+            assertFalse("$name must not cancel for the user", block.contains("result.cancel()"))
+        }
+        // Dialog behavior does not grant camera, microphone, or location access.
+        assertTrue(source.contains("request.deny()"))
+        assertTrue(source.contains("callback.invoke(origin, false, false)"))
+    }
+
+    @Test
+    fun everyStaAdapterUsesItsOwnHostPolicyInsteadOfJuntaDefaultTransport() {
+        val source = projectSource("app/src/main/java/dev/junta/firmamobile/signing/RuntimeSigningAdapters.kt")
+        for (name in listOf("Melilla", "Extremadura", "LaPalma", "Huesca", "Burgos")) {
+            assertTrue("Missing exact host policy for $name", source.contains(
+                "${name}BatchProtocolAdapter(transport = dev.junta.firmamobile.network.StaBatchHttpTransport(" +
+                    "dev.junta.firmamobile.network.${name}BatchUrlPolicy()::validate))"))
+            assertFalse(source.contains("${name}BatchProtocolAdapter(transport = HttpsProfileHttpTransport())"))
+        }
+    }
+
+    @Test
+    fun logoutLocksBeforeFallibleCleanupAndAutomaticPreparationStaysScoped() {
+        val source = projectSource("app/src/main/java/dev/junta/firmamobile/ui/BrowserScreen.kt")
+        val logout = source.substringAfter("        onClearSession = {")
+            .substringBefore("        onDeleteAllBrowserData = {")
+        assertTrue(logout.indexOf("onClearSession()") >= 0)
+        assertTrue(logout.indexOf("onClearSession()") < logout.indexOf("abandonClientAuth()"))
+        assertTrue(logout.contains("clearAllSessionCookies = true"))
+        assertTrue(logout.contains("onExitBrowser()"))
+        val automatic = source.substringAfter("fun beginClientCertPreferenceRecovery()")
+            .substringBefore("fun offerReviewedNative(")
+        assertTrue(automatic.contains("clearProfileSession(profile, webViewCapabilities)"))
+        assertFalse(automatic.contains("clearAllSessionCookies = true"))
+    }
+
+}
+
+@RunWith(RobolectricTestRunner::class)
+@ConscryptMode(ConscryptMode.Mode.OFF)
+@GraphicsMode(GraphicsMode.Mode.LEGACY)
+@SQLiteMode(SQLiteMode.Mode.LEGACY)
+class BrowserBatchSecurityRegressionTest {
+    @Test
     fun browserScreenForwardsMelillaBatchRuntimeCallbacksIntoTheBridge() {
         val source = projectSource(
             "app/src/main/java/dev/junta/firmamobile/ui/BrowserScreen.kt",
@@ -734,13 +865,6 @@ class BrowserSecurityRegressionTest {
         val browserBlock = source
             .substringAfter("BrowserScreen(", missingDelimiterValue = "")
             .substringBefore("\n                        )")
-        val ordinaryPrepareBlock = orchestratorSource
-            .substringAfter("    fun prepareMiniAppletSigning(", missingDelimiterValue = "")
-            .substringBefore("\n    fun confirmSigning")
-        val batchPrepareBlock = orchestratorSource
-            .substringAfter("    fun prepareMelillaBatchSigning(", missingDelimiterValue = "")
-            .substringBefore("\n    fun confirmSigning")
-
         assertTrue(
             "The Activity-owned signing orchestrator must own a dedicated Melilla batch coordinator",
             "private val batchSigningCoordinator: BatchSigningCoordinator" in orchestratorSource &&
@@ -749,7 +873,8 @@ class BrowserSecurityRegressionTest {
         )
         assertTrue(
             "Melilla batch protocol must use the existing direct HTTPS transport stack",
-            "MelillaBatchProtocolAdapter(transport = dev.junta.firmamobile.network.StaBatchHttpTransport(dev.junta.firmamobile.network.MelillaBatchUrlPolicy()::validate))" in adaptersSource,
+            ("MelillaBatchProtocolAdapter(transport = dev.junta.firmamobile.network.StaBatchHttpTransport(" +
+                "dev.junta.firmamobile.network.MelillaBatchUrlPolicy()::validate))") in adaptersSource,
         )
         val routesSource = projectSource(
             "app/src/main/java/dev/junta/firmamobile/browser/BatchBridgeSigningRoutes.kt",
@@ -765,6 +890,20 @@ class BrowserSecurityRegressionTest {
                 "onMelillaBatchRequest = ::prepareMelillaBatchSigning" in browserBlock &&
                 "onMelillaBatchCancel = { requestId ->" in browserBlock,
         )
+    }
+
+    @Test
+    fun melillaAndOrdinarySigningUseSharedOwnershipAndCancellation() {
+        val source = projectSource("app/src/main/java/dev/junta/firmamobile/MainActivity.kt")
+        val orchestratorSource = projectSource("app/src/main/java/dev/junta/firmamobile/SigningOrchestrator.kt")
+        val browserBlock = source.substringAfter("BrowserScreen(", missingDelimiterValue = "")
+            .substringBefore("\n                        )")
+        val ordinaryPrepareBlock = orchestratorSource
+            .substringAfter("    fun prepareMiniAppletSigning(", missingDelimiterValue = "")
+            .substringBefore("\n    fun confirmSigning")
+        val batchPrepareBlock = orchestratorSource
+            .substringAfter("    fun prepareMelillaBatchSigning(", missingDelimiterValue = "")
+            .substringBefore("\n    fun confirmSigning")
         assertTrue(
             "Ordinary signing must claim shared ownership before coordinator prepare",
             ordinaryPrepareBlock.isNotEmpty() &&
@@ -840,9 +979,6 @@ class BrowserSecurityRegressionTest {
         val source = projectSource(
             "app/src/main/java/dev/junta/firmamobile/MainActivity.kt",
         )
-        val moduleSource = projectSource(
-            "app/src/main/java/dev/junta/firmamobile/signing/SigningModule.kt",
-        )
         val adaptersSource = projectSource(
             "app/src/main/java/dev/junta/firmamobile/signing/RuntimeSigningAdapters.kt",
         )
@@ -852,57 +988,73 @@ class BrowserSecurityRegressionTest {
         val coordinatorBlock = source
             .substringAfter("batchSigningCoordinator = signingModule.batch(", missingDelimiterValue = "")
             .substringBefore("\n        )")
-        val moduleBatchBlock = moduleSource
-            .substringAfter("    fun batch(", missingDelimiterValue = "")
-            .substringBefore("\n    }")
-        val moduleCoordinatorBlock = moduleBatchBlock
-            .substringAfter("return BatchSigningCoordinator(", missingDelimiterValue = "")
-            .substringBefore("\n        )")
         val routesSource = projectSource(
             "app/src/main/java/dev/junta/firmamobile/browser/BatchBridgeSigningRoutes.kt",
         )
-        val orchestratorSource = projectSource(
-            "app/src/main/java/dev/junta/firmamobile/SigningOrchestrator.kt",
-        )
-        val batchPrepareBlock = orchestratorSource
-            .substringAfter("    fun prepareMelillaBatchSigning(", missingDelimiterValue = "")
-            .substringBefore("\n    fun confirmSigning")
-
         assertTrue(
             "The batch routes must own a distinct Extremadura normalizer and reply sink",
             "ExtremaduraBatchBridgeAdapter.PROFILE_ID to\n" +
-                "            ExtremaduraBatchSigningAdapter(registry).let { Route(it::normalize, it::replySink) }" in routesSource,
+                "            ExtremaduraBatchSigningAdapter(registry).let { " +
+                "Route(it::normalize, it::replySink) }" in routesSource,
         )
         assertTrue(
             "Runtime adapters must create fixed Melilla and Extremadura STA protocol adapters over HTTPS transport",
-            "MelillaBatchProtocolAdapter(transport = dev.junta.firmamobile.network.StaBatchHttpTransport(dev.junta.firmamobile.network.MelillaBatchUrlPolicy()::validate))" in adaptersSource &&
-                "ExtremaduraBatchProtocolAdapter(transport = dev.junta.firmamobile.network.StaBatchHttpTransport(dev.junta.firmamobile.network.ExtremaduraBatchUrlPolicy()::validate))" in adaptersSource,
+            ("MelillaBatchProtocolAdapter(transport = dev.junta.firmamobile.network.StaBatchHttpTransport(" +
+                "dev.junta.firmamobile.network.MelillaBatchUrlPolicy()::validate))") in adaptersSource &&
+                ("ExtremaduraBatchProtocolAdapter(transport = dev.junta.firmamobile.network.StaBatchHttpTransport(" +
+                    "dev.junta.firmamobile.network.ExtremaduraBatchUrlPolicy()::validate))") in adaptersSource,
         )
         assertTrue(
             "MainActivity must assemble batch signing through its owned module and active profile registry",
             moduleBlock.isNotEmpty() &&
                 coordinatorBlock.isNotEmpty() &&
                 "certificateSession = app.certificateSession" in moduleBlock &&
-                "scope = lifecycleScope" in moduleBlock &&
-                "currentOrigin = { currentSigningOrigin() }" in coordinatorBlock &&
+                "scope = lifecycleScope" in moduleBlock,
+        )
+        assertTrue(
+            "Batch coordinator must use the current origin and navigation epoch",
+            "currentOrigin = { currentSigningOrigin() }" in coordinatorBlock &&
                 "currentNavigationEpoch = { currentNavigationEpoch }" in coordinatorBlock &&
                 "profileDisplayName = melillaProfile.displayName" in coordinatorBlock &&
                 "compatibilityStatus = melillaProfile.compatibilityStatus" in coordinatorBlock &&
                 "profileRegistry = BuiltInSiteProfiles.runtimeRegistry" in coordinatorBlock,
         )
+    }
+
+    @Test
+    fun extremaduraCoordinatorBindsAdaptersAndMetadata() {
+        val moduleSource = projectSource("app/src/main/java/dev/junta/firmamobile/signing/SigningModule.kt")
+        val moduleBatchBlock = moduleSource.substringAfter("    fun batch(", missingDelimiterValue = "")
+            .substringBefore("\n    }")
+        val moduleCoordinatorBlock = moduleBatchBlock
+            .substringAfter("return BatchSigningCoordinator(", missingDelimiterValue = "")
+            .substringBefore("\n        )")
         assertTrue(
             "The batch coordinator must resolve its adapters and bind confirmation metadata to the active profile",
             moduleCoordinatorBlock.isNotEmpty() &&
                 "val adapters = RuntimeSigningAdapters.batch(onLugoStage = onLugoStage)" in moduleBatchBlock &&
                 "certificateSession = certificateSession" in moduleCoordinatorBlock &&
                 "adapter = checkNotNull(adapters.resolve(MelillaBatchProtocolAdapter.ID))" in moduleCoordinatorBlock &&
-                "adapterResolver = adapters::resolve" in moduleCoordinatorBlock &&
-                "currentOrigin = currentOrigin" in moduleCoordinatorBlock &&
+                "adapterResolver = adapters::resolve" in moduleCoordinatorBlock,
+        )
+        assertTrue(
+            "Batch coordinator must bind current profile and navigation metadata",
+            "currentOrigin = currentOrigin" in moduleCoordinatorBlock &&
                 "currentNavigationEpoch = currentNavigationEpoch" in moduleCoordinatorBlock &&
                 "profileDisplayName = profileDisplayName" in moduleCoordinatorBlock &&
                 "compatibilityStatus = compatibilityStatus" in moduleCoordinatorBlock &&
                 "profileRegistry = profileRegistry" in moduleCoordinatorBlock,
         )
+    }
+
+    @Test
+    fun extremaduraRoutesAndOwnershipUseExactProfile() {
+        val source = projectSource("app/src/main/java/dev/junta/firmamobile/MainActivity.kt")
+        val routesSource = projectSource("app/src/main/java/dev/junta/firmamobile/browser/BatchBridgeSigningRoutes.kt")
+        val orchestratorSource = projectSource("app/src/main/java/dev/junta/firmamobile/SigningOrchestrator.kt")
+        val batchPrepareBlock = orchestratorSource
+            .substringAfter("    fun prepareMelillaBatchSigning(", missingDelimiterValue = "")
+            .substringBefore("\n    fun confirmSigning")
         assertTrue(
             "Melilla and Extremadura normalizers must use the same active profile registry",
             "batchBridgeRoutes = signingModule.batchBridgeRoutes(BuiltInSiteProfiles.runtimeRegistry)" in source &&
@@ -928,120 +1080,17 @@ class BrowserSecurityRegressionTest {
         )
     }
 
-    @Test
-    fun tunnelRouteDiagnosticsRequireActiveSigningRequestOwnership() {
-        val source = projectSource(
-            "app/src/main/java/dev/junta/firmamobile/MainActivity.kt",
-        )
-        val callbackBlock = source
-            .substringAfter(
-                "private fun onTunnelRouteEvent(requestId: UUID, event: TunnelRouteEvent) {",
-                missingDelimiterValue = "",
-            )
-            .substringBefore("\n    private fun activeWebViewMatches")
+}
 
-        val orchestratorSource = projectSource(
-            "app/src/main/java/dev/junta/firmamobile/SigningOrchestrator.kt",
-        )
-        assertTrue(
-            "Tunnel route diagnostics must be emitted only after active request ownership is accepted",
-            callbackBlock.isNotEmpty() &&
-                "if (signing?.onTunnelRouteEvent(requestId, event) == true) {" in callbackBlock &&
-                "signingCoordinator.onTunnelRouteEvent(requestId, event)" in orchestratorSource &&
-                "sanitizedLogger.recordTunnelRouteEvent(event)" in callbackBlock,
-        )
+private fun projectSource(relativePath: String): String {
+    val userDirectory = requireNotNull(System.getProperty("user.dir")) {
+        "user.dir system property is unavailable"
     }
-
-    @Test
-    fun javascriptDialogsLeaveTheDecisionToTheUserInsteadOfAutoAnswering() {
-        val source = projectSource(
-            "app/src/main/java/dev/junta/firmamobile/browser/JuntaWebChromeClient.kt",
-        )
-        for (name in listOf("onJsAlert", "onJsBeforeUnload", "onJsConfirm", "onJsPrompt")) {
-            val block = source.substringAfter("override fun $name(", missingDelimiterValue = "")
-                .substringBefore("\n    override fun ")
-            assertTrue("$name must delegate the visible decision to WebView", block.contains("): Boolean = false"))
-            assertFalse("$name must not accept for the user", block.contains("result.confirm()"))
-            assertFalse("$name must not cancel for the user", block.contains("result.cancel()"))
-        }
-        // Dialog behavior does not grant camera, microphone, or location access.
-        assertTrue(source.contains("request.deny()"))
-        assertTrue(source.contains("callback.invoke(origin, false, false)"))
+    var directory = File(userDirectory).canonicalFile
+    repeat(8) {
+        val candidate = File(directory, relativePath)
+        if (candidate.isFile) return candidate.readText()
+        directory = directory.parentFile ?: return@repeat
     }
-
-    @Test
-    fun everyStaAdapterUsesItsOwnHostPolicyInsteadOfJuntaDefaultTransport() {
-        val source = projectSource("app/src/main/java/dev/junta/firmamobile/signing/RuntimeSigningAdapters.kt")
-        for (name in listOf("Melilla", "Extremadura", "LaPalma", "Huesca", "Burgos")) {
-            assertTrue("Missing exact host policy for $name", source.contains(
-                "${name}BatchProtocolAdapter(transport = dev.junta.firmamobile.network.StaBatchHttpTransport(dev.junta.firmamobile.network.${name}BatchUrlPolicy()::validate))"))
-            assertFalse(source.contains("${name}BatchProtocolAdapter(transport = HttpsProfileHttpTransport())"))
-        }
-    }
-
-    @Test
-    fun logoutLocksBeforeFallibleCleanupAndAutomaticPreparationStaysScoped() {
-        val source = projectSource("app/src/main/java/dev/junta/firmamobile/ui/BrowserScreen.kt")
-        val logout = source.substringAfter("        onClearSession = {").substringBefore("        onDeleteAllBrowserData = {")
-        assertTrue(logout.indexOf("onClearSession()") >= 0)
-        assertTrue(logout.indexOf("onClearSession()") < logout.indexOf("abandonClientAuth()"))
-        assertTrue(logout.contains("clearAllSessionCookies = true"))
-        assertTrue(logout.contains("onExitBrowser()"))
-        val automatic = source.substringAfter("fun beginClientCertPreferenceRecovery()").substringBefore("val handleAfirmaRequest")
-        assertTrue(automatic.contains("clearProfileSession(profile, webViewCapabilities)"))
-        assertFalse(automatic.contains("clearAllSessionCookies = true"))
-    }
-
-    private fun profile(id: String) = BuiltInSiteProfiles.catalog.profiles.single {
-        it.profileId == ProfileId(id)
-    }
-
-    private fun juntaMessage(): String = JSONObject()
-        .put("type", "MINIAPPLET_SIGN")
-        .put("documentId", DOCUMENT_ID)
-        .put("requestId", REQUEST_ID)
-        .put("dataB64", Base64.getEncoder().encodeToString("payload".encodeToByteArray()))
-        .put("algorithm", "SHA1withRSA")
-        .put("format", "CAdES")
-        .put("extraProperties", "mode=explicit")
-        .toString()
-
-    private fun signingContext(origin: TrustedOrigin, epoch: Long) = SigningContext(
-        profileId = "reg-age-redsara",
-        profileVersion = 1,
-        origin = origin,
-        navigationId = NavigationId(DOCUMENT_ID),
-        navigationEpoch = epoch,
-        observedAt = Instant.parse("2030-01-01T00:00:00Z"),
-    )
-
-    private fun projectFileExists(relativePath: String): Boolean {
-        val userDirectory = requireNotNull(System.getProperty("user.dir")) {
-            "user.dir system property is unavailable"
-        }
-        var directory = File(userDirectory).canonicalFile
-        repeat(8) {
-            if (File(directory, relativePath).isFile) return true
-            directory = directory.parentFile ?: return@repeat
-        }
-        return false
-    }
-
-    private fun projectSource(relativePath: String): String {
-        val userDirectory = requireNotNull(System.getProperty("user.dir")) {
-            "user.dir system property is unavailable"
-        }
-        var directory = File(userDirectory).canonicalFile
-        repeat(8) {
-            val candidate = File(directory, relativePath)
-            if (candidate.isFile) return candidate.readText()
-            directory = directory.parentFile ?: return@repeat
-        }
-        error("Project source not found: $relativePath")
-    }
-
-    private companion object {
-        const val DOCUMENT_ID = "123e4567-e89b-42d3-a456-426614174111"
-        const val REQUEST_ID = "123e4567-e89b-42d3-a456-426614174000"
-    }
+    error("Project source not found: $relativePath")
 }

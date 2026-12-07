@@ -8,6 +8,65 @@ import org.junit.Test
 
 class NativeAfirmaAdmissionTest {
     @Test
+    fun deferredResponseClaimsSessionBeforeInlineCanReuseIt() {
+        val owner = Any()
+        val gate = NativeAfirmaAdmission<Any>()
+        val deferred = NativeAfirmaAdmission.Reservation(owner, 1, "https://portal.example")
+        val inline = NativeAfirmaAdmission.Reservation(owner, 1, deferred.origin)
+        assertEquals(NativeAfirmaOutcome.Consumed, gate.reserve(deferred, "file=A", null, true, false))
+        gate.release(deferred)
+        assertTrue(gate.claimResponse(deferred, "response"))
+        assertEquals(NativeAfirmaOutcome.Rejected, gate.reserve(inline, "id=response", "response", true, false))
+        val next = NativeAfirmaAdmission.Reservation(owner, 2, deferred.origin)
+        assertEquals(NativeAfirmaOutcome.Consumed, gate.reserve(next, "id=response", "response", true, false))
+        assertFalse(gate.claimResponse(deferred, "response"))
+    }
+
+    @Test
+    fun inlineResponseCannotBeReclaimedByDeferredRetrieval() {
+        val gate = NativeAfirmaAdmission<Any>()
+        val owner = Any()
+        val inline = NativeAfirmaAdmission.Reservation(owner, 1, "https://portal.example")
+        val deferred = NativeAfirmaAdmission.Reservation(owner, 1, inline.origin)
+        assertEquals(NativeAfirmaOutcome.Consumed, gate.reserve(inline, "id=response", "response", true, false))
+        gate.release(inline)
+        assertEquals(NativeAfirmaOutcome.Consumed, gate.reserve(deferred, "file=A", null, true, false))
+        assertFalse(gate.claimResponse(deferred, "response"))
+    }
+
+    @Test
+    fun differentFilesCannotClaimSameResponseAndExplicitIdCannotChange() {
+        val gate = NativeAfirmaAdmission<Any>()
+        val owner = Any()
+        val first = NativeAfirmaAdmission.Reservation(owner, 1, "https://portal.example")
+        val second = NativeAfirmaAdmission.Reservation(owner, 1, first.origin)
+        val third = NativeAfirmaAdmission.Reservation(owner, 1, first.origin)
+        assertEquals(NativeAfirmaOutcome.Consumed, gate.reserve(first, "file=A", null, true, false))
+        gate.release(first)
+        assertTrue(gate.claimResponse(first, "response"))
+        assertEquals(NativeAfirmaOutcome.Consumed, gate.reserve(second, "file=B", null, true, false))
+        gate.release(second)
+        assertFalse(gate.claimResponse(second, "response"))
+        assertEquals(NativeAfirmaOutcome.Consumed, gate.reserve(third, "file=C", "expected", true, false))
+        assertFalse(gate.claimResponse(third, "different"))
+        assertTrue(gate.claimResponse(third, "expected"))
+    }
+
+    @Test
+    fun failedSynchronousHandoffCanRetryButConsumedAttemptCannot() {
+        val gate = NativeAfirmaAdmission<Any>()
+        val first = NativeAfirmaAdmission.Reservation(Any(), 1, "https://portal.example")
+        val next = NativeAfirmaAdmission.Reservation(first.owner, first.epoch, first.origin)
+        assertEquals(NativeAfirmaOutcome.Consumed, gate.reserve(first, "uri", "session", true, false))
+        gate.rollback(first)
+        assertEquals(0, gate.size)
+        assertEquals(NativeAfirmaOutcome.Consumed, gate.reserve(next, "uri", "session", true, false))
+        gate.rollback(first)
+        gate.release(next)
+        assertEquals(NativeAfirmaOutcome.Duplicate, gate.reserve(first, "uri", "session", true, false))
+    }
+
+    @Test
     fun seededConcurrentDeliveryPermutationsKeepOneReservationAndTombstone() {
         val random = Random(0xAF17)
         repeat(500) { iteration ->
