@@ -8,4 +8,5 @@
     <string name="catalog_filter_favorites_empty">Ez dago bat datorren gogokorik. Erabili izarra.</string>
     <string name="catalog_filter_recent_empty">Ez dago bat datorren azken ataririk. Ireki bat.</string>
     <string name="catalog_filter_reset">Erakutsi atari guztiak</string>
+    <string name="catalog_destination_host">Hemen irekiko da: %1$s</string>
 </resources>

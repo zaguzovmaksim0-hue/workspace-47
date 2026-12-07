@@ -246,7 +246,7 @@ class PortalCatalogScreenTest {
         }
         val byKind = primary.associateBy { it.kind }
 
-        assertEquals(183, items.size)
+        assertEquals(182, items.size)
         assertEquals(15, byKind.getValue(PortalCatalogSectionKind.SELECTED_REGION).items.size)
         assertEquals(83, byKind.getValue(PortalCatalogSectionKind.NATIONAL).items.size)
         assertEquals(85, byKind.getValue(PortalCatalogSectionKind.OTHER_REGIONS).items.size)

@@ -29,6 +29,12 @@ LEVELS = {
     "OTRA_INSTITUCION_PUBLICA": "PUBLIC_INSTITUTION",
 }
 
+# Historical evidence stays in the inventory. Archive the time-limited procedure by its
+# exact address, not the ministry or profile: a future procedure can use the same portal ID.
+ARCHIVED_ENTRY_URLS = frozenset({
+    "https://www.educacionfpydeportes.gob.es/servicios-al-ciudadano/catalogo/general/"
+    "20/203317/italia/laboral-liceo-cervantes-roma-2026.html",  # Closed 13 April 2026.
+})
 MIN_INVENTORY_RECORDS = 182
 SITE_PROFILE_ROOT_KEYS = {"schemaVersion", "catalogVersion", "profiles"}
 
@@ -322,8 +328,9 @@ def generate(source: Path, profiles_source: Path) -> dict[str, object]:
             f"expected at least {MIN_INVENTORY_RECORDS} inventory records, found {len(records)}"
         )
     profiles = _site_profiles(profiles_source)
-    profile_bindings = _profile_bindings(records, profiles)
-    entries = [_entry(record, profile_bindings) for record in records]
+    active_records = [record for record in records if record["entry_url"] not in ARCHIVED_ENTRY_URLS]
+    profile_bindings = _profile_bindings(active_records, profiles)
+    entries = [_entry(record, profile_bindings) for record in active_records]
 
     for field in ("portalId", "inventoryId", "entryUrl"):
         values = [entry[field] for entry in entries]

@@ -119,7 +119,11 @@ data class PublicPortalEntry(
     val evidenceIds: Set<String>,
     val reviewedOn: LocalDate?,
     val limitations: String,
-)
+) {
+    /** This bundled destination is shared by the card and both navigation paths. */
+    val destinationUrl: URI get() = launchUrl ?: entryUrl
+    val hasDelegatedHost: Boolean get() = !entryUrl.host.equals(destinationUrl.host, ignoreCase = true)
+}
 
 /** Public catalog support state, deliberately separate from the profile evidence lifecycle. */
 enum class PortalSupportStatus {
@@ -172,6 +176,8 @@ data class PortalCatalogItem(
     val regionCode: PortalRegionCode = PortalRegionCode.SPAIN,
     val opensWithoutProfile: Boolean = false,
     val lastVerifiedOn: LocalDate? = null,
+    /** Presentation only: navigation re-resolves this card by its bundled ID and entry URL. */
+    val destinationUrl: URI = entryUrl,
 ) {
     /** Opening a public page is independent of active profile capabilities. */
     val canOpen: Boolean get() = isEnabled || opensWithoutProfile

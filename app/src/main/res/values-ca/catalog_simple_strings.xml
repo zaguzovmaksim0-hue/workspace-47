@@ -8,4 +8,5 @@
     <string name="catalog_filter_favorites_empty">Cap preferit coincideix. Utilitza l’estrella.</string>
     <string name="catalog_filter_recent_empty">Cap recent coincideix. Obre un portal.</string>
     <string name="catalog_filter_reset">Mostra tots els portals</string>
+    <string name="catalog_destination_host">S’obrirà %1$s</string>
 </resources>

@@ -75,6 +75,17 @@ class CatalogSimplicityTest {
         }
     }
 
+    @Test fun delegatedCardShowsTheActualHostBeforeTap() {
+        val sepe = repo.portals().single { it.portalId == PortalId("sepe-sede") }
+        val destination = checkNotNull(repo.resolveOpenTarget(sepe))
+        val label = org.robolectric.RuntimeEnvironment.getApplication()
+            .getString(dev.junta.firmamobile.R.string.catalog_destination_host, destination.entryUrl.host)
+        rule.setContent { JuntaFirmaTheme { CatalogPortalCard(sepe, false, {}, {}) } }
+        rule.onNodeWithText(sepe.displayName, useUnmergedTree = true).assertIsDisplayed()
+        rule.onNodeWithText(label, useUnmergedTree = true).assertIsDisplayed()
+        rule.onNodeWithText(sepe.entryUrl.host, useUnmergedTree = true).assertDoesNotExist()
+    }
+
     @Test fun cardHasNoLongPressOrOptionsAction() {
         showOne()
         scrollToCard()
@@ -209,7 +220,7 @@ class CatalogSimplicityTest {
         val lastPortalTag = "catalog-open-${repo.portals().last().portalId.value}"
         rule.onNodeWithTag("catalog-list").performScrollToNode(hasTestTag(lastPortalTag))
         val composed = rule.onAllNodes(cards, useUnmergedTree = true).fetchSemanticsNodes().size
-        assertTrue("183 catalog rows must remain lazy; composed=$composed", composed in 1..24)
+        assertTrue("The full catalog must remain lazy; composed=$composed", composed in 1..24)
     }
 
     @Test fun onePrimaryButtonFitsANarrowCardWithLargeText() {

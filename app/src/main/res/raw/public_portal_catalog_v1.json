@@ -1868,35 +1868,6 @@
       "limitations": "Contrato exacto de la rama local Firmar y Enviar implementado en QA y pendiente de E2E físico; la autenticación eIdentifier usa certificado TLS por separado y Cl@veFirma no se infiere ni se implementa."
     },
     {
-      "portalId": "age-ministerio-de-educacion-formacion-profesional-y-deportes",
-      "inventoryId": "ES-PUB-0066",
-      "profileId": "reg-age-redsara",
-      "displayName": "Proceso selectivo Liceo Cervantes Roma 2026 — vía REG",
-      "organization": "Ministerio de Educación, Formación Profesional y Deportes",
-      "governmentLevel": "STATE",
-      "regionCode": "ES",
-      "territory": "España",
-      "purpose": "La ficha oficial del proceso selectivo 2026 documenta que la presentación telemática se realiza a través del Registro Electrónico General de la AGE; el plazo de solicitudes de esa convocatoria ya está finalizado.",
-      "entryUrl": "https://www.educacionfpydeportes.gob.es/servicios-al-ciudadano/catalogo/general/20/203317/italia/laboral-liceo-cervantes-roma-2026.html",
-      "launchUrl": "https://reg.redsara.es/es/",
-      "observedMechanisms": [
-        "CERTIFICATE_ACCESS",
-        "ELECTRONIC_SIGNATURE"
-      ],
-      "observedSignatureFormats": [],
-      "protocolFamily": "DELEGACION_REG_AGE",
-      "catalogStatus": "E2E_PENDING",
-      "inventoryStatus": "IMPLEMENTED_NOT_E2E",
-      "discoveryState": "REVIEWED",
-      "evidenceIds": [
-        "D11",
-        "EDU-REG-2026-08-17",
-        "P14"
-      ],
-      "reviewedOn": "2026-08-17",
-      "limitations": "Alias QA-only al perfil existente reg-age-redsara por igualdad exacta del launch URL publicado; se conserva la ficha ministerial como entry URL, no se amplía la confianza de firma al origen www.educacionfpydeportes.gob.es y no se realizó E2E físico."
-    },
-    {
       "portalId": "age-ministerio-de-igualdad",
       "inventoryId": "ES-PUB-0067",
       "profileId": "reg-age-redsara",

@@ -152,14 +152,13 @@ private fun CatalogPortalTexts(portal: PortalCatalogItem, ink: Color, modifier: 
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
-        portal.entryUrl.host?.let { host ->
+        portal.destinationUrl.host?.let { host ->
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = host.removePrefix("www."),
+                text = if (host.equals(portal.entryUrl.host, ignoreCase = true)) host
+                    else stringResource(R.string.catalog_destination_host, host),
                 color = JuntaMutedInk,
                 style = firmaMono(12.sp),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
             )
         }
         CatalogPortalVerifiedLine(portal)
