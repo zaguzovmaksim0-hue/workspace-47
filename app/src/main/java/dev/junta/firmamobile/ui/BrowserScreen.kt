@@ -1218,6 +1218,7 @@ fun BrowserScreen(
 
             override fun onTopLevelNavigationStarted(url: String) {
                 nativeDocumentGate.invalidate()
+                activePopup?.transport?.invalidateDownloads()
                 ifefWarmupController.onNavigationStarted(url, navigationEpoch.longValue)
                 val inPlaceHandler = inPlaceClientAuthHandlerRef.get()
                 val continuingConfirmedClientAuth =
@@ -1539,6 +1540,8 @@ fun BrowserScreen(
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_PAUSE && activePopup?.requiresConfirmation == true) closePopup()
             if (event == Lifecycle.Event.ON_STOP) {
+                popupTransport?.invalidateDownloads()
+                activePopup?.transport?.invalidateDownloads()
                 wasBackgrounded = true
                 val expectedReturn = popupStack.externalReturn.onStop(currentMayRetainExternalReturn)
                 if (!expectedReturn) closePopup()
@@ -1804,7 +1807,11 @@ fun BrowserScreen(
                                     }
                                 ) {
                                     popupLease.release(token)
+                                    transfer.cancel()
                                     return@popupRequest false
+                                }
+                                transfer.prepareDownloads(navigationEpoch.longValue) {
+                                    navigationEpoch.longValue.takeIf { popupLease.isCurrent(token) }
                                 }
                                 activePopup = BrowserPopupState(
                                     token, URI("https", null, page.host, page.port, null, null, null), transfer, frame,

@@ -7,6 +7,7 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import dev.junta.firmamobile.BuildConfig
+import dev.junta.firmamobile.browser.download.PopupDownloadProvenance
 
 @SuppressLint("SetJavaScriptEnabled")
 class TrustedJuntaWebView(context: Context) : WebView(context) {
@@ -22,7 +23,9 @@ class TrustedJuntaWebView(context: Context) : WebView(context) {
     override fun setWebViewClient(client: WebViewClient) {
         httpAuthClient?.close()
         downloads.clear()
-        val wrapped = HttpAuthWebViewClient(client, downloads::observe)
+        val wrapped = HttpAuthWebViewClient(
+            client, downloads::observe, downloads::observePopup, downloads::invalidatePopup,
+        )
         httpAuthClient = wrapped
         super.setWebViewClient(wrapped)
     }
@@ -81,6 +84,10 @@ class TrustedJuntaWebView(context: Context) : WebView(context) {
 
     fun setDocumentDownloadLauncher(canRespond: () -> Boolean, launch: ((WebView, android.content.Intent) -> Boolean)?) {
         downloads.configure(canRespond, launch)
+    }
+
+    internal fun bindPopupDownloadProvenance(provenance: PopupDownloadProvenance<WebView>, currentEpoch: () -> Long?) {
+        downloads.bindPopup(provenance, currentEpoch)
     }
 
     /** [identity] returns the certificate session for a download endpoint, or null. */
