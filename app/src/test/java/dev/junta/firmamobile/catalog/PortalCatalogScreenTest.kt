@@ -36,6 +36,7 @@ import dev.junta.firmamobile.profile.BuildTrustPolicy
 import dev.junta.firmamobile.profile.BuiltInSiteProfiles
 import dev.junta.firmamobile.profile.SiteProfileRegistry
 import dev.junta.firmamobile.ui.theme.JuntaFirmaTheme
+import kotlin.random.Random
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -246,14 +247,41 @@ class PortalCatalogScreenTest {
         }
         val byKind = primary.associateBy { it.kind }
 
-        assertEquals(183, items.size)
+        assertEquals(182, items.size)
         assertEquals(15, byKind.getValue(PortalCatalogSectionKind.SELECTED_REGION).items.size)
-        assertEquals(83, byKind.getValue(PortalCatalogSectionKind.NATIONAL).items.size)
+        assertEquals(82, byKind.getValue(PortalCatalogSectionKind.NATIONAL).items.size)
         assertEquals(85, byKind.getValue(PortalCatalogSectionKind.OTHER_REGIONS).items.size)
 
         val visiblePortalIds = primary.flatMap { it.items }.map { it.portalId }
         assertEquals(items.size, visiblePortalIds.size)
         assertEquals(items.map { it.portalId }.toSet(), visiblePortalIds.toSet())
+    }
+
+    @Test
+    fun `seeded personalized catalog partitions every service in every territory`() {
+        val random = Random(20261207)
+        val items = repository.portals()
+        for (region in PortalRegionCode.selectableRegions.shuffled(random)) {
+            for (searching in listOf(false, true)) {
+                val shuffled = items.shuffled(random)
+                val sections = buildPersonalizedPortalSections(
+                    items = shuffled,
+                    selectedRegion = region,
+                    favoritePortalIds = emptySet(),
+                    recentPortalIds = emptyList(),
+                    searching = searching,
+                ).associateBy { it.kind }
+                assertEquals(shuffled.filter { it.regionCode == region },
+                    sections.getValue(PortalCatalogSectionKind.SELECTED_REGION).items)
+                assertEquals(shuffled.filter { it.regionCode == PortalRegionCode.SPAIN },
+                    sections.getValue(PortalCatalogSectionKind.NATIONAL).items)
+                assertEquals(shuffled.filter { it.regionCode != region && it.regionCode != PortalRegionCode.SPAIN },
+                    sections.getValue(PortalCatalogSectionKind.OTHER_REGIONS).items)
+                val visible = sections.values.flatMap { it.items }.map { it.portalId }
+                assertEquals(items.size, visible.size)
+                assertEquals(items.map { it.portalId }.toSet(), visible.toSet())
+            }
+        }
     }
 
     @Test

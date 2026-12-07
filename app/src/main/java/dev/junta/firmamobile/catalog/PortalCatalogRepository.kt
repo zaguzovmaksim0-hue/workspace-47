@@ -28,10 +28,14 @@ class PortalCatalogRepository(
     // Synchronised lazy initialization also permits the view-model worker path.
     private val resolvedItems by lazy { publicCatalog.entries.map(::resolve) }
     private val searchIndex by lazy {
-        val aliases = publicCatalog.entries.associate { it.portalId to it.displayName }
+        val names = publicCatalog.entries.associate { it.portalId to it.displayName }
+        val profileNames = profileCatalog.profiles.associate { it.profileId to it.displayName }
         CatalogSearchIndex(resolvedItems.map { item ->
-            CatalogSearchIndex.Row(item.portalId.value, item.regionCode.ordinal, item.displayName,
-                listOf(aliases[item.portalId].orEmpty(), item.displayName, item.organization, item.territory, item.purpose), item)
+            val fields = listOfNotNull(
+                names[item.portalId], item.profileId?.let(profileNames::get), item.displayName,
+                item.organization, item.territory, item.purpose,
+            ) + catalogSearchAliases(item.portalId)
+            CatalogSearchIndex.Row(item.portalId.value, item.regionCode.ordinal, item.displayName, fields, item)
         })
     }
 
@@ -60,7 +64,7 @@ class PortalCatalogRepository(
 
         val profileId = metadata.profileId ?: return null
         val activeProfile = registry.profile(profileId) ?: return null
-        val effectiveLaunchUrl = metadata.launchUrl ?: metadata.entryUrl
+        val effectiveLaunchUrl = metadata.destinationUrl
         if (activeProfile.startUrl.toASCIIString() != effectiveLaunchUrl.toASCIIString()) return null
         val resolved = registry.resolveForProfile(profileId, effectiveLaunchUrl) ?: return null
         if (resolved.profile.profileId != profileId) return null
@@ -82,7 +86,7 @@ class PortalCatalogRepository(
     private fun resolvePublicFallback(item: PortalCatalogItem): PortalOpenTarget.PublicWeb? {
         val metadata = publicCatalog.entries.singleOrNull { it.portalId == item.portalId }
             ?.takeIf { it.entryUrl.toASCIIString() == item.entryUrl.toASCIIString() } ?: return null
-        val destination = metadata.launchUrl ?: metadata.entryUrl
+        val destination = metadata.destinationUrl
         return PublicBrowserAddress.parseNavigation(destination.toASCIIString())?.let(PortalOpenTarget::PublicWeb)
     }
 
@@ -90,7 +94,7 @@ class PortalCatalogRepository(
         val profile = metadata.profileId?.let { profileId ->
             profileCatalog.profiles.singleOrNull { it.profileId == profileId }
         }
-        val effectiveLaunchUrl = metadata.launchUrl ?: metadata.entryUrl
+        val effectiveLaunchUrl = metadata.destinationUrl
         val bindingMatches = profile != null &&
             registry.profileMetadata(profile.profileId) == profile &&
             effectiveLaunchUrl.toASCIIString() == profile.startUrl.toASCIIString()
@@ -104,12 +108,12 @@ class PortalCatalogRepository(
             metadata.metadataSupportStatus()
         }
         val isOpenable = bindingMatches && isImplemented && supportStatus in OPENABLE_SUPPORT_STATUSES
-        val isPubliclyOpenable = PublicBrowserAddress.parseNavigation(metadata.entryUrl.toASCIIString()) != null
+        val isPubliclyOpenable = PublicBrowserAddress.parseNavigation(effectiveLaunchUrl.toASCIIString()) != null
 
         return PortalCatalogItem(
             portalId = metadata.portalId,
             profileId = metadata.profileId,
-            displayName = profile?.displayName ?: metadata.displayName,
+            displayName = profile?.displayName?.takeUnless { metadata.hasDelegatedHost } ?: metadata.displayName,
             organization = metadata.organization,
             territory = metadata.territory,
             governmentLevel = metadata.governmentLevel,
@@ -131,6 +135,7 @@ class PortalCatalogRepository(
                 bindingMatches && supportStatus == PortalSupportStatus.VERIFIED_E2E
             }?.lastVerifiedOn,
             entryUrl = metadata.entryUrl,
+            destinationUrl = effectiveLaunchUrl,
             isEnabled = isOpenable,
             regionCode = metadata.regionCode,
             opensWithoutProfile = !isOpenable && isPubliclyOpenable,

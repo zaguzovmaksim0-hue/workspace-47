@@ -8,4 +8,5 @@
     <string name="catalog_filter_favorites_empty">No matching favorites. Use the star to save sites.</string>
     <string name="catalog_filter_recent_empty">No matching recent sites. Open one to add it.</string>
     <string name="catalog_filter_reset">Show all portals</string>
+    <string name="catalog_destination_host">Opens %1$s</string>
 </resources>

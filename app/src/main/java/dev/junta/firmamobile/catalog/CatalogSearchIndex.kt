@@ -49,6 +49,44 @@ internal class CatalogSearchIndex<T>(
     }
 }
 
+/**
+ * Citizen vocabulary, not authority. Search all five languages regardless of device locale: the
+ * same citizen may type an official local name and English or Spanish terms in the same query.
+ * Keys are bundled portal IDs, never hostnames (many different procedures share a host).
+ */
+private val youthCardTerms = listOf(
+    "carné joven tarjeta joven", "carnet jove targeta jove", "youth card",
+    "gazte txartela gazte-txartela", "carné xove tarxeta xuvenil",
+)
+private val citizenTerms = mapOf(
+    "junta-andalucia-carne-joven" to youthCardTerms,
+    "comunidad-madrid-cuenta-digital-carne-joven" to youthCardTerms,
+    "aeat-sede" to listOf(
+        "renta IRPF cita previa", "renda cita prèvia", "income tax appointment",
+        "errenta aitorpena aurretiko hitzordua", "renda cita previa",
+    ),
+    "tgss-importass" to listOf(
+        "informe de vida laboral cotizaciones", "informe de vida laboral cotitzacions",
+        "work history contribution record", "lan bizitza lan-bizitza kotizazioak", "vida laboral cotizacións",
+    ),
+    "age-instituto-de-mayores-y-servicios-sociales-imserso" to listOf(
+        "pensiones no contributivas", "pensions no contributives", "non-contributory pensions",
+        "kotizazio gabeko pentsioak", "pensións non contributivas",
+    ),
+    // Tenerife's scholarship office directs applicants to this electronic office, not to the REG alias:
+    // https://www.tenerife.es/es/becas-y-ayudas-al-estudio
+    "tenerife-sede-electronica" to listOf(
+        "becas ayudas al estudio", "beques ajuts a l'estudi", "scholarships student grants",
+        "bekak ikasketetarako laguntzak", "bolsas de estudo axudas ao estudo",
+    ),
+    "age-centro-para-el-desarrollo-tecnologico-industrial-cdti" to listOf(
+        "validar certificado digital", "validar certificat digital", "check digital certificate",
+        "ziurtagiri digitala egiaztatu", "comprobar certificado dixital",
+    ),
+)
+
+internal fun catalogSearchAliases(portalId: PortalId): List<String> = citizenTerms[portalId.value].orEmpty()
+
 private val catalogSearchWhitespace = Regex("[\\s\\p{Z}]+")
 private val catalogCombiningMarks = Regex("\\p{M}+")
 internal fun normalizeCatalogSearch(value: String): String = Normalizer.normalize(value, Normalizer.Form.NFD)

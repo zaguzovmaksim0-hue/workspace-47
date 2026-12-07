@@ -1396,6 +1396,7 @@ fun BrowserScreen(
             onCancelSigning(SigningCancelReason.NAVIGATION, null)
             pendingRequest = null
             siteClearResult = null
+            globalClearResult = null
             val webView = webViewRef.get()
             if (webView == null) {
                 globalDataClearLease.invalidate()

@@ -705,24 +705,15 @@ class PublicPortalCatalogGeneratorTest(unittest.TestCase):
         self.assertIn("qa", pag_reg["limitations"].lower())
         self.assertIn("e2e", pag_reg["limitations"].lower())
 
-        educacion = next(
-            entry for entry in catalog["entries"]
-            if entry["portalId"] == "age-ministerio-de-educacion-formacion-profesional-y-deportes"
-        )
-        self.assertEqual("reg-age-redsara", educacion["profileId"])
-        self.assertEqual("ES-PUB-0066", educacion["inventoryId"])
+        archived_url, = GENERATOR.ARCHIVED_ENTRY_URLS
+        historical = GENERATOR._records(SOURCE.read_text(encoding="utf-8"))
+        self.assertIn(("ES-PUB-0066", archived_url), {(r["inventory_id"], r["entry_url"]) for r in historical})
+        self.assertFalse(any(row["entryUrl"] == archived_url for row in catalog["entries"]))
+        self.assertFalse(any(row["inventoryId"] == "ES-PUB-0066" for row in catalog["entries"]))
         self.assertEqual(
-            "https://www.educacionfpydeportes.gob.es/servicios-al-ciudadano/catalogo/general/20/203317/italia/laboral-liceo-cervantes-roma-2026.html",
-            educacion["entryUrl"],
+            {r["entry_url"] for r in historical} - {archived_url},
+            {row["entryUrl"] for row in catalog["entries"]},
         )
-        self.assertEqual("https://reg.redsara.es/es/", educacion["launchUrl"])
-        self.assertEqual("E2E_PENDING", educacion["catalogStatus"])
-        self.assertEqual("IMPLEMENTED_NOT_E2E", educacion["inventoryStatus"])
-        self.assertEqual("REVIEWED", educacion["discoveryState"])
-        self.assertEqual("2026-08-17", educacion["reviewedOn"])
-        self.assertIn("reg-age", educacion["limitations"].lower())
-        self.assertIn("qa", educacion["limitations"].lower())
-        self.assertIn("e2e", educacion["limitations"].lower())
 
 
         redsara = next(
@@ -1773,7 +1764,7 @@ class PublicPortalCatalogGeneratorTest(unittest.TestCase):
     def test_every_profile_has_one_canonical_exact_entry_or_launch_owner(self) -> None:
         catalog = GENERATOR.generate(SOURCE, SITE_PROFILES)
         entries = catalog["entries"]
-        self.assertEqual(183, len(entries))
+        self.assertEqual(182, len(entries))
         self.assertEqual(len(entries), len({entry["entryUrl"] for entry in entries}))
         profiles = json.loads(SITE_PROFILES.read_text(encoding="utf-8"))["profiles"]
         for profile in profiles:

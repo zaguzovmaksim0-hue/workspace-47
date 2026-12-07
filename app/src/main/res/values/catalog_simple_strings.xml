@@ -8,4 +8,5 @@
     <string name="catalog_filter_favorites_empty">Sin favoritos coincidentes. Usa la estrella.</string>
     <string name="catalog_filter_recent_empty">Sin recientes coincidentes. Abre un portal.</string>
     <string name="catalog_filter_reset">Ver todos los portales</string>
+    <string name="catalog_destination_host">Se abrirá %1$s</string>
 </resources>

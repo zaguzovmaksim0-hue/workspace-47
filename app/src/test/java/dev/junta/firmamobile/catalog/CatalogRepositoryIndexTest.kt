@@ -30,7 +30,7 @@ class CatalogRepositoryIndexTest {
     @Test fun everyRegionAndAccentSearchKeepsThePreviousOrderingAndMembership() {
         for (mode in listOf(BuildTrustPolicy.QA, BuildTrustPolicy.RELEASE)) {
             val repo = repository(mode); val all = repo.portals()
-            assertEquals(183, all.size)
+            assertEquals(182, all.size)
             for (region in listOf(null) + PortalRegionCode.entries)
                 for (text in listOf("", "sede", "CÁDIZ", "registro", "universidad", "xxyy-not-found")) {
                 val query = PortalCatalogQuery(searchText = text, selectedRegion = region)
@@ -58,9 +58,56 @@ class CatalogRepositoryIndexTest {
             val item =
                 repo.portals(PortalCatalogQuery(searchText = entry.displayName))
                     .single { it.portalId == entry.portalId }
-            assertEquals(entry.launchUrl, repo.resolveOpenTarget(item)!!.entryUrl)
+            assertEquals(entry.launchUrl, item.destinationUrl)
+            assertEquals(item.destinationUrl, repo.resolveOpenTarget(item)!!.entryUrl)
             assertNull(repo.resolveOpenTarget(item.copy(entryUrl = java.net.URI("https://forged.example/"))))
         }
+    }
+
+    @Test fun delegatedHostsMatchResolvedTargetsAcrossTrustModes() {
+        val delegated = catalog.entries.filterNot { it.entryUrl.host.equals(it.destinationUrl.host, ignoreCase = true) }
+        assertTrue(delegated.any { it.portalId.value == "sepe-sede" })
+        for (mode in listOf(BuildTrustPolicy.QA, BuildTrustPolicy.RELEASE)) {
+            val repo = repository(mode)
+            val items = repo.portals().associateBy { it.portalId }
+            for (record in delegated.shuffled(Random(20261207))) {
+                val item = items.getValue(record.portalId)
+                assertEquals(record.displayName, item.displayName)
+                assertEquals(record.entryUrl, item.entryUrl)
+                assertEquals(record.destinationUrl, item.destinationUrl)
+                assertEquals(item.destinationUrl.host, repo.resolveOpenTarget(item)?.entryUrl?.host)
+            }
+        }
+    }
+
+    @Test fun fiveLanguageCitizenVocabularyFindsTheRightPortalWithoutRenamingIt() {
+        val repo = repository(BuildTrustPolicy.RELEASE)
+        val cases = mapOf(
+            "junta-andalucia-carne-joven" to listOf(
+                "carné joven", "carnet jove", "youth card", "gazte txartela", "carné xove",
+            ),
+            "comunidad-madrid-cuenta-digital-carne-joven" to listOf("youth card", "gazte-txartela"),
+            "aeat-sede" to listOf("renta", "cita previa", "cita prèvia", "income tax", "aurretiko hitzordua", "renda"),
+            "tgss-importass" to listOf("vida laboral", "cotitzacions", "work history", "lan-bizitza", "cotizacións"),
+            "tenerife-sede-electronica" to listOf("becas", "beques", "scholarships", "bekak", "bolsas de estudo"),
+            "age-instituto-de-mayores-y-servicios-sociales-imserso" to listOf(
+                "pensiones", "pensions no contributives", "non-contributory pensions", "pentsioak", "pensións",
+            ),
+            "age-centro-para-el-desarrollo-tecnologico-industrial-cdti" to listOf(
+                "certificado", "certificat digital", "digital certificate",
+                "ziurtagiri digitala", "certificado dixital",
+            ),
+        )
+        val byId = repo.portals().associateBy { it.portalId.value }
+        val random = Random(20261207)
+        for ((id, examples) in cases) for (example in examples.shuffled(random)) {
+            val text = example.split(' ').shuffled(random).joinToString("  ").uppercase(Locale.ROOT)
+            val found = repo.portals(PortalCatalogQuery(searchText = text))
+            assertEquals(example, byId.getValue(id), found.single { it.portalId.value == id })
+        }
+        // The national credential-recognition form is not a scholarship application.
+        val scholarships = repo.portals(PortalCatalogQuery(searchText = "becas"))
+        assertTrue(scholarships.none { it.portalId.value == "educacion-convocatoria-46" })
     }
 
     @Test fun changedPreferenceCollectionsDoNotReuseAnOutdatedQueryResult() {
@@ -70,7 +117,7 @@ class CatalogRepositoryIndexTest {
         assertEquals(listOf(all.first()), repo.portals(q))
         favorites.clear(); favorites += all.last().portalId
         assertEquals(listOf(all.last()), repo.portals(q))
-        assertEquals(183, repo.portals().size)
+        assertEquals(182, repo.portals().size)
     }
 
     @Test fun seededQueriesAndFiltersMatchReferenceIn500Cases() {
@@ -100,6 +147,7 @@ class CatalogRepositoryIndexTest {
     @Suppress("CyclomaticComplexMethod")
     private fun previous(all: List<PortalCatalogItem>, q: PortalCatalogQuery): List<PortalCatalogItem> {
         val aliases = catalog.entries.associate { it.portalId to key(it.displayName) }
+        val profileNames = profiles.profiles.associate { it.profileId to key(it.displayName) }
         val tokens = key(q.searchText).split(Regex("[\\s\\p{Z}]+")).filter(String::isNotEmpty)
         val found = all.filter { item ->
             val category = when (q.filter) {
@@ -119,7 +167,8 @@ class CatalogRepositoryIndexTest {
             val region = q.regionScope == PortalCatalogRegionScope.ALL ||
                 q.selectedRegion != null && item.regionCode in setOf(PortalRegionCode.SPAIN, q.selectedRegion)
             val fields = listOf(item.displayName, item.organization, item.territory, item.purpose).map(::key) +
-                aliases.getValue(item.portalId)
+                aliases.getValue(item.portalId) + listOfNotNull(item.profileId?.let(profileNames::get)) +
+                catalogSearchAliases(item.portalId).map(::key)
             category && region && tokens.all { token -> fields.any { token in it } }
         }
         if (q.filter == PortalCatalogFilter.RECENT) {
