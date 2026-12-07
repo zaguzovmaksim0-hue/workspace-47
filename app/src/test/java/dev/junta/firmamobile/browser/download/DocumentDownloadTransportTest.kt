@@ -111,9 +111,10 @@ class DocumentDownloadTransportTest {
         f.server.enqueue(MockResponse.Builder().code(302).addHeader("Location", "https://other.example/bounce").build())
         f.server.enqueue(MockResponse.Builder().code(302).addHeader("Location", "https://download.example/final.pdf").build())
         f.server.enqueue(MockResponse.Builder().code(200).addHeader("Content-Type", "application/pdf").body("%PDF-final").build())
+        val consulted = mutableListOf<String>()
         val plan = checkNotNull(DocumentDownloadPlan.create(
             "https://download.example/page", "https://download.example/start", "test.pdf", "application/pdf", -1,
-            "Fixture", CookieLookup { "sid=synthetic" },
+            "Fixture", CookieLookup { consulted += it; "sid=synthetic" },
         ))
         assertTrue(plan.sendsSession)
         runBlocking { f.transport.fetch(plan, f.directory) }.use { assertEquals("%PDF-final", it.file.readText()) }
@@ -123,6 +124,7 @@ class DocumentDownloadTransportTest {
         assertEquals("sid=synthetic", first.headers["Cookie"])
         assertNull(second.headers["Cookie"])
         assertNull(third.headers["Cookie"])
+        assertEquals(listOf("https://download.example/start"), consulted)
     }
 
     @Test fun redirectChainBrowserCookieInvariantHoldsAcrossRandomizedHops() = multiHostFixture { f ->

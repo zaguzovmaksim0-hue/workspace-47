@@ -121,12 +121,15 @@ internal class DocumentDownloadTransport(
         val received = ResponseCookies()
         var url = start
         var post = plan.form != null
+        var sameSiteChain = plan.sendsSession
         var sameOriginChain = true
         repeat(MAX_REDIRECTS + 1) { hop ->
             requireActive(plan)
             checkDestination(start, url, post)
+            // Browser cookies are looked up for each destination, not copied from the previous hop.
+            sameSiteChain = sameSiteChain && isSameSiteStandardPort(plan.referrer, url)
+            val request = request(plan, url, post, sameSiteChain, received)
             sameOriginChain = sameOriginChain && sameOrigin(start, url)
-            val request = request(plan, url, post, plan.sendsSession && sameOriginChain, received)
             // Never re-enter a credentialed origin after leaving it. An explicit
             // interactive capability authorizes only the initial exact request.
             val sendIdentity = sameOriginChain && (hop == 0 || plan.clientIdentity?.transfer == null)
@@ -304,6 +307,10 @@ internal class DocumentDownloadTransport(
         private const val MAX_REDIRECTS = 10
         private val METHOD_PRESERVING_REDIRECTS = setOf(307, 308)
         private val REDIRECT_CODES = setOf(301, 302, 303, 307, 308)
+
+        private fun isSameSiteStandardPort(page: java.net.URI, url: HttpUrl): Boolean =
+            url.isHttps && url.port == DOWNLOAD_HTTPS_PORT &&
+                DocumentDownloadPlan.site(page.host) == DocumentDownloadPlan.site(url.host)
 
         private fun sameOrigin(first: HttpUrl, second: HttpUrl): Boolean =
             first.scheme.equals(second.scheme, ignoreCase = true) &&

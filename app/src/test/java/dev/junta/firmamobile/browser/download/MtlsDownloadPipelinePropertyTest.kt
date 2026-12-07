@@ -1,5 +1,6 @@
 package dev.junta.firmamobile.browser.download
 
+import androidx.test.core.app.ApplicationProvider
 import dev.junta.firmamobile.browser.InteractiveTlsDownloadLease
 import dev.junta.firmamobile.browser.InteractiveTlsEndpoint
 import dev.junta.firmamobile.certificate.CertificateSummary
@@ -15,6 +16,7 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.random.Random
 import kotlinx.coroutines.runBlocking
+import okhttp3.OkHttp
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import okhttp3.Response
@@ -27,42 +29,15 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.ConscryptMode
+import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.SQLiteMode
 
 class MtlsDownloadPipelinePropertyTest {
-    @Test fun allRedirectCodesKeepOriginCookiesOnlyUntilFirstOriginChange() {
-        val rng = Random(6266)
-        for (code in listOf(301, 302, 303, 307, 308)) {
-            val host = "sede-${rng.nextInt(100_000)}.example"
-            val start = "https://$host"
-            val next = listOf("$start/same", "https://recibos.$host/file", "$start/final")
-            val cookies = mutableListOf<String?>()
-            val consulted = mutableListOf<String>()
-            val transport = DocumentDownloadTransport(clientBuilder = {
-                OkHttpClient.Builder().addInterceptor { chain ->
-                    val request = chain.request()
-                    val step = cookies.size
-                    cookies += request.header("Cookie")
-                    val response = Response.Builder().request(request).protocol(Protocol.HTTP_1_1).message("fixture")
-                    if (step == 0) response.header("Set-Cookie", "hop=fixture; Domain=$host; Path=/; Secure")
-                    if (step < next.size) response.header("Location", next[step]).code(code)
-                    else response.code(200)
-                    response.body("receipt".toResponseBody()).build()
-                }
-            })
-            val plan = checkNotNull(DocumentDownloadPlan.create(
-                "$start/page", "$start/request", "recibo.pdf", "application/pdf", -1, "fixture",
-                CookieLookup { consulted += it; "browser=fixture" },
-            ))
-            val dir = Files.createTempDirectory("receipt").toFile()
-            try {
-                runBlocking { transport.fetch(plan, dir) }.use { assertEquals("receipt", it.file.readText()) }
-                assertEquals(listOf("browser=fixture", "browser=fixture; hop=fixture", null, null), cookies)
-                assertEquals(listOf("$start/request", "$start/same"), consulted)
-            } finally { plan.discard(); dir.deleteRecursively() }
-        }
-    }
-
     @Test fun singleUseTransfersExpireAtTheBoundaryAndClockRollbackIsTerminal() {
         val url = URI("https://sede.example/receipt")
         val life = DownloadTransferAuthorization.LIFETIME_NANOS
@@ -260,5 +235,49 @@ class MtlsDownloadPipelinePropertyTest {
         val cert = HeldCertificate.Builder().commonName(name).build()
         return UnlockedIdentity(cert.keyPair.private, cert.certificate, listOf(cert.certificate),
             CertificateSummary(name, name, Instant.EPOCH, Instant.MAX))
+    }
+}
+
+/** The Android OkHttp public suffix asset must be initialized for real registrable-domain assertions. */
+@RunWith(RobolectricTestRunner::class)
+@ConscryptMode(ConscryptMode.Mode.OFF)
+@GraphicsMode(GraphicsMode.Mode.LEGACY)
+@SQLiteMode(SQLiteMode.Mode.LEGACY)
+class MtlsDownloadSiteRedirectPropertyTest {
+    @Before fun initializeOkHttp() { OkHttp.initialize(ApplicationProvider.getApplicationContext()) }
+
+    @Test fun allRedirectCodesKeepBrowserCookiesWithinSiteButResponseCookiesWithinOrigin() {
+        val rng = Random(6266)
+        for (code in listOf(301, 302, 303, 307, 308)) {
+            val site = "organismo-${rng.nextInt(100_000)}.es"
+            val start = "https://www.$site"
+            val sibling = "https://sede.$site/file"
+            val next = listOf("$start/same", sibling, "$start/return", "https://other.example/file", "$start/final")
+            val cookies = mutableListOf<String?>()
+            val consulted = mutableListOf<String>()
+            val transport = DocumentDownloadTransport(clientBuilder = {
+                OkHttpClient.Builder().addInterceptor { chain ->
+                    val request = chain.request()
+                    val step = cookies.size
+                    cookies += request.header("Cookie")
+                    val response = Response.Builder().request(request).protocol(Protocol.HTTP_1_1).message("fixture")
+                    if (step == 0) response.header("Set-Cookie", "hop=fixture; Domain=$site; Path=/; Secure")
+                    if (step < next.size) response.header("Location", next[step]).code(code)
+                    else response.code(200)
+                    response.body("receipt".toResponseBody()).build()
+                }
+            })
+            val plan = checkNotNull(DocumentDownloadPlan.create(
+                "$start/page", "$start/request", "recibo.pdf", "application/pdf", -1, "fixture",
+                CookieLookup { consulted += it; if (it == sibling) "browser=destination" else "browser=fixture" },
+            ))
+            val dir = Files.createTempDirectory("receipt").toFile()
+            try {
+                runBlocking { transport.fetch(plan, dir) }.use { assertEquals("receipt", it.file.readText()) }
+                assertEquals(listOf("browser=fixture", "browser=fixture; hop=fixture", "browser=destination",
+                    "browser=fixture", null, null), cookies)
+                assertEquals(listOf("$start/request", "$start/same", sibling, "$start/return"), consulted)
+            } finally { plan.discard(); dir.deleteRecursively() }
+        }
     }
 }
