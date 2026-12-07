@@ -2,13 +2,24 @@ package relay
 
 import (
 	"bufio"
+	"bytes"
 	"errors"
-	"strings"
 )
 
 var (
 	errInvalidHeaderLimit = errors.New("invalid header limit")
 	errInvalidConnect     = errors.New("invalid connect request")
+
+	crlfBytes                  = []byte("\r\n")
+	crlfCRLFBytes              = []byte("\r\n\r\n")
+	headerSeparatorBytes       = []byte(": ")
+	expectedRequestLineBytes   = []byte("CONNECT " + FixedAuthority + " HTTP/1.1")
+	fixedAuthorityBytes        = []byte(FixedAuthority)
+	tunnelProtocolVersionBytes = []byte(TunnelProtocolVersion)
+	bearerPrefixBytes          = []byte("Bearer ")
+	hostHeaderNameBytes        = []byte("host")
+	authHeaderNameBytes        = []byte("authorization")
+	versionHeaderNameBytes     = []byte("x-ws024-tunnel-version")
 )
 
 // ParseFixedCONNECT reads exactly one bounded CONNECT header. It stops after
@@ -18,26 +29,36 @@ func ParseFixedCONNECT(r *bufio.Reader, maxHeaderBytes int64) (ConnectRequest, e
 		return ConnectRequest{}, errInvalidHeaderLimit
 	}
 
-	header := make([]byte, 0, minInt64(maxHeaderBytes, 1024))
+	// Pre-allocate the full bounded buffer once so growth never leaves copies
+	// of Authorization bytes behind on the heap, and always wipe it on return.
+	header := make([]byte, int(maxHeaderBytes))
+	return parseFixedCONNECTWithBuffer(r, header)
+}
+
+func parseFixedCONNECTWithBuffer(r *bufio.Reader, header []byte) (ConnectRequest, error) {
+	defer clear(header)
+
+	n := 0
 	for {
-		if int64(len(header)) == maxHeaderBytes {
+		if n == len(header) {
 			return ConnectRequest{}, errInvalidConnect
 		}
 		b, err := r.ReadByte()
 		if err != nil {
 			return ConnectRequest{}, errInvalidConnect
 		}
-		header = append(header, b)
-		if len(header) >= 4 && string(header[len(header)-4:]) == "\r\n\r\n" {
+		header[n] = b
+		n++
+		if n >= 4 && bytes.Equal(header[n-4:n], crlfCRLFBytes) {
 			break
 		}
 	}
 
-	return parseConnectHeader(header)
+	return parseConnectHeader(header[:n])
 }
 
 func parseConnectHeader(header []byte) (ConnectRequest, error) {
-	if len(header) < 4 || !strings.HasSuffix(string(header), "\r\n\r\n") {
+	if len(header) < 4 || !bytes.HasSuffix(header, crlfCRLFBytes) {
 		return ConnectRequest{}, errInvalidConnect
 	}
 	for i, b := range header {
@@ -58,61 +79,62 @@ func parseConnectHeader(header []byte) (ConnectRequest, error) {
 		}
 	}
 
-	lines := strings.Split(string(header[:len(header)-4]), "\r\n")
-	if len(lines) != 4 || lines[0] != "CONNECT "+FixedAuthority+" HTTP/1.1" {
+	lines := bytes.Split(header[:len(header)-4], crlfBytes)
+	if len(lines) != 4 || !bytes.Equal(lines[0], expectedRequestLineBytes) {
 		return ConnectRequest{}, errInvalidConnect
 	}
 
-	seen := make(map[string]bool, 3)
-	var credential []byte
-	for _, line := range lines[1:] {
-		if line == "" || line[0] == ' ' {
-			return ConnectRequest{}, errInvalidConnect
-		}
-		name, value, ok := strings.Cut(line, ": ")
-		if !ok {
-			return ConnectRequest{}, errInvalidConnect
-		}
-		if !validHeaderName(name) {
-			return ConnectRequest{}, errInvalidConnect
-		}
-		key := asciiLower(name)
-		if seen[key] {
-			return ConnectRequest{}, errInvalidConnect
-		}
-		seen[key] = true
+	var seenHost, seenAuth, seenVersion bool
+	var rawCredential []byte
 
-		switch key {
-		case "host":
-			if value != FixedAuthority {
+	for _, line := range lines[1:] {
+		if len(line) == 0 || line[0] == ' ' {
+			return ConnectRequest{}, errInvalidConnect
+		}
+		name, value, ok := bytes.Cut(line, headerSeparatorBytes)
+		if !ok || !validHeaderNameBytes(name) {
+			return ConnectRequest{}, errInvalidConnect
+		}
+
+		switch {
+		case equalASCIIFold(name, hostHeaderNameBytes):
+			if seenHost || !bytes.Equal(value, fixedAuthorityBytes) {
 				return ConnectRequest{}, errInvalidConnect
 			}
-		case "authorization":
-			const bearer = "Bearer "
-			if !strings.HasPrefix(value, bearer) || !printableASCII(value[len(bearer):]) {
+			seenHost = true
+		case equalASCIIFold(name, authHeaderNameBytes):
+			if seenAuth || !bytes.HasPrefix(value, bearerPrefixBytes) {
 				return ConnectRequest{}, errInvalidConnect
 			}
-			credential = []byte(value[len(bearer):])
-		case "x-ws024-tunnel-version":
-			if value != TunnelProtocolVersion {
+			raw := value[len(bearerPrefixBytes):]
+			if !printableASCIIBytes(raw) {
 				return ConnectRequest{}, errInvalidConnect
 			}
+			rawCredential = raw
+			seenAuth = true
+		case equalASCIIFold(name, versionHeaderNameBytes):
+			if seenVersion || !bytes.Equal(value, tunnelProtocolVersionBytes) {
+				return ConnectRequest{}, errInvalidConnect
+			}
+			seenVersion = true
 		default:
 			return ConnectRequest{}, errInvalidConnect
 		}
 	}
-	if !seen["host"] || !seen["authorization"] || !seen["x-ws024-tunnel-version"] {
+	if !seenHost || !seenAuth || !seenVersion {
 		return ConnectRequest{}, errInvalidConnect
 	}
+	// Allocate and copy the credential only after every header has validated.
+	credential := make([]byte, len(rawCredential))
+	copy(credential, rawCredential)
 	return ConnectRequest{Credential: credential}, nil
 }
 
-func validHeaderName(s string) bool {
-	if s == "" {
+func validHeaderNameBytes(s []byte) bool {
+	if len(s) == 0 {
 		return false
 	}
-	for i := range s {
-		b := s[i]
+	for _, b := range s {
 		if !((b >= 'A' && b <= 'Z') || (b >= 'a' && b <= 'z') || (b >= '0' && b <= '9') || b == '-') {
 			return false
 		}
@@ -120,31 +142,29 @@ func validHeaderName(s string) bool {
 	return true
 }
 
-func asciiLower(s string) string {
-	b := []byte(s)
-	for i := range b {
-		if b[i] >= 'A' && b[i] <= 'Z' {
-			b[i] += 'a' - 'A'
-		}
-	}
-	return string(b)
-}
-
-func printableASCII(s string) bool {
-	if s == "" {
+func equalASCIIFold(input []byte, lowerTarget []byte) bool {
+	if len(input) != len(lowerTarget) {
 		return false
 	}
-	for i := range s {
-		if s[i] < 0x20 || s[i] > 0x7e {
+	for i, b := range input {
+		if b >= 'A' && b <= 'Z' {
+			b += 'a' - 'A'
+		}
+		if b != lowerTarget[i] {
 			return false
 		}
 	}
 	return true
 }
 
-func minInt64(a int64, b int) int {
-	if a < int64(b) {
-		return int(a)
+func printableASCIIBytes(s []byte) bool {
+	if len(s) == 0 {
+		return false
 	}
-	return b
+	for _, b := range s {
+		if b < 0x20 || b > 0x7e {
+			return false
+		}
+	}
+	return true
 }

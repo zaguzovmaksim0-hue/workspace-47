@@ -1,6 +1,7 @@
 package dev.junta.firmamobile.verification
 
 private const val OFFLINE_CMS_MAX_DER_DEPTH = 32
+internal const val OFFLINE_CMS_MAX_DER_NODES = 12_000
 private const val OFFLINE_CMS_DER_TAG_NUMBER_MASK = 0x1f
 private const val OFFLINE_CMS_DER_CONSTRUCTED_MASK = 0x20
 private const val OFFLINE_CMS_DER_CONTINUATION_MASK = 0x80
@@ -38,6 +39,7 @@ internal object OfflineCmsDer {
         var depth = 0
         var offset = 0
         var roots = 0
+        var nodes = 0
         var valid = true
         while (valid && offset < encoded.size) {
             depth = completedDepth(ends, depth, offset)
@@ -45,7 +47,8 @@ internal object OfflineCmsDer {
             if (depth == 0) {
                 roots++
             }
-            val element = if (roots > OFFLINE_CMS_DER_EXPECTED_ROOTS) {
+            nodes++
+            val element = if (roots > OFFLINE_CMS_DER_EXPECTED_ROOTS || nodes > OFFLINE_CMS_MAX_DER_NODES) {
                 null
             } else {
                 readNestedElement(encoded, offset, parentEnd, depth)

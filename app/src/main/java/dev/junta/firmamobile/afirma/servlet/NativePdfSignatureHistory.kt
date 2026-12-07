@@ -8,11 +8,9 @@ import com.tom_roush.pdfbox.io.MemoryUsageSetting
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.tom_roush.pdfbox.pdmodel.interactive.digitalsignature.PDSignature
 import dev.junta.firmamobile.signing.BundledBouncyCastle
-import java.io.ByteArrayInputStream
 import java.security.MessageDigest
 import java.util.Collections
 import java.util.IdentityHashMap
-import org.bouncycastle.asn1.ASN1InputStream
 import org.bouncycastle.cms.CMSProcessableByteArray
 import org.bouncycastle.cms.CMSSignedData
 import org.bouncycastle.cms.jcajce.JcaSimpleSignerInfoVerifierBuilder
@@ -132,11 +130,7 @@ internal object NativePdfSignatureHistory {
                 val actualGap = signature.getContents(pdf)
                 try { if (!MessageDigest.isEqual(actualGap, contents)) return null }
                 finally { actualGap.fill(0) }
-                val stream = ByteArrayInputStream(contents)
-                ASN1InputStream(stream).use { if (it.readObject() == null) return null }
-                val length = contents.size - stream.available()
-                if (length !in 1..65_536) return null
-                for (i in length until contents.size) if (contents[i] != 0.toByte()) return null
+                val length = NativeCmsBounds.paddedRootLength(contents, 65_536) ?: return null
                 encoded = contents.copyOf(length)
                 val cms = CMSSignedData(encoded)
                 if (cms.signedContent != null || cms.certificates.getMatches(null).size !in 1..10) return null

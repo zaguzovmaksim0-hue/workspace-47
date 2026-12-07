@@ -43,7 +43,9 @@ class BrowserUrlPolicy(
                 registry.resolveForProfile(selectedProfileId, uri)?.let { selectedStart ->
                     // REAL E2E 42633168933: a start that is also the client-auth source must activate the profile.
                     val start = registry.resolve(uri)?.takeIf {
-                        selectedStart.trustMode == TrustMode.TRUSTED_BROWSE && it.profile.profileId == selectedProfileId
+                        selectedStart.trustMode == TrustMode.TRUSTED_BROWSE &&
+                            it.profile.profileId == selectedProfileId &&
+                            it.trustMode == TrustMode.TRUSTED_CLIENT_AUTH
                     } ?: selectedStart
                     return BrowserUrlResolution(uri, start, start.trustMode)
                 }

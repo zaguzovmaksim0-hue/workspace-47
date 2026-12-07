@@ -6,6 +6,7 @@ import dev.junta.firmamobile.profile.ProfileId
 import dev.junta.firmamobile.profile.TrustMode
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class BrowserUrlPolicyTest {
@@ -65,6 +66,30 @@ class BrowserUrlPolicyTest {
                 assertNull(raw, resolution.uri)
                 assertNull(raw, resolution.site)
                 assertEquals(raw, TrustMode.BLOCKED, resolution.trustMode)
+            }
+        }
+    }
+
+    @Test
+    fun exactStartPromotionNeverExceedsClientAuthAcrossAllProfiles() {
+        val activeProfiles = BuiltInSiteProfiles.catalog.profiles.filter {
+            registry.profile(it.profileId) != null
+        }
+        assertTrue(activeProfiles.isNotEmpty())
+        for (profile in activeProfiles) {
+            val policy = BrowserUrlPolicy(registry, profile.profileId)
+            val startUri = profile.startUrl
+            val baseResolution = registry.resolveForProfile(profile.profileId, startUri)
+            val actual = policy.resolve(startUri.toASCIIString(), activeProfileId = null)
+            if (baseResolution?.trustMode == TrustMode.TRUSTED_BROWSE) {
+                assertTrue(
+                    "Profile ${profile.profileId.value} startUrl widened to ${actual.trustMode}",
+                    actual.trustMode == TrustMode.TRUSTED_BROWSE ||
+                        actual.trustMode == TrustMode.TRUSTED_CLIENT_AUTH,
+                )
+            }
+            if (actual.site != null) {
+                assertEquals(profile.profileId, actual.site.profile.profileId)
             }
         }
     }

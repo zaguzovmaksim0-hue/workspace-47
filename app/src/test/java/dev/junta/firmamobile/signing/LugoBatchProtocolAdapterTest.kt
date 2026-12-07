@@ -251,6 +251,50 @@ class LugoBatchProtocolAdapterTest {
         request.close()
     }
 
+    @Test
+    fun throwingTransportFactoryFailsClosedInPrepareAndCompleteWithoutLeakingState() {
+        val request = request()
+        try {
+            val failingPrepare = LugoBatchProtocolAdapter(
+                transportFactory = { throw IllegalStateException("prepare transport failed") },
+            ).prepare(request, syntheticIdentity().chain)
+            assertEquals(SigningErrorCode.PROTOCOL_FAILED, (failingPrepare as BatchProtocolPrepareResult.Failure).code)
+
+            var calls = 0
+            val transport = RecordingTransport(triData("synthetic-pre".encodeToByteArray(), false))
+            val adapter = LugoBatchProtocolAdapter(
+                transportFactory = {
+                    if (calls++ == 0) transport else throw IllegalStateException("post transport failed")
+                },
+            )
+            val prepared = (adapter.prepare(request, syntheticIdentity().chain)
+                as BatchProtocolPrepareResult.Success).preSign
+            try {
+                val failedComplete = adapter.complete(
+                    request,
+                    prepared,
+                    listOf(LocalSignature("synthetic-pk1".encodeToByteArray())),
+                )
+                assertEquals(
+                    SigningErrorCode.PROTOCOL_FAILED,
+                    (failedComplete as BatchProtocolCompletionResult.Failure).code,
+                )
+                assertEquals(
+                    SigningErrorCode.PROTOCOL_FAILED,
+                    (adapter.complete(
+                        request,
+                        prepared,
+                        listOf(LocalSignature("synthetic-pk1".encodeToByteArray())),
+                    ) as BatchProtocolCompletionResult.Failure).code,
+                )
+            } finally {
+                prepared.close()
+            }
+        } finally {
+            request.close()
+        }
+    }
+
     private fun request(postSignerUrl: String = POST_URL) = NormalizedBatchSigningRequest(
         requestId = UUID.fromString("11111111-2222-4333-8444-555555555555"),
         protocolId = LugoBatchProtocolAdapter.ID,

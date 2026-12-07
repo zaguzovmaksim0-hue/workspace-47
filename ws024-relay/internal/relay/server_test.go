@@ -559,6 +559,239 @@ func TestServeConnRejectsNilOrInvalidPeerBeforeTLS(t *testing.T) {
 	}
 }
 
+func TestOnceCloseConnDelegatesCloseWrite(t *testing.T) {
+	inner := &serverTestConn{remote: &net.TCPAddr{IP: net.ParseIP("127.0.0.1"), Port: 443}}
+	wrapped := &onceCloseConn{Conn: inner}
+	cw, ok := any(wrapped).(closeWriter)
+	if !ok {
+		t.Fatal("*onceCloseConn must implement closeWriter")
+	}
+	if err := cw.CloseWrite(); err != nil {
+		t.Fatalf("CloseWrite() error = %v, want nil", err)
+	}
+
+	c1, c2 := net.Pipe()
+	defer c1.Close()
+	defer c2.Close()
+	pipeWrapped := &onceCloseConn{Conn: c1}
+	if err := pipeWrapped.CloseWrite(); !errors.Is(err, errPumpIO) {
+		t.Fatalf("CloseWrite() on non-closeWriter = %v, want errPumpIO", err)
+	}
+}
+
+func TestServerHalfCloseDeliversBothDirectionsCleanly(t *testing.T) {
+	cases := []struct {
+		name           string
+		clientFirst    bool
+		clientSize     int
+		upstreamSize   int
+		pipelineClient bool
+	}{
+		{"client_eof_first_small", true, 37, 53, false},
+		{"upstream_eof_first_small", false, 41, 61, false},
+		{"client_eof_first_empty_upstream", true, 128, 0, false},
+		{"upstream_eof_first_empty_client", false, 0, 128, false},
+		{"client_eof_first_pipelined_large", true, 24576, 16384, true},
+		{"upstream_eof_first_large", false, 16384, 24576, false},
+	}
+
+	for caseIdx, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			clientPayload := deterministicBytes(tc.clientSize, byte(caseIdx+1))
+			upstreamPayload := deterministicBytes(tc.upstreamSize, byte(caseIdx+101))
+
+			serverLn, err := net.Listen("tcp", "127.0.0.1:0")
+			if err != nil {
+				t.Fatalf("Listen(server) error = %v", err)
+			}
+			defer serverLn.Close()
+
+			upstreamLn, err := net.Listen("tcp", "127.0.0.1:0")
+			if err != nil {
+				t.Fatalf("Listen(upstream) error = %v", err)
+			}
+			defer upstreamLn.Close()
+
+			fixture := newServerFixture(t)
+			fixture.config.UpstreamDialer = funcFixedDialer(func(ctx context.Context) (net.Conn, netip.Addr, error) {
+				var dialer net.Dialer
+				conn, dialErr := dialer.DialContext(ctx, "tcp", upstreamLn.Addr().String())
+				if dialErr != nil {
+					return nil, netip.Addr{}, dialErr
+				}
+				return conn, netip.MustParseAddr("127.0.0.1"), nil
+			})
+			fixture.config.PumpLimits = PumpLimits{
+				IdleTimeout:          2 * time.Second,
+				MaxSessionDuration:   5 * time.Second,
+				MaxBytesPerDirection: 64 * 1024,
+			}
+			server, err := NewServer(fixture.config)
+			if err != nil {
+				t.Fatalf("NewServer() error = %v", err)
+			}
+
+			serverDone := make(chan error, 1)
+			go func() {
+				conn, acceptErr := serverLn.Accept()
+				if acceptErr != nil {
+					serverDone <- acceptErr
+					return
+				}
+				serverDone <- server.ServeConn(context.Background(), conn)
+			}()
+
+			upstreamDone := make(chan error, 1)
+			go func() {
+				rawUpstream, acceptErr := upstreamLn.Accept()
+				if acceptErr != nil {
+					upstreamDone <- acceptErr
+					return
+				}
+				defer rawUpstream.Close()
+				tcpUpstream, ok := rawUpstream.(*net.TCPConn)
+				if !ok {
+					upstreamDone <- errors.New("expected *net.TCPConn")
+					return
+				}
+				_ = tcpUpstream.SetDeadline(time.Now().Add(4 * time.Second))
+
+				if tc.clientFirst {
+					got, readErr := io.ReadAll(tcpUpstream)
+					if readErr != nil {
+						upstreamDone <- readErr
+						return
+					}
+					if !bytes.Equal(got, clientPayload) {
+						upstreamDone <- errors.New("upstream client payload mismatch")
+						return
+					}
+					if len(upstreamPayload) > 0 {
+						if _, writeErr := tcpUpstream.Write(upstreamPayload); writeErr != nil {
+							upstreamDone <- writeErr
+							return
+						}
+					}
+					upstreamDone <- tcpUpstream.CloseWrite()
+					return
+				}
+
+				if len(upstreamPayload) > 0 {
+					if _, writeErr := tcpUpstream.Write(upstreamPayload); writeErr != nil {
+						upstreamDone <- writeErr
+						return
+					}
+				}
+				if cwErr := tcpUpstream.CloseWrite(); cwErr != nil {
+					upstreamDone <- cwErr
+					return
+				}
+				got, readErr := io.ReadAll(tcpUpstream)
+				if readErr != nil {
+					upstreamDone <- readErr
+					return
+				}
+				if !bytes.Equal(got, clientPayload) {
+					upstreamDone <- errors.New("upstream client payload mismatch")
+					return
+				}
+				upstreamDone <- nil
+			}()
+
+			rawClient, err := net.DialTimeout("tcp", serverLn.Addr().String(), 2*time.Second)
+			if err != nil {
+				t.Fatalf("Dial(server) error = %v", err)
+			}
+			defer rawClient.Close()
+
+			tlsClient := fixture.handshake(t, rawClient)
+			_ = tlsClient.SetDeadline(time.Now().Add(4 * time.Second))
+
+			connectReq := []byte(validConnectWithCredential("qa-secret"))
+			if tc.pipelineClient {
+				connectReq = append(connectReq, clientPayload...)
+			}
+			if _, err := tlsClient.Write(connectReq); err != nil {
+				t.Fatalf("Write(CONNECT) error = %v", err)
+			}
+
+			clientReader := bufio.NewReader(tlsClient)
+			var headerBuf strings.Builder
+			for {
+				line, readErr := clientReader.ReadString('\n')
+				if readErr != nil {
+					t.Fatalf("ReadString(CONNECT response) error = %v", readErr)
+				}
+				headerBuf.WriteString(line)
+				if strings.HasSuffix(headerBuf.String(), "\r\n\r\n") {
+					break
+				}
+			}
+			if got := headerBuf.String(); got != successConnectResponse {
+				t.Fatalf("CONNECT response = %q, want 200", got)
+			}
+
+			if tc.clientFirst {
+				if !tc.pipelineClient && len(clientPayload) > 0 {
+					if _, err := tlsClient.Write(clientPayload); err != nil {
+						t.Fatalf("Write(clientPayload) error = %v", err)
+					}
+				}
+				if err := tlsClient.CloseWrite(); err != nil {
+					t.Fatalf("tlsClient.CloseWrite() error = %v", err)
+				}
+				gotUpstream, err := io.ReadAll(clientReader)
+				if err != nil {
+					t.Fatalf("ReadAll(upstreamPayload) error = %v", err)
+				}
+				if !bytes.Equal(gotUpstream, upstreamPayload) {
+					t.Fatalf("upstream payload mismatch: got %d bytes, want %d", len(gotUpstream), len(upstreamPayload))
+				}
+			} else {
+				gotUpstream, err := io.ReadAll(clientReader)
+				if err != nil {
+					t.Fatalf("ReadAll(upstreamPayload) error = %v", err)
+				}
+				if !bytes.Equal(gotUpstream, upstreamPayload) {
+					t.Fatalf("upstream payload mismatch: got %d bytes, want %d", len(gotUpstream), len(upstreamPayload))
+				}
+				if len(clientPayload) > 0 {
+					if _, err := tlsClient.Write(clientPayload); err != nil {
+						t.Fatalf("Write(clientPayload) error = %v", err)
+					}
+				}
+				if err := tlsClient.CloseWrite(); err != nil {
+					t.Fatalf("tlsClient.CloseWrite() error = %v", err)
+				}
+			}
+
+			if err := <-upstreamDone; err != nil {
+				t.Fatalf("upstream error = %v", err)
+			}
+			if err := <-serverDone; err != nil {
+				t.Fatalf("ServeConn() error = %v, want nil", err)
+			}
+			if fixture.audit.lastResult != AuditResultSuccess {
+				t.Fatalf("audit result = %v, want AuditResultSuccess", fixture.audit.lastResult)
+			}
+		})
+	}
+}
+
+type funcFixedDialer func(context.Context) (net.Conn, netip.Addr, error)
+
+func (f funcFixedDialer) DialContext(ctx context.Context) (net.Conn, netip.Addr, error) {
+	return f(ctx)
+}
+
+func deterministicBytes(n int, seed byte) []byte {
+	out := make([]byte, n)
+	for i := range out {
+		out[i] = byte((i*31 + int(seed)*17) & 0xff)
+	}
+	return out
+}
+
 type serverFixture struct {
 	config     ServerConfig
 	server     *Server

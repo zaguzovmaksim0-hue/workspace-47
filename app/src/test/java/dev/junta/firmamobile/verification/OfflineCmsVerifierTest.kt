@@ -173,6 +173,50 @@ class OfflineCmsVerifierTest {
         OfflineCmsAssertions.assertVerified(cms)
     }
 
+    @Test
+    fun derPreflightEnforcesNodeBudgetBoundary() {
+        val atLimit = derSequenceOfNulls(OFFLINE_CMS_MAX_DER_NODES - 1)
+        val overLimit = derSequenceOfNulls(OFFLINE_CMS_MAX_DER_NODES)
+
+        assertTrue(OfflineCmsDer.hasSafeNesting(atLimit))
+        assertFalse(OfflineCmsDer.hasSafeNesting(overLimit))
+        OfflineCmsAssertions.assertRejected(OfflineCmsStatus.INVALID, overLimit)
+    }
+
+    @Test
+    fun derPreflightPropertyEnforcesNodeCapAcrossWidths() {
+        val widths = listOf(0, 1, 7, 127, 128, 1024, OFFLINE_CMS_MAX_DER_NODES - 2,
+            OFFLINE_CMS_MAX_DER_NODES - 1, OFFLINE_CMS_MAX_DER_NODES, OFFLINE_CMS_MAX_DER_NODES + 500)
+        for (childCount in widths) {
+            val encoded = derSequenceOfNulls(childCount)
+            val expected = (1 + childCount) <= OFFLINE_CMS_MAX_DER_NODES
+            assertEquals("childCount=$childCount", expected, OfflineCmsDer.hasSafeNesting(encoded))
+        }
+    }
+
+    private fun derSequenceOfNulls(childCount: Int): ByteArray {
+        val contentLength = childCount * 2
+        val header = when {
+            contentLength < 0x80 -> byteArrayOf(0x30, contentLength.toByte())
+            contentLength <= 0xff -> byteArrayOf(0x30, 0x81.toByte(), contentLength.toByte())
+            contentLength <= 0xffff -> byteArrayOf(
+                0x30,
+                0x82.toByte(),
+                ((contentLength shr 8) and 0xff).toByte(),
+                (contentLength and 0xff).toByte(),
+            )
+            else -> byteArrayOf(
+                0x30,
+                0x83.toByte(),
+                ((contentLength shr 16) and 0xff).toByte(),
+                ((contentLength shr 8) and 0xff).toByte(),
+                (contentLength and 0xff).toByte(),
+            )
+        }
+        val body = ByteArray(contentLength) { if (it % 2 == 0) 0x05 else 0x00 }
+        return header + body
+    }
+
     private companion object {
         const val CHANGE_MASK = 1
         const val VERIFIED_SIGNER_COUNT = 1
