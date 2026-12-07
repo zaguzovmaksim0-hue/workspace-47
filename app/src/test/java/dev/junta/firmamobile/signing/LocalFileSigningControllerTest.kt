@@ -80,8 +80,28 @@ class LocalFileSigningControllerTest {
         controller.load(token, "oversized") { input }
         assertEquals(BouncyCastleCadesSigner.MAX_INPUT_BYTES + 1, read)
         assertTrue(closed)
-        assertTrue(controller.state.value is LocalFileSigningState.Failed)
+        assertEquals(LocalSigningFailure.LIMIT, (controller.state.value as LocalFileSigningState.Failed).reason)
         controller.save(token) { error("Oversized input offered for saving") }
+    }
+
+    @Test
+    fun seededReadFailuresAndCancelledTokensCannotPoisonNewSelection() {
+        val random = java.util.Random(42831L)
+        repeat(24) {
+            val old = controller.begin()
+            val current = controller.begin()
+            controller.load(old, "old") { error("Stale selection must not open") }
+            assertTrue(controller.state.value is LocalFileSigningState.Loading)
+            if (random.nextBoolean()) {
+                controller.load(current, "bad") { throw java.io.IOException("private provider error") }
+                assertEquals(LocalSigningFailure.READ, (controller.state.value as LocalFileSigningState.Failed).reason)
+            } else {
+                val size = random.nextInt(64)
+                controller.load(current, "new") { ByteArray(size).inputStream() }
+                assertEquals(size, (controller.state.value as LocalFileSigningState.Review).document.byteCount)
+            }
+        }
+        controller.close()
     }
 
     @Test

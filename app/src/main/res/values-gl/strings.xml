@@ -310,12 +310,12 @@
     <string name="local_signing_unlock">Desbloquea un certificado para asinar o teu ficheiro.</string>
     <string name="local_signing_unnamed">ficheiro</string>
     <string name="local_signing_name">Ficheiro: %1$s</string>
-    <string name="local_signing_scope">A sinatura CAdES separada xérase no dispositivo, sen servizos de sinatura nin selo de tempo. Conserva o ficheiro orixinal xunto coa sinatura. Límite: 512 KiB.</string>
+    <string name="local_signing_scope">Crearase un ficheiro de sinatura (.csig) sen modificar o orixinal, sen conexión nin data certificada. Garda ambos os ficheiros xuntos. Máximo: 512 KiB (524 288 bytes).</string>
     <string name="local_signing_loading">Lendo o ficheiro…</string>
     <string name="local_signing_signing">Asinando e comprobando a sinatura…</string>
-    <string name="local_signing_ready">Sinatura comprobada co ficheiro orixinal. Escolle onde gardala. Esta comprobación non avalía a confianza nin a revogación do certificado.</string>
+    <string name="local_signing_ready">A sinatura coincide co orixinal. Escolle onde gardala. Non se comprobou a validez do certificado.</string>
     <string name="local_signing_saving">Gardando a sinatura…</string>
-    <string name="local_signing_saved">Sinatura gardada.</string>
+    <string name="local_signing_saved">Sinatura gardada. Conserva o orixinal e o ficheiro de sinatura xuntos.</string>
     <string name="local_signing_failed">Non se puido completar a operación. Comproba que o certificado segue desbloqueado e que o ficheiro non supera 512 KiB. Se falla o gardado, pode quedar un ficheiro incompleto no destino escollido.</string>
     <string name="local_signing_choose">Escoller outro ficheiro</string>
     <string name="local_signing_save">Gardar sinatura</string>
@@ -354,4 +354,11 @@
     <string name="catalog_favorite_add_description">Engadir %1$s a preferidos</string>
     <string name="catalog_favorite_remove_description">Retirar %1$s de preferidos</string>
     <string name="browser_desktop_site">Versión de escritorio</string>
+    <string name="local_signing_size">Tamaño: %1$d bytes</string>
+    <string name="local_signing_empty">O ficheiro está baleiro. Escolle outro se esperabas un documento con contido.</string>
+    <string name="local_signing_read_failed">Non se puido abrir o ficheiro ou o certificado xa non está dispoñible. Desbloquea o certificado e volve escoller o ficheiro.</string>
+    <string name="local_signing_limit">O ficheiro supera os 512 KiB. Escolle un máis pequeno sen modificar o orixinal que precisas asinar.</string>
+    <string name="local_signing_sign_failed">Non se puido crear ou comprobar a sinatura. Desbloquea o certificado e volve intentalo.</string>
+    <string name="local_signing_save_failed">Non se puido gardar a sinatura. Pode quedar un ficheiro incompleto no destino. Volve escoller o orixinal e garda a sinatura noutro lugar.</string>
+    <string name="local_signing_picker_failed">Non se puido abrir o selector de ficheiros. Volve intentalo.</string>
 </resources>

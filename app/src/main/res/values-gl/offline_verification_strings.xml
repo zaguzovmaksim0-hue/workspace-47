@@ -1,13 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="offline_verification_entry">Comprobar a integridade da sinatura</string>
-    <string name="offline_verification_title">Integridade de sinaturas CMS, PDF e XML</string>
+    <string name="offline_verification_title">Comprobar sinaturas sen conexión</string>
     <string name="offline_verification_scope">Comprobación criptográfica local de CMS/CAdES, PDF/PAdES e algúns formatos XML/XAdES. Compróbanse a integridade e a correspondencia co certificado incluído, non a identidade nin a confianza ou vixencia do certificado. Revogación non comprobada (sen OCSP/CRL). Non se acreditan as datas declaradas nin os selos de tempo. Non se comproba a validez xurídica nin todos os perfís XAdES ou PAdES-LTA.</string>
     <string name="offline_verification_limits">Só ficheiros locais: PDF ata 10 MiB, CMS ata 10 MiB, XML ata 2 MiB, orixinal ata 8 MiB. Engade o orixinal se a sinatura o precisa; elimínao para PDF. Ata 8 sinaturas PDF. Os perfís non compatibles non se poden comprobar por completo.</string>
     <string name="offline_verification_original_hint">Algunhas sinaturas precisan o ficheiro orixinal correspondente. Selecciónao se se solicita; elimínao para PDF. Un ficheiro baleiro seleccionado conta como contido. Se o CMS inclúe o contido, non engadas un orixinal.</string>
     <string name="offline_verification_pick_cms">Seleccionar sinatura CMS, PDF ou XML</string>
-    <string name="offline_verification_cms_selected">Sinatura seleccionada</string>
-    <string name="offline_verification_cms_missing">Ningunha sinatura seleccionada</string>
+    <string name="offline_verification_cms_selected">Ficheiro seleccionado</string>
+    <string name="offline_verification_cms_missing">Ningún ficheiro seleccionado</string>
     <string name="offline_verification_pick_original">Seleccionar orixinal opcional</string>
     <string name="offline_verification_original_selected">Orixinal seleccionado, aínda que estea baleiro</string>
     <string name="offline_verification_original_missing">Sen orixinal seleccionado</string>
@@ -17,7 +17,7 @@
     <string name="offline_verification_cancel">Cancelar e borrar a selección</string>
     <string name="offline_verification_progress">Comprobando a integridade…</string>
     <string name="offline_verification_cancellation_note">Cancelar descarta o resultado e borra os bytes propios ao rematar. Algúns provedores ou cálculos non se poden interromper de inmediato e poden atrasar a seguinte comprobación.</string>
-    <string name="offline_verification_verified">Integridade de sinatura comprobada. Non implica confianza nin validez do certificado.</string>
+    <string name="offline_verification_verified">Sinatura comprobada sen conexión. Certificado non validado.</string>
     <string name="offline_verification_signer_count">Sinaturas con integridade comprobada: %1$d</string>
     <string name="offline_verification_invalid">Integridade non comprobada: sinatura inválida, contido modificado ou orixinal incorrecto. Para PDF ou CMS con contido incluído, elimina o orixinal opcional.</string>
     <string name="offline_verification_unsupported">Formato ou perfil non compatible. Integridade non comprobada.</string>
@@ -35,14 +35,10 @@
     <string name="offline_verification_next_limit">
         Selecciona un ficheiro dentro dos límites indicados; non modifiques o documento asinado.
     </string>
-    <string name="offline_verification_next_unsupported">
-        Usa un verificador compatible co formato e perfil de sinatura.
-    </string>
+    <string name="offline_verification_next_unsupported">Usa un servizo de validación compatible con este tipo de sinatura.</string>
     <string name="offline_verification_next_invalid">
         Comproba que escolliches o ficheiro correcto. Se cómpre, pide unha nova copia asinada.
     </string>
-    <string name="offline_verification_next_verified">
-        Para acreditar a validez xurídica, usa un servizo de validación que tamén comprobe o certificado.
-    </string>
-    <string name="offline_verification_revision_invalid">Integridade desta revisión non comprobada.</string>
+    <string name="offline_verification_next_verified">Consulta un servizo oficial de validación en liña para comprobar o certificado e a validez xurídica.</string>
+    <string name="offline_verification_revision_invalid">Sinatura non comprobada; pode estar danada ou modificada.</string>
 </resources>

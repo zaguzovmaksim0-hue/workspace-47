@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.dp
 import dev.junta.firmamobile.R
 import dev.junta.firmamobile.ui.JuntaFieldShape
 import dev.junta.firmamobile.verification.OfflineDocumentVerification
+import dev.junta.firmamobile.verification.OfflineDocumentSignature
 
 @Suppress("FunctionNaming") // Unit-returning Compose UI follows the framework naming convention.
 @Composable
@@ -68,7 +69,10 @@ internal fun OfflineVerificationContent(
         }
         if (presentation != null) OfflineVerificationResult(presentation)
         if (state.hasSelection || state.busy || state.picking != null) {
-            TextButton(onClick = controller::cancel, modifier = Modifier.testTag("offline-verification-cancel")) {
+            TextButton(
+                onClick = controller::cancel,
+                modifier = Modifier.heightIn(min = 48.dp).testTag("offline-verification-cancel"),
+            ) {
                 Text(stringResource(R.string.offline_verification_cancel))
             }
         }
@@ -82,7 +86,7 @@ private fun OfflineVerificationDetails(showScope: Boolean) {
     var visible by rememberSaveable { mutableStateOf(false) }
     TextButton(
         onClick = { visible = !visible },
-        modifier = Modifier.testTag("offline-verification-details"),
+        modifier = Modifier.heightIn(min = 48.dp).testTag("offline-verification-details"),
     ) {
         Text(
             stringResource(
@@ -146,7 +150,7 @@ private fun OfflineVerificationInputs(
         TextButton(
             onClick = onClearOriginal,
             enabled = state.picking == null,
-            modifier = Modifier.testTag("offline-verification-clear-original"),
+            modifier = Modifier.heightIn(min = 48.dp).testTag("offline-verification-clear-original"),
         ) { Text(stringResource(R.string.offline_verification_clear_original)) }
     }
 }
@@ -210,6 +214,7 @@ private fun OfflineVerificationResult(presentation: OfflineVerificationPresentat
         OfflineResultSurface(positive = presentation.positive) {
             OfflineVerificationSummary(presentation)
             presentation.document?.let { offlineDocumentDetails(it) }
+            presentation.cmsSigners.forEachIndexed { index, signer -> offlineSignerDetails(index, signer) }
         }
     }
 }
@@ -274,14 +279,23 @@ private fun offlineDocumentDetails(document: OfflineDocumentVerification) {
             fontWeight = FontWeight.Medium,
         )
     }
-    document.signatures.forEachIndexed { index, signature ->
+    document.signatures.forEachIndexed { index, signature -> offlineSignerDetails(index, signature) }
+}
+
+@Composable
+private fun offlineSignerDetails(index: Int, signature: OfflineDocumentSignature) {
+    Column(
+        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).semantics(mergeDescendants = true) {},
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
         val result = if (signature.verified) {
             R.string.signature_verification_valid
         } else {
             R.string.offline_verification_revision_invalid
         }
         Text(
-            stringResource(R.string.signature_verification_signer, index + 1, signature.signer),
+            stringResource(R.string.signature_verification_signer, index + 1,
+                signature.signer.ifBlank { stringResource(R.string.signature_verification_unknown_time) }),
             fontWeight = FontWeight.Medium,
         )
         Text(
@@ -291,7 +305,16 @@ private fun offlineDocumentDetails(document: OfflineDocumentVerification) {
             ),
             style = MaterialTheme.typography.bodySmall,
         )
-        Text(stringResource(result), style = MaterialTheme.typography.bodySmall)
+        val colors = MaterialTheme.colorScheme
+        val background = if (signature.verified) colors.primaryContainer else colors.errorContainer
+        val foreground = if (signature.verified) colors.onPrimaryContainer else colors.onErrorContainer
+        Text(
+            stringResource(result),
+            color = foreground,
+            fontWeight = FontWeight.Medium,
+            style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.background(background, JuntaFieldShape).padding(8.dp),
+        )
         if (signature.laterChanges) {
             Text(
                 stringResource(R.string.signature_verification_later_changes),

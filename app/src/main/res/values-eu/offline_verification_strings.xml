@@ -1,13 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="offline_verification_entry">Sinaduraren osotasuna egiaztatu</string>
-    <string name="offline_verification_title">CMS, PDF eta XML sinaduren osotasuna</string>
+    <string name="offline_verification_title">Egiaztatu sinadurak konexiorik gabe</string>
     <string name="offline_verification_scope">CMS/CAdES, PDF/PAdES eta XML/XAdES formatu batzuen tokiko egiaztapen kriptografikoa. Osotasuna eta sartutako ziurtagiriarekin bat datorren egiaztatzen da, ez nortasuna, ziurtagiriaren fidagarritasuna edo indarraldia. Ezeztapena ez da egiaztatu (OCSP/CRL gabe). Adierazitako datak eta denbora-zigiluak ez dira egiaztatzen. Ez da balio juridikoa egiaztatzen, ezta XAdES edo PAdES-LTA profil guztiak ere.</string>
     <string name="offline_verification_limits">Tokiko fitxategiak soilik: PDF gehienez 10 MiB, CMS 10 MiB, XML 2 MiB, jatorrizkoa 8 MiB. Gehitu jatorrizkoa sinadurak behar badu; kendu PDFrako. Gehienez 8 PDF sinadura. Onartu gabeko profilak ezin dira osorik egiaztatu.</string>
     <string name="offline_verification_original_hint">Sinadura batzuek dagokien jatorrizko fitxategia behar dute. Hautatu eskatzen denean; kendu PDFrako. Hautatutako fitxategi hutsak eduki gisa balio du. CMSak edukia badu, ez gehitu jatorrizkorik.</string>
     <string name="offline_verification_pick_cms">Hautatu CMS, PDF edo XML sinadura</string>
-    <string name="offline_verification_cms_selected">Sinadura hautatuta</string>
-    <string name="offline_verification_cms_missing">Ez da sinadurarik hautatu</string>
+    <string name="offline_verification_cms_selected">Fitxategia hautatuta</string>
+    <string name="offline_verification_cms_missing">Ez da fitxategirik hautatu</string>
     <string name="offline_verification_pick_original">Aukerako jatorrizkoa hautatu</string>
     <string name="offline_verification_original_selected">Jatorrizkoa hautatuta, hutsik egon arren</string>
     <string name="offline_verification_original_missing">Ez da jatorrizkorik hautatu</string>
@@ -17,7 +17,7 @@
     <string name="offline_verification_cancel">Utzi eta hautapena ezabatu</string>
     <string name="offline_verification_progress">Osotasuna egiaztatzen…</string>
     <string name="offline_verification_cancellation_note">Bertan behera uzteak emaitza baztertu eta aplikazioaren byteak ezabatzen ditu eragiketa amaitzean. Hornitzaile edo kalkulu batzuk ezin dira berehala eten eta hurrengo egiaztapena atzera dezakete.</string>
-    <string name="offline_verification_verified">Sinaduraren osotasuna egiaztatuta. Horrek ez du ziurtagiriaren konfiantza edo baliozkotasuna bermatzen.</string>
+    <string name="offline_verification_verified">Sinadura konexiorik gabe egiaztatuta. Ziurtagiria ez da baliozkotu.</string>
     <string name="offline_verification_signer_count">Osotasuna egiaztatuta duten sinadurak: %1$d</string>
     <string name="offline_verification_invalid">Osotasuna ez da egiaztatu: sinadura baliogabea, aldatutako edukia edo jatorrizko okerra. PDFrako edo edukia duen CMSrako, kendu aukerako jatorrizkoa.</string>
     <string name="offline_verification_unsupported">Formatua edo profila ez da onartzen. Osotasuna ez da egiaztatu.</string>
@@ -35,14 +35,10 @@
     <string name="offline_verification_next_limit">
         Hautatu adierazitako mugen barruko fitxategi bat; ez aldatu sinatutako dokumentua.
     </string>
-    <string name="offline_verification_next_unsupported">
-        Erabili sinaduraren formatua eta profila onartzen dituen egiaztatzaile bat.
-    </string>
+    <string name="offline_verification_next_unsupported">Erabili sinadura mota hau onartzen duen baliozkotze-zerbitzu bat.</string>
     <string name="offline_verification_next_invalid">
         Egiaztatu fitxategi egokia hautatu duzula. Beharrezkoa bada, eskatu sinatutako kopia berri bat.
     </string>
-    <string name="offline_verification_next_verified">
-        Balio juridikoa egiaztatzeko, erabili ziurtagiria ere egiaztatzen duen baliozkotze-zerbitzu bat.
-    </string>
-    <string name="offline_verification_revision_invalid">Berrikuspen honen osotasuna ez da egiaztatu.</string>
+    <string name="offline_verification_next_verified">Erabili lineako baliozkotze-zerbitzu ofizial bat ziurtagiria eta balio juridikoa egiaztatzeko.</string>
+    <string name="offline_verification_revision_invalid">Sinadura ez da egiaztatu; hondatuta edo aldatuta egon daiteke.</string>
 </resources>

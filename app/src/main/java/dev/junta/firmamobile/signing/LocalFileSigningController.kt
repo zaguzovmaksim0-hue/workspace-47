@@ -26,8 +26,12 @@ internal sealed interface LocalFileSigningState {
     class Ready(val token: Long, val name: String) : LocalFileSigningState
     data object Saving : LocalFileSigningState
     data object Saved : LocalFileSigningState
-    data object Failed : LocalFileSigningState
+    class Failed(val reason: LocalSigningFailure) : LocalFileSigningState
 }
+
+internal enum class LocalSigningFailure { READ, LIMIT, SIGN, SAVE, PICKER }
+
+private class LocalSigningLimitException : Exception()
 
 /** Owns one local selection; no portal request, network, or filesystem staging. */
 internal class LocalFileSigningController(
@@ -73,8 +77,10 @@ internal class LocalFileSigningController(
                     token, name, metadata, snapshot.summary.ownerName,
                 )
             }
+        } catch (_: LocalSigningLimitException) {
+            fail(token, LocalSigningFailure.LIMIT)
         } catch (_: Exception) {
-            fail(token)
+            fail(token, LocalSigningFailure.READ)
         } finally {
             buffer.fill(0)
             loaded?.fill(0)
@@ -112,7 +118,7 @@ internal class LocalFileSigningController(
                 mutableState.value = LocalFileSigningState.Ready(token, name)
             }
         } catch (_: Exception) {
-            fail(token)
+            fail(token, LocalSigningFailure.SIGN)
         } finally {
             bytes.fill(0)
             ownedSnapshot?.close()
@@ -146,7 +152,7 @@ internal class LocalFileSigningController(
             }
         } catch (_: Exception) {
             if (attempted) runCatching(discardUnfinished)
-            fail(token)
+            fail(token, LocalSigningFailure.SAVE)
         } finally {
             owned.close()
             readySnapshot.close()
@@ -213,7 +219,7 @@ internal class LocalFileSigningController(
             check(count > 0)
             size += count
         }
-        require(size <= BouncyCastleCadesSigner.MAX_INPUT_BYTES)
+        if (size > BouncyCastleCadesSigner.MAX_INPUT_BYTES) throw LocalSigningLimitException()
         return size
     }
 
@@ -223,9 +229,9 @@ internal class LocalFileSigningController(
     }
 
     @Synchronized
-    fun fail(token: Long) {
+    fun fail(token: Long, reason: LocalSigningFailure = LocalSigningFailure.PICKER) {
         if (token != generation) return
         close()
-        mutableState.value = LocalFileSigningState.Failed
+        mutableState.value = LocalFileSigningState.Failed(reason)
     }
 }

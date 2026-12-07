@@ -19,7 +19,7 @@ internal class OfflineVerificationController(
     private val scope: CoroutineScope,
     private val workerDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val onTerminal: (LocalOutcome) -> Unit = {},
-    private val verifyCms: (ByteArray, ByteArray?) -> OfflineCmsResult = OfflineCmsVerifier::verify,
+    private val verifyCms: (ByteArray, ByteArray?) -> OfflineCmsResult = OfflineCmsVerifier::verifyForDisplay,
 ) : Closeable {
     private val mutableState = MutableStateFlow(OfflineVerificationState())
     val state: StateFlow<OfflineVerificationState> = mutableState.asStateFlow()
@@ -70,7 +70,8 @@ internal class OfflineVerificationController(
         invalidate()
         val ticket = generation
         activeGeneration = ticket // Only an accepted explicit Verify owns a terminal callback.
-        mutableState.value = state.value.copy(busy = true, outcome = null, verifiedSigners = 0, document = null)
+        mutableState.value = state.value.copy(busy = true, outcome = null, verifiedSigners = 0, document = null,
+            cmsSigners = emptyList())
         operation = scope.launch {
             val result = withContext(workerDispatcher) {
                 OfflineVerificationWorker.verify(cmsSource, originalSource, verifyCms)
@@ -82,6 +83,7 @@ internal class OfflineVerificationController(
                     outcome = result.outcome,
                     verifiedSigners = result.verifiedSigners,
                     document = result.document,
+                    cmsSigners = result.cmsSigners,
                 )
                 notifyTerminal(if (result.outcome == OfflineVerificationOutcome.VERIFIED) {
                     LocalOutcome.COMPLETED

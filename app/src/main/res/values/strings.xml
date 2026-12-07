@@ -310,12 +310,12 @@
     <string name="local_signing_unlock">Desbloquea un certificado para firmar tu archivo.</string>
     <string name="local_signing_unnamed">archivo</string>
     <string name="local_signing_name">Archivo: %1$s</string>
-    <string name="local_signing_scope">La firma CAdES separada se genera en el dispositivo, sin servicios de firma ni sello de tiempo. Conserva el archivo original junto con la firma. Límite: 512 KiB.</string>
+    <string name="local_signing_scope">Se creará un archivo de firma (.csig) sin cambiar el original, sin conexión ni fecha certificada. Guarda ambos archivos juntos. Máximo: 512 KiB (524 288 bytes).</string>
     <string name="local_signing_loading">Leyendo el archivo…</string>
     <string name="local_signing_signing">Firmando y comprobando la firma…</string>
-    <string name="local_signing_ready">Firma comprobada con el archivo original. Elige dónde guardarla. Esta comprobación no evalúa confianza ni revocación del certificado.</string>
+    <string name="local_signing_ready">La firma coincide con el original. Elige dónde guardarla. No se ha comprobado si el certificado sigue siendo válido.</string>
     <string name="local_signing_saving">Guardando la firma…</string>
-    <string name="local_signing_saved">Firma guardada.</string>
+    <string name="local_signing_saved">Firma guardada. Conserva el original y el archivo de firma juntos.</string>
     <string name="local_signing_failed">No se pudo completar la operación. Comprueba que el certificado sigue desbloqueado y que el archivo no supera 512 KiB. Si falló el guardado, puede quedar un archivo incompleto en el destino elegido.</string>
     <string name="local_signing_choose">Elegir otro archivo</string>
     <string name="local_signing_save">Guardar firma</string>
@@ -354,4 +354,11 @@
     <string name="catalog_favorite_add_description">Añadir %1$s a preferidos</string>
     <string name="catalog_favorite_remove_description">Quitar %1$s de preferidos</string>
     <string name="browser_desktop_site">Vista de escritorio</string>
+    <string name="local_signing_size">Tamaño: %1$d bytes</string>
+    <string name="local_signing_empty">El archivo está vacío. Elige otro si esperabas un documento con contenido.</string>
+    <string name="local_signing_read_failed">No se pudo abrir el archivo o el certificado ya no está disponible. Desbloquea el certificado y vuelve a elegir el archivo.</string>
+    <string name="local_signing_limit">El archivo supera 512 KiB. Elige uno más pequeño sin modificar el original que necesitas firmar.</string>
+    <string name="local_signing_sign_failed">No se pudo crear o comprobar la firma. Desbloquea el certificado y vuelve a intentarlo.</string>
+    <string name="local_signing_save_failed">No se pudo guardar la firma. El destino podría contener un archivo incompleto. Elige de nuevo el original y guarda la firma en otro lugar.</string>
+    <string name="local_signing_picker_failed">No se pudo abrir el selector de archivos. Vuelve a intentarlo.</string>
 </resources>

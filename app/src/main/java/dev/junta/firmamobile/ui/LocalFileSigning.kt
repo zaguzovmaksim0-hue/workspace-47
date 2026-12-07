@@ -27,6 +27,7 @@ import dev.junta.firmamobile.R
 import dev.junta.firmamobile.certificate.CertificateSession
 import dev.junta.firmamobile.signing.LocalFileSigningController
 import dev.junta.firmamobile.signing.LocalFileSigningState
+import dev.junta.firmamobile.signing.LocalSigningFailure
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
@@ -64,10 +65,7 @@ private fun localFileSigningAction(session: CertificateSession, unlocked: Boolea
     ) { uri ->
         val token = saveToken
         saveToken = null
-        if (uri == null || token == null) {
-            controller.close()
-            visible = false
-        } else {
+        if (uri != null && token != null) {
             scope.launch(Dispatchers.IO) {
                 saveLocalSigningFile(controller, token, context, uri)
             }
@@ -153,8 +151,9 @@ private fun localFileSigningDetails(state: LocalFileSigningState) {
     when (state) {
         is LocalFileSigningState.Review -> {
             Text(stringResource(R.string.local_signing_name, state.name), Modifier.testTag("local-signing-name"))
-            Text(stringResource(R.string.signing_document_bytes, state.document.byteCount))
+            Text(stringResource(R.string.local_signing_size, state.document.byteCount))
             Text(stringResource(R.string.signing_document_sha256, state.document.sha256ForDisplay().orEmpty()))
+            if (state.document.byteCount == 0) Text(stringResource(R.string.local_signing_empty))
             Text(stringResource(R.string.signing_certificate, state.certificateOwner))
         }
         else -> Text(stringResource(when (state) {
@@ -163,6 +162,7 @@ private fun localFileSigningDetails(state: LocalFileSigningState) {
             is LocalFileSigningState.Ready -> R.string.local_signing_ready
             LocalFileSigningState.Saving -> R.string.local_signing_saving
             LocalFileSigningState.Saved -> R.string.local_signing_saved
+            is LocalFileSigningState.Failed -> localSigningFailureRes(state.reason)
             else -> R.string.local_signing_failed
         }))
     }
@@ -210,4 +210,12 @@ private fun launchLocalSigningPicker(
 ) {
     setPending(token)
     runCatching(launch).onFailure { setPending(null); controller.fail(token) }
+}
+
+private fun localSigningFailureRes(reason: LocalSigningFailure): Int = when (reason) {
+    LocalSigningFailure.READ -> R.string.local_signing_read_failed
+    LocalSigningFailure.LIMIT -> R.string.local_signing_limit
+    LocalSigningFailure.SIGN -> R.string.local_signing_sign_failed
+    LocalSigningFailure.SAVE -> R.string.local_signing_save_failed
+    LocalSigningFailure.PICKER -> R.string.local_signing_picker_failed
 }

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="signature_verification_title">CMS, PDF and XML signature integrity</string>
+    <string name="signature_verification_title">Check signatures offline</string>
     <string name="signature_verification_scope">Local cryptographic checks of CMS/CAdES, PDF/PAdES and some XML/XAdES formats. Integrity and the match with the included certificate are checked, not identity or certificate trust or validity. Revocation not checked (no OCSP/CRL). Declared dates and timestamps are not validated. Legal validity and all XAdES or PAdES-LTA profiles are not established.</string>
     <string name="signature_verification_limits">Local files only: PDF up to 10 MiB, CMS up to 10 MiB, XML up to 2 MiB, original up to 8 MiB. Add the original if the signature requires it; remove it for PDF. Up to 8 PDF signatures. Unsupported profiles cannot be fully checked.</string>
     <string name="signature_verification_pick">Select CMS, PDF or XML signature</string>
@@ -8,7 +8,7 @@
     <string name="signature_verification_unsupported">Unsupported format or profile. Integrity not checked.</string>
     <string name="signature_verification_invalid">Integrity not checked: invalid signature, changed content or incorrect original. For PDF or CMS with included content, remove the optional original.</string>
     <string name="signature_verification_no_signatures">No signatures found in this PDF.</string>
-    <string name="signature_verification_signer">Signature %1$d · Certificate: %2$s</string>
+    <string name="signature_verification_signer">Signature %1$d · Name on certificate: %2$s</string>
     <string name="signature_verification_date">Claimed date (not trusted): %1$s</string>
     <string name="signature_verification_valid">Signed revision integrity checked; trust and revocation not checked.</string>
     <string name="signature_verification_unsigned_changes">Unsigned changes or bytes follow the last signature. Integrity of the current PDF has not been established.</string>

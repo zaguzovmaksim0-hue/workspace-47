@@ -1,13 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="offline_verification_entry">Comprovar la integritat de la signatura</string>
-    <string name="offline_verification_title">Integritat de signatures CMS, PDF i XML</string>
+    <string name="offline_verification_title">Comprovar signatures sense connexió</string>
     <string name="offline_verification_scope">Comprovació criptogràfica local de CMS/CAdES, PDF/PAdES i alguns formats XML/XAdES. Es comproven la integritat i la correspondència amb el certificat inclòs, no la identitat ni la confiança o vigència del certificat. Revocació no comprovada (sense OCSP/CRL). No s’acrediten les dates declarades ni els segells de temps. No es comprova la validesa jurídica ni tots els perfils XAdES o PAdES-LTA.</string>
     <string name="offline_verification_limits">Només fitxers locals: PDF fins a 10 MiB, CMS fins a 10 MiB, XML fins a 2 MiB, original fins a 8 MiB. Afegeix l’original si la signatura el necessita; elimina’l per a PDF. Fins a 8 signatures PDF. Els perfils no compatibles no es poden comprovar completament.</string>
     <string name="offline_verification_original_hint">Algunes signatures necessiten el fitxer original corresponent. Selecciona’l si es demana; elimina’l per a PDF. Un fitxer buit seleccionat compta com a contingut. Si el CMS inclou el contingut, no afegeixis un original.</string>
     <string name="offline_verification_pick_cms">Seleccionar signatura CMS, PDF o XML</string>
-    <string name="offline_verification_cms_selected">Signatura seleccionada</string>
-    <string name="offline_verification_cms_missing">Cap signatura seleccionada</string>
+    <string name="offline_verification_cms_selected">Fitxer seleccionat</string>
+    <string name="offline_verification_cms_missing">Cap fitxer seleccionat</string>
     <string name="offline_verification_pick_original">Seleccionar original opcional</string>
     <string name="offline_verification_original_selected">Original seleccionat, encara que estigui buit</string>
     <string name="offline_verification_original_missing">Cap original seleccionat</string>
@@ -17,7 +17,7 @@
     <string name="offline_verification_cancel">Cancel·lar i esborrar la selecció</string>
     <string name="offline_verification_progress">Comprovant la integritat…</string>
     <string name="offline_verification_cancellation_note">Cancel·lar descarta el resultat i esborra els bytes propis quan acaba l’operació. Alguns proveïdors o càlculs no es poden interrompre immediatament i poden retardar la comprovació següent.</string>
-    <string name="offline_verification_verified">Integritat de signatura comprovada. No implica confiança ni validesa del certificat.</string>
+    <string name="offline_verification_verified">Signatura comprovada sense connexió. Certificat no validat.</string>
     <string name="offline_verification_signer_count">Signatures amb integritat comprovada: %1$d</string>
     <string name="offline_verification_invalid">Integritat no comprovada: signatura invàlida, contingut modificat o original incorrecte. Per a PDF o CMS amb contingut inclòs, elimina l’original opcional.</string>
     <string name="offline_verification_unsupported">Format o perfil no compatible. Integritat no comprovada.</string>
@@ -35,14 +35,10 @@
     <string name="offline_verification_next_limit">
         Selecciona un fitxer dins dels límits indicats; no modifiquis el document signat.
     </string>
-    <string name="offline_verification_next_unsupported">
-        Fes servir un verificador compatible amb el format i el perfil de signatura.
-    </string>
+    <string name="offline_verification_next_unsupported">Fes servir un servei de validació compatible amb aquest tipus de signatura.</string>
     <string name="offline_verification_next_invalid">
         Comprova que has triat el fitxer correcte. Si cal, demana una nova còpia signada.
     </string>
-    <string name="offline_verification_next_verified">
-        Per acreditar la validesa jurídica, fes servir un servei de validació que també comprovi el certificat.
-    </string>
-    <string name="offline_verification_revision_invalid">Integritat d’aquesta revisió no comprovada.</string>
+    <string name="offline_verification_next_verified">Consulta un servei oficial de validació en línia per comprovar el certificat i la validesa jurídica.</string>
+    <string name="offline_verification_revision_invalid">Signatura no comprovada; pot estar malmesa o modificada.</string>
 </resources>

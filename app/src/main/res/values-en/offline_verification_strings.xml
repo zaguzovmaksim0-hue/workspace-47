@@ -1,13 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="offline_verification_entry">Check signature integrity</string>
-    <string name="offline_verification_title">CMS, PDF and XML signature integrity</string>
+    <string name="offline_verification_title">Check signatures offline</string>
     <string name="offline_verification_scope">Local cryptographic checks of CMS/CAdES, PDF/PAdES and some XML/XAdES formats. Integrity and the match with the included certificate are checked, not identity or certificate trust or validity. Revocation not checked (no OCSP/CRL). Declared dates and timestamps are not validated. Legal validity and all XAdES or PAdES-LTA profiles are not established.</string>
     <string name="offline_verification_limits">Local files only: PDF up to 10 MiB, CMS up to 10 MiB, XML up to 2 MiB, original up to 8 MiB. Add the original if the signature requires it; remove it for PDF. Up to 8 PDF signatures. Unsupported profiles cannot be fully checked.</string>
     <string name="offline_verification_original_hint">Some signatures require the corresponding original file. Select it when requested; remove it for PDF. A selected empty file counts as content. If the CMS contains the content, do not add an original.</string>
     <string name="offline_verification_pick_cms">Select CMS, PDF or XML signature</string>
-    <string name="offline_verification_cms_selected">Signature selected</string>
-    <string name="offline_verification_cms_missing">No signature selected</string>
+    <string name="offline_verification_cms_selected">File selected</string>
+    <string name="offline_verification_cms_missing">No file selected</string>
     <string name="offline_verification_pick_original">Select optional original</string>
     <string name="offline_verification_original_selected">Original selected, even if empty</string>
     <string name="offline_verification_original_missing">No original selected</string>
@@ -17,7 +17,7 @@
     <string name="offline_verification_cancel">Cancel and clear selection</string>
     <string name="offline_verification_progress">Checking integrity…</string>
     <string name="offline_verification_cancellation_note">Cancelling discards the result and clears owned bytes when the operation exits. Some providers or computations cannot be interrupted immediately and may delay the next check.</string>
-    <string name="offline_verification_verified">Signature integrity checked. This does not establish certificate trust or validity.</string>
+    <string name="offline_verification_verified">Signature checked offline. Certificate not validated.</string>
     <string name="offline_verification_signer_count">Signatures with checked integrity: %1$d</string>
     <string name="offline_verification_invalid">Integrity not checked: invalid signature, changed content or incorrect original. For PDF or CMS with included content, remove the optional original.</string>
     <string name="offline_verification_unsupported">Unsupported format or profile. Integrity not checked.</string>
@@ -35,14 +35,10 @@
     <string name="offline_verification_next_limit">
         Choose a file within the stated limits; do not modify the signed document.
     </string>
-    <string name="offline_verification_next_unsupported">
-        Use a verifier that supports this signature format and profile.
-    </string>
+    <string name="offline_verification_next_unsupported">Use a validation service that supports this signature type.</string>
     <string name="offline_verification_next_invalid">
         Check that you selected the correct file. If needed, request a new signed copy.
     </string>
-    <string name="offline_verification_next_verified">
-        For legal validity, use a validation service that also checks the certificate.
-    </string>
-    <string name="offline_verification_revision_invalid">Integrity of this revision not verified.</string>
+    <string name="offline_verification_next_verified">Use an official online validation service to check the certificate and legal validity.</string>
+    <string name="offline_verification_revision_invalid">Signature not verified; it may be damaged or changed.</string>
 </resources>

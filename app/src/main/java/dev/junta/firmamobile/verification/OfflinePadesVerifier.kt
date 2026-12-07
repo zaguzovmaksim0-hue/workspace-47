@@ -21,34 +21,13 @@ import org.bouncycastle.cms.CMSSignedData
 import org.bouncycastle.cms.SignerInformation
 import org.bouncycastle.cms.jcajce.JcaSimpleSignerInfoVerifierBuilder
 
-private const val MAX_DISPLAY_CHARACTERS = 256
 private const val MAX_PDF_MEMORY_BYTES = 16_777_216L
-
-internal data class OfflineDocumentSignature(
-    val signer: String,
-    val claimedTime: String?,
-    val verified: Boolean,
-    val laterChanges: Boolean = false,
-)
 
 internal data class OfflinePadesResult(
     val status: OfflineCmsStatus,
     val verifiedSigners: Int = 0,
     val document: OfflineDocumentVerification? = null,
 )
-
-internal data class OfflineDocumentVerification(
-    val signatures: List<OfflineDocumentSignature>,
-    val unsignedChanges: Boolean = false,
-    // True only when the entire revision chain verifies and ends in a DocTimeStamp.
-    // The CMS signer's own revision coverage remains unchanged.
-    val verifiedTrailingTimestampCoverage: Boolean = false,
-)
-
-/** Metadata is transient UI data only; never pass it to the session journal. */
-internal fun offlineDisplayText(value: String): String = value.take(MAX_DISPLAY_CHARACTERS).filterNot {
-    it.isISOControl() || it in '\u202A'..'\u202E' || it in '\u2066'..'\u2069'
-}
 
 internal object OfflinePadesVerifier {
     const val MAX_BYTES = NativeAfirmaLimits.PDF_OUTPUT_BYTES
@@ -120,7 +99,7 @@ internal object OfflinePadesVerifier {
                 val certificate = cms.certificates.getMatches(null).filter(signer.sid::match).single()
                 val status = verifySigner(signer, certificate)
                 OfflineDocumentSignature(
-                    offlineDisplayText(certificate.subject.toString()),
+                    offlineSignerName(certificate),
                     entry.claimedTime?.let(::offlineDisplayText), status == OfflineCmsStatus.VERIFIED,
                     entry.revisionEnd < snapshot.size,
                 ) to status

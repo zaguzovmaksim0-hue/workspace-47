@@ -155,7 +155,7 @@ class OfflineCmsVerifierTest {
             it.isSynthetic || Modifier.isStatic(it.modifiers)
         }
         assertEquals(
-            setOf("status", "verifiedSigners", "scope", "trust"),
+            setOf("status", "verifiedSigners", "scope", "trust", "displaySigners"),
             fields.map { it.name }.toSet(),
         )
         assertTrue(fields.all { Modifier.isFinal(it.modifiers) })

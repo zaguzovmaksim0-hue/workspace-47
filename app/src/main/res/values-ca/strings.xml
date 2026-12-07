@@ -310,12 +310,12 @@
     <string name="local_signing_unlock">Desbloca un certificat per signar el teu fitxer.</string>
     <string name="local_signing_unnamed">fitxer</string>
     <string name="local_signing_name">Fitxer: %1$s</string>
-    <string name="local_signing_scope">La signatura CAdES separada es genera al dispositiu, sense serveis de signatura ni segell de temps. Conserva el fitxer original juntament amb la signatura. Límit: 512 KiB.</string>
+    <string name="local_signing_scope">Es crearà un fitxer de signatura (.csig) sense modificar l’original, sense connexió ni data certificada. Conserva tots dos fitxers junts. Màxim: 512 KiB (524 288 bytes).</string>
     <string name="local_signing_loading">Llegint el fitxer…</string>
     <string name="local_signing_signing">Signant i comprovant la signatura…</string>
-    <string name="local_signing_ready">Signatura comprovada amb el fitxer original. Tria on desar-la. Aquesta comprovació no avalua la confiança ni la revocació del certificat.</string>
+    <string name="local_signing_ready">La signatura coincideix amb l’original. Tria on desar-la. No s’ha comprovat la validesa del certificat.</string>
     <string name="local_signing_saving">Desant la signatura…</string>
-    <string name="local_signing_saved">Signatura desada.</string>
+    <string name="local_signing_saved">Signatura desada. Conserva l’original i el fitxer de signatura junts.</string>
     <string name="local_signing_failed">No s’ha pogut completar l’operació. Comprova que el certificat continua desblocat i que el fitxer no supera 512 KiB. Si falla el desament, pot quedar un fitxer incomplet a la destinació triada.</string>
     <string name="local_signing_choose">Triar un altre fitxer</string>
     <string name="local_signing_save">Desar la signatura</string>
@@ -354,4 +354,11 @@
     <string name="catalog_favorite_add_description">Afegeix %1$s a preferits</string>
     <string name="catalog_favorite_remove_description">Treu %1$s dels preferits</string>
     <string name="browser_desktop_site">Versió d’escriptori</string>
+    <string name="local_signing_size">Mida: %1$d bytes</string>
+    <string name="local_signing_empty">El fitxer és buit. Tria’n un altre si esperaves un document amb contingut.</string>
+    <string name="local_signing_read_failed">No s’ha pogut obrir el fitxer o el certificat ja no està disponible. Desbloca el certificat i torna a triar el fitxer.</string>
+    <string name="local_signing_limit">El fitxer supera els 512 KiB. Tria’n un de més petit sense modificar l’original que has de signar.</string>
+    <string name="local_signing_sign_failed">No s’ha pogut crear o comprovar la signatura. Desbloca el certificat i torna-ho a provar.</string>
+    <string name="local_signing_save_failed">No s’ha pogut desar la signatura. Pot haver-hi un fitxer incomplet a la destinació. Torna a triar l’original i desa la signatura en un altre lloc.</string>
+    <string name="local_signing_picker_failed">No s’ha pogut obrir el selector de fitxers. Torna-ho a provar.</string>
 </resources>

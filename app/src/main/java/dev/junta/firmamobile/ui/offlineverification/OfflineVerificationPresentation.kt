@@ -3,6 +3,7 @@ package dev.junta.firmamobile.ui.offlineverification
 import androidx.annotation.StringRes
 import dev.junta.firmamobile.R
 import dev.junta.firmamobile.verification.OfflineDocumentVerification
+import dev.junta.firmamobile.verification.OfflineDocumentSignature
 
 private const val MAX_PRESENTED_SIGNERS = 8
 
@@ -15,6 +16,7 @@ internal class OfflineVerificationPresentation private constructor(
     val pdfCount: OfflinePdfSignerCount?,
     val isPdf: Boolean,
     val document: OfflineDocumentVerification?,
+    val cmsSigners: List<OfflineDocumentSignature>,
 ) {
     val positive: Boolean get() = nextStep == OfflineVerificationOutcome.VERIFIED
 
@@ -57,6 +59,9 @@ internal class OfflineVerificationPresentation private constructor(
                 pdfCount = count,
                 isPdf = state.document != null,
                 document = document,
+                cmsSigners = if (state.document == null && outcome == state.outcome) {
+                    visibleCmsSigners(outcome, state.verifiedSigners, state.cmsSigners)
+                } else emptyList(),
             )
         }
 

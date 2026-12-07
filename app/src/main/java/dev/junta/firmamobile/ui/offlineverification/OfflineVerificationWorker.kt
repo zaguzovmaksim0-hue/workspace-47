@@ -87,6 +87,7 @@ internal object OfflineVerificationWorker {
             OfflineCmsStatus.DETACHED_CONTENT_REQUIRED -> OfflineVerificationOutcome.DETACHED_CONTENT_REQUIRED
         }
         val count = if (outcome == OfflineVerificationOutcome.VERIFIED) result.verifiedSigners else 0
-        return OfflineVerificationCompletion(outcome, count)
+        val signers = visibleCmsSigners(outcome, count, result.displaySigners)
+        return OfflineVerificationCompletion(outcome, count, cmsSigners = signers)
     }
 }

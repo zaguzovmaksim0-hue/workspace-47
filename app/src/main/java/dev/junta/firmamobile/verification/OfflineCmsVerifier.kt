@@ -30,6 +30,7 @@ internal data class OfflineCmsResult(
     val verifiedSigners: Int = 0,
     val scope: OfflineCmsScope = OfflineCmsScope.INTEGRITY_ONLY,
     val trust: OfflineCmsTrust = OfflineCmsTrust.NOT_EVALUATED,
+    val displaySigners: List<OfflineDocumentSignature> = emptyList(),
 )
 
 internal const val OFFLINE_CMS_MAX_BYTES = dev.junta.firmamobile.afirma.servlet.NativeAfirmaLimits.CADES_OUTPUT_BYTES
@@ -46,12 +47,20 @@ private data class OfflineCmsSignerCandidate(
     val signer: SignerInformation,
     val publicKey: PublicKey,
     val policySupported: Boolean,
+    val certificate: X509CertificateHolder,
 )
 
 internal object OfflineCmsVerifier {
     fun verify(
         cmsBytes: ByteArray,
         detachedContent: ByteArray? = null,
+    ): OfflineCmsResult = verifyInternal(cmsBytes, detachedContent, false)
+
+    fun verifyForDisplay(cmsBytes: ByteArray, detachedContent: ByteArray?): OfflineCmsResult =
+        verifyInternal(cmsBytes, detachedContent, true)
+
+    private fun verifyInternal(
+        cmsBytes: ByteArray, detachedContent: ByteArray?, includeDisplay: Boolean,
     ): OfflineCmsResult {
         if (cmsBytes.size > OFFLINE_CMS_MAX_BYTES ||
             detachedContent?.size?.let { it > OFFLINE_CMS_MAX_CONTENT_BYTES } == true
@@ -63,7 +72,7 @@ internal object OfflineCmsVerifier {
         var contentSnapshot: ByteArray? = null
         return try {
             contentSnapshot = detachedContent?.copyOf()
-            OfflineCmsVerification.verifySnapshot(cmsSnapshot, contentSnapshot)
+            OfflineCmsVerification.verifySnapshot(cmsSnapshot, contentSnapshot, includeDisplay)
         } catch (_: OfflineCmsUnsupportedProfileException) {
             OfflineCmsResult(OfflineCmsStatus.UNSUPPORTED)
         } catch (_: OfflineCmsLimitException) {
@@ -81,6 +90,7 @@ private object OfflineCmsVerification {
     fun verifySnapshot(
         cmsBytes: ByteArray,
         detachedContent: ByteArray?,
+        includeDisplay: Boolean,
     ): OfflineCmsResult {
         val parsed = OfflineCmsParsing.parse(cmsBytes)
         try {
@@ -98,6 +108,8 @@ private object OfflineCmsVerification {
             val candidates = buildCandidates(signers, parsed.certificates)
             return if (content == null) {
                 OfflineCmsResult(OfflineCmsStatus.DETACHED_CONTENT_REQUIRED)
+            } else if (includeDisplay) {
+                verifyDisplayCandidates(candidates)
             } else {
                 verifyCandidates(candidates)
                 if (candidates.any { !it.policySupported }) throw OfflineCmsUnsupportedPolicyException()
@@ -150,9 +162,28 @@ private object OfflineCmsVerification {
             val certificate = converter.getCertificate(matchedCertificate)
             val publicKey = certificate.publicKey
             OfflineCmsAlgorithmPolicy.validatePublicKey(digestOid, signatureOid, publicKey)
-            candidates.add(OfflineCmsSignerCandidate(signer, publicKey, policySupported))
+            candidates.add(OfflineCmsSignerCandidate(signer, publicKey, policySupported, matchedCertificate))
         }
         return candidates
+    }
+
+    private fun verifyDisplayCandidates(candidates: List<OfflineCmsSignerCandidate>): OfflineCmsResult {
+        val builder = JcaSimpleSignerInfoVerifierBuilder().setProvider(BundledBouncyCastle.provider)
+        val signatures = candidates.map { candidate ->
+            val verified = try {
+                candidate.signer.verify(builder.build(candidate.publicKey))
+            } catch (_: Exception) {
+                false
+            }
+            offlineCmsDisplaySignature(candidate.signer, candidate.certificate, verified)
+        }
+        val verified = signatures.all { it.verified }
+        if (verified && candidates.any { !it.policySupported }) throw OfflineCmsUnsupportedPolicyException()
+        return OfflineCmsResult(
+            status = if (verified) OfflineCmsStatus.VERIFIED else OfflineCmsStatus.INVALID,
+            verifiedSigners = if (verified) signatures.size else 0,
+            displaySigners = signatures,
+        )
     }
 
     private fun verifyCandidates(

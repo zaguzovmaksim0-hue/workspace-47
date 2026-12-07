@@ -1,5 +1,6 @@
 package dev.junta.firmamobile.ui.offlineverification
 
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Text
@@ -15,6 +16,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.SecureFlagPolicy
 import dev.junta.firmamobile.R
@@ -59,11 +61,14 @@ internal fun OfflineVerificationDialog(
                 onClick = controller::verify,
                 enabled = state.canVerify,
                 shape = JuntaFieldShape,
-                modifier = Modifier.testTag("offline-verification-verify"),
+                modifier = Modifier.heightIn(min = 48.dp).testTag("offline-verification-verify"),
             ) { Text(stringResource(R.string.offline_verification_verify)) }
         },
         dismissButton = {
-            TextButton(onClick = close, modifier = Modifier.testTag("offline-verification-close")) {
+            TextButton(
+                onClick = close,
+                modifier = Modifier.heightIn(min = 48.dp).testTag("offline-verification-close"),
+            ) {
                 Text(stringResource(R.string.offline_verification_close))
             }
         },
