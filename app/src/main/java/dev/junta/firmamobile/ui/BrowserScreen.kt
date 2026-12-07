@@ -219,6 +219,7 @@ fun BrowserScreen(
             trustController.navigate(validatedEntryUrl).activeProfileId,
         )
     }
+    var desktopSite by remember(selectedServiceId, entryUrl) { mutableStateOf(false) }
     val webViewRef = remember { AtomicReference<WebView?>() }
     val bridgeAttachmentLease = remember {
         BrowserOwnedResourceLease<WebView, WebMessageBridgeAttachment>()
@@ -1204,6 +1205,24 @@ fun BrowserScreen(
         resolvedProfileId != null &&
             effectiveTopLevelProfileId != null &&
             resolvedProfileId == effectiveTopLevelProfileId
+    fun reloadBrowser() {
+        val leavingClientAuth = clientAuthGrant != null
+        if (leavingClientAuth) {
+            pendingNormalUrl.set(validatedEntryUrl)
+            clientAuthGrant = null
+            abandonClientAuth()
+        }
+        pendingClientAuthPostBody.getAndSet(null)?.fill(0)
+        pendingClientAuthTarget = null
+        advanceNavigationEpoch()
+        onCancelSigning(SigningCancelReason.RELOAD, null)
+        browserError = null
+        if (!leavingClientAuth) {
+            val view = webViewRef.get()
+            (view as? TrustedJuntaWebView)?.setDesktopSite(desktopSite)
+            view?.reload()
+        }
+    }
     Box(Modifier.fillMaxSize()) {
     Box(Modifier.fillMaxSize().then(
         if (activePopup?.requiresConfirmation == false) Modifier.alpha(0f).clearAndSetSemantics { } else Modifier,
@@ -1226,19 +1245,11 @@ fun BrowserScreen(
             onCancelSigning(SigningCancelReason.NAVIGATION, null)
             onExitBrowser()
         },
-        onReload = {
-            val leavingClientAuth = clientAuthGrant != null
-            if (leavingClientAuth) {
-                pendingNormalUrl.set(validatedEntryUrl)
-                clientAuthGrant = null
-                abandonClientAuth()
-            }
-            pendingClientAuthPostBody.getAndSet(null)?.fill(0)
-            pendingClientAuthTarget = null
-            advanceNavigationEpoch()
-            onCancelSigning(SigningCancelReason.RELOAD, null)
-            browserError = null
-            if (!leavingClientAuth) webViewRef.get()?.reload()
+        onReload = ::reloadBrowser,
+        desktopSite = desktopSite,
+        onToggleDesktopSite = {
+            desktopSite = !desktopSite
+            reloadBrowser()
         },
         onChangeCertificate = {
             interactiveClientAuth.cancelPending()
@@ -1429,6 +1440,7 @@ fun BrowserScreen(
                 AndroidView(
                     factory = {
                     TrustedJuntaWebView(context).also { webView ->
+                        webView.setDesktopSite(desktopSite)
                         webView.layoutParams = ViewGroup.LayoutParams(
                             ViewGroup.LayoutParams.MATCH_PARENT,
                             ViewGroup.LayoutParams.MATCH_PARENT,

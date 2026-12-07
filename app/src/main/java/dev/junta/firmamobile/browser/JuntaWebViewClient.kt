@@ -150,10 +150,9 @@ class JuntaWebViewClient(
             // Ordinary app links are not a new AutoFirma trust path. Only the
             // current, visible main-frame user click can offer a separate
             // confirmation; no external Activity is started from this callback.
-            if (hasUserGesture && page != null && PublicBrowserAddress.parse(page) != null &&
-                view.isShown && view.hasWindowFocus()
-            ) {
-                ExternalAppLink.parse(targetUrl)?.let { link ->
+            val visibleOwner = view.isShown && view.hasWindowFocus()
+            if (hasUserGesture && page != null && visibleOwner) {
+                navigationPolicy.externalAppForConsent(targetUrl, page)?.let { link ->
                     if (onExternalAppRequest(view, link)) return true
                 }
             }

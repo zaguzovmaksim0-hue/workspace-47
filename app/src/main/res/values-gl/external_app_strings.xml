@@ -8,4 +8,6 @@
     <string name="external_app_open">Abrir aplicación</string>
     <string name="external_app_fallback">Abrir alternativa web no navegador: %1$s</string>
     <string name="external_app_cancel">Permanecer aquí</string>
+    <string name="external_app_contact_destination">Destino: %1$s</string>
+    <string name="external_app_contact_subject">Asunto: %1$s</string>
 </resources>

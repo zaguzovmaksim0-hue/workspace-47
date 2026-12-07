@@ -77,4 +77,21 @@ class TrustedJuntaWebViewTest {
         assertTrue(webView.webChromeClient is JuntaWebChromeClient)
         webView.destroy()
     }
+    @Test
+    fun desktopModeRestoresDefaultAndDoesNotChangeSecuritySettings() {
+        val webView = TrustedJuntaWebView(ApplicationProvider.getApplicationContext<Context>())
+        try {
+            val original = webView.settings.userAgentString.orEmpty()
+            webView.setDesktopSite(true)
+            assertEquals(BrowserUserAgentPolicy.desktop(original), webView.settings.userAgentString)
+            assertEquals(WebSettings.MIXED_CONTENT_NEVER_ALLOW, webView.settings.mixedContentMode)
+            assertFalse(webView.settings.allowFileAccess)
+            assertFalse(webView.settings.allowContentAccess)
+            assertFalse(CookieManager.getInstance().acceptThirdPartyCookies(webView))
+            webView.setDesktopSite(false)
+            assertEquals(original, webView.settings.userAgentString)
+        } finally {
+            webView.destroy()
+        }
+    }
 }

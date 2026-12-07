@@ -11,6 +11,7 @@ import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ActivityScenario
 import androidx.test.espresso.Espresso.pressBack
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import dev.junta.firmamobile.ui.ExternalAppConsentDetails
 import dev.junta.firmamobile.ui.ExternalAppConsentDialog
 import java.util.concurrent.atomic.AtomicInteger
 import org.junit.Assert.assertEquals
@@ -55,17 +56,35 @@ class ExternalAppConsentDialogInstrumentedTest {
         assertCalls(calls, cancel = 2)
     }
 
-    private fun withDialog(fallbackHost: String?, check: (Calls) -> Unit) {
+    @Test
+    fun contactDestinationAndSubjectAreVisibleBeforeApproval() = withDialog(
+        fallbackHost = null,
+        contact = ExternalAppConsentDetails(
+            SOURCE_HOST, "mailto", null, null, "ayuda@sede.es", "Consulta",
+        ),
+    ) { calls ->
+        compose.onNodeWithText("ayuda@sede.es", substring = true).assertExists()
+        compose.onNodeWithText("Consulta", substring = true).assertExists()
+        compose.onNodeWithTag("external-app-web").assertDoesNotExist()
+        assertCalls(calls)
+        compose.onNodeWithTag("external-app-open").performClick()
+        assertCalls(calls, app = 1)
+    }
+
+    private fun withDialog(
+        fallbackHost: String?,
+        contact: ExternalAppConsentDetails? = null,
+        check: (Calls) -> Unit,
+    ) {
         val calls = Calls()
         ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
             scenario.onActivity { activity ->
                 activity.setContent {
                     MaterialTheme {
                         ExternalAppConsentDialog(
-                            sourceHost = SOURCE_HOST,
-                            scheme = SCHEME,
-                            requestedPackage = PACKAGE_NAME,
-                            fallbackHost = fallbackHost,
+                            details = contact ?: ExternalAppConsentDetails(
+                                SOURCE_HOST, SCHEME, PACKAGE_NAME, fallbackHost,
+                            ),
                             onOpenApp = { calls.app.incrementAndGet() },
                             onOpenWeb = { calls.web.incrementAndGet() },
                             onCancel = { calls.cancel.incrementAndGet() },
