@@ -53,6 +53,24 @@ class DocumentDownloadTransportTest {
         assertEquals("sid=synthetic; hop=chain", second.headers["Cookie"])
         assertEquals(2, asked.size); assertTrue(asked[1].endsWith("/final.pdf"))
     }
+    @Test fun onlyFinalSuccessfulResponseSuppliesSanitizedFileName() = fixture { f ->
+        f.server.enqueue(MockResponse.Builder().code(302).addHeader("Location", "/final.pdf")
+            .addHeader("Content-Disposition", "attachment; filename=redirect.pdf").build())
+        f.server.enqueue(MockResponse.Builder().code(200).addHeader("Content-Type", "application/pdf")
+            .addHeader("Content-Disposition", "attachment; filename=legacy.pdf; filename*=UTF-8''Resoluci%C3%B3n+.pdf")
+            .body("%PDF-final").build())
+        val plan = f.plan()
+        runBlocking { f.transport.fetch(plan, f.directory) }.use {
+            assertEquals("Resolución+.pdf", it.fileName)
+            assertEquals("%PDF-final", it.file.readText())
+            assertTrue(it.file.name.endsWith(".part"))
+        }
+        f.server.enqueue(MockResponse.Builder().code(302).addHeader("Location", "/final.pdf")
+            .addHeader("Content-Disposition", "attachment; filename=redirect.pdf").build())
+        f.server.enqueue(MockResponse.Builder().code(200).body("%PDF-final").build())
+        runBlocking { f.transport.fetch(plan, f.directory) }.use { assertNull(it.fileName) }
+    }
+
     @Test fun sameNamedBrowserCookiesForDifferentPathsAreAllSent() {
         val url = "https://download.example/a/b".toHttpUrl()
         assertEquals("sid=path; sid=root; x=1", DocumentDownloadTransport.cookieHeader("sid=path; sid=root; x=1", emptyList()))

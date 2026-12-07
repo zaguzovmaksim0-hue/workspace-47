@@ -38,8 +38,10 @@ class DocumentDownloadSaveTest {
     @Test fun confirmedCopyUsesTheChosenProviderAndDeletesPrivateStaging() = fixture { f ->
         assertEquals(0, f.fetches)
         f.waitState(DocumentDownloadState.OFFER)
+        assertEquals("document.pdf", f.model.fileName)
         f.model.start(); f.waitState(DocumentDownloadState.READY)
         f.waitState(DocumentDownloadState.READY)
+        assertEquals("Resolución+.pdf", f.model.fileName)
         assertEquals(1, f.fetches); assertTrue(f.source.exists())
         assertTrue(f.model.beginPicker()); f.model.save(f.uri, f.context.contentResolver)
         f.waitState(DocumentDownloadState.SAVED)
@@ -97,7 +99,8 @@ class DocumentDownloadSaveTest {
         val plan = checkNotNull(DocumentDownloadPlan.create("https://docs.example/page", "https://docs.example/file", "document.pdf", "application/pdf", -1, "test", null))
         val model = DocumentDownloadModel(plan, directory) { _, _, _ ->
             fetches++
-            StagedDocument(source, bytes.size.toLong(), MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) })
+            val digest = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+            StagedDocument(source, bytes.size.toLong(), digest, "Resolución+.pdf")
         }
         init {
             provider.attachInfo(context, ProviderInfo().apply { authority = "download-save-fixture" })

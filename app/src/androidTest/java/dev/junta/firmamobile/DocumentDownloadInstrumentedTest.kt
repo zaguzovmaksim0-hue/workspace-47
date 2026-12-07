@@ -9,6 +9,7 @@ import android.webkit.WebViewClient
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
@@ -19,6 +20,7 @@ import dev.junta.firmamobile.browser.download.CookieLookup
 import dev.junta.firmamobile.browser.download.DocumentDownloadActivity
 import dev.junta.firmamobile.browser.download.DocumentDownloadPlan
 import dev.junta.firmamobile.browser.download.DocumentDownloadScreen
+import dev.junta.firmamobile.browser.download.DownloadPresentation
 import dev.junta.firmamobile.browser.download.DocumentDownloadState
 import dev.junta.firmamobile.browser.download.DocumentDownloadTickets
 import java.io.ByteArrayInputStream
@@ -37,7 +39,7 @@ class DocumentDownloadInstrumentedTest {
         var downloads = 0; var saves = 0; var closes = 0
         ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
             scenario.onActivity { activity -> activity.setContent {
-                DocumentDownloadScreen(plan(), DocumentDownloadState.OFFER, 0,
+                DocumentDownloadScreen(plan(), DownloadPresentation(DocumentDownloadState.OFFER, 0),
                     onStart = { downloads++ }, onSave = { saves++ }, onClose = { closes++ })
             } }
             rule.onNodeWithTag("download-start").assertIsDisplayed()
@@ -52,9 +54,11 @@ class DocumentDownloadInstrumentedTest {
         var saves = 0
         ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
             scenario.onActivity { activity -> activity.setContent {
-                DocumentDownloadScreen(plan(), DocumentDownloadState.READY, 123,
+                DocumentDownloadScreen(
+                    plan(), DownloadPresentation(DocumentDownloadState.READY, 123, fileName = "Resolución+.pdf"),
                     onStart = { error("No second GET") }, onSave = { saves++ }, onClose = {})
             } }
+            rule.onNodeWithTag("download-file-name").assertTextEquals("Resolución+.pdf")
             rule.onNodeWithTag("download-start").assertDoesNotExist()
             rule.onNodeWithTag("download-save").assertIsDisplayed().performClick()
             rule.runOnIdle { assertEquals(1, saves) }

@@ -40,8 +40,7 @@ class BrowserFileChooser(
             callback.onReceiveValue(null)
             return true
         }
-        val types = params.acceptTypes.orEmpty().map(String::trim)
-            .filter { MIME.matches(it) }.distinct().take(16)
+        val types = UploadAcceptTypes.resolve(params.acceptTypes.orEmpty())
         val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
             addCategory(Intent.CATEGORY_OPENABLE)
             type = types.singleOrNull() ?: "*/*"
@@ -100,6 +99,5 @@ class BrowserFileChooser(
 
     private companion object {
         const val MAX_FILES = 32
-        val MIME = Regex("(?:[A-Za-z0-9!#$&^_.+-]+|\\*)/(?:[A-Za-z0-9!#$&^_.+-]+|\\*)")
     }
 }
