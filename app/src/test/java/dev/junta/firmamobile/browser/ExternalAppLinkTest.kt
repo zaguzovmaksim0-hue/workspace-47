@@ -68,6 +68,9 @@ class ExternalAppLinkTest {
             "https%3A%2F%2Fplay.google.com%2Fstore%2Fapps%2Fdetails%3Fid%3Des.gob.afirma",
             "https%3A%2F%2Fmarket.android.com%2Fdetails%3Fid%3Des.gob.afirma",
             "https%3A%2F%2Fplay.google.com%2Fstore%2Fsearch%3Fq%3Dautofirma",
+            "https%3A%2F%2Fplay.google.com%2Fstore%2Fsearch%3Fq%3D%2561utofirma",
+            "https%3A%2F%2Fplay.google.com%2Fstore%2Fapps%2Fdetails%3Fid%3Des.gob.%2561firma",
+            "https%3A%2F%2Fplay.google.com%2Fstore%2Fsearch%3Fq%3Dother%26q%3D%2561utofirma",
             "https%3A%2F%2FPLAY.GOOGLE.COM%2Fstore%2Fapps%2Fdetails%3Fid%3DES.GOB.AFIRMA",
         )
         for (target in blockedFallbacks) {
@@ -77,7 +80,8 @@ class ExternalAppLinkTest {
             )
         }
         val allowed = ExternalAppLink.parse(
-            "intent://start#Intent;scheme=sampleauth;S.browser_fallback_url=https%3A%2F%2Fplay.google.com%2Fstore%2Fapps%2Fdetails%3Fid%3Dorg.example.other;end",
+            "intent://start#Intent;scheme=sampleauth;S.browser_fallback_url=" +
+                "https%3A%2F%2Fplay.google.com%2Fstore%2Fapps%2Fdetails%3Fid%3Dorg.example.other;end",
         )
         assertNotNull(allowed)
     }

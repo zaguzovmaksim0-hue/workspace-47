@@ -198,6 +198,7 @@
     <string name="client_auth_organization">Erakundea: %1$s</string>
     <string name="client_auth_tls_operation">TLS autentifikazioa ziurtagiriarekin</string>
     <string name="client_auth_certificate_only_domain">Ziurtagiria baieztatutako domeinu zehatzera soilik bidaliko da.</string>
+    <string name="client_auth_unlock_and_retry">Utzi, desblokeatu ziurtagiria eta hasi identifikazioa berriro.</string>
     <string name="interactive_tls_server">Ziurtagiria eskatzen duen zerbitzaria: %1$s</string>
     <string name="interactive_tls_page">Irekitako orria: %1$s</string>
     <string name="interactive_tls_operation">TLS bidez identifikatzeko eskaera da, ez dokumentuak sinatzeko eskaera. Orriko baliabide batetik etor daiteke.</string>

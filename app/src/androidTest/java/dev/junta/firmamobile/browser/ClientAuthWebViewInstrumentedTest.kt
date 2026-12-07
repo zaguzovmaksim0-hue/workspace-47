@@ -133,7 +133,7 @@ class ClientAuthWebViewInstrumentedTest {
         val authorized = checkNotNull(
             authorizer.observeTopLevelNavigation(PROFILE, SOURCE, TARGET, 5, true),
         )
-        return ClientAuthGrant(authorized, navigationEpoch = 6)
+        return ClientAuthGrant(authorized, navigationEpoch = 6, expectedCertificateFingerprint = "no-identity-fixture")
     }
 
     private fun requestHandler(

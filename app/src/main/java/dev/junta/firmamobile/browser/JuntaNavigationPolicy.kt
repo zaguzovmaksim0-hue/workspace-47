@@ -412,14 +412,14 @@ class JuntaNavigationPolicy(
                 host == "play.google.com" ||
                 host == "market.android.com"
             if (!storeLocation) return false
-            val packageId = try {
-                uri.getQueryParameter("id")
-            } catch (_: Exception) {
-                null
-            }
-            return packageId.equals(AUTOFIRMA_PACKAGE, ignoreCase = true) ||
-                rawUrl.contains(AUTOFIRMA_PACKAGE, ignoreCase = true) ||
-                rawUrl.contains("autofirma", ignoreCase = true)
+            // The intent parser has already decoded its extra; decode the inner query once.
+            val decodedQueryMatches = containsAutoFirma(Uri.decode(uri.encodedQuery.orEmpty()))
+            return decodedQueryMatches || containsAutoFirma(rawUrl)
+        }
+
+        private fun containsAutoFirma(value: String): Boolean {
+            return value.contains(AUTOFIRMA_PACKAGE, ignoreCase = true) ||
+                value.contains("autofirma", ignoreCase = true)
         }
 
         private const val DEFAULT_HTTPS_PORT = 443

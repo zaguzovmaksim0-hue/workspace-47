@@ -157,15 +157,17 @@ internal fun CertificateSelectionConfirmationDialog(
     )
 }
 
+internal data class ClientAuthConsentIdentity(val owner: String, val fingerprint: String?)
+
 @Composable
 internal fun ClientAuthConfirmationDialog(
     organization: String,
     host: String,
-    certificateOwner: String,
+    certificate: ClientAuthConsentIdentity,
     onContinue: () -> Unit,
     onCancel: () -> Unit,
 ) {
-    val confirmArmed = rememberConsentArmed(host)
+    val confirmArmed = rememberConsentArmed(host to certificate.fingerprint)
     AlertDialog(
         onDismissRequest = onCancel,
         modifier = Modifier.testTag("client-auth-confirmation"),
@@ -181,14 +183,17 @@ internal fun ClientAuthConfirmationDialog(
                         stringResource(R.string.client_auth_tls_operation),
                     ),
                 )
-                Text(stringResource(R.string.signing_certificate, certificateDisplayNameText(certificateOwner)))
+                Text(stringResource(R.string.signing_certificate, certificateDisplayNameText(certificate.owner)))
                 Text(stringResource(R.string.client_auth_certificate_only_domain))
+                if (certificate.fingerprint == null) {
+                    Text(stringResource(R.string.client_auth_unlock_and_retry))
+                }
             }
         },
         confirmButton = {
             TextButton(
                 onClick = onContinue,
-                enabled = confirmArmed,
+                enabled = confirmArmed && certificate.fingerprint != null,
                 modifier = Modifier.testTag("client-auth-confirmation-continue"),
             ) {
                 Text(stringResource(R.string.continue_to_portal))

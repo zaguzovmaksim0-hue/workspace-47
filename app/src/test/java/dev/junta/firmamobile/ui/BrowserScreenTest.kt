@@ -8,6 +8,8 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import dev.junta.firmamobile.testing.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -39,6 +41,33 @@ import org.robolectric.annotation.SQLiteMode
 class BrowserScreenTest {
     @get:Rule
     val rule = createComposeRule()
+
+    @Test
+    fun clientAuthConfirmationDisablesContinueUntilIdentityIsDisplayed() {
+        val certificate = mutableStateOf(ClientAuthConsentIdentity("Locked", null))
+        var confirmedFingerprint: String? = null
+        rule.setContent {
+            JuntaFirmaTheme {
+                val displayed = certificate.value
+                ClientAuthConfirmationDialog(
+                    organization = "Synthetic portal",
+                    host = "example.org",
+                    certificate = displayed,
+                    onContinue = { confirmedFingerprint = displayed.fingerprint },
+                    onCancel = {},
+                )
+            }
+        }
+        val button = rule.onNodeWithTag("client-auth-confirmation-continue")
+        button.assertIsNotEnabled()
+        rule.runOnIdle { certificate.value = ClientAuthConsentIdentity("Synthetic A", "fingerprint-a") }
+        rule.mainClock.advanceTimeBy(CONSENT_ARM_DELAY_MS + 100)
+        button.assertIsEnabled()
+        rule.runOnIdle { certificate.value = ClientAuthConsentIdentity("Synthetic B", "fingerprint-b") }
+        rule.mainClock.advanceTimeBy(CONSENT_ARM_DELAY_MS + 100)
+        button.assertIsEnabled().performClick()
+        rule.runOnIdle { assertEquals("fingerprint-b", confirmedFingerprint) }
+    }
 
     @Test
     fun confirmedClientAuthDispatchPreservesInPlaceAndDedicatedBoundaries() {

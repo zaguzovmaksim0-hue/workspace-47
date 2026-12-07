@@ -2,6 +2,8 @@ package dev.junta.firmamobile.browser
 
 import android.graphics.Bitmap
 import android.net.http.SslError
+import android.os.Handler
+import android.os.Looper
 import android.webkit.ClientCertRequest
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.SslErrorHandler
@@ -25,7 +27,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 internal data class ClientAuthGrant(
     val authorized: AuthorizedClientAuthTarget,
     val navigationEpoch: Long,
-    val expectedCertificateFingerprint: String? = null,
+    val expectedCertificateFingerprint: String,
 )
 
 internal fun clientAuthCertificateFingerprint(identity: UnlockedIdentity): String? = runCatching {
@@ -118,7 +120,9 @@ internal class ClientAuthRequestHandler(
 
     fun hasProceeded(): Boolean = proceeded.get()
 
-    internal val expectedCertificateFingerprint: String?
+    internal fun isGrantEpochCurrent(): Boolean = currentNavigationEpoch() == grant.navigationEpoch
+
+    internal val expectedCertificateFingerprint: String
         get() = grant.expectedCertificateFingerprint
 
     fun isAuthFlowUrl(rawUrl: String): Boolean {
@@ -163,9 +167,7 @@ internal class ClientAuthRequestHandler(
         if (currentNavigationEpoch() != navigationEpoch || authorized.isExpiredOrInvalid(nowNanos)) {
             return ClientAuthValidation(false, ClientAuthRequestDiagnostic.REJECTED_EPOCH_TTL)
         }
-        if (expectedCertificateFingerprint != null &&
-            clientAuthCertificateFingerprint(identity) != expectedCertificateFingerprint
-        ) {
+        if (clientAuthCertificateFingerprint(identity) != expectedCertificateFingerprint) {
             return ClientAuthValidation(
                 false,
                 ClientAuthRequestDiagnostic.REJECTED_CERTIFICATE_MISMATCH,
@@ -201,6 +203,7 @@ internal class ClientAuthWebViewClient(
     private val onTerminalReturnUrl: (String) -> Unit = {},
 ) : WebViewClient() {
     private val initialTargetStarted = AtomicBoolean(false)
+    private val blockNotified = AtomicBoolean(false)
 
     override fun onReceivedClientCertRequest(view: WebView, request: ClientCertRequest) {
         if (!isCurrentWebView(view)) {
@@ -217,7 +220,7 @@ internal class ClientAuthWebViewClient(
             return true
         }
         if (isAllowed(request.url.toString())) return false
-        blockNavigation(notifyApplication = request.isForMainFrame)
+        blockNavigation(view, notifyApplication = request.isForMainFrame)
         return true
     }
 
@@ -228,10 +231,12 @@ internal class ClientAuthWebViewClient(
             return true
         }
         if (isAllowed(url)) return false
-        blockNavigation(notifyApplication = false)
+        blockNavigation(view, notifyApplication = false)
         return true
     }
 
+    // WebView only guarantees interception of the initial request, not every redirect hop.
+    // onPageStarted is a fallback; this is not a network-level no-egress boundary.
     override fun shouldInterceptRequest(
         view: WebView,
         request: WebResourceRequest,
@@ -241,7 +246,7 @@ internal class ClientAuthWebViewClient(
             blockedResponse()
         }
         request.isForMainFrame && !isAllowed(request.url.toString()) -> {
-            blockNavigation(notifyApplication = true)
+            blockNavigation(view, notifyApplication = true)
             blockedResponse()
         }
         else -> null
@@ -254,7 +259,7 @@ internal class ClientAuthWebViewClient(
         }
         if (!isAllowed(url)) {
             view.stopLoading()
-            blockNavigation(notifyApplication = true)
+            blockNavigation(view, notifyApplication = true)
             return
         }
         val isInitialTarget = url == grant.authorized.target.toASCIIString() &&
@@ -305,9 +310,20 @@ internal class ClientAuthWebViewClient(
         false
     }
 
-    private fun blockNavigation(notifyApplication: Boolean) {
+    private fun blockNavigation(view: WebView, notifyApplication: Boolean) {
         requestHandler.abandon()
-        if (notifyApplication) {
+        if (!notifyApplication) return
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            notifyBlockedIfCurrent(view)
+        } else {
+            Handler(Looper.getMainLooper()).post { notifyBlockedIfCurrent(view) }
+        }
+    }
+
+    private fun notifyBlockedIfCurrent(view: WebView) {
+        if (isCurrentWebView(view) && requestHandler.isGrantEpochCurrent() &&
+            blockNotified.compareAndSet(false, true)
+        ) {
             callbacks.onNavigationBlocked(NavigationBlockReason.INVALID_URL)
         }
     }

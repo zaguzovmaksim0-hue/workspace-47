@@ -198,6 +198,9 @@
     <string name="client_auth_organization">Organization: %1$s</string>
     <string name="client_auth_tls_operation">TLS authentication with a certificate</string>
     <string name="client_auth_certificate_only_domain">The certificate will only be sent to the exact domain you confirm.</string>
+    <string name="client_auth_unlock_and_retry">
+        Cancel, unlock the certificate, then start identification again.
+    </string>
     <string name="interactive_tls_server">Server requesting the certificate: %1$s</string>
     <string name="interactive_tls_page">Open page: %1$s</string>
     <string name="interactive_tls_operation">This is a TLS authentication request, not document signing. It may come from a resource on the page.</string>

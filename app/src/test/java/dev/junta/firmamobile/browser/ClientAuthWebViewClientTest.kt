@@ -3,10 +3,12 @@ package dev.junta.firmamobile.browser
 import android.content.Context
 import android.net.Uri
 import android.net.http.SslError
+import android.os.Looper
 import android.webkit.ClientCertRequest
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.SslErrorHandler
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import androidx.test.core.app.ApplicationProvider
 import dev.junta.firmamobile.afirma.AfirmaRequest
@@ -19,6 +21,8 @@ import java.security.cert.X509Certificate
 import java.time.Clock
 import java.time.ZoneOffset
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -39,6 +43,7 @@ class ClientAuthWebViewClientTest {
     private val context = ApplicationProvider.getApplicationContext<Context>()
     private val webView = WebView(context)
     private val synthetic = nonExportableSyntheticIdentity()
+    private val fingerprint = checkNotNull(clientAuthCertificateFingerprint(synthetic.identity))
     private val clock = Clock.fixed(synthetic.identity.summary.validFrom.plusSeconds(60), ZoneOffset.UTC)
 
     @Test
@@ -70,7 +75,7 @@ class ClientAuthWebViewClientTest {
     fun proceededClientAuthCanDelegatePreferenceCleanupAcrossReturnNavigation() {
         val clears = AtomicInteger()
         val handler = ClientAuthRequestHandler(
-            grant = ClientAuthGrant(authorized(), 9L),
+            grant = ClientAuthGrant(authorized(), 9L, fingerprint),
             identityProvider = { synthetic.identity },
             currentNavigationEpoch = { 9L },
             clearClientCertPreferences = { clears.incrementAndGet() },
@@ -377,6 +382,40 @@ class ClientAuthWebViewClientTest {
         assertEquals(1, certRequest.ignores)
     }
 
+    @Test
+    fun backgroundBlockIsSynchronousButStaleUiNotificationIsDiscarded() {
+        val epoch = AtomicInteger(21)
+        val clears = AtomicInteger()
+        val current = AtomicBoolean(true)
+        val callbacks = RecordingCallbacks {}
+        val client = client(epoch, callbacks, clears, isActiveWebView = { current.get() })
+        val response = AtomicReference<WebResourceResponse?>()
+        val blockedPost = navigationRequest("https://example.org/blocked", isMainFrame = true, method = "POST")
+        val worker = Thread { response.set(client.shouldInterceptRequest(webView, blockedPost)) }
+        worker.start()
+        worker.join(5_000)
+        assertFalse(worker.isAlive)
+        assertEquals(403, response.get()?.statusCode)
+        assertEquals(1, clears.get())
+        assertTrue(callbacks.events.isEmpty())
+        current.set(false)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertTrue(callbacks.events.isEmpty())
+    }
+
+    @Test
+    fun repeatedMainFrameBlocksNotifyOnlyOnce() {
+        val callbacks = RecordingCallbacks {}
+        val clears = AtomicInteger()
+        val client = client(AtomicInteger(21), callbacks, clears)
+        val request = navigationRequest("https://example.org/blocked", isMainFrame = true, method = "POST")
+        repeat(2) {
+            assertEquals(403, client.shouldInterceptRequest(webView, request)?.statusCode)
+        }
+        assertEquals(1, clears.get())
+        assertEquals(listOf("blocked:INVALID_URL"), callbacks.events)
+    }
+
     private fun navigationRequest(
         rawUrl: String,
         isMainFrame: Boolean,
@@ -407,7 +446,7 @@ class ClientAuthWebViewClientTest {
                 VEA_PROFILE, VEA_AUTH_FACADE, VEA_TARGET, 4, true,
             ),
         )
-        val grant = ClientAuthGrant(authorized, epoch.get().toLong())
+        val grant = ClientAuthGrant(authorized, epoch.get().toLong(), fingerprint)
         val handler = ClientAuthRequestHandler(
             grant = grant,
             identityProvider = { synthetic.identity },
@@ -439,7 +478,7 @@ class ClientAuthWebViewClientTest {
                 VALLADOLID_PROFILE, VALLADOLID_SOURCE, VALLADOLID_TARGET, 5, true,
             ),
         )
-        val grant = ClientAuthGrant(authorized, epoch.get().toLong())
+        val grant = ClientAuthGrant(authorized, epoch.get().toLong(), fingerprint)
         val handler = ClientAuthRequestHandler(
             grant = grant,
             identityProvider = { synthetic.identity },
@@ -457,7 +496,7 @@ class ClientAuthWebViewClientTest {
         isActiveWebView: (WebView) -> Boolean = { true },
     ): ClientAuthWebViewClient {
         val authorized = authorized()
-        val grant = ClientAuthGrant(authorized, epoch.get().toLong())
+        val grant = ClientAuthGrant(authorized, epoch.get().toLong(), fingerprint)
         val handler = ClientAuthRequestHandler(
             grant = grant,
             identityProvider = { synthetic.identity },
