@@ -10,9 +10,10 @@ def validate_report(report: str, expected: str) -> None:
     if re.fullmatch(r"[0-9a-f]{64}", expected) is None:
         raise ValueError("Expected certificate must be one canonical SHA-256 digest")
     lines = report.splitlines()
-    if [line for line in lines if line.startswith("Number of signers:")] != ["Number of signers: 1"]:
+    if [line for line in lines if line.lstrip().startswith("Number of signers:")] != ["Number of signers: 1"]:
         raise ValueError("Daily APK must have exactly one signer")
-    if not any(re.fullmatch(r"Verified using v2 scheme .*: true", line) for line in lines):
+    v2 = [line for line in lines if line.lstrip().startswith("Verified using v2 scheme")]
+    if v2 != ["Verified using v2 scheme (APK Signature Scheme v2): true"]:
         raise ValueError("Daily APK must verify with APK Signature Scheme v2")
     certificate_lines = [line for line in lines if "certificate SHA-256 digest:" in line]
     allowed = {"Signer #1", "V1 Signer", "V2 Signer", "V3 Signer", "V3.0 Signer", "V3.1 Signer"}
@@ -27,7 +28,8 @@ def validate_report(report: str, expected: str) -> None:
         if label not in allowed or label in labels or digest != expected:
             raise ValueError("APK signer does not match the pinned daily certificate")
         labels.add(label)
-
+    if labels == {"V1 Signer"}:
+        raise ValueError("Missing APK v2 or newer signer identity")
 
 
 def main() -> None:
