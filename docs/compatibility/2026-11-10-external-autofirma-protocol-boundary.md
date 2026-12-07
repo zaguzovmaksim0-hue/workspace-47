@@ -4,8 +4,8 @@
 
 This review covers Android external `afirma:` delivery, including links opened
 from Chrome. It does not establish interoperability with a live portal. No real
-E2E, emulator run, certificate use, loopback listener or external retrieval is
-introduced by this change.
+E2E, emulator run, certificate use or loopback listener is claimed.
+The December 2026 extension implements explicitly authorized external retrieval.
 
 The existing authorization decision is [ADR 0006](../adr/0006-external-afirma-context.md):
 an unknown external caller can request an explicitly confirmed native operation.
@@ -23,7 +23,7 @@ resources in Spanish, English, Catalan, Galician and Basque. Raw URI values,
 certificate data, parser exception messages and recipient tokens never become
 error text.
 
-The result distinguishes invalid syntax, external indirect retrieval, the desktop
+The result distinguishes invalid syntax, the desktop
 WebSocket protocol, unsupported certificate filters, unsupported version/key
 constraints, attempts to suppress confirmation, busy/unavailable state, and a
 failed review. Unknown unsupported variants keep the existing generic refusal.
@@ -33,27 +33,38 @@ All callers consume the typed result directly.
 
 ## Indirect `fileid` retrieval
 
-`AfirmaServletInvocationParser.parseExternal` deliberately disables indirect
-retrieval. `AfirmaDeferredInvocation` currently requires a browser source origin;
-reusing it with the retrieval endpoint or a guessed Chrome origin would assign
-trust the Android intent cannot prove.
+External indirect requests use a separate immutable external context, never a
+browser source origin or a trusted portal profile. The initial native review
+identifies the unverified caller, query-free retrieval endpoint, requested
+operation and expected result destination (or unknown if not supplied).
+No network request is made until explicit fetch confirmation.
 
-A future implementation needs a separate external deferred-request context. Before
-any network request, a native review must identify the unknown caller and exact
-public HTTPS retrieval endpoint, bind the operation, session, endpoint, expected
-result destination and cipher parameters, and authorize that one bounded fetch.
-Normal server validation, public-address checks, response limits, cancellation and
-short expiration apply. Profile cookies, client TLS credentials, background
-retries and automatic redirects must not be inherited.
+The envelope binds the operation, file ID, retrieval URL, optional response ID
+and storage URL, and cipher. The existing transport uses one bounded HTTPS POST
+with `op=get&v=1_0&id=<fileid>`, public-address DNS checks, no redirects,
+no automatic retries, cookies, proxy or client TLS credentials. A short-lived
+single-use authorization and replay ledger prevent repeat destructive reads.
+Dismissal or backgrounding cancels retrieval; the same admission remains held
+through the handoff to native signing consent.
 
-The downloaded configuration must be parsed and decrypted once, reject recursive
-`fileid` requests, and preserve the envelope bindings. A second review must show
-the actual document digest and size, recipients and selected certificate before
-signing. Fetch approval is not signing approval. If an authenticated website
-origin is needed, an independently verified in-app top frame must create a
-single-use capability bound to that origin and request; a standalone Chrome VIEW
-intent cannot supply that evidence. The current release continues to refuse
-external `fileid` requests.
+The decrypted configuration must be a supported, bounded XML request;
+nested retrieval, inconsistent operation/response ID/storage URL, invalid
+endpoint, reserved query keys and external consent suppression are refused.
+Owned byte buffers are cleared on success and failure; immutable JVM strings
+cannot be guaranteed to be erased. The second review binds the actual payload
+digest and size, recipients and certificate to the original external context.
+Fetch approval is not signing approval. No authenticated website origin is
+inferred from the Android VIEW intent.
+
+Cipher interoperability follows the pinned upstream implementation:
+[DesServerCipher](https://github.com/ctt-gob-es/clienteafirma/blob/0d7f3cf01fb65d2be5b245622d2c8f490f36e718/afirma-crypto-cipher2/src/main/java/es/gob/afirma/ciphers/DesServerCipher.java)
+uses eight-character legacy `key`, DES/ECB/NoPadding and its padding prefix;
+[AesServerCipher](https://github.com/ctt-gob-es/clienteafirma/blob/0d7f3cf01fb65d2be5b245622d2c8f490f36e718/afirma-crypto-cipher2/src/main/java/es/gob/afirma/ciphers/AesServerCipher.java)
+uses AES/CBC/PKCS5Padding with explicit Base64 key and IV in `cipher`.
+AES-ECB with a 16-character legacy `key` is not this protocol and remains
+unsupported. No cipher downgrade is attempted. With no cipher, only bounded
+plaintext XML is accepted. Result encryption is configured by the retrieved
+invocation; outer retrieval keys are not silently reused for signing results.
 
 ## AutoScript parameters and certificate filters
 
@@ -106,10 +117,10 @@ problem; bypassing TLS validation or silently installing a root is not an answer
 
 ## Verification boundary
 
-The added controller cases assert distinct refusal outcomes, zero identity reads,
-zero preparation/signing/network effects, and preservation of an existing consent
-review. The Android lifecycle test asserts distinct user messages, no consent
-dialog and released admission for file retrieval, WebSocket and malformed URIs.
-These are unit/Robolectric tests, not proof of real Chrome or portal signing.
-Executed checks and remaining integration checks are recorded in the work audit;
-real E2E remains outside this task's current authorization.
+Controller and parser cases cover refusal outcomes, two-stage consent,
+cancellation, replay, binding mismatches, malformed responses, bounded response
+sizes and seeded cipher/hostile-input cases. Android lifecycle coverage checks
+that admission remains held while the fetch dialog is visible and is released on
+dismissal without network access. These tests are not proof of real Chrome or
+portal signing. Executed checks and remaining integration checks are recorded
+in the work audit; real E2E remains outside this task's authorization.

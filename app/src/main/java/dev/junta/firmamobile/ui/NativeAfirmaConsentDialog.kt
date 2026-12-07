@@ -116,6 +116,9 @@ internal fun NativeAfirmaConsentDialog(
                         else prompt.details.sourceOrigin?.let {
                             ConsentIdentityField(stringResource(R.string.native_consent_page_label), it)
                         }
+                        prompt.details.externalContext?.retrievalDisplay?.let {
+                            ConsentIdentityField(stringResource(R.string.external_afirma_retrieval_label), it)
+                        }
                         ConsentIdentityField(
                             stringResource(R.string.native_consent_recipient_label),
                             prompt.details.destination,

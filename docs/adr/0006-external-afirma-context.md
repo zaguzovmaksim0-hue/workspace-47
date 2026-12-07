@@ -98,3 +98,12 @@ requests are distinguishable without reading an identity or preparing an
 operation. This does not expand the authorization above. The current limits and
 requirements for future retrieval/WebSocket work are recorded in the
 [external protocol boundary review](../compatibility/2026-11-10-external-autofirma-protocol-boundary.md).
+
+## December 2026 extension: external indirect retrieval
+
+The previous refusal of external `fileid` retrieval is superseded by a bounded,
+explicitly approved fetch using the separate external context. Retrieval and
+signing have distinct consent tokens; shared admission is held across their
+handoff. No website provenance is inferred, and recursive retrieval, background
+retry and consent suppression remain forbidden. See the updated
+[protocol boundary](../compatibility/2026-11-10-external-autofirma-protocol-boundary.md).

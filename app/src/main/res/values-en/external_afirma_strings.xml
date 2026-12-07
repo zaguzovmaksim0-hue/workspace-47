@@ -8,4 +8,8 @@
     <string name="external_afirma_busy">A signing operation is already in progress. The external request was rejected and the current operation continues.</string>
     <string name="external_afirma_rejected">The external request is invalid or not supported. Nothing was signed or sent.</string>
     <string name="external_afirma_expired">The external request expired before it could be reviewed. Start it again from its source.</string>
+    <string name="external_afirma_fetch_warning">This request came from an unverified external source. Approve only one download, which may consume the remote file; this does not authorize signing or sending a certificate.</string>
+    <string name="external_afirma_fetch_confirm">Download request</string>
+    <string name="external_afirma_fetch_unknown_destination">Shown after download</string>
+    <string name="external_afirma_retrieval_label">Request server</string>
 </resources>

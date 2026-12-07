@@ -54,6 +54,9 @@ internal class AfirmaRetrievalController<Owner : Any>(
     val hasPending: Boolean get() = current != null
 
     fun offer(owner: Owner, epoch: Long, request: AfirmaDeferredInvocation): Boolean {
+        if (request.sourceOrigin == null) {
+            request.close(); return false
+        }
         if (closed || backgrounded || current != null || !isCurrent(owner, epoch) || !canRespond()) {
             request.close(); return false
         }
@@ -160,8 +163,8 @@ internal class AfirmaRetrievalController<Owner : Any>(
         pending.loading = false; pending.release(); publish(pending, problem)
     }
     private fun publish(pending: Pending<Owner>, problem: AfirmaRetrievalProblem?) {
-        if (current === pending) onPrompt(AfirmaRetrievalPrompt(pending.token, pending.request.sourceOrigin,
-            pending.request.retrievalDisplay, pending.loading, problem))
+        if (current === pending) onPrompt(AfirmaRetrievalPrompt(pending.token,
+            checkNotNull(pending.request.sourceOrigin), pending.request.retrievalDisplay, pending.loading, problem))
     }
     private fun fingerprint(request: AfirmaDeferredInvocation): String {
         val input = (request.retrievalUrl.toASCIIString().toHttpUrl().toString() + "\u0000" + request.fileId).toByteArray(Charsets.UTF_8)

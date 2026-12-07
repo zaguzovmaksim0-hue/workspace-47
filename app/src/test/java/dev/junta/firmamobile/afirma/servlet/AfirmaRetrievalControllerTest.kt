@@ -166,9 +166,9 @@ class AfirmaRetrievalControllerTest {
 
     @Test fun equivalentHttpsAuthoritiesCannotRepeatTheConsumedFileRequest() = runTest {
         val f = Fixture(this); f.offer(); runCurrent(); f.op.close()
-        val same = AfirmaDeferredInvocation(AfirmaServletOperation.SIGN, "https://page.example",
-            URI("HTTPS://RETRIEVE.EXAMPLE:443/get?secret-query=not-in-ui"), "File-123", "Response",
-            URI("https://store.example/put"), "12345678", null)
+        val same = AfirmaDeferredInvocation(AfirmaServletOperation.SIGN, AfirmaDeferredOrigin("https://page.example", null),
+            URI("HTTPS://RETRIEVE.EXAMPLE:443/get?secret-query=not-in-ui"), "File-123", AfirmaDeferredResult("Response",
+            URI("https://store.example/put")), AfirmaDeferredCipher("12345678", null))
         f.controller.offer(f.owner, f.epoch, same); runCurrent()
         assertEquals(1, f.resolutions)
         assertEquals(AfirmaRetrievalProblem.UNAVAILABLE, f.prompt!!.problem)
@@ -203,7 +203,7 @@ class AfirmaRetrievalControllerTest {
     }
     private companion object {
         fun request(fileId: String, rid: String = "Response") = AfirmaDeferredInvocation(AfirmaServletOperation.SIGN,
-            "https://page.example", URI("https://retrieve.example/get?secret-query=not-in-ui"), fileId, rid,
-            URI("https://store.example/put"), "12345678", null)
+            AfirmaDeferredOrigin("https://page.example", null), URI("https://retrieve.example/get?secret-query=not-in-ui"), fileId, AfirmaDeferredResult(rid,
+            URI("https://store.example/put")), AfirmaDeferredCipher("12345678", null))
     }
 }

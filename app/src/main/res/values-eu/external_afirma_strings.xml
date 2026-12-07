@@ -8,4 +8,8 @@
     <string name="external_afirma_busy">Sinadura-eragiketa bat abian dago jada. Kanpoko eskaera baztertu da eta uneko eragiketak jarraitzen du.</string>
     <string name="external_afirma_rejected">Kanpoko eskaera ez da baliozkoa edo ez da onartzen. Ez da ezer sinatu edo bidali.</string>
     <string name="external_afirma_expired">Kanpoko eskaera iraungi egin da berrikusi aurretik. Hasi berriro jatorritik.</string>
+    <string name="external_afirma_fetch_warning">Eskaera egiaztatu gabeko kanpoko jatorri batetik dator. Deskarga bakarra baimentzen da, urruneko fitxategia kontsumi dezakeena; ez da sinadurarik edo ziurtagiririk bidaltzea baimentzen.</string>
+    <string name="external_afirma_fetch_confirm">Deskargatu eskaera</string>
+    <string name="external_afirma_fetch_unknown_destination">Deskargatu ondoren erakutsiko da</string>
+    <string name="external_afirma_retrieval_label">Eskaeraren zerbitzaria</string>
 </resources>

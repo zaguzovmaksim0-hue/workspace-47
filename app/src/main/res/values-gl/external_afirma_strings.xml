@@ -8,4 +8,8 @@
     <string name="external_afirma_busy">Xa hai unha operación de sinatura en curso. Rexeitouse a petición externa e a operación actual continúa.</string>
     <string name="external_afirma_rejected">A petición externa non é válida ou non se admite. Non se asinou nin se enviou nada.</string>
     <string name="external_afirma_expired">A petición externa caducou antes de poder revisala. Volve iniciala desde a súa orixe.</string>
+    <string name="external_afirma_fetch_warning">A solicitude procede dunha orixe externa non verificada. Só se autoriza unha descarga, que pode consumir o ficheiro remoto; non se autoriza ningunha sinatura nin envío de certificado.</string>
+    <string name="external_afirma_fetch_confirm">Descargar solicitude</string>
+    <string name="external_afirma_fetch_unknown_destination">Amosarase despois da descarga</string>
+    <string name="external_afirma_retrieval_label">Servidor da solicitude</string>
 </resources>

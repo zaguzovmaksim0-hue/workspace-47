@@ -135,8 +135,8 @@ class MainActivityExternalAfirmaTest {
     @Test fun refusedProtocolsShowDistinctMessagesWithoutUnlockingOrKeepingAdmission() {
         launch()
         val requests = listOf(
-            "afirma://sign?fileid=fixture&rtservlet=https%3A%2F%2Fretrieve.example%2Fget" to
-                R.string.external_afirma_indirect_unsupported,
+            "afirma://sign?fileid=fixture&rtservlet=http%3A%2F%2Fretrieve.example%2Fget" to
+                R.string.external_afirma_invalid_request,
             "afirma://websocket?ports=12345&idsession=fixture" to R.string.external_afirma_websocket_unsupported,
             "afirma://sign?dat=%GG" to R.string.external_afirma_invalid_request,
         )
@@ -147,6 +147,17 @@ class MainActivityExternalAfirmaTest {
             assertFalse(app.signingAdmission.externalActive)
             assertSame(ExternalAfirmaDelivery.None, app.externalAfirmaInbox.take())
         }
+    }
+
+    @Test fun externalIndirectReviewNeedsExplicitFetchAndHoldsAdmissionUntilDismissal() {
+        launch()
+        deliverWarm("afirma://sign?fileid=fixture&rtservlet=https%3A%2F%2Fretrieve.example%2Fget")
+        rule.onNodeWithTag("external-afirma-fetch").assertExists()
+        rule.onNodeWithTag("native-afirma-consent").assertDoesNotExist()
+        assertTrue(app.signingAdmission.externalActive)
+        rule.onNodeWithTag("external-afirma-fetch-dismiss").performClick()
+        rule.onNodeWithTag("external-afirma-fetch").assertDoesNotExist()
+        assertFalse(app.signingAdmission.externalActive)
     }
 
     @Test fun aStaleDeliveryOnAnOrdinaryLaunchOnlyReportsExpiry() {

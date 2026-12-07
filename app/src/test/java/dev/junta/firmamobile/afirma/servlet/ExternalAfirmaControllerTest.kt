@@ -210,11 +210,11 @@ class ExternalAfirmaControllerTest {
     }
 
     @Test fun unsupportedRequestsExplainTheReasonWithoutReadingAnIdentityOrPreparingEffects() {
-        val indirect = "afirma://sign?fileid=fixture&rtservlet=https%3A%2F%2Fretrieve.example%2Fget"
+        val indirect = "afirma://sign?fileid=fixture&rtservlet=http%3A%2F%2Fretrieve.example%2Fget"
         val filter = java.util.Base64.getEncoder().encodeToString("filters=issuer.rfc2254:CN=example".toByteArray())
         val silent = java.util.Base64.getEncoder().encodeToString("headless=true".toByteArray())
         val cases = mapOf(
-            indirect to ExternalAfirmaReceiveResult.INDIRECT_RETRIEVAL_UNSUPPORTED,
+            indirect to ExternalAfirmaReceiveResult.INVALID_REQUEST,
             "afirma://websocket?ports=12345&idsession=fixture" to ExternalAfirmaReceiveResult.DESKTOP_WEBSOCKET_UNSUPPORTED,
             "https://outside.example/afirma" to ExternalAfirmaReceiveResult.INVALID_REQUEST,
             "afirma://sign?dat=%GG" to ExternalAfirmaReceiveResult.INVALID_REQUEST,
@@ -266,7 +266,7 @@ class ExternalAfirmaControllerTest {
         val controller = ExternalAfirmaController(
             scope = CoroutineScope(Dispatchers.Unconfined + Job()),
             canRespond = { foreground && !busy }, identityProvider = { identityReads++; identity },
-            onPrompt = { prompt = it }, monotonicNanos = { now },
+            onPrompt = { prompt = it }, fetchSupport = ExternalAfirmaFetchSupport(monotonicNanos = { now }),
             prepare = { invocation ->
                 preparations++
                 object : PreparedAfirmaOperation {

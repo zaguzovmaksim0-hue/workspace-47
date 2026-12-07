@@ -17,7 +17,7 @@ CAdES, XAdES, batch and remote/triphase input retain their existing smaller limi
 
 Browser `intent:` wrappers retain the legacy **1 MiB** character limit, checked before `Intent.parseUri` allocates Android Intent metadata. The 16 MiB allowance applies only to direct `afirma:` requests. Large inline documents therefore use direct `afirma:` or the existing explicitly authorized indirect configuration path; an inline `intent:` wrapper above 1 MiB is refused. This preserves the earlier wrapper admission boundary while keeping the verified large-document route available.
 
-Incoming Android external intents and outgoing handoff retain their existing 1 MiB admission limits. Binder transactions are not enlarged. Indirect retrieval does not grant signing consent. External `fileid` requests remain refused until their source can be authorized.
+Incoming Android external intents and outgoing handoff retain their existing 1 MiB admission limits. Binder transactions are not enlarged. Indirect retrieval does not grant signing consent. External `fileid` requests require a separate native fetch approval for an unverified caller; signing requires a second consent.
 
 ## Memory behavior
 

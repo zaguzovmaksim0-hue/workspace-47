@@ -128,6 +128,8 @@ class MainActivity : ComponentActivity() {
     private var signing: SigningOrchestrator? = null
     private var externalAfirma: dev.junta.firmamobile.afirma.servlet.ExternalAfirmaController? = null
     private var externalAfirmaPrompt by mutableStateOf<dev.junta.firmamobile.afirma.servlet.AfirmaConsentPrompt?>(null)
+    private var externalFetchPrompt by
+        mutableStateOf<dev.junta.firmamobile.afirma.servlet.ExternalAfirmaFetchPrompt?>(null)
     /** Activity-owned operations that survive onStop; an external afirma delivery is refused while any holds. */
     private val activityPortalBusy: () -> Boolean = {
         signing?.hasOwner() == true || pendingExternalApp != null || pendingExternalHandoff != null ||
@@ -305,8 +307,12 @@ class MainActivity : ComponentActivity() {
             prepare = { dev.junta.firmamobile.afirma.servlet.nativeOperation(it) },
             onPrompt = {
                 externalAfirmaPrompt = it
-                if (it == null) app.signingAdmission.releaseExternal(this)
+                if (it == null && externalFetchPrompt == null) app.signingAdmission.releaseExternal(this)
             },
+            fetchSupport = dev.junta.firmamobile.afirma.servlet.ExternalAfirmaFetchSupport(onPrompt = {
+                externalFetchPrompt = it
+                if (it == null && externalAfirmaPrompt == null) app.signingAdmission.releaseExternal(this)
+            }),
         )
         window.decorView.post(::drainExternalAfirma)
         enableEdgeToEdge(
@@ -612,6 +618,7 @@ class MainActivity : ComponentActivity() {
                         onCancel = ::clearExternalApp,
                     )
                 }
+                ExternalFetchReview()
                 externalAfirmaPrompt?.let { prompt ->
                     LaunchedEffect(prompt.token, prompt.phase) {
                         while (prompt.phase != dev.junta.firmamobile.afirma.servlet.AfirmaConsentPhase.FINISHED) {
@@ -715,6 +722,23 @@ class MainActivity : ComponentActivity() {
 
     /** Admits a parked external afirma delivery only into a resumed, focused, unlocked window, or reports why
      * not. Exactly one outcome per delivery: consent dialog, busy, rejected or expired (ADR 0006). */
+    @androidx.compose.runtime.Composable
+    private fun ExternalFetchReview() {
+        externalFetchPrompt?.let { prompt ->
+            LaunchedEffect(prompt.token, prompt.problem) {
+                while (prompt.problem == null) {
+                    kotlinx.coroutines.delay(EXTERNAL_AFIRMA_TICK_MILLIS)
+                    externalAfirma?.tick()
+                }
+            }
+            dev.junta.firmamobile.ui.ExternalAfirmaFetchDialog(
+                prompt = prompt,
+                onConfirm = { externalAfirma?.retrieval?.confirm(prompt.token) },
+                onDismiss = { externalAfirma?.retrieval?.dismiss(prompt.token) },
+            )
+        }
+    }
+
     private fun drainExternalAfirma() {
         val app = application as JuntaFirmaApplication
         val pending = externalAfirma != null && app.externalAfirmaInbox.hasPending() &&
