@@ -17,7 +17,7 @@ internal class DownloadRequestEvidence(private val nowNanos: () -> Long = System
             "POST" -> ObservedMethod.POST
             else -> ObservedMethod.OTHER
         }
-        val previous = entries[key]?.takeIf(::isFresh)
+        val previous = entries[key]?.takeIf { isFresh(it, time) }
         val resolved = when {
             previous == null || previous.method == observed -> observed
             // JSF pages routinely load with GET and post back to the same URL.
@@ -39,7 +39,8 @@ internal class DownloadRequestEvidence(private val nowNanos: () -> Long = System
     @Synchronized fun methodOf(url: String): ObservedMethod? {
         val key = key(url) ?: return null
         val value = entries[key] ?: return null
-        if (!isFresh(value)) {
+        val now = runCatching(nowNanos).getOrNull()
+        if (now == null || !isFresh(value, now)) {
             entries.remove(key)
             return null
         }
@@ -48,16 +49,23 @@ internal class DownloadRequestEvidence(private val nowNanos: () -> Long = System
 
     @Synchronized fun clear() = entries.clear()
 
-    private fun isFresh(entry: Entry): Boolean = runCatching {
-        val elapsed = nowNanos() - entry.born
-        elapsed >= 0L && elapsed < MAX_AGE_NANOS
-    }.getOrDefault(false)
+    private fun isFresh(entry: Entry, now: Long): Boolean {
+        val elapsed = now - entry.born
+        return elapsed in 0 until MAX_AGE_NANOS
+    }
 
     companion object {
         private const val MAX_ENTRIES = 64
         internal const val MAX_AGE_NANOS = 120_000_000_000L
         /** A fragment never reaches the server, so it does not distinguish requests. */
-        fun key(url: String): String? =
-            url.takeIf { it.length <= 8192 }?.substringBefore('#')?.takeIf { it.isNotBlank() }
+        private const val MAX_KEY_LENGTH = 8192
+        fun key(url: String): String? {
+            // Search at most the key budget; never copy an unbounded URL or count its fragment.
+            val head = url.take(MAX_KEY_LENGTH + 1).substringBefore('#')
+            return head.takeIf { it.isNotBlank() && it.length <= MAX_KEY_LENGTH }
+        }
+
+        fun sameRequest(first: String, second: String): Boolean =
+            key(first)?.let { it == key(second) } == true
     }
 }
