@@ -35,7 +35,7 @@ class ExternalAfirmaParserTest {
         val rejected = listOf(
             select + "&id=duplicate", select + "&unknown=true", select + "&x=%ZZ",
             select.replace("afirma:", "intent:"), select.replace("selectcert", "websocket"),
-            select.replace("https%3A", "http%3A"), select + "&sticky=true",
+            select.replace("https%3A", "http%3A"), select + "&stickycert=true",
             uri("selectcert", fields + mapOf("properties" to b64("headless=true"))),
             uri("selectcert", mapOf("fileid" to "remote", "rtservlet" to "https://store.example/get")),
             "afirma://selectcert?" + "x".repeat(1_048_576),

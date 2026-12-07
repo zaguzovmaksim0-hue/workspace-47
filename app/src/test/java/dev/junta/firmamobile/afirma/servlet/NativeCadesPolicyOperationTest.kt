@@ -150,6 +150,95 @@ class NativeCadesPolicyOperationTest {
         } finally { operation.close() }
     }
 
+    @Test fun localBatchSignsExpandedCadesAndPadesPoliciesLikeSingleSigning() = runBlocking<Unit> {
+        val key = nonExportableSyntheticIdentity()
+        val clock = generalClockFor(key.identity)
+        val algorithm = SigningAlgorithm.SHA256_WITH_RSA
+        val pdf = nativePadesFixture()
+        val properties = mapOf("expPolicy" to "FirmaAGE")
+        val rows = listOf(
+            item("cades", DATA, properties),
+            item("pades", pdf, properties) + ("format" to "PAdES"),
+            item("bad", DATA, mapOf("expPolicy" to "unknown")),
+        )
+        var permits = 0
+        var sends = 0
+        val operation = NativeMultiPhaseOperation(
+            batch(rows),
+            NativeSigningServiceTransport { _, _ -> error("Local policy must not fetch") },
+            AfirmaResultTransport { _, _, wire ->
+                assertEquals(1, permits)
+                sends++
+                val outcomes = results(wire)
+                assertEquals(listOf("DONE_AND_SAVED", "DONE_AND_SAVED", "ERROR_PRE"),
+                    outcomes.map { it["result"] })
+                val cades = Base64.getDecoder().decode(outcomes[0]["signature"] as String)
+                val pades = Base64.getDecoder().decode(outcomes[1]["signature"] as String)
+                try {
+                    request(properties).use { single ->
+                        assertFalse(single.detached)
+                        assertTrue(NativeCadesEngine(clock = clock).verifyWithPolicy(
+                            cades, DATA, key.identity.certificate, algorithm, single.detached, single.cadesPolicy))
+                    }
+                    val pdfOptions = checkNotNull(NativePadesOptions.parseWithPolicy(properties))
+                    assertTrue(NativePadesEngine(clock = clock).verify(
+                        pades, pdf, key.identity.certificate, algorithm, pdfOptions))
+                } finally {
+                    cades.fill(0)
+                    pades.fill(0)
+                }
+                AfirmaDeliveryResult.ACKNOWLEDGED
+            },
+            clock,
+        )
+        try {
+            assertEquals(3, operation.details.signaturePolicyItems)
+            assertEquals(AfirmaDeliveryResult.ACKNOWLEDGED, operation.execute(key.identity) { permits++ })
+            assertEquals(1, sends)
+            assertEquals(0, key.encodedReads.get())
+        } finally {
+            operation.close()
+            pdf.fill(0)
+        }
+    }
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    @Test fun stickyAndResetStickyNeverReuseAnEarlierConsentToken() = runTest {
+        val key = nonExportableSyntheticIdentity()
+        val owner = Any()
+        var prompt: AfirmaConsentPrompt? = null
+        var sends = 0
+        val controller = AfirmaConsentController<Any>(this, { o, e -> o === owner && e == 1L },
+            { key.identity }, { true }, { prompt = it })
+        fun operation(sticky: String, reset: String): NativeAfirmaOperation {
+            val invocation = acceptedGeneral("sign", mapOf(
+                "id" to "Sticky123", "stservlet" to NativeCadesPolicyRequestTest.STORE,
+                "format" to "CAdES", "algorithm" to "SHA256withRSA", "dat" to url64(DATA),
+                "sticky" to sticky, "resetsticky" to reset,
+            ))
+            return NativeAfirmaOperation(invocation, AfirmaResultTransport { _, _, _ ->
+                sends++
+                AfirmaDeliveryResult.ACKNOWLEDGED
+            }, generalClockFor(key.identity))
+        }
+        try {
+            assertTrue(controller.offer(owner, 1L, operation("TRUE", "false")))
+            runCurrent()
+            assertTrue(prompt!!.canConfirm)
+            val first = prompt!!.token
+            controller.dismiss(first)
+            assertTrue(controller.offer(owner, 1L, operation("true", "TRUE")))
+            runCurrent()
+            assertTrue(prompt!!.canConfirm)
+            assertNotEquals(first, prompt!!.token)
+            assertFalse(controller.confirm(first))
+            runCurrent()
+            assertEquals(0, sends)
+        } finally {
+            controller.close()
+        }
+    }
+
     private fun request(properties: Map<String, String> = NativeCadesPolicyRequestTest.policy()) = acceptedGeneral("sign",
         mapOf("id" to "Policy123", "stservlet" to NativeCadesPolicyRequestTest.STORE, "format" to "CAdES", "algorithm" to "SHA256withRSA", "dat" to url64(DATA), "properties" to props(properties)))
     private fun item(id: String, data: ByteArray, properties: Map<String, String>, operation: String = "sign") =

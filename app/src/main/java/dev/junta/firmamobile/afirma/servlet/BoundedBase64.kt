@@ -34,6 +34,32 @@ internal object BoundedBase64 {
         }
     }
 
+    /** Only callers that own documented payload fields may opt into folding. */
+    fun decodeFolded(value: String, maxBytes: Int): ByteArray {
+        require(maxBytes >= 0)
+        val encodedLimit = (maxBytes + MAX_PADDING.toLong()) / BYTES_PER_BLOCK * CHARACTERS_PER_BLOCK
+        // At most one CR/LF pair per quartet, including a possible terminal fold.
+        require(value.length <= encodedLimit + encodedLimit / 2)
+        if (value.none { it == '\r' || it == '\n' }) return decode(value, maxBytes)
+        val normalized = StringBuilder(minOf(value.length.toLong(), encodedLimit).toInt())
+        var previous = '\u0000'
+        for (char in value) {
+            when {
+                char == '\n' && previous == '\r' -> Unit
+                char == '\r' || char == '\n' -> {
+                    require(normalized.isNotEmpty() && normalized.length % CHARACTERS_PER_BLOCK == 0)
+                    require(previous != '\r' && previous != '\n')
+                }
+                else -> {
+                    require(normalized.length < encodedLimit)
+                    normalized.append(char)
+                }
+            }
+            previous = char
+        }
+        return decode(normalized.toString(), maxBytes)
+    }
+
     private fun validatedDataLength(value: String): Int {
         val firstPadding = value.indexOf('=')
         val dataLength = if (firstPadding < 0) value.length else firstPadding

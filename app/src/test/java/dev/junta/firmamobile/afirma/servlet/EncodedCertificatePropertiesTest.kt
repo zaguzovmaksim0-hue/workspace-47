@@ -27,7 +27,8 @@ class EncodedCertificatePropertiesTest {
     @Test fun ambiguousAndUnimplementedFilterRequirementsAreNotSilentlyDiscarded() {
         val cert = Base64.getEncoder().encodeToString(nonExportableSyntheticIdentity().identity.certificate.encoded)
         for (property in listOf("filters=subject.contains:Somebody", "filters=", "filter=encodedcert:$cert\nfilters=encodedcert:$cert",
-            "filters.1=encodedcert:$cert", "filters=encodedcert:$cert\nmandatoryCertSelection=false")) rejected(parse(property))
+            "filters.2=encodedcert:$cert",
+            "filters=encodedcert:$cert\nmandatoryCertSelection=false")) rejected(parse(property))
         // A known client constraint does not excuse an unknown signing property.
         rejected(parse("filters=encodedcert:$cert\nunknownSigningPolicy=ignored"))
     }
