@@ -2,6 +2,7 @@ package dev.junta.firmamobile.browser.download
 
 import dev.junta.firmamobile.certificate.UnlockedIdentity
 import java.net.Socket
+import java.net.URI
 import java.security.Principal
 import java.security.PrivateKey
 import java.security.cert.X509Certificate
@@ -21,20 +22,66 @@ internal class ClientTlsIdentity(
     val host: String = host.lowercase(Locale.ROOT)
     fun appliesTo(candidate: String, candidatePort: Int = DOWNLOAD_HTTPS_PORT) =
         candidate.lowercase(Locale.ROOT) == host && candidatePort == port
-    fun close() { transfer?.close() }
-    fun begin(url: java.net.URI, method: String) = transfer?.begin(url, method) ?: true
-    fun isActive() = transfer?.isActive() ?: true
-    fun isAuthorized(): Boolean =
-        isActive() && (transfer == null || runCatching { provider() != null }.getOrDefault(false)) && isActive()
-    fun finish() = transfer?.finish() ?: true
+    private sealed interface Claim {
+        data object Unused : Claim
+        data object Reserved : Claim
+        class Bound(val certificate: X509Certificate) : Claim
+        data object Closed : Claim
+    }
+
+    @Volatile private var claim: Claim = Claim.Unused
+
+    fun close() {
+        synchronized(this) { claim = Claim.Closed }
+        transfer?.close()
+    }
+
+    /** Consume the reservation. Transport authorization also requires a live, bound identity. */
+    @Synchronized fun begin(url: URI, method: String): Boolean {
+        val port = if (url.port < 0) DOWNLOAD_HTTPS_PORT else url.port
+        val scoped = url.scheme.equals("https", ignoreCase = true) && url.host?.let { appliesTo(it, port) } == true
+        val accepted = scoped && claim == Claim.Unused && transfer?.begin(url, method) != false
+        if (accepted) claim = Claim.Reserved
+        return accepted
+    }
+
+    fun isActive(): Boolean = when (claim) {
+        Claim.Reserved, is Claim.Bound -> transfer?.isActive() != false
+        Claim.Unused, Claim.Closed -> false
+    }
+
+    fun isAuthorized(): Boolean = currentIdentity() != null
+
+    /** Validate on every credential read without holding our monitor while calling into the session. */
+    private fun currentIdentity(): UnlockedIdentity? {
+        if (!isActive()) return null
+        val identity = runCatching(provider).getOrNull()
+        val accepted = identity?.let { bind(it.certificate) } == true && isActive()
+        if (!accepted) close()
+        return identity.takeIf { accepted }
+    }
+
+    @Synchronized private fun bind(certificate: X509Certificate): Boolean = when (val current = claim) {
+        Claim.Reserved -> { claim = Claim.Bound(certificate); true }
+        is Claim.Bound -> current.certificate == certificate
+        Claim.Unused, Claim.Closed -> false
+    }
+
+    fun finish(): Boolean {
+        val authorized = isAuthorized()
+        val owned = synchronized(this) {
+            (claim is Claim.Bound).also { claim = Claim.Closed }
+        }
+        return authorized && owned && transfer?.finish() != false
+    }
+
     fun keyManager(): X509ExtendedKeyManager? {
-        val identity = (if (isActive()) provider() else null) ?: return null
-        val chain = identity.chain.ifEmpty { listOf(identity.certificate) }.toTypedArray()
+        val identity = currentIdentity() ?: return null
+        val certificate = identity.certificate
+        val chain = identity.chain.ifEmpty { listOf(certificate) }.toTypedArray()
         return identity.withPrivateKey { key ->
             check(key.algorithm.equals(identity.certificate.publicKey.algorithm, ignoreCase = true))
-            SingleIdentityKeyManager(key, chain) {
-                runCatching { isActive() && provider() != null && isActive() }.getOrDefault(false)
-            }
+            SingleIdentityKeyManager(key, chain, ::isAuthorized)
         }
     }
 }

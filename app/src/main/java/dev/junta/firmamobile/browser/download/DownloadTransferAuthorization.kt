@@ -1,48 +1,62 @@
 package dev.junta.firmamobile.browser.download
 
+import dev.junta.firmamobile.security.MonotonicSecurityTime
 import java.net.URI
 
-/** One reservation, one start, and terminal cancellation. No credential is stored here. */
-internal class DownloadTransferAuthorization(private val url: URI, private val method: String) {
+/** One exact request, one start, and a finite process-local lifetime. No credential is stored here. */
+internal class DownloadTransferAuthorization(
+    private val url: URI,
+    private val method: String,
+    private val clock: () -> Long = MonotonicSecurityTime::nowNanos,
+) {
     private enum class State { RESERVED, ACTIVE, CLOSED }
     private var state = State.RESERVED
     private var cancellation: (() -> Unit)? = null
+    private val issuedAt = clock()
 
-    @Synchronized
-    fun begin(candidate: URI, verb: String): Boolean {
-        if (state != State.RESERVED || url != candidate || method != verb) return false
-        state = State.ACTIVE
-        return true
+    fun begin(candidate: URI, verb: String): Boolean = checked {
+        val allowed = state == State.RESERVED && url == candidate && method == verb
+        if (allowed) state = State.ACTIVE
+        allowed
     }
 
-    @Synchronized fun isActive() = state == State.ACTIVE
-    @Synchronized fun isClosed() = state == State.CLOSED
-
-    fun matches(candidate: URI, verb: String) = url == candidate && method == verb
+    fun isActive() = checked { state == State.ACTIVE }
+    fun isClosed() = checked { state == State.CLOSED }
+    fun matches(candidate: URI, verb: String) = checked {
+        state == State.RESERVED && url == candidate && method == verb
+    }
 
     fun watchCancellation(cancel: () -> Unit) {
-        val registered = synchronized(this) {
-            (state == State.ACTIVE).also { if (it) cancellation = cancel }
-        }
+        val registered = checked { (state == State.ACTIVE).also { if (it) cancellation = cancel } }
         if (!registered) cancel()
     }
 
-    @Synchronized
-    fun clearCancellation() { cancellation = null }
+    @Synchronized fun clearCancellation() { cancellation = null }
 
-    @Synchronized
-    fun finish(): Boolean {
-        if (state != State.ACTIVE) return false
+    fun finish(): Boolean = checked {
+        (state == State.ACTIVE).also { if (it) closeLocked() }
+    }
+
+    fun close() { synchronized(this) { closeLocked() }?.invoke() }
+
+    private fun closeLocked(): (() -> Unit)? {
         state = State.CLOSED
-        cancellation = null
-        return true
+        return cancellation.also { cancellation = null }
     }
 
-    fun close() {
-        val cancel = synchronized(this) {
-            state = State.CLOSED
-            cancellation.also { cancellation = null }
+    private inline fun <T> checked(read: () -> T): T {
+        val cancel: (() -> Unit)?
+        val result: T
+        synchronized(this) {
+            val expired = state != State.CLOSED &&
+                MonotonicSecurityTime.isExpiredOrInvalid(issuedAt, LIFETIME_NANOS, clock())
+            cancel = if (expired) closeLocked() else null
+            result = read()
         }
+        // Never invoke an HTTP cancellation callback under this monitor.
         cancel?.invoke()
+        return result
     }
+
+    companion object { const val LIFETIME_NANOS = 600_000_000_000L }
 }
