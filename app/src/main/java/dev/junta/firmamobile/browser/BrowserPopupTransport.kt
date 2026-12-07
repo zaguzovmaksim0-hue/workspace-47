@@ -52,9 +52,12 @@ class BrowserPopupTransport private constructor(
             initialDesktopSite: Boolean = false,
             canAttach: () -> Boolean,
         ): BrowserPopupTransport? {
-            val native = message.obj as? WebView.WebViewTransport ?: return null
-            if (message.target == null) return null
-            return BrowserPopupTransport(parent, message, native, canAttach, initialDesktopSite)
+            val native = message.obj as? WebView.WebViewTransport
+            return if (native != null && message.target != null) {
+                BrowserPopupTransport(parent, message, native, canAttach, initialDesktopSite)
+            } else {
+                null
+            }
         }
     }
 }
