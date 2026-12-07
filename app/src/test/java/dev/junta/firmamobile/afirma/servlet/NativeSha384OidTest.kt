@@ -57,7 +57,7 @@ class NativeSha384OidTest {
             "1.2.840.113549.1.1.13", // SHA512 with RSA
             "1.2.840.113549.1.1.10", // RSASSA-PSS
             "1.2.840.10045.2.1",    // EC public key
-            "1.2.840.10045.4.3.3",  // ECDSA with SHA384
+            "1.2.840.10045.4.3.2",  // ECDSA with SHA256
             "",
             "   "
         )

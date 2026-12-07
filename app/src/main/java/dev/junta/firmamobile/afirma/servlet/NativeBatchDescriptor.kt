@@ -11,7 +11,29 @@ internal class NativeBatchItem(val id: String, val format: String, val operation
 /** Bounded declaration of a batch. Service-only metadata is retained in the
  * original descriptor; the client never interprets it as local instructions. */
 internal class NativeBatchDescriptor(val json: Boolean, val algorithm: SigningAlgorithm,
-    val stopOnError: Boolean, val items: List<NativeBatchItem>) {
+    val stopOnError: Boolean, val items: List<NativeBatchItem>,
+    val wireAlgorithm: NativeWireSignatureAlgorithm = NativeWireSignatureAlgorithm.fromNominal(algorithm)) {
+    init { require(wireAlgorithm.nominal == algorithm) }
+
+    fun resolvedPayload(original: ByteArray, concrete: SigningAlgorithm): ByteArray {
+        require(concrete == wireAlgorithm.nominal || concrete == wireAlgorithm.ec)
+        val name = with(NativeTriphaseCodec) { concrete.wireName() }
+        // Preserve the original wire bytes when the explicit algorithm is unchanged.
+        return if (json) {
+            val root = LinkedHashMap(NativeProtocolJson.parseBatchDescriptor(original))
+            if (root["algorithm"] == name) original.copyOf() else {
+                root["algorithm"] = name
+                NativeProtocolJson.encodeBatchDescriptor(root)
+            }
+        } else {
+            val document = NativeSigningXml.parse(original, NativeAfirmaLimits.BATCH_DESCRIPTOR_BYTES)
+            if (document.documentElement.getAttribute("algorithm") == name) original.copyOf() else {
+                document.documentElement.setAttribute("algorithm", name)
+                NativeSigningXml.serialize(document, NativeAfirmaLimits.BATCH_DESCRIPTOR_BYTES)
+            }
+        }.also { require(it.size <= NativeAfirmaLimits.BATCH_DESCRIPTOR_BYTES) }
+    }
+
     companion object {
         fun parse(bytes: ByteArray, json: Boolean): NativeBatchDescriptor? = runCatching {
             require(bytes.isNotEmpty() && bytes.size <= NativeAfirmaLimits.BATCH_DESCRIPTOR_BYTES)
@@ -25,7 +47,7 @@ internal class NativeBatchDescriptor(val json: Boolean, val algorithm: SigningAl
             for (field in listOf("format", "suboperation", "extraparams")) {
                 require(!root.containsKey(field) || root[field] is String) { "Batch default must be text" }
             }
-            val algorithm = algorithm(root["algorithm"] as? String ?: error("Missing algorithm"))
+            val wire = NativeWireSignatureAlgorithm.parse(root["algorithm"] as? String ?: error("Missing algorithm"))
             val stop = if (root.containsKey("stoponerror")) boolean(root["stoponerror"]) else false
             val rows = root["singlesigns"] as? List<*> ?: error("Missing documents")
             require(rows.size in 1..NativeAfirmaLimits.BATCH_ITEMS)
@@ -42,13 +64,13 @@ internal class NativeBatchDescriptor(val json: Boolean, val algorithm: SigningAl
                     (row["extraparams"] ?: root["extraparams"]) as? String)
             }
             require(items.map { it.id }.toSet().size == items.size)
-            return NativeBatchDescriptor(true, algorithm, stop, items)
+            return NativeBatchDescriptor(true, wire.nominal, stop, items, wire)
         }
         private fun parseXml(bytes: ByteArray): NativeBatchDescriptor {
             val root = NativeSigningXml.parse(bytes, NativeAfirmaLimits.BATCH_DESCRIPTOR_BYTES).documentElement
             require(root.nodeName == "signbatch" && root.namespaceURI.isNullOrEmpty())
             require((0 until root.attributes.length).all { root.attributes.item(it).nodeName in setOf("algorithm", "stoponerror", "concurrenttimeout") })
-            val algorithm = algorithm(root.getAttribute("algorithm"))
+            val wire = NativeWireSignatureAlgorithm.parse(root.getAttribute("algorithm"))
             val rule = boolean(root.getAttribute("stoponerror").ifEmpty { "false" })
             val rows = NativeSigningXml.children(root); require(rows.size in 1..NativeAfirmaLimits.BATCH_ITEMS)
             val items = rows.map { row ->
@@ -63,7 +85,7 @@ internal class NativeBatchDescriptor(val json: Boolean, val algorithm: SigningAl
                     text("datasource") ?: error("Missing datasource"), text("extraparams"))
             }
             require(items.map { it.id }.toSet().size == items.size)
-            return NativeBatchDescriptor(false, algorithm, rule, items)
+            return NativeBatchDescriptor(false, wire.nominal, rule, items, wire)
         }
         private fun boolean(value: Any?): Boolean = when (value) {
             is Boolean -> value
@@ -74,13 +96,7 @@ internal class NativeBatchDescriptor(val json: Boolean, val algorithm: SigningAl
             }
             else -> error("Invalid stop rule")
         }
-        internal fun algorithm(name: String): SigningAlgorithm = when (name.lowercase(Locale.ROOT)) {
-            "sha1", "sha1withrsa" -> SigningAlgorithm.SHA1_WITH_RSA
-            "sha256", "sha256withrsa" -> SigningAlgorithm.SHA256_WITH_RSA
-            "sha384", "sha384withrsa" -> SigningAlgorithm.SHA384_WITH_RSA
-            "sha512", "sha512withrsa" -> SigningAlgorithm.SHA512_WITH_RSA
-            else -> error("Unsupported algorithm")
-        }
+        internal fun algorithm(name: String): SigningAlgorithm = NativeWireSignatureAlgorithm.parse(name).nominal
         private fun item(id: String, format: String, operation: String, data: String, encoded: String?): NativeBatchItem {
             require(id.length in 1..256 && id.none(Char::isISOControl))
             require(format.length in 1..128 && format.none(Char::isISOControl))

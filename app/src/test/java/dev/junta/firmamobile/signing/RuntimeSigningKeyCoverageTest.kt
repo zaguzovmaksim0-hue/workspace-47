@@ -93,7 +93,7 @@ class RuntimeSigningKeyCoverageTest(private val keyType: String, private val alg
     fun nativePadesRejectsEcWithAValidPdfAndAcceptsRsaControl() {
         val engine = NativePadesEngine(clock = clock)
         val pdf = nativePadesFixture()
-        checkResult(engine.sign(pdf, identity, algorithm), LocalSignatureError.SIGNATURE_FAILED) { bytes ->
+        checkResult(engine.sign(pdf, identity, algorithm)) { bytes ->
             assertTrue(engine.verify(bytes, pdf, certificate, algorithm))
         }
     }

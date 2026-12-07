@@ -220,7 +220,7 @@
     <string name="native_afirma_working">Preparando e comprobando o resultado…</string>
     <string name="native_afirma_sending">Enviando unha soa vez ao servidor intermedio…</string>
     <string name="native_afirma_locked">Abre e desbloquea o certificado. Despois terás que confirmar esta operación por separado.</string>
-    <string name="native_afirma_incompatible">O certificado non é válido para esta operación. Podes seleccionar outro.</string>
+    <string name="native_afirma_incompatible">O certificado ou a súa chave non son compatibles con esta operación (tipo de chave, curva, algoritmo solicitado ou validez). Podes seleccionar outro certificado.</string>
     <string name="native_afirma_stored">O servidor intermedio confirmou que gardou o resultado. Volve á páxina para comprobar se a sede aceptou a operación; isto non confirma a presentación dun trámite.</string>
     <string name="native_afirma_uncertain">Non se puido confirmar o resultado do envío. Pode ter chegado ao servidor. Non se repetirá automaticamente; comproba o estado na páxina.</string>
     <string name="native_afirma_not_sent">Non se iniciou o envío. Comproba a conexión e volve iniciar a operación desde a páxina.</string>

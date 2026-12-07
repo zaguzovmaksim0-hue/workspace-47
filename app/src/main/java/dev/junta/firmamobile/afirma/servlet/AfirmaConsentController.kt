@@ -50,6 +50,7 @@ internal interface PreparedAfirmaOperation : Closeable {
     val resultSummary: AfirmaResultSummary? get() = null
     val batchReceipt: NativeBatchReceipt? get() = null
     fun certificateCompatible(identity: UnlockedIdentity): Boolean
+    fun detailsForIdentity(identity: UnlockedIdentity): AfirmaConsentDetails = details
     /** Implementations call authorizeUpload immediately before the one upload.
      * It must return to the caller's UI dispatcher and revalidate ownership. */
     suspend fun execute(identity: UnlockedIdentity, authorizeUpload: suspend () -> Unit): AfirmaDeliveryResult
@@ -96,7 +97,7 @@ internal class AfirmaConsentController<Owner : Any>(
     private val monotonicNanos: () -> Long = MonotonicSecurityTime::nowNanos,
 ) : Closeable {
     private class Pending<Owner>(val owner: Owner, val epoch: Long, val operation: PreparedAfirmaOperation, val born: Long) {
-        val details = operation.details
+        var details = operation.details
         var token = UUID.randomUUID()
         var fingerprint: String? = null
         var certificateOwner: String? = null
@@ -140,12 +141,13 @@ internal class AfirmaConsentController<Owner : Any>(
             if (fingerprint != pending.fingerprint) cancel(pending.token)
             return
         }
-        val problem = when {
-            identity == null || fingerprint == null -> AfirmaConsentProblem.LOCKED
-            !runCatching { pending.operation.certificateCompatible(identity) }.getOrDefault(false) -> AfirmaConsentProblem.INCOMPATIBLE
-            else -> null
+        val problem = identityProblem(pending.operation, identity, fingerprint)
+        val review = if (identity != null && problem == null) pending.operation.detailsForIdentity(identity)
+            else pending.operation.details
+        if (pending.fingerprint != fingerprint || pending.problem != problem || pending.details != review) {
+            pending.token = UUID.randomUUID()
         }
-        if (pending.fingerprint != fingerprint || pending.problem != problem) pending.token = UUID.randomUUID()
+        pending.details = review
         pending.fingerprint = fingerprint
         pending.certificateOwner = identity?.summary?.ownerName
         pending.certificateEvidence = evidence
@@ -153,15 +155,28 @@ internal class AfirmaConsentController<Owner : Any>(
         publish(pending)
     }
 
+    private fun identityProblem(operation: PreparedAfirmaOperation, identity: UnlockedIdentity?,
+        fingerprint: String?): AfirmaConsentProblem? = when {
+        identity == null || fingerprint == null -> AfirmaConsentProblem.LOCKED
+        !runCatching { operation.certificateCompatible(identity) }.getOrDefault(false) ->
+            AfirmaConsentProblem.INCOMPATIBLE
+        else -> null
+    }
+
+    private fun matchesReview(pending: Pending<Owner>, identity: UnlockedIdentity, fingerprint: String): Boolean =
+        fingerprint == pending.fingerprint && pending.problem == null &&
+            runCatching { pending.operation.certificateCompatible(identity) &&
+                pending.operation.detailsForIdentity(identity) == pending.details }.getOrDefault(false)
+
     fun confirm(token: UUID): Boolean {
         val pending = current?.takeIf { it.token == token && !it.started && it.phase == AfirmaConsentPhase.REVIEW } ?: return false
         if (backgrounded || !canRespond()) return false
         if (!valid(pending)) { expire(pending); return false }
         val identity = identityProvider()
         val fp = fingerprint(identity)
-        if (identity == null || fp == null || fp != pending.fingerprint || pending.problem != null ||
-            !runCatching { pending.operation.certificateCompatible(identity) }.getOrDefault(false)
-        ) { refreshIdentity(); return false }
+        if (identity == null || fp == null || !matchesReview(pending, identity, fp)) {
+            refreshIdentity(); return false
+        }
         pending.started = true
         pending.phase = AfirmaConsentPhase.WORKING
         publish(pending)

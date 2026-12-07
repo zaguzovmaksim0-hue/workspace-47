@@ -8,6 +8,9 @@ import com.tom_roush.pdfbox.io.MemoryUsageSetting
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.tom_roush.pdfbox.pdmodel.interactive.digitalsignature.PDSignature
 import dev.junta.firmamobile.signing.BundledBouncyCastle
+import dev.junta.firmamobile.signing.acceptsCertificate
+import dev.junta.firmamobile.signing.ecAlgorithm
+import org.bouncycastle.cert.jcajce.JcaX509CertificateConverter
 import java.security.MessageDigest
 import java.util.Collections
 import java.util.IdentityHashMap
@@ -136,9 +139,20 @@ internal object NativePdfSignatureHistory {
                 if (cms.signedContent != null || cms.certificates.getMatches(null).size !in 1..10) return null
                 val signed = CMSSignedData(CMSProcessableByteArray(content), encoded)
                 val signer = signed.signerInfos.signers.singleOrNull() ?: return null
-                if (NativePdfSignerAlgorithms.fromOids(signer.digestAlgOID, signer.encryptionAlgOID) == null) return null
+                val algorithm = NativePdfSignerAlgorithms.fromOids(signer.digestAlgOID, signer.encryptionAlgOID)
+                    ?: return null
                 val certificate = signed.certificates.getMatches(null).filter(signer.sid::match).singleOrNull() ?: return null
-                if (verifyCryptography && !signer.verify(JcaSimpleSignerInfoVerifierBuilder().setProvider(provider).build(certificate))) return null
+                if (verifyCryptography) {
+                    if (!algorithm.acceptsCertificate(
+                            JcaX509CertificateConverter().setProvider(provider).getCertificate(certificate),
+                        )) return null
+                    if (algorithm.ecAlgorithm() != null &&
+                        signer.toASN1Structure().digestEncryptionAlgorithm.parameters != null
+                    ) return null
+                    if (!signer.verify(
+                            JcaSimpleSignerInfoVerifierBuilder().setProvider(provider).build(certificate),
+                        )) return null
+                }
                 entries.add(NativePdfPriorSignature(
                     fieldName, range.toList(), hash(encoded), hash(certificate.encoded), signature.filter, signature.subFilter,
                     signature.name, signature.reason, signature.location, signature.contactInfo,

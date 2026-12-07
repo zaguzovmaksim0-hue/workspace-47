@@ -67,7 +67,12 @@ class EcSignatureEncodingCoverageTest(
 
     @Test
     fun pdfHistoryDoesNotMislabelAnEcdsaOidAsRsa() {
-        assertNull(NativePdfSignerAlgorithms.fromOids(digestOid, signatureOid))
+        val expectedEcdsa = if (scalarBytes == 32) {
+            SigningAlgorithm.SHA256_WITH_ECDSA
+        } else {
+            SigningAlgorithm.SHA384_WITH_ECDSA
+        }
+        assertEquals(expectedEcdsa, NativePdfSignerAlgorithms.fromOids(digestOid, signatureOid))
         val rsa = if (scalarBytes == 32) SigningAlgorithm.SHA256_WITH_RSA else SigningAlgorithm.SHA384_WITH_RSA
         val combinedRsaOid = if (scalarBytes == 32) "1.2.840.113549.1.1.11" else "1.2.840.113549.1.1.12"
         assertEquals(rsa, NativePdfSignerAlgorithms.fromOids(digestOid, "1.2.840.113549.1.1.1"))

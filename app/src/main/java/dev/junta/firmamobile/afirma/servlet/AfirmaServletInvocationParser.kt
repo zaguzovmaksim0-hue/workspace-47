@@ -87,6 +87,7 @@ internal object AfirmaServletInvocationParser {
         lateinit var endpoint: URI
         var properties: Map<String, String> = emptyMap()
         var algorithm: SigningAlgorithm? = null
+        var wireAlgorithm: NativeWireSignatureAlgorithm? = null
         var detached = true
         var padesOptions: NativePadesOptions? = null
         var xadesOptions: NativeXadesOptions? = null
@@ -109,7 +110,7 @@ internal object AfirmaServletInvocationParser {
                 else -> readSignature()
             }
             val metadata = AfirmaServletMetadata(op, source, endpoint, sessionId(), key, algorithm, detached,
-                padesOptions, xadesOptions, remoteOptions, precalculatedHash, cadesPolicy, external)
+                padesOptions, xadesOptions, remoteOptions, precalculatedHash, cadesPolicy, external, wireAlgorithm)
             AfirmaServletParseResult.Accepted(AfirmaServletInvocation(metadata, checkNotNull(payload),
                 advancedCipher, certificateConstraint))
         }
@@ -303,8 +304,9 @@ internal object AfirmaServletInvocationParser {
         val batch = NativeBatchDescriptor.parse(bytes, flag("jsonbatch")) ?: invalid("invalid_batch_descriptor")
         batch.items.forEach { rejectExternalConsentSuppression(it.extraProperties) }
         algorithm = batch.algorithm
+        wireAlgorithm = batch.wireAlgorithm
         values["algorithm"]?.let {
-            if (NativeBatchDescriptor.algorithm(it) != algorithm) invalid("conflicting_batch_algorithm")
+            if (NativeWireSignatureAlgorithm.parse(it) != wireAlgorithm) invalid("conflicting_batch_algorithm")
         }
         if (properties.isNotEmpty() || values.containsKey("serverurl"))
             unsupported("batch_properties_must_be_in_descriptor")
@@ -368,14 +370,11 @@ internal object AfirmaServletInvocationParser {
     }
 
     private fun InvocationBuildState.signingAlgorithm(): SigningAlgorithm {
-        return when (values["algorithm"]?.lowercase(Locale.ROOT)) {
-            "sha1withrsa" -> SigningAlgorithm.SHA1_WITH_RSA
-            "sha256withrsa" -> SigningAlgorithm.SHA256_WITH_RSA
-            "sha384withrsa" -> SigningAlgorithm.SHA384_WITH_RSA
-            "sha512withrsa" -> SigningAlgorithm.SHA512_WITH_RSA
-            null, "" -> invalid("missing_algorithm")
-            else -> unsupported("signature_algorithm")
-        }
+        val name = values["algorithm"]?.takeIf(String::isNotEmpty) ?: invalid("missing_algorithm")
+        val request = runCatching { NativeWireSignatureAlgorithm.parse(name) }
+            .getOrElse { unsupported("signature_algorithm") }
+        wireAlgorithm = request
+        return request.nominal
     }
 
     private fun InvocationBuildState.readCadesOptions() {
@@ -411,7 +410,7 @@ internal object AfirmaServletInvocationParser {
         val hash = properties[NativePrecalculatedHash.PROPERTY]?.let { digest ->
             if (!signing) unsupported("precalculated_hash_operation")
             val parsed = NativePrecalculatedHash.parse(digest) ?: unsupported("precalculated_hash_algorithm")
-            if (parsed.signingAlgorithm != algorithm) unsupported("precalculated_hash_algorithm_mismatch")
+            if (!parsed.acceptsAlgorithm(algorithm)) unsupported("precalculated_hash_algorithm_mismatch")
             parsed
         }
         val detached = when (properties["mode"]?.lowercase(Locale.ROOT) ?: "explicit") {

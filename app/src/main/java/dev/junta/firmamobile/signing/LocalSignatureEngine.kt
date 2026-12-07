@@ -4,8 +4,6 @@ import dev.junta.firmamobile.certificate.KeystoreRsaSigning
 import dev.junta.firmamobile.certificate.UnlockedIdentity
 import java.security.SecureRandom
 import java.security.Signature
-import java.security.PrivateKey
-import java.security.interfaces.RSAPrivateKey
 
 enum class LocalSignatureError {
     INPUT_TOO_LARGE,
@@ -49,18 +47,21 @@ class JcaLocalSignatureEngine internal constructor(
             return LocalSignatureResult.Failure(LocalSignatureError.INPUT_TOO_LARGE)
         }
 
+        if (!algorithm.acceptsCertificate(identity.certificate)) {
+            return LocalSignatureResult.Failure(LocalSignatureError.UNSUPPORTED_KEY)
+        }
         val inputCopy = input.copyOf()
         var generatedSignature: ByteArray? = null
         return try {
             val jcaAlgorithm = algorithm.jcaName()
             val placement = identity.keystorePlacement
             val signatureBytes = identity.withPrivateKey { privateKey ->
-                if (!privateKey.algorithm.equals(RSA, ignoreCase = true)) {
+                if (!algorithm.acceptsPrivateKey(privateKey)) {
                     null
-                } else if (placement != null) {
+                } else if (placement != null && algorithm.ecAlgorithm() == null) {
                     KeystoreRsaSigning.sign(privateKey, algorithm, inputCopy, placement)
                 } else {
-                    signatureForKey(privateKey, jcaAlgorithm).run {
+                    signingSignature(privateKey, jcaAlgorithm).run {
                         initSign(privateKey, secureRandom)
                         update(inputCopy)
                         sign()
@@ -86,17 +87,6 @@ class JcaLocalSignatureEngine internal constructor(
         }
     }
 
-    private fun signatureForKey(key: PrivateKey, algorithm: String): Signature =
-        if (key is RSAPrivateKey) {
-            // A software RSA key exposes its numerical parameters already.
-            // Conscrypt treats a null-format wrapper as an opaque key and can
-            // recurse through private-key upcalls. Use the isolated bundled
-            // provider for this case; never serialize the key or reorder the
-            // process providers. Opaque AndroidKeyStore keys retain native JCA
-            // dispatch, and no signature is retried through a second provider.
-            Signature.getInstance(algorithm, BundledBouncyCastle.provider)
-        } else Signature.getInstance(algorithm)
-
     private fun verify(
         algorithm: String,
         input: ByteArray,
@@ -111,13 +101,15 @@ class JcaLocalSignatureEngine internal constructor(
     companion object {
         const val MAX_INPUT_BYTES = 524_288
         const val MAX_OUTPUT_BYTES = 2_097_152
-        private const val RSA = "RSA"
     }
 }
 
 internal fun SigningAlgorithm.jcaName(): String = when (this) {
     SigningAlgorithm.SHA1_WITH_RSA -> "SHA1withRSA"
     SigningAlgorithm.SHA256_WITH_RSA -> "SHA256withRSA"
+    SigningAlgorithm.SHA256_WITH_ECDSA -> "SHA256withECDSA"
     SigningAlgorithm.SHA384_WITH_RSA -> "SHA384withRSA"
+    SigningAlgorithm.SHA384_WITH_ECDSA -> "SHA384withECDSA"
     SigningAlgorithm.SHA512_WITH_RSA -> "SHA512withRSA"
+    SigningAlgorithm.SHA512_WITH_ECDSA -> "SHA512withECDSA"
 }

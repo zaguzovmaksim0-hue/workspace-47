@@ -21,7 +21,9 @@ internal data class AfirmaServletMetadata(
     val precalculatedHash: NativePrecalculatedHash? = null,
     val cadesPolicy: NativeCadesPolicy? = null,
     val externalContext: ExternalAfirmaContext? = null,
+    val wireAlgorithm: NativeWireSignatureAlgorithm? = algorithm?.let(NativeWireSignatureAlgorithm::fromNominal),
 ) {
+    init { require(wireAlgorithm?.nominal == algorithm) }
     override fun toString(): String = "AfirmaServletMetadata(operation=$operation)"
 }
 
@@ -37,6 +39,8 @@ internal class AfirmaServletInvocation(
     val sessionId get() = metadata.sessionId
     val key get() = metadata.key
     val algorithm get() = metadata.algorithm
+    fun resolveAlgorithm(certificate: java.security.cert.X509Certificate): SigningAlgorithm? =
+        metadata.wireAlgorithm?.resolve(certificate)
     val detached get() = metadata.detached
     val padesOptions get() = metadata.padesOptions
     val xadesOptions get() = metadata.xadesOptions

@@ -20,7 +20,7 @@ import org.junit.Test
 class NativeCadesEngineTest {
     @Test fun attachedAndDetachedCadesAreValidatedAgainstOriginalContentAndSelectedCertificate() {
         val identity = nonExportableSyntheticIdentity(); val engine = NativeCadesEngine(clock = clockFor(identity.identity)); val payload = "synthetic document".toByteArray()
-        for (detached in listOf(true, false)) for (algorithm in SigningAlgorithm.entries) {
+        for (detached in listOf(true, false)) for (algorithm in SigningAlgorithm.entries.filter { !it.name.endsWith("_ECDSA") }) {
             val outcome = engine.sign(payload, identity.identity, algorithm, detached)
             assertTrue(outcome.toString(), outcome is LocalSignatureResult.Success)
             (outcome as LocalSignatureResult.Success).signature.use { result ->

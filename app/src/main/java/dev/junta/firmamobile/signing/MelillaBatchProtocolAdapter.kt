@@ -638,8 +638,11 @@ private fun BatchSigningFormat.extraParams(): String? = when (this) {
 private fun SigningAlgorithm.wireName(): String = when (this) {
     SigningAlgorithm.SHA1_WITH_RSA -> "SHA1withRSA"
     SigningAlgorithm.SHA256_WITH_RSA -> "SHA256withRSA"
+    SigningAlgorithm.SHA256_WITH_ECDSA -> "SHA256withECDSA"
     SigningAlgorithm.SHA384_WITH_RSA -> "SHA384withRSA"
+    SigningAlgorithm.SHA384_WITH_ECDSA -> "SHA384withECDSA"
     SigningAlgorithm.SHA512_WITH_RSA -> "SHA512withRSA"
+    SigningAlgorithm.SHA512_WITH_ECDSA -> "SHA512withECDSA"
 }
 
 private fun encodeUrlBase64(value: ByteArray): ByteArray = Base64.getUrlEncoder().encode(value)

@@ -16,7 +16,7 @@ import org.junit.Test
 class NativeXadesEngineTest {
     @Test fun fourPackagesAndThreeAlgorithmsVerifyWithoutExportingTheKey() {
         val key = nonExportableSyntheticIdentity(); val engine = NativeXadesEngine(generalClockFor(key.identity))
-        for (packaging in NativeXadesPackaging.entries) for (algorithm in SigningAlgorithm.entries) {
+        for (packaging in NativeXadesPackaging.entries) for (algorithm in SigningAlgorithm.entries.filter { !it.name.endsWith("_ECDSA") }) {
             val payload = payload(packaging); val options = NativeXadesOptions(packaging, "application/xml", "Synthetic document")
             val result = engine.sign(payload, key.identity, algorithm, options)
             assertTrue("$packaging/$algorithm", result is LocalSignatureResult.Success)

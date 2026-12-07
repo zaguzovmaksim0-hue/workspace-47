@@ -83,8 +83,11 @@ internal object NativeTriphaseCodec {
     fun SigningAlgorithm.wireName(): String = when (this) {
         SigningAlgorithm.SHA1_WITH_RSA -> "SHA1withRSA"
         SigningAlgorithm.SHA256_WITH_RSA -> "SHA256withRSA"
+        SigningAlgorithm.SHA256_WITH_ECDSA -> "SHA256withECDSA"
         SigningAlgorithm.SHA384_WITH_RSA -> "SHA384withRSA"
+        SigningAlgorithm.SHA384_WITH_ECDSA -> "SHA384withECDSA"
         SigningAlgorithm.SHA512_WITH_RSA -> "SHA512withRSA"
+        SigningAlgorithm.SHA512_WITH_ECDSA -> "SHA512withECDSA"
     }
     @Suppress("UNCHECKED_CAST")
     internal fun objectValue(value: Any?): Map<String, Any?> = value as? Map<String, Any?> ?: error("JSON object expected")

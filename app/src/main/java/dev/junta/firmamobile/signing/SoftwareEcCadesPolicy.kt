@@ -12,14 +12,17 @@ internal class SoftwareEcCadesPolicy(algorithm: SoftwareEcSignatureAlgorithm) {
     val digestName: String = when (algorithm) {
         SoftwareEcSignatureAlgorithm.P256_SHA256 -> "SHA-256"
         SoftwareEcSignatureAlgorithm.P384_SHA384 -> "SHA-384"
+        SoftwareEcSignatureAlgorithm.P521_SHA512 -> "SHA-512"
     }
     val digestAlgorithm = AlgorithmIdentifier(when (algorithm) {
         SoftwareEcSignatureAlgorithm.P256_SHA256 -> NISTObjectIdentifiers.id_sha256
         SoftwareEcSignatureAlgorithm.P384_SHA384 -> NISTObjectIdentifiers.id_sha384
+        SoftwareEcSignatureAlgorithm.P521_SHA512 -> NISTObjectIdentifiers.id_sha512
     })
     val signatureAlgorithm = AlgorithmIdentifier(when (algorithm) {
         SoftwareEcSignatureAlgorithm.P256_SHA256 -> X9ObjectIdentifiers.ecdsa_with_SHA256
         SoftwareEcSignatureAlgorithm.P384_SHA384 -> X9ObjectIdentifiers.ecdsa_with_SHA384
+        SoftwareEcSignatureAlgorithm.P521_SHA512 -> X9ObjectIdentifiers.ecdsa_with_SHA512
     })
 
     fun digest(bytes: ByteArray, buffers: SoftwareEcCadesBuffers): ByteArray =

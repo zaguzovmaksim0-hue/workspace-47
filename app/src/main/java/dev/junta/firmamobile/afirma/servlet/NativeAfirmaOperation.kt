@@ -63,13 +63,20 @@ internal class NativeAfirmaOperation(
         } finally { payload.fill(0) }
     }
 
+    private val keyCheck = NativeIdentityKeyCheck()
+
+    override fun detailsForIdentity(identity: UnlockedIdentity): AfirmaConsentDetails =
+        details.copy(algorithm = invocation.resolveAlgorithm(identity.certificate)?.let {
+            with(NativeTriphaseCodec) { it.wireName() }
+        })
+
     override fun certificateCompatible(identity: UnlockedIdentity): Boolean = runCatching {
         if (!invocation.matchesCertificate(identity.certificate)) return@runCatching false
         identity.certificate.checkValidity(Date.from(clock.instant()))
         if (invocation.operation != AfirmaServletOperation.SELECT_CERTIFICATE) {
             val usage = identity.certificate.keyUsage
-            identity.certificate.publicKey.algorithm.equals("RSA", true) &&
-                (usage == null || usage.getOrElse(0) { false } || usage.getOrElse(1) { false })
+            (usage == null || usage.getOrElse(0) { false } || usage.getOrElse(1) { false }) &&
+                invocation.resolveAlgorithm(identity.certificate)?.let { keyCheck.accepts(identity, it) } == true
         } else true
     }.getOrDefault(false)
 
@@ -78,7 +85,9 @@ internal class NativeAfirmaOperation(
         val snapshot = synchronized(lock) {
             check(!closed) { "Operation is closed" }
             Snapshot(invocation.operation, invocation.storageUrl, invocation.sessionId, invocation.key,
-                invocation.algorithm, invocation.detached, invocation.payloadCopy(), invocation.cipherCopy(), invocation.padesOptions, invocation.pdfCoSign, invocation.xadesOptions, invocation.cadesCoSign, invocation.precalculatedHash, invocation.cadesPolicy)
+                invocation.resolveAlgorithm(identity.certificate), invocation.detached, invocation.payloadCopy(),
+                invocation.cipherCopy(), invocation.padesOptions, invocation.pdfCoSign, invocation.xadesOptions,
+                invocation.cadesCoSign, invocation.precalculatedHash, invocation.cadesPolicy)
         }
         try {
             currentCoroutineContext().ensureActive()
@@ -140,6 +149,7 @@ internal class NativeAfirmaOperation(
     }
 
     override fun close() {
+        keyCheck.clear()
         synchronized(lock) {
             if (!closed) { closed = true; invocation.close() }
         }
@@ -164,8 +174,11 @@ internal class NativeAfirmaOperation(
         fun SigningAlgorithm.wireName() = when (this) {
             SigningAlgorithm.SHA1_WITH_RSA -> "SHA1withRSA"
             SigningAlgorithm.SHA256_WITH_RSA -> "SHA256withRSA"
+            SigningAlgorithm.SHA256_WITH_ECDSA -> "SHA256withECDSA"
             SigningAlgorithm.SHA384_WITH_RSA -> "SHA384withRSA"
+            SigningAlgorithm.SHA384_WITH_ECDSA -> "SHA384withECDSA"
             SigningAlgorithm.SHA512_WITH_RSA -> "SHA512withRSA"
+            SigningAlgorithm.SHA512_WITH_ECDSA -> "SHA512withECDSA"
         }
         fun safeDestination(uri: URI): String = URI("https", null, uri.host, uri.port, uri.path, null, null).toASCIIString()
     }

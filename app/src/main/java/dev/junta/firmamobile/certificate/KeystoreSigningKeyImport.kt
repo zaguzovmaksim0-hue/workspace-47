@@ -7,6 +7,7 @@ import android.security.keystore.KeyInfo
 import android.security.keystore.KeyProperties
 import android.security.keystore.KeyProtection
 import dev.junta.firmamobile.signing.SigningAlgorithm
+import dev.junta.firmamobile.signing.ecAlgorithm
 import dev.junta.firmamobile.signing.jcaName
 import java.security.KeyFactory
 import java.security.KeyStore
@@ -127,7 +128,7 @@ internal class KeystoreSigningKeyImporter(
     }
 
     private fun signsEveryAlgorithm(key: PrivateKey, certificate: X509Certificate, placement: KeystorePlacement) =
-        SigningAlgorithm.entries.all { algorithm ->
+        SigningAlgorithm.entries.filter { it.ecAlgorithm() == null }.all { algorithm ->
             val challenge = ByteArray(CHALLENGE_BYTES).also(random::nextBytes)
             runCatching {
                 val signature = KeystoreRsaSigning.sign(key, algorithm, challenge, placement)
@@ -167,7 +168,9 @@ internal class KeystoreSigningKeyImporter(
  */
 internal object KeystoreRsaSigning {
     fun sign(key: PrivateKey, algorithm: SigningAlgorithm, data: ByteArray, placement: KeystorePlacement): ByteArray =
-        if (placement == KeystorePlacement.DEFAULT || algorithm == SigningAlgorithm.SHA256_WITH_RSA) {
+        if (algorithm.ecAlgorithm() != null || !key.algorithm.equals("RSA", true)) {
+            error("RSA signing requires an RSA key and algorithm")
+        } else if (placement == KeystorePlacement.DEFAULT || algorithm == SigningAlgorithm.SHA256_WITH_RSA) {
             Signature.getInstance(algorithm.jcaName()).run {
                 initSign(key)
                 update(data)
@@ -190,8 +193,11 @@ internal object KeystoreRsaSigning {
     private fun digestOf(algorithm: SigningAlgorithm): Pair<ASN1ObjectIdentifier, String> = when (algorithm) {
         SigningAlgorithm.SHA1_WITH_RSA -> OIWObjectIdentifiers.idSHA1 to "SHA-1"
         SigningAlgorithm.SHA256_WITH_RSA -> NISTObjectIdentifiers.id_sha256 to "SHA-256"
+        SigningAlgorithm.SHA256_WITH_ECDSA -> error("ECDSA is unsupported in this RSA-only profile")
         SigningAlgorithm.SHA384_WITH_RSA -> NISTObjectIdentifiers.id_sha384 to "SHA-384"
+        SigningAlgorithm.SHA384_WITH_ECDSA -> error("ECDSA is unsupported in this RSA-only profile")
         SigningAlgorithm.SHA512_WITH_RSA -> NISTObjectIdentifiers.id_sha512 to "SHA-512"
+        SigningAlgorithm.SHA512_WITH_ECDSA -> error("ECDSA is unsupported in this RSA-only profile")
     }
 }
 

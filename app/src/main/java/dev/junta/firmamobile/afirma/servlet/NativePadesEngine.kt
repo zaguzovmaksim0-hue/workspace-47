@@ -7,6 +7,7 @@ import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.tom_roush.pdfbox.pdmodel.interactive.digitalsignature.PDSignature
 import com.tom_roush.pdfbox.pdmodel.interactive.digitalsignature.SignatureOptions
 import dev.junta.firmamobile.certificate.UnlockedIdentity
+import dev.junta.firmamobile.signing.acceptsCertificate
 import dev.junta.firmamobile.signing.LocalSignature
 import dev.junta.firmamobile.signing.LocalSignatureError
 import dev.junta.firmamobile.signing.LocalSignatureResult
@@ -43,6 +44,7 @@ internal class NativePadesEngine(
     fun sign(pdf: ByteArray, identity: UnlockedIdentity, algorithm: SigningAlgorithm,
         options: NativePadesOptions = NativePadesOptions(), requireExistingSignature: Boolean = false): LocalSignatureResult {
         if (pdf.size > maxInputBytes) return failure(LocalSignatureError.INPUT_TOO_LARGE)
+        if (!algorithm.acceptsCertificate(identity.certificate)) return failure(LocalSignatureError.UNSUPPORTED_KEY)
         if (!pdfHeader(pdf)) return failure()
         val original = pdf.copyOf()
         val output = ClearingOutput(maxOutputBytes)
@@ -51,7 +53,7 @@ internal class NativePadesEngine(
         return try {
             check(identity.chain.size <= 10)
             val usage = identity.certificate.keyUsage
-            check(identity.certificate.publicKey.algorithm.equals("RSA", true) &&
+            check(algorithm.acceptsCertificate(identity.certificate) &&
                 (usage == null || usage.getOrElse(0) { false } || usage.getOrElse(1) { false }))
             load(original).use { document ->
                 // Verify previous approval signatures before accessing the new
@@ -181,9 +183,9 @@ internal class NativePadesEngine(
 
     private fun digestName(algorithm: SigningAlgorithm): String = when (algorithm) {
         SigningAlgorithm.SHA1_WITH_RSA -> "SHA-1"
-        SigningAlgorithm.SHA256_WITH_RSA -> "SHA-256"
-        SigningAlgorithm.SHA384_WITH_RSA -> "SHA-384"
-        SigningAlgorithm.SHA512_WITH_RSA -> "SHA-512"
+        SigningAlgorithm.SHA256_WITH_RSA, SigningAlgorithm.SHA256_WITH_ECDSA -> "SHA-256"
+        SigningAlgorithm.SHA384_WITH_RSA, SigningAlgorithm.SHA384_WITH_ECDSA -> "SHA-384"
+        SigningAlgorithm.SHA512_WITH_RSA, SigningAlgorithm.SHA512_WITH_ECDSA -> "SHA-512"
     }
 
     private class LimitExceeded : IOException("PDF output exceeds supported budget")

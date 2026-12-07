@@ -25,6 +25,9 @@ enum class SigningAlgorithm {
     SHA256_WITH_RSA,
     SHA512_WITH_RSA,
     SHA384_WITH_RSA,
+    SHA256_WITH_ECDSA,
+    SHA384_WITH_ECDSA,
+    SHA512_WITH_ECDSA,
 }
 
 enum class SigningFormat {

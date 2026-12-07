@@ -220,7 +220,7 @@
     <string name="native_afirma_working">Emaitza prestatzen eta egiaztatzen…</string>
     <string name="native_afirma_sending">Bitarteko zerbitzariari behin bakarrik bidaltzen…</string>
     <string name="native_afirma_locked">Ireki eta desblokeatu ziurtagiria. Ondoren, eragiketa hau bereiz baieztatu beharko duzu.</string>
-    <string name="native_afirma_incompatible">Ziurtagiria ez da baliozkoa eragiketa honetarako. Beste bat hautatu dezakezu.</string>
+    <string name="native_afirma_incompatible">Ziurtagiria edo haren gakoa ez da bateragarria eragiketa honekin (gako mota, kurba, eskatutako algoritmoa edo baliozkotasuna). Beste ziurtagiri bat hautatu dezakezu.</string>
     <string name="native_afirma_stored">Bitarteko zerbitzariak emaitza gorde duela baieztatu du. Itzuli orrira egoitzak eragiketa onartu duen egiaztatzeko; horrek ez du izapide bat aurkeztu denik baieztatzen.</string>
     <string name="native_afirma_uncertain">Ezin izan da bidalketaren emaitza baieztatu. Baliteke zerbitzarira iritsi izana. Ez da automatikoki errepikatuko; egiaztatu egoera orrian.</string>
     <string name="native_afirma_not_sent">Bidalketa ez da hasi. Egiaztatu konexioa eta hasi berriro eragiketa orritik.</string>

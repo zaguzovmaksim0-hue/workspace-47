@@ -15,7 +15,7 @@ import org.junit.Test
  * (ADR 0005). Engines must still produce standard SHAxwithRSA signatures. */
 class StrongBoxEngineRoutingTest {
     @Test fun rawEngineSignsEveryDigestWithAStrongBoxKey() = strongBox { f ->
-        for (algorithm in SigningAlgorithm.entries) {
+        for (algorithm in SigningAlgorithm.entries.filter { !it.name.endsWith("_ECDSA") }) {
             val strongBox = JcaLocalSignatureEngine().sign(DATA, f.identity, algorithm).bytes()
             val software = JcaLocalSignatureEngine().sign(DATA, f.softwareIdentity, algorithm).bytes()
             assertArrayEquals(algorithm.name, software, strongBox)
@@ -26,7 +26,7 @@ class StrongBoxEngineRoutingTest {
 
     @Test fun nativeCadesMatchesTheSoftwareKeyByteForByte() = strongBox { f ->
         val engine = NativeCadesEngine(clock = generalClockFor(f.identity))
-        for (algorithm in SigningAlgorithm.entries) for (detached in listOf(false, true)) {
+        for (algorithm in SigningAlgorithm.entries.filter { !it.name.endsWith("_ECDSA") }) for (detached in listOf(false, true)) {
             val strongBox = engine.sign(DATA, f.identity, algorithm, detached).bytes()
             assertTrue(engine.verify(strongBox, DATA, f.identity.certificate, algorithm, detached))
             val software = engine.sign(DATA, f.softwareIdentity, algorithm, detached).bytes()
@@ -37,7 +37,7 @@ class StrongBoxEngineRoutingTest {
 
     @Test fun reviewedCadesSignerMatchesTheSoftwareKeyByteForByte() = strongBox { f ->
         val signer = BouncyCastleCadesSigner(clock = generalClockFor(f.identity))
-        for (algorithm in SigningAlgorithm.entries) {
+        for (algorithm in SigningAlgorithm.entries.filter { !it.name.endsWith("_ECDSA") }) {
             val strongBox = signer.signDetached(DATA, f.identity, algorithm).bytes()
             val software = signer.signDetached(DATA, f.softwareIdentity, algorithm).bytes()
             assertArrayEquals(algorithm.name, software, strongBox)
@@ -74,7 +74,7 @@ class StrongBoxEngineRoutingTest {
 
     @Test fun trustedEnvironmentKeysSignNatively() =
         OpaqueRsaFixture.use(null, KeystorePlacement.DEFAULT) { f ->
-            for (algorithm in SigningAlgorithm.entries) {
+            for (algorithm in SigningAlgorithm.entries.filter { !it.name.endsWith("_ECDSA") }) {
                 JcaLocalSignatureEngine().sign(DATA, f.identity, algorithm).bytes()
             }
             assertTrue("NONEwithRSA" !in f.algorithms)

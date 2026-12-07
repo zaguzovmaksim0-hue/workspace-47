@@ -1,6 +1,9 @@
 package dev.junta.firmamobile.afirma.servlet
 
 import dev.junta.firmamobile.signing.BundledBouncyCastle
+import dev.junta.firmamobile.signing.acceptsCertificate
+import dev.junta.firmamobile.signing.ecAlgorithm
+import org.bouncycastle.cert.jcajce.JcaX509CertificateConverter
 import java.io.Closeable
 import java.security.MessageDigest
 import org.bouncycastle.asn1.ASN1Encoding
@@ -62,37 +65,12 @@ internal class NativeCadesHistory private constructor(
                 val certs = envelope.certificates.getMatches(null).toList()
                 require(certs.size == data.certificates.size() && certs.size in 1..MAX_CERTIFICATES)
                 require(certs.map { digest(it.encoded) }.toSet().size == certs.size)
-                val declaredAlgorithms = (0 until data.digestAlgorithms.size()).map {
-                    val algorithm = AlgorithmIdentifier.getInstance(data.digestAlgorithms.getObjectAt(it))
-                    require(simpleParameters(algorithm)); require(digestName(algorithm.algorithm.id) != null)
-                    algorithm.algorithm.id
-                }
-                require(declaredAlgorithms.size == declaredAlgorithms.toSet().size)
-                require(declaredAlgorithms.toSet() == signers.map { it.digestAlgOID }.toSet())
+                validateDeclaredAlgorithms(data, signers)
                 for (signer in signers) {
-                    require(!signer.isCounterSignature && (signer.unsignedAttributes?.size() ?: 0) == 0)
-                    require(simpleParameters(signer.digestAlgorithmID) && simpleParameters(signer.toASN1Structure().digestEncryptionAlgorithm))
-                    require(NativePdfSignerAlgorithms.fromOids(signer.digestAlgOID, signer.encryptionAlgOID) != null)
-                    val cert = certs.filter(signer.sid::match).singleOrNull() ?: error("Ambiguous signing certificate")
-                    val attrs = signer.signedAttributes ?: error("Missing signed attributes")
-                    val all = attrs.toASN1EncodableVector()
-                    require(all.size() in 3..32)
-                    val oids = (0 until all.size()).map { Attribute.getInstance(all.get(it)).attrType.id }
-                    require(oids.size == oids.toSet().size)
-                    val contentType = attrs[CMSAttributes.contentType] ?: error("Missing content type")
-                    require(contentType.attrValues.size() == 1 && ASN1ObjectIdentifier.getInstance(contentType.attrValues.getObjectAt(0)) == PKCSObjectIdentifiers.data)
-                    val messageDigest = attrs[CMSAttributes.messageDigest] ?: error("Missing message digest")
-                    require(messageDigest.attrValues.size() == 1)
-                    val hash = ASN1OctetString.getInstance(messageDigest.attrValues.getObjectAt(0)).octets.copyOf()
+                    val cert = validateSigner(signer, certs)
+                    val hash = signedMessageDigest(signer)
                     try {
-                        require(hash.size == digestLength(signer.digestAlgOID))
-                        val previous = hashes[signer.digestAlgOID]
-                        if (previous == null) hashes[signer.digestAlgOID] = hash.copyOf()
-                        else require(MessageDigest.isEqual(previous, hash))
-                        if (payload != null) {
-                            val calculated = MessageDigest.getInstance(checkNotNull(digestName(signer.digestAlgOID))).digest(payload)
-                            try { require(MessageDigest.isEqual(calculated, hash)) } finally { calculated.fill(0) }
-                        }
+                        validateDigest(signer, hash, hashes, payload)
                     } finally { hash.fill(0) }
                     require(certificateReference(signer, cert))
                     val record = signer.toASN1Structure().getEncoded(ASN1Encoding.DER)
@@ -112,6 +90,34 @@ internal class NativeCadesHistory private constructor(
                 throw error
             }
         }.getOrNull()
+
+        private fun validateDeclaredAlgorithms(data: SignedData, signers: List<SignerInformation>) {
+            val declaredAlgorithms = (0 until data.digestAlgorithms.size()).map {
+                val algorithm = AlgorithmIdentifier.getInstance(data.digestAlgorithms.getObjectAt(it))
+                require(simpleParameters(algorithm)); require(digestName(algorithm.algorithm.id) != null)
+                algorithm.algorithm.id
+            }
+            require(declaredAlgorithms.size == declaredAlgorithms.toSet().size)
+            require(declaredAlgorithms.toSet() == signers.map { it.digestAlgOID }.toSet())
+        }
+
+        private fun validateSigner(
+            signer: SignerInformation, certs: List<X509CertificateHolder>,
+        ): X509CertificateHolder {
+            require(!signer.isCounterSignature && (signer.unsignedAttributes?.size() ?: 0) == 0)
+            require(simpleParameters(signer.digestAlgorithmID) &&
+                simpleParameters(signer.toASN1Structure().digestEncryptionAlgorithm))
+            val algorithm = checkNotNull(
+                NativePdfSignerAlgorithms.fromOids(signer.digestAlgOID, signer.encryptionAlgOID),
+            )
+            val cert = certs.filter(signer.sid::match).singleOrNull() ?: error("Ambiguous signing certificate")
+            require(algorithm.acceptsCertificate(
+                JcaX509CertificateConverter().setProvider(provider).getCertificate(cert),
+            ))
+            require(algorithm.ecAlgorithm() == null ||
+                signer.toASN1Structure().digestEncryptionAlgorithm.parameters == null)
+            return cert
+        }
 
         private fun read(encoded: ByteArray, maxBytes: Int): Pair<CMSSignedData, SignedData> {
             require(NativeCmsBounds.accepts(encoded, maxBytes))
@@ -166,5 +172,35 @@ internal class NativeCadesHistory private constructor(
             else -> 0
         }
         internal fun digest(bytes: ByteArray) = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+    }
+}
+
+private const val MIN_SIGNED_ATTRIBUTES = 3
+private const val MAX_SIGNED_ATTRIBUTES = 32
+
+private fun signedMessageDigest(signer: SignerInformation): ByteArray {
+    val attrs = signer.signedAttributes ?: error("Missing signed attributes")
+    val all = attrs.toASN1EncodableVector()
+    require(all.size() in MIN_SIGNED_ATTRIBUTES..MAX_SIGNED_ATTRIBUTES)
+    val oids = (0 until all.size()).map { Attribute.getInstance(all.get(it)).attrType.id }
+    require(oids.size == oids.toSet().size)
+    val contentType = attrs[CMSAttributes.contentType] ?: error("Missing content type")
+    require(contentType.attrValues.size() == 1 &&
+        ASN1ObjectIdentifier.getInstance(contentType.attrValues.getObjectAt(0)) == PKCSObjectIdentifiers.data)
+    val messageDigest = attrs[CMSAttributes.messageDigest] ?: error("Missing message digest")
+    require(messageDigest.attrValues.size() == 1)
+    return ASN1OctetString.getInstance(messageDigest.attrValues.getObjectAt(0)).octets.copyOf()
+}
+
+private fun validateDigest(signer: SignerInformation, hash: ByteArray,
+    hashes: MutableMap<String, ByteArray>, payload: ByteArray?) {
+    require(hash.size == NativeCadesHistory.digestLength(signer.digestAlgOID))
+    val previous = hashes[signer.digestAlgOID]
+    if (previous == null) hashes[signer.digestAlgOID] = hash.copyOf()
+    else require(MessageDigest.isEqual(previous, hash))
+    if (payload != null) {
+        val digestName = checkNotNull(NativeCadesHistory.digestName(signer.digestAlgOID))
+        val calculated = MessageDigest.getInstance(digestName).digest(payload)
+        try { require(MessageDigest.isEqual(calculated, hash)) } finally { calculated.fill(0) }
     }
 }

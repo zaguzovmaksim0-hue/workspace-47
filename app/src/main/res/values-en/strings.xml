@@ -220,7 +220,7 @@
     <string name="native_afirma_working">Preparing and checking the result…</string>
     <string name="native_afirma_sending">Sending once to the intermediary server…</string>
     <string name="native_afirma_locked">Open and unlock the certificate. You will then need to confirm this operation separately.</string>
-    <string name="native_afirma_incompatible">The certificate is not valid for this operation. You can select another.</string>
+    <string name="native_afirma_incompatible">The certificate or its key is incompatible with this operation (key type, curve, requested algorithm or validity). You can select another certificate.</string>
     <string name="native_afirma_stored">The intermediary server confirmed that it saved the result. Return to the page to check whether the site accepted the operation; this does not confirm that a procedure has been submitted.</string>
     <string name="native_afirma_uncertain">Could not confirm the result of sending. It may have reached the server. It will not be repeated automatically; check the status on the page.</string>
     <string name="native_afirma_not_sent">Sending did not start. Check the connection and start the operation again from the page.</string>

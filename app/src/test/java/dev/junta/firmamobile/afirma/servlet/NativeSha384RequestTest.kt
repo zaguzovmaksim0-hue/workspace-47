@@ -40,8 +40,13 @@ class NativeSha384RequestTest {
     }
 
     @Test fun rsaPssAndEcdsaAreNotGrantedByAddingPkcs1Sha384() {
-        for (algorithm in listOf("SHA384withECDSA", "SHA384withRSA/PSS", "SHA384", "SHA3-384withRSA")) {
+        for (algorithm in listOf("SHA1withECDSA", "SHA384withRSA/PSS", "MD5withRSA", "SHA3-384withRSA")) {
             assertFalse(parse("CAdES", "synthetic".toByteArray(), mapOf("algorithm" to algorithm)) is AfirmaServletParseResult.Accepted)
+        }
+        val digestOnly = parse("CAdES", "synthetic".toByteArray(), mapOf("algorithm" to "SHA384"))
+        assertTrue(digestOnly is AfirmaServletParseResult.Accepted)
+        (digestOnly as AfirmaServletParseResult.Accepted).invocation.use {
+            assertEquals("SHA384_WITH_RSA", it.algorithm!!.name)
         }
     }
 
