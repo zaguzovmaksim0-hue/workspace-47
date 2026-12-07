@@ -113,7 +113,7 @@ func (d *fixedUpstreamDialer) DialContext(ctx context.Context) (net.Conn, netip.
 
 func matchesChosenPeer(remote net.Addr, chosen netip.Addr) bool {
 	tcpAddr, ok := remote.(*net.TCPAddr)
-	if !ok || tcpAddr.Zone != "" || tcpAddr.Port != 443 {
+	if !ok || tcpAddr == nil || tcpAddr.Zone != "" || tcpAddr.Port != 443 {
 		return false
 	}
 	remoteIP, ok := netip.AddrFromSlice(tcpAddr.IP)
