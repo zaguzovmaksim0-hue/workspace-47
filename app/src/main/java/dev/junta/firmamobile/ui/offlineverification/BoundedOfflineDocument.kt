@@ -47,45 +47,83 @@ internal object BoundedOfflineDocument {
                 checkSize(buffer.size.toLong(), limit)
             }
             checkActive()
-            return buffer.bytes.copyOf(buffer.size)
+            return buffer.snapshotAndClear()
         } finally {
-            buffer.bytes.fill(0)
+            buffer.clear()
         }
     }
 
     private const val PDF_HEADER_LENGTH = 5
+    private const val INITIAL_CHUNK_BYTES = DEFAULT_BUFFER_SIZE
+    private const val MAX_CHUNK_BYTES = 64 * 1024
 
     private class ReadBuffer {
-        var bytes = ByteArray(DEFAULT_BUFFER_SIZE)
-            private set
+        private val chunks = ArrayList<ByteArray>()
+        private var chunkUsed = 0
         var size = 0
             private set
 
         fun documentLimit(kind: OfflineInputKind, input: InputStream, checkActive: () -> Unit): Int {
             if (kind != OfflineInputKind.CMS) return kind.maxBytes
             readTo(input, PDF_HEADER_LENGTH, checkActive)
-            return if (OfflinePadesVerifier.isPdf(bytes)) kind.maxBytes else OFFLINE_CMS_MAX_BYTES
+            val header = if (chunks.isEmpty()) ByteArray(0) else chunks[0].copyOf(minOf(size, PDF_HEADER_LENGTH))
+            val isPdf = OfflinePadesVerifier.isPdf(header)
+            header.fill(0)
+            return if (isPdf) kind.maxBytes else OFFLINE_CMS_MAX_BYTES
         }
 
         fun readTo(input: InputStream, end: Int, checkActive: () -> Unit) {
             while (size < end) {
                 checkActive()
-                if (size == bytes.size) {
-                    val grown = bytes.copyOf(minOf(bytes.size * 2, end))
-                    bytes.fill(0)
-                    bytes = grown
-                }
-                val count = readProgress(input, minOf(end, bytes.size) - size)
+                val buffer = activeChunk(end - size)
+                val count = readProgress(input, buffer, chunkUsed, minOf(end - size, buffer.size - chunkUsed))
                 if (count < 0) break
+                chunkUsed += count
                 size += count
             }
         }
 
-        private fun readProgress(input: InputStream, count: Int): Int {
-            val received = input.read(bytes, size, count)
+        fun snapshotAndClear(): ByteArray {
+            val result = ByteArray(size)
+            var offset = 0
+            for (chunk in chunks) {
+                val length = minOf(chunk.size, size - offset)
+                if (length > 0) {
+                    chunk.copyInto(result, destinationOffset = offset, startIndex = 0, endIndex = length)
+                }
+                chunk.fill(0)
+                offset += length
+            }
+            chunks.clear()
+            chunkUsed = 0
+            return result
+        }
+
+        fun clear() {
+            for (chunk in chunks) chunk.fill(0)
+            chunks.clear()
+            chunkUsed = 0
+        }
+
+        private fun activeChunk(remaining: Int): ByteArray {
+            val last = chunks.lastOrNull()
+            if (last != null && chunkUsed < last.size) return last
+            val capacity = if (chunks.isEmpty()) {
+                INITIAL_CHUNK_BYTES
+            } else {
+                minOf(MAX_CHUNK_BYTES, maxOf(INITIAL_CHUNK_BYTES, remaining))
+            }
+            return ByteArray(capacity).also {
+                chunks.add(it)
+                chunkUsed = 0
+            }
+        }
+
+        private fun readProgress(input: InputStream, buffer: ByteArray, offset: Int, count: Int): Int {
+            val received = input.read(buffer, offset, count)
             if (received != 0) return received
             val byte = input.read()
-            if (byte >= 0) bytes[size] = byte.toByte()
+            if (byte >= 0) buffer[offset] = byte.toByte()
             return if (byte < 0) -1 else 1
         }
     }
