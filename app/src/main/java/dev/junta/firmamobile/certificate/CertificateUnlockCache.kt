@@ -179,11 +179,28 @@ class EncryptedCertificateUnlockCache internal constructor(
                     }
                 }
                 coroutineContext.ensureActive()
-                restored.getAndSet(null)
+                claimIfCurrent(restored, restoreGeneration)
             } finally {
                 restored.getAndSet(null)?.close()
             }
         }
+    }
+
+    // Linearize transfer of ownership with invalidate(); the finally block wipes denied handoffs.
+    private fun claimIfCurrent(
+        restored: AtomicReference<CachedCertificateUnlock?>,
+        generation: Long,
+    ): CachedCertificateUnlock? = synchronized(stateLock) {
+        val current = restored.get() ?: return@synchronized null
+        if (restoreBlocked || invalidationGeneration.get() != generation) return@synchronized null
+        val now = try {
+            sessionMonotonicNanos()
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (_: Exception) {
+            return@synchronized null
+        }
+        if (current.lease.isExpiredOrInvalid(now)) null else restored.getAndSet(null)
     }
 
     override fun invalidate() {
@@ -350,7 +367,10 @@ class EncryptedCertificateUnlockCache internal constructor(
                 clear()
                 return null
             }
-            val remainingNanos = retentionNanos - monotonicAgeNanos
+            val remainingNanos = minOf(
+                retentionNanos - monotonicAgeNanos,
+                Duration.between(now, expiresAt).toNanos(),
+            )
             val lease = CertificateUnlockLease(
                 expiresAt = expiresAt,
                 observedAtMonotonicNanos = sessionLeaseObservedAtNanos,
@@ -521,6 +541,9 @@ class EncryptedCertificateUnlockCache internal constructor(
             digest.updateField(displayName)
             digest.updateField(mimeType)
             digest.update(ByteBuffer.allocate(Long.SIZE_BYTES).putLong(size ?: -1L).array())
+            // A password for one selected entry in a multi-key container cannot authorize another.
+            // Older, unbound cache records require one fresh unlock; no certificate file is touched.
+            digest.updateField(selectedCertificateSha256.orEmpty())
             return digest.digest()
         }
 
