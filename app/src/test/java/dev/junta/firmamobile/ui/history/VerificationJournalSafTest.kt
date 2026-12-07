@@ -111,6 +111,7 @@ class VerificationJournalSafTest {
         assertTrue(export.intent.getBooleanExtra(Intent.EXTRA_LOCAL_ONLY, false))
         assertEquals(0, export.intent.flags and Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
         assertEquals(0, fixture.provider.outputOpens.get())
+        fixture.output.writeText("STALE-OVERWRITE-CANARY-".repeat(30))
         rule.runOnIdle { assertTrue(fixture.registry.deliver(export, fixture.outputUri)) }
         awaitText(fixture.context.getString(R.string.verification_journal_exported))
         assertEquals(1, fixture.provider.outputOpens.get())
@@ -277,7 +278,7 @@ class VerificationJournalSafTest {
                 inputOpens.incrementAndGet()
                 return AssetFileDescriptor(ParcelFileDescriptor.open(input, ParcelFileDescriptor.MODE_READ_ONLY), 0, input.length())
             }
-            check(mode == "w")
+            check(mode == "wt")
             outputOpens.incrementAndGet()
             if (Looper.myLooper() == Looper.getMainLooper()) outputOpenedOnMain.set(true)
             if (failOutput.get()) {

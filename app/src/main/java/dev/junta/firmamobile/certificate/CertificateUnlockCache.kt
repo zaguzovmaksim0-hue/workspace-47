@@ -13,6 +13,7 @@ import java.util.concurrent.atomic.AtomicReference
 import javax.crypto.Cipher
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
+import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -177,6 +178,7 @@ class EncryptedCertificateUnlockCache internal constructor(
                         onAllocated(it)
                     }
                 }
+                coroutineContext.ensureActive()
                 restored.getAndSet(null)
             } finally {
                 restored.getAndSet(null)?.close()

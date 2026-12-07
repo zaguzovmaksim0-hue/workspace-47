@@ -454,7 +454,7 @@ class CertificateUnlockCacheTest {
                 "secret-handoff".toCharArray(),
                 now,
                 now.plus(Duration.ofHours(24)),
-                sessionMonotonic.nowNanos(),
+                bootTime.nowNanos(),
             ),
         )
         val captured = java.util.concurrent.atomic.AtomicReference<CachedCertificateUnlock?>(null)
