@@ -22,6 +22,23 @@ class DocumentDownloadPolicyTest {
         assertEquals("_con.txt", DownloadFileName.safe("con.txt"))
         assertEquals("_LPT1", DownloadFileName.safe("LPT1"))
     }
+    @Test fun eachReservedComponentIsNeutralizedBeforeAndAfterBounding() {
+        val devices = listOf("CON", "PRN", "AUX", "NUL", "COM1", "COM9", "LPT1", "LPT9",
+             "COM¹", "COM²", "COM³", "COM⁴", "LPT¹", "LPT²", "LPT³", "LPT⁹", "ＣＯＮ", "CONIN$", "CONOUT$", "CLOCK$")
+        val random = kotlin.random.Random(20261207)
+        for (device in devices) {
+            assertEquals("_$device.pdf", DownloadFileName.safe("$device .pdf"))
+            assertEquals("receipt._$device.pdf", DownloadFileName.safe("receipt.$device .pdf"))
+            repeat(20) {
+                val stem = "é".repeat(random.nextInt(1, 150))
+                val safe = DownloadFileName.safe("$stem.$device .pdf")
+                assertTrue(safe.toByteArray().size <= 180)
+                assertFalse(safe.split('.').any { it.trim().uppercase() in devices })
+            }
+        }
+        assertEquals("documento.bin", DownloadFileName.safe("x".repeat(171) + ".COM1xyz.pdf"))
+    }
+
     @Test fun filenameByteBudgetDoesNotSplitEmojiAndRetainsExtension() {
         val result = DownloadFileName.safe("📄".repeat(1000) + ".pdf")
         assertTrue(result.toByteArray(Charsets.UTF_8).size <= 180)

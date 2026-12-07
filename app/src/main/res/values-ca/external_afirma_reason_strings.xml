@@ -8,4 +8,5 @@
     <string name="external_afirma_confirmation_required">La petició intenta ometre la confirmació de la signatura. Firma Mobile requereix confirmació explícita per a cada operació.</string>
     <string name="external_afirma_unavailable">La petició no es pot revisar en aquest moment. Desbloqueja el dispositiu i torna a iniciar-la.</string>
     <string name="external_afirma_review_failed">No s\'han pogut preparar o verificar les dades de la petició. No s\'ha signat ni enviat res.</string>
+    <string name="external_afirma_signandsave_unsupported">Aquesta aplicació no permet signar i desar en una sola operació. No s’ha signat ni desat cap document.</string>
 </resources>

@@ -124,6 +124,79 @@ class AfirmaSaveInvocationTest {
         assertTrue(AfirmaSaveProtocol.CODED.wire(AfirmaSaveOutcome.FAILED).startsWith("err-00:=AF200301"))
     }
 
+    @Test fun executableSuffixesAreNeutralizedEverywhereAndExtensionParametersFailClosed() {
+        val dangerous = listOf("apk", "dex", "sh", "jar", "exe", "bat", "cmd", "msi", "vbs",
+            "js", "scr", "pif", "com", "elf", "so")
+        val random = Random(651)
+        for (suffix in dangerous) {
+            for (key in listOf("exts", "extension")) {
+                for (value in listOf(suffix, suffix.uppercase(), "pdf,$suffix")) {
+                    assertTrue(AfirmaServletInvocationParser.parse(uri(mapOf("dat" to "YQ", key to value)), PAGE)
+                        is AfirmaServletParseResult.Invalid)
+                }
+            }
+            repeat(40) {
+                val mixed = suffix.map { if (random.nextBoolean()) it.uppercaseChar() else it }.joinToString("")
+                val stem = "é".repeat(random.nextInt(1, 200))
+                for (filename in listOf("$stem.pdf.$mixed", "$stem.$mixed.pdf", "receipt.$mixed .txt")) {
+                    val parsed = AfirmaServletInvocationParser.parse(uri(mapOf(
+                        "dat" to "YQ", "filename" to filename, "exts" to "pdf")), PAGE)
+                    (parsed as AfirmaServletParseResult.Save).invocation.use { save ->
+                        val finalName = save.details.fileName
+                        assertTrue(finalName, finalName.endsWith(".pdf", ignoreCase = true))
+                        assertTrue(finalName.toByteArray().size <= 180)
+                        assertTrue(finalName, finalName.split('.').drop(1).none { it.trim().lowercase() in dangerous })
+                        assertEquals("application/pdf", save.details.mimeType)
+                    }
+                }
+            }
+        }
+    }
+
+    @Test fun mimeComesFromFinalSanitizedExtension() {
+        val types = mapOf("pdf" to "application/pdf", "xml" to "application/xml", "xsig" to "application/xml",
+            "txt" to "text/plain", "csig" to "application/pkcs7-signature", "p7s" to "application/pkcs7-signature",
+            "p7m" to "application/pkcs7-signature", "bin" to "application/octet-stream",
+            "zip" to "application/octet-stream")
+        for ((extension, type) in types) {
+            val details = AfirmaSaveDetails.create(PAGE, null, mapOf("filename" to "receipt.exe", "exts" to extension))
+            assertTrue(details.fileName.endsWith(".$extension"))
+            assertEquals(type, details.mimeType)
+        }
+        assertEquals("application/pdf", AfirmaSaveDetails.create(PAGE, null, mapOf("filename" to "REC.PDF")).mimeType)
+        assertEquals("application/octet-stream",
+            AfirmaSaveDetails.create(PAGE, null, mapOf("filename" to "receipt.unknown")).mimeType)
+    }
+
+    @Test fun foldedSaveDataIsCanonicalAndBounded() {
+        val random = Random(20261207)
+        for (encoder in listOf(Base64.getEncoder(), Base64.getUrlEncoder())) {
+            repeat(100) {
+                val data = random.nextBytes(random.nextInt(4, 1024))
+                val folded = encoder.encodeToString(data).chunked(4 * random.nextInt(1, 20))
+                    .joinToString(if (it % 2 == 0) "\r\n" else "\n")
+                val save = (AfirmaServletInvocationParser.parse(uri(mapOf("dat" to folded)), PAGE)
+                    as AfirmaServletParseResult.Save).invocation
+                save.use { assertArrayEquals(data, it.takePayload()) }
+            }
+        }
+        for (terminal in listOf("YQ==\n", "YQ==\r\n")) {
+            (AfirmaServletInvocationParser.parse(uri(mapOf("dat" to terminal)), PAGE)
+                as AfirmaServletParseResult.Save).invocation.use { assertEquals(1, it.dataSize) }
+        }
+        for (bad in listOf("AAA\nA", "\nAAAA", "AAAA\rAAAA", "AAAA\n\nAAAA",
+            "AA==\nAAAA", "AAAA\r\nAA+_", "AAAA\nAB==", "AAAA\u0000AAAA", "AAAA\tAAAA", "AAAA AAAA")) {
+            assertTrue(bad, AfirmaServletInvocationParser.parse(uri(mapOf("dat" to bad)), PAGE)
+                is AfirmaServletParseResult.Invalid)
+        }
+        for (size in listOf(AfirmaSaveInvocation.MAX_BYTES, AfirmaSaveInvocation.MAX_BYTES + 1)) {
+            val encoded = Base64.getEncoder().encodeToString(ByteArray(size)).chunked(76).joinToString("\r\n")
+            val parsed = AfirmaServletInvocationParser.parse(uri(mapOf("dat" to encoded)), PAGE)
+            if (size == AfirmaSaveInvocation.MAX_BYTES) (parsed as AfirmaServletParseResult.Save).invocation.close()
+            else assertTrue(parsed is AfirmaServletParseResult.Invalid)
+        }
+    }
+
     private fun uri(values: Map<String, String>): String = "afirma://save?" + values.entries.joinToString("&") {
         "${it.key}=${URLEncoder.encode(it.value, "UTF-8")}"
     }

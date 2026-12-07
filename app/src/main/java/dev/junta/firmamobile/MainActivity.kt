@@ -56,6 +56,11 @@ import dev.junta.firmamobile.signing.SigningErrorCode
 import dev.junta.firmamobile.signing.SigningReplySink
 import dev.junta.firmamobile.smoke.CatalogSmokeController
 import dev.junta.firmamobile.smoke.CatalogSmokeHook
+import dev.junta.firmamobile.ui.AfirmaSaveDocumentContract
+import dev.junta.firmamobile.ui.AfirmaSavePickerHost
+import dev.junta.firmamobile.ui.AfirmaSavePickerNotice
+import dev.junta.firmamobile.ui.LocalAfirmaSavePickerHost
+import dev.junta.firmamobile.ui.SavePickerLedger
 import dev.junta.firmamobile.ui.AppRoot
 import dev.junta.firmamobile.ui.CertificateEntryChoiceActions
 import dev.junta.firmamobile.ui.LocalCertificateEntryChoice
@@ -97,6 +102,9 @@ class MainActivity : ComponentActivity() {
         documentDownloadReturnToken?.let(browserExternalReturn::finish)
         documentDownloadReturnToken = null
     }
+    // The browser is intentionally discarded on recreation; the SAF result is not.
+    private val nativeSaveMarker = mutableStateOf<String?>(null)
+    private val nativeSaveLedger = SavePickerLedger(nativeSaveMarker)
     private var certificateReturnToken: UUID? = null
     private val browserFilePicker: androidx.activity.result.ActivityResultLauncher<Intent> =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
@@ -143,7 +151,7 @@ class MainActivity : ComponentActivity() {
     private val activityPortalBusy: () -> Boolean = {
         signing?.hasOwner() == true || pendingExternalApp != null || pendingExternalHandoff != null ||
             certificatePanelVisible || certificateReturnToken != null || documentDownloadReturnToken != null ||
-            browserFileReturnToken != null
+            browserFileReturnToken != null || nativeSaveLedger.busy
     }
     private var startupJob: kotlinx.coroutines.Job? = null
     private lateinit var catalogRepository: PortalCatalogRepository
@@ -185,14 +193,24 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    // Append to existing registrations to keep their saved registry keys stable.
+    private val nativeSavePicker = registerForActivityResult(AfirmaSaveDocumentContract(), nativeSaveLedger::deliver)
+    private val nativeSaveHost = AfirmaSavePickerHost(nativeSaveLedger) { nativeSavePicker.launch(it) }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         BrowserSessionStatePolicy.discardLegacyWebViewState(savedInstanceState)
+        nativeSaveLedger.restore(savedInstanceState?.getString(NATIVE_SAVE_MARKER_KEY))
         super.onCreate(savedInstanceState)
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
             window.setHideOverlayWindows(true)
         }
         (application as JuntaFirmaApplication).signingAdmission.registerPortal(this, activityPortalBusy)
         beginCatalogStartup()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putString(NATIVE_SAVE_MARKER_KEY, nativeSaveMarker.value)
     }
 
     private fun beginCatalogStartup() {
@@ -234,6 +252,7 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                 }
+                AfirmaSavePickerNotice(nativeSaveLedger)
             }
         }
     }
@@ -377,6 +396,7 @@ class MainActivity : ComponentActivity() {
             CompositionLocalProvider(
                 LocalSavedCertificates provides savedCertificateActions,
                 LocalCertificateEntryChoice provides entryChoiceActions,
+                LocalAfirmaSavePickerHost provides nativeSaveHost,
             ) { JuntaFirmaTheme {
                 val unlocked = certificateState.value as? CertificateUiState.Unlocked
                 val app = application as JuntaFirmaApplication
@@ -610,6 +630,7 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                 }
+                AfirmaSavePickerNotice(nativeSaveLedger)
                 pendingExternalApp?.let { request ->
                     LaunchedEffect(request.token) {
                         kotlinx.coroutines.delay(120_000)
@@ -960,6 +981,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        nativeSaveLedger.invalidateOwner()
         navigation.clearBrowserSessions()
         (application as JuntaFirmaApplication).certificateUnlockAuthentication.unbind(this)
         revokeExternalOwner()
@@ -1073,6 +1095,7 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         private const val EXTERNAL_OWNER_TRANSITION_MILLIS = 500L
+        private const val NATIVE_SAVE_MARKER_KEY = "afirma_save_picker_marker"
         private const val EXTERNAL_AFIRMA_TICK_MILLIS = 1_000L
 
         private object OpenableDocumentContract : ActivityResultContracts.OpenDocument() {

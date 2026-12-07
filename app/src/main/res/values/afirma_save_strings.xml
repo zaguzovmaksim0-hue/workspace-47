@@ -3,4 +3,5 @@
     <string name="afirma_save_review">El archivo se guardará únicamente en la ubicación que elijas. No se utilizará ningún certificado ni clave privada. Si hay servidor de respuesta, solo recibirá el estado de la operación.</string>
     <string name="afirma_save_cancelled">Guardado cancelado. No se ha escrito el documento.</string>
     <string name="afirma_save_failed">No se pudo completar el guardado. La ubicación elegida puede contener un archivo parcial. No se repetirá automáticamente.</string>
+    <string name="afirma_save_interrupted">El guardado se ha interrumpido o ha caducado. Si elegiste una ubicación, puede haber quedado un archivo vacío o incompleto. No se ha eliminado ningún archivo.</string>
 </resources>

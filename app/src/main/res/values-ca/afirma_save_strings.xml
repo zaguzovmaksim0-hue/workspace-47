@@ -3,4 +3,5 @@
     <string name="afirma_save_review">El fitxer es desarà només a la ubicació que triïs. No es farà servir cap certificat ni clau privada. Si hi ha un servidor de resposta, només rebrà l’estat de l’operació.</string>
     <string name="afirma_save_cancelled">S’ha cancel·lat el desament. No s’ha escrit el document.</string>
     <string name="afirma_save_failed">No s’ha pogut completar el desament. La ubicació triada pot contenir un fitxer parcial. No es repetirà automàticament.</string>
+    <string name="afirma_save_interrupted">El desament s’ha interromput o ha caducat. Si has triat una ubicació, hi pot haver un fitxer buit o incomplet. No s’ha eliminat cap fitxer.</string>
 </resources>

@@ -1,6 +1,11 @@
 package dev.junta.firmamobile.ui
 
 import android.content.ContentResolver
+import android.content.Context
+import android.content.Intent
+import android.app.Activity
+import androidx.activity.result.contract.ActivityResultContract
+import androidx.activity.compose.rememberLauncherForActivityResult
 import android.net.Uri
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.rememberScrollState
@@ -9,8 +14,12 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -28,6 +37,80 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.util.UUID
+
+internal data class SavePickerInput(val fileName: String, val mimeType: String)
+
+internal class AfirmaSaveDocumentContract : ActivityResultContract<SavePickerInput, Uri?>() {
+    override fun createIntent(context: Context, input: SavePickerInput): Intent =
+        Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+            .setType(input.mimeType).putExtra(Intent.EXTRA_TITLE, input.fileName)
+
+    override fun parseResult(resultCode: Int, intent: Intent?): Uri? =
+        intent?.data.takeIf { resultCode == Activity.RESULT_OK }
+}
+
+/** Activity-wide ownership. Persist only an opaque token and phase; no URI, filename,
+ * origin, document or owner. The transient owner is detached on invalidation. */
+internal class SavePickerLedger(private val state: MutableState<String?>) {
+    private var owner by mutableStateOf<NativeAfirmaSaveFlow?>(null)
+    val outstanding: Boolean get() = state.value?.startsWith("picker:") == true
+    val busy: Boolean get() = state.value != null
+    val interrupted: Boolean get() = state.value?.startsWith("write:") == true && owner == null
+    val token: String? get() = state.value?.substringAfter(':')
+
+    fun restore(marker: String?) {
+        check(owner == null)
+        state.value = marker?.takeIf { MARKER.matches(it) }
+    }
+
+    fun begin(token: String, flow: NativeAfirmaSaveFlow) {
+        check(!busy)
+        owner = flow
+        state.value = "picker:$token"
+    }
+
+    fun received() {
+        check(outstanding)
+        state.value = "write:${checkNotNull(token)}"
+    }
+
+    fun deliver(uri: Uri?) {
+        if (outstanding) owner?.pickerResult(uri) ?: received()
+    }
+
+    fun release(flow: NativeAfirmaSaveFlow) {
+        if (owner === flow) owner = null
+    }
+
+    fun invalidateOwner() { owner?.invalidate() }
+
+    fun clear() {
+        owner = null
+        state.value = null
+    }
+
+    fun dismissInterrupted() {
+        if (interrupted) clear()
+    }
+
+    private companion object {
+        val MARKER = Regex("(picker|write):[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
+    }
+}
+
+internal class AfirmaSavePickerHost(val ledger: SavePickerLedger, val launch: (SavePickerInput) -> Unit)
+internal val LocalAfirmaSavePickerHost = staticCompositionLocalOf<AfirmaSavePickerHost?> { null }
+
+/** Standalone browser previews/tests without an Activity host. Production uses MainActivity's stable registry. */
+@Composable
+internal fun rememberLocalAfirmaSavePickerHost(): AfirmaSavePickerHost {
+    val state = rememberSaveable { mutableStateOf<String?>(null) }
+    val ledger = remember { SavePickerLedger(state) }
+    val contract = remember { AfirmaSaveDocumentContract() }
+    val launcher = rememberLauncherForActivityResult(contract, onResult = ledger::deliver)
+    return remember(ledger, launcher) { AfirmaSavePickerHost(ledger) { launcher.launch(it) } }
+}
 
 internal enum class SavePhase { REVIEW, PICKING, WORKING, FINISHED }
 
@@ -36,53 +119,71 @@ internal enum class SavePhase { REVIEW, PICKING, WORKING, FINISHED }
 internal class NativeAfirmaSaveFlow(
     private val scope: CoroutineScope,
     private val resolver: ContentResolver,
+    private val ledger: SavePickerLedger,
+    private val awaitForeground: suspend () -> Unit,
+    private val now: () -> Long = android.os.SystemClock::elapsedRealtime,
     private val foreground: () -> Boolean,
 ) {
     internal class Pending(
         val request: AfirmaSaveInvocation,
         val current: () -> Boolean,
         val transport: suspend () -> AfirmaResultTransport,
-        val born: Long = android.os.SystemClock.elapsedRealtime(),
+        val born: Long,
+        val token: String = UUID.randomUUID().toString(),
     ) {
         var phase by mutableStateOf(SavePhase.REVIEW)
         var outcome by mutableStateOf<AfirmaSaveOutcome?>(null)
         var delivery by mutableStateOf<AfirmaDeliveryResult?>(null)
+
+        fun isLive(owner: Pending?, now: Long): Boolean =
+            owner === this && current() && now - born in 0..LIFETIME_MS
+
+        fun finish(ledger: SavePickerLedger) {
+            if (ledger.token == token) ledger.clear()
+            phase = SavePhase.FINISHED
+        }
     }
 
     var pending by mutableStateOf<Pending?>(null)
         private set
-    private var pickerOutstanding = false
     private var job: Job? = null
-    val hasPending: Boolean get() = pending != null || pickerOutstanding
-
+    val hasPending: Boolean get() = pending != null || ledger.busy
     fun offer(request: AfirmaSaveInvocation, current: () -> Boolean,
         transport: suspend () -> AfirmaResultTransport): Boolean {
         if (hasPending || !foreground() || !current()) {
             request.close()
             return false
         }
-        pending = Pending(request, current, transport)
+        pending = Pending(request, current, transport, now())
         return true
     }
 
-    fun beginPicker(expected: Pending): String? {
-        val value = pending?.takeIf { it === expected && it.phase == SavePhase.REVIEW && authorized(it) } ?: return null
-        pickerOutstanding = true
+    fun beginPicker(expected: Pending): SavePickerInput? {
+        val value = pending?.takeIf {
+            !ledger.busy && it === expected && it.phase == SavePhase.REVIEW && authorized(it)
+        } ?: return null
+        ledger.begin(value.token, this)
         value.phase = SavePhase.PICKING
-        return value.request.details.fileName
+        return SavePickerInput(value.request.details.fileName, value.request.details.mimeType)
     }
 
     fun pickerResult(uri: Uri?, failed: Boolean = false) {
-        if (!pickerOutstanding) return
-        pickerOutstanding = false
-        pending?.takeIf { it.phase == SavePhase.PICKING }?.let {
-            val outcome = if (failed || uri != null) AfirmaSaveOutcome.FAILED else AfirmaSaveOutcome.CANCELLED
-            complete(it, uri, outcome)
+        val owner = pending?.takeIf {
+            ledger.outstanding && it.phase == SavePhase.PICKING && it.token == ledger.token
+        } ?: return
+        ledger.received()
+        if (!owner.isLive(pending, now())) {
+            invalidate()
+            return
         }
+        val outcome = if (failed || uri != null) AfirmaSaveOutcome.FAILED else AfirmaSaveOutcome.CANCELLED
+        complete(owner, uri, outcome, fromPicker = true)
     }
 
     fun cancelReview(expected: Pending) {
-        pending?.takeIf { it === expected && it.phase == SavePhase.REVIEW }?.let { complete(it, null, AfirmaSaveOutcome.CANCELLED) }
+        pending?.takeIf { it === expected && it.phase == SavePhase.REVIEW }?.let {
+            complete(it, null, AfirmaSaveOutcome.CANCELLED)
+        }
     }
 
     fun onBackground() {
@@ -90,7 +191,7 @@ internal class NativeAfirmaSaveFlow(
     }
 
     fun tick() {
-        pending?.takeIf { !live(it) }?.let { invalidate() }
+        pending?.takeIf { !it.isLive(pending, now()) }?.let { invalidate() }
     }
 
     fun invalidate() {
@@ -98,30 +199,29 @@ internal class NativeAfirmaSaveFlow(
         job = null
         pending?.request?.close()
         pending = null
+        ledger.release(this)
     }
 
-    private fun live(value: Pending): Boolean =
-        pending === value && value.current() &&
-            android.os.SystemClock.elapsedRealtime() - value.born in 0..LIFETIME_MS
+    private fun authorized(value: Pending): Boolean = value.isLive(pending, now()) && foreground()
 
-    private fun authorized(value: Pending): Boolean = live(value) && foreground()
-
-    private fun complete(value: Pending, uri: Uri?, withoutSave: AfirmaSaveOutcome) {
-        if (!authorized(value)) { invalidate(); return }
+    private fun complete(value: Pending, uri: Uri?, withoutSave: AfirmaSaveOutcome, fromPicker: Boolean = false) {
+        if (!value.isLive(pending, now()) || !fromPicker && !foreground()) { invalidate(); return }
         value.phase = SavePhase.WORKING
         job = scope.launch {
             try {
+                if (fromPicker) awaitForeground()
+                if (!authorized(value)) { invalidate(); return@launch }
                 value.outcome = if (uri == null) withoutSave else writeSavePayload(resolver, value.request, uri)
                 currentCoroutineContext().ensureActive()
                 if (!authorized(value)) { invalidate(); return@launch }
                 value.delivery = value.request.reply(value.transport, checkNotNull(value.outcome)) { authorized(value) }
-                if (live(value)) value.phase = SavePhase.FINISHED
+                if (value.isLive(pending, now())) value.finish(ledger)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                if (live(value)) {
+                if (value.isLive(pending, now())) {
                     value.delivery = AfirmaDeliveryResult.UNCERTAIN
-                    value.phase = SavePhase.FINISHED
+                    value.finish(ledger)
                 }
             } finally { value.request.close() }
         }
@@ -160,9 +260,21 @@ private suspend fun writeSavePayload(
 }
 
 @Composable
-internal fun NativeAfirmaSaveDialog(flow: NativeAfirmaSaveFlow, launch: (String) -> Unit) {
+internal fun AfirmaSavePickerNotice(ledger: SavePickerLedger) {
+    if (!ledger.interrupted) return
+    AlertDialog(
+        onDismissRequest = ledger::dismissInterrupted,
+        title = { Text(stringResource(R.string.document_download_title)) },
+        text = { Text(stringResource(R.string.afirma_save_interrupted)) },
+        confirmButton = {
+            TextButton(onClick = ledger::dismissInterrupted) { Text(stringResource(R.string.close)) }
+        },
+    )
+}
+
+@Composable
+internal fun NativeAfirmaSaveDialog(flow: NativeAfirmaSaveFlow, launch: (SavePickerInput) -> Unit) {
     val pending = flow.pending ?: return
-    val details = pending.request.details
     if (pending.phase == SavePhase.PICKING) return
     AlertDialog(
         onDismissRequest = {
@@ -171,16 +283,8 @@ internal fun NativeAfirmaSaveDialog(flow: NativeAfirmaSaveFlow, launch: (String)
         },
         title = { Text(stringResource(R.string.document_download_title)) },
         text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                Text(stringResource(R.string.native_afirma_source, details.sourceOrigin))
-                details.destination?.let { Text(stringResource(R.string.native_afirma_destination, it)) }
-                Text(details.fileName)
-                Text(stringResource(R.string.native_afirma_size, pending.request.dataSize))
-                details.title?.let { Text(it) }
-                details.description?.let { Text(it) }
-                Text(stringResource(savePhaseText(pending)))
-                pending.delivery?.let { Text(stringResource(saveDeliveryText(it))) }
-            }
+            FilterObscuredTouches()
+            SaveRequestSummary(pending)
         },
         confirmButton = {
             when (pending.phase) {
@@ -199,6 +303,21 @@ internal fun NativeAfirmaSaveDialog(flow: NativeAfirmaSaveFlow, launch: (String)
             }
         },
     )
+}
+
+@Composable
+private fun SaveRequestSummary(pending: NativeAfirmaSaveFlow.Pending) {
+    val details = pending.request.details
+    Column(Modifier.verticalScroll(rememberScrollState())) {
+        Text(stringResource(R.string.native_afirma_source, details.sourceOrigin))
+        details.destination?.let { Text(stringResource(R.string.native_afirma_destination, it)) }
+        Text(details.fileName)
+        Text(stringResource(R.string.native_afirma_size, pending.request.dataSize))
+        details.title?.let { Text(it) }
+        details.description?.let { Text(it) }
+        Text(stringResource(savePhaseText(pending)))
+        pending.delivery?.let { Text(stringResource(saveDeliveryText(it))) }
+    }
 }
 
 private fun savePhaseText(pending: NativeAfirmaSaveFlow.Pending): Int = when (pending.phase) {

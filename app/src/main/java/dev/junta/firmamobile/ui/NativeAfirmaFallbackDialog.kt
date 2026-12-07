@@ -32,7 +32,8 @@ internal fun NativeAfirmaFallbackDialog(
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(stringResource(messageResource))
                 prompt.reason?.takeUnless {
-                    messageResource == R.string.external_afirma_websocket_unsupported
+                    messageResource == R.string.external_afirma_websocket_unsupported ||
+                        it == "signandsave_not_implemented"
                 }?.let { reason ->
                     Text(
                         stringResource(R.string.native_afirma_reason, reason),
@@ -55,5 +56,6 @@ internal fun NativeAfirmaFallbackDialog(
 internal fun nativeAfirmaFallbackMessageResource(prompt: AfirmaFallbackPrompt): Int = when {
     prompt.invalid -> R.string.native_afirma_invalid
     prompt.reason == "desktop_websocket_not_implemented" -> R.string.external_afirma_websocket_unsupported
+    prompt.reason == "signandsave_not_implemented" -> R.string.external_afirma_signandsave_unsupported
     else -> R.string.native_afirma_unsupported
 }

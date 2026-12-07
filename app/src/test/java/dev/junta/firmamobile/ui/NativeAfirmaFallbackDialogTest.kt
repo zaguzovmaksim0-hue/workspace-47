@@ -98,6 +98,15 @@ class NativeAfirmaFallbackDialogTest {
         rule.onAllNodesWithText(text(R.string.native_afirma_official)).assertCountEquals(0)
     }
 
+    @Test fun signAndSaveRefusalExplainsNoDocumentWasSignedOrSaved() {
+        prompt = AfirmaFallbackPrompt(UUID.randomUUID(), invalid = false, reason = "signandsave_not_implemented")
+        show()
+        rule.onNodeWithText(text(R.string.external_afirma_signandsave_unsupported)).assertIsDisplayed()
+        rule.onAllNodesWithText(text(R.string.native_afirma_reason, prompt.reason!!)).assertCountEquals(0)
+        assertEquals(dev.junta.firmamobile.afirma.servlet.ExternalAfirmaReceiveResult.SIGN_AND_SAVE_UNSUPPORTED,
+            dev.junta.firmamobile.afirma.servlet.ExternalAfirmaReceiveResult.unsupported(prompt.reason!!))
+    }
+
     private fun show() {
         rule.setContent {
             JuntaFirmaTheme {

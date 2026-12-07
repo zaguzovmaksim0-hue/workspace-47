@@ -67,7 +67,11 @@ internal object AfirmaServletInvocationParser {
         if ((id == null) != (storage == null) || id != null && !SESSION_ID.matches(id)) invalid("invalid_save_reply")
         validateSaveMetadata(values, storage != null)
         val details = AfirmaSaveDetails.create(source, storage, values)
-        val data = strictBase64(values["dat"] ?: invalid("missing_save_data"), AfirmaSaveInvocation.MAX_BYTES)
+        val encoded = values["dat"] ?: invalid("missing_save_data")
+        // Save accepts LF and CRLF, never a bare carriage return.
+        if (encoded.indices.any { encoded[it] == '\r' && encoded.getOrNull(it + 1) != '\n' })
+            invalid("invalid_base64")
+        val data = payloadBase64(encoded, AfirmaSaveInvocation.MAX_BYTES)
         return try {
             AfirmaServletParseResult.Save(AfirmaSaveInvocation(details, id, storage, data, protocol))
         } finally { data.fill(0) }

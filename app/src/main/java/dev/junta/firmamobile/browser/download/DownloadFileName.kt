@@ -10,12 +10,13 @@ internal object DownloadFileName {
     private const val INPUT_TAIL = 64
     private const val FALLBACK = "documento.bin"
     private const val SAFE_SUFFIX = ".bin"
-    private val DEVICE = Regex("CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9]", RegexOption.IGNORE_CASE)
+    private val DEVICE = Regex("CON|PRN|AUX|NUL|CONIN[$]|CONOUT[$]|CLOCK[$]|COM[1-9]|LPT[1-9]", RegexOption.IGNORE_CASE)
     private val EXT = Regex("[A-Za-z0-9]{1,10}")
     private val activeExtensions = setOf(
         "apk", "apks", "xapk", "apkm", "aab", "dex", "exe", "msi", "msix", "msixbundle", "msp", "com",
         "bat", "cmd", "scr", "pif", "lnk", "url", "js", "jse", "vbs", "vbe", "wsf", "hta", "ps1", "reg",
         "sh", "bash", "jar", "appimage", "desktop", "dmg", "pkg", "ipa",
+        "elf", "so", "psm1", "dll", "sys", "cpl", "wsh", "sct", "app", "command", "html", "htm",
     )
     private val ignoredTypes = setOf(
         Character.FORMAT.toInt(), Character.SURROGATE.toInt(),
@@ -41,14 +42,38 @@ internal object DownloadFileName {
         // Removing controls may bring a base letter back next to its combining accent.
         val cleaned = Normalizer.normalize(filtered, Normalizer.Form.NFC).trim { it.isWhitespace() || it == '.' }
         if (cleaned.isEmpty()) return FALLBACK
-        val guarded = if (DEVICE.matches(cleaned.substringBefore('.'))) "_$cleaned" else cleaned
+        val guarded = guardComponents(cleaned)
         val extension = guarded.substringAfterLast('.', "").takeIf { EXT.matches(it) }?.let { ".$it" }.orEmpty()
         val result = fit(guarded.dropLast(extension.length), extension)
         // Check the final name too: a byte cutoff in a long extensionless stem can itself expose ".exe".
-        return if (result.substringAfterLast('.', "").lowercase(Locale.ROOT) in activeExtensions) {
-            fit(result, SAFE_SUFFIX)
+        val neutral = if (dangerousSuffix(result.substringAfterLast('.', ""))) {
+            fit(guardComponents(result).removeSuffix(SAFE_SUFFIX), SAFE_SUFFIX)
         } else result
+        return neutral.takeIf(::safeComponents) ?: FALLBACK
     }
+
+    private fun guardComponents(name: String): String {
+        val parts = name.split('.')
+        val guarded = parts.mapIndexed { index, part ->
+            val component = part.trimEnd { it.isWhitespace() || it == '.' }
+            when {
+                reservedComponent(component) -> "_$component"
+                index > 0 && dangerousSuffix(component) -> "_$component"
+                else -> component
+            }
+        }.joinToString(".")
+        return if (parts.size > 1 && dangerousSuffix(parts.last())) guarded + SAFE_SUFFIX else guarded
+    }
+
+    private fun safeComponents(name: String): Boolean = name.split('.').withIndex().all { (index, part) ->
+        !reservedComponent(part) && (index == 0 || !dangerousSuffix(part))
+    }
+
+    private fun reservedComponent(value: String): Boolean =
+        DEVICE.matches(Normalizer.normalize(value, Normalizer.Form.NFKC).trim())
+
+    internal fun dangerousSuffix(value: String): Boolean =
+        Normalizer.normalize(value, Normalizer.Form.NFKC).trim().lowercase(Locale.ROOT) in activeExtensions
 
     private fun boundedSource(raw: String): String {
         if (raw.length <= INPUT_PREFIX + INPUT_TAIL) return raw

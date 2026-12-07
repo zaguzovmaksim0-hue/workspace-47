@@ -7,8 +7,6 @@ import android.webkit.WebView
 import android.os.Handler
 import android.os.Looper
 import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import kotlinx.coroutines.flow.first
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -492,16 +490,15 @@ fun BrowserScreen(
             activePopup == null && !popupClearLease.preserving &&
             (clientCertPreferenceState != ClientCertPreferenceBarrierState.IDLE || clientAuthPreparing)
 
-    val nativeSave = remember(context, lifecycleOwner) {
-        NativeAfirmaSaveFlow(nativeAfirmaScope, context.contentResolver) {
+    val activitySaveHost = LocalAfirmaSavePickerHost.current
+    val nativeSaveHost = activitySaveHost ?: rememberLocalAfirmaSavePickerHost()
+    val nativeSave = remember(context, lifecycleOwner, nativeSaveHost) {
+        NativeAfirmaSaveFlow(nativeAfirmaScope, context.contentResolver, nativeSaveHost.ledger,
+            awaitForeground = {
+                lifecycleOwner.lifecycle.currentStateFlow.first { it.isAtLeast(Lifecycle.State.RESUMED) }
+            }) {
             !externalAfirmaActive() && activePopup == null &&
                 lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
-        }
-    }
-    val nativeSavePicker = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
-        nativeAfirmaScope.launch {
-            lifecycleOwner.lifecycle.currentStateFlow.first { it.isAtLeast(Lifecycle.State.RESUMED) }
-            nativeSave.pickerResult(uri)
         }
     }
     DisposableEffect(nativeSave, selectedServiceId, validatedEntryUrl) {
@@ -2307,8 +2304,9 @@ fun BrowserScreen(
     }
 
     if (!certificatePanelVisible) {
-        NativeAfirmaSaveDialog(nativeSave) { filename ->
-            try { nativeSavePicker.launch(filename) }
+        if (activitySaveHost == null) AfirmaSavePickerNotice(nativeSaveHost.ledger)
+        NativeAfirmaSaveDialog(nativeSave) { input ->
+            try { nativeSaveHost.launch(input) }
             catch (_: Exception) { nativeSave.pickerResult(null, failed = true) }
         }
         nativeRetrievalPrompt?.let { prompt ->

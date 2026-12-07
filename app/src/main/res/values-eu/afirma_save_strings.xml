@@ -3,4 +3,5 @@
     <string name="afirma_save_review">Fitxategia zuk aukeratutako kokalekuan soilik gordeko da. Ez da ziurtagiririk edo gako pribaturik erabiliko. Erantzun-zerbitzaririk badago, eragiketaren egoera baino ez du jasoko.</string>
     <string name="afirma_save_cancelled">Gordetzea bertan behera utzi da. Dokumentua ez da idatzi.</string>
     <string name="afirma_save_failed">Ezin izan da gordetzea osatu. Aukeratutako kokalekuan fitxategi partzial bat egon daiteke. Ez da automatikoki berriro saiatuko.</string>
+    <string name="afirma_save_interrupted">Gordetzea eten egin da edo iraungi da. Kokaleku bat aukeratu baduzu, fitxategi hutsa edo osatugabea gera daiteke. Ez da fitxategirik ezabatu.</string>
 </resources>

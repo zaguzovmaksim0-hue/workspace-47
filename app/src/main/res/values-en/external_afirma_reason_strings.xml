@@ -8,4 +8,5 @@
     <string name="external_afirma_confirmation_required">The request attempts to skip signing confirmation. Firma Mobile requires explicit confirmation for each operation.</string>
     <string name="external_afirma_unavailable">The request cannot be reviewed right now. Unlock the device and start it again.</string>
     <string name="external_afirma_review_failed">The request data could not be prepared or verified. Nothing was signed or sent.</string>
+    <string name="external_afirma_signandsave_unsupported">This app does not support signing and saving in one operation. No document was signed or saved.</string>
 </resources>
