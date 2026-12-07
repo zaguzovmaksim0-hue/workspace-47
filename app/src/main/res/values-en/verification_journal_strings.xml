@@ -8,7 +8,7 @@
     <string name="verification_journal_provider_warning">A provider error can leave a partial external file. Cancellation cannot undo bytes already written.</string>
     <string name="verification_journal_empty">No checks in this session yet.</string>
     <string name="verification_journal_clear">Clear journal</string>
-    <string name="verification_journal_export">Export journal (JSON)</string>
+    <string name="verification_journal_export">Export entire journal (JSON)</string>
     <string name="verification_journal_close">Close</string>
     <string name="verification_journal_kind_verify">Local CMS/PDF/XML verification</string>
     <string name="verification_journal_completed">Completed (local integrity only)</string>
@@ -20,4 +20,14 @@
     <string name="verification_journal_exported">Journal exported.</string>
     <string name="verification_journal_export_cancelled">Export cancelled.</string>
     <string name="verification_journal_export_failed">Export failed. A partial external file may remain.</string>
+    <string name="verification_journal_filter_all">All</string>
+    <string name="verification_journal_filter_completed">Completed</string>
+    <string name="verification_journal_filter_cancelled">Cancelled</string>
+    <string name="verification_journal_filter_failed">Failed</string>
+    <string name="verification_journal_count">%1$d of %2$d checks</string>
+    <string name="verification_journal_filter_empty">No checks match this filter.</string>
+    <string name="verification_journal_show_all">Show all</string>
+    <string name="verification_journal_clear_warning">Clear all checks from this session’s journal? Already exported copies will remain.</string>
+    <string name="verification_journal_clear_confirm">Confirm clear</string>
+    <string name="verification_journal_clear_cancel">Cancel</string>
 </resources>

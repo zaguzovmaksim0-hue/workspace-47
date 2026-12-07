@@ -60,11 +60,12 @@ internal class VerificationJournalController(
         mutableState.value = state.value.copy(exportStatus = JournalExportStatus.FAILED, exportTicket = null)
     }
 
-    fun clear() {
-        if (closed || !state.value.canClear) return
+    fun clear(): Boolean {
+        if (closed || !state.value.canClear) return false
         invalidateExport()
         journal.clear()
         mutableState.value = VerificationJournalState(journal.snapshot())
+        return true
     }
 
     override fun close() {

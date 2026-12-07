@@ -8,7 +8,7 @@
     <string name="verification_journal_provider_warning">Una fallada del proveïdor pot deixar un fitxer extern parcial. Cancel·lar no desfà els bytes ja escrits.</string>
     <string name="verification_journal_empty">Encara no hi ha comprovacions en aquesta sessió.</string>
     <string name="verification_journal_clear">Esborra el diari</string>
-    <string name="verification_journal_export">Exporta el diari (JSON)</string>
+    <string name="verification_journal_export">Exporta tot el diari (JSON)</string>
     <string name="verification_journal_close">Tanca</string>
     <string name="verification_journal_kind_verify">Verificació CMS/PDF/XML local</string>
     <string name="verification_journal_completed">Completada (només integritat local)</string>
@@ -20,4 +20,14 @@
     <string name="verification_journal_exported">Diari exportat.</string>
     <string name="verification_journal_export_cancelled">Exportació cancel·lada.</string>
     <string name="verification_journal_export_failed">No s’ha pogut exportar. Pot quedar un fitxer extern parcial.</string>
+    <string name="verification_journal_filter_all">Totes</string>
+    <string name="verification_journal_filter_completed">Completades</string>
+    <string name="verification_journal_filter_cancelled">Cancel·lades</string>
+    <string name="verification_journal_filter_failed">Fallides</string>
+    <string name="verification_journal_count">%1$d de %2$d comprovacions</string>
+    <string name="verification_journal_filter_empty">No hi ha comprovacions amb aquest resultat.</string>
+    <string name="verification_journal_show_all">Mostra-les totes</string>
+    <string name="verification_journal_clear_warning">Vols esborrar totes les comprovacions del diari d’aquesta sessió? Les còpies ja exportades es conservaran.</string>
+    <string name="verification_journal_clear_confirm">Confirma l’esborrament</string>
+    <string name="verification_journal_clear_cancel">Cancel·la</string>
 </resources>

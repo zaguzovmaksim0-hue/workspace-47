@@ -22,7 +22,9 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -104,8 +106,13 @@ class VerificationJournalSafTest {
         scrollClick("open-verification-journal")
         rule.onNodeWithTag("verification-journal-row-1").performScrollTo().assertExists()
         rule.onNodeWithTag("verification-journal-row-2").assertDoesNotExist()
-        rule.onNodeWithText(fixture.context.getString(R.string.verification_journal_failed), substring = true)
-            .performScrollTo().assertExists()
+        rule.onNode(
+            hasText(fixture.context.getString(R.string.verification_journal_failed), substring = true) and
+                hasAnyAncestor(hasTestTag("verification-journal-row-1")),
+        ).performScrollTo().assertExists()
+        // Export remains the entire snapshot even when the selected filter hides every row.
+        scrollClick("verification-journal-filter-COMPLETED")
+        rule.onNodeWithTag("verification-journal-row-1").assertDoesNotExist()
         assertEquals(1, fixture.registry.launches.size)
         assertEquals(0, fixture.provider.outputOpens.get())
         val exportedText = exportToEmptyAndCheckFields(fixture)
@@ -233,6 +240,11 @@ class VerificationJournalSafTest {
         scrollClick("verification-journal-export")
         val cleared = launch(fixture.registry, 3)
         scrollClick("verification-journal-clear")
+        assertEquals(1, journal.snapshot().entries.size)
+        scrollClick("verification-journal-clear-cancel")
+        assertEquals(1, journal.snapshot().entries.size)
+        scrollClick("verification-journal-clear")
+        scrollClick("verification-journal-clear-confirm")
         rule.runOnIdle { fixture.registry.deliver(cleared, fixture.outputUri) }
         rule.waitForIdle()
         assertTrue(journal.snapshot().entries.isEmpty())
