@@ -27,10 +27,13 @@ import java.net.URI
 /** The address is transient UI input, not a persisted catalog/trust entry. */
 @Composable
 internal fun PublicWebOpenDialog(onOpen: (URI) -> Unit, onDismiss: () -> Unit) {
-    var address by remember { mutableStateOf("https://") }
-    val admitted = remember(address) { PublicBrowserAddress.parseNavigation(address.trim()) }
+    var address by remember { mutableStateOf("") }
+    val submittedAddress = address
+    val admitted = remember(submittedAddress) { PublicBrowserAddress.parseUserInput(submittedAddress) }
+    val decision = rememberDialogDecision()
+    val dismiss = { decision.deliver(onDismiss) }
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = dismiss,
         modifier = Modifier.testTag("public-web-open-dialog"),
         properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
         title = { Text(stringResource(R.string.public_web_open_title)) },
@@ -40,17 +43,25 @@ internal fun PublicWebOpenDialog(onOpen: (URI) -> Unit, onDismiss: () -> Unit) {
                     value = address, onValueChange = { address = it },
                     modifier = Modifier.fillMaxWidth().testTag("public-web-address"),
                     label = { Text(stringResource(R.string.public_web_address)) },
+                    placeholder = { Text("https://") },
                     singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                 )
                 Text(stringResource(R.string.public_web_open_hint))
             }
         },
         confirmButton = {
-            TextButton(enabled = admitted != null, onClick = { admitted?.let(onOpen) },
-                modifier = Modifier.testTag("public-web-open-confirm")) {
+            TextButton(
+                enabled = decision.open && admitted != null,
+                onClick = {
+                    if (admitted != null && address == submittedAddress) decision.deliver { onOpen(admitted) }
+                },
+                modifier = Modifier.testTag("public-web-open-confirm"),
+            ) {
                 Text(stringResource(R.string.public_browsing_open))
             }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
+        dismissButton = {
+            TextButton(onClick = dismiss, enabled = decision.open) { Text(stringResource(R.string.cancel)) }
+        },
     )
 }
