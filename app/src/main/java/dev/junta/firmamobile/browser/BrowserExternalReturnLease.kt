@@ -10,49 +10,66 @@ import java.util.UUID
 class BrowserExternalReturnLease<Owner : Any>(
     private val monotonicNanos: () -> Long = MonotonicSecurityTime::nowNanos,
 ) {
-    private data class Pending<Owner>(val token: UUID, val owner: Owner, val epoch: Long, val started: Long, var departed: Boolean = false)
+    private class Pending<Owner>(val owner: Owner, val epoch: Long) {
+        val token: UUID = UUID.randomUUID()
+        var started: Long? = null
+        var departed = false
+    }
     private var pending: Pending<Owner>? = null
 
+    @Synchronized
     fun begin(owner: Owner, epoch: Long): UUID {
-        val token = UUID.randomUUID()
-        pending = Pending(token, owner, epoch, monotonicNanos())
-        return token
+        val lease = Pending(owner, epoch)
+        pending = lease
+        lease.started = runCatching(monotonicNanos).getOrNull()
+        if (lease.started == null && pending === lease) pending = null
+        return lease.token
     }
 
+    @Synchronized
     fun cancel(token: UUID) {
         if (pending?.token == token) pending = null
     }
 
+    @Synchronized
     fun invalidate() { pending = null }
 
+    @Synchronized
     fun isValid(owner: Owner, epoch: Long): Boolean {
         val lease = pending ?: return false
-        val valid = lease.owner === owner && lease.epoch == epoch && runCatching {
-            !MonotonicSecurityTime.isExpiredOrInvalid(lease.started, LIFETIME.toNanos(), monotonicNanos())
-        }.getOrDefault(false)
-        if (!valid) pending = null
-        return valid
+        val valid = lease.owner === owner && lease.epoch == epoch && isWithinLifetime(lease)
+        if (!valid && pending === lease) pending = null
+        return valid && pending === lease
     }
 
+    private fun isWithinLifetime(lease: Pending<Owner>): Boolean {
+        val start = lease.started ?: return false
+        return runCatching {
+            !MonotonicSecurityTime.isExpiredOrInvalid(start, LIFETIME.toNanos(), monotonicNanos())
+        }.getOrDefault(false)
+    }
+
+    @Synchronized
     fun markDeparture(owner: Owner, epoch: Long): Boolean {
-        if (!isValid(owner, epoch)) return false
-        val lease = pending ?: return false
-        if (lease.departed) return false
+        val lease = pending?.takeIf { isValid(owner, epoch) && !it.departed } ?: return false
         lease.departed = true
         return true
     }
 
     /** Some pickers are overlays and never stop the Activity. Their result
      * must not leave a lease that authorizes an unrelated later background. */
+    @Synchronized
     fun finish(token: UUID) {
         val lease = pending ?: return
         if (lease.token == token && !lease.departed) pending = null
     }
 
+    @Synchronized
     fun consume(owner: Owner, epoch: Long): Boolean {
-        val valid = isValid(owner, epoch) && pending?.departed == true
+        if (!isValid(owner, epoch)) return false
+        val departed = pending?.departed == true
         pending = null
-        return valid
+        return departed
     }
 
     private companion object { val LIFETIME: Duration = Duration.ofMinutes(5) }
