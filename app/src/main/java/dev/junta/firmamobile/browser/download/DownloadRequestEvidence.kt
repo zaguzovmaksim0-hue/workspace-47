@@ -30,7 +30,8 @@ internal class DownloadRequestEvidence(private val nowNanos: () -> Long = System
         // A server may take seconds to generate a document while the page keeps
         // loading resources; evict ordinary GET requests before non-GET evidence.
         if (entries.size > MAX_ENTRIES) {
-            val victim = entries.entries.firstOrNull { it.value.method == ObservedMethod.GET } ?: entries.entries.first()
+            val victim = entries.entries.firstOrNull { it.value.method == ObservedMethod.GET }
+                ?: entries.entries.first()
             entries.remove(victim.key)
         }
     }
