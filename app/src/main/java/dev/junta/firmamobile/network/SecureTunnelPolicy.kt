@@ -6,21 +6,21 @@ import java.net.URI
 
 internal data class SecureTunnelBinding(
     val profileId: ProfileId,
-    val endpoint: URI,
+    val wireUrl: String,
 )
 
 internal class SecureTunnelPolicy private constructor(bindings: Set<SecureTunnelBinding>) {
     private val bindings = bindings.toSet()
 
     fun allows(profileId: ProfileId, endpoint: URI): Boolean =
-        SecureTunnelBinding(profileId, endpoint) in bindings
+        SecureTunnelBinding(profileId, endpoint.toASCIIString()) in bindings
 
     companion object {
         val QA = SecureTunnelPolicy(
             setOf(
                 SecureTunnelBinding(
                     profileId = ProfileId("junta-ofvirtual"),
-                    endpoint = URI(JuntaOfvirtualTriPhaseAdapter.ENDPOINT),
+                    wireUrl = JuntaOfvirtualTriPhaseAdapter.ENDPOINT,
                 ),
             ),
         )

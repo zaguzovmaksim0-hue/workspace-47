@@ -21,13 +21,15 @@ internal class ProfileHttpCallPhaseTracker : EventListener() {
         advanceTo(ProfileHttpFailurePhase.HTTP_WRITE_STARTED)
     }
 
+    override fun requestBodyStart(call: Call) {
+        advanceTo(ProfileHttpFailurePhase.HTTP_WRITE_STARTED)
+    }
+
     override fun responseHeadersStart(call: Call) {
         advanceTo(ProfileHttpFailurePhase.READ_AFTER_HTTP_WRITE)
     }
 
-    fun dnsFailure(code: ProfileHttpFailure): ProfileHttpFailureDetail = detailFor(code)
-
-    fun failure(code: ProfileHttpFailure): ProfileHttpFailureDetail = detailFor(code)
+    fun dnsFailure(code: ProfileHttpFailure): ProfileHttpFailureDetail = failure(code)
 
     internal fun beginDns() {
         advanceTo(ProfileHttpFailurePhase.DNS_BEFORE_CONNECT)
@@ -37,7 +39,7 @@ internal class ProfileHttpCallPhaseTracker : EventListener() {
         advanceTo(ProfileHttpFailurePhase.READ_AFTER_HTTP_WRITE)
     }
 
-    private fun detailFor(code: ProfileHttpFailure): ProfileHttpFailureDetail {
+    fun failure(code: ProfileHttpFailure): ProfileHttpFailureDetail {
         val observed = phase.get()
         return ProfileHttpFailureDetail(
             code = code,

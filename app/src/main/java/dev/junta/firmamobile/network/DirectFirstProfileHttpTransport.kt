@@ -23,8 +23,8 @@ internal class DirectFirstProfileHttpTransport(
         cancellation: ProfileHttpCancellation,
     ): ProfileHttpResult {
         val retry = try {
-            request.duplicateForRetry()
-        } catch (_: Exception) {
+            retryCopyIfEligible(request, cancellation)
+        } catch (_: IllegalStateException) {
             return uncertainFailure()
         }
 
@@ -39,7 +39,7 @@ internal class DirectFirstProfileHttpTransport(
             }
 
             val normalizedDirect = normalizeDirectFailure(directResult)
-            if (!canFallback(request, directResult)) {
+            if (retry == null || !directResult.mayUseFallback()) {
                 return@use normalizedDirect
             }
 
@@ -100,36 +100,49 @@ internal class DirectFirstProfileHttpTransport(
         }
     }
 
-    private fun canFallback(
+    /** The only snapshot is for an eligible replay; direct-only calls still reject a closed one-shot body. */
+    private fun retryCopyIfEligible(
         request: ProfileHttpRequest,
-        failure: ProfileHttpResult.Failure,
-    ): Boolean =
-        tunnel != null &&
-            request.url.uri == endpoint &&
-            policy.allows(profileId, endpoint) &&
-            failure.code == ProfileHttpFailure.NETWORK_ERROR &&
-            failure.detail.safeForRouteFallback
+        cancellation: ProfileHttpCancellation,
+    ): ProfileHttpRequest? {
+        val eligible = tunnel != null && !cancellation.isCancelled() && request.encodedQuery == null &&
+            request.url.uri.toASCIIString() == endpoint.toASCIIString() && policy.allows(profileId, endpoint)
+        return if (eligible) request.duplicateForRetry() else request.withBody { null }
+    }
+
+    private fun ProfileHttpResult.Failure.mayUseFallback(): Boolean =
+        code == ProfileHttpFailure.NETWORK_ERROR && provenPreWrite
+
+    /** Even an interim HTTP status is positive evidence of a write, regardless of earlier phase metadata. */
+    private val ProfileHttpResult.Failure.provenPreWrite: Boolean
+        get() = httpStatusCode == null && detail.safeForRouteFallback
 
     private fun normalizeDirectFailure(
         failure: ProfileHttpResult.Failure,
     ): ProfileHttpResult.Failure = when {
         failure.code != ProfileHttpFailure.NETWORK_ERROR -> failure
-        failure.detail.safeForRouteFallback -> failure.withCode(ProfileHttpFailure.DIRECT_CONNECT_UNAVAILABLE)
+        failure.provenPreWrite -> failure.withCode(ProfileHttpFailure.DIRECT_CONNECT_UNAVAILABLE)
         else -> failure.withCode(ProfileHttpFailure.NETWORK_RESULT_UNCERTAIN)
     }
 
     private fun normalizeTunnelFailure(
         failure: ProfileHttpResult.Failure,
     ): ProfileHttpResult.Failure = when {
-        failure.code in TUNNEL_ROUTE_FAILURES && !failure.detail.safeForRouteFallback ->
+        failure.code in TUNNEL_ROUTE_FAILURES && !failure.provenPreWrite ->
             failure.withCode(ProfileHttpFailure.NETWORK_RESULT_UNCERTAIN)
         failure.code == ProfileHttpFailure.NETWORK_ERROR ->
             failure.withCode(ProfileHttpFailure.TUNNEL_CONNECT_UNAVAILABLE)
         else -> failure
     }
 
-    private fun ProfileHttpResult.Failure.withCode(code: ProfileHttpFailure): ProfileHttpResult.Failure =
-        ProfileHttpResult.Failure(detail.copy(code = code))
+    private fun ProfileHttpResult.Failure.withCode(code: ProfileHttpFailure): ProfileHttpResult.Failure {
+        val normalized = if (httpStatusCode == null) {
+            detail.copy(code = code)
+        } else {
+            ProfileHttpFailureDetail(code, ProfileHttpFailurePhase.READ_AFTER_HTTP_WRITE, httpWriteStarted = true)
+        }
+        return ProfileHttpResult.Failure(normalized, httpStatusCode)
+    }
 
     private fun uncertainFailure(): ProfileHttpResult.Failure = ProfileHttpResult.Failure(
         ProfileHttpFailureDetail(
