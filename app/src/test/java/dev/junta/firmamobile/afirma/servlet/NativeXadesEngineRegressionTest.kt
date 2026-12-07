@@ -141,21 +141,23 @@ class NativeXadesEngineRegressionTest {
     fun payloadLimitRemainsInclusiveAndOversizedInputsKeepTheirError() {
         val identity = freshSyntheticIdentity()
         val engine = NativeXadesEngine(generalClockFor(identity))
-        val payload = ByteArray(524_288) { 42 }
+        val payload = ByteArray(NativeXadesEngine.MAX_INPUT) { 42 }
         val result = engine.sign(payload, identity, ALGORITHM, OPTIONS)
         assertTrue(result is LocalSignatureResult.Success)
         (result as LocalSignatureResult.Success).signature.use { signature ->
             signature.withBytes { xml ->
                 assertTrue(engine.verify(xml, payload, identity.certificate, ALGORITHM, OPTIONS))
-                assertFalse(engine.verify(xml, ByteArray(524_289), identity.certificate, ALGORITHM, OPTIONS))
+                assertFalse(engine.verify(xml, ByteArray(NativeXadesEngine.MAX_INPUT + 1),
+                    identity.certificate, ALGORITHM, OPTIONS))
             }
         }
-        for (invalid in listOf(byteArrayOf(), ByteArray(524_289))) {
+        for (invalid in listOf(byteArrayOf(), ByteArray(NativeXadesEngine.MAX_INPUT + 1))) {
             val failure = engine.sign(invalid, identity, ALGORITHM, OPTIONS)
             assertTrue(failure is LocalSignatureResult.Failure)
             assertEquals(LocalSignatureError.INPUT_TOO_LARGE, (failure as LocalSignatureResult.Failure).error)
         }
-        assertFalse(engine.verify(ByteArray(2_097_153), PAYLOAD, identity.certificate, ALGORITHM, OPTIONS))
+        assertFalse(engine.verify(ByteArray(NativeXadesEngine.MAX_OUTPUT + 1),
+            PAYLOAD, identity.certificate, ALGORITHM, OPTIONS))
     }
 
     private fun first(document: Document, namespace: String, name: String) =

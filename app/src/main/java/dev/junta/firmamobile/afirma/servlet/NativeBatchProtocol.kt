@@ -28,7 +28,7 @@ internal object NativeBatchProtocol {
 
     fun descriptorForPost(original: ByteArray, errors: List<Outcome>): ByteArray {
         if (errors.isEmpty()) return original.copyOf()
-        val root = LinkedHashMap(NativeProtocolJson.parse(original))
+        val root = LinkedHashMap(NativeProtocolJson.parseBatchDescriptor(original))
         root["singlesigns"] = (root["singlesigns"] as List<*>).map { item ->
             val row = LinkedHashMap(NativeTriphaseCodec.objectValue(item))
             errors.singleOrNull { it.id == row["id"] }?.let { error ->
@@ -38,18 +38,30 @@ internal object NativeBatchProtocol {
             }
             row
         }
-        return NativeProtocolJson.encode(root)
+        return NativeProtocolJson.encodeBatchDescriptor(root)
     }
 
     /** A signed ID means that this operation produced its PK1, not that a
      * server-supplied document reference or saved signature was independently
      * verified. Null is reserved for context-free/local result parsing. */
     fun results(bytes: ByteArray, batch: NativeBatchDescriptor, preErrors: List<Outcome> = emptyList(),
-        signedIds: Set<String>? = null): List<Outcome> {
-        val result = if (batch.json) {
-            val root = NativeProtocolJson.parse(bytes)
-            require(root.keys == setOf("signs"))
-            (root["signs"] as? List<*> ?: error("Missing batch results")).map(::outcome)
+        signedIds: Set<String>? = null): List<Outcome> =
+        validateResults(readResults(bytes, batch), batch, preErrors, signedIds)
+
+    fun localResults(bytes: ByteArray, batch: NativeBatchDescriptor): List<Outcome> {
+        require(batch.json)
+        val root = NativeProtocolJson.parseBatchResult(bytes)
+        return validateResults(jsonOutcomes(root), batch, emptyList(), null)
+    }
+
+    private fun jsonOutcomes(root: Map<String, Any?>): List<Outcome> {
+        require(root.keys == setOf("signs"))
+        return (root["signs"] as? List<*> ?: error("Missing batch results")).map(::outcome)
+    }
+
+    private fun readResults(bytes: ByteArray, batch: NativeBatchDescriptor): List<Outcome> =
+        if (batch.json) {
+            jsonOutcomes(NativeProtocolJson.parse(bytes))
         } else {
             val root = NativeSigningXml.parse(bytes).documentElement
             require(root.nodeName == "signs" && root.namespaceURI.isNullOrEmpty())
@@ -67,6 +79,13 @@ internal object NativeBatchProtocol {
                 Outcome(id, status, description)
             }
         }
+
+    private fun validateResults(
+        result: List<Outcome>,
+        batch: NativeBatchDescriptor,
+        preErrors: List<Outcome>,
+        signedIds: Set<String>?,
+    ): List<Outcome> {
         val approved = batch.items.map { it.id }.toSet()
         require(result.size == batch.items.size && result.map { it.id }.toSet() == approved)
         require(preErrors.map { it.id }.toSet().size == preErrors.size && preErrors.all {
@@ -113,7 +132,7 @@ internal object NativeBatchProtocol {
         require(!row.containsKey("signature") || row["signature"] is String) { "Invalid result signature" }
         val description = row["description"] as? String
         require(description == null || description.length <= 4096)
-        (row["signature"] as? String)?.let { require(it.length <= 2_796_204) }
+        (row["signature"] as? String)?.let { require(it.length <= NativeAfirmaLimits.BATCH_SIGNATURE_CHARS) }
         return Outcome(id, status, description)
     }
 }

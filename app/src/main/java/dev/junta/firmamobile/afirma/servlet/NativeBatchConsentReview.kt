@@ -9,9 +9,9 @@ internal class NativeBatchConsentReview private constructor(val documents: List<
     class Evidence internal constructor(val bytes: Int, val sha256: String)
 
     companion object {
-        private const val MAX_DOCUMENTS = 32
+        private const val MAX_DOCUMENTS = NativeAfirmaLimits.BATCH_ITEMS
         private const val MAX_IDENTIFIER_CODE_POINTS = 120
-        private const val MAX_DOCUMENT_BYTES = 524_288
+        private const val MAX_DOCUMENT_BYTES = NativeAfirmaLimits.DOCUMENT_BYTES
 
         fun from(batch: NativeBatchDescriptor, localBatch: Boolean): NativeBatchConsentReview {
             require(batch.items.size in 1..MAX_DOCUMENTS)

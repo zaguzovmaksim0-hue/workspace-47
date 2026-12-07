@@ -1,7 +1,8 @@
 package dev.junta.firmamobile.afirma.servlet
 
+import dev.junta.firmamobile.certificate.BoundedClearingAccumulator
 import java.io.ByteArrayInputStream
-import java.io.ByteArrayOutputStream
+import java.io.OutputStream
 import java.nio.ByteBuffer
 import java.nio.charset.CodingErrorAction
 import javax.xml.XMLConstants
@@ -32,6 +33,9 @@ internal object NativeSigningXml {
         require(!text.contains('\u0000') && !text.contains("<!DOCTYPE", true) && !text.contains("<!ENTITY", true))
         Regex("<\\?xml[^?]*encoding\\s*=\\s*['\"]([^'\"]+)['\"]", RegexOption.IGNORE_CASE)
             .find(text)?.let { require(it.groupValues[1].equals("UTF-8", true)) }
+        if (bytes.size > NativeAfirmaLimits.PHASE_METADATA_BYTES) {
+            NativeXmlStructuralBudget.validate(bytes)
+        }
         val builder = factory().newDocumentBuilder().apply {
             setEntityResolver { _, _ -> throw SAXException("External XML entity denied") }
             setErrorHandler(object : DefaultHandler() {
@@ -77,28 +81,55 @@ internal object NativeSigningXml {
         runCatching { setAttribute("http://javax.xml.XMLConstants/property/accessExternalDTD", "") }
         runCatching { setAttribute("http://javax.xml.XMLConstants/property/accessExternalSchema", "") }
     }
-    fun canonical(node: Node): ByteArray {
+    fun canonical(node: Node, maxBytes: Int = 2_097_152): ByteArray {
         check(ready)
-        return ByteArrayOutputStream().use { out ->
+        return boundedOutput(maxBytes) { out ->
             Canonicalizer.getInstance(C14N).canonicalizeSubtree(node, out)
-            out.toByteArray().also { require(it.size <= 2_097_152) }
         }
     }
-    fun serialize(doc: Document): ByteArray {
+    fun serialize(doc: Document, maxBytes: Int = 2_097_152): ByteArray {
         val f = TransformerFactory.newInstance().apply {
             runCatching { setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true) }
             runCatching { setAttribute("http://javax.xml.XMLConstants/property/accessExternalDTD", "") }
             runCatching { setAttribute("http://javax.xml.XMLConstants/property/accessExternalStylesheet", "") }
         }
-        return ByteArrayOutputStream().use { out ->
+        return boundedOutput(maxBytes) { out ->
             f.newTransformer().apply {
                 setOutputProperty(OutputKeys.ENCODING, "UTF-8")
                 setOutputProperty(OutputKeys.INDENT, "no")
                 setOutputProperty(OutputKeys.OMIT_XML_DECLARATION, "no")
             }.transform(DOMSource(doc), StreamResult(out))
-            out.toByteArray().also { require(it.size <= 2_097_152) }
         }
     }
+
+    // Some XML providers close the supplied stream; only this owner may erase it.
+    private fun boundedOutput(maxBytes: Int, write: (OutputStream) -> Unit): ByteArray {
+        val out = BoundedXmlOutput(maxBytes)
+        return try {
+            write(out)
+            out.toByteArray()
+        } finally { out.clear() }
+    }
+
+    private class BoundedXmlOutput(maxBytes: Int) : OutputStream() {
+        private val buffer = BoundedClearingAccumulator(maxBytes)
+        private val single = ByteArray(1)
+
+        override fun write(value: Int) {
+            single[0] = value.toByte()
+            buffer.write(single, 0, 1)
+        }
+
+        override fun write(bytes: ByteArray, offset: Int, length: Int) = buffer.write(bytes, offset, length)
+
+        fun toByteArray(): ByteArray = buffer.toByteArray()
+
+        fun clear() {
+            single.fill(0)
+            buffer.clear()
+        }
+    }
+
     fun children(node: Node): List<Element> = buildList {
         var child = node.firstChild
         while (child != null) { if (child is Element) add(child); child = child.nextSibling }

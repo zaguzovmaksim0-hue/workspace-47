@@ -3,7 +3,6 @@ package dev.junta.firmamobile.afirma.servlet
 import dev.junta.firmamobile.certificate.UnlockedIdentity
 import dev.junta.firmamobile.signing.LocalSignatureResult
 import dev.junta.firmamobile.signing.PdfPreviewSource
-import dev.junta.firmamobile.signing.AccedaPadesAdapter
 import java.net.URI
 import java.security.MessageDigest
 import java.time.Clock
@@ -39,14 +38,14 @@ internal class NativeMultiPhaseOperation(
     override val pdfPreviews: Map<Int, PdfPreviewSource?> = when {
         remote.batch != null -> remote.batch.items.mapIndexedNotNull { index, item ->
             if (NativePadesOptions.acceptsFormat(item.format)) {
-                index to PdfPreviewSource.fromLocalInput(AccedaPadesAdapter.MAX_PDF_BYTES) {
+                index to PdfPreviewSource.fromLocalInput(NativeAfirmaLimits.PDF_INPUT_BYTES) {
                     check(!closed && !started.get())
-                    AfirmaServletInvocationParser.strictBase64(item.dataReference, AccedaPadesAdapter.MAX_PDF_BYTES)
+                    AfirmaServletInvocationParser.strictBase64(item.dataReference, NativeAfirmaLimits.PDF_INPUT_BYTES)
                 }
             } else null
         }.toMap()
         NativeRemoteOptions.wireFormat(remote.format) == "pades" -> mapOf(
-            0 to PdfPreviewSource.fromLocalInput(AccedaPadesAdapter.MAX_PDF_BYTES) {
+            0 to PdfPreviewSource.fromLocalInput(NativeAfirmaLimits.PDF_INPUT_BYTES) {
                 check(!closed && !started.get())
                 invocation.payloadCopy()
             },
@@ -161,7 +160,9 @@ internal class NativeMultiPhaseOperation(
                     checkOwner()
                     val pre = services.exchange(checkNotNull(remote.preUrl), common + ("op" to "pre")).use { it.take() }
                     val session = try {
-                        val xml = AfirmaServletInvocationParser.strictBase64(pre.toString(Charsets.UTF_8).trim(), 2_097_152)
+                        val xml = AfirmaServletInvocationParser.strictBase64(
+                            pre.toString(Charsets.UTF_8).trim(), NativeAfirmaLimits.PHASE_METADATA_BYTES,
+                        )
                         try { NativeTriphaseXml.parse(xml) ?: error("Invalid pre-signature") } finally { xml.fill(0) }
                     } finally { pre.fill(0) }
                     session.format?.let { require(it.equals(remote.format, true)) }
@@ -173,7 +174,9 @@ internal class NativeMultiPhaseOperation(
                     } finally { xml.fill(0) }
                     result = try {
                         val text = response.toString(Charsets.UTF_8).trim(); require(text.startsWith("OK NEWID="))
-                        AfirmaServletInvocationParser.strictBase64(text.removePrefix("OK NEWID="), 2_097_152)
+                        AfirmaServletInvocationParser.strictBase64(
+                            text.removePrefix("OK NEWID="), NativeAfirmaLimits.resultBytes(remote.format),
+                        )
                     } finally { response.fill(0) }
                     resultSummary = AfirmaResultSummary.ServiceResult
                 }
@@ -208,14 +211,18 @@ internal class NativeMultiPhaseOperation(
             if (failed && batch.stopOnError) { rows += linkedMapOf("id" to item.id, "result" to "SKIPPED"); continue }
             var bytes: ByteArray? = null
             try {
-                bytes = AfirmaServletInvocationParser.strictBase64(item.dataReference, 524_288)
+                bytes = AfirmaServletInvocationParser.strictBase64(
+                    item.dataReference, NativeAfirmaLimits.DOCUMENT_BYTES,
+                )
                 val input = bytes
                 val signed = withContext(Dispatchers.Default) { signLocal(input, item, identity, batch.algorithm) }
                 check(signed is LocalSignatureResult.Success)
                 val encoded = signed.signature.use { it.withBytes { data -> Base64.getEncoder().encodeToString(data) } }
                 checkpoint()
                 retainedSignatureChars += encoded.length
-                require(retainedSignatureChars <= 1_900_000L) { "Local batch result exceeds budget" }
+                require(retainedSignatureChars <= NativeAfirmaLimits.BATCH_SIGNATURE_CHARS) {
+                    "Local batch result exceeds budget"
+                }
                 rows += linkedMapOf("id" to item.id, "result" to "DONE_AND_SAVED", "signature" to encoded)
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (_: Exception) {
@@ -224,8 +231,8 @@ internal class NativeMultiPhaseOperation(
                 rows += linkedMapOf("id" to item.id, "result" to "ERROR_PRE", "description" to "Local signing failed or requires an unsupported constraint")
             } finally { bytes?.fill(0) }
         }
-        val result = NativeProtocolJson.encode(mapOf("signs" to rows)); require(result.size <= 2_097_152)
-        recordBatch(NativeBatchProtocol.results(result, batch), NativeBatchReceipt.Origin.LOCAL)
+        val result = NativeProtocolJson.encodeBatchResult(mapOf("signs" to rows))
+        recordBatch(NativeBatchProtocol.localResults(result, batch), NativeBatchReceipt.Origin.LOCAL)
         return result
     }
     private fun signLocal(bytes: ByteArray, item: NativeBatchItem, identity: UnlockedIdentity,

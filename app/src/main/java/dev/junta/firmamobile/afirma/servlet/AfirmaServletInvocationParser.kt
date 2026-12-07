@@ -298,7 +298,7 @@ internal object AfirmaServletInvocationParser {
     } ?: false
 
     private fun InvocationBuildState.readBatch() {
-        val bytes = payloadBase64(values["dat"] ?: invalid("missing_batch"), MAX_PAYLOAD)
+        val bytes = payloadBase64(values["dat"] ?: invalid("missing_batch"), NativeAfirmaLimits.BATCH_DESCRIPTOR_BYTES)
         payload = bytes
         val batch = NativeBatchDescriptor.parse(bytes, flag("jsonbatch")) ?: invalid("invalid_batch_descriptor")
         batch.items.forEach { rejectExternalConsentSuppression(it.extraProperties) }
@@ -426,8 +426,7 @@ internal object AfirmaServletInvocationParser {
     private fun InvocationBuildState.readSignatureData(pdf: Boolean, remote: Boolean, format: String) {
         val encoded = values["dat"] ?: unsupported("interactive_file_selection_required")
         if (encoded.startsWith("http:", true) || encoded.startsWith("https:", true)) unsupported("remote_data")
-        val limit = if (pdf && !remote) NativeAfirmaLimits.PDF_INPUT_BYTES else MAX_PAYLOAD
-        val bytes = payloadBase64(encoded, limit)
+        val bytes = payloadBase64(encoded, NativeAfirmaLimits.DOCUMENT_BYTES)
         payload = bytes
         // Like AutoFirma, an expPolicy CAdES request without mode is implicit below 1 MiB.
         if (cadesModeFromPolicy) detached = bytes.size >= NativeSignaturePolicyExpansion.CADES_IMPLICIT_LIMIT_BYTES
@@ -582,7 +581,6 @@ internal object AfirmaServletInvocationParser {
     private const val HEX_RADIX = 16
     private const val PERCENT_ESCAPE_CHARS = 3
     private const val MAX_URI = NativeAfirmaLimits.URI_CHARS
-    private const val MAX_PAYLOAD = 524_288
     private const val MAX_EXTERNAL_URI = 1_048_576
     private val BOOLEAN_VALUES = setOf("true", "false")
     private val SUPPORTED_VERSIONS = setOf("1", "2", "3", "4")

@@ -55,6 +55,33 @@ class NativeSigningServiceTransportTest {
             assertEquals(1, server.requestCount)
         }
     }
+    @Test fun largeDocumentFormsAndPostResultAreAcceptedButPreStaysBounded() = runBlocking<Unit> {
+        fixture { server, service, endpoint ->
+            val document = "A".repeat(NativeAfirmaLimits.DOCUMENT_BASE64_CHARS - 1) + "="
+            server.enqueue(MockResponse.Builder().body("synthetic-pre").build())
+            service.exchange(endpoint, mapOf("op" to "pre", "doc" to document)).use {
+                assertEquals("synthetic-pre", it.take().toString(Charsets.UTF_8))
+            }
+            assertTrue(checkNotNull(server.takeRequest().body).size > 4_194_304L)
+
+            val result = "OK NEWID=" + document
+            server.enqueue(MockResponse.Builder().body(result).build())
+            service.exchange(endpoint, mapOf("op" to "post", "doc" to document)).use {
+                val bytes = it.take()
+                try { assertEquals(result.length, bytes.size) } finally { bytes.fill(0) }
+            }
+            assertTrue(checkNotNull(server.takeRequest().body).size > 4_194_304L)
+
+            server.enqueue(MockResponse.Builder()
+                .body("x".repeat(NativeAfirmaLimits.PHASE_METADATA_BYTES + 1)).build())
+            try {
+                service.exchange(endpoint, mapOf("op" to "pre", "doc" to "YQ=="))
+                fail("Oversized PRE accepted")
+            } catch (_: NativeServiceException) { }
+            assertEquals(3, server.requestCount)
+        }
+    }
+
     private suspend fun fixture(test: suspend (MockWebServer, NativeHttpsSigningService, URI) -> Unit) {
         val cert = HeldCertificate.Builder().addSubjectAlternativeName("service.example").build()
         val serverTls = HandshakeCertificates.Builder().heldCertificate(cert).build()
