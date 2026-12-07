@@ -2,6 +2,7 @@ package dev.junta.firmamobile.network
 
 import java.io.ByteArrayOutputStream
 import java.net.URI
+import java.net.URLEncoder
 import java.nio.ByteBuffer
 import java.nio.charset.CodingErrorAction
 
@@ -327,7 +328,7 @@ private class StaBatchUrlPolicy(
         }
 
         return MelillaBatchUrlValidation.Allowed(
-            url = uri,
+            url = uri.wireUrl(),
             binding = MelillaBatchUrlBinding(
                 operation = operation,
                 operationId = operationId,
@@ -386,6 +387,14 @@ private class StaBatchUrlPolicy(
             as? MelillaBatchUrlValidation.Allowed)
             ?.takeIf { it.binding.operation == MelillaBatchUrlOperation.GETDATA }
             ?.binding
+
+    // URI.toASCIIString() first normalizes Unicode to NFC. These IDs are opaque and distinct spellings
+    // must keep their exact UTF-8 bytes. Escape only literal non-ASCII runs; retain existing escapes.
+    private fun URI.wireUrl(): URI {
+        val raw = toString()
+        if (!STA_NON_ASCII.containsMatchIn(raw)) return this
+        return URI(STA_NON_ASCII.replace(raw) { URLEncoder.encode(it.value, Charsets.UTF_8.name()) })
+    }
 
     private fun decodeIdentifier(raw: String): String? {
         if (raw.isEmpty()) return null
@@ -457,3 +466,4 @@ private const val STA_BATCH_PATH = "/sta/AutofirmaLote"
 private const val STA_BATCH_PATH_PREFIX = "$STA_BATCH_PATH/"
 private const val STA_MAX_URL_CHARS = 8_192
 private const val STA_MAX_EPHEMERAL_VALUE_CHARS = 1_024
+private val STA_NON_ASCII = Regex("[^\\x00-\\x7F]+")

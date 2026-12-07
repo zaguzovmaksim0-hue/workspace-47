@@ -1,8 +1,6 @@
 package dev.junta.firmamobile.browser
 
 import android.net.Uri
-import android.util.JsonReader
-import android.util.JsonToken
 import dev.junta.firmamobile.profile.BuiltInSiteProfiles
 import dev.junta.firmamobile.profile.Capability
 import dev.junta.firmamobile.profile.CertificateFilterRules
@@ -17,7 +15,6 @@ import dev.junta.firmamobile.profile.SiteProfileRegistry
 import dev.junta.firmamobile.security.BoundedReplayLedger
 import dev.junta.firmamobile.security.MonotonicSecurityTime
 import dev.junta.firmamobile.signing.SigningErrorCode
-import java.io.StringReader
 import java.net.URI
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
@@ -76,7 +73,7 @@ internal class EuskadiClientAuthPostBridgeAdapter(
         if (rawMessage.length > MAX_MESSAGE_CHARS) {
             return rejected(null, SigningErrorCode.REQUEST_TOO_LARGE)
         }
-        val keys = rawMessage.uniqueTopLevelKeys()
+        val keys = RegionalBridgeJson.keys(rawMessage)
             ?: return rejected(null, SigningErrorCode.INVALID_REQUEST)
         val json = runCatching { JSONObject(rawMessage) }.getOrNull()
             ?: return rejected(null, SigningErrorCode.INVALID_REQUEST)
@@ -183,10 +180,7 @@ internal class EuskadiClientAuthPostBridgeAdapter(
                 linkedEphemeralQueryParameterMappings = emptyMap(),
             )
 
-    private fun isExactSourceOrigin(uri: Uri): Boolean =
-        !uri.isOpaque && uri.scheme == "https" && uri.host == IZENPE_HOST &&
-            uri.port in setOf(-1, 443) && uri.encodedUserInfo == null &&
-            uri.path.isNullOrEmpty() && uri.query == null && uri.fragment == null
+    private fun isExactSourceOrigin(uri: Uri): Boolean = uri.isRegionalHttpsOrigin(IZENPE_HOST)
 
     private fun isSafeOpaqueRequest(value: String): Boolean =
         value.length in 1..MAX_OPAQUE_REQUEST_CHARS && value.all { it.code in 0x21..0x7e }
@@ -199,23 +193,6 @@ internal class EuskadiClientAuthPostBridgeAdapter(
 
     private fun rejected(requestId: UUID?, code: SigningErrorCode) =
         EuskadiClientAuthPostBridgeRouteResult.Rejected(requestId, code)
-
-    private fun String.uniqueTopLevelKeys(): Set<String>? = try {
-        JsonReader(StringReader(this)).use { reader ->
-            reader.isLenient = false
-            val names = linkedSetOf<String>()
-            reader.beginObject()
-            while (reader.hasNext()) {
-                if (!names.add(reader.nextName())) return null
-                reader.skipValue()
-            }
-            reader.endObject()
-            if (reader.peek() != JsonToken.END_DOCUMENT) return null
-            names
-        }
-    } catch (_: Exception) {
-        null
-    }
 
     private fun JSONObject.strictUuidV4(name: String): UUID? =
         strictString(name)?.canonicalUuidV4()

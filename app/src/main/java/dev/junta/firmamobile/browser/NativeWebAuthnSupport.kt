@@ -36,7 +36,7 @@ internal fun evaluateWebAuthnConfiguration(
     if (!featureSupported) return WebAuthnEngineState.UNSUPPORTED
 
     return try {
-        if (configure() == 2) {
+        if (configure() == WebSettingsCompat.WEB_AUTHENTICATION_SUPPORT_FOR_BROWSER) {
             // Native engine configuration does not establish provider authorization.
             WebAuthnEngineState.ENABLED_PROVIDER_AUTHORIZATION_UNKNOWN
         } else {

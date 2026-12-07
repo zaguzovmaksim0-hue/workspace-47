@@ -1,14 +1,11 @@
 package dev.junta.firmamobile.browser
 
 import android.net.Uri
-import android.util.JsonReader
-import android.util.JsonToken
 import dev.junta.firmamobile.network.LugoBatchUrlPolicy
 import dev.junta.firmamobile.network.TrustedOrigin
 import dev.junta.firmamobile.profile.ProfileId
 import dev.junta.firmamobile.signing.SigningErrorCode
 import java.io.ByteArrayInputStream
-import java.io.StringReader
 import java.util.Base64
 import java.util.UUID
 import javax.xml.XMLConstants
@@ -24,26 +21,26 @@ class LugoBatchBridgeAdapter(
     private val currentOrigin: () -> TrustedOrigin? = { null },
     private val urlPolicy: LugoBatchUrlPolicy = LugoBatchUrlPolicy(),
 ) {
-    private var activeRequestId: UUID? = null
-    private var activeDocumentId: UUID? = null
+    private val lease = RegionalXmlBatchLease()
 
     @Synchronized
     fun route(rawMessage: String, sourceOrigin: Uri, isMainFrame: Boolean, navigationEpoch: Long = 0L): MelillaBatchBridgeRouteResult {
-        if (rawMessage.length > MAX_MESSAGE_CHARS) {
-            return MelillaBatchBridgeRouteResult.Rejected(null, SigningErrorCode.REQUEST_TOO_LARGE)
-        }
-        val streamedKeys = rawMessage.uniqueTopLevelKeys()
+        if (rawMessage.length > MAX_MESSAGE_CHARS) return rejected(null, SigningErrorCode.REQUEST_TOO_LARGE)
+        val streamedKeys = RegionalBridgeJson.keys(rawMessage)
+            ?: return rejected(null, SigningErrorCode.INVALID_REQUEST)
         val json = runCatching { JSONObject(rawMessage) }.getOrNull()
             ?: return MelillaBatchBridgeRouteResult.NotApplicable
         val type = json.optString("type")
         if (type != TYPE && type != CANCEL_TYPE) return MelillaBatchBridgeRouteResult.NotApplicable
-        if (streamedKeys == null || json.keys().asSequence().toSet() != streamedKeys) {
+        if (json.keys().asSequence().toSet() != streamedKeys) {
             return rejected(json.optString("requestId").strictUuid(), SigningErrorCode.INVALID_REQUEST)
         }
         val requestId = json.optString("requestId").strictUuid()
         val documentId = json.optString("documentId").strictUuid()
         if (requestId == null || documentId == null) return rejected(requestId, SigningErrorCode.INVALID_REQUEST)
-        if (!isMainFrame || navigationEpoch < 0 || currentNavigationEpoch()?.let { it != navigationEpoch } == true) {
+        if (!isMainFrame || !navigationEpoch.isUsablePortalEpoch() ||
+            currentNavigationEpoch()?.let { it != navigationEpoch } == true
+        ) {
             return rejected(requestId, SigningErrorCode.NAVIGATION_CHANGED)
         }
         if (activeProfileId() != ProfileId(PROFILE_ID)) return rejected(requestId, SigningErrorCode.PROFILE_NOT_ACTIVE)
@@ -53,12 +50,11 @@ class LugoBatchBridgeAdapter(
         }
         if (type == CANCEL_TYPE) {
             if (json.keys().asSequence().toSet() != setOf("type", "documentId", "requestId")) return rejected(requestId, SigningErrorCode.INVALID_REQUEST)
-            val owned = activeRequestId == requestId && activeDocumentId == documentId
-            activeRequestId = null; activeDocumentId = null
+            val owned = lease.cancel(requestId, documentId, navigationEpoch)
             return if (owned) MelillaBatchBridgeRouteResult.Cancelled(requestId, documentId)
             else rejected(requestId, SigningErrorCode.PROTOCOL_FAILED)
         }
-        if (json.keys().asSequence().toSet() != REQUIRED_KEYS || activeRequestId != null) return rejected(requestId, SigningErrorCode.INVALID_REQUEST)
+        if (streamedKeys != REQUIRED_KEYS || lease.busy) return rejected(requestId, SigningErrorCode.INVALID_REQUEST)
         val pre = json.opt("batchPreSignerUrl") as? String ?: return rejected(requestId, SigningErrorCode.INVALID_REQUEST)
         val post = json.opt("batchPostSignerUrl") as? String ?: return rejected(requestId, SigningErrorCode.INVALID_REQUEST)
         val pair = urlPolicy.validatePair(pre, post) ?: return rejected(requestId, SigningErrorCode.INVALID_REQUEST)
@@ -66,7 +62,9 @@ class LugoBatchBridgeAdapter(
         if (extra != EXTRA_PROPERTIES) return rejected(requestId, SigningErrorCode.INVALID_REQUEST)
         val batchB64 = json.opt("batchXml") as? String ?: return rejected(requestId, SigningErrorCode.INVALID_REQUEST)
         val document = parseBatch(batchB64) ?: return rejected(requestId, SigningErrorCode.INVALID_REQUEST)
-        activeRequestId = requestId; activeDocumentId = documentId
+        if (!lease.acquire(requestId, documentId, navigationEpoch)) {
+            return rejected(requestId, SigningErrorCode.PROTOCOL_FAILED)
+        }
         return MelillaBatchBridgeRouteResult.Accepted(
             MelillaBatchBridgeRequest(
                 requestId = requestId,
@@ -86,16 +84,12 @@ class LugoBatchBridgeAdapter(
         )
     }
 
-    @Synchronized fun abandon(requestId: UUID? = null): Boolean {
-        val active = activeRequestId ?: return false
-        if (requestId != null && active != requestId) return false
-        activeRequestId = null; activeDocumentId = null; return true
-    }
-    @Synchronized fun invalidateDocument(documentId: UUID?) { if (activeDocumentId == documentId) { activeRequestId = null; activeDocumentId = null } }
-    @Synchronized fun abandonAll() { activeRequestId = null; activeDocumentId = null }
+    @Synchronized fun abandon(requestId: UUID? = null): Boolean = lease.release(requestId)
+    @Synchronized fun invalidateDocument(documentId: UUID?) = lease.invalidate(documentId)
+    @Synchronized fun abandonAll() { lease.release(null) }
 
     private fun parseBatch(value: String): MelillaBatchDocument? = runCatching {
-        if (!BASE64.matches(value) || value.length > MAX_BATCH_XML_BASE64_CHARS) return null
+        if (value.length > MAX_BATCH_XML_BASE64_CHARS || !isPaddedRegionalBase64(value)) return null
         val bytes = Base64.getDecoder().decode(value)
         if (bytes.isEmpty() || bytes.size > MAX_BATCH_XML_BYTES || containsDoctype(bytes)) {
             bytes.fill(0)
@@ -111,8 +105,11 @@ class LugoBatchBridgeAdapter(
             runCatching { setFeature("http://xml.org/sax/features/external-parameter-entities", false) }
             runCatching { setFeature("http://apache.org/xml/features/nonvalidating/load-external-dtd", false) }
         }
-        val root = ByteArrayInputStream(bytes).use { factory.newDocumentBuilder().parse(it).documentElement }
-        bytes.fill(0)
+        val root = try {
+            ByteArrayInputStream(bytes).use { factory.newDocumentBuilder().parse(it).documentElement }
+        } finally {
+            bytes.fill(0)
+        }
         if (root.tagName != "signbatch" || root.getAttribute("stoponerror") != "true" ||
             root.getAttribute("algorithm") != ALGORITHM || root.attributes.length != 2
         ) return null
@@ -136,23 +133,6 @@ class LugoBatchBridgeAdapter(
         MelillaBatchDocument(id = id, dataReference = data, format = FORMAT, suboperation = SUBOPERATION)
     }.getOrNull()
 
-    private fun String.uniqueTopLevelKeys(): Set<String>? = try {
-        JsonReader(StringReader(this)).use { reader ->
-            reader.isLenient = false
-            val names = linkedSetOf<String>()
-            reader.beginObject()
-            while (reader.hasNext()) {
-                if (!names.add(reader.nextName())) return null
-                reader.skipValue()
-            }
-            reader.endObject()
-            if (reader.peek() != JsonToken.END_DOCUMENT) return null
-            names
-        }
-    } catch (_: Exception) {
-        null
-    }
-
     private fun Element.childElements(): List<Element> = buildList {
         val nodes = childNodes
         for (i in 0 until nodes.length) (nodes.item(i) as? Element)?.let(::add)
@@ -162,7 +142,7 @@ class LugoBatchBridgeAdapter(
     }.getOrDefault(true)
 
     private fun String.strictUuid(): UUID? = takeIf { UUID_PATTERN.matches(it) }?.let { runCatching { UUID.fromString(it) }.getOrNull() }
-    private fun exactOrigin(uri: Uri) = uri.scheme == "https" && uri.host == "sede.deputacionlugo.org" && uri.port in setOf(-1,443) && uri.path.isNullOrEmpty() && uri.query == null && uri.fragment == null && uri.encodedUserInfo == null
+    private fun exactOrigin(uri: Uri): Boolean = uri.isRegionalHttpsOrigin("sede.deputacionlugo.org")
     private fun rejected(id: UUID?, code: SigningErrorCode) = MelillaBatchBridgeRouteResult.Rejected(id, code)
 
     companion object {
@@ -179,7 +159,6 @@ class LugoBatchBridgeAdapter(
         private const val MAX_BATCH_XML_BASE64_CHARS = 512 * 1024
         private const val MAX_BATCH_XML_BYTES = 384 * 1024
         private val ORIGIN = httpsTrustedOrigin(SOURCE_ORIGIN)
-        private val BASE64 = Regex("(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?")
         private val SAFE_ID = Regex("[A-Za-z0-9._-]{1,128}")
         private val UUID_PATTERN = Regex("[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}", RegexOption.IGNORE_CASE)
         private val REQUIRED_KEYS = setOf("type", "documentId", "requestId", "batchXml", "batchPreSignerUrl", "batchPostSignerUrl", "extraProperties")

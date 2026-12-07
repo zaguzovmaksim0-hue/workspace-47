@@ -15,11 +15,13 @@ internal fun rememberConsentArmed(key: Any): Boolean {
     var armed by remember(key) { mutableStateOf(false) }
     LaunchedEffect(key) {
         val startedAt = withFrameNanos { it }
-        var elapsedNanos = 0L
-        while (elapsedNanos < CONSENT_ARM_DELAY_MS * 1_000_000L) {
-            elapsedNanos = withFrameNanos { it - startedAt }
+        while (!withFrameNanos { now -> consentIntervalElapsed(startedAt, now) }) {
+            // Wait for the next presentation frame; a new request gets a new unarmed state.
         }
         armed = true
     }
     return armed
 }
+
+internal fun consentIntervalElapsed(startedAt: Long, now: Long): Boolean =
+    now >= startedAt && now - startedAt >= CONSENT_ARM_DELAY_MS * 1_000_000L

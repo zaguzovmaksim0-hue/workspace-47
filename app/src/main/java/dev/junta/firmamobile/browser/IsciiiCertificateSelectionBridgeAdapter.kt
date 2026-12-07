@@ -1,8 +1,6 @@
 package dev.junta.firmamobile.browser
 
 import android.net.Uri
-import android.util.JsonReader
-import android.util.JsonToken
 import dev.junta.firmamobile.network.TrustedOrigin
 import dev.junta.firmamobile.profile.BuiltInSiteProfiles
 import dev.junta.firmamobile.profile.Capability
@@ -16,7 +14,6 @@ import dev.junta.firmamobile.security.MonotonicSecurityTime
 import dev.junta.firmamobile.signing.BuiltInProtocolAdapterRegistry
 import dev.junta.firmamobile.signing.SigningContext
 import dev.junta.firmamobile.signing.SigningErrorCode
-import java.io.StringReader
 import java.time.Clock
 import java.time.Duration
 import java.util.Base64
@@ -67,7 +64,7 @@ class IsciiiCertificateSelectionBridgeAdapter(
                 SigningErrorCode.REQUEST_TOO_LARGE,
             )
         }
-        val keys = rawMessage.uniqueTopLevelKeys()
+        val keys = RegionalBridgeJson.keys(rawMessage)
             ?: return CertificateSelectionBridgeRouteResult.Rejected(
                 null,
                 SigningErrorCode.INVALID_REQUEST,
@@ -92,7 +89,7 @@ class IsciiiCertificateSelectionBridgeAdapter(
                 SigningErrorCode.NAVIGATION_CHANGED,
             )
         }
-        if (navigationEpoch < 0L || requestId == null) {
+        if (!navigationEpoch.isUsablePortalEpoch() || requestId == null) {
             return CertificateSelectionBridgeRouteResult.Rejected(
                 requestId,
                 SigningErrorCode.INVALID_REQUEST,
@@ -186,15 +183,7 @@ class IsciiiCertificateSelectionBridgeAdapter(
         )
     }
 
-    private fun isExactOrigin(uri: Uri): Boolean =
-        !uri.isOpaque &&
-            uri.scheme == "https" &&
-            uri.host == HOST &&
-            uri.port in setOf(-1, 443) &&
-            uri.encodedUserInfo == null &&
-            uri.path.isNullOrEmpty() &&
-            uri.query == null &&
-            uri.fragment == null
+    private fun isExactOrigin(uri: Uri): Boolean = uri.isRegionalHttpsOrigin(HOST)
 
     private fun isExactProfileContract(
         profile: dev.junta.firmamobile.profile.SiteProfile,
@@ -227,23 +216,6 @@ class IsciiiCertificateSelectionBridgeAdapter(
             inputAdapterId == INPUT_ADAPTER_ID &&
             callbackContractId == CALLBACK_CONTRACT_ID &&
             protocolId == PROTOCOL_ID
-
-    private fun String.uniqueTopLevelKeys(): Set<String>? = try {
-        JsonReader(StringReader(this)).use { reader ->
-            reader.isLenient = false
-            val names = linkedSetOf<String>()
-            reader.beginObject()
-            while (reader.hasNext()) {
-                if (!names.add(reader.nextName())) return null
-                reader.skipValue()
-            }
-            reader.endObject()
-            if (reader.peek() != JsonToken.END_DOCUMENT) return null
-            names
-        }
-    } catch (_: Exception) {
-        null
-    }
 
     private fun JSONObject.strictUuid(name: String): UUID? {
         val raw = strictString(name) ?: return null
@@ -310,15 +282,18 @@ class CertificateSelectionReplyChannel internal constructor(
         return try {
             require(certificateDer.isNotEmpty() && certificateDer.size <= MAX_CERTIFICATE_BYTES)
             val certificateBase64 = Base64.getEncoder().encodeToString(certificateDer)
-            postMessage(
-                JSONObject()
-                    .put("type", "MINIAPPLET_SELECT_CERTIFICATE_RESULT")
-                    .put("requestId", requestId.toString())
-                    .put("status", "success")
-                    .put("certificate", certificateBase64)
-                    .toString(),
-            )
-            true
+            val message = JSONObject()
+                .put("type", "MINIAPPLET_SELECT_CERTIFICATE_RESULT")
+                .put("requestId", requestId.toString())
+                .put("status", "success")
+                .put("certificate", certificateBase64)
+                .toString()
+            if (canDeliver()) {
+                postMessage(message)
+                true
+            } else {
+                false
+            }
         } catch (_: Exception) {
             false
         } finally {

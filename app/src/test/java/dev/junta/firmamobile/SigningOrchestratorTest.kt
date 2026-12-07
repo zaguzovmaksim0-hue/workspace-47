@@ -16,6 +16,7 @@ import dev.junta.firmamobile.signing.BatchSigningProtocolAdapter
 import dev.junta.firmamobile.signing.JuntaTriPhaseAdapter
 import dev.junta.firmamobile.signing.LocalSignature
 import dev.junta.firmamobile.signing.LocalSignatureEngine
+import dev.junta.firmamobile.signing.LocalSignatureError
 import dev.junta.firmamobile.signing.LocalSignatureResult
 import dev.junta.firmamobile.signing.NormalizedBatchSigningRequest
 import dev.junta.firmamobile.signing.NormalizedSignRequest
@@ -57,6 +58,7 @@ class SigningOrchestratorTest {
     private val clock = Clock.fixed(NOW, ZoneOffset.UTC)
     private val session = CertificateSession(clock).apply { unlock(syntheticIdentity()) }
     private val adapter = BlockingPrepareAdapter()
+    private val engine = TestSignatureEngine()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
     private var externalActive = false
     private var activeOrigin: TrustedOrigin? = PORTAL_ORIGIN
@@ -64,7 +66,7 @@ class SigningOrchestratorTest {
     private val ordinary = SigningCoordinator(
         certificateSession = session,
         adapter = adapter,
-        localSignatureEngine = NoopEngine,
+        localSignatureEngine = engine,
         currentOrigin = { activeOrigin },
         clock = clock,
         expiryScheduler = { _, _ -> SigningExpiryHandle {} },
@@ -72,7 +74,7 @@ class SigningOrchestratorTest {
     private val batch = BatchSigningCoordinator(
         certificateSession = session,
         adapter = UnusedBatchAdapter,
-        localSignatureEngine = NoopEngine,
+        localSignatureEngine = engine,
         currentOrigin = { null },
         expiryScheduler = { _, _ -> SigningExpiryHandle {} },
         profileDisplayName = "unused",
@@ -90,6 +92,7 @@ class SigningOrchestratorTest {
     @After
     fun tearDown() {
         adapter.releasePrepare.countDown()
+        adapter.cleanup.release.countDown()
         orchestrator.close()
         scope.cancel()
     }
@@ -163,7 +166,37 @@ class SigningOrchestratorTest {
 
         orchestrator.dismissSigningState()
 
-        assertFalse(orchestrator.hasOwner())
+        awaitOwnerRelease()
+    }
+
+    @Test
+    fun terminalFailureDismissalKeepsOwnershipWhilePreSignCleanupDrains() {
+        engine.fail = true
+        adapter.holdCleanup = true
+        orchestrator.prepareMiniAppletSigning(MiniAppletBridgeRequest(request()), RecordingReply())
+        orchestrator.confirmSigning(REQUEST_ID)
+        adapter.releasePrepare.countDown()
+
+        assertTrue("pre-sign cleanup entered", adapter.cleanup.entered.await(5, TimeUnit.SECONDS))
+        assertEquals(
+            SigningUiState.Failed(REQUEST_ID, SigningErrorCode.LOCAL_SIGNATURE_FAILED),
+            orchestrator.ordinaryState.value,
+        )
+        assertTrue(orchestrator.hasOwner())
+
+        orchestrator.dismissSigningState()
+        assertEquals(SigningUiState.Idle, orchestrator.ordinaryState.value)
+        assertTrue("dismissal must not release a draining job", orchestrator.hasOwner())
+        val rejected = RecordingReply(OTHER_REQUEST_ID)
+        orchestrator.prepareMiniAppletSigning(MiniAppletBridgeRequest(request(OTHER_REQUEST_ID)), rejected)
+        assertEquals(listOf("failure:PROTOCOL_FAILED"), rejected.events)
+
+        adapter.cleanup.release.countDown()
+        awaitOwnerRelease()
+        val next = RecordingReply(OTHER_REQUEST_ID)
+        orchestrator.prepareMiniAppletSigning(MiniAppletBridgeRequest(request(OTHER_REQUEST_ID)), next)
+        assertTrue(next.events.isEmpty())
+        assertTrue(orchestrator.hasOwner())
     }
 
     @Test
@@ -191,9 +224,7 @@ class SigningOrchestratorTest {
         assertTrue("ownership must outlive the still running job", orchestrator.hasOwner())
 
         adapter.releasePrepare.countDown()
-        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
-        while (orchestrator.hasOwner() && System.nanoTime() < deadline) Thread.sleep(10)
-        assertFalse(orchestrator.hasOwner())
+        awaitOwnerRelease()
     }
 
     @Test
@@ -215,6 +246,12 @@ class SigningOrchestratorTest {
 
         assertFalse(orchestrator.hasOwner())
         assertEquals(1, reply.events.size)
+    }
+
+    private fun awaitOwnerRelease() {
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+        while (orchestrator.hasOwner() && System.nanoTime() < deadline) Thread.sleep(10)
+        assertFalse("ownership must release after the signing job drains", orchestrator.hasOwner())
     }
 
     private fun request(requestId: UUID = REQUEST_ID) = NormalizedSignRequest(
@@ -259,6 +296,8 @@ class SigningOrchestratorTest {
         val prepareCalls = AtomicInteger()
         val prepareEntered = CountDownLatch(1)
         val releasePrepare = CountDownLatch(1)
+        val cleanup = CleanupBarrier()
+        var holdCleanup = false
 
         override suspend fun prepare(
             request: NormalizedSignRequest,
@@ -267,7 +306,8 @@ class SigningOrchestratorTest {
             prepareCalls.incrementAndGet()
             prepareEntered.countDown()
             check(releasePrepare.await(5, TimeUnit.SECONDS))
-            return ProtocolPrepareResult.Success(PreSignResult(request, byteArrayOf(1), EmptyPreSignState))
+            val state = if (holdCleanup) cleanup else EmptyPreSignState
+            return ProtocolPrepareResult.Success(PreSignResult(request, byteArrayOf(1), state))
         }
 
         override suspend fun complete(
@@ -281,12 +321,28 @@ class SigningOrchestratorTest {
         override fun close() = Unit
     }
 
-    private object NoopEngine : LocalSignatureEngine {
+    private class CleanupBarrier : PreSignState {
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+
+        override fun close() {
+            entered.countDown()
+            check(release.await(5, TimeUnit.SECONDS))
+        }
+    }
+
+    private class TestSignatureEngine : LocalSignatureEngine {
+        var fail = false
+
         override fun sign(
             input: ByteArray,
             identity: UnlockedIdentity,
             algorithm: SigningAlgorithm,
-        ): LocalSignatureResult = LocalSignatureResult.Success(LocalSignature(byteArrayOf(2)))
+        ): LocalSignatureResult = if (fail) {
+            LocalSignatureResult.Failure(LocalSignatureError.SIGNATURE_FAILED)
+        } else {
+            LocalSignatureResult.Success(LocalSignature(byteArrayOf(2)))
+        }
     }
 
     private object UnusedBatchAdapter : BatchSigningProtocolAdapter {

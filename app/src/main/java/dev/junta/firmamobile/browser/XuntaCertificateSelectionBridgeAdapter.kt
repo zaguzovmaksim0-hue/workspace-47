@@ -1,8 +1,6 @@
 package dev.junta.firmamobile.browser
 
 import android.net.Uri
-import android.util.JsonReader
-import android.util.JsonToken
 import dev.junta.firmamobile.network.TrustedOrigin
 import dev.junta.firmamobile.profile.BuiltInSiteProfiles
 import dev.junta.firmamobile.profile.Capability
@@ -15,7 +13,6 @@ import dev.junta.firmamobile.signing.BuiltInProtocolAdapterRegistry
 import dev.junta.firmamobile.signing.SigningContext
 import dev.junta.firmamobile.signing.SigningErrorCode
 import dev.junta.firmamobile.signing.XuntaPadesTriPhaseAdapter
-import java.io.StringReader
 import java.net.URI
 import java.time.Clock
 import java.util.UUID
@@ -36,7 +33,7 @@ class XuntaCertificateSelectionBridgeAdapter(
         if (rawMessage.length > MAX_MESSAGE_CHARS) {
             return CertificateSelectionBridgeRouteResult.Rejected(null, SigningErrorCode.REQUEST_TOO_LARGE)
         }
-        val keys = rawMessage.uniqueTopLevelKeys()
+        val keys = RegionalBridgeJson.keys(rawMessage)
             ?: return CertificateSelectionBridgeRouteResult.Rejected(null, SigningErrorCode.INVALID_REQUEST)
         val json = runCatching { JSONObject(rawMessage) }.getOrNull()
             ?: return CertificateSelectionBridgeRouteResult.Rejected(null, SigningErrorCode.INVALID_REQUEST)
@@ -47,7 +44,7 @@ class XuntaCertificateSelectionBridgeAdapter(
         if (!isMainFrame) {
             return CertificateSelectionBridgeRouteResult.Rejected(requestId, SigningErrorCode.NAVIGATION_CHANGED)
         }
-        if (navigationEpoch < 0L || requestId == null) {
+        if (!navigationEpoch.isUsablePortalEpoch() || requestId == null) {
             return CertificateSelectionBridgeRouteResult.Rejected(requestId, SigningErrorCode.INVALID_REQUEST)
         }
         val navigationId = json.strictUuid(DOCUMENT_ID_FIELD)
@@ -106,10 +103,7 @@ class XuntaCertificateSelectionBridgeAdapter(
         )
     }
 
-    private fun isExactOrigin(uri: Uri): Boolean =
-        !uri.isOpaque && uri.scheme == "https" && uri.host == HOST &&
-            uri.port in setOf(-1, 443) && uri.encodedUserInfo == null &&
-            uri.path.isNullOrEmpty() && uri.query == null && uri.fragment == null
+    private fun isExactOrigin(uri: Uri): Boolean = uri.isRegionalHttpsOrigin(HOST)
 
     private fun isExactProfileContract(
         profile: dev.junta.firmamobile.profile.SiteProfile,
@@ -140,23 +134,6 @@ class XuntaCertificateSelectionBridgeAdapter(
             select.allowedExtraProperties.isEmpty() &&
             inputAdapterId == INPUT_ADAPTER_ID && callbackContractId == CALLBACK_CONTRACT_ID &&
             protocolId == PROTOCOL_ID
-    }
-
-    private fun String.uniqueTopLevelKeys(): Set<String>? = try {
-        JsonReader(StringReader(this)).use { reader ->
-            reader.isLenient = false
-            val names = linkedSetOf<String>()
-            reader.beginObject()
-            while (reader.hasNext()) {
-                if (!names.add(reader.nextName())) return null
-                reader.skipValue()
-            }
-            reader.endObject()
-            if (reader.peek() != JsonToken.END_DOCUMENT) return null
-            names
-        }
-    } catch (_: Exception) {
-        null
     }
 
     private fun JSONObject.strictUuid(name: String): UUID? {

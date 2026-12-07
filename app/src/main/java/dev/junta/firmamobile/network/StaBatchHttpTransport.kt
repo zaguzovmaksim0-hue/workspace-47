@@ -14,7 +14,21 @@ internal class StaBatchHttpTransport(
         if (admitted == null || admitted.binding.operation == MelillaBatchUrlOperation.GETDATA ||
             admitted.url != request.url.uri || request.encodedQuery != null
         ) return ProfileHttpResult.Failure(ProfileHttpFailure.INVALID_ENDPOINT)
-        if (cancellation.isCancelled()) return ProfileHttpResult.Failure(ProfileHttpFailure.NETWORK_ERROR)
-        return factory(admitted.url).post(request, cancellation)
+        if (cancellation.isCancelled()) {
+            return ProfileHttpResult.Failure(
+                ProfileHttpFailureDetail(
+                    ProfileHttpFailure.NETWORK_ERROR,
+                    ProfileHttpFailurePhase.DNS_BEFORE_CONNECT,
+                    httpWriteStarted = false,
+                ),
+            )
+        }
+        // The shared TLS transport may impose a tighter limit on an encoded path than the STA grammar.
+        val transport = try {
+            factory(admitted.url)
+        } catch (_: IllegalArgumentException) {
+            return ProfileHttpResult.Failure(ProfileHttpFailure.INVALID_ENDPOINT)
+        }
+        return transport.post(request, cancellation)
     }
 }

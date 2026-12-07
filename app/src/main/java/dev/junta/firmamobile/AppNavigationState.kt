@@ -7,7 +7,6 @@ import dev.junta.firmamobile.profile.BuiltInSiteProfiles
 import dev.junta.firmamobile.profile.ProfileId
 import java.net.URI
 import java.util.UUID
-import java.util.concurrent.ConcurrentHashMap
 
 internal object AppNavigationRoutes {
     const val CERTIFICATE = "certificate"
@@ -35,20 +34,25 @@ internal data class AppBrowserSession(
 )
 
 /**
- * Activity-host-owned in-memory registry for opaque Browser route ids. It never stores or restores
- * URIs, credentials, requests or WebView state: after host loss every id becomes unresolvable.
+ * Browser routes contain only random handles. The URI remains in this host's memory; no URI,
+ * credential or WebView state is persisted in the route or restored after host loss.
  */
 internal class AppBrowserSessionRegistry {
-    private val sessions = ConcurrentHashMap<String, AppBrowserSession>()
+    private val sessions = mutableMapOf<String, AppBrowserSession>()
 
+    @Synchronized
     fun create(profileId: ProfileId?, entryUrl: URI): String {
         val sessionId = UUID.randomUUID().toString()
-        sessions[sessionId] = AppBrowserSession(profileId, entryUrl)
+        val session = AppBrowserSession(profileId, entryUrl)
+        if (withResolvedProfile(session) != null) sessions[sessionId] = session
         return sessionId
     }
 
-    fun resolve(sessionId: String): AppBrowserSession? =
-        sessions[sessionId]?.let(::withResolvedProfile)
+    @Synchronized
+    fun resolve(sessionId: String): AppBrowserSession? {
+        val session = sessions[sessionId] ?: return null
+        return withResolvedProfile(session).also { if (it == null) sessions.remove(sessionId) }
+    }
 
     private fun withResolvedProfile(session: AppBrowserSession): AppBrowserSession? =
         when (session.profileId) {
@@ -59,10 +63,12 @@ internal class AppBrowserSessionRegistry {
     private fun resolveProfileOrNull(profileId: ProfileId) =
         runCatching { BuiltInSiteProfiles.runtimeRegistry.profile(profileId) }.getOrNull()
 
+    @Synchronized
     fun invalidate(sessionId: String) {
         sessions.remove(sessionId)
     }
 
+    @Synchronized
     fun clearAll() {
         sessions.clear()
     }
@@ -76,39 +82,58 @@ internal class AppBrowserSessionRegistry {
 internal class AppNavigationState(
     private val browserSessions: AppBrowserSessionRegistry = AppBrowserSessionRegistry(),
 ) {
-    var destination by mutableStateOf<AppDestination>(AppDestination.Certificate)
-        private set
+    private data class Route(val destination: AppDestination, val sessionId: String? = null)
+    private var route by mutableStateOf(Route(AppDestination.Certificate))
+    private var resolvedBrowserSessionId: String? = null
+    val destination get() = route.destination
+    val activeBrowserSessionId get() = route.sessionId
     var certificatePanelVisible by mutableStateOf(false)
         private set
-    var activeBrowserSessionId by mutableStateOf<String?>(null)
-        private set
 
-    fun showCertificate() {
-        activeBrowserSessionId = null
-        destination = AppDestination.Certificate
-    }
+    @Synchronized
+    fun showCertificate() = replace(Route(AppDestination.Certificate))
 
-    fun showCatalog() {
-        activeBrowserSessionId = null
-        destination = AppDestination.Catalog
-    }
+    @Synchronized
+    fun showCatalog() = replace(Route(AppDestination.Catalog))
 
+    @Synchronized
     fun openBrowser(profileId: ProfileId?, entryUrl: URI): String {
         val sessionId = browserSessions.create(profileId, entryUrl)
-        activeBrowserSessionId = sessionId
-        destination = AppDestination.Browser(profileId, entryUrl)
+        if (browserSessions.resolve(sessionId) != null) {
+            replace(Route(AppDestination.Browser(profileId, entryUrl), sessionId))
+        }
+        // Keep the String route contract: an unknown/inactive profile gets an unresolvable handle.
         return sessionId
     }
 
-    fun resolveBrowserSession(sessionId: String): AppBrowserSession? =
-        browserSessions.resolve(sessionId)
-
-    fun invalidateBrowserSession(sessionId: String) {
-        browserSessions.invalidate(sessionId)
+    private fun replace(next: Route) {
+        // NavHost can recompose an outgoing entry before its DisposableEffect runs. Retire
+        // authority now (the route), but leave its presentation data until that exact disposal.
+        // Entries never looked up have no disposal callback and can be dropped immediately.
+        route.sessionId?.takeUnless { it == resolvedBrowserSessionId }?.let(browserSessions::invalidate)
+        route = next
     }
 
+    /** Presentation lookup, including retiring routes. Only activeBrowserSessionId is current. */
+    @Synchronized
+    fun resolveBrowserSession(sessionId: String): AppBrowserSession? {
+        val session = browserSessions.resolve(sessionId)
+        if (session != null && route.sessionId == sessionId) resolvedBrowserSessionId = sessionId
+        return session
+    }
+
+    @Synchronized
+    fun invalidateBrowserSession(sessionId: String) {
+        browserSessions.invalidate(sessionId)
+        if (resolvedBrowserSessionId == sessionId) resolvedBrowserSessionId = null
+        if (route.sessionId == sessionId) route = Route(AppDestination.Certificate)
+    }
+
+    @Synchronized
     fun clearBrowserSessions() {
         browserSessions.clearAll()
+        resolvedBrowserSessionId = null
+        if (route.sessionId != null) route = Route(AppDestination.Certificate)
     }
 
     fun showCertificatePanel() {
