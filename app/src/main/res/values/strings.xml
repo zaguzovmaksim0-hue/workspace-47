@@ -198,9 +198,7 @@
     <string name="client_auth_organization">Organismo: %1$s</string>
     <string name="client_auth_tls_operation">autenticación TLS con certificado</string>
     <string name="client_auth_certificate_only_domain">El certificado solo se enviará al dominio exacto confirmado.</string>
-    <string name="client_auth_unlock_and_retry">
-        Cancela, desbloquea el certificado y vuelve a iniciar la identificación.
-    </string>
+    <string name="client_auth_unlock_and_retry">Cancela, desbloquea el certificado y vuelve a iniciar la identificación.</string>
     <string name="interactive_tls_server">Servidor que solicita el certificado: %1$s</string>
     <string name="interactive_tls_page">Página abierta: %1$s</string>
     <string name="interactive_tls_operation">Es una petición de identificación TLS, no una firma de documentos. Puede proceder de un recurso de la página.</string>
