@@ -24,8 +24,10 @@ internal class CoroutineSigningExpiryScheduler(
         action: () -> Unit,
     ): SigningExpiryHandle {
         require(!delay.isNegative && !delay.isZero)
+        // delay(Long) uses whole milliseconds. Never fire consent expiry before its deadline.
+        val millis = Math.incrementExact(delay.minusNanos(1).toMillis())
         val job = scope.launch {
-            delay(delay.toMillis())
+            delay(millis)
             action()
         }
         return SigningExpiryHandle(job::cancel)

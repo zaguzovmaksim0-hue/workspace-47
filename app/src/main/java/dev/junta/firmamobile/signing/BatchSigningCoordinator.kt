@@ -95,7 +95,7 @@ internal class BatchSigningCoordinator(
         pending = operation
         try {
             operation.attachExpiry(
-                expiryScheduler.schedule(expiryDelay) { expirePending(request.requestId) },
+                expiryScheduler.schedule(expiryDelay) { expirePending(operation) },
             )
         } catch (_: Exception) {
             val ownsTerminal = operation.claimFlow()
@@ -326,9 +326,10 @@ internal class BatchSigningCoordinator(
         reply: BatchSigningReplySink,
         code: SigningErrorCode,
     ): SigningPreparationResult.Rejected {
-        request.close()
-        runCatching { reply.failure(code) }
-        mutableState.value = SigningUiState.Failed(request.requestId, code)
+        // A duplicate invocation may carry the very same request and reply as the owner.
+        if (request !== pending?.request && request !== active?.request) request.close()
+        if (reply !== pending?.reply && reply !== active?.reply) runCatching { reply.failure(code) }
+        if (pending == null && active == null) mutableState.value = SigningUiState.Failed(request.requestId, code)
         return SigningPreparationResult.Rejected(code)
     }
 
@@ -348,14 +349,14 @@ internal class BatchSigningCoordinator(
         return SigningExecutionResult.Failed(cancellationCode ?: code)
     }
 
-    private fun expirePending(requestId: UUID) {
+    private fun expirePending(expected: Operation) {
         val operation = synchronized(this) {
-            val candidate = pending?.takeIf { it.request.requestId == requestId } ?: return
+            val candidate = pending?.takeIf { it === expected } ?: return
             if (!candidate.claimFlow()) return
             pending = null
             candidate.clearSensitive()
             mutableState.value = SigningUiState.Failed(
-                requestId,
+                candidate.request.requestId,
                 SigningErrorCode.REQUEST_EXPIRED,
             )
             candidate

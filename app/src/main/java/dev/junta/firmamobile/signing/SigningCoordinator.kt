@@ -172,20 +172,7 @@ class SigningCoordinator internal constructor(
             operation.clearSensitive()
             return reject(request, reply, SigningErrorCode.REQUEST_EXPIRED)
         }
-        pending = operation
-        try {
-            operation.attachExpiry(
-                expiryScheduler.schedule(
-                    delay = expiryDelay,
-                    action = { expirePending(summary.requestId) },
-                ),
-            )
-        } catch (_: Exception) {
-            pending = null
-            pendingStore.clear(ConsumeError.CANCELLED)
-            operation.clearSensitive()
-            return reject(request, reply, SigningErrorCode.PROTOCOL_FAILED)
-        }
+        registerExpiry(request, operation, expiryDelay)?.let { return it }
         mutableState.value = SigningUiState.AwaitingConfirmation(
             requestId = summary.requestId,
             siteHost = summary.context.origin.host,
@@ -199,6 +186,28 @@ class SigningCoordinator internal constructor(
             documentConsent = documentConsent,
         )
         return SigningPreparationResult.Ready(summary.requestId)
+    }
+
+    /** Called under the prepare lock. The scheduler may fire inline before returning its handle. */
+    private fun registerExpiry(
+        request: NormalizedSignRequest,
+        operation: Operation,
+        delay: Duration,
+    ): SigningPreparationResult.Rejected? {
+        pending = operation
+        try {
+            operation.attachExpiry(expiryScheduler.schedule(delay) { expirePending(operation) })
+        } catch (_: Exception) {
+            if (pending === operation) {
+                pending = null
+                pendingStore.clear(ConsumeError.CANCELLED)
+                operation.clearSensitive()
+                return reject(request, operation.reply, SigningErrorCode.PROTOCOL_FAILED)
+            }
+        }
+        return if (pending === operation) null else {
+            SigningPreparationResult.Rejected(operation.cancellationCode() ?: SigningErrorCode.REQUEST_EXPIRED)
+        }
     }
 
     suspend fun confirm(requestId: UUID): SigningExecutionResult {
@@ -339,10 +348,13 @@ class SigningCoordinator internal constructor(
             return fail(operation, SigningErrorCode.PROTOCOL_FAILED)
         } finally {
             acceptedRequest?.close()
-            pendingStore.clear(ConsumeError.CANCELLED)
             operation.clearSensitive()
             synchronized(this) {
-                if (active === operation) active = null
+                // A completion observer may already have prepared the next request.
+                if (active === operation) {
+                    pendingStore.clear(ConsumeError.CANCELLED)
+                    active = null
+                }
             }
         }
     }
@@ -499,8 +511,8 @@ class SigningCoordinator internal constructor(
         code: SigningErrorCode,
     ): SigningPreparationResult.Rejected {
         request.close()
-        runCatching { reply.failure(code) }
-        mutableState.value = SigningUiState.Failed(request.requestId, code)
+        if (reply !== pending?.reply && reply !== active?.reply) runCatching { reply.failure(code) }
+        if (pending == null && active == null) mutableState.value = SigningUiState.Failed(request.requestId, code)
         return SigningPreparationResult.Rejected(code)
     }
 
@@ -521,15 +533,15 @@ class SigningCoordinator internal constructor(
         return SigningExecutionResult.Failed(cancellationCode ?: code)
     }
 
-    private fun expirePending(requestId: UUID) {
+    private fun expirePending(expected: Operation) {
         val operation = synchronized(this) {
-            val candidate = pending?.takeIf { it.summary.requestId == requestId } ?: return
+            val candidate = pending?.takeIf { it === expected } ?: return
             if (!candidate.claimFlow()) return
             pending = null
             pendingStore.clear(ConsumeError.REQUEST_EXPIRED)
             candidate.clearSensitive()
             mutableState.value = SigningUiState.Failed(
-                requestId,
+                candidate.summary.requestId,
                 SigningErrorCode.REQUEST_EXPIRED,
             )
             candidate
