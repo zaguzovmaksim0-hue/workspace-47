@@ -59,6 +59,17 @@ val strings = checkNotNull(activityContext).resources
             rule.onNodeWithText(strings.getString(R.string.browser_site_information)).performClick()
             rule.onNodeWithTag("public-browsing-notice").assertIsDisplayed()
             rule.onNodeWithTag("browser-site-information-close").performClick()
+            rule.waitUntil(timeoutMillis = 15_000) {
+                var focused = false
+                scenario.onActivity { activity ->
+                    val view = current.get()
+                    focused = view != null && view.isShown && view.hasWindowFocus() &&
+                        activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+                }
+                focused &&
+                    rule.onAllNodes(androidx.compose.ui.test.hasTestTag("browser-site-information-close"))
+                        .fetchSemanticsNodes().isEmpty()
+            }
             val request = CertificateRequest()
             scenario.onActivity { activity ->
                 val view = checkNotNull(current.get())

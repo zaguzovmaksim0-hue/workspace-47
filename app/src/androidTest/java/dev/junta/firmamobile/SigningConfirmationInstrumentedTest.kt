@@ -286,8 +286,12 @@ val strings = checkNotNull(activityContext).resources
                             var ready = false
                             scenario.onActivity { activity ->
                                 val view = findWebView(activity.window.decorView)
+                                val barrier = (activity.application as JuntaFirmaApplication)
+                                    .clientCertPreferenceCoordinator.state.value
                                 ready = view === original && view?.url == fixtureUrl &&
                                     view?.title == "TLS_FIXTURE_READY" && view?.progress == 100 &&
+                                    view?.isShown == true && view?.hasWindowFocus() == true &&
+                                    barrier == dev.junta.firmamobile.browser.ClientCertPreferenceBarrierState.IDLE &&
                                     activity.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
                             }
                             ready && fixtureFinished.get() && fixtureIntercepted.get()
@@ -296,8 +300,11 @@ val strings = checkNotNull(activityContext).resources
                         var state = ""
                         scenario.onActivity { activity ->
                             val view = findWebView(activity.window.decorView)
+                            val barrier = (activity.application as JuntaFirmaApplication)
+                                .clientCertPreferenceCoordinator.state.value
                             state = "sameView=${view === original};localUrl=${view?.url == fixtureUrl};" +
-                                "titleMatches=${view?.title == "TLS_FIXTURE_READY"};progress=${view?.progress}"
+                                "titleMatches=${view?.title == "TLS_FIXTURE_READY"};progress=${view?.progress};" +
+                                "shown=${view?.isShown};focus=${view?.hasWindowFocus()};barrier=$barrier"
                         }
                         throw AssertionError("Local TLS fixture failed before issuing any certificate callback: " +
                             "$state;intercepted=${fixtureIntercepted.get()};finished=${fixtureFinished.get()}", failure)
