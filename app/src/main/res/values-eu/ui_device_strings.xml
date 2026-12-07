@@ -31,4 +31,9 @@
     </plurals>
     <string name="catalog_legend_verified">egiaztatua</string>
     <string name="catalog_legend_unverified">egiaztatu gabe</string>
+    <string name="certificate_validity_not_yet_valid">Ziurtagiria oraindik ez da baliozkoa</string>
+    <string name="certificate_validity_expired">Ziurtagiria iraungita dago</string>
+    <string name="certificate_validity_expiring_soon">Ziurtagiria laster iraungiko da</string>
+    <string name="certificate_validity_valid">Ziurtagiria indarrean dago</string>
+    <string name="certificate_validity_starts_at">%1$s unetik aurrera baliozkoa.</string>
 </resources>

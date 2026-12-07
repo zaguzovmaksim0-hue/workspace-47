@@ -1,6 +1,8 @@
 package dev.junta.firmamobile.certificate
 
+import java.time.DateTimeException
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
 import java.time.temporal.ChronoUnit
 
@@ -26,16 +28,24 @@ internal object CertificateExpirationPolicy {
         if (now.isAfter(validUntil)) {
             return CertificateExpirationWarning(CertificateExpirationWindow.EXPIRED, 0L)
         }
-        val days = ChronoUnit.DAYS.between(
-            now.atZone(zoneId).toLocalDate(),
-            validUntil.atZone(zoneId).toLocalDate(),
-        )
+        val days = calendarDaysRemaining(validUntil, now, zoneId)
         return when {
             days <= 0L -> CertificateExpirationWarning(CertificateExpirationWindow.TODAY, 0L)
             days <= SEVEN_DAYS -> CertificateExpirationWarning(CertificateExpirationWindow.WITHIN_SEVEN_DAYS, days)
             days <= THIRTY_DAYS -> CertificateExpirationWarning(CertificateExpirationWindow.WITHIN_THIRTY_DAYS, days)
             else -> null
         }
+    }
+
+    fun calendarDaysRemaining(validUntil: Instant, now: Instant, zoneId: ZoneId): Long =
+        ChronoUnit.DAYS.between(now.localDateBounded(zoneId), validUntil.localDateBounded(zoneId))
+            .coerceAtLeast(0L)
+
+    // Instant spans a slightly wider range than LocalDate. Saturate only outside that range.
+    private fun Instant.localDateBounded(zone: ZoneId): LocalDate = try {
+        atZone(zone).toLocalDate()
+    } catch (_: DateTimeException) {
+        if (isBefore(Instant.EPOCH)) LocalDate.MIN else LocalDate.MAX
     }
 }
 

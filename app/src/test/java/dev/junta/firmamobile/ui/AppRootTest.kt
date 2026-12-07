@@ -6,6 +6,7 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextContains
 import dev.junta.firmamobile.testing.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -16,6 +17,9 @@ import androidx.compose.ui.test.performTextInput
 import android.net.Uri
 import dev.junta.firmamobile.certificate.CertificateSummary
 import dev.junta.firmamobile.certificate.StoredCertificateReference
+import dev.junta.firmamobile.history.InMemoryOperationJournal
+import dev.junta.firmamobile.history.LocalOutcome
+import dev.junta.firmamobile.history.OperationKind
 import dev.junta.firmamobile.ui.theme.JuntaFirmaTheme
 import java.time.Instant
 import org.junit.Rule
@@ -218,6 +222,43 @@ class AppRootTest {
             .getString(dev.junta.firmamobile.R.string.home_eject_description)
         rule.onNodeWithContentDescription(label).performScrollTo().assertHasClickAction().performClick()
         rule.runOnIdle { check(selected) }
+    }
+
+    @Test
+    fun expiredUnlockedCertificateKeepsSessionStatusSeparateFromValidity() {
+        val summary = summary().copy(
+            validFrom = Instant.EPOCH,
+            validUntil = Instant.EPOCH.plusSeconds(1),
+        )
+        rule.setContent {
+            JuntaFirmaTheme { AppRoot(state = CertificateUiState.Unlocked(reference(summary), summary)) }
+        }
+        rule.onNodeWithText("listo").assertIsDisplayed()
+        rule.onNodeWithTag("certificate-validity-status").assertTextContains("Certificado caducado")
+        rule.onNodeWithContentDescription("Certificado caducado", substring = true).assertExists()
+        rule.onNodeWithTag("certificate-expiration-notice")
+            .assertTextContains("Tu certificado ha caducado")
+        rule.onNodeWithText("Continuar").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun injectedVerificationJournalIsPreservedAcrossHomeJournalReopening() {
+        val journal = InMemoryOperationJournal().apply {
+            append(OperationKind.VERIFY, LocalOutcome.COMPLETED, Instant.EPOCH)
+        }
+        rule.setContent {
+            JuntaFirmaTheme { AppRoot(verificationJournal = journal) }
+        }
+        rule.onNodeWithTag("open-verification-journal").performScrollTo().assertHasClickAction().performClick()
+        rule.onNodeWithTag("verification-journal-row-1").performScrollTo().assertExists()
+        rule.onNodeWithTag("verification-journal-close").performClick()
+        rule.runOnIdle {
+            journal.append(OperationKind.VERIFY, LocalOutcome.FAILED, Instant.EPOCH.plusSeconds(1))
+        }
+        rule.onNodeWithTag("open-verification-journal").performScrollTo().performClick()
+        rule.onNodeWithTag("verification-journal-row-2").performScrollTo().assertExists()
+        rule.onNodeWithTag("verification-journal-clear").performScrollTo().performClick()
+        rule.runOnIdle { check(journal.snapshot().entries.isEmpty()) }
     }
 
     @Test

@@ -31,4 +31,9 @@
     </plurals>
     <string name="catalog_legend_verified">verificado</string>
     <string name="catalog_legend_unverified">sin verificar</string>
+    <string name="certificate_validity_not_yet_valid">Certificado aún no válido</string>
+    <string name="certificate_validity_expired">Certificado caducado</string>
+    <string name="certificate_validity_expiring_soon">Certificado próximo a caducar</string>
+    <string name="certificate_validity_valid">Certificado vigente</string>
+    <string name="certificate_validity_starts_at">Válido a partir del %1$s.</string>
 </resources>

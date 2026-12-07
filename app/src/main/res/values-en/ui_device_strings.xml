@@ -31,4 +31,9 @@
     </plurals>
     <string name="catalog_legend_verified">verified</string>
     <string name="catalog_legend_unverified">not verified</string>
+    <string name="certificate_validity_not_yet_valid">Certificate not yet valid</string>
+    <string name="certificate_validity_expired">Certificate expired</string>
+    <string name="certificate_validity_expiring_soon">Certificate expiring soon</string>
+    <string name="certificate_validity_valid">Certificate within validity period</string>
+    <string name="certificate_validity_starts_at">Valid from %1$s.</string>
 </resources>

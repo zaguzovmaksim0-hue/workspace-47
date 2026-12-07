@@ -34,6 +34,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -47,8 +48,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.junta.firmamobile.R
 import dev.junta.firmamobile.certificate.CertificateSummary
+import dev.junta.firmamobile.certificate.CertificateValidityPresentation
+import dev.junta.firmamobile.certificate.CertificateValidityStatus
 import dev.junta.firmamobile.ui.theme.Firma
-import java.time.Duration
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -57,7 +59,7 @@ import kotlin.math.floor
 import kotlin.math.roundToInt
 
 internal val FirmaDisplayShape = RoundedCornerShape(16.dp)
-private const val SEGMENTS = 24
+private const val SEGMENTS = CertificateValidityPresentation.SEGMENT_COUNT
 private val SegmentGap = 3.dp
 private val SegmentHeight = 17.dp
 private const val COUNT_UP_MILLIS = 760
@@ -73,25 +75,35 @@ private const val WIDE_DIGITS = 4
  */
 @Suppress("FunctionNaming")
 @Composable
-internal fun FirmaValidityDisplay(summary: CertificateSummary, modifier: Modifier = Modifier) {
-    val locale = LocalConfiguration.current.locales[0]
-    val zone = ZoneId.systemDefault()
-    val validity = remember(summary) { DisplayValidity.of(summary, Instant.now()) }
+internal fun FirmaValidityDisplay(
+    summary: CertificateSummary,
+    snapshot: CertificateClockSnapshot,
+    modifier: Modifier = Modifier,
+) {
+    val zone = snapshot.zone
+    val validity = snapshot.validity(summary)
     val boot = remember(summary) { Animatable(0f) }
     LaunchedEffect(summary) {
         boot.animateTo(1f, tween(durationMillis = COUNT_UP_MILLIS, easing = FastOutSlowInEasing))
     }
-    val days = validity.daysLeft
-    val spoken = pluralStringResource(R.plurals.certificate_validity_days_left, days, days)
+    val days = validity.daysRemaining.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+    val status = stringResource(validity.status.labelRes())
+    val expiry = DISPLAY_DATE.withZone(zone).format(summary.validUntil)
+    val spoken = validityDescription(summary, zone, status, days)
     val text = Firma.displayText
     val muted = Firma.displayMuted
     Column(
         modifier = modifier
             .fillMaxWidth()
             .firmaDisplay(FirmaDisplayShape)
-            .clearAndSetSemantics { contentDescription = spoken }
+            .testTag("certificate-validity-display")
+            .clearAndSetSemantics {
+                contentDescription = spoken
+                liveRegion = LiveRegionMode.Polite
+            }
             .padding(start = 20.dp, end = 18.dp, top = 12.dp, bottom = 12.dp),
     ) {
+        Text(status, color = text, style = MaterialTheme.typography.bodyMedium)
         Row(verticalAlignment = Alignment.Bottom) {
             val digits = if (days.toString().length >= WIDE_DIGITS) 50.sp else 62.sp
             Box {
@@ -108,22 +120,46 @@ internal fun FirmaValidityDisplay(summary: CertificateSummary, modifier: Modifie
                 fontSize = 13.sp,
                 lineHeight = 16.sp,
             )
-            DisplayUntil(date = DISPLAY_DATE.withZone(zone).format(summary.validUntil), ink = text, muted = muted)
+            DisplayUntil(date = expiry, ink = text, muted = muted)
         }
-        Spacer(modifier = Modifier.height(6.dp))
-        val off = Firma.displayOff
-        val accent = Firma.displayAccent
-        Canvas(modifier = Modifier.fillMaxWidth().height(SegmentHeight)) {
-            drawSegments(validity.todayIndex, boot.value, off, accent, text)
-        }
-        Spacer(modifier = Modifier.height(6.dp))
-        DisplayScale(
-            start = summary.validFrom.scaleLabel(zone, locale),
-            today = stringResource(R.string.display_today),
-            end = summary.validUntil.scaleLabel(zone, locale),
-            todayIndex = validity.todayIndex,
-        )
+        ValidityGauge(summary, zone, validity, boot.value)
     }
+}
+
+@Composable
+private fun validityDescription(summary: CertificateSummary, zone: ZoneId, status: String, days: Int): String {
+    val spokenDays = pluralStringResource(R.plurals.certificate_validity_days_left, days, days)
+    val spokenDates = stringResource(
+        R.string.certificate_validity,
+        SPOKEN_DATE.withZone(zone).format(summary.validFrom),
+        SPOKEN_DATE.withZone(zone).format(summary.validUntil),
+    )
+    return "$status. $spokenDays. $spokenDates"
+}
+
+@Composable
+private fun ValidityGauge(
+    summary: CertificateSummary,
+    zone: ZoneId,
+    validity: CertificateValidityPresentation,
+    boot: Float,
+) {
+    val locale = LocalConfiguration.current.locales[0]
+    val expired = validity.status == CertificateValidityStatus.EXPIRED
+    val off = Firma.displayOff
+    val accent = if (expired) off else Firma.displayAccent
+    val lit = Firma.displayText
+    Spacer(modifier = Modifier.height(6.dp))
+    Canvas(modifier = Modifier.fillMaxWidth().height(SegmentHeight)) {
+        drawSegments(validity.segmentIndex, boot, off, accent, lit)
+    }
+    Spacer(modifier = Modifier.height(6.dp))
+    DisplayScale(
+        start = summary.validFrom.scaleLabel(zone, locale),
+        today = stringResource(R.string.display_today),
+        end = summary.validUntil.scaleLabel(zone, locale),
+        todayIndex = validity.segmentIndex.takeUnless { expired },
+    )
 }
 
 @Suppress("FunctionNaming")
@@ -258,26 +294,11 @@ internal fun FirmaBusyDisplay(text: String, modifier: Modifier = Modifier) {
     }
 }
 
-/** Whole days left and today's cell on the validity strip; no cell before the period starts. */
-private class DisplayValidity(val daysLeft: Int, val todayIndex: Int?) {
-    companion object {
-        fun of(summary: CertificateSummary, now: Instant): DisplayValidity {
-            val total = Duration.between(summary.validFrom, summary.validUntil).toMillis().coerceAtLeast(1L)
-            val elapsed = Duration.between(summary.validFrom, now).toMillis()
-            val left = Duration.between(now, summary.validUntil).toDays().coerceAtLeast(0L)
-            val today = if (elapsed < 0) {
-                null
-            } else {
-                floor(elapsed.toDouble() / total * SEGMENTS).toInt().coerceIn(0, SEGMENTS - 1)
-            }
-            return DisplayValidity(daysLeft = left.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(), todayIndex = today)
-        }
-    }
-}
-
 private fun Instant.scaleLabel(zone: ZoneId, locale: Locale): String =
     DateTimeFormatter.ofPattern("LLL yy", locale).withZone(zone).format(this)
         .replace(".", "")
         .lowercase(locale)
 
 private val DISPLAY_DATE: DateTimeFormatter = DateTimeFormatter.ofPattern("dd.MM.uuuu")
+
+private val SPOKEN_DATE: DateTimeFormatter = DateTimeFormatter.ofPattern("dd/MM/uuuu HH:mm:ss XXX")

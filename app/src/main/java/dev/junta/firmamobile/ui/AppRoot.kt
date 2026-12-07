@@ -72,6 +72,7 @@ import dev.junta.firmamobile.BuildConfig
 import dev.junta.firmamobile.R
 import dev.junta.firmamobile.certificate.CertificateSummary
 import dev.junta.firmamobile.certificate.CertificateUnlockRetention
+import dev.junta.firmamobile.certificate.CertificateValidityStatus
 import dev.junta.firmamobile.history.InMemoryOperationJournal
 import dev.junta.firmamobile.ui.history.verificationJournalHome
 import dev.junta.firmamobile.ui.theme.Firma
@@ -79,7 +80,6 @@ import dev.junta.firmamobile.ui.theme.JuntaInk
 import dev.junta.firmamobile.ui.theme.JuntaMutedInk
 import dev.junta.firmamobile.ui.theme.JuntaPaper
 import dev.junta.firmamobile.ui.theme.JuntaPaperElevated
-import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
@@ -103,6 +103,7 @@ fun AppRoot(
 ) {
     var legalInformationVisible by remember { mutableStateOf(false) }
     if (legalInformationVisible) LegalInformationDialog(onDismiss = { legalInformationVisible = false })
+    val snapshot = rememberCertificateForegroundClock(state.currentSummary())
     val options = CertificateOptions(onLock = onLock, onSelectCertificate = onSelectCertificate, onForget = onForget)
     Box(
         modifier = Modifier
@@ -124,17 +125,17 @@ fun AppRoot(
                         .padding(horizontal = HomeGutter),
                 ) {
                     Spacer(modifier = Modifier.height(14.dp))
-                    HomeHeader(state)
+                    HomeHeader(state, snapshot)
                     Spacer(modifier = Modifier.height(18.dp))
-                    CertificateReader(state)
+                    CertificateReader(state, snapshot)
                     CertificatePlate(state, options)
                     Spacer(modifier = Modifier.height(10.dp))
                     CertificateBody(
                         state = state,
-                        onSelectCertificate = onSelectCertificate,
-                        onUnlock = onUnlock,
-                        onRestoreSavedUnlock = onRestoreSavedUnlock,
-                        onContinue = onContinue,
+                        snapshot = snapshot,
+                        actions = CertificateBodyActions(
+                            onSelectCertificate, onUnlock, onRestoreSavedUnlock, onContinue,
+                        ),
                     )
                     if (state !is CertificateUiState.Unlocked) BrowseWithoutCertificate(onContinue)
                     Spacer(modifier = Modifier.height(24.dp))
@@ -171,52 +172,80 @@ private fun BrowseWithoutCertificate(onContinue: () -> Unit) {
 @Suppress("FunctionNaming") // Compose UI naming convention.
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
-private fun HomeHeader(state: CertificateUiState) {
+private fun HomeHeader(state: CertificateUiState, snapshot: CertificateClockSnapshot) {
     val appName = stringResource(R.string.app_name)
     val locale = currentLocale()
     val (statusRes, led) = homeStatus(state)
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Column(modifier = Modifier.weight(1f)) {
-            Box(
-                modifier = Modifier
-                    .testTag("jfm-brand-title")
-                    .clearAndSetSemantics {
-                        testTagsAsResourceId = true
-                        text = AnnotatedString(appName)
-                        heading()
-                    },
-            ) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(modifier = Modifier.weight(1f)) {
+                Box(
+                    modifier = Modifier
+                        .testTag("jfm-brand-title")
+                        .clearAndSetSemantics {
+                            testTagsAsResourceId = true
+                            text = AnnotatedString(appName)
+                            heading()
+                        },
+                ) {
+                    Text(
+                        text = appName.lowercase(locale),
+                        color = JuntaInk,
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontSize = 21.sp,
+                        letterSpacing = (-0.4).sp,
+                    )
+                }
                 Text(
-                    text = appName.lowercase(locale),
-                    color = JuntaInk,
-                    style = MaterialTheme.typography.headlineSmall,
-                    fontSize = 21.sp,
-                    letterSpacing = (-0.4).sp,
+                    text = stringResource(R.string.unofficial_disclosure),
+                    color = JuntaMutedInk,
+                    style = MaterialTheme.typography.bodySmall,
+                    fontSize = 12.sp,
                 )
             }
-            Text(
-                text = stringResource(R.string.unofficial_disclosure),
-                color = JuntaMutedInk,
-                style = MaterialTheme.typography.bodySmall,
-                fontSize = 12.sp,
-            )
+            Spacer(modifier = Modifier.width(12.dp))
+            Row(
+                modifier = Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                FirmaLed(led)
+                Spacer(modifier = Modifier.width(9.dp))
+                Text(
+                    text = stringResource(statusRes),
+                    color = JuntaMutedInk,
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontSize = 14.5.sp,
+                    maxLines = 1,
+                )
+            }
         }
-        Spacer(modifier = Modifier.width(12.dp))
-        Row(
-            modifier = Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            FirmaLed(led)
-            Spacer(modifier = Modifier.width(9.dp))
-            Text(
-                text = stringResource(statusRes),
-                color = JuntaMutedInk,
-                style = MaterialTheme.typography.bodyLarge,
-                fontSize = 14.5.sp,
-                maxLines = 1,
-            )
+        state.currentSummary()?.let { summary ->
+            CertificateValidityLabel(snapshot.validity(summary).status, Modifier.align(Alignment.End))
         }
     }
+}
+
+@Composable
+private fun CertificateValidityLabel(status: CertificateValidityStatus, modifier: Modifier = Modifier) {
+    Text(
+        text = stringResource(status.labelRes()),
+        color = if (status == CertificateValidityStatus.EXPIRED) {
+            MaterialTheme.colorScheme.error
+        } else {
+            JuntaMutedInk
+        },
+        style = MaterialTheme.typography.bodySmall,
+        modifier = modifier
+            .testTag("certificate-validity-status")
+            .semantics { liveRegion = LiveRegionMode.Polite },
+    )
+}
+
+private fun CertificateUiState.currentSummary(): CertificateSummary? = when (this) {
+    is CertificateUiState.Locked -> summary
+    is CertificateUiState.Unlocking -> summary
+    is CertificateUiState.Unlocked -> summary
+    else -> null
 }
 
 @Composable
@@ -239,7 +268,7 @@ private fun homeStatus(state: CertificateUiState): Pair<Int, FirmaLedState> {
 /** The reader with whatever is inserted: the printed card, a protected card or the empty outline. */
 @Suppress("FunctionNaming") // Compose UI naming convention.
 @Composable
-private fun CertificateReader(state: CertificateUiState) {
+private fun CertificateReader(state: CertificateUiState, snapshot: CertificateClockSnapshot) {
     val selectedKey = LocalSavedCertificates.current?.state?.activeKey?.signingKey
     val inserted = state.insertedKey(selectedAlias = selectedKey?.alias)
     FirmaCardReader(insertedKey = inserted, modifier = Modifier.testTag("jfm-certificate-card")) {
@@ -250,11 +279,12 @@ private fun CertificateReader(state: CertificateUiState) {
             } else {
                 FirmaGhostCard(text = stringResource(R.string.certificate_copy))
             }
-            is CertificateUiState.Locked -> state.summary?.let { SummaryCard(it, locked = true) }
+            is CertificateUiState.Locked -> state.summary?.let { SummaryCard(it, locked = true, snapshot = snapshot) }
                 ?: ProtectedCard(copy = stringResource(R.string.certificate_status_locked_copy))
-            is CertificateUiState.Unlocking -> state.summary?.let { SummaryCard(it, locked = true) }
-                ?: ProtectedCard(copy = stringResource(R.string.certificate_status_unlocking_copy))
-            is CertificateUiState.Unlocked -> SummaryCard(state.summary, locked = false)
+            is CertificateUiState.Unlocking -> state.summary?.let {
+                SummaryCard(it, locked = true, snapshot = snapshot)
+            } ?: ProtectedCard(copy = stringResource(R.string.certificate_status_unlocking_copy))
+            is CertificateUiState.Unlocked -> SummaryCard(state.summary, locked = false, snapshot = snapshot)
         }
     }
 }
@@ -271,9 +301,9 @@ private fun CertificateUiState.insertedKey(selectedAlias: Any?): Any? = when (th
 /** Holder, issuer and expiry printed on the card; each field reads as its full sentence. */
 @Suppress("FunctionNaming") // Compose UI naming convention.
 @Composable
-private fun SummaryCard(summary: CertificateSummary, locked: Boolean) {
+private fun SummaryCard(summary: CertificateSummary, locked: Boolean, snapshot: CertificateClockSnapshot) {
     val locale = currentLocale()
-    val zone = ZoneId.systemDefault()
+    val zone = snapshot.zone
     val owner = certificateDisplayNameText(summary.ownerName)
     val issuer = certificateDisplayNameText(summary.issuerName)
     FirmaCard(locked = locked) {
@@ -489,15 +519,20 @@ private fun CertificateMenuItem(
     )
 }
 
+private class CertificateBodyActions(
+    val onSelectCertificate: () -> Unit,
+    val onUnlock: (CharArray, CertificateUnlockRetention) -> Unit,
+    val onRestoreSavedUnlock: (() -> Unit)?,
+    val onContinue: () -> Unit,
+)
+
 /** What the device asks for next: select, unlock, wait or continue. */
 @Suppress("FunctionNaming") // Compose UI naming convention.
 @Composable
 private fun CertificateBody(
     state: CertificateUiState,
-    onSelectCertificate: () -> Unit,
-    onUnlock: (CharArray, CertificateUnlockRetention) -> Unit,
-    onRestoreSavedUnlock: (() -> Unit)?,
-    onContinue: () -> Unit,
+    snapshot: CertificateClockSnapshot,
+    actions: CertificateBodyActions,
 ) {
     AnimatedContent(
         targetState = state,
@@ -512,15 +547,15 @@ private fun CertificateBody(
         Column(modifier = Modifier.fillMaxWidth()) {
             when (current) {
                 CertificateUiState.LoadingReference -> LoadingCertificate()
-                is CertificateUiState.NoCertificate -> NoCertificate(current, onSelectCertificate)
+                is CertificateUiState.NoCertificate -> NoCertificate(current, actions.onSelectCertificate)
                 is CertificateUiState.Locked -> if (current.choices.isNotEmpty()) {
                     certificateEntryChooser(current)
                 } else {
-                    LockedCertificate(current, onUnlock, onRestoreSavedUnlock)
+                    LockedCertificate(current, snapshot, actions.onUnlock, actions.onRestoreSavedUnlock)
                 }
                 is CertificateUiState.Unlocking ->
                     FirmaBusyDisplay(text = stringResource(R.string.certificate_unlocking))
-                is CertificateUiState.Unlocked -> UnlockedCertificate(current, onContinue)
+                is CertificateUiState.Unlocked -> UnlockedCertificate(current, snapshot, actions.onContinue)
             }
         }
     }
@@ -554,12 +589,13 @@ private fun NoCertificate(state: CertificateUiState.NoCertificate, onSelectCerti
 @Composable
 private fun LockedCertificate(
     state: CertificateUiState.Locked,
+    snapshot: CertificateClockSnapshot,
     onUnlock: (CharArray, CertificateUnlockRetention) -> Unit,
     onRestoreSavedUnlock: (() -> Unit)?,
 ) {
     state.error?.let { CertificateError(it) }
     state.summary?.let {
-        CertificateExpirationNotice(validUntil = it.validUntil, modifier = Modifier.padding(bottom = 14.dp))
+        CertificateExpirationNotice(it, snapshot, modifier = Modifier.padding(bottom = 14.dp))
     }
     var retention by remember(state.reference.uri) { mutableStateOf(CertificateUnlockRetention.FIFTEEN_MINUTES) }
     val passwordState = remember(state.reference.uri) { TextFieldState() }
@@ -650,10 +686,15 @@ private fun CertificatePasswordField(passwordState: TextFieldState, onDone: () -
 
 @Suppress("FunctionNaming") // Compose UI naming convention.
 @Composable
-private fun UnlockedCertificate(state: CertificateUiState.Unlocked, onContinue: () -> Unit) {
-    FirmaValidityDisplay(summary = state.summary)
+private fun UnlockedCertificate(
+    state: CertificateUiState.Unlocked,
+    snapshot: CertificateClockSnapshot,
+    onContinue: () -> Unit,
+) {
+    FirmaValidityDisplay(summary = state.summary, snapshot = snapshot)
     CertificateExpirationNotice(
-        validUntil = state.summary.validUntil,
+        summary = state.summary,
+        snapshot = snapshot,
         modifier = Modifier.padding(top = 12.dp),
     )
     Spacer(modifier = Modifier.height(22.dp))
