@@ -57,7 +57,7 @@ for key in JFM_RELEASE_STORE_FILE JFM_RELEASE_STORE_PASSWORD JFM_RELEASE_KEY_ALI
 done
 mkdir -p app/build/outputs/apk/release/nested
 if [ -n "${LEFT_APK:-}" ]; then printf partial > "app/build/outputs/apk/release/nested/$LEFT_APK"; fi
-printf "%s\\n" "Execution failed for task ':app:${TASK:-verifyReleaseSigning}'." "> ${CAUSE:-Private release signing is required. Set credentials.}"
+printf "%s\\n" "Execution failed for task ':app:${TASK:-verifyReleaseSigning}'${TASK_SUFFIX:-}." "> ${CAUSE:-Private release signing is required. Set credentials.}"
 exit "${GRADLE_EXIT:-1}"
 """
 
@@ -173,6 +173,7 @@ class CiArtifactVerificationScriptsTest(unittest.TestCase):
     def test_without_signing_only_the_expected_gradle_failure_is_success(self):
         self.gate(NO_SECRETS, ok=True, JFM_RELEASE_KEY_ALIAS="synthetic",
                   ORG_GRADLE_PROJECT_JFM_RELEASE_KEY_ALIAS="synthetic")
+        self.gate(NO_SECRETS, ok=True, TASK_SUFFIX=" (registered in build file 'app/build.gradle.kts')")
         for change in ({"GRADLE_EXIT": "0"}, {"GRADLE_EXIT": "137"}, {"TASK": "unrelated"},
                        {"CAUSE": "Dependency unavailable"}):
             with self.subTest(change=change):

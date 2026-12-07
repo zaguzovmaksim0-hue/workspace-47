@@ -239,25 +239,7 @@ class CertificateViewModel(
                             locked = locked.copy(reference = bound, summary = bound.summary)
                             mutableState.value = CertificateUiState.Unlocking(bound, bound.summary)
                         }
-                        val issuedAt = clock.instant()
-                        val expiresAt = issuedAt.plus(duration)
-                        val lease = session.createUnlockLease(expiresAt, duration)
-                        val persisted = unlockCache.store(
-                            reference = locked.reference,
-                            password = password,
-                            issuedAt = issuedAt,
-                            expiresAt = expiresAt,
-                            observedAtMonotonicNanos = lease.observedAtMonotonicNanos,
-                        )
-                        ensureActive()
-                        if (!persisted && !clearFailedPersistence(locked)) return@launch
-                        ensureActive()
-                        session.unlock(result.identity, lease)
-                        restoreSuppressed = false
-                        mutableState.value = CertificateUiState.Unlocked(
-                            reference = locked.reference,
-                            summary = result.identity.summary,
-                        )
+                        finishUnlockSuccess(locked, result, password, duration)
                     }
                     is CertificateLoadResult.Failure -> {
                         clearCache()
@@ -279,6 +261,33 @@ class CertificateViewModel(
         }
         unlockJob.invokeOnCompletion { password.fill('\u0000') }
         operationJob = unlockJob
+    }
+
+    private suspend fun finishUnlockSuccess(
+        locked: CertificateUiState.Locked,
+        result: CertificateLoadResult.Success,
+        password: CharArray,
+        duration: Duration,
+    ) {
+        val issuedAt = clock.instant()
+        val expiresAt = issuedAt.plus(duration)
+        val lease = session.createUnlockLease(expiresAt, duration)
+        val persisted = unlockCache.store(
+            reference = locked.reference,
+            password = password,
+            issuedAt = issuedAt,
+            expiresAt = expiresAt,
+            observedAtMonotonicNanos = lease.observedAtMonotonicNanos,
+        )
+        ensureActive()
+        if (!persisted && !clearFailedPersistence(locked)) return
+        ensureActive()
+        session.unlock(result.identity, lease)
+        restoreSuppressed = false
+        mutableState.value = CertificateUiState.Unlocked(
+            reference = locked.reference,
+            summary = result.identity.summary,
+        )
     }
 
     /** The chooser persists the binding before returning; never cache against stale file metadata. */

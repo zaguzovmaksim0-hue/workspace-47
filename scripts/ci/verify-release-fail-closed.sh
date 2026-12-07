@@ -31,9 +31,10 @@ status=0
   -PJFM_RELEASE_KEY_ALIAS= -PJFM_RELEASE_KEY_PASSWORD= >"$log_file" 2>&1 || status=$?
 
 require_no_release_apk "assembleRelease without private signing"
-if [[ $status != 1 ]] || ! grep -Fxq "Execution failed for task ':app:verifyReleaseSigning'." "$log_file" ||
+if [[ $status != 1 ]] || ! grep -Eq "^Execution failed for task ':app:verifyReleaseSigning'(\\.| \\()" "$log_file" ||
    ! grep -Eq '^> Private release signing is required\.' "$log_file"; then
   echo "Expected :app:verifyReleaseSigning to reject missing signing credentials; Gradle exit=$status" >&2
+  grep -E '^(> Task |Execution failed|> |FAILURE:)' "$log_file" | head -n 20 >&2 || true
   exit 1
 fi
 echo "Release signing fail-closed verification passed"
