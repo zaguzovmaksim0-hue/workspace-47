@@ -16,6 +16,7 @@ internal class NativeCertificateConstraint private constructor(
     private val predicates: List<Predicate>,
     private val exactRequired: Boolean,
     private var exact: ByteArray?,
+    private val groups: List<NativeCertificateConstraint> = emptyList(),
 ) : Closeable {
     private var closed = false
 
@@ -24,11 +25,15 @@ internal class NativeCertificateConstraint private constructor(
 
     @Synchronized fun copy(): NativeCertificateConstraint {
         check(!closed) { "Certificate constraint is closed" }
-        return NativeCertificateConstraint(predicates, exactRequired, exact?.copyOf())
+        return NativeCertificateConstraint(predicates, exactRequired, exact?.copyOf(), groups.map { it.copy() })
     }
 
     @Synchronized fun matches(certificate: X509Certificate): Boolean {
         if (closed) return false
+        return if (groups.isNotEmpty()) groups.any { it.matches(certificate) } else matchesClause(certificate)
+    }
+
+    private fun matchesClause(certificate: X509Certificate): Boolean {
         val expected = exact
         return predicates.all { predicate -> runCatching { predicate.matches(certificate) }.getOrDefault(false) } &&
             (expected == null || runCatching {
@@ -42,6 +47,7 @@ internal class NativeCertificateConstraint private constructor(
         closed = true
         exact?.fill(0)
         exact = null
+        groups.forEach { it.close() }
     }
 
     override fun toString(): String =
@@ -77,6 +83,22 @@ internal class NativeCertificateConstraint private constructor(
         private const val MAX_CERT_BYTES = 16_384
         private const val SERIAL_NUMBER_RADIX = 16
         private const val SIGN_CERT_USAGE_INDEX = 1
+
+        fun parseGroups(filters: List<String>): NativeCertificateConstraint? {
+            val groups = mutableListOf<NativeCertificateConstraint>()
+            return try {
+                require(filters.isNotEmpty() && filters.size <= NativeJavaProperties.MAX_ENTRIES)
+                for (filter in filters) {
+                    val group = requireNotNull(parse(filter))
+                    groups += group
+                    require(group.predicates.isNotEmpty() || group.exactRequired)
+                }
+                NativeCertificateConstraint(emptyList(), groups.all { it.requiresExactCertificate }, null, groups)
+            } catch (_: IllegalArgumentException) {
+                groups.forEach { it.close() }
+                null
+            }
+        }
 
         fun parse(filter: String): NativeCertificateConstraint? {
             var exact: ByteArray? = null

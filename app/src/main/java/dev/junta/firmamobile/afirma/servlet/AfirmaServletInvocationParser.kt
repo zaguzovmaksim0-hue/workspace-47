@@ -62,9 +62,10 @@ internal object AfirmaServletInvocationParser {
         values: Map<String, String>,
     ): AfirmaServletParseResult = safely {
         if (values.size > 64 || values.keys.any { !NAME.matches(it) } ||
-            values.values.any { value -> value.any(Char::isISOControl) } ||
             values.entries.sumOf { it.key.length.toLong() + it.value.length } > MAX_URI
         ) invalid("invalid_retrieved_parameters")
+        if (values.any { (name, value) -> hasParameterControl(name, value) })
+            invalid("invalid_retrieved_parameters")
         build(operation, sourceOrigin, values, allowIndirect = false)
     }
 
@@ -134,7 +135,8 @@ internal object AfirmaServletInvocationParser {
 
         validateVersionAndFlags()
         if (op != AfirmaServletOperation.BATCH && values.keys.any {
-            it in setOf("batchpresignerurl", "batchpostsignerurl", "jsonbatch", "localBatchProcess", "needcert")
+            it in setOf("batchpresignerurl", "batchpostsignerurl", "jsonbatch",
+                "localBatchProcess", "needcert", "needData")
         }) invalid("batch_parameters_on_single_operation")
         if (op == AfirmaServletOperation.SELECT_CERTIFICATE && values.containsKey("serverurl"))
             invalid("service_on_certificate_selection")
@@ -142,22 +144,32 @@ internal object AfirmaServletInvocationParser {
 
     private fun InvocationBuildState.validateVersionAndFlags() {
         for (name in listOf("ver", "v")) values[name]?.let {
-            if (it !in setOf("1", "2", "3", "4")) unsupported("protocol_version")
+            if (it !in SUPPORTED_VERSIONS) unsupported("protocol_version")
         }
         if (values["ver"] != null && values["v"] != null && values["ver"] != values["v"])
             invalid("conflicting_protocol_versions")
-        if (!values["mcv"].isNullOrBlank() || !values["minkeysize"].isNullOrBlank())
-            unsupported("minimum_client_or_key_constraint")
+        validateMinimumVersion()
+        if (!values["minkeysize"].isNullOrBlank()) unsupported("minimum_client_or_key_constraint")
 
         validateFlags()
     }
 
-    private fun InvocationBuildState.validateFlags() {
-        for (name in listOf("sticky", "resetsticky", "stickycert")) {
-            values[name]?.let { if (!it.equals("false", true)) unsupported("sticky_certificate_constraint") }
+    private fun InvocationBuildState.validateMinimumVersion() {
+        // Upstream mcv is the minimum *client* version, not the protocol version.
+        // No desktop client version is claimed by this implementation.
+        if (!values["mcv"].isNullOrBlank()) unsupported("minimum_client_or_key_constraint")
+        values["minimumProtocolVersion"]?.let {
+            if (it !in SUPPORTED_VERSIONS) unsupported("protocol_version")
         }
-        for (name in listOf("aw", "dlgload")) values[name]?.let {
-            if (!it.equals("true", true) && !it.equals("false", true)) invalid("invalid_boolean_metadata")
+    }
+
+    private fun InvocationBuildState.validateFlags() {
+        // Request-local hints only: there is no cached certificate authorization to reuse or reset.
+        for (name in listOf("sticky", "resetsticky", "aw", "dlgload", "needData")) values[name]?.let {
+            if (it.lowercase(Locale.ROOT) !in BOOLEAN_VALUES) invalid("invalid_boolean_metadata")
+        }
+        values["stickycert"]?.let {
+            if (!it.equals("false", true)) unsupported("sticky_certificate_constraint")
         }
     }
 
@@ -242,7 +254,9 @@ internal object AfirmaServletInvocationParser {
         readCertificateConstraint(suppliedProperties)
         // These are client certificate-selection parameters, not document
         // signature properties. Headless never suppresses native consent.
-        properties = suppliedProperties.filterKeys { it !in setOf("filter", "filters", "headless") }
+        properties = suppliedProperties.filterKeys {
+            it !in setOf("filter", "filters", "headless") && !it.startsWith("filters.")
+        }
     }
 
     private fun InvocationBuildState.rejectExternalConsentSuppression(properties: Map<String, String>) {
@@ -256,26 +270,35 @@ internal object AfirmaServletInvocationParser {
 
     private fun InvocationBuildState.readCertificateConstraint(suppliedProperties: Map<String, String>) {
         val filterKeys = suppliedProperties.keys.filter { it == "filters" || it == "filter" }
-        if (filterKeys.size > 1) invalid("ambiguous_certificate_filter")
-        if (suppliedProperties.keys.any { it.startsWith("filters.") || it == "mandatoryCertSelection" }) {
+        val numbered = suppliedProperties.keys.filter { it.startsWith("filters.") }
+        if (filterKeys.size > 1 || filterKeys.isNotEmpty() && numbered.isNotEmpty())
+            invalid("ambiguous_certificate_filter")
+        if ("mandatoryCertSelection" in suppliedProperties || !validNumberedFilters(numbered)) {
             unsupported("certificate_filter_not_implemented")
         }
         suppliedProperties["headless"]?.let {
             if (!it.equals("true", true) && !it.equals("false", true)) invalid("invalid_headless_flag")
         }
-        filterKeys.singleOrNull()?.let { name ->
+        if (numbered.isNotEmpty()) {
+            certificateConstraint = NativeCertificateConstraint.parseGroups(numbered.map(suppliedProperties::getValue))
+                ?: unsupported("certificate_filter_not_implemented")
+        } else filterKeys.singleOrNull()?.let { name ->
             certificateConstraint = NativeCertificateConstraint.parse(suppliedProperties.getValue(name))
                 ?: unsupported("certificate_filter_not_implemented")
         }
     }
 
+    private fun validNumberedFilters(names: List<String>): Boolean =
+        names.toSet() == (1..names.size).map { "filters.$it" }.toSet()
+
     private fun InvocationBuildState.flag(name: String): Boolean = values[name]?.let {
-        if (it !in setOf("true", "false")) invalid("invalid_batch_boolean")
-        it == "true"
+        val normalized = it.lowercase(Locale.ROOT)
+        if (normalized !in BOOLEAN_VALUES) invalid("invalid_batch_boolean")
+        normalized == "true"
     } ?: false
 
     private fun InvocationBuildState.readBatch() {
-        val bytes = strictBase64(values["dat"] ?: invalid("missing_batch"), MAX_PAYLOAD)
+        val bytes = payloadBase64(values["dat"] ?: invalid("missing_batch"), MAX_PAYLOAD)
         payload = bytes
         val batch = NativeBatchDescriptor.parse(bytes, flag("jsonbatch")) ?: invalid("invalid_batch_descriptor")
         batch.items.forEach { rejectExternalConsentSuppression(it.extraProperties) }
@@ -356,31 +379,55 @@ internal object AfirmaServletInvocationParser {
     }
 
     private fun InvocationBuildState.readCadesOptions() {
+        val options = cadesOptions(properties, op == AfirmaServletOperation.SIGN, checkNotNull(algorithm))
+        cadesPolicy = options.policy
+        cadesModeFromPolicy = options.modeFromPolicy
+        precalculatedHash = options.hash
+        detached = options.detached
+    }
+
+    internal class CadesOptions(
+        val policy: NativeCadesPolicy?,
+        val modeFromPolicy: Boolean,
+        val hash: NativePrecalculatedHash?,
+        val detached: Boolean,
+    ) {
+        fun detachedForSize(size: Int): Boolean =
+            if (modeFromPolicy) size >= NativeSignaturePolicyExpansion.CADES_IMPLICIT_LIMIT_BYTES else detached
+    }
+
+    internal fun cadesOptions(
+        properties: Map<String, String>,
+        signing: Boolean,
+        algorithm: SigningAlgorithm,
+    ): CadesOptions {
         val allowed = setOf("mode", NativePrecalculatedHash.PROPERTY, NativeSignaturePolicyExpansion.PROPERTY) +
             NativeCadesPolicy.PROPERTY_NAMES
         if (properties.keys.any { it !in allowed }) unsupported("signature_property_not_implemented")
         val policyProperties = NativeSignaturePolicyExpansion.policyProperties(properties,
             NativeSignaturePolicyExpansion.Format.CADES) ?: unsupported("signature_policy_not_supported")
-        cadesPolicy = try { NativeCadesPolicy.parse(policyProperties) }
+        val policy = try { NativeCadesPolicy.parse(policyProperties) }
             catch (_: Exception) { unsupported("cades_policy_parameters_not_supported") }
-        cadesModeFromPolicy = NativeSignaturePolicyExpansion.leavesCadesModeToPolicy(properties)
-        properties[NativePrecalculatedHash.PROPERTY]?.let { digest ->
-            if (op != AfirmaServletOperation.SIGN) unsupported("precalculated_hash_operation")
-            precalculatedHash = NativePrecalculatedHash.parse(digest) ?: unsupported("precalculated_hash_algorithm")
-            if (precalculatedHash!!.signingAlgorithm != algorithm) unsupported("precalculated_hash_algorithm_mismatch")
+        val hash = properties[NativePrecalculatedHash.PROPERTY]?.let { digest ->
+            if (!signing) unsupported("precalculated_hash_operation")
+            val parsed = NativePrecalculatedHash.parse(digest) ?: unsupported("precalculated_hash_algorithm")
+            if (parsed.signingAlgorithm != algorithm) unsupported("precalculated_hash_algorithm_mismatch")
+            parsed
         }
-        detached = when (properties["mode"]?.lowercase(Locale.ROOT) ?: "explicit") {
+        val detached = when (properties["mode"]?.lowercase(Locale.ROOT) ?: "explicit") {
             "explicit" -> true
             "implicit" -> false
             else -> unsupported("signature_mode")
         }
+        return CadesOptions(policy, NativeSignaturePolicyExpansion.leavesCadesModeToPolicy(properties),
+            hash, detached)
     }
 
     private fun InvocationBuildState.readSignatureData(pdf: Boolean, remote: Boolean, format: String) {
         val encoded = values["dat"] ?: unsupported("interactive_file_selection_required")
         if (encoded.startsWith("http:", true) || encoded.startsWith("https:", true)) unsupported("remote_data")
         val limit = if (pdf && !remote) NativeAfirmaLimits.PDF_INPUT_BYTES else MAX_PAYLOAD
-        val bytes = strictBase64(encoded, limit)
+        val bytes = payloadBase64(encoded, limit)
         payload = bytes
         // Like AutoFirma, an expPolicy CAdES request without mode is implicit below 1 MiB.
         if (cadesModeFromPolicy) detached = bytes.size >= NativeSignaturePolicyExpansion.CADES_IMPLICIT_LIMIT_BYTES
@@ -448,7 +495,7 @@ internal object AfirmaServletInvocationParser {
             val separator = query.indexOf('=', position).takeIf { it in position until end } ?: end
             val key = decodeComponent(query.substring(position, separator))
             if (!NAME.matches(key)) invalid("invalid_parameter_name")
-            val value = if (separator == end) "" else decodeComponent(query.substring(separator + 1, end))
+            val value = if (separator == end) "" else decodeComponent(query.substring(separator + 1, end), key)
             if (values.put(key, value) != null) invalid("duplicate_parameter")
             position = end + 1
         }
@@ -456,7 +503,7 @@ internal object AfirmaServletInvocationParser {
     }
 
     internal fun properties(encoded: String): Map<String, String> {
-        val bytes = strictBase64(encoded, NativeJavaProperties.MAX_TEXT_CHARS)
+        val bytes = payloadBase64(encoded, NativeJavaProperties.MAX_TEXT_CHARS)
         return try {
             NativeJavaProperties.decode(decodeUtf8(bytes))
         } catch (error: NativeJavaProperties.Invalid) {
@@ -469,28 +516,54 @@ internal object AfirmaServletInvocationParser {
         } finally { bytes.fill(0) }
     }
 
-    private fun decodeComponent(value: String): String {
+    internal fun hasParameterControl(name: String, value: String): Boolean =
+        value.any { it.isISOControl() && !(name in PAYLOAD_FIELDS && it in "\r\n") }
+
+    private fun decodeComponent(value: String, name: String = ""): String {
         if (value.none { it == '%' || it.code !in 0x20..0x7e }) return value
+        val content = percentDecodedBytes(value)
+        return try {
+            val decoded = decodeUtf8(content)
+            if (hasParameterControl(name, decoded)) invalid("parameter_control")
+            decoded
+        } finally { content.fill(0) }
+    }
+
+    private fun percentDecodedBytes(value: String): ByteArray {
         val bytes = ByteArrayOutputStream(value.length)
         var index = 0
         while (index < value.length) {
             if (value[index] == '%') {
-                if (index + 2 >= value.length) invalid("malformed_percent")
-                val first = value[index + 1].digitToIntOrNull(HEX_RADIX) ?: invalid("malformed_percent")
-                val second = value[index + 2].digitToIntOrNull(HEX_RADIX) ?: invalid("malformed_percent")
-                bytes.write(first * HEX_RADIX + second); index += PERCENT_ESCAPE_CHARS
+                bytes.write(percentByte(value, index))
+                index += PERCENT_ESCAPE_CHARS
             } else {
-                val end = value.indexOf('%', index).let { if (it < 0) value.length else it }
+                val end = nextPercent(value, index)
                 bytes.write(value.substring(index, end).toByteArray(Charsets.UTF_8)); index = end
             }
         }
-        val content = bytes.toByteArray()
-        return try { decodeUtf8(content).also { if (it.any(Char::isISOControl)) invalid("parameter_control") } }
-        finally { content.fill(0) }
+        return bytes.toByteArray()
+    }
+
+    private fun nextPercent(value: String, index: Int): Int {
+        val next = value.indexOf('%', index)
+        return if (next < 0) value.length else next
+    }
+
+    private fun percentByte(value: String, index: Int): Int {
+        if (index + 2 >= value.length) invalid("malformed_percent")
+        val first = value[index + 1].digitToIntOrNull(HEX_RADIX) ?: invalid("malformed_percent")
+        val second = value[index + 2].digitToIntOrNull(HEX_RADIX) ?: invalid("malformed_percent")
+        return first * HEX_RADIX + second
     }
 
     internal fun strictBase64(value: String, maxBytes: Int): ByteArray = try {
         BoundedBase64.decode(value, maxBytes)
+    } catch (_: Exception) {
+        invalid("invalid_base64")
+    }
+
+    internal fun payloadBase64(value: String, maxBytes: Int): ByteArray = try {
+        BoundedBase64.decodeFolded(value, maxBytes)
     } catch (_: Exception) {
         invalid("invalid_base64")
     }
@@ -511,6 +584,9 @@ internal object AfirmaServletInvocationParser {
     private const val MAX_URI = NativeAfirmaLimits.URI_CHARS
     private const val MAX_PAYLOAD = 524_288
     private const val MAX_EXTERNAL_URI = 1_048_576
+    private val BOOLEAN_VALUES = setOf("true", "false")
+    private val SUPPORTED_VERSIONS = setOf("1", "2", "3", "4")
+    private val PAYLOAD_FIELDS = setOf("dat", "properties")
     private val NAME = Regex("[A-Za-z][A-Za-z0-9_-]{0,63}")
     internal val SESSION_ID = Regex("[A-Za-z0-9_-]{1,128}")
     private val CONSENT_SUPPRESSION_FLAGS = setOf("headless", "silent", "autosign", "sticky", "stickycert",
@@ -518,5 +594,6 @@ internal object AfirmaServletInvocationParser {
     private val KNOWN_PARAMETERS = setOf("id", "key", "dat", "properties", "algorithm", "format", "stservlet",
         "fileid", "rid", "cipher", "rtservlet", "serverurl", "op", "cop", "jvc", "ver", "v", "appname", "dlgload", "aw",
         "batchpresignerurl", "batchpostsignerurl", "jsonbatch", "localBatchProcess", "needcert",
-        "sticky", "resetsticky", "stickycert", "keystore", "defaultkeystore", "ksb64", "mcv", "minkeysize")
+        "sticky", "resetsticky", "stickycert", "keystore", "defaultkeystore", "ksb64", "mcv",
+        "minimumProtocolVersion", "minkeysize", "needData")
 }

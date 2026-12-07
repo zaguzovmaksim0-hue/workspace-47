@@ -80,8 +80,7 @@ internal class NativeMultiPhaseOperation(
                     it.extraProperties.containsKey(NativePrecalculatedHash.PROPERTY)
             } ?: 0 else 0,
             signaturePolicyItems = if (remote.localBatch) remote.batch?.items?.count {
-                it.format.equals("CAdES", true) && it.operation in setOf("sign", "cosign") &&
-                    it.extraProperties.keys.any { name -> name in NativeCadesPolicy.PROPERTY_NAMES }
+                hasLocalPolicy(it)
             } ?: 0 else 0)
         } finally { bytes.fill(0) }
     }
@@ -232,26 +231,28 @@ internal class NativeMultiPhaseOperation(
     private fun signLocal(bytes: ByteArray, item: NativeBatchItem, identity: UnlockedIdentity,
         algorithm: dev.junta.firmamobile.signing.SigningAlgorithm): LocalSignatureResult {
         require(item.operation != "countersign")
-        NativePadesOptions.parse(item.extraProperties)?.takeIf { NativePadesOptions.acceptsFormat(item.format) }?.let {
-            return NativePadesEngine(clock).sign(bytes, identity, algorithm, it, item.operation == "cosign")
+        if (NativePadesOptions.acceptsFormat(item.format)) {
+            val options = requireNotNull(NativePadesOptions.parseWithPolicy(item.extraProperties))
+            return NativePadesEngine(clock).sign(bytes, identity, algorithm, options, item.operation == "cosign")
         }
         NativeXadesOptions.parse(item.format, item.extraProperties)?.let {
             require(item.operation == "sign")
             return NativeXadesEngine(clock).sign(bytes, identity, algorithm, it)
         }
-        require(item.format.equals("CAdES", true) && item.extraProperties.keys.all { it in setOf("mode", NativePrecalculatedHash.PROPERTY) + NativeCadesPolicy.PROPERTY_NAMES })
-        val policy = NativeCadesPolicy.parse(item.extraProperties)
-        val mode = item.extraProperties["mode"]
-        require(mode == null || mode in setOf("explicit", "implicit"))
-        item.extraProperties[NativePrecalculatedHash.PROPERTY]?.let { digest ->
-            require(item.operation == "sign")
-            val hash = requireNotNull(NativePrecalculatedHash.parse(digest))
+        require(item.format.equals("CAdES", true))
+        val options = AfirmaServletInvocationParser.cadesOptions(item.extraProperties,
+            item.operation == "sign", algorithm)
+        options.hash?.let { hash ->
             require(hash.accepts(bytes, algorithm))
-            return NativeCadesEngine(clock = clock).signDigestWithPolicy(bytes, identity, algorithm, policy)
+            return NativeCadesEngine(clock = clock).signDigestWithPolicy(bytes, identity, algorithm, options.policy)
         }
-        if (item.operation == "cosign") return NativeCadesCoSignEngine(clock).cosignWithPolicy(bytes, identity, algorithm, mode?.let { it == "explicit" }, policy)
+        if (item.operation == "cosign") {
+            val mode = options.detached.takeIf { "mode" in item.extraProperties }
+            return NativeCadesCoSignEngine(clock).cosignWithPolicy(bytes, identity, algorithm, mode, options.policy)
+        }
         require(item.operation == "sign")
-        return NativeCadesEngine(clock = clock).signWithPolicy(bytes, identity, algorithm, mode != "implicit", policy)
+        return NativeCadesEngine(clock = clock).signWithPolicy(bytes, identity, algorithm,
+            options.detachedForSize(bytes.size), options.policy)
     }
     override suspend fun notifyCancellation(authorizeUpload: suspend () -> Unit): AfirmaDeliveryResult {
         check(started.compareAndSet(false, true) && !closed)
@@ -268,6 +269,15 @@ internal class NativeMultiPhaseOperation(
     private fun url64(bytes: ByteArray) = Base64.getUrlEncoder().encodeToString(bytes)
     private fun destination(uri: URI) = URI("https", null, uri.host, uri.port, uri.path, null, null).toASCIIString()
 }
+
+private fun hasLocalPolicy(item: NativeBatchItem): Boolean {
+    val supportedFormat = item.format.equals("CAdES", true) || NativePadesOptions.acceptsFormat(item.format)
+    return supportedFormat && item.operation in setOf("sign", "cosign") &&
+        item.extraProperties.keys.any { name ->
+            name in NativeCadesPolicy.PROPERTY_NAMES || name == NativeSignaturePolicyExpansion.PROPERTY
+        }
+}
+
 
 internal fun nativeOperation(
     invocation: AfirmaServletInvocation,

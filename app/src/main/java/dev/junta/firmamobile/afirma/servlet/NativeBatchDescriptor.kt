@@ -24,7 +24,7 @@ internal class NativeBatchDescriptor(val json: Boolean, val algorithm: SigningAl
                 require(!root.containsKey(field) || root[field] is String) { "Batch default must be text" }
             }
             val algorithm = algorithm(root["algorithm"] as? String ?: error("Missing algorithm"))
-            val stop = if (root.containsKey("stoponerror")) root["stoponerror"] as? Boolean ?: error("Invalid stop rule") else false
+            val stop = if (root.containsKey("stoponerror")) boolean(root["stoponerror"]) else false
             val rows = root["singlesigns"] as? List<*> ?: error("Missing documents")
             require(rows.size in 1..32)
             val items = rows.map { value ->
@@ -47,7 +47,7 @@ internal class NativeBatchDescriptor(val json: Boolean, val algorithm: SigningAl
             require(root.nodeName == "signbatch" && root.namespaceURI.isNullOrEmpty())
             require((0 until root.attributes.length).all { root.attributes.item(it).nodeName in setOf("algorithm", "stoponerror", "concurrenttimeout") })
             val algorithm = algorithm(root.getAttribute("algorithm"))
-            val rule = root.getAttribute("stoponerror").ifEmpty { "false" }; require(rule in setOf("true", "false"))
+            val rule = boolean(root.getAttribute("stoponerror").ifEmpty { "false" })
             val rows = NativeSigningXml.children(root); require(rows.size in 1..32)
             val items = rows.map { row ->
                 require(row.nodeName == "singlesign" && row.namespaceURI.isNullOrEmpty() && row.attributes.length == 1 && (row.hasAttribute("Id") || row.hasAttribute("id")))
@@ -61,7 +61,16 @@ internal class NativeBatchDescriptor(val json: Boolean, val algorithm: SigningAl
                     text("datasource") ?: error("Missing datasource"), text("extraparams"))
             }
             require(items.map { it.id }.toSet().size == items.size)
-            return NativeBatchDescriptor(false, algorithm, rule == "true", items)
+            return NativeBatchDescriptor(false, algorithm, rule, items)
+        }
+        private fun boolean(value: Any?): Boolean = when (value) {
+            is Boolean -> value
+            is String -> when (value.lowercase(Locale.ROOT)) {
+                "true" -> true
+                "false" -> false
+                else -> error("Invalid stop rule")
+            }
+            else -> error("Invalid stop rule")
         }
         internal fun algorithm(name: String): SigningAlgorithm = when (name.lowercase(Locale.ROOT)) {
             "sha1", "sha1withrsa" -> SigningAlgorithm.SHA1_WITH_RSA

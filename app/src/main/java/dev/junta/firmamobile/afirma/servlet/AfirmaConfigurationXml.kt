@@ -83,7 +83,7 @@ internal object AfirmaConfigurationXml {
                     val encoded = attributes.getValue("v") ?: fail()
                     if (!NAME.matches(key) || key in values) fail()
                     // '+' is a form space, but an encoded %2B stays a literal +.
-                    val value = formDecode(encoded)
+                    val value = formDecode(encoded, key)
                     total += key.length.toLong() + value.length
                     if (total > MAX_BYTES) fail()
                     values[key] = value
@@ -112,7 +112,7 @@ internal object AfirmaConfigurationXml {
         private fun fail(): Nothing = throw SAXException("Invalid AutoFirma configuration structure")
     }
 
-    private fun formDecode(value: String): String {
+    private fun formDecode(value: String, key: String): String {
         if (value.none { it in "%+" || it !in ' '..'~' }) return value
         val output = java.io.ByteArrayOutputStream(value.length)
         var position = 0
@@ -137,7 +137,7 @@ internal object AfirmaConfigurationXml {
         return try {
             Charsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
                 .onUnmappableCharacter(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(bytes)).toString()
-                .also { require(it.none(Char::isISOControl)) }
+                .also { require(!AfirmaServletInvocationParser.hasParameterControl(key, it)) }
         } finally { bytes.fill(0) }
     }
 

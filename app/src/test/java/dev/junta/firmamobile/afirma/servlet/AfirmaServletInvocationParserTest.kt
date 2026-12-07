@@ -64,7 +64,7 @@ class AfirmaServletInvocationParserTest {
         assertEquals(AfirmaServletParseResult.Invalid("precalculated_hash_length"),
             AfirmaServletInvocationParser.parse(sign(mapOf("properties" to b64("precalculatedHashAlgorithm=SHA-256"))), "https://sede.example/form"))
         unsupported(sign(mapOf("mcv" to "99.0")))
-        unsupported(sign(mapOf("sticky" to "true")))
+        unsupported(sign(mapOf("stickycert" to "true")))
         unsupported(sign(mapOf("unknown" to "value")))
         unsupported(sign(mapOf("algorithm" to "SHA256withECDSA")))
         unsupported(sign(mapOf("format" to "XAdES-T")))
@@ -270,7 +270,7 @@ class AfirmaServletInvocationParserTest {
 
     @Test fun implementedAndUnimplementedCertificateFiltersKeepTheirRefusals() {
         unsupported(sign(mapOf("properties" to b64("filter=thumbprint:SHA-1:ABCDEF"))))
-        unsupported(sign(mapOf("properties" to b64("filters.1=nonexpired:true"))))
+        unsupported(sign(mapOf("properties" to b64("filters.2=nonexpired:true"))))
         unsupported(sign(mapOf("properties" to b64("filter=nonexpired:true;ssl:true"))))
     }
 

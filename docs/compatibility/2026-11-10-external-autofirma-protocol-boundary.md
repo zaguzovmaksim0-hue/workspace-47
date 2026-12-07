@@ -57,11 +57,28 @@ external `fileid` requests.
 
 ## AutoScript parameters and certificate filters
 
-The native parser currently supports `encodedcert`, `nonexpired`, `authcert` and
-`qualified` constraints. Unknown filters, alternate `filters.*` groups and
-`mandatoryCertSelection` are refused. Non-empty `mcv` and `minkeysize` are also
-refused; the Firma Mobile version must not be represented as a desktop AutoFirma
-version. Requests that suppress confirmation remain unsupported.
+The native parser supports `encodedcert`, `nonexpired`, `authcert` and
+`qualified` constraints. Contiguous `filters.1`, `filters.2`, ... clauses are
+OR alternatives; predicates inside each clause are AND constraints. Unknown
+predicates, ambiguous mixing with the unnumbered aliases, empty effective groups,
+gaps in numbering and `mandatoryCertSelection` are refused.
+
+The `sticky` and `resetsticky` URI flags are validated booleans and no-op
+certificate-selection hints: no authorization or key selection is persisted.
+`stickycert` and properties that suppress external consent remain restricted.
+A new request always needs its own native review and authorization.
+
+The explicit `minimumProtocolVersion` metadata is accepted for supported wire
+versions 1–4. Non-empty `mcv` and `minkeysize` remain refused: upstream
+[clienteafirma](https://github.com/ctt-gob-es/clienteafirma), class ProtocolInvocationLauncherBatch,
+checks `mcv` against the minimum *client* version, not the wire version. Firma
+Mobile does not claim a desktop AutoFirma version. Batch `needData` is validated
+as boolean metadata; an inline descriptor is still mandatory.
+
+Payload fields `dat` and `properties` accept bounded ASCII CR/LF folding at
+Base64 quartet boundaries, including retrieved configuration values. Cipher
+keys, IVs, certificate DER, PRE values, and non-payload metadata retain their
+strict decoder and control-character restrictions.
 
 The inspected primary reference is the pinned
 [clienteafirma CertFilterManager at fe60ef3f](https://github.com/ctt-gob-es/clienteafirma/blob/fe60ef3fdbae3c491e97c262a2179e2787b85776/afirma-keystores-filters/src/main/java/es/gob/afirma/keystores/filters/CertFilterManager.java),
