@@ -765,11 +765,21 @@ func TestServerHalfCloseDeliversBothDirectionsCleanly(t *testing.T) {
 				}
 			}
 
-			if err := <-upstreamDone; err != nil {
-				t.Fatalf("upstream error = %v", err)
+			select {
+			case err := <-upstreamDone:
+				if err != nil {
+					t.Fatalf("upstream error = %v", err)
+				}
+			case <-time.After(5 * time.Second):
+				t.Fatal("timed out waiting for upstream goroutine")
 			}
-			if err := <-serverDone; err != nil {
-				t.Fatalf("ServeConn() error = %v, want nil", err)
+			select {
+			case err := <-serverDone:
+				if err != nil {
+					t.Fatalf("ServeConn() error = %v, want nil", err)
+				}
+			case <-time.After(5 * time.Second):
+				t.Fatal("timed out waiting for ServeConn goroutine")
 			}
 			if fixture.audit.lastResult != AuditResultSuccess {
 				t.Fatalf("audit result = %v, want AuditResultSuccess", fixture.audit.lastResult)

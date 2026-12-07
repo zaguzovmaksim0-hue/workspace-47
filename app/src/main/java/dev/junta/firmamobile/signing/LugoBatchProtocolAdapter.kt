@@ -81,21 +81,25 @@ class LugoBatchProtocolAdapter internal constructor(
             localSignatures.forEach(LocalSignature::close)
             return BatchProtocolCompletionResult.Failure(SigningErrorCode.PROTOCOL_FAILED)
         }
-        val state = preSign.consumeState(request, 1) as? LugoPreSignState
+        val consumed = preSign.consumeState(request, 1)
+        val state = consumed as? LugoPreSignState
         if (state == null) {
+            runCatching { consumed?.close() }
+            localSignatures.forEach(LocalSignature::close)
             onStage("POSTSIGN_STATE")
-            localSignatures.forEach(LocalSignature::close)
             return BatchProtocolCompletionResult.Failure(SigningErrorCode.PROTOCOL_FAILED)
-        }
-        val query = try { state.postQuery(localSignatures.single()) } catch (_: Exception) {
-            onStage("POSTSIGN_QUERY")
-            state.close(); localSignatures.forEach(LocalSignature::close)
-            return BatchProtocolCompletionResult.Failure(SigningErrorCode.PROTOCOL_FAILED)
-        } finally {
-            localSignatures.forEach(LocalSignature::close)
         }
         val expectedDocumentId = state.expectedDocumentId
         val result = try {
+            val query = try {
+                state.postQuery(localSignatures.single())
+            } catch (_: Exception) {
+                localSignatures.forEach(LocalSignature::close)
+                onStage("POSTSIGN_QUERY")
+                return BatchProtocolCompletionResult.Failure(SigningErrorCode.PROTOCOL_FAILED)
+            } finally {
+                localSignatures.forEach(LocalSignature::close)
+            }
             post(state.postUrl, query, request.cancellation)
         } finally {
             state.close()

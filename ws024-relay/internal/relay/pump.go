@@ -73,7 +73,6 @@ type pumpDirectionResult struct {
 	direction pumpDirection
 	bytes     int64
 	err       error
-	dst       net.Conn
 }
 
 type closeWriter interface {
@@ -128,11 +127,13 @@ func pumpWithBufferFactory(
 			activity,
 			downstreamBuffer,
 		)
+		if err == nil {
+			err = halfCloseDestination(upstream)
+		}
 		results <- pumpDirectionResult{
 			direction: pumpDownstreamToUpstream,
 			bytes:     n,
 			err:       err,
-			dst:       upstream,
 		}
 	}()
 	go func() {
@@ -144,11 +145,13 @@ func pumpWithBufferFactory(
 			activity,
 			upstreamBuffer,
 		)
+		if err == nil {
+			err = halfCloseDestination(downstream)
+		}
 		results <- pumpDirectionResult{
 			direction: pumpUpstreamToDownstream,
 			bytes:     n,
 			err:       err,
-			dst:       downstream,
 		}
 	}()
 
@@ -195,12 +198,6 @@ func pumpWithBufferFactory(
 				}
 				continue
 			}
-			if terminalErr == nil {
-				writer, ok := directionResult.dst.(closeWriter)
-				if !ok || writer.CloseWrite() != nil {
-					terminate(errPumpIO)
-				}
-			}
 
 		case <-activity:
 			if terminalErr == nil {
@@ -221,6 +218,14 @@ func pumpWithBufferFactory(
 	workers.Wait()
 	closeBoth()
 	return result, terminalErr
+}
+
+func halfCloseDestination(dst net.Conn) error {
+	writer, ok := dst.(closeWriter)
+	if !ok || writer.CloseWrite() != nil {
+		return errPumpIO
+	}
+	return nil
 }
 
 func validPumpParameters(

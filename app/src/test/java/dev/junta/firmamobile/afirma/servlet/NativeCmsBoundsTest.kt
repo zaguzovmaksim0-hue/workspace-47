@@ -24,9 +24,15 @@ class NativeCmsBoundsTest {
     @Test fun deeplyNestedContainersHaveAnIterativeDepthLimit() {
         fun nested(depth:Int)=ByteArray(depth*2) { if(it%2==0)0x30 else 0x80.toByte() }+byteArrayOf(5,0)+ByteArray(depth*2)
         assertTrue(NativeCmsBounds.accepts(nested(10),4096))
+        assertTrue(NativeCmsBounds.accepts(nested(31), 4096))
+        assertTrue(NativeCmsBounds.accepts(nested(32), 4096))
+        assertFalse(NativeCmsBounds.accepts(nested(33), 4096))
         assertFalse(NativeCmsBounds.accepts(nested(40),4096))
     }
     @Test fun largeNumbersOfTinyObjectsHaveANodeBudget() {
+        val atLimit = byteArrayOf(0x30, 0x80.toByte()) +
+            ByteArray(11_999 * 2) { if (it % 2 == 0) 5 else 0 } + byteArrayOf(0, 0)
+        assertTrue(NativeCmsBounds.accepts(atLimit, 32_768))
         val children=ByteArray(24_000) { if(it%2==0)5 else 0 }
         val many=byteArrayOf(0x30,0x80.toByte())+children+byteArrayOf(0,0)
         assertFalse(NativeCmsBounds.accepts(many,32768))
