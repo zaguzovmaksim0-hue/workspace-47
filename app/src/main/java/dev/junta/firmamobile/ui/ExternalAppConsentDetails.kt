@@ -1,10 +1,52 @@
 package dev.junta.firmamobile.ui
 
+import java.net.IDN
+import java.util.Locale
+
+/** Reject an ambiguous label as a whole; stripping invisible characters can invent a different identity. */
+internal object ConsentDisplayText {
+    private const val MAX_LABEL_CHARS = 256
+    private const val MAX_HOST_CHARS = 253
+
+    fun label(value: String?): String? = value?.takeIf {
+        it.length in 1..MAX_LABEL_CHARS && it.isNotBlank() && it.codePoints().noneMatch(::unsafeCodePoint)
+    }
+
+    fun optionalSubjectReadable(value: String?): Boolean = value == null ||
+        (value.length <= MAX_LABEL_CHARS && value.all { it == ' ' }) || label(value) != null
+
+    fun host(value: String?): String? = label(value)?.let { text ->
+        try {
+            IDN.toASCII(text, IDN.USE_STD3_ASCII_RULES).lowercase(Locale.ROOT).takeIf { ascii ->
+                ascii.length in 1..MAX_HOST_CHARS && ascii.split('.').none(String::isEmpty)
+            }
+        } catch (_: IllegalArgumentException) {
+            null
+        }
+    }
+
+    private fun unsafeCodePoint(point: Int): Boolean = when (Character.getType(point)) {
+        Character.FORMAT.toInt(), Character.SURROGATE.toInt(), Character.LINE_SEPARATOR.toInt(),
+        Character.PARAGRAPH_SEPARATOR.toInt(), Character.CONTROL.toInt() -> true
+        else -> false
+    }
+}
+
 internal class ExternalAppConsentDetails(
-    val sourceHost: String,
-    val scheme: String,
-    val requestedPackage: String?,
-    val fallbackHost: String?,
-    val contactDestination: String? = null,
-    val contactSubject: String? = null,
-)
+    sourceHost: String,
+    scheme: String,
+    requestedPackage: String?,
+    fallbackHost: String?,
+    contactDestination: String? = null,
+    contactSubject: String? = null,
+) {
+    private val readableTarget = listOfNotNull(scheme, requestedPackage, contactDestination)
+        .all { ConsentDisplayText.label(it) != null } && ConsentDisplayText.optionalSubjectReadable(contactSubject)
+    val sourceHost = ConsentDisplayText.host(sourceHost)
+    val scheme = ConsentDisplayText.label(scheme)
+    val requestedPackage = ConsentDisplayText.label(requestedPackage)
+    val contactDestination = ConsentDisplayText.label(contactDestination)
+    val contactSubject = ConsentDisplayText.label(contactSubject)
+    val fallbackHost = ConsentDisplayText.host(fallbackHost)?.takeIf { this.sourceHost != null }
+    val canOpenApp = this.sourceHost != null && readableTarget
+}

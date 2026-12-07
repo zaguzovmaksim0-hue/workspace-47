@@ -47,7 +47,8 @@ internal fun BrowserSiteInformationDialog(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                BrowserServiceIdentity(profileName ?: host, host, trustLabel)
+                val address = ConsentDisplayText.host(host) ?: stringResource(R.string.browser_address_unavailable)
+                BrowserServiceIdentity(ConsentDisplayText.label(profileName) ?: address, address, trustLabel)
                 PublicBrowsingNotice()
             }
         },
