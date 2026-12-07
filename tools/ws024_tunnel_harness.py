@@ -11,10 +11,12 @@ import shutil
 import signal
 import socket
 import ssl
+import stat
 import subprocess
 import sys
 import tempfile
 import threading
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Final, NoReturn
@@ -457,18 +459,26 @@ def build_integration_relay(binary: Path) -> None:
     binary.chmod(0o700)
 
 
-def read_ready(process: subprocess.Popen[bytes]) -> tuple[int, bytes]:
+def read_ready(process: subprocess.Popen[bytes], timeout: float = 10.0) -> tuple[int, bytes]:
     if process.stdout is None:
         fail("relay stdout is unavailable")
-    selector = selectors.DefaultSelector()
-    selector.register(process.stdout, selectors.EVENT_READ)
-    try:
-        events = selector.select(timeout=10.0)
-        if not events:
-            fail("relay did not become ready")
-        line = process.stdout.readline()
-    finally:
-        selector.close()
+    # Read a bounded line against one deadline; readiness of the first byte
+    # does not mean a buffered readline() can finish. Preserve trailing stdout.
+    deadline = time.monotonic() + timeout
+    record = bytearray()
+    with selectors.DefaultSelector() as selector:
+        selector.register(process.stdout, selectors.EVENT_READ)
+        while len(record) < len(b"READY 65535\n"):
+            remaining = deadline - time.monotonic()
+            if remaining <= 0 or not selector.select(timeout=remaining):
+                fail("relay did not become ready")
+            byte = os.read(process.stdout.fileno(), 1)
+            if not byte:
+                break
+            record.extend(byte)
+            if byte == b"\n":
+                break
+    line = bytes(record)
     match = READY_PATTERN.fullmatch(line)
     if match is None:
         fail("relay readiness record is invalid")
@@ -571,13 +581,35 @@ def run_gradle_scenario(
     )
 
 
-def load_exact_json(path: Path, expected_keys: tuple[str, ...]) -> dict[str, object]:
-    if not path.is_file() or path.is_symlink():
-        fail("result file is not a regular file")
-    raw = path.read_bytes()
+def artifact_bytes(path: Path, *, private: bool = False) -> bytes:
     try:
-        value = json.loads(raw)
-    except json.JSONDecodeError as error:
+        fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
+        with os.fdopen(fd, "rb") as handle:
+            mode = os.fstat(handle.fileno()).st_mode
+            if not stat.S_ISREG(mode) or (private and mode & 0o077):
+                fail("harness evidence must be a regular file with appropriate permissions")
+            raw = handle.read(65_537)
+    except OSError as error:
+        raise HarnessFailure("harness evidence is unavailable") from error
+    if len(raw) > 65_536:
+        fail("harness evidence exceeds 64 KiB")
+    return raw
+
+
+def unique_record(pairs: list) -> dict:
+    record = {}
+    for key, value in pairs:
+        if key in record:
+            fail("duplicate field in harness evidence")
+        record[key] = value
+    return record
+
+
+def load_exact_json(path: Path, expected_keys: tuple[str, ...]) -> dict[str, object]:
+    raw = artifact_bytes(path)
+    try:
+        value = json.loads(raw, object_pairs_hook=unique_record)
+    except (ValueError, RecursionError) as error:
         raise HarnessFailure("result JSON is invalid") from error
     if not isinstance(value, dict) or tuple(value.keys()) != expected_keys:
         fail("result JSON fields are invalid")
@@ -585,14 +617,10 @@ def load_exact_json(path: Path, expected_keys: tuple[str, ...]) -> dict[str, obj
 
 
 def load_audit(path: Path) -> tuple[list[dict[str, object]], bytes]:
-    if not path.is_file() or path.is_symlink():
-        fail("audit file is not a regular file")
-    if path.stat().st_mode & 0o077:
-        fail("audit file permissions are unsafe")
-    raw = path.read_bytes()
+    raw = artifact_bytes(path, private=True)
     records: list[dict[str, object]] = []
     for line in raw.splitlines():
-        value = json.loads(line)
+        value = json.loads(line, object_pairs_hook=unique_record)
         if not isinstance(value, dict) or tuple(value.keys()) != AUDIT_KEYS:
             fail("audit fields are invalid")
         if value["protocol_version"] != "1":
@@ -602,11 +630,7 @@ def load_audit(path: Path) -> tuple[list[dict[str, object]], bytes]:
 
 
 def load_stages(path: Path) -> tuple[list[str], bytes]:
-    if not path.is_file() or path.is_symlink():
-        fail("stage file is not a regular file")
-    if path.stat().st_mode & 0o077:
-        fail("stage file permissions are unsafe")
-    raw = path.read_bytes()
+    raw = artifact_bytes(path, private=True)
     allowed = {
         "success",
         "outer_tls",
@@ -709,9 +733,11 @@ def run_scenario(
     except HarnessFailure as error:
         scenario_error = error
     finally:
-        if process is not None:
-            trailing_stdout, stderr = terminate_process(process)
-        inner.close()
+        try:
+            if process is not None:
+                trailing_stdout, stderr = terminate_process(process)
+        finally:
+            inner.close()
     if process is None or process.poll() is None:
         fail("relay process remains active")
     if scenario_error is not None:

@@ -25,14 +25,13 @@ def main():
     original = launcher.with_name("emulator.jfm-original")
     output = Path(os.environ["RUNNER_TEMP"]) / "jfm-qemu"
     if sys.argv[1:] == ["install"]:
-        output.mkdir(exist_ok=False)
-        if original.exists() or not launcher.is_file():
-            sys.exit("Expected a fresh Android emulator launcher.")
-        # Keep the original in its SDK directory, with all relative libraries.
-        launcher.rename(original)
+        # A failed recorder installation must leave the SDK and its retry slot intact.
+        if (os.path.lexists(original) or not launcher.is_file() or launcher.is_symlink()
+                or not os.access(launcher, os.X_OK)):
+            sys.exit("Expected a fresh executable Android emulator launcher.")
+        output.mkdir(mode=0o700, exist_ok=False)
+        moved = False
         try:
-            shutil.copyfile(__file__, launcher)
-            launcher.chmod(0o755)
             for name, path in {
                 "emulator-properties.txt": launcher.with_name("source.properties"),
                 "image-properties.txt": launcher.parent.parent /
@@ -40,8 +39,15 @@ def main():
             }.items():
                 if path.is_file():
                     shutil.copyfile(path, output / name)
-        except Exception:
-            original.replace(launcher)
+            # Keep the original in its SDK directory, with all relative libraries.
+            launcher.rename(original)
+            moved = True
+            shutil.copyfile(__file__, launcher)
+            launcher.chmod(0o755)
+        except BaseException:
+            if moved:
+                original.replace(launcher)
+            shutil.rmtree(output)  # Only the directory this invocation created exclusively.
             raise
         return 0
 
@@ -62,9 +68,12 @@ def main():
                 pass
         for sig in (signal.SIGTERM, signal.SIGINT):
             signal.signal(sig, forward_signal)
-        (output / "start.json").write_text(json.dumps({
+        start = output / "start.pending"
+        start.write_text(json.dumps({
             "pid": child.pid, "started_at": now(), "args": args,
         }) + "\n", encoding="utf-8")
+
+        start.replace(output / "start.json")
 
         # The Android launcher execs QEMU in the same process on Linux.
         # Wait without reaping first so /proc still identifies the zombie.
