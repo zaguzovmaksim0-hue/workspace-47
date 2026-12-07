@@ -33,7 +33,8 @@ internal data class OfflineCmsResult(
 )
 
 internal const val OFFLINE_CMS_MAX_BYTES = dev.junta.firmamobile.afirma.servlet.NativeAfirmaLimits.CADES_OUTPUT_BYTES
-internal const val OFFLINE_CMS_MAX_CONTENT_BYTES = dev.junta.firmamobile.afirma.servlet.NativeAfirmaLimits.DOCUMENT_BYTES
+internal const val OFFLINE_CMS_MAX_CONTENT_BYTES =
+    dev.junta.firmamobile.afirma.servlet.NativeAfirmaLimits.DOCUMENT_BYTES
 
 internal open class OfflineCmsUnsupportedProfileException : Exception("Unsupported CMS profile")
 

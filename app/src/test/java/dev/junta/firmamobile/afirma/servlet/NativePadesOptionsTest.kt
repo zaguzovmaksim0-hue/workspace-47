@@ -30,7 +30,8 @@ class NativePadesOptionsTest {
         for (value in listOf("ETSI.CAdES.detached", "adbe.pkcs7.detached")) {
             assertEquals(NativePadesOptions(subFilter = value), parse("signatureSubFilter" to value))
         }
-        for (value in listOf("", "etsi.CAdES.detached", "adbe.pkcs7.Detached", "adbe.pkcs7.sha1", "ETSI.CAdES.detached ")) {
+        for (value in listOf("", "etsi.CAdES.detached", "adbe.pkcs7.Detached", "adbe.pkcs7.sha1",
+            "ETSI.CAdES.detached ")) {
             assertNull(value, parse("signatureSubFilter" to value))
         }
     }
@@ -40,7 +41,8 @@ class NativePadesOptionsTest {
         val city = "  A Coruña / 東京  "
         val contact = "  José@Example.ORG  "
         val expected = NativePadesOptions(reason = reason, location = city, contact = contact)
-        assertEquals(expected, parse("signReason" to reason, "signatureProductionCity" to city, "signerContact" to contact))
+        assertEquals(expected, parse("signReason" to reason, "signatureProductionCity" to city,
+            "signerContact" to contact))
     }
 
     @Test fun unknownPolicyVisibleSignatureAndTsaOptionsReject() {
@@ -100,7 +102,8 @@ class NativePadesOptionsTest {
     @Test fun firmaAgeExpandsOnlyThroughThePolicyAwareParser() {
         val age = mapOf("expPolicy" to "FirmaAGE")
         assertNull(NativePadesOptions.parse(age))
-        val variants = listOf(age, age + ("signatureSubFilter" to "ETSI.CAdES.detached"), age + ("mode" to "implicit"), age + ("signatureSubFilter" to "adbe.pkcs7.detached"))
+        val variants = listOf(age, age + ("signatureSubFilter" to "ETSI.CAdES.detached"), age +
+            ("mode" to "implicit"), age + ("signatureSubFilter" to "adbe.pkcs7.detached"))
         for (properties in variants) {
             val options = checkNotNull(NativePadesOptions.parseWithPolicy(properties))
             assertEquals("ETSI.CAdES.detached", options.subFilter)

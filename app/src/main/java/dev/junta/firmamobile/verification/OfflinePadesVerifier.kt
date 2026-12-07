@@ -105,7 +105,8 @@ internal object OfflinePadesVerifier {
         require(algorithm.ecAlgorithm() == null ||
             signer.toASN1Structure().digestEncryptionAlgorithm.parameters == null)
         val publicKey = leaf.publicKey
-        require(signer.verify(JcaSimpleSignerInfoVerifierBuilder().setProvider(BundledBouncyCastle.provider).build(publicKey)))
+        val verifier = JcaSimpleSignerInfoVerifierBuilder().setProvider(BundledBouncyCastle.provider).build(publicKey)
+        require(signer.verify(verifier))
         validateAttributes(signer, certificate)
         OfflineCmsStatus.VERIFIED
     } catch (_: OfflineCmsUnsupportedProfileException) {

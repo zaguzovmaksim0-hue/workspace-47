@@ -116,9 +116,11 @@ internal class NativePadesEngine(
                 val range = it.byteRange
                 range?.size == 4 && range[2].toLong() + range[3] == signedPdf.size.toLong()
             } ?: return false
-            if (signature.filter != PDSignature.FILTER_ADOBE_PPKLITE.name || signature.subFilter != options.effectiveSubFilter ||
-                signature.signDate == null || signature.reason != options.reason ||
-                signature.location != options.location || signature.contactInfo != options.contact
+            if (signature.filter != PDSignature.FILTER_ADOBE_PPKLITE.name ||
+                signature.subFilter != options.effectiveSubFilter || signature.signDate == null
+            ) return false
+            if (signature.reason != options.reason || signature.location != options.location ||
+                signature.contactInfo != options.contact
             ) return false
             val array = signature.cosObject.getDictionaryObject(COSName.BYTERANGE) as? com.tom_roush.pdfbox.cos.COSArray ?: return false
             if (array.size() != 4) return false

@@ -11,7 +11,12 @@ import org.bouncycastle.cms.CMSSignedDataGenerator
 import org.bouncycastle.cms.jcajce.JcaSignerInfoGeneratorBuilder
 import org.bouncycastle.operator.jcajce.JcaContentSignerBuilder
 import org.bouncycastle.operator.jcajce.JcaDigestCalculatorProviderBuilder
-import org.junit.Assert.*
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** Generated key/certificate and hand-built PDF: no personal document or signer. */
@@ -68,7 +73,8 @@ class OfflinePadesVerifierTest {
         val unsigned = OfflinePadesVerifier.verify(fixture())
         assertEquals(OfflineCmsStatus.INVALID, unsigned.status)
         assertTrue(unsigned.document!!.signatures.isEmpty())
-        assertEquals(OfflineCmsStatus.LIMIT_EXCEEDED, OfflinePadesVerifier.verify(ByteArray(OfflinePadesVerifier.MAX_BYTES + 1)).status)
+        assertEquals(OfflineCmsStatus.LIMIT_EXCEEDED, OfflinePadesVerifier
+            .verify(ByteArray(OfflinePadesVerifier.MAX_BYTES + 1)).status)
     }
 
     @Test fun malformedRangeAndHiddenOldFieldFailClosed() {
@@ -96,6 +102,7 @@ class OfflinePadesVerifierTest {
             JcaX509v3CertificateBuilder(name, BigInteger.ONE, Date(0), Date(4_102_444_800_000L), name, key.public)
                 .build(JcaContentSignerBuilder("SHA256withRSA").build(key.private))
         }
+        @Suppress("NestedBlockDepth") // Fixture builder nests PDF and CMS structures.
         internal fun signedPdf(
             previous: ByteArray? = null,
             wrongCertificateDigest: Boolean = false,
@@ -139,14 +146,17 @@ class OfflinePadesVerifierTest {
                         org.bouncycastle.asn1.cms.AttributeTable(attributes),
                     ))
                 }
-                addSignerInfoGenerator(builder.build(JcaContentSignerBuilder("SHA256withRSA").build(key.private), certificate))
+                addSignerInfoGenerator(builder.build(JcaContentSignerBuilder("SHA256withRSA").build(key.private),
+                    certificate))
             }
-            val der = generator.generate(CMSProcessableByteArray(pdf.copyOfRange(0, gap) + pdf.copyOfRange(end, pdf.size)), false).encoded
+            val der = generator.generate(CMSProcessableByteArray(pdf.copyOfRange(0, gap) + pdf.copyOfRange(end,
+                pdf.size)), false).encoded
             val hex = der.joinToString("") { "%02x".format(it) }.padEnd(placeholder.length, '0')
             hex.toByteArray().copyInto(pdf, gap + 1)
             return pdf
         }
-        internal fun appendRevision(previous: ByteArray, objects: List<Pair<Int, String>>, trailer: String, size: Int): ByteArray {
+        internal fun appendRevision(previous: ByteArray, objects: List<Pair<Int, String>>, trailer: String,
+            size: Int): ByteArray {
             val out = ByteArrayOutputStream()
             out.write(previous)
             fun put(value: String) { out.write(value.toByteArray(Charsets.US_ASCII)) }
@@ -155,23 +165,27 @@ class OfflinePadesVerifierTest {
             val xref = out.size()
             put("xref\n")
             offsets.forEach { (id, offset) -> put("$id 1\n%010d 00000 n \n".format(offset)) }
-            val oldXref = Regex("startxref\\s+([0-9]+)").findAll(previous.toString(Charsets.US_ASCII)).last().groupValues[1]
+            val oldXref = Regex("startxref\\s+([0-9]+)").findAll(previous.toString(Charsets.US_ASCII))
+                .last().groupValues[1]
             put("trailer\n<< /Size $size /Root 1 0 R /Prev $oldXref $trailer >>\nstartxref\n$xref\n%%EOF\n")
             return out.toByteArray()
         }
 
         internal fun fixture(signature: String? = null): ByteArray {
             val bodies = mutableListOf(
-                "<< /Type /Catalog /Pages 2 0 R ${if (signature != null) "/AcroForm << /Fields [5 0 R] /SigFlags 3 >>" else ""} >>",
+                "<< /Type /Catalog /Pages 2 0 R " +
+                    (if (signature != null) "/AcroForm << /Fields [5 0 R] /SigFlags 3 >>" else "") + " >>",
                 "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
                 "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] >>",
                 signature ?: "<< >>",
             )
-            if (signature != null) bodies.add("<< /Type /Annot /Subtype /Widget /FT /Sig /T (Signature1) /V 4 0 R /Rect [0 0 0 0] >>")
+            if (signature != null) bodies
+                .add("<< /Type /Annot /Subtype /Widget /FT /Sig /T (Signature1) /V 4 0 R /Rect [0 0 0 0] >>")
             val out = ByteArrayOutputStream()
             fun put(value: String) { out.write(value.toByteArray(Charsets.US_ASCII)) }
             put("%PDF-1.4\n% synthetic\n")
-            val offsets = bodies.mapIndexed { index, body -> out.size().also { put("${index + 1} 0 obj\n$body\nendobj\n") } }
+            val offsets = bodies.mapIndexed { index, body -> out
+                .size().also { put("${index + 1} 0 obj\n$body\nendobj\n") } }
             val xref = out.size()
             put("xref\n0 ${bodies.size + 1}\n0000000000 65535 f \n")
             offsets.forEach { put("%010d 00000 n \n".format(it)) }

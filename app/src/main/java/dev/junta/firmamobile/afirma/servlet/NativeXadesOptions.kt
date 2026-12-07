@@ -39,48 +39,44 @@ internal data class NativeXadesOptions(
             val policy = runCatching { NativeCadesPolicy.parse(expanded) }.getOrElse { return null }
             val options = parseOptions(format, expanded - NativeCadesPolicy.PROPERTY_NAMES) ?: return null
             // AutoFirma AGE 1.9 supports Detached and Enveloped; default other packages to Detached.
-            val packaging = if (properties[NativeSignaturePolicyExpansion.PROPERTY] == NativeSignaturePolicyExpansion.AGE &&
+            val agePolicy = properties[NativeSignaturePolicyExpansion.PROPERTY] == NativeSignaturePolicyExpansion.AGE
+            val packaging = if (agePolicy &&
                 options.packaging != NativeXadesPackaging.ENVELOPED
             ) NativeXadesPackaging.DETACHED else options.packaging
             return options.copy(packaging = packaging, policy = policy)
         }
 
         private fun parseOptions(format: String, properties: Map<String, String>): NativeXadesOptions? {
-            val name = format.lowercase(Locale.ROOT)
-            val explicitPackaging = formats[name]
-            if (name != "xades" && explicitPackaging == null) return null
-            if (properties.keys.any { it !in allowedProperties }) return null
-
-            // Property selectors accept full format names or packaging labels.
-            val selectedPackaging = properties["format"]?.let {
-                val selector = it.lowercase(Locale.ROOT)
-                formats[selector] ?: formats["xades $selector"] ?: return null
-            }
-            if (explicitPackaging != null && selectedPackaging != null &&
-                explicitPackaging != selectedPackaging
-            ) return null
-
-            val mode = properties["mode"]
-            if (mode != null && mode != "explicit" && mode != "implicit") return null
-            // Validate literal booleans without granting authority or changing UI.
-            for (key in booleanProperties) {
-                val value = properties[key]
-                if (value != null && value != "true" && value != "false") return null
-            }
-
+            val packaging = parsePackaging(format, properties["format"]) ?: return null
             val mimeType = properties["mimeType"] ?: "application/octet-stream"
-            if (mimeType.length > 128 || !mimePattern.matches(mimeType)) return null
             val description = properties["contentDescription"]
-            if (description != null &&
-                (description.length > 256 || description.any { forbiddenDescriptionChar(it) })
-            ) return null
-
-            return NativeXadesOptions(
-                packaging = selectedPackaging ?: explicitPackaging ?: NativeXadesPackaging.ENVELOPING,
-                mimeType = mimeType,
-                contentDescription = description
-            )
+            val valid = properties.keys.all { it in allowedProperties } &&
+                validFlags(properties) && validMetadata(mimeType, description)
+            return if (valid) NativeXadesOptions(packaging, mimeType, description) else null
         }
+
+        private fun parsePackaging(format: String, property: String?): NativeXadesPackaging? {
+            val name = format.lowercase(Locale.ROOT)
+            val explicit = formats[name]
+            val selector = property?.lowercase(Locale.ROOT)
+            val selected = selector?.let { formats[it] ?: formats["xades $it"] }
+            return when {
+                name != "xades" && explicit == null -> null
+                property != null && selected == null -> null
+                explicit != null && selected != null && explicit != selected -> null
+                else -> selected ?: explicit ?: NativeXadesPackaging.ENVELOPING
+            }
+        }
+
+        private fun validMetadata(mimeType: String, description: String?): Boolean =
+            mimeType.length <= 128 && mimePattern.matches(mimeType) && validDescription(description)
+
+        private fun validDescription(value: String?): Boolean =
+            value == null || (value.length <= 256 && value.none(::forbiddenDescriptionChar))
+
+        private fun validFlags(properties: Map<String, String>): Boolean =
+            properties["mode"] in setOf(null, "explicit", "implicit") &&
+                booleanProperties.all { properties[it] in setOf(null, "true", "false") }
 
         private fun forbiddenDescriptionChar(c: Char): Boolean =
             c in '\u0000'..'\u001F' || c in '\u007F'..'\u009F' ||

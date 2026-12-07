@@ -62,6 +62,7 @@ internal object OfflineCmsFixtures {
     val provider: Provider
         get() = BundledBouncyCastle.provider
 
+    @Suppress("LongParameterList") // Test fixture controls independent CMS mutations.
     fun signer(
         signatureAlgorithm: String = "SHA256withRSA",
         keyAlgorithm: String = "RSA",

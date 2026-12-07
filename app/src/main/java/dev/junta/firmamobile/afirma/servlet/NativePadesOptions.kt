@@ -40,7 +40,10 @@ internal data class NativePadesOptions(
             val expanded = requireNotNull(NativeSignaturePolicyExpansion.policyProperties(properties, format))
             val policy = NativeCadesPolicy.parse(expanded)
             checkNotNull(parse(expanded - NativeCadesPolicy.PROPERTY_NAMES)).let { options ->
-                options.copy(subFilter = if (policy != null) ETSI_CADES_DETACHED else options.subFilter, policy = policy)
+                options.copy(
+                    subFilter = if (policy != null) ETSI_CADES_DETACHED else options.subFilter,
+                    policy = policy,
+                )
             }
         }.getOrNull()
     }
