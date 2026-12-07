@@ -211,9 +211,7 @@ internal class NativeCadesEngine(
         }
         if (signer.digestAlgOID != expectedDigest ||
             !algorithm.acceptsCertificate(certificate) ||
-            (signer.encryptionAlgOID != expectedSignature &&
-                (algorithm.ecAlgorithm() != null || signer.encryptionAlgOID != "1.2.840.113549.1.1.1")) ||
-            (algorithm.ecAlgorithm() != null && signer.toASN1Structure().digestEncryptionAlgorithm.parameters != null)
+            !matchesSignatureIdentifier(signer, algorithm, expectedSignature)
         ) return false
         val expectedCertificate = JcaX509CertificateHolder(certificate)
         if (!signer.sid.match(expectedCertificate)) return false
@@ -246,4 +244,12 @@ internal class NativeCadesEngine(
         const val MAX_OUTPUT_BYTES = NativeAfirmaLimits.CADES_OUTPUT_BYTES
         private const val SHA_256 = "SHA-256"
     }
+}
+
+private fun matchesSignatureIdentifier(signer: org.bouncycastle.cms.SignerInformation,
+    algorithm: SigningAlgorithm, expectedSignature: String): Boolean {
+    val ec = algorithm.ecAlgorithm() != null
+    return (signer.encryptionAlgOID == expectedSignature ||
+        (!ec && signer.encryptionAlgOID == "1.2.840.113549.1.1.1")) &&
+        (!ec || signer.toASN1Structure().digestEncryptionAlgorithm.parameters == null)
 }

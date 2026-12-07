@@ -139,12 +139,19 @@ internal object NativePdfSignatureHistory {
                 if (cms.signedContent != null || cms.certificates.getMatches(null).size !in 1..10) return null
                 val signed = CMSSignedData(CMSProcessableByteArray(content), encoded)
                 val signer = signed.signerInfos.signers.singleOrNull() ?: return null
-                val algorithm = NativePdfSignerAlgorithms.fromOids(signer.digestAlgOID, signer.encryptionAlgOID) ?: return null
+                val algorithm = NativePdfSignerAlgorithms.fromOids(signer.digestAlgOID, signer.encryptionAlgOID)
+                    ?: return null
                 val certificate = signed.certificates.getMatches(null).filter(signer.sid::match).singleOrNull() ?: return null
                 if (verifyCryptography) {
-                    if (!algorithm.acceptsCertificate(JcaX509CertificateConverter().setProvider(provider).getCertificate(certificate))) return null
-                    if (algorithm.ecAlgorithm() != null && signer.toASN1Structure().digestEncryptionAlgorithm.parameters != null) return null
-                    if (!signer.verify(JcaSimpleSignerInfoVerifierBuilder().setProvider(provider).build(certificate))) return null
+                    if (!algorithm.acceptsCertificate(
+                            JcaX509CertificateConverter().setProvider(provider).getCertificate(certificate),
+                        )) return null
+                    if (algorithm.ecAlgorithm() != null &&
+                        signer.toASN1Structure().digestEncryptionAlgorithm.parameters != null
+                    ) return null
+                    if (!signer.verify(
+                            JcaSimpleSignerInfoVerifierBuilder().setProvider(provider).build(certificate),
+                        )) return null
                 }
                 entries.add(NativePdfPriorSignature(
                     fieldName, range.toList(), hash(encoded), hash(certificate.encoded), signature.filter, signature.subFilter,

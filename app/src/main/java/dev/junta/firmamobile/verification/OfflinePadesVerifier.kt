@@ -102,7 +102,8 @@ internal object OfflinePadesVerifier {
         val algorithm = checkNotNull(NativePdfSignerAlgorithms.fromOids(signer.digestAlgOID, signer.encryptionAlgOID))
         val leaf = JcaX509CertificateConverter().setProvider(BundledBouncyCastle.provider).getCertificate(certificate)
         require(algorithm.acceptsCertificate(leaf))
-        require(algorithm.ecAlgorithm() == null || signer.toASN1Structure().digestEncryptionAlgorithm.parameters == null)
+        require(algorithm.ecAlgorithm() == null ||
+            signer.toASN1Structure().digestEncryptionAlgorithm.parameters == null)
         val publicKey = leaf.publicKey
         signer.verify(JcaSimpleSignerInfoVerifierBuilder().setProvider(BundledBouncyCastle.provider).build(publicKey))
     }.getOrDefault(false)

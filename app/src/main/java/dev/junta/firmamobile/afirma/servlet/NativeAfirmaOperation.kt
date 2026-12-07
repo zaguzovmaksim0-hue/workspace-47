@@ -85,7 +85,9 @@ internal class NativeAfirmaOperation(
         val snapshot = synchronized(lock) {
             check(!closed) { "Operation is closed" }
             Snapshot(invocation.operation, invocation.storageUrl, invocation.sessionId, invocation.key,
-                invocation.resolveAlgorithm(identity.certificate), invocation.detached, invocation.payloadCopy(), invocation.cipherCopy(), invocation.padesOptions, invocation.pdfCoSign, invocation.xadesOptions, invocation.cadesCoSign, invocation.precalculatedHash, invocation.cadesPolicy)
+                invocation.resolveAlgorithm(identity.certificate), invocation.detached, invocation.payloadCopy(),
+                invocation.cipherCopy(), invocation.padesOptions, invocation.pdfCoSign, invocation.xadesOptions,
+                invocation.cadesCoSign, invocation.precalculatedHash, invocation.cadesPolicy)
         }
         try {
             currentCoroutineContext().ensureActive()

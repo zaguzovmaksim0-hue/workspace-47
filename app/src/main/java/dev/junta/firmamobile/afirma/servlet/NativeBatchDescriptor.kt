@@ -26,15 +26,16 @@ internal class NativeBatchDescriptor(val json: Boolean, val algorithm: SigningAl
                 NativeProtocolJson.encode(root)
             }
         } else {
-            val document = NativeSigningXml.parse(original, 524_288)
+            val document = NativeSigningXml.parse(original, RESOLVED_DESCRIPTOR_BYTES)
             if (document.documentElement.getAttribute("algorithm") == name) original.copyOf() else {
                 document.documentElement.setAttribute("algorithm", name)
                 NativeSigningXml.serialize(document)
             }
-        }.also { require(it.size <= 524_288) }
+        }.also { require(it.size <= RESOLVED_DESCRIPTOR_BYTES) }
     }
 
     companion object {
+        private const val RESOLVED_DESCRIPTOR_BYTES = 524_288
         fun parse(bytes: ByteArray, json: Boolean): NativeBatchDescriptor? = runCatching {
             require(bytes.isNotEmpty() && bytes.size <= NativeAfirmaLimits.BATCH_DESCRIPTOR_BYTES)
             val batch = if (json) parseJson(bytes) else parseXml(bytes)

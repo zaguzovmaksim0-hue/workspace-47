@@ -32,13 +32,17 @@ internal class NativeXadesEngine(private val clock: Clock = Clock.systemUTC()) {
         algorithm: SigningAlgorithm,
         options: NativeXadesOptions
     ): LocalSignatureResult {
-        if (payload.isEmpty() || payload.size > MAX_INPUT) {
-            return LocalSignatureResult.Failure(LocalSignatureError.INPUT_TOO_LARGE)
+        return when {
+            payload.isEmpty() || payload.size > MAX_INPUT ->
+                LocalSignatureResult.Failure(LocalSignatureError.INPUT_TOO_LARGE)
+            !algorithm.acceptsCertificate(identity.certificate) ->
+                LocalSignatureResult.Failure(LocalSignatureError.UNSUPPORTED_KEY)
+            else -> signValidated(payload, identity, algorithm, options)
         }
-        if (!algorithm.acceptsCertificate(identity.certificate)) {
-            return LocalSignatureResult.Failure(LocalSignatureError.UNSUPPORTED_KEY)
-        }
-        return try {
+    }
+
+    private fun signValidated(payload: ByteArray, identity: UnlockedIdentity, algorithm: SigningAlgorithm,
+        options: NativeXadesOptions): LocalSignatureResult = try {
             identity.certificate.checkValidity(Date.from(clock.instant()))
             val chain = identity.chain.ifEmpty { listOf(identity.certificate) }
             require(chain.size <= MAX_CERTIFICATES && chain.first() == identity.certificate)
@@ -52,7 +56,6 @@ internal class NativeXadesEngine(private val clock: Clock = Clock.systemUTC()) {
                 )
             }
         } catch (_: Exception) { LocalSignatureResult.Failure(LocalSignatureError.SIGNATURE_FAILED) }
-    }
 
     private fun Shape.completeSignature(
         raw: LocalSignature,
@@ -339,8 +342,10 @@ internal class NativeXadesEngine(private val clock: Clock = Clock.systemUTC()) {
     private fun digestUri(alg: SigningAlgorithm) = when (alg) {
         SigningAlgorithm.SHA1_WITH_RSA -> DS + "sha1"
         SigningAlgorithm.SHA256_WITH_RSA, SigningAlgorithm.SHA256_WITH_ECDSA -> SHA256_URI
-        SigningAlgorithm.SHA384_WITH_RSA, SigningAlgorithm.SHA384_WITH_ECDSA -> "http://www.w3.org/2001/04/xmldsig-more#sha384"
-        SigningAlgorithm.SHA512_WITH_RSA, SigningAlgorithm.SHA512_WITH_ECDSA -> "http://www.w3.org/2001/04/xmlenc#sha512"
+        SigningAlgorithm.SHA384_WITH_RSA, SigningAlgorithm.SHA384_WITH_ECDSA ->
+            "http://www.w3.org/2001/04/xmldsig-more#sha384"
+        SigningAlgorithm.SHA512_WITH_RSA, SigningAlgorithm.SHA512_WITH_ECDSA ->
+            "http://www.w3.org/2001/04/xmlenc#sha512"
     }
     private fun signatureUri(alg: SigningAlgorithm) = when (alg) {
         SigningAlgorithm.SHA1_WITH_RSA -> DS + "rsa-sha1"

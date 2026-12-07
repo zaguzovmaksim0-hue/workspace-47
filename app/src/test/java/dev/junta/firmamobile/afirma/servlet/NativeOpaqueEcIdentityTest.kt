@@ -102,7 +102,8 @@ class NativeOpaqueEcIdentityTest {
         override fun getS(): BigInteger = throw AssertionError("Opaque scalar access")
     }
 
-    class OpaqueEcProvider : Provider("FirmaMobileOpaqueTest", "1.0", "Test-only opaque ECDSA provider") {
+    @Suppress("DEPRECATION")
+    class OpaqueEcProvider : Provider("FirmaMobileOpaqueTest", 1.0, "Test-only opaque ECDSA provider") {
         init {
             put("Signature.SHA256withECDSA", OpaqueEcSignature::class.java.name)
             put("Signature.SHA256withECDSA SupportedKeyClasses", ProviderHandle::class.java.name)

@@ -41,11 +41,15 @@ internal object SoftwareEcCurvePolicy {
     }
 
     fun acceptsHandle(key: PrivateKey, expected: ECParameterSpec): Boolean {
-        if (!key.algorithm.equals("EC", true)) return false
-        if (key !is ECPrivateKey) return true
-        val params = key.params
-        if (params != null && !matches(params, expected)) return false
-        return key.format == null || privateSpec(key, expected) != null
+        return when {
+            !key.algorithm.equals("EC", true) -> false
+            key !is ECPrivateKey -> true
+            else -> {
+                val params = key.params
+                (params == null || matches(params, expected)) &&
+                    (key.format == null || privateSpec(key, expected) != null)
+            }
+        }
     }
 
     fun publicSpec(certificate: X509Certificate, expected: ECParameterSpec): ECPublicKeySpec? = try {

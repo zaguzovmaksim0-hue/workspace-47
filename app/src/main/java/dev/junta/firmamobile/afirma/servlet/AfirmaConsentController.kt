@@ -141,11 +141,7 @@ internal class AfirmaConsentController<Owner : Any>(
             if (fingerprint != pending.fingerprint) cancel(pending.token)
             return
         }
-        val problem = when {
-            identity == null || fingerprint == null -> AfirmaConsentProblem.LOCKED
-            !runCatching { pending.operation.certificateCompatible(identity) }.getOrDefault(false) -> AfirmaConsentProblem.INCOMPATIBLE
-            else -> null
-        }
+        val problem = identityProblem(pending.operation, identity, fingerprint)
         val review = if (identity != null && problem == null) pending.operation.detailsForIdentity(identity)
             else pending.operation.details
         if (pending.fingerprint != fingerprint || pending.problem != problem || pending.details != review) {
@@ -159,16 +155,28 @@ internal class AfirmaConsentController<Owner : Any>(
         publish(pending)
     }
 
+    private fun identityProblem(operation: PreparedAfirmaOperation, identity: UnlockedIdentity?,
+        fingerprint: String?): AfirmaConsentProblem? = when {
+        identity == null || fingerprint == null -> AfirmaConsentProblem.LOCKED
+        !runCatching { operation.certificateCompatible(identity) }.getOrDefault(false) ->
+            AfirmaConsentProblem.INCOMPATIBLE
+        else -> null
+    }
+
+    private fun matchesReview(pending: Pending<Owner>, identity: UnlockedIdentity, fingerprint: String): Boolean =
+        fingerprint == pending.fingerprint && pending.problem == null &&
+            runCatching { pending.operation.certificateCompatible(identity) &&
+                pending.operation.detailsForIdentity(identity) == pending.details }.getOrDefault(false)
+
     fun confirm(token: UUID): Boolean {
         val pending = current?.takeIf { it.token == token && !it.started && it.phase == AfirmaConsentPhase.REVIEW } ?: return false
         if (backgrounded || !canRespond()) return false
         if (!valid(pending)) { expire(pending); return false }
         val identity = identityProvider()
         val fp = fingerprint(identity)
-        if (identity == null || fp == null || fp != pending.fingerprint || pending.problem != null ||
-            !runCatching { pending.operation.certificateCompatible(identity) &&
-                pending.operation.detailsForIdentity(identity) == pending.details }.getOrDefault(false)
-        ) { refreshIdentity(); return false }
+        if (identity == null || fp == null || !matchesReview(pending, identity, fp)) {
+            refreshIdentity(); return false
+        }
         pending.started = true
         pending.phase = AfirmaConsentPhase.WORKING
         publish(pending)

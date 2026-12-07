@@ -110,7 +110,9 @@ internal class NativeMultiPhaseOperation(
         suspend fun checkOwner() { currentCoroutineContext().ensureActive(); check(!closed); checkpoint(); check(!closed && certificateCompatible(identity)) }
         try {
             checkOwner()
-            val algorithm = checkNotNull(invocation.resolveAlgorithm(identity.certificate)) { "Unsupported certificate/digest combination" }
+            val algorithm = checkNotNull(invocation.resolveAlgorithm(identity.certificate)) {
+                "Unsupported certificate/digest combination"
+            }
             val certificate = identity.certificate.encoded
             try {
                 val certEncoded = cipher?.encode(certificate) ?: if (remote.batch != null && remote.needCertificate) {
@@ -129,11 +131,16 @@ internal class NativeMultiPhaseOperation(
                     checkOwner()
                     val descriptor = batch.resolvedPayload(payload, algorithm)
                     val preBytes = try {
-                        services.exchange(checkNotNull(remote.preUrl), mapOf(label to url64(descriptor), "certs" to certs)).use { it.take() }
+                        services.exchange(
+                            checkNotNull(remote.preUrl), mapOf(label to url64(descriptor), "certs" to certs),
+                        ).use { it.take() }
                     } finally { descriptor.fill(0) }
                     val pre = try { NativeBatchProtocol.pre(preBytes, batch) } finally { preBytes.fill(0) }
                     if (pre.session == null || batch.stopOnError && pre.errors.isNotEmpty()) {
-                        val outcomes = batch.items.map { item -> pre.errors.singleOrNull { it.id == item.id } ?: NativeBatchProtocol.Outcome(item.id, "SKIPPED") }
+                        val outcomes = batch.items.map { item ->
+                            pre.errors.singleOrNull { it.id == item.id }
+                                ?: NativeBatchProtocol.Outcome(item.id, "SKIPPED")
+                        }
                         result = NativeBatchProtocol.jsonReport(outcomes)
                         recordBatch(outcomes, NativeBatchReceipt.Origin.SERVICE)
                         checkOwner(); authorizeUpload()
@@ -145,11 +152,14 @@ internal class NativeMultiPhaseOperation(
                         val td = if (batch.json) NativeTriphaseCodec.encodeJson(signed) else checkNotNull(NativeTriphaseXml.encode(signed))
                         val resolved = batch.resolvedPayload(payload, algorithm)
                         val postDescriptor = try {
-                            if (batch.json) NativeBatchProtocol.descriptorForPost(resolved, pre.errors) else resolved.copyOf()
+                            if (batch.json) NativeBatchProtocol.descriptorForPost(resolved, pre.errors)
+                            else resolved.copyOf()
                         } finally { resolved.fill(0) }
                         try {
                             checkOwner(); authorizeUpload(); checkOwner(); postStarted = true
-                            result = services.exchange(checkNotNull(remote.postUrl), mapOf(label to url64(postDescriptor), "certs" to certs, "tridata" to url64(td))).use { it.take() }
+                            result = services.exchange(checkNotNull(remote.postUrl),
+                                mapOf(label to url64(postDescriptor), "certs" to certs, "tridata" to url64(td)),
+                            ).use { it.take() }
                         } finally { td.fill(0); postDescriptor.fill(0) }
                         try {
                             val outcomes = NativeBatchProtocol.results(result, batch, pre.errors, signedIds)
@@ -241,7 +251,7 @@ internal class NativeMultiPhaseOperation(
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (_: Exception) {
                 failed = true
-                if (batch.stopOnError) rows.forEach { it["result"] = "SKIPPED"; it.remove("signature") }
+                if (batch.stopOnError) markSkipped(rows)
                 rows += linkedMapOf("id" to item.id, "result" to "ERROR_PRE", "description" to "Local signing failed or requires an unsupported constraint")
             } finally { bytes?.fill(0) }
         }
@@ -289,7 +299,12 @@ internal class NativeMultiPhaseOperation(
         pdfPreviews.values.forEach { it?.close() }
     }
     private fun url64(bytes: ByteArray) = Base64.getUrlEncoder().encodeToString(bytes)
-    private fun destination(uri: URI) = URI("https", null, uri.host, uri.port, uri.path, null, null).toASCIIString()
+}
+
+private fun destination(uri: URI) = URI("https", null, uri.host, uri.port, uri.path, null, null).toASCIIString()
+
+private fun markSkipped(rows: List<MutableMap<String, Any?>>) {
+    rows.forEach { it["result"] = "SKIPPED"; it.remove("signature") }
 }
 
 private fun hasLocalPolicy(item: NativeBatchItem): Boolean {

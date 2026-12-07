@@ -38,11 +38,13 @@ internal fun signingSignature(key: PrivateKey, algorithm: String): Signature =
         Signature.getInstance(algorithm, BundledBouncyCastle.provider)
     } else Signature.getInstance(algorithm)
 
+private const val IDENTITY_NONCE_BYTES = 32
+
 /** Identity proof is over a fresh random challenge, never the requested document.
  * The same proof is used for opaque keys whose public point cannot be derived. */
 internal fun SigningAlgorithm.provesEcIdentity(key: PrivateKey, certificate: X509Certificate): Boolean {
     val random = SecureRandom()
-    val nonce = ByteArray(32).also(random::nextBytes)
+    val nonce = ByteArray(IDENTITY_NONCE_BYTES).also(random::nextBytes)
     val challenge = "FirmaMobile identity proof v1:".toByteArray(Charsets.US_ASCII) + nonce
     nonce.fill(0)
     var proof: ByteArray? = null
