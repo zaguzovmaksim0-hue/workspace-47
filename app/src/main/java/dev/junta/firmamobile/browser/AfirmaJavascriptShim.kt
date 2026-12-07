@@ -4,6 +4,8 @@ import android.content.Context
 import dev.junta.firmamobile.BuildConfig
 import dev.junta.firmamobile.R
 import dev.junta.firmamobile.profile.ShimFeature
+import java.io.InputStream
+import java.io.InputStreamReader
 
 internal data class AfirmaShimCompatibilityFlags(
     val ugr: Boolean = false,
@@ -112,8 +114,11 @@ object AfirmaJavascriptShim {
             AfirmaJavascriptShimFragment.BATCH_RESULTS -> R.raw.afirma_shim_batch_results
             AfirmaJavascriptShimFragment.INSTALLATION -> R.raw.afirma_shim_installation
         }
-        context.resources.openRawResource(resourceId).bufferedReader(Charsets.UTF_8)
+        strictUtf8Reader(context.resources.openRawResource(resourceId))
     }
+
+    /** Decoder defaults to REPORT: a corrupt packaged fragment must not silently change its script. */
+    internal fun strictUtf8Reader(input: InputStream) = InputStreamReader(input, Charsets.UTF_8.newDecoder()).buffered()
 }
 
 enum class MiniAppletBridgeMode {
