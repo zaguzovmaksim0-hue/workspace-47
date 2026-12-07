@@ -257,16 +257,24 @@ class BrowserSecurityRegressionTest {
             .substringAfter("        onDeleteAllBrowserData = {", missingDelimiterValue = "")
             .substringBefore("    ) { modifier ->")
 
+        val invalidateBlock = screenSource
+            .substringAfter("    fun invalidateNavigationEpoch() {", missingDelimiterValue = "")
+            .substringBefore("\n    }")
+
         assertTrue("Current-site clear handler must be present", currentSiteBlock.isNotEmpty())
         assertTrue("Global clear handler must be present", globalClearBlock.isNotEmpty())
         assertTrue(
+            "Explicit navigation invalidation must advance the navigation epoch",
+            "advanceNavigationEpoch()" in invalidateBlock,
+        )
+        assertTrue(
             "Current-site clear must invalidate the navigation epoch before deleting site data",
-            currentSiteBlock.indexOf("advanceNavigationEpoch()") in
+            currentSiteBlock.indexOf("invalidateNavigationEpoch()") in
                 0 until currentSiteBlock.indexOf("siteDataCleaner.clearOrigin"),
         )
         assertTrue(
             "Global clear must invalidate the navigation epoch before starting global deletion",
-            globalClearBlock.indexOf("advanceNavigationEpoch()") in
+            globalClearBlock.indexOf("invalidateNavigationEpoch()") in
                 0 until globalClearBlock.indexOf("siteDataCleaner.clearAllConfirmed"),
         )
     }
@@ -285,7 +293,7 @@ class BrowserSecurityRegressionTest {
             sessionBlock.contains("R.string.browser_clear_session_limited"))
         assertTrue("Partial cleanup must not be coerced to a Boolean success",
             sessionBlock.contains("sessionCleared == SiteClearResult.FAILED"))
-        val epochIndex = sessionBlock.indexOf("advanceNavigationEpoch()")
+        val epochIndex = sessionBlock.indexOf("invalidateNavigationEpoch()")
         val clearIndex = sessionBlock.indexOf("siteDataCleaner.clearProfileSession")
         val profileBranchIndex = sessionBlock.indexOf("            } else {")
         assertTrue("Profile cleanup must follow navigation invalidation", profileBranchIndex > epochIndex)
