@@ -344,7 +344,32 @@ jobs:
           emulator-options: -no-window -gpu swangle -feature -Vulkan -no-snapshot -noaudio -no-boot-anim
           disable-animations: true
           emulator-boot-timeout: 600
+          pre-emulator-launch-script: python3 scripts/ci/capture-android-emulator.py install
           script: bash scripts/run-android-instrumentation-ci.sh
+      - name: Finalize QEMU wait status
+        if: always()
+        shell: bash
+        run: |
+          capture="$RUNNER_TEMP/jfm-qemu"
+          if [[ -f "$capture/start.json" ]]; then
+            for attempt in {1..10}; do
+              [[ ! -s "$capture/exit.json" ]] || break
+              sleep 1
+            done
+            if [[ -s "$capture/exit.json" ]]; then
+              cat "$capture/exit.json"
+            else
+              echo 'QEMU exit status was not observed after runner cleanup.' | tee "$capture/exit-unobserved.txt"
+            fi
+          fi
+      - name: Upload native emulator diagnostics
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: android-qemu-${{ env.VERIFY_REF }}-${{ matrix.shard }}
+          path: ${{ runner.temp }}/jfm-qemu/
+          if-no-files-found: warn
+          retention-days: 1
       - name: Upload instrumentation failure report
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -437,6 +462,8 @@ jobs:
           target: google_apis
           arch: x86_64
           profile: pixel_7_pro
+          emulator-build: 16740729
+          emulator-options: -no-window -gpu swangle -feature -Vulkan -no-snapshot -noaudio -no-boot-anim
           disable-animations: true
           emulator-boot-timeout: 600
           script: bash scripts/ci/release-r8-smoke.sh app/build/outputs/apk/release/app-release.apk
@@ -466,7 +493,7 @@ jobs:
       - name: Install Python test dependencies
         run: python -m pip install --disable-pip-version-check --requirement tools/requirements.txt
       - name: Test AutoFirma JavaScript interoperability
-        run: node --test scripts/tests/afirma-interoperability.test.mjs scripts/tests/afirma-des-result.test.mjs scripts/tests/android-instrumentation-harness.test.mjs scripts/tests/afirma-relay.test.mjs
+        run: node --test scripts/tests/afirma-interoperability.test.mjs scripts/tests/afirma-des-result.test.mjs scripts/tests/android-instrumentation-harness.test.mjs scripts/tests/afirma-relay.test.mjs scripts/tests/release-r8-smoke.test.mjs
       - name: Run Python tests
         run: python -m unittest discover -s tools/tests -p 'test_*.py' -v
 

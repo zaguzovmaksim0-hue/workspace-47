@@ -40,6 +40,12 @@ finish() {
   exit "$status"
 }
 trap finish EXIT
+{
+  printf 'persist.sys.locale='
+  timeout 8s adb -e shell getprop persist.sys.locale
+  printf 'ro.product.locale='
+  timeout 8s adb -e shell getprop ro.product.locale
+} > "$state_dir/device-locale.txt" 2>&1 || true
 capture_state before
 
 # A build can leave the fresh AVD idle for several minutes. The subsequent
@@ -95,4 +101,5 @@ if [[ -n "${W47_INSTRUMENTATION_SHARD:-}" ]]; then
   shard_args+=("-Pandroid.testInstrumentationRunnerArguments.numShards=3"
     "-Pandroid.testInstrumentationRunnerArguments.shardIndex=$W47_INSTRUMENTATION_SHARD")
 fi
+printf 'instrumentation_scope=full\n' >> "$state_dir/source.txt"
 ./gradlew connectedQaAndroidTest -Pandroid.testInstrumentationRunnerArguments.notClass=dev.junta.firmamobile.RealE2eInstrumentedTest "${shard_args[@]}" --no-daemon --console=plain

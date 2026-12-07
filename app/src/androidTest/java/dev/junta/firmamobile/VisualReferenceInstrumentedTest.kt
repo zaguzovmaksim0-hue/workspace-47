@@ -2,6 +2,9 @@ package dev.junta.firmamobile
 
 import android.graphics.Bitmap
 import android.graphics.drawable.AdaptiveIconDrawable
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithText
@@ -33,6 +36,10 @@ val strings = checkNotNull(activityContext).resources
                 rule.onNodeWithText("Historial").assertDoesNotExist()
                 rule.onNodeWithText("Ajustes").assertDoesNotExist()
                 rule.onNodeWithText("Ayuda").assertDoesNotExist()
+                rule.onNode(
+                    SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab),
+                    useUnmergedTree = true,
+                ).assertDoesNotExist()
                 rule.waitForIdle()
 
                 val instrumentation = InstrumentationRegistry.getInstrumentation()

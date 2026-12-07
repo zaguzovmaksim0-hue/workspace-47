@@ -1948,7 +1948,10 @@ class RealE2ePolicyTest(unittest.TestCase):
         observation = observation[:observation.index("private fun waitForSigningTerminalState(")]
         self.assertIn("taggedNodeVisible(CLIENT_AUTH_DIALOG_TAG)", observation)
         self.assertIn("taggedNodeVisible(INTERACTIVE_CLIENT_AUTH_DIALOG_TAG)", observation)
-        self.assertIn('clientAuthDialogTextVisible("Dominio: $allowedHost")', observation)
+        self.assertIn("allowedClientAuthHosts.associateWithTo(allowedClientAuthLabels)", observation)
+        self.assertIn("activity.getString(R.string.certificate_selection_domain, host)", observation)
+        self.assertIn("allowedClientAuthHosts.firstOrNull", observation)
+        self.assertIn("clientAuthDialogTextVisible(allowedClientAuthLabels.getValue(allowedHost))", observation)
         self.assertIn("clickTaggedNode(CLIENT_AUTH_CANCEL_TAG)", observation)
         self.assertIn("clickTaggedNode(INTERACTIVE_CLIENT_AUTH_CANCEL_TAG)", observation)
         self.assertIn("hasTestTag(CLIENT_AUTH_CONTINUE_TAG) and isEnabled()", observation)

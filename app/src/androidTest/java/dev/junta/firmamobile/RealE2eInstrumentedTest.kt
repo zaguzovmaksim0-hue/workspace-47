@@ -146,7 +146,7 @@ class RealE2eInstrumentedTest {
             ).use {
                 ActivityScenario.launch(MainActivity::class.java).use { scenario ->
                     probeStage = ProbeStage.ENTER_CATALOG
-                    enterCatalog(result)
+                    enterCatalog(scenario, result)
                     probeStage = ProbeStage.OPEN_PORTAL
                     openPortal(portalId, result)
                     probeStage = ProbeStage.WAIT_FOR_WEBVIEW
@@ -174,13 +174,19 @@ class RealE2eInstrumentedTest {
         }
     }
 
-    private fun enterCatalog(result: ProbeResult) {
-        waitUntil(UI_TIMEOUT_MILLIS) {
-            rule.onAllNodesWithText("Continuar").fetchSemanticsNodes().isNotEmpty()
+    private fun enterCatalog(scenario: ActivityScenario<MainActivity>, result: ProbeResult) {
+        var continueLabel = ""
+        var catalogTitle = ""
+        scenario.onActivity { activity ->
+            continueLabel = activity.getString(R.string.continue_to_portal)
+            catalogTitle = activity.getString(R.string.catalog_title)
         }
-        rule.onNodeWithText("Continuar").performScrollTo().performClick()
         waitUntil(UI_TIMEOUT_MILLIS) {
-            rule.onAllNodesWithText("Servicios públicos").fetchSemanticsNodes().isNotEmpty()
+            rule.onAllNodesWithText(continueLabel).fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onNodeWithText(continueLabel).performScrollTo().performClick()
+        waitUntil(UI_TIMEOUT_MILLIS) {
+            rule.onAllNodesWithText(catalogTitle).fetchSemanticsNodes().isNotEmpty()
         }
         result.certificateUnlocked = true
     }
@@ -2675,6 +2681,20 @@ class RealE2eInstrumentedTest {
         result: ProbeResult,
     ) {
         val deadline = SystemClock.elapsedRealtime() + PORTAL_TIMEOUT_MILLIS
+        val allowedClientAuthLabels = mutableMapOf<String, String>()
+        var certificateSelectionTitle = ""
+        var certificateSelectionConfirm = ""
+        var signingConfirmationTitle = ""
+        var cancelLabel = ""
+        scenario.onActivity { activity ->
+            allowedClientAuthHosts.associateWithTo(allowedClientAuthLabels) { host ->
+                activity.getString(R.string.certificate_selection_domain, host)
+            }
+            certificateSelectionTitle = activity.getString(R.string.certificate_selection_title)
+            certificateSelectionConfirm = activity.getString(R.string.certificate_selection_confirm)
+            signingConfirmationTitle = activity.getString(R.string.signing_confirmation_title)
+            cancelLabel = activity.getString(R.string.cancel)
+        }
         var signingHandled = false
         var certificateSelectionHandled = false
         var clientAuthConfirmations = 0
@@ -2720,7 +2740,7 @@ class RealE2eInstrumentedTest {
                 result.clientAuthObserved = true
                 result.level = maxOf(result.level, 2)
                 val host = allowedClientAuthHosts.firstOrNull { allowedHost ->
-                    clientAuthDialogTextVisible("Dominio: $allowedHost")
+                    clientAuthDialogTextVisible(allowedClientAuthLabels.getValue(allowedHost))
                 }
                 if (host == null) {
                     // Either the in-place prompt names a host outside the profile, or the app fell
@@ -2747,16 +2767,16 @@ class RealE2eInstrumentedTest {
             }
 
             if (Capability.SELECT_CERTIFICATE in profileCapabilities && !certificateSelectionHandled &&
-                rule.onAllNodesWithText("Compartir certificado").fetchSemanticsNodes().isNotEmpty()
+                rule.onAllNodesWithText(certificateSelectionTitle).fetchSemanticsNodes().isNotEmpty()
             ) {
                 result.certificateSelectionObserved = true
                 result.level = maxOf(result.level, 3)
                 rule.waitUntil(timeoutMillis = 5_000) {
                     rule.onAllNodes(
-                        hasText("Compartir", substring = false, ignoreCase = false) and isEnabled(),
+                        hasText(certificateSelectionConfirm, substring = false, ignoreCase = false) and isEnabled(),
                     ).fetchSemanticsNodes().isNotEmpty()
                 }
-                rule.onNodeWithText("Compartir").performClick()
+                rule.onNodeWithText(certificateSelectionConfirm).performClick()
                 result.publicCertificateShared = true
                 certificateSelectionHandled = true
                 result.level = maxOf(result.level, 4)
@@ -2770,7 +2790,7 @@ class RealE2eInstrumentedTest {
             val signingConfirmationVisible = if (safeAuthSigning) {
                 awaitingSigning != null
             } else {
-                rule.onAllNodesWithText("Solicitud de firma").fetchSemanticsNodes().isNotEmpty()
+                rule.onAllNodesWithText(signingConfirmationTitle).fetchSemanticsNodes().isNotEmpty()
             }
             if (Capability.SIGN in profileCapabilities && !signingHandled &&
                 signingConfirmationVisible
@@ -2824,7 +2844,8 @@ class RealE2eInstrumentedTest {
                         )
                     }
                 } else {
-                    rule.onNodeWithText("Cancelar").performClick()
+                    rule.onNode(hasText(cancelLabel) and hasAnyAncestor(hasTestTag("signing-confirmation")))
+                        .performClick()
                     result.signingCancelledAtBoundary = true
                 }
                 signingHandled = true
