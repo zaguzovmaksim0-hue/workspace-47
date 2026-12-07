@@ -351,7 +351,11 @@ internal object TestCertificateFactory {
     }
 
     private fun generateKeyPair(algorithm: String, rsaBits: Int = 2048, ecCurve: String = "secp256r1"): KeyPair {
-        val generator = KeyPairGenerator.getInstance(algorithm)
+        val generator = if (algorithm == "EC") {
+            KeyPairGenerator.getInstance(algorithm, provider)
+        } else {
+            KeyPairGenerator.getInstance(algorithm)
+        }
         if (algorithm == "EC") {
             generator.initialize(ECGenParameterSpec(ecCurve), random)
         } else {
