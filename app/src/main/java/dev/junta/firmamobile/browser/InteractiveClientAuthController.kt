@@ -130,6 +130,7 @@ internal class InteractiveClientAuthController<Owner : Any>(
 
     /** Called after unlock/lock/import and on return; it never approves a request. */
     fun refreshIdentity() {
+        if (pending == null && cachedFingerprint == null) return
         val identity = runCatching(identityProvider).getOrNull()
         downloadAuthorization?.let {
             if (identity == null || identity !== it.identity.get() || currentGeneration() != it.generation) {
@@ -140,11 +141,8 @@ internal class InteractiveClientAuthController<Owner : Any>(
                 runCatching { identity?.certificate?.checkValidity(java.util.Date.from(clock.instant())) }.isFailure)
         ) revokeCachedChoice()
         val current = pending ?: return
-        if (!ownedAndLive(current)) {
-            cancelPending()
-            return
-        }
-        publish(current, presentation(current.request, identity))
+        if (!ownedAndLive(current)) cancelPending()
+        else publish(current, presentation(current.request, identity))
     }
 
     fun confirm(token: UUID): Boolean {

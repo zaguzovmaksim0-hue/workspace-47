@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="afirma_save_review">Fitxategia zuk aukeratutako kokalekuan soilik gordeko da. Ez da ziurtagiririk edo gako pribaturik erabiliko. Erantzun-zerbitzaririk badago, eragiketaren egoera baino ez du jasoko.</string>
+    <string name="afirma_save_cancelled">Gordetzea bertan behera utzi da. Dokumentua ez da idatzi.</string>
+    <string name="afirma_save_failed">Ezin izan da gordetzea osatu. Aukeratutako kokalekuan fitxategi partzial bat egon daiteke. Ez da automatikoki berriro saiatuko.</string>
+</resources>

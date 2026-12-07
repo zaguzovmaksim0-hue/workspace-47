@@ -30,10 +30,20 @@ internal fun prepareRelayResultTransport(
     invocation: AfirmaServletInvocation,
     onExpected: () -> Unit = {},
 ): AfirmaResultTransport {
-    if (scope == null) return AfirmaServletTransport()
-    val servletOrigin = relayServletOrigin(invocation.storageUrl)
+    return prepareRelayResultTransport(store, scope, invocation.storageUrl, invocation.sessionId, onExpected)
+}
+
+internal fun prepareRelayResultTransport(
+    store: AfirmaRelayStore,
+    scope: AfirmaRelayStore.Scope?,
+    endpoint: URI?,
+    sessionId: String?,
+    onExpected: () -> Unit = {},
+): AfirmaResultTransport {
+    if (scope == null || endpoint == null || sessionId == null) return AfirmaServletTransport()
+    val servletOrigin = relayServletOrigin(endpoint)
     if (servletOrigin != null && store.isBlocked(scope, servletOrigin)) {
-        check(store.expectResult(scope, invocation.sessionId))
+        check(store.expectResult(scope, sessionId))
         onExpected()
     }
     return RelayResultTransport(store, scope, AfirmaServletTransport())

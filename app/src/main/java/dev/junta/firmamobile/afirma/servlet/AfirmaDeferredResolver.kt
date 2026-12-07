@@ -72,6 +72,7 @@ internal class AfirmaDeferredResolver(
     private fun acceptedInvocation(result: AfirmaServletParseResult): AfirmaServletInvocation {
         if (result is AfirmaServletParseResult.Accepted) return result.invocation
         if (result is AfirmaServletParseResult.Deferred) result.invocation.close()
+        if (result is AfirmaServletParseResult.Save) result.invocation.close()
         throw AfirmaRetrievalException(
             if (result is AfirmaServletParseResult.Invalid) AfirmaRetrievalProblem.INVALID
             else AfirmaRetrievalProblem.UNSUPPORTED,

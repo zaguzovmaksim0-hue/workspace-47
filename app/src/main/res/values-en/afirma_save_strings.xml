@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="afirma_save_review">The file will be saved only to the location you choose. No certificate or private key will be used. If a reply server is specified, it will receive only the operation status.</string>
+    <string name="afirma_save_cancelled">Save cancelled. The document was not written.</string>
+    <string name="afirma_save_failed">Saving could not be completed. The selected location may contain a partial file. No automatic retry will occur.</string>
+</resources>

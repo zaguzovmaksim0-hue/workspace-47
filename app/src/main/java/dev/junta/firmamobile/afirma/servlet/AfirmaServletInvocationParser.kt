@@ -36,7 +36,10 @@ internal object AfirmaServletInvocationParser {
     private fun parseUri(rawUri: String, source: String?, external: ExternalAfirmaContext?): AfirmaServletParseResult {
             val uri = URI(rawUri)
             if (!hasProtocolAuthority(uri) || !hasProtocolPath(uri)) invalid("invalid_protocol_uri")
-            val op = when (uri.host?.lowercase(Locale.ROOT)) {
+            val host = uri.host?.lowercase(Locale.ROOT)
+            if (host == "save") return parseSaveUri(rawUri, uri, source)
+            val op = when (host) {
+                "signandsave" -> unsupported("signandsave_not_implemented")
                 "sign" -> AfirmaServletOperation.SIGN
                 "cosign" -> AfirmaServletOperation.COSIGN
                 "countersign" -> AfirmaServletOperation.COUNTERSIGN
@@ -47,6 +50,53 @@ internal object AfirmaServletInvocationParser {
             }
             val values = parameters(uri.rawQuery ?: invalid("missing_parameters"))
             return build(op, source, values, allowIndirect = true, external = external)
+    }
+
+    private fun parseSaveUri(rawUri: String, uri: URI, source: String?): AfirmaServletParseResult {
+        if (source == null) unsupported("external_save_not_implemented")
+        if (rawUri.length > AfirmaSaveInvocation.MAX_URI_CHARS) invalid("save_uri_size")
+        return parseSave(source, parameters(uri.rawQuery ?: invalid("missing_parameters"), save = true))
+    }
+
+    private fun parseSave(source: String, values: Map<String, String>): AfirmaServletParseResult {
+        if (values.keys.any { it !in AfirmaSaveInvocation.PARAMETERS }) invalid("save_parameter_not_implemented")
+        if (values["op"]?.equals("save", true) == false) invalid("conflicting_operation")
+        val protocol = AfirmaSaveProtocol.parse(values["ver"], values["v"]) ?: invalid("save_protocol_version")
+        val id = values["id"]
+        val storage = values["stservlet"]?.let(::checkedEndpoint)
+        if ((id == null) != (storage == null) || id != null && !SESSION_ID.matches(id)) invalid("invalid_save_reply")
+        validateSaveMetadata(values, storage != null)
+        val details = AfirmaSaveDetails.create(source, storage, values)
+        val data = strictBase64(values["dat"] ?: invalid("missing_save_data"), AfirmaSaveInvocation.MAX_BYTES)
+        return try {
+            AfirmaServletParseResult.Save(AfirmaSaveInvocation(details, id, storage, data, protocol))
+        } finally { data.fill(0) }
+    }
+
+    /** AutoScript includes symmetric relay metadata even for unencrypted inline dat.
+     * Validate it but do not retain it or create a signing operation. */
+    private fun validateSaveMetadata(values: Map<String, String>, hasReply: Boolean) {
+        if (values["mcv"].isNullOrBlank().not()) invalid("minimum_client_not_supported")
+        if (values["jvc"]?.matches(Regex("[0-9]{1,10}")) == false) invalid("invalid_client_version")
+        if (values["appname"]?.let { it.length > MAX_SAVE_APP_NAME || it.any(Char::isISOControl) } == true)
+            invalid("invalid_app_name")
+        if (values["aw"]?.equals("false", true) == false) invalid("active_wait_not_supported")
+        if (values["dlgload"]?.lowercase(Locale.ROOT)?.let { it !in setOf("true", "false") } == true)
+            invalid("invalid_boolean_metadata")
+        validateSaveRelayCipher(values, hasReply)
+    }
+
+    private fun validateSaveRelayCipher(values: Map<String, String>, hasReply: Boolean) {
+        val key = values["key"]
+        val cipher = values["cipher"]
+        if (!hasReply && (key != null || cipher != null)) invalid("cipher_without_reply")
+        if (key != null && (key.length != 8 || key.any { it.code !in 0x20..0x7e }))
+            invalid("invalid_legacy_key")
+        cipher?.let {
+            val fields = cipherFields(it)
+            validateCipher(fields, key)
+            cipherParameters(fields).close()
+        }
     }
 
     private fun hasProtocolAuthority(uri: URI): Boolean =
@@ -563,7 +613,7 @@ internal object AfirmaServletInvocationParser {
         return endpoint
     }
 
-    private fun parameters(query: String): Map<String, String> {
+    private fun parameters(query: String, save: Boolean = false): Map<String, String> {
         val values = linkedMapOf<String, String>()
         var position = 0
         while (position <= query.length) {
@@ -573,7 +623,8 @@ internal object AfirmaServletInvocationParser {
             val separator = query.indexOf('=', position).takeIf { it in position until end } ?: end
             val key = decodeComponent(query.substring(position, separator))
             if (!NAME.matches(key)) invalid("invalid_parameter_name")
-            val value = if (separator == end) "" else decodeComponent(query.substring(separator + 1, end), key)
+            val value = if (separator == end) "" else
+                decodeComponent(query.substring(separator + 1, end), key, save && key == "filename")
             if (values.put(key, value) != null) invalid("duplicate_parameter")
             position = end + 1
         }
@@ -597,12 +648,12 @@ internal object AfirmaServletInvocationParser {
     internal fun hasParameterControl(name: String, value: String): Boolean =
         value.any { it.isISOControl() && !(name in PAYLOAD_FIELDS && it in "\r\n") }
 
-    private fun decodeComponent(value: String, name: String = ""): String {
+    private fun decodeComponent(value: String, name: String = "", allowControls: Boolean = false): String {
         if (value.none { it == '%' || it.code !in 0x20..0x7e }) return value
         val content = percentDecodedBytes(value)
         return try {
             val decoded = decodeUtf8(content)
-            if (hasParameterControl(name, decoded)) invalid("parameter_control")
+            if (!allowControls && hasParameterControl(name, decoded)) invalid("parameter_control")
             decoded
         } finally { content.fill(0) }
     }
@@ -654,6 +705,7 @@ internal object AfirmaServletInvocationParser {
     private class UnsupportedInput(val code: String) : RuntimeException()
     private fun invalid(code: String): Nothing = throw InvalidInput(code)
     private fun unsupported(code: String): Nothing = throw UnsupportedInput(code)
+    private const val MAX_SAVE_APP_NAME = 256
     private const val MAX_CIPHER_CONFIG_BYTES = 4096
     private const val MAX_AES_KEY_BYTES = 32
     private const val AES_IV_BYTES = 16

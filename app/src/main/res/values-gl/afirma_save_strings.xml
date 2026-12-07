@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="afirma_save_review">O ficheiro gardarase só na localización que escollas. Non se usará ningún certificado nin clave privada. Se hai un servidor de resposta, só recibirá o estado da operación.</string>
+    <string name="afirma_save_cancelled">Cancelouse o gardado. Non se escribiu o documento.</string>
+    <string name="afirma_save_failed">Non se puido completar o gardado. A localización elixida pode conter un ficheiro parcial. Non se repetirá automaticamente.</string>
+</resources>

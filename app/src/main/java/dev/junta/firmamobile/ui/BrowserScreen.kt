@@ -7,6 +7,9 @@ import android.webkit.WebView
 import android.os.Handler
 import android.os.Looper
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import kotlinx.coroutines.flow.first
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Box
@@ -68,6 +71,7 @@ import dev.junta.firmamobile.afirma.servlet.AfirmaFallbackController
 import dev.junta.firmamobile.afirma.servlet.AfirmaFallbackPrompt
 import dev.junta.firmamobile.afirma.servlet.AfirmaConsentPrompt
 import dev.junta.firmamobile.afirma.servlet.AfirmaConsentPhase
+import dev.junta.firmamobile.afirma.servlet.AfirmaSaveInvocation
 import dev.junta.firmamobile.afirma.servlet.AfirmaServletInvocationParser
 import dev.junta.firmamobile.afirma.servlet.AfirmaServletParseResult
 import dev.junta.firmamobile.afirma.servlet.NativeAfirmaOperation
@@ -488,6 +492,25 @@ fun BrowserScreen(
             activePopup == null && !popupClearLease.preserving &&
             (clientCertPreferenceState != ClientCertPreferenceBarrierState.IDLE || clientAuthPreparing)
 
+    val nativeSave = remember(context, lifecycleOwner) {
+        NativeAfirmaSaveFlow(nativeAfirmaScope, context.contentResolver) {
+            !externalAfirmaActive() && activePopup == null &&
+                lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+        }
+    }
+    val nativeSavePicker = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
+        nativeAfirmaScope.launch {
+            lifecycleOwner.lifecycle.currentStateFlow.first { it.isAtLeast(Lifecycle.State.RESUMED) }
+            nativeSave.pickerResult(uri)
+        }
+    }
+    DisposableEffect(nativeSave, selectedServiceId, validatedEntryUrl) {
+        onDispose { nativeSave.invalidate() }
+    }
+    LaunchedEffect(nativeSave, nativeSave.pending) {
+        while (nativeSave.pending != null) { delay(1_000); nativeSave.tick() }
+    }
+
     val nativeAdmission = remember { NativeAfirmaAdmission<WebView>() }
     val nativeDocumentGate = remember { NativeAfirmaDocumentGate<WebView>() }
     val nativePreparationJob = remember { AtomicReference<Job?>() }
@@ -511,7 +534,7 @@ fun BrowserScreen(
             BrowserOperation.LEGACY_AFIRMA.takeIf { pendingRequest != null },
             BrowserOperation.INTERACTIVE_CLIENT_AUTH.takeIf { interactivePrompt != null },
             BrowserOperation.NATIVE_PREPARING.takeIf { preparing },
-            BrowserOperation.NATIVE_AFIRMA.takeIf { nativeAfirma.hasPending },
+            BrowserOperation.NATIVE_AFIRMA.takeIf { nativeAfirma.hasPending || nativeSave.hasPending },
             BrowserOperation.NATIVE_FALLBACK.takeIf { nativeFallback.hasPending },
             BrowserOperation.RETRIEVAL.takeIf { retrievalPending },
             BrowserOperation.CLIENT_AUTH_PREPARATION.takeIf { clientAuthPreparing },
@@ -660,6 +683,33 @@ fun BrowserScreen(
         return outcome
     }
 
+    fun offerNativeSave(
+        token: NativeAfirmaAdmission.Reservation<WebView>,
+        page: String,
+        request: AfirmaSaveInvocation,
+    ): Boolean {
+        val scope = relayScopeFor(token.epoch, page)
+        var expected = false
+        val initialTransport = try {
+            prepareRelayResultTransport(afirmaRelayStore, scope, request.replyEndpoint, request.replySession) {
+                expected = true
+            }
+        } catch (_: Exception) {
+            request.close()
+            return false
+        }
+        val offered = nativeSave.offer(request, current = {
+            nativeDocumentCurrent(token.owner, token.epoch, page)
+        }, transport = {
+            if (expected) initialTransport else
+                prepareRelayResultTransport(afirmaRelayStore, scope, request.replyEndpoint, request.replySession)
+        })
+        if (!offered && expected && scope != null) {
+            request.replySession?.let { afirmaRelayStore.withdraw(scope, it) }
+        }
+        return offered
+    }
+
     fun admitParsedNative(
         token: NativeAfirmaAdmission.Reservation<WebView>,
         uri: String,
@@ -671,6 +721,7 @@ fun BrowserScreen(
         val transaction = when (parsed) {
             is AfirmaServletParseResult.Accepted -> parsed.invocation.sessionId
             is AfirmaServletParseResult.Deferred -> parsed.invocation.expectedResponseId
+            is AfirmaServletParseResult.Save -> parsed.invocation.replySession
             else -> null
         }
         val result = nativeAdmission.reserve(
@@ -683,6 +734,7 @@ fun BrowserScreen(
                 when (parsed) {
                     is AfirmaServletParseResult.Accepted -> parsed.invocation.close()
                     is AfirmaServletParseResult.Deferred -> parsed.invocation.close()
+                    is AfirmaServletParseResult.Save -> parsed.invocation.close()
                     else -> Unit
                 }
                 result
@@ -690,6 +742,7 @@ fun BrowserScreen(
             parsed is AfirmaServletParseResult.Accepted -> prepareNativeAfirma(token, page, parsed.invocation)
             else -> try {
                 val accepted = when (parsed) {
+                    is AfirmaServletParseResult.Save -> offerNativeSave(token, page, parsed.invocation)
                     is AfirmaServletParseResult.Deferred -> {
                         nativeRetrievalSource.set(token)
                         nativeRetrieval.offer(token.owner, token.epoch, parsed.invocation)
@@ -733,6 +786,7 @@ fun BrowserScreen(
         closePopup()
         nativeRetrieval.invalidate()
         nativeAfirma.invalidate()
+        nativeSave.invalidate()
         nativeFallback.invalidate()
         check(navigationEpoch.longValue != Long.MAX_VALUE)
         interactiveClientAuth.onNavigation(
@@ -1115,6 +1169,7 @@ fun BrowserScreen(
                 cancelNativePreparation()
                 nativeRetrieval.invalidate()
                 nativeAfirma.invalidate()
+                nativeSave.invalidate()
                 nativeFallback.invalidate()
                 interactiveClientAuth.cancelPending()
                 if (error == BrowserErrorCode.SSL_ERROR || error == BrowserErrorCode.SAFE_BROWSING) {
@@ -1371,6 +1426,7 @@ fun BrowserScreen(
             { nativeAdmission.clear() },
             { nativeConsentSource.set(null) },
             { nativeRetrievalSource.set(null) },
+            { nativeSave.invalidate() },
             { nativeRetrieval.invalidate() },
             { nativeAfirma.invalidate() },
             { nativeFallback.invalidate() },
@@ -1439,6 +1495,7 @@ fun BrowserScreen(
                 { cancelNativePreparation() },
                 { nativeRetrieval.invalidate() },
                 { nativeAfirma.invalidate() },
+                { nativeSave.invalidate() },
                 { nativeFallback.invalidate() },
                 { interactiveClientAuth.close() },
                 { if (popupFrame == null) abandonClientAuth() },
@@ -1472,6 +1529,7 @@ fun BrowserScreen(
                 val expectedReturn = popupStack.externalReturn.onStop(currentMayRetainExternalReturn)
                 if (!expectedReturn) closePopup()
                 cancelNativePreparation()
+                nativeSave.onBackground()
                 nativeRetrieval.onBackground()
                 nativeAfirma.onBackground(expectedReturn)
                 interactiveClientAuth.onBackground(expectedReturn)
@@ -1498,7 +1556,8 @@ fun BrowserScreen(
                 nativeRetrieval.onForeground()
                 nativeAfirma.onForeground(returnStillValid)
                 interactiveClientAuth.onForeground(returnStillValid)
-                val sameIdentity = retainedFingerprint == currentIdentityProvider()?.let(::certificateSelectionFingerprint)
+                val sameIdentity = !retainedLegacyState ||
+                    retainedFingerprint == currentIdentityProvider()?.let(::certificateSelectionFingerprint)
                 val grantLive = clientAuthGrant?.authorized?.isExpiredOrInvalid() != true &&
                     pendingInPlaceClientAuth?.authorized?.isExpiredOrInvalid() != true &&
                     pendingClientAuthTarget?.isExpiredOrInvalid() != true
@@ -1679,7 +1738,7 @@ fun BrowserScreen(
                                     !externalAfirmaActive() && webViewRef.get() === webView &&
                                     lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
                                     !certificatePanelVisible && currentSigningState is SigningUiState.Idle &&
-                                    !nativeAdmission.isPreparing && !nativeAfirma.hasPending &&
+                                    !nativeAdmission.isPreparing && !nativeAfirma.hasPending && !nativeSave.hasPending &&
                                     !nativeFallback.hasPending && !nativeRetrieval.hasPending &&
                                     interactivePrompt == null && pendingRequest == null && pendingCertificateSelection == null &&
                                     pendingInPlaceClientAuth == null && pendingClientAuthTarget == null &&
@@ -1993,7 +2052,7 @@ fun BrowserScreen(
                                                 pendingClientAuthTarget == null &&
                                                 clientAuthGrant == null &&
                                                 nativeBarrierClear() && !nativeAdmission.isPreparing &&
-                                                !nativeAfirma.hasPending &&
+                                                !nativeAfirma.hasPending && !nativeSave.hasPending &&
                                                 !externalAfirmaActive() &&
                                                 !nativeFallback.hasPending && !nativeRetrieval.hasPending
                                         if (!canOwnRequest) {
@@ -2248,6 +2307,10 @@ fun BrowserScreen(
     }
 
     if (!certificatePanelVisible) {
+        NativeAfirmaSaveDialog(nativeSave) { filename ->
+            try { nativeSavePicker.launch(filename) }
+            catch (_: Exception) { nativeSave.pickerResult(null, failed = true) }
+        }
         nativeRetrievalPrompt?.let { prompt ->
             AfirmaRetrievalDialog(prompt,
                 onCancel = { nativeRetrieval.cancel(prompt.token) },
