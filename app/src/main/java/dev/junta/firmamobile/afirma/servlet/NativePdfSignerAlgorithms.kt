@@ -17,6 +17,9 @@ internal object NativePdfSignerAlgorithms {
             "1.2.840.113549.1.1.11" -> algorithm.takeIf { it == SigningAlgorithm.SHA256_WITH_RSA }
             "1.2.840.113549.1.1.12" -> algorithm.takeIf { it == SigningAlgorithm.SHA384_WITH_RSA }
             "1.2.840.113549.1.1.13" -> algorithm.takeIf { it == SigningAlgorithm.SHA512_WITH_RSA }
+            "1.2.840.10045.4.3.2" -> SigningAlgorithm.SHA256_WITH_ECDSA.takeIf { algorithm == SigningAlgorithm.SHA256_WITH_RSA }
+            "1.2.840.10045.4.3.3" -> SigningAlgorithm.SHA384_WITH_ECDSA.takeIf { algorithm == SigningAlgorithm.SHA384_WITH_RSA }
+            "1.2.840.10045.4.3.4" -> SigningAlgorithm.SHA512_WITH_ECDSA.takeIf { algorithm == SigningAlgorithm.SHA512_WITH_RSA }
             else -> null
         }
     }

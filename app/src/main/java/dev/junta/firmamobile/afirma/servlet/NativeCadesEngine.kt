@@ -6,6 +6,8 @@ import org.bouncycastle.cms.jcajce.JcaSimpleSignerInfoVerifierBuilder
 import java.security.cert.X509Certificate
 
 import dev.junta.firmamobile.certificate.UnlockedIdentity
+import dev.junta.firmamobile.signing.acceptsCertificate
+import dev.junta.firmamobile.signing.ecAlgorithm
 import java.security.MessageDigest
 import java.security.Provider
 import java.security.SecureRandom
@@ -137,7 +139,8 @@ internal class NativeCadesEngine(
                     ),
                 )
             }
-            val generated = generator.generate(CMSProcessableByteArray(contentCopy), !detached).encoded
+            val signedData = generator.generate(CMSProcessableByteArray(contentCopy), !detached)
+            val generated = if (algorithm.ecAlgorithm() == null) signedData.encoded else signedData.getEncoded("DER")
             encodedSignature = generated
             if (generated.size > maxOutputBytes) {
                 return LocalSignatureResult.Failure(LocalSignatureError.OUTPUT_TOO_LARGE)
@@ -190,21 +193,27 @@ internal class NativeCadesEngine(
         val signer = signed.signerInfos.signers.singleOrNull() ?: return false
         val expectedDigest = when (algorithm) {
             SigningAlgorithm.SHA1_WITH_RSA -> "1.3.14.3.2.26"
-            SigningAlgorithm.SHA256_WITH_RSA -> "2.16.840.1.101.3.4.2.1"
-            SigningAlgorithm.SHA384_WITH_RSA -> "2.16.840.1.101.3.4.2.2"
-            SigningAlgorithm.SHA512_WITH_RSA -> "2.16.840.1.101.3.4.2.3"
+            SigningAlgorithm.SHA256_WITH_RSA, SigningAlgorithm.SHA256_WITH_ECDSA -> "2.16.840.1.101.3.4.2.1"
+            SigningAlgorithm.SHA384_WITH_RSA, SigningAlgorithm.SHA384_WITH_ECDSA -> "2.16.840.1.101.3.4.2.2"
+            SigningAlgorithm.SHA512_WITH_RSA, SigningAlgorithm.SHA512_WITH_ECDSA -> "2.16.840.1.101.3.4.2.3"
         }
         // BC 1.85 emits digest-specific rsa signature identifiers for SHA-2;
         // rsaEncryption remains valid CMS encoding. Never accept an identifier
         // for another digest merely because the key happens to be RSA.
-        val expectedRsaSignature = when (algorithm) {
+        val expectedSignature = when (algorithm) {
             SigningAlgorithm.SHA1_WITH_RSA -> "1.2.840.113549.1.1.5"
             SigningAlgorithm.SHA256_WITH_RSA -> "1.2.840.113549.1.1.11"
+            SigningAlgorithm.SHA256_WITH_ECDSA -> "1.2.840.10045.4.3.2"
             SigningAlgorithm.SHA384_WITH_RSA -> "1.2.840.113549.1.1.12"
+            SigningAlgorithm.SHA384_WITH_ECDSA -> "1.2.840.10045.4.3.3"
             SigningAlgorithm.SHA512_WITH_RSA -> "1.2.840.113549.1.1.13"
+            SigningAlgorithm.SHA512_WITH_ECDSA -> "1.2.840.10045.4.3.4"
         }
         if (signer.digestAlgOID != expectedDigest ||
-            signer.encryptionAlgOID !in setOf("1.2.840.113549.1.1.1", expectedRsaSignature)
+            !algorithm.acceptsCertificate(certificate) ||
+            (signer.encryptionAlgOID != expectedSignature &&
+                (algorithm.ecAlgorithm() != null || signer.encryptionAlgOID != "1.2.840.113549.1.1.1")) ||
+            (algorithm.ecAlgorithm() != null && signer.toASN1Structure().digestEncryptionAlgorithm.parameters != null)
         ) return false
         val expectedCertificate = JcaX509CertificateHolder(certificate)
         if (!signer.sid.match(expectedCertificate)) return false
@@ -229,9 +238,9 @@ internal class NativeCadesEngine(
     companion object {
         internal fun digestOid(algorithm: SigningAlgorithm): String = when (algorithm) {
             SigningAlgorithm.SHA1_WITH_RSA -> "1.3.14.3.2.26"
-            SigningAlgorithm.SHA256_WITH_RSA -> "2.16.840.1.101.3.4.2.1"
-            SigningAlgorithm.SHA384_WITH_RSA -> "2.16.840.1.101.3.4.2.2"
-            SigningAlgorithm.SHA512_WITH_RSA -> "2.16.840.1.101.3.4.2.3"
+            SigningAlgorithm.SHA256_WITH_RSA, SigningAlgorithm.SHA256_WITH_ECDSA -> "2.16.840.1.101.3.4.2.1"
+            SigningAlgorithm.SHA384_WITH_RSA, SigningAlgorithm.SHA384_WITH_ECDSA -> "2.16.840.1.101.3.4.2.2"
+            SigningAlgorithm.SHA512_WITH_RSA, SigningAlgorithm.SHA512_WITH_ECDSA -> "2.16.840.1.101.3.4.2.3"
         }
         const val MAX_INPUT_BYTES = NativeAfirmaLimits.DOCUMENT_BYTES
         const val MAX_OUTPUT_BYTES = NativeAfirmaLimits.CADES_OUTPUT_BYTES

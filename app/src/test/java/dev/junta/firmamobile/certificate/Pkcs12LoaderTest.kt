@@ -103,8 +103,8 @@ class Pkcs12LoaderTest {
     }
 
     @Test
-    fun acceptsP256AndP384EcIdentities() = runTest {
-        for (curve in listOf("secp256r1", "secp384r1")) {
+    fun acceptsP256P384AndP521EcIdentities() = runTest {
+        for (curve in listOf("secp256r1", "secp384r1", "secp521r1")) {
             val result = load(TestCertificateFactory.ecIdentity(curve))
             assertTrue(curve, result is CertificateLoadResult.Success)
             val identity = (result as CertificateLoadResult.Success).identity
@@ -117,7 +117,7 @@ class Pkcs12LoaderTest {
     fun rejectsEcPrivateKeyOutsideTheAllowedCurves() = runTest {
         assertFailure(
             CertificateErrorCode.UNSUPPORTED_KEY_TYPE,
-            load(TestCertificateFactory.ecIdentity("secp521r1")),
+            load(TestCertificateFactory.ecIdentity("secp256k1")),
         )
     }
 

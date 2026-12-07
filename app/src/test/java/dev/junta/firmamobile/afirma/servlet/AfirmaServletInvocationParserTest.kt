@@ -66,7 +66,7 @@ class AfirmaServletInvocationParserTest {
         unsupported(sign(mapOf("mcv" to "99.0")))
         unsupported(sign(mapOf("stickycert" to "true")))
         unsupported(sign(mapOf("unknown" to "value")))
-        unsupported(sign(mapOf("algorithm" to "SHA256withECDSA")))
+        unsupported(sign(mapOf("algorithm" to "SHA1withECDSA")))
         unsupported(sign(mapOf("format" to "XAdES-T")))
     }
 

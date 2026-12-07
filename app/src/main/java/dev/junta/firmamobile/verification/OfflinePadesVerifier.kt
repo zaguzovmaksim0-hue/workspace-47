@@ -5,6 +5,9 @@ import com.tom_roush.pdfbox.pdmodel.PDDocument
 import dev.junta.firmamobile.afirma.servlet.NativePdfRevisionRange
 import dev.junta.firmamobile.afirma.servlet.NativePdfSignatureHistory
 import dev.junta.firmamobile.signing.BundledBouncyCastle
+import dev.junta.firmamobile.signing.acceptsCertificate
+import dev.junta.firmamobile.signing.ecAlgorithm
+import dev.junta.firmamobile.afirma.servlet.NativePdfSignerAlgorithms
 import dev.junta.firmamobile.afirma.servlet.NativeAfirmaLimits
 import org.bouncycastle.asn1.ASN1InputStream
 import org.bouncycastle.asn1.pkcs.PKCSObjectIdentifiers
@@ -96,8 +99,11 @@ internal object OfflinePadesVerifier {
                 attribute.attrValues.getObjectAt(0), certificate, setOf(signer.digestAlgOID),
             )
         }
-        val publicKey = JcaX509CertificateConverter().setProvider(BundledBouncyCastle.provider)
-            .getCertificate(certificate).publicKey
+        val algorithm = checkNotNull(NativePdfSignerAlgorithms.fromOids(signer.digestAlgOID, signer.encryptionAlgOID))
+        val leaf = JcaX509CertificateConverter().setProvider(BundledBouncyCastle.provider).getCertificate(certificate)
+        require(algorithm.acceptsCertificate(leaf))
+        require(algorithm.ecAlgorithm() == null || signer.toASN1Structure().digestEncryptionAlgorithm.parameters == null)
+        val publicKey = leaf.publicKey
         signer.verify(JcaSimpleSignerInfoVerifierBuilder().setProvider(BundledBouncyCastle.provider).build(publicKey))
     }.getOrDefault(false)
 }

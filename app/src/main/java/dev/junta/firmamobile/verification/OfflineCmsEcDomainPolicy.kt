@@ -26,6 +26,8 @@ internal object OfflineCmsEcDomainPolicy {
                 digestOid == NISTObjectIdentifiers.id_sha256.getId() -> "secp256r1"
             signatureOid == X9ObjectIdentifiers.ecdsa_with_SHA384.getId() &&
                 digestOid == NISTObjectIdentifiers.id_sha384.getId() -> "secp384r1"
+            signatureOid == X9ObjectIdentifiers.ecdsa_with_SHA512.getId() &&
+                digestOid == NISTObjectIdentifiers.id_sha512.getId() -> "secp521r1"
             else -> throw OfflineCmsUnsupportedProfileException()
         }
     }

@@ -34,7 +34,7 @@ class NativeBatchDescriptorTest {
         for (key in listOf("\"datareference\":\"YWJj\",", "\"algorithm\":\"SHA256\",", "\"format\":\"CAdES\",")) {
             assertNull(key, NativeBatchDescriptor.parse(json(1).replace(key, "").toByteArray(), true))
         }
-        assertNull(NativeBatchDescriptor.parse(json(1).replace("SHA256", "SHA256withECDSA").toByteArray(), true))
+        assertNull(NativeBatchDescriptor.parse(json(1).replace("SHA256", "SHA1withECDSA").toByteArray(), true))
     }
     @Test fun xmlDtdAndUnknownFieldsAreRejected() {
         assertNull(NativeBatchDescriptor.parse("<!DOCTYPE signbatch><signbatch/>".toByteArray(), false))

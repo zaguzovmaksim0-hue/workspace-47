@@ -106,6 +106,8 @@ internal object OfflineCmsAlgorithmPolicy {
                 digestOid == NISTObjectIdentifiers.id_sha256.getId()
             X9ObjectIdentifiers.ecdsa_with_SHA384.getId() ->
                 digestOid == NISTObjectIdentifiers.id_sha384.getId()
+            X9ObjectIdentifiers.ecdsa_with_SHA512.getId() ->
+                digestOid == NISTObjectIdentifiers.id_sha512.getId()
             else -> false
         }
     }

@@ -83,12 +83,19 @@ internal class NativeMultiPhaseOperation(
             } ?: 0 else 0)
         } finally { bytes.fill(0) }
     }
+    private val keyCheck = NativeIdentityKeyCheck()
+
+    override fun detailsForIdentity(identity: UnlockedIdentity): AfirmaConsentDetails =
+        details.copy(algorithm = invocation.resolveAlgorithm(identity.certificate)?.let {
+            with(NativeTriphaseCodec) { it.wireName() }
+        })
+
     override fun certificateCompatible(identity: UnlockedIdentity): Boolean = runCatching {
         if (!invocation.matchesCertificate(identity.certificate)) return@runCatching false
         identity.certificate.checkValidity(Date.from(clock.instant()))
         val usage = identity.certificate.keyUsage
-        identity.certificate.publicKey.algorithm.equals("RSA", true) &&
-            (usage == null || usage.getOrElse(0) { false } || usage.getOrElse(1) { false })
+        (usage == null || usage.getOrElse(0) { false } || usage.getOrElse(1) { false }) &&
+            invocation.resolveAlgorithm(identity.certificate)?.let { keyCheck.accepts(identity, it) } == true
     }.getOrDefault(false)
 
     override suspend fun execute(identity: UnlockedIdentity, authorizeUpload: suspend () -> Unit): AfirmaDeliveryResult =
@@ -103,7 +110,7 @@ internal class NativeMultiPhaseOperation(
         suspend fun checkOwner() { currentCoroutineContext().ensureActive(); check(!closed); checkpoint(); check(!closed && certificateCompatible(identity)) }
         try {
             checkOwner()
-            val algorithm = checkNotNull(invocation.algorithm)
+            val algorithm = checkNotNull(invocation.resolveAlgorithm(identity.certificate)) { "Unsupported certificate/digest combination" }
             val certificate = identity.certificate.encoded
             try {
                 val certEncoded = cipher?.encode(certificate) ?: if (remote.batch != null && remote.needCertificate) {
@@ -113,14 +120,17 @@ internal class NativeMultiPhaseOperation(
                 }
                 val result: ByteArray
                 if (remote.localBatch) {
-                    result = localBatch(payload, identity, ::checkOwner)
+                    result = localBatch(payload, identity, algorithm, ::checkOwner)
                     checkOwner(); authorizeUpload()
                 } else if (remote.batch != null) {
                     val batch = remote.batch
                     val label = if (batch.json) "json" else "xml"
                     val certs = identity.chain.ifEmpty { listOf(identity.certificate) }.joinToString(";") { url64(it.encoded) }
                     checkOwner()
-                    val preBytes = services.exchange(checkNotNull(remote.preUrl), mapOf(label to url64(payload), "certs" to certs)).use { it.take() }
+                    val descriptor = batch.resolvedPayload(payload, algorithm)
+                    val preBytes = try {
+                        services.exchange(checkNotNull(remote.preUrl), mapOf(label to url64(descriptor), "certs" to certs)).use { it.take() }
+                    } finally { descriptor.fill(0) }
                     val pre = try { NativeBatchProtocol.pre(preBytes, batch) } finally { preBytes.fill(0) }
                     if (pre.session == null || batch.stopOnError && pre.errors.isNotEmpty()) {
                         val outcomes = batch.items.map { item -> pre.errors.singleOrNull { it.id == item.id } ?: NativeBatchProtocol.Outcome(item.id, "SKIPPED") }
@@ -133,7 +143,10 @@ internal class NativeMultiPhaseOperation(
                         // POST. Repeated counter-signature targets share an ID.
                         val signedIds = signed.signs.map { it.id }.toSet()
                         val td = if (batch.json) NativeTriphaseCodec.encodeJson(signed) else checkNotNull(NativeTriphaseXml.encode(signed))
-                        val postDescriptor = if (batch.json) NativeBatchProtocol.descriptorForPost(payload, pre.errors) else payload.copyOf()
+                        val resolved = batch.resolvedPayload(payload, algorithm)
+                        val postDescriptor = try {
+                            if (batch.json) NativeBatchProtocol.descriptorForPost(resolved, pre.errors) else resolved.copyOf()
+                        } finally { resolved.fill(0) }
                         try {
                             checkOwner(); authorizeUpload(); checkOwner(); postStarted = true
                             result = services.exchange(checkNotNull(remote.postUrl), mapOf(label to url64(postDescriptor), "certs" to certs, "tridata" to url64(td))).use { it.take() }
@@ -201,7 +214,8 @@ internal class NativeMultiPhaseOperation(
         } finally { payload.fill(0); cipher?.close() }
     }
 
-    private suspend fun localBatch(payload: ByteArray, identity: UnlockedIdentity, checkpoint: suspend () -> Unit): ByteArray {
+    private suspend fun localBatch(payload: ByteArray, identity: UnlockedIdentity,
+        algorithm: dev.junta.firmamobile.signing.SigningAlgorithm, checkpoint: suspend () -> Unit): ByteArray {
         val batch = checkNotNull(remote.batch); require(batch.json)
         val rows = mutableListOf<MutableMap<String, Any?>>()
         var failed = false
@@ -215,7 +229,7 @@ internal class NativeMultiPhaseOperation(
                     item.dataReference, NativeAfirmaLimits.DOCUMENT_BYTES,
                 )
                 val input = bytes
-                val signed = withContext(Dispatchers.Default) { signLocal(input, item, identity, batch.algorithm) }
+                val signed = withContext(Dispatchers.Default) { signLocal(input, item, identity, algorithm) }
                 check(signed is LocalSignatureResult.Success)
                 val encoded = signed.signature.use { it.withBytes { data -> Base64.getEncoder().encodeToString(data) } }
                 checkpoint()
@@ -269,6 +283,7 @@ internal class NativeMultiPhaseOperation(
     }
     override fun close() {
         closed = true
+        keyCheck.clear()
         invocation.close()
         batchReceipt = null
         pdfPreviews.values.forEach { it?.close() }

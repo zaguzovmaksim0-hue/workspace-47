@@ -1,6 +1,8 @@
 package dev.junta.firmamobile.afirma.servlet
 
 import dev.junta.firmamobile.certificate.UnlockedIdentity
+import dev.junta.firmamobile.signing.acceptsCertificate
+import dev.junta.firmamobile.signing.ecAlgorithm
 import dev.junta.firmamobile.signing.JcaLocalSignatureEngine
 import dev.junta.firmamobile.signing.LocalSignature
 import dev.junta.firmamobile.signing.LocalSignatureError
@@ -33,6 +35,9 @@ internal class NativeXadesEngine(private val clock: Clock = Clock.systemUTC()) {
         if (payload.isEmpty() || payload.size > MAX_INPUT) {
             return LocalSignatureResult.Failure(LocalSignatureError.INPUT_TOO_LARGE)
         }
+        if (!algorithm.acceptsCertificate(identity.certificate)) {
+            return LocalSignatureResult.Failure(LocalSignatureError.UNSUPPORTED_KEY)
+        }
         return try {
             identity.certificate.checkValidity(Date.from(clock.instant()))
             val chain = identity.chain.ifEmpty { listOf(identity.certificate) }
@@ -56,7 +61,7 @@ internal class NativeXadesEngine(private val clock: Clock = Clock.systemUTC()) {
         algorithm: SigningAlgorithm,
         options: NativeXadesOptions
     ): LocalSignatureResult = raw.use { signature ->
-        value.textContent = signature.withBytes { b64(it) }
+        value.textContent = signature.withBytes { b64(NativeXmlEcdsaEncoding.toXml(it, algorithm)) }
         val output = NativeSigningXml.serialize(document, MAX_OUTPUT)
         if (!verify(output, payload, certificate, algorithm, options)) {
             output.fill(0); LocalSignatureResult.Failure(LocalSignatureError.SIGNATURE_FAILED)
@@ -182,9 +187,12 @@ internal class NativeXadesEngine(private val clock: Clock = Clock.systemUTC()) {
                     decode(one(ref, DS, "DigestValue").textContent, MAX_DIGEST_BYTES)
                 ))
             }
+            require(algorithm.acceptsCertificate(certificate))
             val signatureValue = decode(one(signature, DS, "SignatureValue").textContent, MAX_SIGNATURE_BYTES)
             Signature.getInstance(algorithm.jcaName()).run {
-                initVerify(certificate.publicKey); update(NativeSigningXml.canonical(info)); verify(signatureValue)
+                initVerify(certificate.publicKey)
+                update(NativeSigningXml.canonical(info))
+                verify(NativeXmlEcdsaEncoding.toDer(signatureValue, algorithm))
             }
         } finally { dataBytes.fill(0) }
     }.getOrDefault(false)
@@ -322,29 +330,35 @@ internal class NativeXadesEngine(private val clock: Clock = Clock.systemUTC()) {
     private fun decode(value: String, limit: Int) = AfirmaServletInvocationParser.strictBase64(value, limit)
     private fun digest(value: ByteArray, alg: SigningAlgorithm) = MessageDigest.getInstance(when (alg) {
         SigningAlgorithm.SHA1_WITH_RSA -> "SHA-1"
-        SigningAlgorithm.SHA256_WITH_RSA -> "SHA-256"
-        SigningAlgorithm.SHA384_WITH_RSA -> "SHA-384"
-        SigningAlgorithm.SHA512_WITH_RSA -> "SHA-512"
+        SigningAlgorithm.SHA256_WITH_RSA, SigningAlgorithm.SHA256_WITH_ECDSA -> "SHA-256"
+        SigningAlgorithm.SHA384_WITH_RSA, SigningAlgorithm.SHA384_WITH_ECDSA -> "SHA-384"
+        SigningAlgorithm.SHA512_WITH_RSA, SigningAlgorithm.SHA512_WITH_ECDSA -> "SHA-512"
     }).digest(value)
     private fun externalId(payload: ByteArray) =
         "urn:sha256:" + MessageDigest.getInstance("SHA-256").digest(payload).joinToString("") { "%02x".format(it) }
     private fun digestUri(alg: SigningAlgorithm) = when (alg) {
         SigningAlgorithm.SHA1_WITH_RSA -> DS + "sha1"
-        SigningAlgorithm.SHA256_WITH_RSA -> SHA256_URI
-        SigningAlgorithm.SHA384_WITH_RSA -> "http://www.w3.org/2001/04/xmldsig-more#sha384"
-        SigningAlgorithm.SHA512_WITH_RSA -> "http://www.w3.org/2001/04/xmlenc#sha512"
+        SigningAlgorithm.SHA256_WITH_RSA, SigningAlgorithm.SHA256_WITH_ECDSA -> SHA256_URI
+        SigningAlgorithm.SHA384_WITH_RSA, SigningAlgorithm.SHA384_WITH_ECDSA -> "http://www.w3.org/2001/04/xmldsig-more#sha384"
+        SigningAlgorithm.SHA512_WITH_RSA, SigningAlgorithm.SHA512_WITH_ECDSA -> "http://www.w3.org/2001/04/xmlenc#sha512"
     }
     private fun signatureUri(alg: SigningAlgorithm) = when (alg) {
         SigningAlgorithm.SHA1_WITH_RSA -> DS + "rsa-sha1"
         SigningAlgorithm.SHA256_WITH_RSA -> "http://www.w3.org/2001/04/xmldsig-more#rsa-sha256"
+        SigningAlgorithm.SHA256_WITH_ECDSA -> "http://www.w3.org/2001/04/xmldsig-more#ecdsa-sha256"
         SigningAlgorithm.SHA384_WITH_RSA -> "http://www.w3.org/2001/04/xmldsig-more#rsa-sha384"
+        SigningAlgorithm.SHA384_WITH_ECDSA -> "http://www.w3.org/2001/04/xmldsig-more#ecdsa-sha384"
         SigningAlgorithm.SHA512_WITH_RSA -> "http://www.w3.org/2001/04/xmldsig-more#rsa-sha512"
+        SigningAlgorithm.SHA512_WITH_ECDSA -> "http://www.w3.org/2001/04/xmldsig-more#ecdsa-sha512"
     }
     private fun SigningAlgorithm.jcaName() = when (this) {
         SigningAlgorithm.SHA1_WITH_RSA -> "SHA1withRSA"
         SigningAlgorithm.SHA256_WITH_RSA -> "SHA256withRSA"
+        SigningAlgorithm.SHA256_WITH_ECDSA -> "SHA256withECDSA"
         SigningAlgorithm.SHA384_WITH_RSA -> "SHA384withRSA"
+        SigningAlgorithm.SHA384_WITH_ECDSA -> "SHA384withECDSA"
         SigningAlgorithm.SHA512_WITH_RSA -> "SHA512withRSA"
+        SigningAlgorithm.SHA512_WITH_ECDSA -> "SHA512withECDSA"
     }
     companion object {
         private const val MAX_SIGNATURE_BYTES = 16_384

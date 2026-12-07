@@ -382,22 +382,31 @@ internal object CadesDetachedCodec {
     private fun SigningAlgorithm.cadesJcaName(): String = when (this) {
         SigningAlgorithm.SHA1_WITH_RSA -> "SHA1withRSA"
         SigningAlgorithm.SHA256_WITH_RSA -> "SHA256withRSA"
+        SigningAlgorithm.SHA256_WITH_ECDSA -> error("ECDSA is unsupported in this RSA-only profile")
         SigningAlgorithm.SHA384_WITH_RSA -> "SHA384withRSA"
+        SigningAlgorithm.SHA384_WITH_ECDSA -> error("ECDSA is unsupported in this RSA-only profile")
         SigningAlgorithm.SHA512_WITH_RSA -> "SHA512withRSA"
+        SigningAlgorithm.SHA512_WITH_ECDSA -> error("ECDSA is unsupported in this RSA-only profile")
     }
 
     private fun SigningAlgorithm.digestOid(): String = when (this) {
         SigningAlgorithm.SHA1_WITH_RSA -> OID_SHA_1
         SigningAlgorithm.SHA256_WITH_RSA -> OID_SHA_256
+        SigningAlgorithm.SHA256_WITH_ECDSA -> error("ECDSA is unsupported in this RSA-only profile")
         SigningAlgorithm.SHA384_WITH_RSA -> OID_SHA_384
+        SigningAlgorithm.SHA384_WITH_ECDSA -> error("ECDSA is unsupported in this RSA-only profile")
         SigningAlgorithm.SHA512_WITH_RSA -> OID_SHA_512
+        SigningAlgorithm.SHA512_WITH_ECDSA -> error("ECDSA is unsupported in this RSA-only profile")
     }
 
     private fun SigningAlgorithm.signatureOid(): String = when (this) {
         SigningAlgorithm.SHA1_WITH_RSA -> "1.2.840.113549.1.1.5"
         SigningAlgorithm.SHA256_WITH_RSA -> "1.2.840.113549.1.1.11"
+        SigningAlgorithm.SHA256_WITH_ECDSA -> error("ECDSA is unsupported in this RSA-only profile")
         SigningAlgorithm.SHA384_WITH_RSA -> "1.2.840.113549.1.1.12"
+        SigningAlgorithm.SHA384_WITH_ECDSA -> error("ECDSA is unsupported in this RSA-only profile")
         SigningAlgorithm.SHA512_WITH_RSA -> "1.2.840.113549.1.1.13"
+        SigningAlgorithm.SHA512_WITH_ECDSA -> error("ECDSA is unsupported in this RSA-only profile")
     }
 
     private const val OID_SHA_1 = "1.3.14.3.2.26"

@@ -442,7 +442,7 @@ private const val ASN1_LENGTH_MASK = 0x7f
 private const val UNSIGNED_BYTE_MASK = 0xff
 private const val BITS_PER_BYTE = 8
 
-/** RSA, or an in-memory EC key on exactly P-256/P-384 checked with that curve's own digest. */
+/** RSA, or an in-memory EC key on exactly P-256/P-384/P-521 checked with that curve's own digest. */
 private fun keyMatchAlgorithm(
     privateKey: java.security.PrivateKey,
     certificate: X509Certificate,

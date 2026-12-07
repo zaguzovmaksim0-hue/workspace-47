@@ -23,7 +23,7 @@ class NativeOpaqueRsaKeyTest {
 
     @Test fun commonCadesUsesTheOpaqueKeysProviderForEveryDigestAndPackaging() = OpaqueRsaFixture.use { f ->
         val engine = NativeCadesEngine(clock = generalClockFor(f.identity))
-        for (algorithm in SigningAlgorithm.entries) for (detached in listOf(false, true)) {
+        for (algorithm in SigningAlgorithm.entries.filter { !it.name.endsWith("_ECDSA") }) for (detached in listOf(false, true)) {
             val result = engine.sign(DATA, f.identity, algorithm, detached)
             assertTrue("${algorithm.name}/detached=$detached: $result", result is LocalSignatureResult.Success)
             (result as LocalSignatureResult.Success).signature.use { signature ->
@@ -40,7 +40,7 @@ class NativeOpaqueRsaKeyTest {
     @Test fun reviewedCadesSignerAlsoKeepsTheOpaquePrivateKeyInsideItsProvider() = OpaqueRsaFixture.use { f ->
         val signer = BouncyCastleCadesSigner(clock = generalClockFor(f.identity))
         val verifier = NativeCadesEngine(clock = generalClockFor(f.identity))
-        for (algorithm in SigningAlgorithm.entries) {
+        for (algorithm in SigningAlgorithm.entries.filter { !it.name.endsWith("_ECDSA") }) {
             val result = signer.signDetached(DATA, f.identity, algorithm)
             assertTrue(result.toString(), result is LocalSignatureResult.Success)
             (result as LocalSignatureResult.Success).signature.use { signed ->

@@ -19,7 +19,7 @@ class NativeAfirmaOperationTest {
     @Test fun everySupportedModeAndDigestRoundTripsCertificateAndVerifiedSignature() = runBlocking {
         val identity = nonExportableSyntheticIdentity()
         val payload = "original synthetic signing bytes\u0000".toByteArray()
-        for (detached in listOf(true, false)) for (algorithm in SigningAlgorithm.entries) {
+        for (detached in listOf(true, false)) for (algorithm in SigningAlgorithm.entries.filter { !it.name.endsWith("_ECDSA") }) {
             val invocation = invocation(payload, algorithm, detached)
             var authorized = 0
             var wire: String? = null

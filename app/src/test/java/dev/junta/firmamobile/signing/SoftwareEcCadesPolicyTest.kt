@@ -46,7 +46,11 @@ class SoftwareEcCadesPolicyTest {
         for (selected in SoftwareEcSignatureAlgorithm.entries) {
             for (privateKeys in listOf(p256, p384)) {
                 for (certificateKeys in listOf(p256, p384)) {
-                    val allowed = if (selected == algorithm) p256 else p384
+                    val allowed = when (selected) {
+                        SoftwareEcSignatureAlgorithm.P256_SHA256 -> p256
+                        SoftwareEcSignatureAlgorithm.P384_SHA384 -> p384
+                        SoftwareEcSignatureAlgorithm.P521_SHA512 -> null
+                    }
                     if (privateKeys === allowed && certificateKeys === allowed) continue
                     val key = SoftwareEcTestFixtures.EncodingGuard(privateKeys.private as ECPrivateKey)
                     assertUnsupported(SoftwareEcSignatureRequest(key,

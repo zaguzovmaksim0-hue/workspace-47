@@ -32,7 +32,7 @@ class NativePadesEngineTest {
         val clock = Clock.fixed(identity.identity.certificate.notBefore.toInstant().plusSeconds(60), ZoneOffset.UTC)
         val engine = NativePadesEngine(clock = clock)
         val input = nativePadesFixture()
-        for (algorithm in SigningAlgorithm.entries) for (filter in listOf("ETSI.CAdES.detached", "adbe.pkcs7.detached")) {
+        for (algorithm in SigningAlgorithm.entries.filter { !it.name.endsWith("_ECDSA") }) for (filter in listOf("ETSI.CAdES.detached", "adbe.pkcs7.detached")) {
             val options = NativePadesOptions(filter, "Synthetic reason", "Test place", "fixture@example.invalid")
             val signed = sign(engine, input, identity.identity, algorithm, options)
             try {

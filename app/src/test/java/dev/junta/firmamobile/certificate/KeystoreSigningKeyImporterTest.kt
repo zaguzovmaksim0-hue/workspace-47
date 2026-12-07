@@ -113,7 +113,7 @@ class KeystoreSigningKeyImporterTest {
     @Test fun digestInfoRouteProducesStandardPkcs1Signatures() {
         val key = identity.withPrivateKey { it }
         val data = "documento".toByteArray()
-        for (algorithm in SigningAlgorithm.entries) {
+        for (algorithm in SigningAlgorithm.entries.filter { !it.name.endsWith("_ECDSA") }) {
             val viaDigestInfo = Signature.getInstance("NONEwithRSA", BouncyCastleProvider()).run {
                 initSign(key)
                 update(KeystoreRsaSigning.digestInfo(algorithm, data))

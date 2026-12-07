@@ -16,7 +16,14 @@ internal enum class NativePrecalculatedHash(
     SHA384("SHA-384", 48, SigningAlgorithm.SHA384_WITH_RSA),
     SHA512("SHA-512", 64, SigningAlgorithm.SHA512_WITH_RSA);
 
-    fun accepts(bytes: ByteArray, algorithm: SigningAlgorithm?) = bytes.size == byteCount && algorithm == signingAlgorithm
+    fun acceptsAlgorithm(algorithm: SigningAlgorithm?): Boolean = algorithm == signingAlgorithm || when (this) {
+        SHA1 -> false
+        SHA256 -> algorithm == SigningAlgorithm.SHA256_WITH_ECDSA
+        SHA384 -> algorithm == SigningAlgorithm.SHA384_WITH_ECDSA
+        SHA512 -> algorithm == SigningAlgorithm.SHA512_WITH_ECDSA
+    }
+
+    fun accepts(bytes: ByteArray, algorithm: SigningAlgorithm?) = bytes.size == byteCount && acceptsAlgorithm(algorithm)
 
     companion object {
         const val PROPERTY = "precalculatedHashAlgorithm"

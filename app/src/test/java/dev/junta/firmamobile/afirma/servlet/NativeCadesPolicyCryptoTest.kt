@@ -15,7 +15,7 @@ import org.junit.Test
 class NativeCadesPolicyCryptoTest {
     @Test fun actualSignedPolicyWorksAcrossSignatureDigestsAndBothPackagingForms() {
         val key = nonExportableSyntheticIdentity(); val engine = NativeCadesEngine(clock = generalClockFor(key.identity))
-        for (algorithm in SigningAlgorithm.entries) for (hash in listOf("SHA-1", "SHA-256", "SHA-384", "SHA-512")) for (detached in listOf(false, true)) {
+        for (algorithm in SigningAlgorithm.entries.filter { !it.name.endsWith("_ECDSA") }) for (hash in listOf("SHA-1", "SHA-256", "SHA-384", "SHA-512")) for (detached in listOf(false, true)) {
             val policy = checkNotNull(NativeCadesPolicy.parse(NativeCadesPolicyRequestTest.policy(hash)))
             val encoded = take(engine.signWithPolicy(DATA, key.identity, algorithm, detached, policy))
             try {

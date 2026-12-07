@@ -78,7 +78,7 @@ class SoftwareEcSignatureVerificationTest {
     fun p1363ConcatenatedIntegersAreNotAcceptedAsDer() {
         for (algorithm in SoftwareEcSignatureAlgorithm.entries) {
             val f = signed(algorithm)
-            val width = if (algorithm == SoftwareEcSignatureAlgorithm.P256_SHA256) 32 else 48
+            val width = (SoftwareEcCurvePolicy.parameters(algorithm).order.bitLength() + 7) / 8
             val sequence = ASN1Sequence.getInstance(f.signature)
             val raw = ByteArray(width * 2)
             for (index in 0..1) {

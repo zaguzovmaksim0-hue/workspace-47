@@ -107,6 +107,6 @@ internal class SoftwareEcSignatureEngine(
 
     companion object {
         const val MAX_INPUT_BYTES = 524_288
-        const val MAX_OUTPUT_BYTES = 104
+        const val MAX_OUTPUT_BYTES = 139
     }
 }

@@ -42,7 +42,7 @@ internal class OpaqueRsaFixture private constructor(
     val identity = UnlockedIdentity(handle, source.certificate, source.chain, source.summary, placement)
     private val provider = object : Provider("FirmaOpaqueTest-" + UUID.randomUUID(), 1.0, "Isolated synthetic opaque RSA contract") {
         init {
-            for (name in SigningAlgorithm.entries.map { it.jcaName() } + NONE_WITH_RSA) {
+            for (name in SigningAlgorithm.entries.filter { !it.name.endsWith("_ECDSA") }.map { it.jcaName() } + NONE_WITH_RSA) {
                 putService(object : Service(this, "Signature", name, Spi::class.java.name, emptyList(), emptyMap()) {
                     override fun supportsParameter(parameter: Any?) = parameter === handle
                     override fun newInstance(parameter: Any?): Any = Spi(name)

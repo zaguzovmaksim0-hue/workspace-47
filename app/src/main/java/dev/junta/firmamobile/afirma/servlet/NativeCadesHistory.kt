@@ -1,6 +1,9 @@
 package dev.junta.firmamobile.afirma.servlet
 
 import dev.junta.firmamobile.signing.BundledBouncyCastle
+import dev.junta.firmamobile.signing.acceptsCertificate
+import dev.junta.firmamobile.signing.ecAlgorithm
+import org.bouncycastle.cert.jcajce.JcaX509CertificateConverter
 import java.io.Closeable
 import java.security.MessageDigest
 import org.bouncycastle.asn1.ASN1Encoding
@@ -72,8 +75,10 @@ internal class NativeCadesHistory private constructor(
                 for (signer in signers) {
                     require(!signer.isCounterSignature && (signer.unsignedAttributes?.size() ?: 0) == 0)
                     require(simpleParameters(signer.digestAlgorithmID) && simpleParameters(signer.toASN1Structure().digestEncryptionAlgorithm))
-                    require(NativePdfSignerAlgorithms.fromOids(signer.digestAlgOID, signer.encryptionAlgOID) != null)
+                    val algorithm = checkNotNull(NativePdfSignerAlgorithms.fromOids(signer.digestAlgOID, signer.encryptionAlgOID))
                     val cert = certs.filter(signer.sid::match).singleOrNull() ?: error("Ambiguous signing certificate")
+                    require(algorithm.acceptsCertificate(JcaX509CertificateConverter().setProvider(provider).getCertificate(cert)))
+                    require(algorithm.ecAlgorithm() == null || signer.toASN1Structure().digestEncryptionAlgorithm.parameters == null)
                     val attrs = signer.signedAttributes ?: error("Missing signed attributes")
                     val all = attrs.toASN1EncodableVector()
                     require(all.size() in 3..32)

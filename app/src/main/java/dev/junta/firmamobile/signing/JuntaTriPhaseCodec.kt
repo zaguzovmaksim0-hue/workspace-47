@@ -535,8 +535,11 @@ internal class AutoFirmaCadesTriPhaseCodec(
     private fun SigningAlgorithm.wireName(): String = when (this) {
         SigningAlgorithm.SHA1_WITH_RSA -> "SHA1withRSA"
         SigningAlgorithm.SHA256_WITH_RSA -> "SHA256withRSA"
+        SigningAlgorithm.SHA256_WITH_ECDSA -> error("ECDSA is unsupported in this RSA-only profile")
         SigningAlgorithm.SHA384_WITH_RSA -> fail(TriPhaseCodecError.INVALID_REQUEST)
+        SigningAlgorithm.SHA384_WITH_ECDSA -> error("ECDSA is unsupported in this RSA-only profile")
         SigningAlgorithm.SHA512_WITH_RSA -> fail(TriPhaseCodecError.INVALID_REQUEST)
+        SigningAlgorithm.SHA512_WITH_ECDSA -> error("ECDSA is unsupported in this RSA-only profile")
     }
 
     private fun fail(code: TriPhaseCodecError): Nothing = throw TriPhaseCodecException(code)

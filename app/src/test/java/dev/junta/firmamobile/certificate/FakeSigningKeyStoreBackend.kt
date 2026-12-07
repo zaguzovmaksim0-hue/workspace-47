@@ -49,7 +49,7 @@ internal class FakeSigningKeyStoreBackend(
         keys[alias] = when {
             exportable -> material
             placement == KeystorePlacement.STRONGBOX -> HardwareKey(material, strongBoxAlgorithms)
-            else -> HardwareKey(material, SigningAlgorithm.entries.map { it.jcaName() }.toSet() + "NONEwithRSA")
+            else -> HardwareKey(material, SigningAlgorithm.entries.filter { !it.name.endsWith("_ECDSA") }.map { it.jcaName() }.toSet() + "NONEwithRSA")
         }
         levels[alias] = if (placement == KeystorePlacement.STRONGBOX) KeystoreSecurityLevel.STRONGBOX else defaultLevel
     }
@@ -69,7 +69,7 @@ internal class HardwareKeyProvider : Provider("JfmHardwareKeyTest-" + UUID.rando
     val usedAlgorithms = mutableListOf<String>()
 
     init {
-        for (name in SigningAlgorithm.entries.map { it.jcaName() } + "NONEwithRSA") {
+        for (name in SigningAlgorithm.entries.filter { !it.name.endsWith("_ECDSA") }.map { it.jcaName() } + "NONEwithRSA") {
             putService(object : Service(this, "Signature", name, Spi::class.java.name, emptyList(), emptyMap()) {
                 override fun supportsParameter(parameter: Any?) = parameter is HardwareKey
                 override fun newInstance(parameter: Any?): Any = Spi(name)

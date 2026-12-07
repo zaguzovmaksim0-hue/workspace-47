@@ -50,6 +50,7 @@ internal interface PreparedAfirmaOperation : Closeable {
     val resultSummary: AfirmaResultSummary? get() = null
     val batchReceipt: NativeBatchReceipt? get() = null
     fun certificateCompatible(identity: UnlockedIdentity): Boolean
+    fun detailsForIdentity(identity: UnlockedIdentity): AfirmaConsentDetails = details
     /** Implementations call authorizeUpload immediately before the one upload.
      * It must return to the caller's UI dispatcher and revalidate ownership. */
     suspend fun execute(identity: UnlockedIdentity, authorizeUpload: suspend () -> Unit): AfirmaDeliveryResult
@@ -96,7 +97,7 @@ internal class AfirmaConsentController<Owner : Any>(
     private val monotonicNanos: () -> Long = MonotonicSecurityTime::nowNanos,
 ) : Closeable {
     private class Pending<Owner>(val owner: Owner, val epoch: Long, val operation: PreparedAfirmaOperation, val born: Long) {
-        val details = operation.details
+        var details = operation.details
         var token = UUID.randomUUID()
         var fingerprint: String? = null
         var certificateOwner: String? = null
@@ -145,7 +146,12 @@ internal class AfirmaConsentController<Owner : Any>(
             !runCatching { pending.operation.certificateCompatible(identity) }.getOrDefault(false) -> AfirmaConsentProblem.INCOMPATIBLE
             else -> null
         }
-        if (pending.fingerprint != fingerprint || pending.problem != problem) pending.token = UUID.randomUUID()
+        val review = if (identity != null && problem == null) pending.operation.detailsForIdentity(identity)
+            else pending.operation.details
+        if (pending.fingerprint != fingerprint || pending.problem != problem || pending.details != review) {
+            pending.token = UUID.randomUUID()
+        }
+        pending.details = review
         pending.fingerprint = fingerprint
         pending.certificateOwner = identity?.summary?.ownerName
         pending.certificateEvidence = evidence
@@ -160,7 +166,8 @@ internal class AfirmaConsentController<Owner : Any>(
         val identity = identityProvider()
         val fp = fingerprint(identity)
         if (identity == null || fp == null || fp != pending.fingerprint || pending.problem != null ||
-            !runCatching { pending.operation.certificateCompatible(identity) }.getOrDefault(false)
+            !runCatching { pending.operation.certificateCompatible(identity) &&
+                pending.operation.detailsForIdentity(identity) == pending.details }.getOrDefault(false)
         ) { refreshIdentity(); return false }
         pending.started = true
         pending.phase = AfirmaConsentPhase.WORKING

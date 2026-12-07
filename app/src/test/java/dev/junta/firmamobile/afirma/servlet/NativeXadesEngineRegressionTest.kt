@@ -84,9 +84,9 @@ class NativeXadesEngineRegressionTest {
                     }
                     val digestName = when (algorithm) {
                         SigningAlgorithm.SHA1_WITH_RSA -> "SHA-1"
-                        SigningAlgorithm.SHA256_WITH_RSA -> "SHA-256"
-                        SigningAlgorithm.SHA384_WITH_RSA -> "SHA-384"
-                        SigningAlgorithm.SHA512_WITH_RSA -> "SHA-512"
+                        SigningAlgorithm.SHA256_WITH_RSA, SigningAlgorithm.SHA256_WITH_ECDSA -> "SHA-256"
+                        SigningAlgorithm.SHA384_WITH_RSA, SigningAlgorithm.SHA384_WITH_ECDSA -> "SHA-384"
+                        SigningAlgorithm.SHA512_WITH_RSA, SigningAlgorithm.SHA512_WITH_ECDSA -> "SHA-512"
                     }
                     assertTrue(MessageDigest.isEqual(
                         MessageDigest.getInstance(digestName).digest(PAYLOAD),

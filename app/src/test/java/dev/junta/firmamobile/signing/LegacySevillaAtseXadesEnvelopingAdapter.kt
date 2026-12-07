@@ -613,7 +613,10 @@ internal object LegacySevillaAtseXadesEnvelopingCodec {
         SigningAlgorithm.SHA1_WITH_RSA -> RSA_SHA1
         SigningAlgorithm.SHA384_WITH_RSA -> error("unsupported XAdES Enveloping signature algorithm")
         SigningAlgorithm.SHA512_WITH_RSA -> RSA_SHA512
-        SigningAlgorithm.SHA256_WITH_RSA -> error("unsupported XAdES Enveloping signature algorithm")
+        SigningAlgorithm.SHA256_WITH_RSA,
+        SigningAlgorithm.SHA256_WITH_ECDSA,
+        SigningAlgorithm.SHA384_WITH_ECDSA,
+        SigningAlgorithm.SHA512_WITH_ECDSA -> error("unsupported XAdES Enveloping signature algorithm")
     }
 }
 
