@@ -337,6 +337,84 @@ func TestPumpRejectsNilDependenciesGenerically(t *testing.T) {
 	}
 }
 
+func TestPumpBlockingCloseWriteRespectsIdleTimeoutAndCancellation(t *testing.T) {
+	t.Run("idle_timeout_unblocks_stalled_close_write", func(t *testing.T) {
+		downstream := newMemoryConn(nil)
+		upstream := newBlockingCloseWriteConn()
+		limits := PumpLimits{
+			IdleTimeout:          40 * time.Millisecond,
+			MaxSessionDuration:   2 * time.Second,
+			MaxBytesPerDirection: 1024,
+		}
+		started := time.Now()
+		_, err := Pump(context.Background(), downstream, downstream, upstream, limits)
+		if !errors.Is(err, errPumpIdleTimeout) {
+			t.Fatalf("Pump() error = %v, want errPumpIdleTimeout", err)
+		}
+		if elapsed := time.Since(started); elapsed > time.Second {
+			t.Fatalf("stalled CloseWrite delayed idle timeout: %v", elapsed)
+		}
+	})
+
+	t.Run("context_cancellation_unblocks_stalled_close_write", func(t *testing.T) {
+		downstream := newMemoryConn(nil)
+		upstream := newBlockingCloseWriteConn()
+		ctx, cancel := context.WithCancel(context.Background())
+		go func() {
+			<-upstream.closeWriteEntered
+			cancel()
+		}()
+		limits := PumpLimits{
+			IdleTimeout:          2 * time.Second,
+			MaxSessionDuration:   5 * time.Second,
+			MaxBytesPerDirection: 1024,
+		}
+		_, err := Pump(ctx, downstream, downstream, upstream, limits)
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("Pump() error = %v, want context.Canceled", err)
+		}
+	})
+}
+
+type blockingCloseWriteConn struct {
+	*memoryConn
+	closeWriteEntered chan struct{}
+	closedCh          chan struct{}
+	closeOnce         sync.Once
+}
+
+func newBlockingCloseWriteConn() *blockingCloseWriteConn {
+	return &blockingCloseWriteConn{
+		memoryConn:        newMemoryConn(nil),
+		closeWriteEntered: make(chan struct{}),
+		closedCh:          make(chan struct{}),
+	}
+}
+
+func (c *blockingCloseWriteConn) Read([]byte) (int, error) {
+	<-c.closedCh
+	return 0, net.ErrClosed
+}
+
+func (c *blockingCloseWriteConn) CloseWrite() error {
+	c.closeWriteCalls.Add(1)
+	select {
+	case <-c.closeWriteEntered:
+	default:
+		close(c.closeWriteEntered)
+	}
+	<-c.closedCh
+	return net.ErrClosed
+}
+
+func (c *blockingCloseWriteConn) Close() error {
+	c.closeOnce.Do(func() {
+		c.closed.Store(true)
+		close(c.closedCh)
+	})
+	return nil
+}
+
 func testPumpLimits() PumpLimits {
 	return PumpLimits{
 		IdleTimeout:          time.Second,

@@ -81,22 +81,29 @@ class LugoBatchProtocolAdapter internal constructor(
             localSignatures.forEach(LocalSignature::close)
             return BatchProtocolCompletionResult.Failure(SigningErrorCode.PROTOCOL_FAILED)
         }
-        val state = preSign.consumeState(request, 1) as? LugoPreSignState
+        val consumed = preSign.consumeState(request, 1)
+        val state = consumed as? LugoPreSignState
         if (state == null) {
+            runCatching { consumed?.close() }
+            localSignatures.forEach(LocalSignature::close)
             onStage("POSTSIGN_STATE")
-            localSignatures.forEach(LocalSignature::close)
             return BatchProtocolCompletionResult.Failure(SigningErrorCode.PROTOCOL_FAILED)
-        }
-        val query = try { state.postQuery(localSignatures.single()) } catch (_: Exception) {
-            onStage("POSTSIGN_QUERY")
-            state.close(); localSignatures.forEach(LocalSignature::close)
-            return BatchProtocolCompletionResult.Failure(SigningErrorCode.PROTOCOL_FAILED)
-        } finally {
-            localSignatures.forEach(LocalSignature::close)
         }
         val expectedDocumentId = state.expectedDocumentId
-        val result = post(state.postUrl, query, request.cancellation)
-        state.close()
+        val result = try {
+            val query = try {
+                state.postQuery(localSignatures.single())
+            } catch (_: Exception) {
+                localSignatures.forEach(LocalSignature::close)
+                onStage("POSTSIGN_QUERY")
+                return BatchProtocolCompletionResult.Failure(SigningErrorCode.PROTOCOL_FAILED)
+            } finally {
+                localSignatures.forEach(LocalSignature::close)
+            }
+            post(state.postUrl, query, request.cancellation)
+        } finally {
+            state.close()
+        }
         result.httpStatusCode?.let { onStage("POSTSIGN_HTTP_$it") }
         return when (result) {
             is ProfileHttpResult.Failure -> {
@@ -147,11 +154,11 @@ class LugoBatchProtocolAdapter internal constructor(
     }.getOrNull()
 
     private fun post(endpoint: URI, query: String, cancellation: ProfileHttpCancellation): ProfileHttpResult {
-        val transport = transportFactory(endpoint)
         // REAL E2E 42654178240: postsign params in the URL got an HTTP error.
         // AutoFirma POSTs them as a form body.
         val body = query.encodeToByteArray()
         return try {
+            val transport = transportFactory(endpoint)
             ProfileHttpRequest(ValidatedNetworkUrl(endpoint), body).use { transport.post(it, cancellation) }
         } catch (_: Exception) {
             ProfileHttpResult.Failure(ProfileHttpFailure.NETWORK_ERROR)

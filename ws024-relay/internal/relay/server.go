@@ -343,3 +343,10 @@ func (conn *onceCloseConn) Close() error {
 	})
 	return conn.err
 }
+
+func (conn *onceCloseConn) CloseWrite() error {
+	if writer, ok := conn.Conn.(closeWriter); ok {
+		return writer.CloseWrite()
+	}
+	return errPumpIO
+}

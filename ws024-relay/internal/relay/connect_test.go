@@ -142,6 +142,69 @@ func TestParseFixedCONNECTRejectsMalformedRequests(t *testing.T) {
 	}
 }
 
+func TestParseFixedCONNECTWipesScratchBufferOnSuccessAndFailure(t *testing.T) {
+	const secret = "super-sensitive-bearer-token-98765"
+	hostHdr := "Host: " + FixedAuthority
+	authHdr := "Authorization: Bearer " + secret
+	verHdr := "X-WS024-Tunnel-Version: " + TunnelProtocolVersion
+	reqLine := "CONNECT " + FixedAuthority + " HTTP/1.1"
+	postHeader := []byte("\x16\x03\x03after-connect")
+
+	validPerms := [][3]string{
+		{hostHdr, authHdr, verHdr},
+		{hostHdr, verHdr, authHdr},
+		{authHdr, hostHdr, verHdr},
+		{authHdr, verHdr, hostHdr},
+		{verHdr, hostHdr, authHdr},
+		{verHdr, authHdr, hostHdr},
+	}
+	for idx, perm := range validPerms {
+		raw := reqLine + "\r\n" + perm[0] + "\r\n" + perm[1] + "\r\n" + perm[2] + "\r\n\r\n"
+		reader := bufio.NewReader(bytes.NewReader(append([]byte(raw), postHeader...)))
+		buf := make([]byte, maximumHeaderBytes)
+		req, err := parseFixedCONNECTWithBuffer(reader, buf)
+		if err != nil {
+			t.Fatalf("perm %d: unexpected error = %v", idx, err)
+		}
+		if string(req.Credential) != secret {
+			t.Fatalf("perm %d: credential = %q, want %q", idx, req.Credential, secret)
+		}
+		for i, b := range buf {
+			if b != 0 {
+				t.Fatalf("perm %d: scratch buffer byte %d not zeroed (0x%02x)", idx, i, b)
+			}
+		}
+		rest, err := io.ReadAll(reader)
+		if err != nil || !bytes.Equal(rest, postHeader) {
+			t.Fatalf("perm %d: post-header bytes = (%q, %v), want %q", idx, rest, err, postHeader)
+		}
+	}
+
+	malformed := []string{
+		reqLine + "\r\n" + authHdr + "\r\nHost: wrong.example:443\r\n" + verHdr + "\r\n\r\n",
+		reqLine + "\r\n" + authHdr + "\r\n" + hostHdr + "\r\nX-WS024-Tunnel-Version: 99\r\n\r\n",
+		reqLine + "\r\n" + authHdr + "\r\n" + authHdr + "\r\n" + verHdr + "\r\n\r\n",
+		reqLine + "\r\n" + authHdr + "\r\n" + hostHdr + "\r\nX-Extra: bad\r\n\r\n",
+		reqLine + "\r\n" + authHdr + "\r\n" + hostHdr + "\r\n",
+		"GET " + FixedAuthority + " HTTP/1.1\r\n" + authHdr + "\r\n" + hostHdr + "\r\n" + verHdr + "\r\n\r\n",
+	}
+	for idx, input := range malformed {
+		buf := make([]byte, maximumHeaderBytes)
+		req, err := parseFixedCONNECTWithBuffer(bufio.NewReader(strings.NewReader(input)), buf)
+		if err == nil {
+			t.Fatalf("malformed %d: unexpectedly succeeded", idx)
+		}
+		if len(req.Credential) != 0 {
+			t.Fatalf("malformed %d: returned credential on error", idx)
+		}
+		for i, b := range buf {
+			if b != 0 {
+				t.Fatalf("malformed %d: scratch buffer byte %d not zeroed (0x%02x)", idx, i, b)
+			}
+		}
+	}
+}
+
 func FuzzParseFixedCONNECTNoLeakOrPanic(f *testing.F) {
 	f.Add([]byte(validConnect))
 	f.Add([]byte("CONNECT bad\nAuthorization: Bearer secret\n\n"))
