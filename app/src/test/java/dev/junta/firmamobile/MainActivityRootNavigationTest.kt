@@ -23,6 +23,8 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
+import dev.junta.firmamobile.browser.ClientCertPreferenceClearer
+import dev.junta.firmamobile.browser.ClientCertPreferenceCoordinator
 import dev.junta.firmamobile.certificate.CertificateEntryChoice
 import dev.junta.firmamobile.certificate.CertificateErrorCode
 import dev.junta.firmamobile.certificate.CertificateGateway
@@ -70,6 +72,12 @@ class MainActivityRootNavigationTest {
         assertEquals(
             PackageManager.PERMISSION_GRANTED,
             app.checkSelfPermission(Manifest.permission.HIDE_OVERLAY_WINDOWS),
+        )
+        // Robolectric's ShadowWebView.clearClientCertPreferences is a no-op that never invokes
+        // its completion callback; keep the real coordinator barrier but complete the platform
+        // clear callback so reopening the browser after exit exercises the real barrier path.
+        app.clientCertPreferenceCoordinator = ClientCertPreferenceCoordinator(
+            clearer = ClientCertPreferenceClearer { onCleared -> onCleared() },
         )
         scenario = ActivityScenario.launch(MainActivity::class.java)
         awaitHome()
