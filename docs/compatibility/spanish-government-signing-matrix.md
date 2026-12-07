@@ -1,5 +1,7 @@
 # Matriz de compatibilidad de firma de las administraciones públicas españolas
 
+> **ARCHIVO HISTÓRICO (julio de 2026).** Se conserva como evidencia fechada; no describe las capacidades de la versión actual. Para saber qué operación está implementada, qué se ha probado en CI y qué sigue pendiente en dispositivo, consulte la [matriz actual de España por territorios y operaciones](spain-territories-operations-matrix.md). En particular, el contrato local PAdES de ACCEDA se implementó después de este corte.
+
 Fecha de corte: 2026-07-29
 
 Estado del documento: investigación de contratos previa a cambios de
