@@ -9,9 +9,11 @@ import java.security.MessageDigest
 import java.time.Duration
 import java.time.Instant
 import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
 import javax.crypto.Cipher
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
+import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -153,6 +155,12 @@ class EncryptedCertificateUnlockCache internal constructor(
     override suspend fun restore(
         reference: StoredCertificateReference,
         now: Instant,
+    ): CachedCertificateUnlock? = restoreObserved(reference, now) {}
+
+    internal suspend fun restoreObserved(
+        reference: StoredCertificateReference,
+        now: Instant,
+        onAllocated: (CachedCertificateUnlock) -> Unit,
     ): CachedCertificateUnlock? {
         return if (!persistentCacheAllowed) {
             withContext(ioDispatcher) { clearAndReport() }
@@ -162,8 +170,18 @@ class EncryptedCertificateUnlockCache internal constructor(
                 if (restoreBlocked || clearsInProgress != 0) return null
                 invalidationGeneration.get()
             }
-            withContext(ioDispatcher) {
-                restoreOnIo(reference, now, restoreGeneration)
+            val restored = AtomicReference<CachedCertificateUnlock?>(null)
+            try {
+                withContext(ioDispatcher) {
+                    restoreOnIo(reference, now, restoreGeneration)?.also {
+                        restored.set(it)
+                        onAllocated(it)
+                    }
+                }
+                coroutineContext.ensureActive()
+                restored.getAndSet(null)
+            } finally {
+                restored.getAndSet(null)?.close()
             }
         }
     }

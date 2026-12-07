@@ -189,6 +189,83 @@ class LocalFileSigningControllerTest {
     }
 
     @Test
+    fun sessionRevocationBeforePrivateKeyEntryBlocksKeyUseAndReadyPublication() {
+        for (revoke in listOf(
+            { session.lock() },
+            { session.forget() },
+            { session.unlock(freshSyntheticIdentity()) },
+        )) {
+            session.unlock(syntheticIdentity())
+            var keyUsed = false
+            val guarded = withSigner { _, identity, _ ->
+                revoke()
+                identity.withPrivateKey { keyUsed = true }
+                LocalSignatureResult.Success(LocalSignature(byteArrayOf(1)))
+            }
+            val token = guarded.begin()
+            guarded.load(token, "document") { byteArrayOf(7).inputStream() }
+            guarded.sign(token)
+            assertFalse(keyUsed)
+            assertTrue(guarded.state.value is LocalFileSigningState.Failed)
+            guarded.save(token) { error("Revoked session must never reach save") }
+            guarded.close()
+        }
+    }
+
+    @Test
+    fun sessionRevocationBeforeSaveBlocksDestinationOpen() {
+        for (revoke in listOf(
+            { session.lock() },
+            { session.unlock(freshSyntheticIdentity()) },
+        )) {
+            session.unlock(syntheticIdentity())
+            val local = LocalFileSigningController(session, BouncyCastleCadesSigner(clock = clock))
+            val token = local.begin()
+            local.load(token, "document") { "payload".encodeToByteArray().inputStream() }
+            local.sign(token)
+            assertTrue(local.state.value is LocalFileSigningState.Ready)
+            revoke()
+            var opened = false
+            var discarded = 0
+            local.save(token, discardUnfinished = { discarded++ }) {
+                opened = true
+                ByteArrayOutputStream()
+            }
+            assertFalse(opened)
+            assertEquals(0, discarded)
+            assertTrue(local.state.value is LocalFileSigningState.Failed)
+            local.close()
+        }
+    }
+
+    @Test
+    fun sessionRevocationDuringFinalWriteOrCloseDiscardsAndFailsWithoutPublishingSaved() {
+        for (revokeOnClose in listOf(false, true)) {
+            session.unlock(syntheticIdentity())
+            val local = LocalFileSigningController(session, BouncyCastleCadesSigner(clock = clock))
+            val token = local.begin()
+            local.load(token, "document") { "payload".encodeToByteArray().inputStream() }
+            local.sign(token)
+            var discarded = 0
+            local.save(token, discardUnfinished = { discarded++ }) {
+                object : ByteArrayOutputStream() {
+                    override fun write(bytes: ByteArray, offset: Int, length: Int) {
+                        super.write(bytes, offset, length)
+                        if (!revokeOnClose) session.lock()
+                    }
+                    override fun close() {
+                        super.close()
+                        if (revokeOnClose) session.lock()
+                    }
+                }
+            }
+            assertEquals("revokeOnClose=$revokeOnClose", 1, discarded)
+            assertTrue("revokeOnClose=$revokeOnClose", local.state.value is LocalFileSigningState.Failed)
+            local.close()
+        }
+    }
+
+    @Test
     fun inMemoryP256AndP384KeysProduceVerifiedDetachedEcdsaCms() {
         for ((curve, signatureOid) in listOf(
             "secp256r1" to "1.2.840.10045.4.3.2",

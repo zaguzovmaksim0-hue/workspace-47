@@ -13,6 +13,10 @@ import java.time.Clock
 import java.time.Instant
 import java.time.ZoneId
 import java.time.ZoneOffset
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -329,6 +333,36 @@ class CertificateExpiryRemindersTest {
         assertTrue(shadowOf(alarms).scheduledAlarms.isEmpty())
         reminders.refresh(deliver = true)
         assertTrue(shadowOf(notifications).allNotifications.isEmpty())
+    }
+
+    @Test
+    fun cancelledReferenceChangeStillReconcilesCommittedReminderState() = runBlocking {
+        val reminders = reminders()
+        reminders.setEnabled(true)
+        assertEquals(
+            Instant.parse("2026-10-24T00:00:00Z").toEpochMilli(),
+            shadowOf(alarms).scheduledAlarms.single().triggerAtTime,
+        )
+
+        val committed = CompletableDeferred<Unit>()
+        val job = launch(Dispatchers.Default) {
+            reminders.changeReference {
+                references.write(reference("content://synthetic/later").let {
+                    it.copy(summary = it.summary!!.copy(validUntil = Instant.parse("2026-12-23T12:00:00Z")))
+                })
+                committed.complete(Unit)
+                awaitCancellation()
+            }
+        }
+        committed.await()
+        job.cancel()
+        job.join()
+
+        assertTrue(job.isCancelled)
+        assertEquals(
+            Instant.parse("2026-11-23T00:00:00Z").toEpochMilli(),
+            shadowOf(alarms).scheduledAlarms.single().triggerAtTime,
+        )
     }
 
     private fun reminders(at: Instant = now) = CertificateExpiryReminders(

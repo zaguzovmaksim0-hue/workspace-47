@@ -192,6 +192,41 @@ class Pkcs12LoaderTest {
         assertTrue(failureFields.none { it.type in forbiddenTypes })
     }
 
+    @Test
+    fun boundedClearingAccumulatorZeroesEverySupersededAndFinalBufferProperty() {
+        val rng = kotlin.random.Random(0x5EED4702L)
+        repeat(80) {
+            val allocated = mutableListOf<ByteArray>()
+            val maxBytes = rng.nextInt(64, 4096)
+            val initialCap = rng.nextInt(4, 32)
+            val accumulator = BoundedClearingAccumulator(
+                maxBytes = maxBytes,
+                initialCapacity = initialCap,
+                allocate = { size -> ByteArray(size).also(allocated::add) },
+            )
+            val expected = mutableListOf<Byte>()
+            val targetLen = rng.nextInt(0, maxBytes + 1)
+            while (expected.size < targetLen) {
+                val chunkLen = minOf(rng.nextInt(1, 48), targetLen - expected.size)
+                val chunk = ByteArray(chunkLen) { rng.nextInt(1, 256).toByte() }
+                accumulator.write(chunk, 0, chunkLen)
+                chunk.forEach(expected::add)
+                // Every previously superseded buffer must already be completely wiped.
+                for (i in 0 until allocated.size - 1) {
+                    assertTrue("Superseded buffer $i not zeroed", allocated[i].all { it == 0.toByte() })
+                }
+            }
+            org.junit.Assert.assertArrayEquals(expected.toByteArray(), accumulator.toByteArray())
+            if (targetLen == maxBytes) {
+                org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+                    accumulator.write(byteArrayOf(1), 0, 1)
+                }
+            }
+            accumulator.clear()
+            assertTrue("Final buffers not zeroed", allocated.all { buf -> buf.all { it == 0.toByte() } })
+        }
+    }
+
     private suspend fun load(
         bytes: ByteArray,
         password: CharArray = TestCertificateFactory.password(),

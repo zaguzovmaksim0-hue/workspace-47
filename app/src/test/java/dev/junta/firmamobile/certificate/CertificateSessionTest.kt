@@ -273,6 +273,43 @@ class CertificateSessionTest {
         assertNull(session.identityForSigning())
     }
 
+    @Test
+    fun lockInvalidatesSnapshotEvenAfterReUnlockingSameCertificate() = runTest {
+        val identity = validIdentity()
+        val session = CertificateSession(mutableClock, Duration.ofMinutes(10))
+        session.unlock(identity)
+        session.signingSnapshot().use { snapshot ->
+            session.lock()
+            session.unlock(identity)
+            assertNull(session.identityForSigning(checkNotNull(snapshot)))
+        }
+    }
+
+    @Test
+    fun revocableIdentityRejectsPrivateKeyUseAfterLockForgetExpiryOrReplacement() = runTest {
+        val first = validIdentity()
+        val second = validIdentity(TestCertificateFactory.freshValidRsa())
+        for (action in listOf("lock", "forget", "expire", "replace")) {
+            val clock = MutableClock(TestCertificateFactory.now)
+            val session = CertificateSession(clock, Duration.ofMinutes(10))
+            session.unlock(first)
+            session.signingSnapshot().use { snapshot ->
+                val revocable = checkNotNull(session.revocableIdentityForSigning(checkNotNull(snapshot)))
+                when (action) {
+                    "lock" -> session.lock()
+                    "forget" -> session.forget()
+                    "expire" -> clock.advance(Duration.ofMinutes(11))
+                    "replace" -> session.unlock(second)
+                }
+                var keyAccessed = false
+                org.junit.Assert.assertThrows(IllegalStateException::class.java) {
+                    revocable.withPrivateKey { keyAccessed = true }
+                }
+                assertEquals("action=$action", false, keyAccessed)
+            }
+        }
+    }
+
     private suspend fun validIdentity(
         bytes: ByteArray = TestCertificateFactory.validRsa(),
     ): UnlockedIdentity {
