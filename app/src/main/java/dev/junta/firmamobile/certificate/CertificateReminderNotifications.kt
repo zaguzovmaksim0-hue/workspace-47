@@ -39,7 +39,9 @@ internal class CertificateReminderNotifications(private val context: Context) {
     }
 
     fun available(): Boolean = hasPermission() && notifications.areNotificationsEnabled() &&
-        notifications.getNotificationChannel(CHANNEL_ID)?.importance != NotificationManager.IMPORTANCE_NONE
+        notifications.getNotificationChannel(CHANNEL_ID)?.let {
+            it.importance != NotificationManager.IMPORTANCE_NONE
+        } == true
 
     fun hasPermission(): Boolean = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
         context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
@@ -93,8 +95,12 @@ internal class CertificateReminderNotifications(private val context: Context) {
             .setOnlyAlertOnce(true)
             .setTimeoutAfter(NOTIFICATION_TIMEOUT_MILLIS)
             .build()
-        notifications.notify(NOTIFICATION_ID, notification)
-        return true
+        return try {
+            notifications.notify(NOTIFICATION_ID, notification)
+            true
+        } catch (_: SecurityException) {
+            false // Permission was revoked after the explicit check.
+        }
     }
 
     private fun alarmIntent(flags: Int): PendingIntent? = PendingIntent.getBroadcast(

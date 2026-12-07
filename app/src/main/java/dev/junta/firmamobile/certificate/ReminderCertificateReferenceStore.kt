@@ -32,6 +32,15 @@ internal class ReminderCertificateReferenceStore(
         delegate.write(reference)
     }
 
+    override suspend fun updateSelectedFile(
+        expected: StoredCertificateEntry,
+        update: StoredCertificateReference?,
+    ): Boolean {
+        var changed = false
+        reminders.changeReference { changed = delegate.updateSelectedFile(expected, update) }
+        return changed
+    }
+
     override suspend fun clear() = reminders.changeReference { delegate.clear() }
 
 }

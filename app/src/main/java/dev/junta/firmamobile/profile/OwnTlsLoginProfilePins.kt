@@ -53,6 +53,7 @@ internal fun validateOwnTlsLoginProfile(profile: SiteProfile) {
         "boe-sede-public-home", "cmt-public-navigation" -> 2
         else -> 1
     }
+    require(profile.evidence.map { it.url }.toSet().size == profile.evidence.size)
     require(profile.profileVersion == version)
     require(profile.compatibilityStatus == CompatibilityStatus.VERIFIED_CONTRACT)
     require(profile.activation == ProfileActivation.QA_ONLY)

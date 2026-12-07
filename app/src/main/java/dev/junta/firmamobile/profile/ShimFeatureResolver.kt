@@ -45,7 +45,7 @@ internal class ShimFeatureResolver(catalog: SiteProfileCatalog) {
         val contract = REVIEWED_CONTRACTS[profile.profileId.value]
         // null is schema v1 absence; an explicit v2 [] must never use legacy selection.
         val features = profile.shimFeatures?.also { validate(profile) }
-            ?: setOfNotNull(contract?.feature)
+            ?: setOfNotNull(contract?.takeIf { it.matches(profile) }?.feature)
         val batchOrigin = contract?.sourceOrigin?.takeIf { features.isNotEmpty() }
         if (batchOrigin != null && staBatchEnabled) {
             require(staBatchSourceOrigin == batchOrigin) { "STA runtime source origin mismatch" }
@@ -61,21 +61,7 @@ internal class ShimFeatureResolver(catalog: SiteProfileCatalog) {
             // There are no reviewed multi-feature profile combinations at step 5a.
             // Xunta sign + selection is one indivisible module, not two portal features.
             require(features == setOf(contract.feature)) { "Unsupported shim feature combination" }
-            require(profile.operationPolicies.mapValues { (_, operation) ->
-                operation.inputAdapterId.value to operation.callbackContractId.value
-            } == contract.operations) { "Shim operation/adapter contract mismatch" }
-            require(profile.operationPolicies.all { (operation, policy) -> operation == policy.operation })
-            if (contract.feature == ShimFeature.EUSKADI_CLIENT_AUTH_POST) validateEuskadi(profile)
-        }
-
-        private fun validateEuskadi(profile: SiteProfile) {
-            val policy = requireNotNull(profile.clientAuthPolicy)
-            require(policy.transitionMode == ClientAuthTransitionMode.DIRECT_FROM_SOURCE)
-            require(policy.requestOrigins == setOf(ExactOrigin.parse("https://eidas2.izenpe.com")))
-            require(policy.sourceUrls.map { it.toASCIIString() }.toSet() == setOf(
-                "https://eidas.izenpe.com/trustedx-authserver/izenpe/authentication",
-            ))
-            require(policy.requestPath == "/cert-authn-external-validation/authenticate")
+            require(contract.matches(profile)) { "Shim operation/adapter contract mismatch" }
         }
 
         // Exact reviewed IDs, operations and adapters; not display names, suffixes or capabilities.
@@ -303,4 +289,23 @@ private data class ReviewedShimContract(
     val feature: ShimFeature,
     val operations: Map<ProtocolOperation, Pair<String, String>>,
     val sourceOrigin: String? = null,
-)
+) {
+    // The shipped v1 catalogue has no feature declarations: an ID by itself is not a contract.
+    fun matches(profile: SiteProfile): Boolean {
+        val pairs = profile.operationPolicies.mapValues { (_, operation) ->
+            operation.inputAdapterId.value to operation.callbackContractId.value
+        }
+        val typed = profile.operationPolicies.all { (key, policy) -> key == policy.operation }
+        val authentication = feature != ShimFeature.EUSKADI_CLIENT_AUTH_POST || matchesEuskadi(profile)
+        return pairs == operations && typed && authentication
+    }
+
+    private fun matchesEuskadi(profile: SiteProfile): Boolean {
+        val policy = profile.clientAuthPolicy ?: return false
+        return policy.transitionMode == ClientAuthTransitionMode.DIRECT_FROM_SOURCE &&
+            policy.requestOrigins == setOf(ExactOrigin.parse("https://eidas2.izenpe.com")) &&
+            policy.sourceUrls.map { it.toASCIIString() }.toSet() == setOf(
+                "https://eidas.izenpe.com/trustedx-authserver/izenpe/authentication",
+            ) && policy.requestPath == "/cert-authn-external-validation/authenticate"
+    }
+}
