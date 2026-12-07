@@ -74,7 +74,7 @@
     <string name="browser_delete_all_data_title">Ezabatu web-datu guztiak</string>
     <string name="browser_delete_all_data_copy">Atariek aplikazio honetan gordetako datuak ezabatzen saiatuko da aplikazioa, cookieak barne.</string>
     <string name="browser_delete_all_data_confirm">Ezabatu dena</string>
-    <string name="browser_delete_all_data_success">Aplikazioaren web-datu guztiak ezabatu dira.</string>
+    <string name="browser_delete_all_data_success">Aurretik gordetako web-datuen ezabaketa baieztatu da.</string>
     <string name="browser_delete_all_data_failed">Ezin izan da baieztatu datu guztiak ezabatu direnik. Atarietako datu batzuk gera daitezke aplikazio honetan.</string>
     <string name="browser_retry">Saiatu berriro</string>
     <string name="browser_compatibility_error">Telefono honetako sistemaren nabigatzaileak ezin du modu seguruan sinatu. Eguneratu Android System WebView Google Play-tik sinatu ahal izateko.</string>

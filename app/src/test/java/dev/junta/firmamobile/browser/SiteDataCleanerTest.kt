@@ -12,7 +12,7 @@ class SiteDataCleanerTest {
     fun currentSiteNeverFallsBackToGlobalDeletionWhenCookieInfoIsUnavailable() {
         val cookies = FakeCookieStore()
         val storage = FakeSiteWebStorage()
-        val cleaner = SiteDataCleaner(cookies, storage)
+        val cleaner = testCleaner(cookies, storage)
 
         val result = cleaner.clearOrigin(
             URI("https://tramita.unizar.es/private/path?ticket=redacted"),
@@ -38,7 +38,7 @@ class SiteDataCleanerTest {
             ),
         )
         val storage = FakeSiteWebStorage()
-        val cleaner = SiteDataCleaner(cookies, storage)
+        val cleaner = testCleaner(cookies, storage)
 
         val result = cleaner.clearSessionOrigin(
             URI("https://tramita.unizar.es/private/path?ticket=redacted#fragment"),
@@ -65,7 +65,7 @@ class SiteDataCleanerTest {
     @Test
     fun emptyUrlCookieListCannotProveCookiesAtOtherPathsAreGone() {
         val cookies = FakeCookieStore(cookieInfo = emptyList())
-        val cleaner = SiteDataCleaner(cookies, FakeSiteWebStorage())
+        val cleaner = testCleaner(cookies, FakeSiteWebStorage())
         assertEquals(SiteClearResult.WEB_STORAGE_CLEARED_COOKIE_CLEAR_UNAVAILABLE,
             cleaner.clearSessionOrigin(URI("https://example.org/"), capabilities(true)))
         assertTrue(cookies.writes.isEmpty())
@@ -78,7 +78,7 @@ class SiteDataCleanerTest {
             cookieInfo = listOf("SESSION=secret; Domain=unizar.es; Path=/"),
         )
         val storage = FakeSiteWebStorage()
-        val cleaner = SiteDataCleaner(cookies, storage)
+        val cleaner = testCleaner(cookies, storage)
 
         val result = cleaner.clearSessionOrigin(
             URI("https://tramita.unizar.es/private"),
@@ -102,7 +102,7 @@ class SiteDataCleanerTest {
         )
         val storage = FakeSiteWebStorage()
 
-        val result = SiteDataCleaner(cookies, storage).clearSessionOrigin(
+        val result = testCleaner(cookies, storage).clearSessionOrigin(
             URI("https://tramita.unizar.es/private"),
             capabilities(getCookieInfo = true),
         )
@@ -126,7 +126,7 @@ class SiteDataCleanerTest {
     fun invalidOriginOrStorageFailureFailsWithoutCookieOrGlobalOperations() {
         val cookies = FakeCookieStore()
         val invalidStorage = FakeSiteWebStorage(failDeleteOrigin = true)
-        val cleaner = SiteDataCleaner(cookies, invalidStorage)
+        val cleaner = testCleaner(cookies, invalidStorage)
 
         assertEquals(
             SiteClearResult.FAILED,
@@ -146,7 +146,7 @@ class SiteDataCleanerTest {
     fun carneJovenSessionClearCoversBothPortalAndSharedAuthenticationOrigins() {
         val cookies = FakeCookieStore()
         val storage = FakeSiteWebStorage()
-        val cleaner = SiteDataCleaner(cookies, storage)
+        val cleaner = testCleaner(cookies, storage)
         val profile = checkNotNull(
             dev.junta.firmamobile.profile.BuiltInSiteProfiles.qaRegistry
                 .profile(dev.junta.firmamobile.profile.ProfileId("carne-joven-andalucia")),
@@ -171,7 +171,7 @@ class SiteDataCleanerTest {
     fun veaSessionClearIncludesObservedWs235ContinuationAndReturnOrigins() {
         val cookies = FakeCookieStore()
         val storage = FakeSiteWebStorage()
-        val cleaner = SiteDataCleaner(cookies, storage)
+        val cleaner = testCleaner(cookies, storage)
         val profile = checkNotNull(
             dev.junta.firmamobile.profile.BuiltInSiteProfiles.qaRegistry
                 .profile(dev.junta.firmamobile.profile.ProfileId("junta-andalucia-vea-peg")),
@@ -207,7 +207,7 @@ class SiteDataCleanerTest {
         val profile = checkNotNull(dev.junta.firmamobile.profile.BuiltInSiteProfiles.qaRegistry
             .profile(dev.junta.firmamobile.profile.ProfileId("carne-joven-andalucia")))
         var result: SiteClearResult? = null
-        SiteDataCleaner(cookies, FakeSiteWebStorage()).clearProfileSession(profile, capabilities(true)) { result = it }
+        testCleaner(cookies, FakeSiteWebStorage()).clearProfileSession(profile, capabilities(true)) { result = it }
         assertTrue(persistentAuth)
         assertEquals(SiteClearResult.WEB_STORAGE_CLEARED_COOKIE_CLEAR_UNAVAILABLE, result)
     }
@@ -217,7 +217,7 @@ class SiteDataCleanerTest {
         val profile = checkNotNull(dev.junta.firmamobile.profile.BuiltInSiteProfiles.qaRegistry
             .profile(dev.junta.firmamobile.profile.ProfileId("carne-joven-andalucia")))
         val cookies = FakeCookieStore()
-        val cleaner = SiteDataCleaner(cookies, FakeSiteWebStorage())
+        val cleaner = testCleaner(cookies, FakeSiteWebStorage())
         cleaner.clearProfileSession(profile, capabilities(false)) { }
         assertEquals(0, cookies.removeSessionCalls)
         cleaner.clearProfileSession(profile, capabilities(false), clearAllSessionCookies = true) { }
@@ -230,7 +230,7 @@ class SiteDataCleanerTest {
         val profile = checkNotNull(dev.junta.firmamobile.profile.BuiltInSiteProfiles.qaRegistry
             .profile(dev.junta.firmamobile.profile.ProfileId("carne-joven-andalucia")))
         var result: SiteClearResult? = null
-        SiteDataCleaner(FakeCookieStore(), FakeSiteWebStorage(failDeleteOrigin = true))
+        testCleaner(FakeCookieStore(), FakeSiteWebStorage(failDeleteOrigin = true))
             .clearProfileSession(profile, capabilities(false)) { result = it }
         assertEquals(SiteClearResult.FAILED, result)
     }
@@ -239,7 +239,7 @@ class SiteDataCleanerTest {
     fun legacyNoCookiesIsCompletedButDoesNotConfirmAllWebsiteStorage() {
         val cookies = FakeCookieStore(removeAllResult = false)
         val storage = FakeSiteWebStorage()
-        val cleaner = SiteDataCleaner(cookies, storage)
+        val cleaner = testCleaner(cookies, storage)
         var callback: GlobalSiteClearResult? = null
 
         cleaner.clearAllWithResult { callback = it }
@@ -254,7 +254,7 @@ class SiteDataCleanerTest {
     fun globalDeletionStillFailsWhenWebStorageClearThrows() {
         val cookies = FakeCookieStore(removeAllResult = false)
         val storage = FakeSiteWebStorage(failDeleteAll = true)
-        val cleaner = SiteDataCleaner(cookies, storage)
+        val cleaner = testCleaner(cookies, storage)
         var callback: Boolean? = null
 
         cleaner.clearAllConfirmed { callback = it }
@@ -269,7 +269,7 @@ class SiteDataCleanerTest {
     fun globalDeletionStillFailsWhenRemovedCookieFlushThrows() {
         val cookies = FakeCookieStore(removeAllResult = true, failFlush = true)
         val storage = FakeSiteWebStorage()
-        val cleaner = SiteDataCleaner(cookies, storage)
+        val cleaner = testCleaner(cookies, storage)
         var callback: Boolean? = null
 
         cleaner.clearAllConfirmed { callback = it }
@@ -284,7 +284,7 @@ class SiteDataCleanerTest {
     fun globalDeletionStillFailsWhenCookieRemovalCannotStart() {
         val cookies = FakeCookieStore(failRemoveAll = true)
         val storage = FakeSiteWebStorage()
-        val cleaner = SiteDataCleaner(cookies, storage)
+        val cleaner = testCleaner(cookies, storage)
         var callback: Boolean? = null
 
         cleaner.clearAllConfirmed { callback = it }
@@ -299,7 +299,7 @@ class SiteDataCleanerTest {
     fun legacyFlushStillDoesNotConfirmAllWebsiteStorage() {
         val cookies = FakeCookieStore(removeAllResult = true)
         val storage = FakeSiteWebStorage()
-        val cleaner = SiteDataCleaner(cookies, storage)
+        val cleaner = testCleaner(cookies, storage)
         var callback: GlobalSiteClearResult? = null
 
         cleaner.clearAllWithResult { callback = it }
@@ -316,7 +316,7 @@ class SiteDataCleanerTest {
         val storage = FakeSiteWebStorage(modernDelete = { done -> completion = done; true })
         val cookies = FakeCookieStore()
         val outcomes = mutableListOf<GlobalSiteClearResult>()
-        SiteDataCleaner(cookies, storage).clearAllWithResult { outcomes += it }
+        testCleaner(cookies, storage).clearAllWithResult { outcomes += it }
         assertTrue(outcomes.isEmpty())
         checkNotNull(completion).invoke()
         checkNotNull(completion).invoke()
@@ -330,7 +330,7 @@ class SiteDataCleanerTest {
     fun supportedApiErrorIsNotReportedAsLegacyOrConfirmed() {
         val storage = FakeSiteWebStorage(modernDelete = { error("provider unavailable") })
         val outcomes = mutableListOf<GlobalSiteClearResult>()
-        SiteDataCleaner(FakeCookieStore(), storage).clearAllWithResult { outcomes += it }
+        testCleaner(FakeCookieStore(), storage).clearAllWithResult { outcomes += it }
         assertEquals(listOf(GlobalSiteClearResult.FAILED), outcomes)
         assertEquals(0, storage.deleteAllCalls)
     }
@@ -339,7 +339,7 @@ class SiteDataCleanerTest {
     fun seededCompletionOrderCannotMixIndependentRequests() {
         val callbacks = mutableListOf<() -> Unit>()
         val storage = FakeSiteWebStorage(modernDelete = { done -> callbacks += done; true })
-        val cleaner = SiteDataCleaner(FakeCookieStore(), storage)
+        val cleaner = testCleaner(FakeCookieStore(), storage)
         val results = Array(25) { mutableListOf<Boolean>() }
         results.forEach { bucket -> cleaner.clearAllConfirmed { bucket += it } }
         for (index in results.indices.shuffled(Random(20261207))) {
@@ -357,7 +357,7 @@ class SiteDataCleanerTest {
             val host = "s" + random.nextInt(10_000) + ".sede.example"
             val storage = FakeSiteWebStorage(modernDelete = { error("would broaden exact origin") })
             val cookies = FakeCookieStore(cookieInfo = listOf("key=value; Path=/", "wide=value; Domain=.sede.example"))
-            val cleaner = SiteDataCleaner(cookies, storage)
+            val cleaner = testCleaner(cookies, storage)
             val result = cleaner.clearOrigin(URI("https://$host:443/x?token=omit"), capabilities(random.nextBoolean()))
             assertEquals(SiteClearResult.WEB_STORAGE_CLEARED_COOKIE_CLEAR_UNAVAILABLE, result)
             assertEquals(listOf("https://$host"), storage.deletedOrigins)
@@ -377,9 +377,109 @@ class SiteDataCleanerTest {
         val results = mutableListOf<Boolean>()
         val storage = FakeSiteWebStorage()
         val cookies = FakeCookieStore(removeAllResult = true)
-        SiteDataCleaner(cookies, storage).clearAllConfirmed { results += it }
+        testCleaner(cookies, storage).clearAllConfirmed { results += it }
         assertEquals(listOf(false), results)
         assertEquals(1, cookies.flushCalls)
+    }
+
+    @Test
+    fun lostModernCallbackTimesOutAndLateSuccessCannotReplaceIt() {
+        val timer = FakeTimeoutScheduler()
+        var provider: (() -> Unit)? = null
+        val storage = FakeSiteWebStorage(modernDelete = { provider = it; true })
+        val results = mutableListOf<GlobalSiteClearResult>()
+        testCleaner(FakeCookieStore(), storage, timer).clearAllWithResult { results += it }
+        assertTrue(results.isEmpty())
+        timer.tasks.single().fire()
+        checkNotNull(provider).invoke()
+        checkNotNull(provider).invoke()
+        assertEquals(listOf(GlobalSiteClearResult.TIMED_OUT), results)
+        assertTrue(timer.tasks.single().cancelled)
+    }
+
+    @Test
+    fun legacyCookieCompletionCancelsTimeoutAndCannotFlushTwice() {
+        val timer = FakeTimeoutScheduler()
+        var provider: ((Boolean) -> Unit)? = null
+        val cookies = FakeCookieStore(deferAll = { provider = it })
+        val results = mutableListOf<GlobalSiteClearResult>()
+        testCleaner(cookies, FakeSiteWebStorage(), timer).clearAllWithResult { results += it }
+        checkNotNull(provider).invoke(true)
+        checkNotNull(provider).invoke(true)
+        timer.tasks.single().fire()
+        assertEquals(listOf(GlobalSiteClearResult.PARTIAL), results)
+        assertEquals(1, cookies.flushCalls)
+        assertTrue(timer.tasks.single().cancelled)
+    }
+
+    @Test
+    fun lostSessionCookieCallbackReportsUnconfirmedAndIgnoresLateFlush() {
+        val timer = FakeTimeoutScheduler()
+        var provider: ((Boolean) -> Unit)? = null
+        val cookies = FakeCookieStore(deferSession = { provider = it })
+        val profile = checkNotNull(dev.junta.firmamobile.profile.BuiltInSiteProfiles.qaRegistry
+            .profile(dev.junta.firmamobile.profile.ProfileId("carne-joven-andalucia")))
+        val results = mutableListOf<SiteClearResult>()
+        testCleaner(cookies, FakeSiteWebStorage(), timer)
+            .clearProfileSession(profile, capabilities(false), clearAllSessionCookies = true) { results += it }
+        timer.tasks.single().fire()
+        checkNotNull(provider).invoke(true)
+        assertEquals(listOf(SiteClearResult.FAILED), results)
+        assertEquals(0, cookies.flushCalls)
+    }
+
+    @Test
+    fun seededOverlappingTimeoutsAndCallbacksHaveIndependentFirstTerminalOutcome() {
+        val random = Random(202612071)
+        repeat(30) {
+            val timer = FakeTimeoutScheduler()
+            val callbacks = mutableListOf<() -> Unit>()
+            val modern = random.nextBoolean()
+            val storage = FakeSiteWebStorage(modernDelete = { done ->
+                if (modern) callbacks += done
+                modern
+            })
+            val cookies = FakeCookieStore(deferAll = { done -> callbacks += { done(true) } })
+            val cleaner = testCleaner(cookies, storage, timer)
+            val outcomes = List(12) { mutableListOf<GlobalSiteClearResult>() }
+            outcomes.forEach { bucket -> cleaner.clearAllWithResult { bucket += it } }
+            val first = MutableList<GlobalSiteClearResult?>(outcomes.size) { null }
+            val events = outcomes.indices.flatMap { index ->
+                listOf(index to true, index to true, index to false)
+            }.shuffled(random)
+            for ((index, providerWins) in events) {
+                val expected = if (providerWins) {
+                    if (modern) GlobalSiteClearResult.CONFIRMED else GlobalSiteClearResult.PARTIAL
+                } else GlobalSiteClearResult.TIMED_OUT
+                if (first[index] == null) first[index] = expected
+                if (providerWins) callbacks[index]() else timer.tasks[index].fire()
+                assertEquals(listOf(first[index]), outcomes[index])
+            }
+            assertTrue(timer.tasks.all { it.cancelled })
+            assertEquals(if (modern) 0 else first.count { it == GlobalSiteClearResult.PARTIAL }, cookies.flushCalls)
+        }
+    }
+
+    private fun testCleaner(
+        cookies: WebCookieStore,
+        storage: SiteWebStorage,
+        scheduler: SiteClearTimeoutScheduler = FakeTimeoutScheduler(),
+    ) = SiteDataCleaner(cookies, storage, scheduler)
+
+    private class FakeTimeoutScheduler : SiteClearTimeoutScheduler {
+        class Task(private val callback: () -> Unit) {
+            var cancelled = false
+            // Deliberately allow an already queued timer to race cancellation.
+            fun fire() = callback()
+        }
+
+        val tasks = mutableListOf<Task>()
+
+        override fun schedule(onTimeout: () -> Unit): () -> Unit {
+            val task = Task(onTimeout)
+            tasks += task
+            return { task.cancelled = true }
+        }
     }
 
     private fun capabilities(getCookieInfo: Boolean) = WebViewProfileCapabilities(
@@ -422,6 +522,8 @@ class SiteDataCleanerTest {
         private val removeAllResult: Boolean = true,
         private val failFlush: Boolean = false,
         private val failRemoveAll: Boolean = false,
+        private val deferAll: (((Boolean) -> Unit) -> Unit)? = null,
+        private val deferSession: (((Boolean) -> Unit) -> Unit)? = null,
     ) : WebCookieStore {
         val infoUrls = mutableListOf<String>()
         val writes = mutableListOf<Pair<String, String>>()
@@ -447,13 +549,13 @@ class SiteDataCleanerTest {
 
         override fun removeSessionCookies(callback: (Boolean) -> Unit) {
             removeSessionCalls += 1
-            callback(true)
+            if (deferSession == null) callback(true) else deferSession.invoke(callback)
         }
 
         override fun removeAllCookies(callback: (Boolean) -> Unit) {
             removeAllCalls += 1
             if (failRemoveAll) error("cookie removal unavailable")
-            callback(removeAllResult)
+            if (deferAll == null) callback(removeAllResult) else deferAll.invoke(callback)
         }
     }
 }

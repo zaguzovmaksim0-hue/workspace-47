@@ -5,14 +5,22 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.tom_roush.pdfbox.pdmodel.PDPage
+import dev.junta.firmamobile.afirma.servlet.NativeCadesEngine
 import dev.junta.firmamobile.afirma.servlet.NativePadesEngine
 import dev.junta.firmamobile.afirma.servlet.NativeXadesEngine
 import dev.junta.firmamobile.afirma.servlet.NativeXadesOptions
 import dev.junta.firmamobile.afirma.servlet.NativeXadesPackaging
-import dev.junta.firmamobile.certificate.CertificateSummary
+import dev.junta.firmamobile.certificate.CertificateErrorCode
+import dev.junta.firmamobile.certificate.CertificateLoadResult
+import dev.junta.firmamobile.certificate.Pkcs12Loader
 import dev.junta.firmamobile.certificate.UnlockedIdentity
 import dev.junta.firmamobile.signing.BouncyCastleCadesSigner
+import dev.junta.firmamobile.signing.JcaLocalSignatureEngine
 import dev.junta.firmamobile.signing.LocalSignatureResult
+import dev.junta.firmamobile.signing.SoftwareEcSignatureAlgorithm
+import dev.junta.firmamobile.signing.SoftwareEcSignatureEngine
+import dev.junta.firmamobile.signing.SoftwareEcSignatureRequest
+import dev.junta.firmamobile.signing.SoftwareEcSignatureResult
 import dev.junta.firmamobile.signing.SigningAlgorithm
 import dev.junta.firmamobile.signing.XsigCertificateTrust
 import dev.junta.firmamobile.signing.XsigCryptographicStatus
@@ -24,6 +32,8 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.math.BigInteger
 import java.security.KeyPairGenerator
+import java.security.KeyStore
+import java.security.spec.ECGenParameterSpec
 import java.security.MessageDigest
 import java.time.Clock
 import java.time.Instant
@@ -32,6 +42,7 @@ import java.util.Date
 import java.util.Locale
 import java.util.Random
 import javax.security.auth.x500.X500Principal
+import kotlinx.coroutines.runBlocking
 import org.bouncycastle.cert.jcajce.JcaX509CertificateConverter
 import org.bouncycastle.cert.jcajce.JcaX509v3CertificateBuilder
 import org.bouncycastle.jce.provider.BouncyCastleProvider
@@ -46,7 +57,7 @@ import org.junit.runner.RunWith
 
 /**
  * Local integrity round trips, not trust-chain validation or a live portal test.
- * Only fixture payloads are seeded; the ephemeral RSA key is generated normally.
+ * Only fixture payloads are seeded; ephemeral RSA and EC keys are generated normally.
  * In default QA these are functional tests. Only the explicit release lane checks
  * the installed APK digest against the artifact built with release minification.
  */
@@ -54,7 +65,7 @@ import org.junit.runner.RunWith
 class ReleaseCryptoSmokeInstrumentedTest {
     private val now = Instant.parse("2030-01-02T03:04:05Z")
     private val clock = Clock.fixed(now, ZoneOffset.UTC)
-    private val identity by lazy { syntheticIdentity() }
+    private val identity by lazy { loadIdentity(syntheticPkcs12()) }
     private val sha2 = listOf(SigningAlgorithm.SHA256_WITH_RSA, SigningAlgorithm.SHA384_WITH_RSA,
         SigningAlgorithm.SHA512_WITH_RSA)
 
@@ -93,10 +104,7 @@ class ReleaseCryptoSmokeInstrumentedTest {
 
     @Test
     fun padesPreservesThePdfPrefixAndDetectsAChangedSignedByte() {
-        val original = ByteArrayOutputStream().use { out ->
-            PDDocument().use { pdf -> pdf.addPage(PDPage()); pdf.save(out) }
-            out.toByteArray()
-        }
+        val original = syntheticPdf()
         val signer = NativePadesEngine(clock = clock)
         for (algorithm in sha2) {
             val signed = bytes(signer.sign(original, identity, algorithm))
@@ -126,6 +134,75 @@ class ReleaseCryptoSmokeInstrumentedTest {
         }
     }
 
+    @Test
+    fun pkcs12ImportRejectsWrongPasswordAndMalformedBytes() {
+        val encoded = syntheticPkcs12()
+        try {
+            val wrong = load(encoded, "incorrect".toCharArray())
+            assertTrue(wrong is CertificateLoadResult.Failure)
+            val malformed = load(byteArrayOf(1, 2, 3), password())
+            assertEquals(CertificateLoadResult.Failure(CertificateErrorCode.INVALID_PKCS12_FILE), malformed)
+            // Fixed-seed corrupt envelopes must never yield a private-key identity.
+            repeat(8) { index ->
+                val corrupt = fixture(index).apply { this[0] = 0 }
+                assertTrue(load(corrupt, password()) is CertificateLoadResult.Failure)
+            }
+        } finally {
+            encoded.fill(0)
+        }
+    }
+
+    @Test
+    fun importedEcKeysSignDerButRsaAdaptersRejectThem() {
+        val engine = SoftwareEcSignatureEngine()
+        for (algorithm in SoftwareEcSignatureAlgorithm.entries) {
+            val ec = loadIdentity(syntheticPkcs12(algorithm))
+            repeat(3) { index ->
+                val payload = fixture(index)
+                val result = ec.withPrivateKey {
+                    engine.sign(payload, SoftwareEcSignatureRequest(it, ec.certificate, algorithm))
+                }
+                assertTrue(result is SoftwareEcSignatureResult.Success)
+                val der = (result as SoftwareEcSignatureResult.Success).derSignature
+                assertTrue(engine.verify(payload, der, ec.certificate, algorithm))
+                assertFalse(engine.verify(changed(payload), der, ec.certificate, algorithm))
+                assertRsaAdaptersReject(ec, payload, sha2[index])
+            }
+        }
+    }
+
+    private fun assertRsaAdaptersReject(ec: UnlockedIdentity, payload: ByteArray, algorithm: SigningAlgorithm) {
+        val format = NativeXadesOptions(NativeXadesPackaging.EXTERNALLY_DETACHED, "application/octet-stream", null)
+        assertTrue(JcaLocalSignatureEngine().sign(payload, ec, algorithm) is LocalSignatureResult.Failure)
+        assertTrue(BouncyCastleCadesSigner(clock = clock).signDetached(payload, ec, algorithm) is LocalSignatureResult.Failure)
+        assertTrue(
+            NativeCadesEngine(clock = clock).sign(payload, ec, algorithm, detached = true) is LocalSignatureResult.Failure,
+        )
+        assertTrue(NativePadesEngine(clock = clock).sign(syntheticPdf(), ec, algorithm) is LocalSignatureResult.Failure)
+        assertTrue(NativeXadesEngine(clock).sign(payload, ec, algorithm, format) is LocalSignatureResult.Failure)
+    }
+
+    private fun syntheticPdf() = ByteArrayOutputStream().use { out ->
+        PDDocument().use { pdf -> pdf.addPage(PDPage()); pdf.save(out) }
+        out.toByteArray()
+    }
+
+    private fun password() = "synthetic-smoke-only".toCharArray()
+
+    private fun load(encoded: ByteArray, password: CharArray): CertificateLoadResult = try {
+        runBlocking { Pkcs12Loader(clock = clock).load(encoded.inputStream(), encoded.size.toLong(), password) }
+    } finally {
+        password.fill('\u0000')
+    }
+
+    private fun loadIdentity(encoded: ByteArray): UnlockedIdentity = try {
+        val result = load(encoded, password())
+        assertTrue("Synthetic PKCS12 import failed: $result", result is CertificateLoadResult.Success)
+        (result as CertificateLoadResult.Success).identity
+    } finally {
+        encoded.fill(0)
+    }
+
     private fun fixture(index: Int) = ByteArray(768 + index).also { Random(4736L + index).nextBytes(it) }
 
     private fun changed(bytes: ByteArray) = bytes.copyOf().apply { this[0] = (this[0].toInt() xor 1).toByte() }
@@ -135,16 +212,28 @@ class ReleaseCryptoSmokeInstrumentedTest {
         return (result as LocalSignatureResult.Success).signature.use { it.withBytes { value -> value.copyOf() } }
     }
 
-    private fun syntheticIdentity(): UnlockedIdentity {
+    private fun syntheticPkcs12(ec: SoftwareEcSignatureAlgorithm? = null): ByteArray {
         val provider = BouncyCastleProvider()
-        val pair = KeyPairGenerator.getInstance("RSA").apply { initialize(2048) }.generateKeyPair()
+        val pair = if (ec == null) {
+            KeyPairGenerator.getInstance("RSA").apply { initialize(2048) }.generateKeyPair()
+        } else {
+            KeyPairGenerator.getInstance("EC").apply { initialize(ECGenParameterSpec(ec.namedCurve)) }.generateKeyPair()
+        }
         val name = X500Principal("CN=Firma Mobile synthetic smoke")
         val from = now.minusSeconds(3600)
         val until = now.plusSeconds(3600)
         val signed = JcaX509v3CertificateBuilder(name, BigInteger.ONE, Date.from(from), Date.from(until), name,
-            pair.public).build(JcaContentSignerBuilder("SHA256withRSA").setProvider(provider).build(pair.private))
+            pair.public).build(JcaContentSignerBuilder(ec?.jcaName ?: "SHA256withRSA").setProvider(provider).build(pair.private))
         val certificate = JcaX509CertificateConverter().setProvider(provider).getCertificate(signed)
-        return UnlockedIdentity(pair.private, certificate, listOf(certificate),
-            CertificateSummary("Synthetic", "Synthetic", from, until))
+        val password = password()
+        return try {
+            val store = KeyStore.getInstance("PKCS12").apply {
+                load(null, password)
+                setKeyEntry("smoke", pair.private, password, arrayOf(certificate))
+            }
+            ByteArrayOutputStream().use { output -> store.store(output, password); output.toByteArray() }
+        } finally {
+            password.fill('\u0000')
+        }
     }
 }

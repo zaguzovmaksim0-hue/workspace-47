@@ -76,7 +76,7 @@ class BrowserPageStatusTest {
             state.value = BrowserPageStatusState(globalClearResult = true)
         }
 
-        rule.onNodeWithText("Se borraron todos los datos web de la aplicación.").assertIsDisplayed()
+        rule.onNodeWithText("Se confirmó el borrado de los datos web guardados anteriormente.").assertIsDisplayed()
         assertLiveRegion(LiveRegionMode.Polite)
         rule.onNodeWithContentDescription("Reintentar").assertDoesNotExist()
         rule.onNodeWithTag(BROWSER_LOADING_TAG).assertDoesNotExist()

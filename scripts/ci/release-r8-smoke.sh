@@ -110,7 +110,8 @@ GROOVY
   python3 - "$result_dir/instrumentation.txt" <<'PY'
 import pathlib, sys
 expected = {"detachedCadesAcceptsOnlyTheOriginalPayload", "padesPreservesThePdfPrefixAndDetectsAChangedSignedByte",
-            "externallyDetachedXadesRequiresTheMatchingOriginalWithoutNetwork"}
+            "externallyDetachedXadesRequiresTheMatchingOriginalWithoutNetwork",
+            "pkcs12ImportRejectsWrongPasswordAndMalformedBytes", "importedEcKeysSignDerButRsaAdaptersRejectThem"}
 seen = []
 method = None
 lines = pathlib.Path(sys.argv[1]).read_text().splitlines()
@@ -124,10 +125,10 @@ for line in lines:
         elif code != "1":
             sys.exit("Instrumentation failed or skipped a test: " + line)
         method = None
-if sorted(seen) != sorted(expected) or "OK (3 tests)" not in lines or "INSTRUMENTATION_CODE: -1" not in lines:
+if sorted(seen) != sorted(expected) or "OK (5 tests)" not in lines or "INSTRUMENTATION_CODE: -1" not in lines:
     sys.exit("Missing release crypto PASS evidence; see instrumentation.txt")
 PY
-  printf 'Release R8 crypto smoke: all three formats passed; evidence: %s\n' "$result_dir"
+  printf 'Release R8 crypto smoke: all three formats, PKCS12 import and EC checks passed; evidence: %s\n' "$result_dir"
   exit 0
 fi
 

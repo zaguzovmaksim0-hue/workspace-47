@@ -133,6 +133,15 @@ def compare_locale(expected, actual):
 
 
 class ReleaseReadinessPolicy(unittest.TestCase):
+    def test_release_crypto_smoke_expected_methods_match_instrumentation(self):
+        source = (ROOT / "app/src/androidTest/java/dev/junta/firmamobile/ReleaseCryptoSmokeInstrumentedTest.kt").read_text()
+        script = (ROOT / "scripts/ci/release-r8-smoke.sh").read_text()
+        methods = set(re.findall(r"@Test\s+fun (\w+)\(", source))
+        expected = re.search(r"expected = \{([^}]+)\}", script).group(1)
+        self.assertEqual(methods, set(re.findall(r'"(\w+)"', expected)))
+        self.assertIn(f"OK ({len(methods)} tests)", script)
+        self.assertEqual(len(methods), 5)
+
     def test_release_source_manifest_and_network_policy(self):
         manifest_contract(ET.parse(MAIN / "AndroidManifest.xml").getroot())
         config = ET.parse(RES / "xml/network_security_config.xml").getroot()

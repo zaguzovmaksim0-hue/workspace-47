@@ -1,5 +1,7 @@
 package dev.junta.firmamobile.browser
 
+import android.os.Handler
+import android.os.Looper
 import android.webkit.WebStorage
 import androidx.webkit.WebStorageCompat
 import androidx.webkit.WebViewFeature
@@ -15,7 +17,7 @@ enum class SiteClearResult {
     FAILED,
 }
 
-internal enum class GlobalSiteClearResult { CONFIRMED, PARTIAL, FAILED }
+internal enum class GlobalSiteClearResult { CONFIRMED, PARTIAL, FAILED, TIMED_OUT }
 
 interface SiteWebStorage {
     /** True means a completion callback is pending or already ran. False means unsupported. */
@@ -44,9 +46,43 @@ class AndroidSiteWebStorage(
     }
 }
 
+/** Schedule on the main thread; return a cancellation action. Callbacks are asynchronous. */
+fun interface SiteClearTimeoutScheduler {
+    fun schedule(onTimeout: () -> Unit): () -> Unit
+}
+
+private const val SITE_CLEAR_TIMEOUT_MS = 5_000L
+
+private object MainSiteClearTimeoutScheduler : SiteClearTimeoutScheduler {
+    override fun schedule(onTimeout: () -> Unit): () -> Unit {
+        val handler = Handler(Looper.getMainLooper())
+        val task = Runnable(onTimeout)
+        check(handler.postDelayed(task, SITE_CLEAR_TIMEOUT_MS))
+        return { handler.removeCallbacks(task) }
+    }
+}
+
+/** Each operation has its own terminal gate; duplicates cannot repeat side effects or report success. */
+private class SiteClearCompletion<T>(
+    scheduler: SiteClearTimeoutScheduler,
+    timeout: T,
+    private val callback: (T) -> Unit,
+) {
+    private val completed = AtomicBoolean()
+    private val cancelTimeout = scheduler.schedule { finish { timeout } }
+
+    fun finish(outcome: () -> T) {
+        if (completed.compareAndSet(false, true)) {
+            cancelTimeout()
+            callback(outcome())
+        }
+    }
+}
+
 class SiteDataCleaner(
     private val cookieStore: WebCookieStore = AndroidWebCookieStore(),
     private val webStorage: SiteWebStorage = AndroidSiteWebStorage(),
+    private val timeoutScheduler: SiteClearTimeoutScheduler = MainSiteClearTimeoutScheduler,
 ) {
     /** Exact-origin invariant: never widen consent to a registrable domain or port-independent cookies. */
     fun clearOrigin(
@@ -106,22 +142,15 @@ class SiteDataCleaner(
             callback(result)
             return
         }
+        val completion = SiteClearCompletion(timeoutScheduler, SiteClearResult.FAILED, callback)
         try {
-            cookieStore.removeSessionCookies { sessionCookiesRemoved ->
-                val sessionCookieDeletionDurable = if (sessionCookiesRemoved) {
-                    try {
-                        cookieStore.flush()
-                        true
-                    } catch (_: Exception) {
-                        false
-                    }
-                } else {
-                    true
+            cookieStore.removeSessionCookies { removed ->
+                completion.finish {
+                    if (flushRemovedCookies(cookieStore, removed)) result else SiteClearResult.FAILED
                 }
-                callback(if (sessionCookieDeletionDurable) result else SiteClearResult.FAILED)
             }
         } catch (_: Exception) {
-            callback(SiteClearResult.FAILED)
+            completion.finish { SiteClearResult.FAILED }
         }
     }
 
@@ -131,7 +160,7 @@ class SiteDataCleaner(
     }
 
     internal fun clearAllWithResult(callback: (GlobalSiteClearResult) -> Unit) {
-        GlobalBrowsingDataCleaner(webStorage, cookieStore).clear(callback)
+        GlobalBrowsingDataCleaner(webStorage, cookieStore, timeoutScheduler).clear(callback)
     }
 
     internal fun profileSessionTargets(profile: SiteProfile): Set<URI> = buildSet {
@@ -241,21 +270,21 @@ class SiteDataCleaner(
 private class GlobalBrowsingDataCleaner(
     private val storage: SiteWebStorage,
     private val cookies: WebCookieStore,
+    private val scheduler: SiteClearTimeoutScheduler,
 ) {
     fun clear(callback: (GlobalSiteClearResult) -> Unit) {
-        val completed = AtomicBoolean()
-        val finish: (GlobalSiteClearResult) -> Unit = { outcome ->
-            if (completed.compareAndSet(false, true)) callback(outcome)
-        }
+        val completion = SiteClearCompletion(scheduler, GlobalSiteClearResult.TIMED_OUT, callback)
         try {
-            val started = storage.deleteBrowsingDataIfSupported { finish(GlobalSiteClearResult.CONFIRMED) }
-            if (!started) clearLegacy(finish)
+            val started = storage.deleteBrowsingDataIfSupported {
+                completion.finish { GlobalSiteClearResult.CONFIRMED }
+            }
+            if (!started) clearLegacy(completion)
         } catch (_: Exception) {
-            finish(GlobalSiteClearResult.FAILED)
+            completion.finish { GlobalSiteClearResult.FAILED }
         }
     }
 
-    private fun clearLegacy(finish: (GlobalSiteClearResult) -> Unit) {
+    private fun clearLegacy(completion: SiteClearCompletion<GlobalSiteClearResult>) {
         val requested = try {
             storage.deleteAllData()
             true
@@ -263,13 +292,17 @@ private class GlobalBrowsingDataCleaner(
             false
         }
         cookies.removeAllCookies { removed ->
-            val cookiesFinished = try {
-                if (removed) cookies.flush()
-                true
-            } catch (_: Exception) {
-                false
+            completion.finish {
+                val cookiesFinished = flushRemovedCookies(cookies, removed)
+                if (requested && cookiesFinished) GlobalSiteClearResult.PARTIAL else GlobalSiteClearResult.FAILED
             }
-            finish(if (requested && cookiesFinished) GlobalSiteClearResult.PARTIAL else GlobalSiteClearResult.FAILED)
         }
     }
+}
+
+private fun flushRemovedCookies(cookies: WebCookieStore, removed: Boolean): Boolean = try {
+    if (removed) cookies.flush()
+    true
+} catch (_: Exception) {
+    false
 }

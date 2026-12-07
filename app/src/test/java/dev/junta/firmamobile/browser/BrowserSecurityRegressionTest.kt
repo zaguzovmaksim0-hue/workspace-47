@@ -349,6 +349,7 @@ class BrowserProfileSecurityRegressionTest {
         val globalClearBlock = screenSource
             .substringAfter("        onDeleteAllBrowserData = {", missingDelimiterValue = "")
             .substringBefore("    ) { modifier ->")
+        val resetIndex = globalClearBlock.indexOf("globalClearResult = null")
         val ownerLookupIndex = globalClearBlock.indexOf("val webView = webViewRef.get()")
         val missingOwnerBranchIndex = globalClearBlock.indexOf("if (webView == null) {")
         val invalidateIndex = globalClearBlock.indexOf("globalDataClearLease.invalidate()")
@@ -361,6 +362,10 @@ class BrowserProfileSecurityRegressionTest {
             "Global clear completion ownership must be typed to a non-null WebView",
             "BrowserDataClearCompletionLease<WebView>()" in screenSource &&
                 "BrowserDataClearCompletionLease<WebView?>()" !in screenSource,
+        )
+        assertTrue(
+            "A new global clear must hide the previous outcome before checking the WebView owner",
+            resetIndex in 0 until ownerLookupIndex,
         )
         assertTrue("Global clear handler must expose the fail-closed owner boundary", globalClearBlock.isNotEmpty())
         assertTrue(

@@ -74,7 +74,7 @@
     <string name="browser_delete_all_data_title">Esborra totes les dades web</string>
     <string name="browser_delete_all_data_copy">S’intentaran esborrar les dades que els portals hagin desat en aquesta aplicació, incloses les galetes.</string>
     <string name="browser_delete_all_data_confirm">Esborra-ho tot</string>
-    <string name="browser_delete_all_data_success">S’han esborrat totes les dades web de l’aplicació.</string>
+    <string name="browser_delete_all_data_success">S’ha confirmat l’esborrament de les dades web desades anteriorment.</string>
     <string name="browser_delete_all_data_failed">No s’ha pogut confirmar que s’hagi esborrat tot. Poden quedar dades dels portals en aquesta aplicació.</string>
     <string name="browser_retry">Torna-ho a provar</string>
     <string name="browser_compatibility_error">El navegador del sistema d’aquest telèfon no permet signar de manera segura. Actualitza Android System WebView des de Google Play per poder signar.</string>

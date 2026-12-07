@@ -74,7 +74,7 @@
     <string name="browser_delete_all_data_title">Clear all web data</string>
     <string name="browser_delete_all_data_copy">The app will try to remove data that portals have saved in this app, including cookies.</string>
     <string name="browser_delete_all_data_confirm">Clear all</string>
-    <string name="browser_delete_all_data_success">All app web data was cleared.</string>
+    <string name="browser_delete_all_data_success">Deletion of previously stored web data was confirmed.</string>
     <string name="browser_delete_all_data_failed">The app could not confirm that all data was cleared. Some data from portals may remain in this app.</string>
     <string name="browser_retry">Retry</string>
     <string name="browser_compatibility_error">This phone\'s system browser cannot sign securely. Update Android System WebView from Google Play to enable signing.</string>

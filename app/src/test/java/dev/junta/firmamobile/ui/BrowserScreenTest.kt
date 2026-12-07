@@ -217,7 +217,9 @@ class BrowserScreenTest {
         rule.onNodeWithContentDescription("Más opciones").performClick()
         rule.onNodeWithText("Borrar todos los datos web").performClick()
         rule.onNodeWithText("Borrar todos los datos web").assertIsDisplayed()
-        rule.onNodeWithText("todos los portales", substring = true).assertIsDisplayed()
+        rule.onNodeWithText(
+            "Se intentarán borrar los datos que los portales hayan guardado en esta aplicación, incluidas las cookies.",
+        ).assertIsDisplayed()
         rule.runOnIdle { check("clear-all" !in events) }
         rule.onNodeWithText("Borrar todo").performClick()
         rule.runOnIdle { check(events.last() == "clear-all") }
