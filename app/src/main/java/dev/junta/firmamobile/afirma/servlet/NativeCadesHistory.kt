@@ -34,9 +34,11 @@ internal class NativeCadesHistory private constructor(
     val structure: SignedData,
     val content: ByteArray?,
     val hashes: Map<String, ByteArray>,
-    val signerRecords: List<ByteArray>,
+    private val signerState: Pair<List<ByteArray>, NativeCadesCounterHistory.Counts>,
     val certificates: List<X509CertificateHolder>,
 ) : Closeable {
+    val signerRecords get() = signerState.first
+    val counts get() = signerState.second
     val detached: Boolean get() = content == null
     override fun close() {
         content?.fill(0); hashes.values.forEach { it.fill(0) }; signerRecords.forEach { it.fill(0) }
@@ -84,7 +86,8 @@ internal class NativeCadesHistory private constructor(
                     val certificate = certs.filter(signer.sid::match).single()
                     require(signer.verify(JcaSimpleSignerInfoVerifierBuilder().setProvider(provider).build(certificate)))
                 }
-                NativeCadesHistory(envelope, data, payload, hashes, records, certs)
+                val counts = NativeCadesCounterHistory.verify(verified.signerInfos.signers, certs)
+                NativeCadesHistory(envelope, data, payload, hashes, records to counts, certs)
             } catch (error: Exception) {
                 payload?.fill(0); hashes.values.forEach { it.fill(0) }; records.forEach { it.fill(0) }
                 throw error
@@ -104,7 +107,7 @@ internal class NativeCadesHistory private constructor(
         private fun validateSigner(
             signer: SignerInformation, certs: List<X509CertificateHolder>,
         ): X509CertificateHolder {
-            require(!signer.isCounterSignature && (signer.unsignedAttributes?.size() ?: 0) == 0)
+            require(!signer.isCounterSignature)
             require(simpleParameters(signer.digestAlgorithmID) &&
                 simpleParameters(signer.toASN1Structure().digestEncryptionAlgorithm))
             val algorithm = checkNotNull(
@@ -156,7 +159,10 @@ internal class NativeCadesHistory private constructor(
             val calculated = MessageDigest.getInstance(algorithm).digest(certificate.encoded)
             return try { MessageDigest.isEqual(calculated, hash) } finally { calculated.fill(0) }
         }
-        private fun simpleParameters(algorithm: AlgorithmIdentifier) = algorithm.parameters == null || algorithm.parameters is ASN1Null
+        internal fun matchesCertificateReference(signer: SignerInformation, certificate: X509CertificateHolder) =
+            certificateReference(signer, certificate)
+        internal fun simpleParameters(algorithm: AlgorithmIdentifier) =
+            algorithm.parameters == null || algorithm.parameters is ASN1Null
         internal fun digestName(oid: String) = when (oid) {
             "1.3.14.3.2.26" -> "SHA-1"
             "2.16.840.1.101.3.4.2.1" -> "SHA-256"

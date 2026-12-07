@@ -103,6 +103,9 @@ internal class NativeBatchDescriptor(val json: Boolean, val algorithm: SigningAl
             val op = operation.lowercase(Locale.ROOT); require(op in setOf("sign", "cosign", "countersign"))
             require(data.length in 1..NativeAfirmaLimits.DOCUMENT_BASE64_CHARS && data.none(Char::isISOControl))
             val properties = encoded?.takeIf(String::isNotEmpty)?.let(AfirmaServletInvocationParser::properties).orEmpty()
+            if (op == "countersign") {
+                require(NativeCounterSignTarget.parse(properties[NativeCounterSignTarget.PROPERTY]) != null)
+            }
             require(id.none { it in '\u202a'..'\u202e' || it in '\u2066'..'\u2069' })
             return NativeBatchItem(id, format, op, data, properties)
         }

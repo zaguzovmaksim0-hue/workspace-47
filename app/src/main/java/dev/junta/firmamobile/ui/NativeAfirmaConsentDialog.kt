@@ -85,7 +85,8 @@ internal fun NativeAfirmaConsentDialog(
                         prompt.details.format?.startsWith("CAdES") == true && !prompt.details.delegatedSigning -> R.string.native_cades_cosign_action
                         else -> R.string.native_multiphase_cosign
                     }
-                    "countersign" -> R.string.native_multiphase_countersign
+                    "countersign" -> if (prompt.details.delegatedSigning) R.string.native_multiphase_countersign
+                        else R.string.native_local_countersign
                     "batch" -> R.string.native_multiphase_batch
                     else -> R.string.native_afirma_sign
                 }))
@@ -136,7 +137,9 @@ internal fun NativeAfirmaConsentDialog(
                 prompt.details.batchItems?.let {
                     Text(stringResource(R.string.native_multiphase_count, it), Modifier.testTag("native-batch-count"))
                 }
-                if (review) prompt.details.batchReview?.let { nativeBatchDocuments(it, prompt.token) }
+                if (review) prompt.details.batchReview?.let {
+                    nativeBatchDocuments(it, prompt.token, prompt.details.delegatedSigning)
+                }
                 if (prompt.details.delegatedSigning) Text(stringResource(R.string.native_multiphase_delegated))
                 prompt.resultSummary?.let { summary ->
                     val text = when (summary) {
@@ -311,7 +314,10 @@ private fun ConsentPrimaryButton(
 }
 
 @Composable
-private fun nativeBatchDocuments(review: NativeBatchConsentReview, token: java.util.UUID) {
+private fun nativeBatchDocuments(review: NativeBatchConsentReview, token: java.util.UUID, delegated: Boolean) {
+    review.documents.map { it.operation }.distinct().forEach { operation ->
+        Text(stringResource(batchOperationLabel(operation, delegated)))
+    }
     var expanded by remember(token) { mutableStateOf(false) }
     val state = stringResource(
         if (expanded) R.string.native_consent_expanded else R.string.native_consent_collapsed,
@@ -334,6 +340,7 @@ private fun nativeBatchDocuments(review: NativeBatchConsentReview, token: java.u
                 Text(stringResource(if (document.identifier.isEmpty()) R.string.signing_batch_document_number
                     else R.string.signing_batch_document_identifier, index + 1, document.identifier),
                     Modifier.testTag("native-batch-document-$index"))
+                Text(stringResource(batchOperationLabel(document.operation, delegated)))
                 val evidence = document.evidence
                 if (evidence == null) {
                     Text(stringResource(R.string.native_batch_evidence_unavailable),
@@ -347,4 +354,10 @@ private fun nativeBatchDocuments(review: NativeBatchConsentReview, token: java.u
             }
         }
     }
+}
+
+private fun batchOperationLabel(operation: String, delegated: Boolean): Int = when (operation) {
+    "cosign" -> R.string.native_multiphase_cosign
+    "countersign" -> if (delegated) R.string.native_multiphase_countersign else R.string.native_local_countersign
+    else -> R.string.native_afirma_sign
 }

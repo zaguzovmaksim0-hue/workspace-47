@@ -8,4 +8,5 @@
     <string name="native_multiphase_batch">Signatura per lots</string>
     <string name="native_multiphase_result">El servei ha retornat un resultat. Això no acredita per si sol l’acceptació del tràmit.</string>
     <string name="native_multiphase_batch_result">Documents: %1$d; resultat positiu: %2$d; altres resultats: %3$d.</string>
+    <string name="native_local_countersign">Contrasignar signatures existents localment</string>
 </resources>

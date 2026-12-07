@@ -8,4 +8,5 @@
     <string name="native_multiphase_batch">Sortakako sinadura</string>
     <string name="native_multiphase_result">Zerbitzuak emaitza bat itzuli du. Horrek bakarrik ez du izapidea onartu dela frogatzen.</string>
     <string name="native_multiphase_batch_result">Dokumentuak: %1$d; emaitza positiboak: %2$d; bestelako emaitzak: %3$d.</string>
+    <string name="native_local_countersign">Dauden sinadurak lokalean kontrasinatu</string>
 </resources>

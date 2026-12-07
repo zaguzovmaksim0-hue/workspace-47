@@ -8,4 +8,5 @@
     <string name="native_multiphase_batch">Sinatura por lotes</string>
     <string name="native_multiphase_result">O servizo devolveu un resultado. Isto non acredita por si só a aceptación do trámite.</string>
     <string name="native_multiphase_batch_result">Documentos: %1$d; resultado positivo: %2$d; outros resultados: %3$d.</string>
+    <string name="native_local_countersign">Contrasinar sinaturas existentes localmente</string>
 </resources>

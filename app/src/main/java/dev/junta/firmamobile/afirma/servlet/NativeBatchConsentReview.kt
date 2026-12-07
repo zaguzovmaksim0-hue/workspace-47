@@ -5,7 +5,7 @@ import java.util.Collections
 
 /** Display-only snapshot of this prepared request. Never retains references or document bytes. */
 internal class NativeBatchConsentReview private constructor(val documents: List<Document>) {
-    class Document internal constructor(val identifier: String, val evidence: Evidence?)
+    class Document internal constructor(val identifier: String, val evidence: Evidence?, val operation: String)
     class Evidence internal constructor(val bytes: Int, val sha256: String)
 
     companion object {
@@ -17,7 +17,7 @@ internal class NativeBatchConsentReview private constructor(val documents: List<
             require(batch.items.size in 1..MAX_DOCUMENTS)
             val documents = batch.items.map { item ->
                 Document(NativeBatchDisplayText.bounded(item.id, MAX_IDENTIFIER_CODE_POINTS),
-                    evidence(item, localBatch))
+                    evidence(item, localBatch), item.operation)
             }
             return NativeBatchConsentReview(Collections.unmodifiableList(documents))
         }

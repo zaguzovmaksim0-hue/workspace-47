@@ -8,4 +8,5 @@
     <string name="native_multiphase_batch">Batch signing</string>
     <string name="native_multiphase_result">The service returned a result. This alone does not prove acceptance of the procedure.</string>
     <string name="native_multiphase_batch_result">Documents: %1$d; positive results: %2$d; other results: %3$d.</string>
+    <string name="native_local_countersign">Countersign existing signatures locally</string>
 </resources>

@@ -8,4 +8,5 @@
     <string name="native_multiphase_batch">Firma por lotes</string>
     <string name="native_multiphase_result">El servicio devolvió un resultado. No acredita por sí solo la aceptación del trámite.</string>
     <string name="native_multiphase_batch_result">Documentos: %1$d; resultado positivo: %2$d; otros resultados: %3$d.</string>
+    <string name="native_local_countersign">Contrafirmar firmas existentes localmente</string>
 </resources>

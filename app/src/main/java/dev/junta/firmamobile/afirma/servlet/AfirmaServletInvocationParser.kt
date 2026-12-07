@@ -85,6 +85,7 @@ internal object AfirmaServletInvocationParser {
         var precalculatedHash: NativePrecalculatedHash? = null
         var cadesPolicy: NativeCadesPolicy? = null
         var cadesModeFromPolicy = false
+        var counterSignTarget: NativeCounterSignTarget? = null
         lateinit var endpoint: URI
         var properties: Map<String, String> = emptyMap()
         var algorithm: SigningAlgorithm? = null
@@ -111,7 +112,7 @@ internal object AfirmaServletInvocationParser {
                 else -> readSignature()
             }
             val metadata = AfirmaServletMetadata(op, source, endpoint, sessionId(), key, algorithm, detached,
-                padesOptions, xadesOptions, remoteOptions, precalculatedHash, cadesPolicy, external, wireAlgorithm)
+                padesOptions, xadesOptions, remoteOptions, precalculatedHash, cadesPolicy, external, wireAlgorithm, counterSignTarget)
             AfirmaServletParseResult.Accepted(AfirmaServletInvocation(metadata, checkNotNull(payload),
                 advancedCipher, certificateConstraint))
         }
@@ -336,6 +337,7 @@ internal object AfirmaServletInvocationParser {
         val pdf = NativePadesOptions.acceptsFormat(format)
         val xades = NativeXadesOptions.acceptsFormat(format)
         validateLocalFormat(format, remote, pdf, xades)
+        readCounterSignTarget(remote)
         algorithm = signingAlgorithm()
         if (remote) {
             val service = checkedEndpoint(serviceValues.singleOrNull() ?: invalid("missing_triphase_service"))
@@ -376,11 +378,25 @@ internal object AfirmaServletInvocationParser {
             }
         }
         // An attached CMS can contain a PDF header within its own prefix.
-        // On co-sign, recognize an existing CMS container before treating it as a PDF.
+        // On co-sign or counter-sign, recognize an existing CMS container before treating it as a PDF.
         val possibleCms = concrete == AutoFirmaFormatResolver.Format.PADES
-        val format = if (pdfCoSign && possibleCms && NativeCadesHistory.isDetached(bytes) != null
+        val format = if ((pdfCoSign || op == AfirmaServletOperation.COUNTERSIGN) && possibleCms && NativeCadesHistory.isDetached(bytes) != null
         ) AutoFirmaFormatResolver.Format.CADES else concrete
         return format.label
+    }
+
+    private fun InvocationBuildState.readCounterSignTarget(remote: Boolean) {
+        if (op != AfirmaServletOperation.COUNTERSIGN) return
+        val target = NativeCounterSignTarget.parse(properties[NativeCounterSignTarget.PROPERTY])
+            ?: unsupported("countersign_target_not_supported")
+        if (remote) {
+            properties = properties + (NativeCounterSignTarget.PROPERTY to target.wireName)
+        } else {
+            if (target == NativeCounterSignTarget.SIGNERS)
+                unsupported("local_countersign_named_targets_not_implemented")
+            counterSignTarget = target
+            properties = properties - NativeCounterSignTarget.PROPERTY
+        }
     }
 
     private fun InvocationBuildState.validateLocalFormat(
@@ -391,7 +407,8 @@ internal object AfirmaServletInvocationParser {
     ) {
         if (!remote && pdfCoSign && !pdf && !format.equals("CAdES", true))
             unsupported("local_cosign_format_not_implemented")
-        if (!remote && op == AfirmaServletOperation.COUNTERSIGN) unsupported("local_countersign_not_implemented")
+        if (!remote && op == AfirmaServletOperation.COUNTERSIGN && !format.equals("CAdES", true))
+            unsupported("local_countersign_format_not_implemented")
         if (!remote && !pdf && !xades && !format.equals("cades", true)) unsupported("signature_format")
     }
 
@@ -475,10 +492,12 @@ internal object AfirmaServletInvocationParser {
     }
 
     private fun InvocationBuildState.preserveCosignMode(bytes: ByteArray, remote: Boolean, format: String) {
-        if (!remote && pdfCoSign && format.equals("CAdES", true)) {
+        val existingSignature = pdfCoSign || counterSignTarget != null
+        if (!remote && existingSignature && format.equals("CAdES", true)) {
             val preservedMode = NativeCadesHistory.isDetached(bytes) ?: invalid("cades_signature_expected")
             if (properties.containsKey("mode") && detached != preservedMode)
-                unsupported("cosign_packaging_change_not_implemented")
+                unsupported(if (counterSignTarget != null) "countersign_packaging_change_not_implemented"
+                    else "cosign_packaging_change_not_implemented")
             detached = preservedMode
         }
     }

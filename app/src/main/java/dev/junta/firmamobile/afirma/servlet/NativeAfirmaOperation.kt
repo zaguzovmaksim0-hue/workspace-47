@@ -47,7 +47,9 @@ internal class NativeAfirmaOperation(
                     invocation.padesOptions?.let { "PDF · PAdES · ${it.subFilter}" }
                         ?: invocation.xadesOptions?.let { "XAdES · ${it.packaging}" }
                         ?: invocation.precalculatedHash?.let { "CAdES · precomputed ${it.digestName} · detached" }
-                        ?: if (invocation.cadesCoSign) "CAdES · co-sign · ${if (invocation.detached) "detached" else "attached"}"
+                        ?: if (invocation.counterSignTarget != null) "CAdES · counter-sign · ${invocation.counterSignTarget?.wireName}"
+                        else if (invocation.cadesCoSign)
+                            "CAdES · co-sign · ${if (invocation.detached) "detached" else "attached"}"
                         else if (invocation.detached) "CAdES · detached" else "CAdES · attached"
                 } else null,
                 algorithm = invocation.algorithm?.wireName(),
@@ -111,6 +113,10 @@ internal class NativeAfirmaOperation(
                         } ?: snapshot.xades?.let { options ->
                             xadesEngine.sign(snapshot.payload, identity, checkNotNull(snapshot.algorithm), options)
                         } ?: if (snapshot.cadesCoSign) NativeCadesCoSignEngine(clock).cosignWithPolicy(snapshot.payload, identity, checkNotNull(snapshot.algorithm), snapshot.detached, snapshot.policy)
+                        else if (invocation.counterSignTarget != null) NativeCadesCounterSignEngine(clock).countersign(
+                            snapshot.payload, identity, checkNotNull(snapshot.algorithm),
+                            NativeCounterSignOptions(
+                                checkNotNull(invocation.counterSignTarget), snapshot.detached, snapshot.policy))
                         else if (snapshot.precalculatedHash != null) {
                             check(snapshot.precalculatedHash.accepts(snapshot.payload, snapshot.algorithm))
                             engine.signDigestWithPolicy(snapshot.payload, identity, checkNotNull(snapshot.algorithm), snapshot.policy)

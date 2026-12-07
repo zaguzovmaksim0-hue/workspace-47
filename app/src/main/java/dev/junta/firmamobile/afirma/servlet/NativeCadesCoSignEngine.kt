@@ -36,7 +36,7 @@ internal class NativeCadesCoSignEngine(
             val previous = NativeCadesHistory.inspect(input, maxInputBytes)
                 ?: return LocalSignatureResult.Failure(LocalSignatureError.SIGNATURE_FAILED)
             previous.use {
-                require(previous.signerRecords.size < NativeCadesHistory.MAX_SIGNERS)
+                require(previous.counts.total < NativeCadesHistory.MAX_SIGNERS)
                 require(requestedDetached == null || requestedDetached == previous.detached) { "Do not silently change original packaging" }
                 val engine = NativeCadesEngine(clock = clock)
                 val digest = previous.hashes[NativeCadesEngine.digestOid(algorithm)]

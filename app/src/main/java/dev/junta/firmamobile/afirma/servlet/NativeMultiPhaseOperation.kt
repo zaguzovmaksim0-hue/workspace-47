@@ -263,7 +263,7 @@ internal class NativeMultiPhaseOperation(
     }
     private fun signLocal(bytes: ByteArray, item: NativeBatchItem, identity: UnlockedIdentity,
         algorithm: dev.junta.firmamobile.signing.SigningAlgorithm): LocalSignatureResult {
-        require(item.operation != "countersign")
+        if (item.operation == "countersign") return signLocalCounter(bytes, item, identity, algorithm, clock)
         if (NativePadesOptions.acceptsFormat(item.format)) {
             val options = requireNotNull(NativePadesOptions.parseWithPolicy(item.extraProperties))
             // Until per-document placement is surfaced in batch review, do not broaden batch consent.
@@ -289,6 +289,7 @@ internal class NativeMultiPhaseOperation(
         return NativeCadesEngine(clock = clock).signWithPolicy(bytes, identity, algorithm,
             options.detachedForSize(bytes.size), options.policy)
     }
+
     override suspend fun notifyCancellation(authorizeUpload: suspend () -> Unit): AfirmaDeliveryResult {
         check(started.compareAndSet(false, true) && !closed)
         val endpoint = invocation.storageUrl; val id = invocation.sessionId
@@ -313,7 +314,9 @@ private fun markSkipped(rows: List<MutableMap<String, Any?>>) {
 
 private fun hasLocalPolicy(item: NativeBatchItem): Boolean {
     val supportedFormat = item.format.equals("CAdES", true) || NativePadesOptions.acceptsFormat(item.format)
-    return supportedFormat && item.operation in setOf("sign", "cosign") &&
+    val supportedOperation = item.operation in setOf("sign", "cosign") ||
+        item.operation == "countersign" && item.format.equals("CAdES", true)
+    return supportedFormat && supportedOperation &&
         item.extraProperties.keys.any { name ->
             name in NativeCadesPolicy.PROPERTY_NAMES || name == NativeSignaturePolicyExpansion.PROPERTY
         }
@@ -328,4 +331,16 @@ internal fun nativeOperation(
     NativeMultiPhaseOperation(invocation, storage = resultTransport, clock = clock)
 } else {
     NativeAfirmaOperation(invocation, transport = resultTransport, clock = clock)
+}
+
+private fun signLocalCounter(bytes: ByteArray, item: NativeBatchItem, identity: UnlockedIdentity,
+    algorithm: dev.junta.firmamobile.signing.SigningAlgorithm, clock: java.time.Clock): LocalSignatureResult {
+    require(item.format.equals("CAdES", true))
+    val target = checkNotNull(NativeCounterSignTarget.parse(item.extraProperties[NativeCounterSignTarget.PROPERTY]))
+    require(target != NativeCounterSignTarget.SIGNERS)
+    val properties = item.extraProperties - NativeCounterSignTarget.PROPERTY
+    val options = AfirmaServletInvocationParser.cadesOptions(properties, false, algorithm)
+    val mode = options.detached.takeIf { "mode" in item.extraProperties }
+    return NativeCadesCounterSignEngine(clock).countersign(
+        bytes, identity, algorithm, NativeCounterSignOptions(target, mode, options.policy))
 }
