@@ -59,7 +59,7 @@ internal object AfirmaServletInvocationParser {
     }
 
     private fun hasProtocolAuthority(uri: URI): Boolean =
-        uri.scheme.equals("afirma", true) && !uri.isOpaque && uri.rawUserInfo == null && uri.port == -1
+        uri.scheme.equals("afirma", true) && !uri.isOpaque && uri.host != null && uri.rawAuthority == uri.host
 
     private fun hasProtocolPath(uri: URI): Boolean =
         uri.rawFragment == null && uri.rawPath in setOf("", "/")
