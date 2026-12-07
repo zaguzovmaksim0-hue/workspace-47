@@ -42,6 +42,12 @@ class UploadAcceptTypesTest {
         assertEquals(16, UploadAcceptTypes.resolve(Array(16) { "application/x-test-$it" }).size)
     }
 
+    @Test fun nullPlatformEntriesAreIgnoredSafely() {
+        val mixed: Array<out String?> = arrayOf(null, " .PDF ", null)
+        assertEquals(listOf("application/pdf"), UploadAcceptTypes.resolve(mixed))
+        assertTrue(UploadAcceptTypes.resolve(arrayOf<String?>(null)).isEmpty())
+    }
+
     @Test fun seeded500CasesKeepEveryResolvableTypeOrFallBackWithoutTruncation() {
         val rng = Random(4706266L)
         repeat(500) { case ->

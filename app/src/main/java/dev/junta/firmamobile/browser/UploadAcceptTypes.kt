@@ -24,9 +24,10 @@ internal object UploadAcceptTypes {
     private const val MAX_TYPES = 16
 
     /** Empty means unrestricted, with no EXTRA_MIME_TYPES (including unknown signature extensions). */
-    fun resolve(accept: Array<String>): List<String> {
+    fun resolve(accept: Array<out String?>): List<String> {
         val types = linkedSetOf<String>()
         for (raw in accept) {
+            if (raw == null) continue
             for (part in raw.split(',')) {
                 val token = part.trim().lowercase()
                 if (token.isEmpty()) continue
