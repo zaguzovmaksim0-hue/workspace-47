@@ -7,7 +7,7 @@ import java.util.concurrent.Executors
 internal class AsyncSanitizedLogSink(
     private val delegate: SanitizedLogSink,
     private val executor: Executor = writer,
-    private val capacity: Int = 128,
+    private val capacity: Int = DEFAULT_CAPACITY,
 ) : SanitizedLogSink {
     private data class Entry(val generation: Long, val record: String)
     private val lock = Any()
@@ -16,7 +16,7 @@ internal class AsyncSanitizedLogSink(
     private var generation = 0L
     private var scheduled = false
 
-    init { require(capacity > 0) }
+    init { require(capacity in 1..MAX_CAPACITY) }
 
     override fun emit(record: String) {
         if (record.length > QaDiagnosticFileSink.MAX_RECORD_BYTES) return
@@ -52,6 +52,8 @@ internal class AsyncSanitizedLogSink(
     }
 
     private companion object {
+        const val DEFAULT_CAPACITY = 128
+        const val MAX_CAPACITY = 1_024
         val writer: Executor = Executors.newSingleThreadExecutor { task ->
             Thread(task, "jfm-diagnostics").apply { isDaemon = true }
         }
