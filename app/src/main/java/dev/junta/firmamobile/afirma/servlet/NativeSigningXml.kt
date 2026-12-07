@@ -26,14 +26,16 @@ internal object NativeSigningXml {
     const val C14N = "http://www.w3.org/2001/10/xml-exc-c14n#"
     private val ready: Boolean by lazy { Init.init(); true }
 
-    fun parse(bytes: ByteArray, maxBytes: Int = 2_097_152, uniqueIds: Boolean = true): Document {
+    fun parse(
+        bytes: ByteArray, maxBytes: Int = 2_097_152, uniqueIds: Boolean = true, preflight: Boolean = false,
+    ): Document {
         require(bytes.isNotEmpty() && bytes.size <= maxBytes)
         val text = Charsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
             .onUnmappableCharacter(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(bytes)).toString()
         require(!text.contains('\u0000') && !text.contains("<!DOCTYPE", true) && !text.contains("<!ENTITY", true))
         Regex("<\\?xml[^?]*encoding\\s*=\\s*['\"]([^'\"]+)['\"]", RegexOption.IGNORE_CASE)
             .find(text)?.let { require(it.groupValues[1].equals("UTF-8", true)) }
-        if (bytes.size > NativeAfirmaLimits.PHASE_METADATA_BYTES) {
+        if (preflight || bytes.size > NativeAfirmaLimits.PHASE_METADATA_BYTES) {
             NativeXmlStructuralBudget.validate(bytes)
         }
         val builder = factory().newDocumentBuilder().apply {

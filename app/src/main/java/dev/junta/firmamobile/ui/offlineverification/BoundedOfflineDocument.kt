@@ -1,6 +1,6 @@
 package dev.junta.firmamobile.ui.offlineverification
 
-import dev.junta.firmamobile.signing.PdfPreviewSource
+import dev.junta.firmamobile.signing.XsigVerifier
 import dev.junta.firmamobile.verification.OFFLINE_CMS_MAX_BYTES
 import dev.junta.firmamobile.verification.OFFLINE_CMS_MAX_CONTENT_BYTES
 import dev.junta.firmamobile.verification.OfflinePadesVerifier
@@ -54,6 +54,7 @@ internal object BoundedOfflineDocument {
         }
     }
 
+    private const val SNIFF_BYTES = 4096
     private const val INITIAL_CHUNK_BYTES = DEFAULT_BUFFER_SIZE
     private const val MAX_CHUNK_BYTES = 64 * 1024
 
@@ -65,15 +66,15 @@ internal object BoundedOfflineDocument {
 
         fun documentLimit(kind: OfflineInputKind, input: InputStream, checkActive: () -> Unit): Int {
             if (kind != OfflineInputKind.CMS) return kind.maxBytes
-            readTo(input, PdfPreviewSource.HEADER_PREFIX_BYTES, checkActive)
-            val header = if (chunks.isEmpty()) {
-                ByteArray(0)
-            } else {
-                chunks[0].copyOf(minOf(size, PdfPreviewSource.HEADER_PREFIX_BYTES))
-            }
-            val isPdf = OfflinePadesVerifier.isPdf(header)
-            header.fill(0)
-            return if (isPdf) kind.maxBytes else OFFLINE_CMS_MAX_BYTES
+            readTo(input, SNIFF_BYTES, checkActive)
+            val header = chunks.firstOrNull()?.copyOf(minOf(size, SNIFF_BYTES)) ?: ByteArray(0)
+            return try {
+                when {
+                    OfflinePadesVerifier.isPdf(header) -> OfflinePadesVerifier.MAX_BYTES
+                    OfflineXmlPrefix.matches(header) -> XsigVerifier.MAX_XSIG_BYTES
+                    else -> OFFLINE_CMS_MAX_BYTES
+                }
+            } finally { header.fill(0) }
         }
 
         fun readTo(input: InputStream, end: Int, checkActive: () -> Unit) {

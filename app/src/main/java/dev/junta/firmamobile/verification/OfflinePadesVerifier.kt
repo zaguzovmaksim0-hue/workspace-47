@@ -3,6 +3,8 @@ package dev.junta.firmamobile.verification
 import com.tom_roush.pdfbox.io.MemoryUsageSetting
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 import dev.junta.firmamobile.afirma.servlet.NativePdfRevisionRange
+import dev.junta.firmamobile.afirma.servlet.NativePdfPriorSignature
+import dev.junta.firmamobile.afirma.servlet.NativePdfTimestampIntegrity
 import dev.junta.firmamobile.afirma.servlet.NativePdfSignatureHistory
 import dev.junta.firmamobile.signing.BundledBouncyCastle
 import dev.junta.firmamobile.signing.PdfPreviewSource
@@ -59,7 +61,7 @@ internal object OfflinePadesVerifier {
             val memory = MemoryUsageSetting.setupMainMemoryOnly(MAX_PDF_MEMORY_BYTES)
             PDDocument.load(snapshot, "", null, null, memory).use { doc ->
                 val history = checkNotNull(NativePdfSignatureHistory.inspectForVerification(snapshot, doc))
-                val outcomes = history.map { entry ->
+                val outcomes = history.filter { it.supportedCms }.map { entry ->
                     val signature = doc.signatureDictionaries.single { it.byteRange.toList() == entry.range }
                     val content = checkNotNull(NativePdfRevisionRange.extract(snapshot, entry.range.toIntArray()))
                     val contents = signature.contents.copyOf()
@@ -81,9 +83,13 @@ internal object OfflinePadesVerifier {
                 val changed = history.lastOrNull()?.revisionEnd?.let { it < snapshot.size } ?: false
                 val signatures = outcomes.map { it.first }
                 val status = when {
-                    changed || outcomes.isEmpty() || outcomes.any { it.second == OfflineCmsStatus.INVALID } ->
+                    changed || history.isEmpty() || outcomes.any { it.second == OfflineCmsStatus.INVALID } ->
                         OfflineCmsStatus.INVALID
-                    outcomes.any { it.second == OfflineCmsStatus.UNSUPPORTED } -> OfflineCmsStatus.UNSUPPORTED
+                    history.filter { it.documentTimestamp }.any { !timestampIntact(snapshot, doc, it) } ->
+                        OfflineCmsStatus.INVALID
+                    history.any { !it.supportedCms && !it.documentTimestamp } ||
+                        outcomes.any { it.second == OfflineCmsStatus.UNSUPPORTED } || outcomes.isEmpty() ->
+                        OfflineCmsStatus.UNSUPPORTED
                     else -> OfflineCmsStatus.VERIFIED
                 }
                 OfflinePadesResult(
@@ -102,6 +108,18 @@ internal object OfflinePadesVerifier {
             !PdfPreviewSource.hasPdfHeaderInPrefix(pdf) -> OfflineCmsStatus.INVALID
             else -> null
         }
+
+    private fun timestampIntact(pdf: ByteArray, doc: PDDocument, entry: NativePdfPriorSignature): Boolean {
+        val signature = doc.signatureDictionaries.single { it.byteRange.toList() == entry.range }
+        val content = checkNotNull(NativePdfRevisionRange.extract(pdf, entry.range.toIntArray()))
+        val contents = signature.contents.copyOf()
+        return try {
+            NativePdfTimestampIntegrity.verify(contents, content)
+        } finally {
+            content.fill(0)
+            contents.fill(0)
+        }
+    }
 
     private fun verifySigner(
         signer: SignerInformation,

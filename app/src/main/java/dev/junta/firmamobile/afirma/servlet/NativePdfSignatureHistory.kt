@@ -22,10 +22,13 @@ import org.bouncycastle.cms.jcajce.JcaSimpleSignerInfoVerifierBuilder
  * of the prior signer's identity, legal status, timestamp or certificate trust. */
 internal data class NativePdfPriorSignature(
     val field: String, val range: List<Int>, val contentsSha256: String,
-    val certificateSha256: String, val filter: String?, val subFilter: String?,
+    val certificateSha256: String?, val filter: String?, val subFilter: String?,
     val name: String?, val reason: String?, val location: String?, val contact: String?, val claimedTime: String?,
+    val signatureType: String,
 ) {
     val revisionEnd: Int get() = range[2] + range[3]
+    val supportedCms: Boolean get() = certificateSha256 != null
+    val documentTimestamp: Boolean get() = signatureType == "DocTimeStamp" && subFilter == "ETSI.RFC3161"
 }
 
 /** Rejects unsupported document permissions, missing/hidden signature entries,
@@ -51,16 +54,17 @@ internal object NativePdfSignatureHistory {
         current
     }.getOrNull()
 
-    /** Read-only verification may report unsigned trailing changes. The signing
-     * path above still requires complete coverage and authenticates every entry. */
+    /** Read-only verification retains structurally bounded unsupported signatures.
+     * Each revision must still match its historical dictionary. The signing path
+     * requires complete coverage and authenticates only its existing CMS profiles. */
     fun inspectForVerification(pdf: ByteArray, document: PDDocument): List<NativePdfPriorSignature>? = runCatching {
-        val entries = read(pdf, document, verifyCryptography = false, requireCompleteCoverage = false) ?: return null
-        if (!earlierRevisionsMatch(pdf, entries)) return null
+        val entries = read(pdf, document, verifyCryptography = false, requireCompleteCoverage = false, allowUnsupported = true) ?: return null
+        if (!earlierRevisionsMatch(pdf, entries, allowUnsupported = true)) return null
         for ((index, entry) in entries.withIndex()) {
             val revision = pdf.copyOf(entry.revisionEnd)
             try {
                 PDDocument.load(revision, "", null, null, memory()).use { previous ->
-                    if (read(revision, previous, verifyCryptography = false) != entries.take(index + 1)) return null
+                    if (read(revision, previous, verifyCryptography = false, allowUnsupported = true) != entries.take(index + 1)) return null
                 }
             } finally { revision.fill(0) }
         }
@@ -70,7 +74,7 @@ internal object NativePdfSignatureHistory {
     /** Even if the newest catalog hides every old field, earlier complete
      * revisions remain in the preserved file prefix. Reopen bounded historical
      * footers rather than treating an empty latest field list as unsigned. */
-    private fun earlierRevisionsMatch(pdf: ByteArray, expected: List<NativePdfPriorSignature>): Boolean {
+    private fun earlierRevisionsMatch(pdf: ByteArray, expected: List<NativePdfPriorSignature>, allowUnsupported: Boolean = false): Boolean {
         val text = String(pdf, Charsets.ISO_8859_1)
         val footers = FOOTER.findAll(text).take(17).toList()
         if (footers.isEmpty() || footers.size > 16) return false
@@ -85,7 +89,7 @@ internal object NativePdfSignatureHistory {
             try {
                 PDDocument.load(prefix, "", null, null, memory()).use { revision ->
                     if (revision.document.startXref != offset) return false
-                    val entries = read(prefix, revision, verifyCryptography = false, requireCompleteCoverage = false)
+                    val entries = read(prefix, revision, verifyCryptography = false, requireCompleteCoverage = false, allowUnsupported = allowUnsupported)
                         ?: return false
                     if (entries != expected.filter { it.revisionEnd <= end }) return false
                 }
@@ -97,7 +101,7 @@ internal object NativePdfSignatureHistory {
     private val PDF_WHITESPACE = setOf(0, 9, 10, 12, 13, 32)
 
     private fun read(pdf: ByteArray, document: PDDocument, verifyCryptography: Boolean,
-        requireCompleteCoverage: Boolean = true): List<NativePdfPriorSignature>? {
+        requireCompleteCoverage: Boolean = true, allowUnsupported: Boolean = false): List<NativePdfPriorSignature>? {
         if (pdf.size !in 5..NativeAfirmaLimits.PDF_OUTPUT_BYTES) return null
         if (document.isEncrypted || document.numberOfPages !in 1..2_000 ||
             document.document.objects.size > 20_000) return null
@@ -117,9 +121,13 @@ internal object NativePdfSignatureHistory {
                 signature.cosObject.containsKey(COSName.getPDFName("Reference"))) return null
             val fieldName = field.fullyQualifiedName ?: return null
             if (!fieldNames.add(fieldName) || fieldName.length > 1024) return null
-            if (signature.cosObject.getNameAsString(COSName.TYPE) != "Sig" ||
-                signature.filter != PDSignature.FILTER_ADOBE_PPKLITE.name ||
-                signature.subFilter !in setOf("ETSI.CAdES.detached", "adbe.pkcs7.detached")) return null
+            val type = signature.cosObject.getNameAsString(COSName.TYPE)
+            val supported = type == "Sig" && signature.subFilter in setOf("ETSI.CAdES.detached", "adbe.pkcs7.detached")
+            if (type == "DocTimeStamp" && (signature.subFilter != "ETSI.RFC3161" ||
+                    signature.filter != PDSignature.FILTER_ADOBE_PPKLITE.name)) return null
+            if (supported && signature.filter != PDSignature.FILTER_ADOBE_PPKLITE.name) return null
+            if (!supported && (!allowUnsupported || type !in setOf("Sig", "DocTimeStamp") ||
+                    signature.subFilter.isNullOrEmpty() || signature.filter.isNullOrEmpty())) return null
             val range = range(signature) ?: return null
             val end = NativePdfRevisionRange.revisionEnd(pdf, range) ?: return null
             val content = NativePdfRevisionRange.extract(pdf, range) ?: return null
@@ -133,6 +141,14 @@ internal object NativePdfSignatureHistory {
                 val actualGap = signature.getContents(pdf)
                 try { if (!MessageDigest.isEqual(actualGap, contents)) return null }
                 finally { actualGap.fill(0) }
+                if (!supported) {
+                    entries.add(NativePdfPriorSignature(
+                        fieldName, range.toList(), hash(contents), null, signature.filter, signature.subFilter,
+                        signature.name, signature.reason, signature.location, signature.contactInfo,
+                        signature.cosObject.getString(COSName.M), checkNotNull(type),
+                    ))
+                    continue
+                }
                 val length = NativeCmsBounds.paddedRootLength(contents, 65_536) ?: return null
                 encoded = contents.copyOf(length)
                 val cms = CMSSignedData(encoded)
@@ -156,7 +172,7 @@ internal object NativePdfSignatureHistory {
                 entries.add(NativePdfPriorSignature(
                     fieldName, range.toList(), hash(encoded), hash(certificate.encoded), signature.filter, signature.subFilter,
                     signature.name, signature.reason, signature.location, signature.contactInfo,
-                    signature.cosObject.getString(COSName.M),
+                    signature.cosObject.getString(COSName.M), checkNotNull(type),
                 ))
                 if (end != entries.last().revisionEnd) return null
             } finally { content.fill(0); contents?.fill(0); encoded?.fill(0) }

@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="legal_version_value">Versió %1$s</string>
-    <string name="offline_verification_intro">Comprova en aquest dispositiu, sense connexió, si un PDF o una signatura CMS s’ha modificat després de signar-se.</string>
+    <string name="offline_verification_intro">Comprova en aquest dispositiu, sense connexió, la integritat d’una signatura CMS, PDF o XML compatible.</string>
     <string name="more_information_show">Més informació</string>
     <string name="more_information_hide">Amaga la informació</string>
 </resources>

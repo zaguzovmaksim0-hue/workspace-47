@@ -2,6 +2,8 @@ package dev.junta.firmamobile.signing
 
 import dev.junta.firmamobile.afirma.servlet.AfirmaServletInvocationParser
 import dev.junta.firmamobile.afirma.servlet.NativeSigningXml
+import dev.junta.firmamobile.afirma.servlet.NativeSignaturePolicyExpansion
+import dev.junta.firmamobile.afirma.servlet.NativeXadesPolicyXml
 import dev.junta.firmamobile.afirma.servlet.NativeXadesEngine
 import dev.junta.firmamobile.afirma.servlet.NativeXadesOptions
 import dev.junta.firmamobile.afirma.servlet.NativeXadesPackaging
@@ -29,7 +31,7 @@ internal object XsigProfileClassifier {
     private const val BASE64_TRANSFORM = NativeSigningXml.DS + "base64"
 
     fun classify(bytes: ByteArray): XsigProfile? = runCatching {
-        val document = NativeSigningXml.parse(bytes)
+        val document = NativeSigningXml.parse(bytes, XsigVerifier.MAX_XSIG_BYTES, preflight = true)
         val signature = singleSignature(document) ?: return@runCatching null
         val signedInfo = NativeSigningXml.children(signature)
             .singleOrNull { it.namespaceURI == NativeSigningXml.DS && it.localName == "SignedInfo" }
@@ -48,14 +50,23 @@ internal object XsigProfileClassifier {
         when {
             dataReference.getAttribute("URI").isEmpty() -> {
                 if (transforms != listOf(ENVELOPED_TRANSFORM, NativeSigningXml.C14N)) return@runCatching null
-                if (signature.parentNode !== document.documentElement) return@runCatching null
+                if (signature.parentNode !== document.documentElement || !allowedEnvelopedRoot(document)) {
+                    return@runCatching null
+                }
                 packaging = NativeXadesPackaging.ENVELOPED
-                embeddedPayload = null
+                val next = signature.nextSibling
+                signature.parentNode.removeChild(signature)
+                try {
+                    embeddedPayload = NativeSigningXml.serialize(document, NativeXadesEngine.MAX_INPUT)
+                } finally {
+                    document.documentElement.insertBefore(signature, next)
+                }
             }
             dataReference.getAttribute("URI").startsWith(SHA256_URN_PREFIX) -> {
                 if (transforms.isNotEmpty() || !isSha256Urn(dataReference.getAttribute("URI"))) {
                     return@runCatching null
                 }
+                if (signature !== document.documentElement) return@runCatching null
                 packaging = NativeXadesPackaging.EXTERNALLY_DETACHED
                 embeddedPayload = null
             }
@@ -67,8 +78,9 @@ internal object XsigProfileClassifier {
                 )
                 val decoded = decodeEmbedded(target.textContent) ?: return@runCatching null
                 packaging = when {
-                    isEnvelopingTarget(target, signature) -> NativeXadesPackaging.ENVELOPING
-                    isInternalDetachedTarget(target, document) -> NativeXadesPackaging.DETACHED
+                    isEnvelopingTarget(target, signature) && signature === document.documentElement -> NativeXadesPackaging.ENVELOPING
+                    isInternalDetachedTarget(target, document) &&
+                        NativeSigningXml.children(document.documentElement) == listOf(target, signature) -> NativeXadesPackaging.DETACHED
                     else -> return@runCatching null
                 }
                 embeddedPayload = decoded
@@ -79,8 +91,35 @@ internal object XsigProfileClassifier {
         val algorithm = signatureAlgorithm(signedInfo) ?: return@runCatching null
         val options = nativeOptions(mimeType, contentDescription(signature), packaging)
             ?: return@runCatching null
-        XsigProfile(packaging, certificate, algorithm, options, embeddedPayload)
+        val accepted = acceptedPolicy(signature, options) ?: return@runCatching null
+        XsigProfile(packaging, certificate, algorithm, accepted, embeddedPayload)
     }.getOrNull()
+
+    // Facturae is admitted only for the published 3.2 family, and must still
+    // satisfy the exact native XAdES reference, transform and policy contract.
+    private fun allowedEnvelopedRoot(document: Document): Boolean {
+        val root = document.documentElement
+        if (root.localName != "Facturae") return true
+        return root.namespaceURI in setOf(
+            "http://www.facturae.es/Facturae/2009/v3.2/Facturae",
+            "http://www.facturae.es/Facturae/2014/v3.2.1/Facturae",
+            "http://www.facturae.gob.es/formato/Versiones/Facturaev3_2_2.xml",
+        )
+    }
+
+    private fun acceptedPolicy(signature: Element, options: NativeXadesOptions): NativeXadesOptions? {
+        val xa = NativeSigningXml.XADES
+        val qualifying = qualifyingProperties(signature) ?: return null
+        val signed = NativeSigningXml.one(NativeSigningXml.one(qualifying, xa, "SignedProperties"), xa,
+            "SignedSignatureProperties")
+        if (runCatching { NativeXadesPolicyXml.verify(signed, null) }.isSuccess) return options
+        val age = NativeXadesOptions.parse("xades", mapOf(
+            NativeSignaturePolicyExpansion.PROPERTY to NativeSignaturePolicyExpansion.AGE,
+        )) ?: return null
+        if (options.packaging !in setOf(NativeXadesPackaging.DETACHED, NativeXadesPackaging.ENVELOPED)) return null
+        NativeXadesPolicyXml.verify(signed, age.policy)
+        return options.copy(policy = age.policy)
+    }
 
     private fun singleSignature(document: Document): Element? {
         val signatures = document.getElementsByTagNameNS(NativeSigningXml.DS, "Signature")
@@ -140,6 +179,9 @@ internal object XsigProfileClassifier {
             "http://www.w3.org/2001/04/xmldsig-more#rsa-sha256" -> SigningAlgorithm.SHA256_WITH_RSA
             "http://www.w3.org/2001/04/xmldsig-more#rsa-sha384" -> SigningAlgorithm.SHA384_WITH_RSA
             "http://www.w3.org/2001/04/xmldsig-more#rsa-sha512" -> SigningAlgorithm.SHA512_WITH_RSA
+            "http://www.w3.org/2001/04/xmldsig-more#ecdsa-sha256" -> SigningAlgorithm.SHA256_WITH_ECDSA
+            "http://www.w3.org/2001/04/xmldsig-more#ecdsa-sha384" -> SigningAlgorithm.SHA384_WITH_ECDSA
+            "http://www.w3.org/2001/04/xmldsig-more#ecdsa-sha512" -> SigningAlgorithm.SHA512_WITH_ECDSA
             else -> null
         }
     }
