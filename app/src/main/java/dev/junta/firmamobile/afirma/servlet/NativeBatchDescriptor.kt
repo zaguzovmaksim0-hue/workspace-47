@@ -20,22 +20,21 @@ internal class NativeBatchDescriptor(val json: Boolean, val algorithm: SigningAl
         val name = with(NativeTriphaseCodec) { concrete.wireName() }
         // Preserve the original wire bytes when the explicit algorithm is unchanged.
         return if (json) {
-            val root = LinkedHashMap(NativeProtocolJson.parse(original))
+            val root = LinkedHashMap(NativeProtocolJson.parseBatchDescriptor(original))
             if (root["algorithm"] == name) original.copyOf() else {
                 root["algorithm"] = name
-                NativeProtocolJson.encode(root)
+                NativeProtocolJson.encodeBatchDescriptor(root)
             }
         } else {
-            val document = NativeSigningXml.parse(original, RESOLVED_DESCRIPTOR_BYTES)
+            val document = NativeSigningXml.parse(original, NativeAfirmaLimits.BATCH_DESCRIPTOR_BYTES)
             if (document.documentElement.getAttribute("algorithm") == name) original.copyOf() else {
                 document.documentElement.setAttribute("algorithm", name)
-                NativeSigningXml.serialize(document)
+                NativeSigningXml.serialize(document, NativeAfirmaLimits.BATCH_DESCRIPTOR_BYTES)
             }
-        }.also { require(it.size <= RESOLVED_DESCRIPTOR_BYTES) }
+        }.also { require(it.size <= NativeAfirmaLimits.BATCH_DESCRIPTOR_BYTES) }
     }
 
     companion object {
-        private const val RESOLVED_DESCRIPTOR_BYTES = 524_288
         fun parse(bytes: ByteArray, json: Boolean): NativeBatchDescriptor? = runCatching {
             require(bytes.isNotEmpty() && bytes.size <= NativeAfirmaLimits.BATCH_DESCRIPTOR_BYTES)
             val batch = if (json) parseJson(bytes) else parseXml(bytes)
