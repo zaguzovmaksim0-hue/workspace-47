@@ -211,9 +211,19 @@ class InteractiveClientAuthControllerTest {
     }
 
     @Test fun incompatibleKeyTypeIsVisibleAndCannotBeConfirmed() {
-        val f = Fixture(); f.request.types = arrayOf("EC"); f.offer()
-        assertEquals(InteractiveClientAuthProblem.INCOMPATIBLE_CERTIFICATE, f.prompt!!.problem)
-        assertFalse(f.controller.confirm(f.prompt!!.token)); assertEquals(0, f.request.proceeds)
+        for (types in listOf(emptyArray<String>(), arrayOf("EC"), arrayOf("ECDSA"))) {
+            val f = Fixture(); f.request.types = types; f.offer()
+            assertEquals(InteractiveClientAuthProblem.UNSUPPORTED_SERVER_KEY_TYPE, f.prompt!!.problem)
+            assertFalse(f.prompt!!.canChooseCertificate)
+            assertFalse(f.controller.confirm(f.prompt!!.token)); assertEquals(0, f.request.proceeds)
+        }
+    }
+
+    @Test fun mixedKeyTypesStillAllowRsa() {
+        val f = Fixture(); f.request.types = arrayOf("EC", "RSA"); f.offer()
+        assertTrue(f.prompt!!.canConfirm)
+        assertTrue(f.controller.confirm(f.prompt!!.token))
+        assertEquals(1, f.request.proceeds)
     }
 
     @Test fun mismatchedIssuerIsRejectedButAnEmptyIssuerListMeansAnyIssuer() {

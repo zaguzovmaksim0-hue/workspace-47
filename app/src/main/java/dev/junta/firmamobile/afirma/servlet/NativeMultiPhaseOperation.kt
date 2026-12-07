@@ -214,7 +214,9 @@ internal class NativeMultiPhaseOperation(
                     val delivered = storage.store(endpoint, id, wire)
                     // POST may have saved individual signatures even when the
                     // final browser-facing receipt did not reach its servlet.
-                    return if (postStarted && delivered != AfirmaDeliveryResult.ACKNOWLEDGED) AfirmaDeliveryResult.UNCERTAIN else delivered
+                    return if (postStarted && delivered != AfirmaDeliveryResult.ACKNOWLEDGED &&
+                        delivered != AfirmaDeliveryResult.HANDED_TO_PAGE
+                    ) AfirmaDeliveryResult.UNCERTAIN else delivered
                 } finally { result.fill(0) }
             } finally { certificate.fill(0) }
         } catch (cancelled: CancellationException) { throw cancelled }

@@ -3,78 +3,92 @@ package dev.junta.firmamobile.browser
 import android.webkit.ClientCertRequest
 import dev.junta.firmamobile.certificate.UnlockedIdentity
 import java.security.MessageDigest
+import java.security.cert.X509Certificate
 import java.time.Clock
 import java.util.Date
+import java.util.Locale
 import javax.security.auth.x500.X500Principal
 
-/** Shared material checks; host, ownership and explicit consent belong to the caller. */
+internal val WEBVIEW_CLIENT_AUTH_KEY_ALGORITHMS = setOf("RSA")
+
+internal fun hasSupportedClientAuthKeyType(request: ClientCertRequest): Boolean =
+    request.keyTypes.orEmpty().any { it.uppercase(Locale.ROOT) in WEBVIEW_CLIENT_AUTH_KEY_ALGORITHMS }
+
+internal data class ClientAuthMaterialPolicy(
+    val allowedKeyAlgorithms: Set<String> = WEBVIEW_CLIENT_AUTH_KEY_ALGORITHMS,
+    val requireOfferedKeyTypeMatch: Boolean = true,
+    val requireDigitalSignatureKeyUsage: Boolean = true,
+    val requireTlsClientAuthExtendedKeyUsage: Boolean = true,
+    val allowEmptyIssuerList: Boolean = true,
+)
+
+/** Profile constraints can narrow the supported RSA boundary, never widen it. */
 internal fun clientCertificateRejection(
     request: ClientCertRequest,
     identity: UnlockedIdentity,
-    allowedKeyAlgorithms: Set<String> = setOf("RSA", "EC"),
-    requireOfferedKeyTypeMatch: Boolean = true,
-    requireDigitalSignatureKeyUsage: Boolean = true,
-    requireTlsClientAuthExtendedKeyUsage: Boolean = true,
-    allowEmptyIssuerList: Boolean = true,
+    policy: ClientAuthMaterialPolicy = ClientAuthMaterialPolicy(),
     clock: Clock = Clock.systemUTC(),
 ): ClientAuthRequestDiagnostic? {
     val certificate = identity.certificate
-    val algorithm = certificate.publicKey.algorithm.uppercase(java.util.Locale.ROOT)
-    // shortcut: EC identities are not offered for TLS until EC client auth is reviewed; profile rules keep "EC".
-    if (algorithm !in allowedKeyAlgorithms || algorithm != "RSA") {
-        return ClientAuthRequestDiagnostic.REJECTED_ALGORITHM
+    val algorithm = certificate.publicKey.algorithm.uppercase(Locale.ROOT)
+    val allowed = policy.allowedKeyAlgorithms.intersect(WEBVIEW_CLIENT_AUTH_KEY_ALGORITHMS)
+    return when {
+        algorithm !in allowed -> ClientAuthRequestDiagnostic.REJECTED_ALGORITHM
+        policy.requireOfferedKeyTypeMatch && !hasSupportedClientAuthKeyType(request) ->
+            ClientAuthRequestDiagnostic.REJECTED_KEY_TYPE
+        else -> certificateUsageRejection(certificate, policy, clock)
+            ?: issuerRejection(request, identity, policy.allowEmptyIssuerList)
     }
-    if (requireOfferedKeyTypeMatch) {
-        val offeredKeyTypes = request.keyTypes?.map { it.uppercase(java.util.Locale.ROOT) }?.toSet().orEmpty()
-        if (offeredKeyTypes.isEmpty() || offeredKeyTypes.none { it == algorithm || (algorithm == "EC" && it == "ECDSA") }) {
-            return ClientAuthRequestDiagnostic.REJECTED_KEY_TYPE
-        }
+}
+
+private fun certificateUsageRejection(
+    certificate: X509Certificate,
+    policy: ClientAuthMaterialPolicy,
+    clock: Clock,
+): ClientAuthRequestDiagnostic? {
+    val validity = runCatching { certificate.checkValidity(Date.from(clock.instant())) }
+    val keyUsage = if (validity.isSuccess) certificate.keyUsage else null
+    val invalidKeyUsage = keyUsage != null && (keyUsage.isEmpty() || !keyUsage[0])
+    return when {
+        validity.isFailure -> ClientAuthRequestDiagnostic.REJECTED_VALIDITY
+        policy.requireDigitalSignatureKeyUsage && invalidKeyUsage -> ClientAuthRequestDiagnostic.REJECTED_KEY_USAGE
+        else -> extendedUsageRejection(certificate, policy.requireTlsClientAuthExtendedKeyUsage)
     }
-    try {
-        certificate.checkValidity(Date.from(clock.instant()))
-    } catch (_: Exception) {
-        return ClientAuthRequestDiagnostic.REJECTED_VALIDITY
-    }
-    val keyUsage = certificate.keyUsage
-    if (requireDigitalSignatureKeyUsage &&
-        keyUsage != null && (keyUsage.isEmpty() || !keyUsage[0])
-    ) {
-        return ClientAuthRequestDiagnostic.REJECTED_KEY_USAGE
-    }
-    val extendedKeyUsage = try {
-        certificate.extendedKeyUsage
-    } catch (_: Exception) {
-        return ClientAuthRequestDiagnostic.REJECTED_EKU
-    }
-    if (requireTlsClientAuthExtendedKeyUsage &&
-        extendedKeyUsage != null &&
-        TLS_CLIENT_AUTH_OID !in extendedKeyUsage && ANY_EXTENDED_KEY_USAGE_OID !in extendedKeyUsage
-    ) {
-        return ClientAuthRequestDiagnostic.REJECTED_EKU
-    }
+}
+
+private fun extendedUsageRejection(
+    certificate: X509Certificate,
+    required: Boolean,
+): ClientAuthRequestDiagnostic? {
+    val usageResult = runCatching { certificate.extendedKeyUsage }
+    val usage = usageResult.getOrNull()
+    val missingClientAuth = usage != null &&
+        TLS_CLIENT_AUTH_OID !in usage && ANY_EXTENDED_KEY_USAGE_OID !in usage
+    return if (usageResult.isFailure || (required && missingClientAuth)) {
+        ClientAuthRequestDiagnostic.REJECTED_EKU
+    } else null
+}
+
+private fun issuerRejection(
+    request: ClientCertRequest,
+    identity: UnlockedIdentity,
+    allowEmptyIssuerList: Boolean,
+): ClientAuthRequestDiagnostic? {
     val principals = request.principals?.toList().orEmpty()
-    if (principals.isEmpty()) {
-        return if (allowEmptyIssuerList) {
-            null
-        } else {
-            ClientAuthRequestDiagnostic.REJECTED_ISSUER
-        }
+    val acceptableIssuerDer = principals.mapNotNull { (it as? X500Principal)?.encoded }
+    val accepted = when {
+        principals.isEmpty() -> allowEmptyIssuerList
+        acceptableIssuerDer.size != principals.size -> false
+        else -> issuerMatches(identity, acceptableIssuerDer)
     }
-    val acceptableIssuerDer = principals.mapNotNull { principal ->
-        (principal as? X500Principal)?.encoded
-    }
-    if (acceptableIssuerDer.size != principals.size) {
-        return ClientAuthRequestDiagnostic.REJECTED_ISSUER
-    }
-    val chain = identity.chain.ifEmpty { listOf(certificate) }
-    val issuerMatches = chain.any { chainCertificate ->
-        val issuer = chainCertificate.issuerX500Principal.encoded
+    return if (accepted) null else ClientAuthRequestDiagnostic.REJECTED_ISSUER
+}
+
+private fun issuerMatches(identity: UnlockedIdentity, acceptableIssuerDer: List<ByteArray>): Boolean {
+    val chain = identity.chain.ifEmpty { listOf(identity.certificate) }
+    return chain.any { certificate ->
+        val issuer = certificate.issuerX500Principal.encoded
         acceptableIssuerDer.any { acceptable -> MessageDigest.isEqual(issuer, acceptable) }
-    }
-    return if (issuerMatches) {
-        null
-    } else {
-        ClientAuthRequestDiagnostic.REJECTED_ISSUER
     }
 }
 

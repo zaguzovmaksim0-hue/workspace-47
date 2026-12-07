@@ -190,6 +190,46 @@ class TriPhaseExecutionAdapterTest {
     }
 
     @Test
+    fun finalPostFailureAfterWriteIsUncertainAndNeverResubmitted() = runBlocking {
+        for (phase in listOf(
+            ProfileHttpFailurePhase.HTTP_WRITE_STARTED,
+            ProfileHttpFailurePhase.READ_AFTER_HTTP_WRITE,
+            ProfileHttpFailurePhase.UNKNOWN,
+        )) {
+            var calls = 0
+            val transport = ProfileHttpTransport { _, _ ->
+                calls++
+                if (calls == 1) {
+                    ProfileHttpResult.Success(ProfileHttpResponse("pre-response".encodeToByteArray()))
+                } else {
+                    ProfileHttpResult.Failure(
+                        ProfileHttpFailureDetail(
+                            ProfileHttpFailure.NETWORK_ERROR,
+                            phase,
+                            httpWriteStarted = true,
+                        ),
+                    )
+                }
+            }
+            val adapter = AutoFirmaTriPhaseExecutionAdapter(
+                contract = contract(),
+                transport = transport,
+                codec = FixedWireCodec(),
+                callTimeoutMillis = 1_000,
+                executor = Executor { it.run() },
+            )
+            request().use { request ->
+                val prepared = adapter.prepare(request, emptyList()) as ProtocolPrepareResult.Success
+                val result = adapter.complete(
+                    request, prepared.preSign, LocalSignature("local-signature".encodeToByteArray()),
+                ) as ProtocolCompletionResult.Failure
+                assertEquals(SigningErrorCode.NETWORK_RESULT_UNCERTAIN, result.code)
+                assertEquals(2, calls)
+            }
+        }
+    }
+
+    @Test
     fun networkRequestsInheritNormalizedSigningRequestId() = runBlocking {
         val transport = RecordingTransport("pre-response", "post-response")
         val adapter = AutoFirmaTriPhaseExecutionAdapter(

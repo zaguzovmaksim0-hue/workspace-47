@@ -183,6 +183,8 @@ internal fun ClientAuthConfirmationDialog(
                 )
                 Text(stringResource(R.string.signing_certificate, certificateDisplayNameText(certificateOwner)))
                 Text(stringResource(R.string.client_auth_certificate_only_domain))
+                Text(stringResource(R.string.interactive_tls_operation))
+                Text(stringResource(R.string.interactive_tls_rsa_boundary))
             }
         },
         confirmButton = {

@@ -31,6 +31,7 @@ class AfirmaCancellationOutcomeTest {
     fun allDeliveriesMapAfterAuthorization() {
         val cases = listOf(
             AfirmaDeliveryResult.ACKNOWLEDGED to AfirmaConsentProblem.CANCEL_ACKNOWLEDGED,
+            AfirmaDeliveryResult.HANDED_TO_PAGE to AfirmaConsentProblem.CANCEL_HANDED_TO_PAGE,
             AfirmaDeliveryResult.REJECTED to AfirmaConsentProblem.CANCEL_REJECTED,
             AfirmaDeliveryResult.NOT_SENT to AfirmaConsentProblem.CANCEL_NOT_SENT,
             AfirmaDeliveryResult.UNCERTAIN to AfirmaConsentProblem.CANCEL_UNCERTAIN

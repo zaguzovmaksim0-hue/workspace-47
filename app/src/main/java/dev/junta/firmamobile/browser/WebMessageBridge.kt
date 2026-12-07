@@ -299,8 +299,8 @@ class WebMessageBridge internal constructor(
         isMainFrame: Boolean,
         replyProxy: JavaScriptReplyProxy,
     ) {
-        val rawMessage = message.data
-        if (message.type != WebMessageCompat.TYPE_STRING || rawMessage == null) {
+        val rawMessage = message.stringDataOrNull()
+        if (rawMessage == null) {
             logger.recordBrowserEvent(DiagnosticEventCode.WEB_MESSAGE_REJECTED)
             return
         }

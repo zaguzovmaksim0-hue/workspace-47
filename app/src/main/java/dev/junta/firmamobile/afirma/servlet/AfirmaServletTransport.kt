@@ -29,6 +29,7 @@ internal const val AFIRMA_MAX_RESULT_CHARS = NativeAfirmaLimits.RESULT_CHARS
 
 internal enum class AfirmaDeliveryResult {
     ACKNOWLEDGED,
+    HANDED_TO_PAGE,
     REJECTED,
     NOT_SENT,
     UNCERTAIN,

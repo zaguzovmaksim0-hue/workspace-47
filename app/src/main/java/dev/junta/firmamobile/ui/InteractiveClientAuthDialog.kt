@@ -39,6 +39,7 @@ internal fun InteractiveClientAuthDialog(
                 Text(stringResource(R.string.interactive_tls_server, prompt.server))
                 Text(stringResource(R.string.interactive_tls_page, prompt.pageOrigin))
                 Text(stringResource(R.string.interactive_tls_operation))
+                Text(stringResource(R.string.interactive_tls_rsa_boundary))
                 Text(stringResource(R.string.compatibility_operation_notice))
                 prompt.certificateOwner?.let {
                     Text(stringResource(
@@ -48,6 +49,8 @@ internal fun InteractiveClientAuthDialog(
                 when (prompt.problem) {
                     InteractiveClientAuthProblem.NO_CERTIFICATE -> Text(stringResource(R.string.interactive_tls_unlock_copy))
                     InteractiveClientAuthProblem.INCOMPATIBLE_CERTIFICATE -> Text(stringResource(R.string.interactive_tls_incompatible))
+                    InteractiveClientAuthProblem.UNSUPPORTED_SERVER_KEY_TYPE ->
+                        Text(stringResource(R.string.interactive_tls_unsupported_server))
                     else -> Unit
                 }
                 Text(stringResource(R.string.interactive_tls_cache_notice))
@@ -60,6 +63,7 @@ internal fun InteractiveClientAuthDialog(
         },
         confirmButton = {
             TextButton(
+                enabled = prompt.canChooseCertificate,
                 onClick = if (prompt.canConfirm) onConfirm else onUnlock,
                 modifier = Modifier.testTag(if (prompt.canConfirm) "interactive-client-auth-confirm" else "interactive-client-auth-unlock"),
             ) {

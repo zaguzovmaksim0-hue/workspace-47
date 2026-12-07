@@ -34,7 +34,7 @@ class ClientCertificateEcRejectionTest {
                 clientCertificateRejection(
                     request,
                     identity,
-                    allowedKeyAlgorithms = setOf("RSA", "EC"),
+                    policy = ClientAuthMaterialPolicy(allowedKeyAlgorithms = setOf("RSA", "EC")),
                     clock = Clock.fixed(identity.certificate.notBefore.toInstant().plusSeconds(60), ZoneOffset.UTC),
                 ),
             )
@@ -47,8 +47,10 @@ class ClientCertificateEcRejectionTest {
             clientCertificateRejection(
                 request,
                 issuedSyntheticIdentity(),
-                allowedKeyAlgorithms = setOf("RSA", "EC"),
-                requireTlsClientAuthExtendedKeyUsage = false,
+                policy = ClientAuthMaterialPolicy(
+                    allowedKeyAlgorithms = setOf("RSA", "EC"),
+                    requireTlsClientAuthExtendedKeyUsage = false,
+                ),
                 clock = Clock.fixed(Instant.parse("2030-01-01T00:00:00Z"), ZoneOffset.UTC),
             ),
         )

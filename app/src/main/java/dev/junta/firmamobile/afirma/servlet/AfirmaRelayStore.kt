@@ -105,6 +105,7 @@ internal class AfirmaRelayStore(
 
     private class Session(val createdAtNanos: Long) {
         var text: String? = null
+        // Local poll consumption only; it is not a server receipt or submission confirmation.
         val consumed = CompletableDeferred<Boolean>()
     }
 

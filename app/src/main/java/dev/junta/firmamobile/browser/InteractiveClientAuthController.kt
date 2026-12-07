@@ -16,6 +16,7 @@ import java.util.UUID
 internal enum class InteractiveClientAuthProblem {
     NO_CERTIFICATE,
     INCOMPATIBLE_CERTIFICATE,
+    UNSUPPORTED_SERVER_KEY_TYPE,
     EXPIRED,
     RESPONSE_FAILED,
 }
@@ -28,6 +29,7 @@ internal data class InteractiveClientAuthPrompt(
     val problem: InteractiveClientAuthProblem?,
 ) {
     val canConfirm: Boolean get() = certificateOwner != null && problem == null
+    val canChooseCertificate: Boolean get() = problem != InteractiveClientAuthProblem.UNSUPPORTED_SERVER_KEY_TYPE
 }
 
 /**
@@ -359,10 +361,15 @@ internal class InteractiveClientAuthController<Owner : Any>(
         ))
     }
 
-    private fun presentation(request: ClientCertRequest, identity: UnlockedIdentity?): Presentation {
-        if (identity == null) return Presentation(
-            null, null, InteractiveClientAuthProblem.NO_CERTIFICATE, currentGeneration(),
-        )
+    private fun presentation(request: ClientCertRequest, identity: UnlockedIdentity?): Presentation =
+        when {
+            !runCatching { hasSupportedClientAuthKeyType(request) }.getOrDefault(false) ->
+                Presentation(null, null, InteractiveClientAuthProblem.UNSUPPORTED_SERVER_KEY_TYPE, currentGeneration())
+            identity == null -> Presentation(null, null, InteractiveClientAuthProblem.NO_CERTIFICATE, currentGeneration())
+            else -> certificatePresentation(request, identity)
+        }
+
+    private fun certificatePresentation(request: ClientCertRequest, identity: UnlockedIdentity): Presentation {
         val fingerprint = fingerprint(identity)
         val compatible = fingerprint != null && runCatching {
             clientCertificateRejection(request, identity, clock = clock) == null

@@ -121,6 +121,49 @@ class ClientCertPreferenceCoordinatorTest {
         assertEquals(0, scheduler.activeTasks())
     }
 
+    @Test
+    fun retryForProfiledAndUnboundPortalsWaitsForSuccessfulProcessClear() {
+        for (profiled in listOf(false, true)) {
+            val localClearer = FakeClearer()
+            val local = ClientCertPreferenceCoordinator(
+                clearer = localClearer,
+                scheduler = scheduler,
+                barrier = ClientCertPreferenceBarrier(monotonicMillis = { nowMillis }),
+            )
+            local.requestClear()
+            scheduler.advanceBy(ClientCertPreferenceBarrier.CLEAR_TIMEOUT.toMillis())
+            var completePreparation: ((Boolean) -> Unit)? = null
+            recoverClientCertPreferences(
+                prepareProfileSession = if (profiled) { result -> completePreparation = result } else null,
+                clearPreferences = { local.requestClear() },
+                onPreparationFailure = { error("unexpected preparation failure") },
+            )
+            if (profiled) {
+                assertEquals(ClientCertPreferenceBarrierState.FAILED, local.state.value)
+                completePreparation?.invoke(true)
+            }
+            assertEquals(ClientCertPreferenceBarrierState.CLEARING, local.state.value)
+            localClearer.complete(0)
+            assertEquals(ClientCertPreferenceBarrierState.CLEARING, local.state.value)
+            localClearer.complete(1)
+            assertEquals(ClientCertPreferenceBarrierState.IDLE, local.state.value)
+        }
+    }
+
+    @Test
+    fun failedProfilePreparationCannotLiftFailedProcessBarrier() {
+        coordinator.requestClear()
+        scheduler.advanceBy(ClientCertPreferenceBarrier.CLEAR_TIMEOUT.toMillis())
+        var failed = false
+        recoverClientCertPreferences(
+            prepareProfileSession = { result -> result(false) },
+            clearPreferences = { error("must not clear preferences on failed preparation") },
+            onPreparationFailure = { failed = true },
+        )
+        assertTrue(failed)
+        assertEquals(ClientCertPreferenceBarrierState.FAILED, coordinator.state.value)
+    }
+
     private class FakeClearer : ClientCertPreferenceClearer {
         val callbacks = mutableListOf<() -> Unit>()
         var throwOnNext = false

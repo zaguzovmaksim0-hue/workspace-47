@@ -161,3 +161,18 @@ class ClientCertPreferenceCoordinator internal constructor(
         fun deliver() = callback(request, result)
     }
 }
+
+/** The process-wide clear is mandatory even when no profile session exists. */
+internal fun recoverClientCertPreferences(
+    prepareProfileSession: (((Boolean) -> Unit) -> Unit)?,
+    clearPreferences: () -> Unit,
+    onPreparationFailure: () -> Unit,
+) {
+    if (prepareProfileSession == null) {
+        clearPreferences()
+    } else {
+        prepareProfileSession { prepared ->
+            if (prepared) clearPreferences() else onPreparationFailure()
+        }
+    }
+}

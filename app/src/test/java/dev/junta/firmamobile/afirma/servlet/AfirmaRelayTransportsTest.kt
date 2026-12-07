@@ -60,7 +60,7 @@ class AfirmaRelayTransportsTest {
             }
             assertEquals(AfirmaRelayStore.PollResult.Ready("result"), polled)
         }
-        assertEquals(AfirmaDeliveryResult.ACKNOWLEDGED, delivery.await())
+        assertEquals(AfirmaDeliveryResult.HANDED_TO_PAGE, delivery.await())
         assertEquals(0, fallback.calls)
     }
 
@@ -80,7 +80,7 @@ class AfirmaRelayTransportsTest {
             }
             assertEquals(AfirmaRelayStore.PollResult.Ready("result"), polled)
         }
-        assertEquals(AfirmaDeliveryResult.ACKNOWLEDGED, delivery.await())
+        assertEquals(AfirmaDeliveryResult.HANDED_TO_PAGE, delivery.await())
         assertEquals(0, fallback.calls)
     }
 
@@ -112,7 +112,7 @@ class AfirmaRelayTransportsTest {
             }
             assertEquals(AfirmaRelayStore.PollResult.Ready("CANCEL"), polled)
         }
-        assertEquals(AfirmaDeliveryResult.ACKNOWLEDGED, delivery.await())
+        assertEquals(AfirmaDeliveryResult.HANDED_TO_PAGE, delivery.await())
         assertEquals(0, fallback.calls)
     }
 

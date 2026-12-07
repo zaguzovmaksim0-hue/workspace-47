@@ -23,11 +23,11 @@ internal class RelayResultTransport(
         val receipt = if (blocked) store.offerResult(scope, sessionId, result) else null
         return when {
             receipt == null -> null
-            store.awaitReceipt(receipt, consumeTimeoutMillis) -> AfirmaDeliveryResult.ACKNOWLEDGED
+            store.awaitReceipt(receipt, consumeTimeoutMillis) -> AfirmaDeliveryResult.HANDED_TO_PAGE
             else -> {
                 val withdrawn = store.withdraw(scope, sessionId)
                 if (!withdrawn && receipt.isCompleted && receipt.getCompleted()) {
-                    AfirmaDeliveryResult.ACKNOWLEDGED
+                    AfirmaDeliveryResult.HANDED_TO_PAGE
                 } else {
                     null
                 }

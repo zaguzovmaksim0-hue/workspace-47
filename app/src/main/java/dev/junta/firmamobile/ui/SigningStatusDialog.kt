@@ -1,9 +1,12 @@
 package dev.junta.firmamobile.ui
 
+import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.res.stringResource
 import dev.junta.firmamobile.R
 import dev.junta.firmamobile.signing.SigningErrorCode
@@ -43,18 +46,7 @@ internal fun SigningStatusDialog(
         is SigningUiState.Failed -> AlertDialog(
             onDismissRequest = onDismiss,
             title = { Text(stringResource(R.string.signing_failed_title)) },
-            text = {
-                val closedCopy = when (state.code) {
-                    SigningErrorCode.SIGNING_SERVICE_UNAVAILABLE ->
-                        stringResource(R.string.signing_service_unavailable_copy)
-                    SigningErrorCode.NETWORK_RESULT_UNCERTAIN ->
-                        stringResource(R.string.signing_network_result_uncertain_copy)
-                    SigningErrorCode.UNSUPPORTED_CERTIFICATE_KEY ->
-                        stringResource(R.string.signing_unsupported_certificate_key_copy)
-                    else -> stringResource(R.string.signing_closed_error_code, state.code.name)
-                }
-                Text(closedCopy)
-            },
+            text = { SigningFailureCopy(state) },
             confirmButton = {
                 TextButton(onClick = onDismiss) {
                     Text(stringResource(R.string.close))
@@ -65,5 +57,30 @@ internal fun SigningStatusDialog(
         SigningUiState.Idle,
         is SigningUiState.AwaitingConfirmation,
         -> Unit
+    }
+}
+
+@Composable
+private fun SigningFailureCopy(state: SigningUiState.Failed) {
+    val copy = when (state.code) {
+        SigningErrorCode.SIGNING_SERVICE_UNAVAILABLE -> R.string.signing_service_unavailable_copy
+        SigningErrorCode.NETWORK_RESULT_UNCERTAIN -> R.string.signing_network_result_uncertain_copy
+        SigningErrorCode.RESULT_DELIVERY_FAILED -> R.string.signing_result_delivery_failed_copy
+        SigningErrorCode.REQUEST_EXPIRED -> R.string.signing_request_expired_copy
+        SigningErrorCode.UNSUPPORTED_CERTIFICATE_KEY -> R.string.signing_unsupported_certificate_key_copy
+        else -> R.string.signing_failed_copy
+    }
+    val details = remember(state.requestId, state.code) { mutableStateOf(false) }
+    Column {
+        Text(stringResource(copy))
+        TextButton(onClick = { details.value = !details.value }) {
+            val label = if (details.value) {
+                R.string.native_consent_hide_details
+            } else {
+                R.string.native_consent_show_details
+            }
+            Text(stringResource(label))
+        }
+        if (details.value) Text(stringResource(R.string.signing_closed_error_code, state.code.name))
     }
 }

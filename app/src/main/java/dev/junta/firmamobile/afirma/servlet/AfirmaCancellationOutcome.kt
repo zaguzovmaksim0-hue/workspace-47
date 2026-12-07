@@ -16,6 +16,7 @@ internal class AfirmaCancellationOutcome {
         result?.let { return it }
         val outcome = if (!authorized) AfirmaConsentProblem.CANCEL_NOT_SENT else when (delivery) {
             AfirmaDeliveryResult.ACKNOWLEDGED -> AfirmaConsentProblem.CANCEL_ACKNOWLEDGED
+            AfirmaDeliveryResult.HANDED_TO_PAGE -> AfirmaConsentProblem.CANCEL_HANDED_TO_PAGE
             AfirmaDeliveryResult.REJECTED -> AfirmaConsentProblem.CANCEL_REJECTED
             AfirmaDeliveryResult.NOT_SENT -> AfirmaConsentProblem.CANCEL_NOT_SENT
             AfirmaDeliveryResult.UNCERTAIN -> AfirmaConsentProblem.CANCEL_UNCERTAIN
