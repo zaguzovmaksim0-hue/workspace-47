@@ -18,14 +18,14 @@ internal object OfflineCmsAttributePolicy {
         signer: SignerInformation,
         certificate: X509CertificateHolder,
         declaredDigestOids: Set<String>,
-    ) {
+    ): Boolean {
         val info = signer.toASN1Structure()
         if (info.getUnauthenticatedAttributes() != null) {
             throw OfflineCmsUnsupportedProfileException()
         }
-        info.getAuthenticatedAttributes()?.let {
+        return info.getAuthenticatedAttributes()?.let {
             validateSignedAttributes(it, signer, certificate, declaredDigestOids)
-        }
+        } ?: true
     }
 
     private fun validateSignedAttributes(
@@ -33,18 +33,24 @@ internal object OfflineCmsAttributePolicy {
         signer: SignerInformation,
         certificate: X509CertificateHolder,
         declaredDigestOids: Set<String>,
-    ) {
+    ): Boolean {
+        var policySupported = true
         val seen = mutableSetOf<ASN1ObjectIdentifier>()
         for (index in 0 until attributes.size()) {
             val fields = ASN1Sequence.getInstance(attributes.getObjectAt(index))
             require(fields.size() == 2) { "Invalid CMS attribute structure" }
             val attribute = Attribute.getInstance(fields)
             require(seen.add(attribute.getAttrType())) { "Duplicate CMS signed attribute" }
-            validateAttribute(attribute, signer, certificate, declaredDigestOids)
+            try {
+                validateAttribute(attribute, signer, certificate, declaredDigestOids)
+            } catch (_: OfflineCmsUnsupportedPolicyException) {
+                policySupported = false
+            }
         }
         require(seen.contains(CMSAttributes.contentType) && seen.contains(CMSAttributes.messageDigest)) {
             "Missing CMS signed attributes"
         }
+        return policySupported
     }
 
     private fun validateAttribute(

@@ -3,7 +3,7 @@
     <string name="offline_verification_entry">Comprobar integridad de firma</string>
     <string name="offline_verification_title">Integridad de firma CMS/CAdES</string>
     <string name="offline_verification_scope">Comprobación local de la integridad criptográfica CMS/CAdES, sin consultas de red. No comprueba la confianza, la vigencia ni la revocación del certificado, ni valida sellos de tiempo.</string>
-    <string name="offline_verification_limits">Solo archivos locales: CMS hasta 1 MiB y contenido original hasta 512 KiB. PDF y XML no están admitidos.</string>
+    <string name="offline_verification_limits">Solo archivos locales: CMS hasta 10 MiB y contenido original hasta 8 MiB. PDF y XML no están admitidos.</string>
     <string name="offline_verification_original_hint">El original solo es necesario en firmas separadas. Un archivo vacío seleccionado cuenta como contenido; no equivale a no seleccionar. Si el CMS ya incluye el contenido, no añadas un original.</string>
     <string name="offline_verification_pick_cms">Seleccionar firma CMS/CAdES</string>
     <string name="offline_verification_cms_selected">Firma seleccionada</string>
@@ -21,7 +21,7 @@
     <string name="offline_verification_signer_count">Firmas con integridad comprobada: %1$d</string>
     <string name="offline_verification_invalid">Integridad no comprobada: firma inválida, contenido modificado u original no correspondiente. Si el CMS incluye el contenido, quita el original opcional.</string>
     <string name="offline_verification_unsupported">Perfil CMS/CAdES no admitido. Integridad no comprobada.</string>
-    <string name="offline_verification_limit_exceeded">Límite excedido: CMS hasta 1 MiB y original hasta 512 KiB. Integridad no comprobada.</string>
+    <string name="offline_verification_limit_exceeded">Límite excedido: CMS hasta 10 MiB y original hasta 8 MiB. Integridad no comprobada.</string>
     <string name="offline_verification_detached_required">Esta firma separada necesita el contenido original. Selecciónalo y pulsa Verificar.</string>
     <string name="offline_verification_read_failed">No se han podido leer o comprobar los archivos. Vuelve a seleccionar archivos locales.</string>
     <string name="offline_verification_pdf_signer_count">

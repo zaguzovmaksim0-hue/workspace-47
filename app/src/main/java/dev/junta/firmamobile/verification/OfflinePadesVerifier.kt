@@ -58,7 +58,7 @@ internal object OfflinePadesVerifier {
             val memory = MemoryUsageSetting.setupMainMemoryOnly(MAX_PDF_MEMORY_BYTES)
             PDDocument.load(snapshot, "", null, null, memory).use { doc ->
                 val history = checkNotNull(NativePdfSignatureHistory.inspectForVerification(snapshot, doc))
-                val signatures = history.map { entry ->
+                val outcomes = history.map { entry ->
                     val signature = doc.signatureDictionaries.single { it.byteRange.toList() == entry.range }
                     val content = checkNotNull(NativePdfRevisionRange.extract(snapshot, entry.range.toIntArray()))
                     val contents = signature.contents.copyOf()
@@ -68,19 +68,25 @@ internal object OfflinePadesVerifier {
                             val cms = CMSSignedData(CMSProcessableByteArray(content), der)
                             val signer = cms.signerInfos.signers.single()
                             val certificate = cms.certificates.getMatches(null).filter(signer.sid::match).single()
-                            val verified = verifySigner(signer, certificate)
+                            val status = verifySigner(signer, certificate)
                             OfflineDocumentSignature(
                                 offlineDisplayText(certificate.subject.toString()),
-                                entry.claimedTime?.let(::offlineDisplayText), verified,
+                                entry.claimedTime?.let(::offlineDisplayText), status == OfflineCmsStatus.VERIFIED,
                                 entry.revisionEnd < snapshot.size,
-                            )
+                            ) to status
                         } finally { der.fill(0) }
                     } finally { content.fill(0); contents.fill(0) }
                 }
                 val changed = history.lastOrNull()?.revisionEnd?.let { it < snapshot.size } ?: false
-                val verified = signatures.isNotEmpty() && signatures.all { it.verified } && !changed
+                val signatures = outcomes.map { it.first }
+                val status = when {
+                    changed || outcomes.isEmpty() || outcomes.any { it.second == OfflineCmsStatus.INVALID } ->
+                        OfflineCmsStatus.INVALID
+                    outcomes.any { it.second == OfflineCmsStatus.UNSUPPORTED } -> OfflineCmsStatus.UNSUPPORTED
+                    else -> OfflineCmsStatus.VERIFIED
+                }
                 OfflinePadesResult(
-                    if (verified) OfflineCmsStatus.VERIFIED else OfflineCmsStatus.INVALID,
+                    status,
                     signatures.count { it.verified }, document = OfflineDocumentVerification(signatures, changed),
                 )
             }
@@ -89,7 +95,26 @@ internal object OfflinePadesVerifier {
         } finally { snapshot.fill(0) }
     }
 
-    private fun verifySigner(signer: SignerInformation, certificate: X509CertificateHolder): Boolean = runCatching {
+    private fun verifySigner(
+        signer: SignerInformation,
+        certificate: X509CertificateHolder,
+    ): OfflineCmsStatus = try {
+        val algorithm = checkNotNull(NativePdfSignerAlgorithms.fromOids(signer.digestAlgOID, signer.encryptionAlgOID))
+        val leaf = JcaX509CertificateConverter().setProvider(BundledBouncyCastle.provider).getCertificate(certificate)
+        require(algorithm.acceptsCertificate(leaf))
+        require(algorithm.ecAlgorithm() == null ||
+            signer.toASN1Structure().digestEncryptionAlgorithm.parameters == null)
+        val publicKey = leaf.publicKey
+        require(signer.verify(JcaSimpleSignerInfoVerifierBuilder().setProvider(BundledBouncyCastle.provider).build(publicKey)))
+        validateAttributes(signer, certificate)
+        OfflineCmsStatus.VERIFIED
+    } catch (_: OfflineCmsUnsupportedProfileException) {
+        OfflineCmsStatus.UNSUPPORTED
+    } catch (_: Exception) {
+        OfflineCmsStatus.INVALID
+    }
+
+    private fun validateAttributes(signer: SignerInformation, certificate: X509CertificateHolder) {
         val bindings = signer.signedAttributes?.getAll(PKCSObjectIdentifiers.id_aa_signingCertificateV2)
         require(bindings == null || bindings.size() <= 1)
         if (bindings != null && bindings.size() == 1) {
@@ -106,12 +131,5 @@ internal object OfflinePadesVerifier {
             require(attribute.attrValues.size() == 1)
             OfflineCmsSignaturePolicy.validate(attribute.attrValues.getObjectAt(0))
         }
-        val algorithm = checkNotNull(NativePdfSignerAlgorithms.fromOids(signer.digestAlgOID, signer.encryptionAlgOID))
-        val leaf = JcaX509CertificateConverter().setProvider(BundledBouncyCastle.provider).getCertificate(certificate)
-        require(algorithm.acceptsCertificate(leaf))
-        require(algorithm.ecAlgorithm() == null ||
-            signer.toASN1Structure().digestEncryptionAlgorithm.parameters == null)
-        val publicKey = leaf.publicKey
-        signer.verify(JcaSimpleSignerInfoVerifierBuilder().setProvider(BundledBouncyCastle.provider).build(publicKey))
-    }.getOrDefault(false)
+    }
 }

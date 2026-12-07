@@ -24,8 +24,18 @@ class SignatureVerificationResourcesTest(unittest.TestCase):
                     reference = arguments
                 self.assertEqual(reference, arguments)
                 self.assertEqual(["%1$d", "%2$s"], arguments["signature_verification_signer"])
-                for phrase in ("10 MiB", "1 MiB", "512 KiB"):
-                    self.assertIn(phrase, strings["signature_verification_limits"])
+                for key in ("signature_verification_limits", "signature_verification_limit_exceeded"):
+                    self.assertEqual(2, strings[key].count("10 MiB"))
+                    self.assertIn("8 MiB", strings[key])
+                    self.assertNotIn("512 KiB", strings[key])
+                    self.assertNotIn("1 MiB", strings[key])
+                offline = {node.get("name"): node.text for node in ET.parse(
+                    RES / locale / "offline_verification_strings.xml").getroot()}
+                for key in ("offline_verification_limits", "offline_verification_limit_exceeded"):
+                    self.assertIn("10 MiB", offline[key])
+                    self.assertIn("8 MiB", offline[key])
+                    self.assertNotIn("512 KiB", offline[key])
+                    self.assertNotIn("1 MiB", offline[key])
                 self.assertIn("OCSP/CRL", strings["signature_verification_scope"])
                 self.assertIn("XML/XAdES", strings["signature_verification_scope"])
 

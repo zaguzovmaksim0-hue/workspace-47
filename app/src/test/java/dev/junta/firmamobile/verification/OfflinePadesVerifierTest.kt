@@ -96,7 +96,11 @@ class OfflinePadesVerifierTest {
             JcaX509v3CertificateBuilder(name, BigInteger.ONE, Date(0), Date(4_102_444_800_000L), name, key.public)
                 .build(JcaContentSignerBuilder("SHA256withRSA").build(key.private))
         }
-        internal fun signedPdf(previous: ByteArray? = null, wrongCertificateDigest: Boolean = false): ByteArray {
+        internal fun signedPdf(
+            previous: ByteArray? = null,
+            wrongCertificateDigest: Boolean = false,
+            policy: org.bouncycastle.asn1.ASN1Encodable? = null,
+        ): ByteArray {
             val placeholder = "0".repeat(16_384)
             val dictionary = "<< /Type /Sig /Filter /Adobe.PPKLite /SubFilter /adbe.pkcs7.detached " +
                 "/M (D:20260101000000Z) /ByteRange [${"0".repeat(43)}] /Contents <$placeholder> >>"
@@ -122,8 +126,17 @@ class OfflinePadesVerifierTest {
                                 java.security.MessageDigest.getInstance("SHA-256").digest(certificate.encoded)),
                         )),
                     )
+                    val attributes = org.bouncycastle.asn1.ASN1EncodableVector().apply {
+                        add(binding)
+                        policy?.let {
+                            add(org.bouncycastle.asn1.cms.Attribute(
+                                org.bouncycastle.asn1.pkcs.PKCSObjectIdentifiers.id_aa_ets_sigPolicyId,
+                                org.bouncycastle.asn1.DERSet(it),
+                            ))
+                        }
+                    }
                     builder.setSignedAttributeGenerator(org.bouncycastle.cms.DefaultSignedAttributeTableGenerator(
-                        org.bouncycastle.asn1.cms.AttributeTable(binding),
+                        org.bouncycastle.asn1.cms.AttributeTable(attributes),
                     ))
                 }
                 addSignerInfoGenerator(builder.build(JcaContentSignerBuilder("SHA256withRSA").build(key.private), certificate))
