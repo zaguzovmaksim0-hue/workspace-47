@@ -67,10 +67,18 @@ class CiArtifactVerificationScriptsTest(unittest.TestCase):
         temp = tempfile.TemporaryDirectory(prefix="firma gate ")
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name) / "checkout con espacios"
-        for source in (VERIFY, NO_SECRETS, "tools/verify_daily_apk_signature.py", "tools/verify_legal_bundle.py"):
+        for source in (
+            VERIFY,
+            NO_SECRETS,
+            "app/gradle.lockfile",
+            "tools/collect_runtime_license_evidence.py",
+            "tools/verify_daily_apk_signature.py",
+            "tools/verify_legal_bundle.py",
+        ):
             target = self.root / source
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(ROOT / source, target)
+        shutil.copytree(ROOT / "app/src/main/assets/legal", self.root / "app/src/main/assets/legal")
         self.fixture = self.root / "fixture"
         self.binaries = self.root / "sdk tools"
         self.scratch = self.root / "temp files"
@@ -81,7 +89,6 @@ class CiArtifactVerificationScriptsTest(unittest.TestCase):
         self.executable(self.root / "gradlew", GRADLE)
         self.put("config/signing/daily-cert-sha256.txt", PIN + "\n")
         self.put("version.properties", "versionCode=1\nversionName=1.2.3\n")
-        self.put("app/src/main/assets/legal/fixture.txt", "notice\n")
         self.put("fixture/manifest", MANIFEST)
         self.put("fixture/badging", BADGING)
         self.put("fixture/signature", SIGNATURE)
@@ -93,11 +100,13 @@ class CiArtifactVerificationScriptsTest(unittest.TestCase):
         path.write_text(f"#!{shutil.which('sh')}\n" + body, encoding="utf-8")
         path.chmod(0o700)
 
-    @staticmethod
-    def make_zip(path: Path, payload: str = "fixture"):
+    def make_zip(self, path: Path, payload: str = "fixture"):
         path.parent.mkdir(parents=True, exist_ok=True)
+        legal_root = self.root / "app/src/main/assets/legal"
         with zipfile.ZipFile(path, "w") as archive:
-            archive.writestr("assets/legal/fixture.txt", "notice\n")
+            for item in sorted(legal_root.rglob("*")):
+                if item.is_file():
+                    archive.write(item, "assets/legal/" + item.relative_to(legal_root).as_posix())
             archive.writestr("classes.dex", payload)
 
     def put(self, rel: str, content: str):
