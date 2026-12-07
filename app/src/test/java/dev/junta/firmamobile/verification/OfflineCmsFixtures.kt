@@ -46,8 +46,8 @@ internal data class OfflineCmsOptions(
 )
 
 internal object OfflineCmsFixtures {
-    const val MAX_CMS_BYTES = 1_048_576
-    const val MAX_CONTENT_BYTES = 524_288
+    const val MAX_CMS_BYTES = 10 * 1024 * 1024
+    const val MAX_CONTENT_BYTES = 8 * 1024 * 1024
     const val MAX_SIGNERS = 8
     const val MAX_CERTIFICATES = 32
 

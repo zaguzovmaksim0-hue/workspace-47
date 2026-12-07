@@ -10,6 +10,8 @@ internal data class NativePadesOptions(
     /** Explicit or `expPolicy`-expanded PAdES-EPES policy signed into the embedded CMS. */
     val policy: NativeCadesPolicy? = null,
 ) {
+    val effectiveSubFilter: String get() = if (policy != null) "ETSI.CAdES.detached" else subFilter
+
     override fun toString() = "NativePadesOptions(subFilter=$subFilter, " +
         "metadataPresent=${reason != null || location != null || contact != null}, " +
         "policyPresent=${policy != null})"
@@ -32,18 +34,14 @@ internal data class NativePadesOptions(
             return NativePadesOptions(subFilter, properties["signReason"], properties["signatureProductionCity"], properties["signerContact"])
         }
 
-        /** AutoFirma PAdES policy handling: `expPolicy` expands to the explicit policy keys and
-         * requires `ETSI.CAdES.detached`, rejecting any other requested subfilter. Explicit
-         * policy keys are signed for both supported subfilters. [parse] keeps rejecting policy
-         * keys for callers that cannot sign them yet. */
+        /** Explicit policies always use ETSI.CAdES.detached, including when Adobe was requested. */
         fun parseWithPolicy(properties: Map<String, String>): NativePadesOptions? = runCatching {
-            val subFilter = properties["signatureSubFilter"]
-            require(NativeSignaturePolicyExpansion.PROPERTY !in properties || subFilter == null ||
-                subFilter == ETSI_CADES_DETACHED)
             val format = NativeSignaturePolicyExpansion.Format.PADES
             val expanded = requireNotNull(NativeSignaturePolicyExpansion.policyProperties(properties, format))
             val policy = NativeCadesPolicy.parse(expanded)
-            checkNotNull(parse(expanded - NativeCadesPolicy.PROPERTY_NAMES)).copy(policy = policy)
+            checkNotNull(parse(expanded - NativeCadesPolicy.PROPERTY_NAMES)).let { options ->
+                options.copy(subFilter = if (policy != null) ETSI_CADES_DETACHED else options.subFilter, policy = policy)
+            }
         }.getOrNull()
     }
 }

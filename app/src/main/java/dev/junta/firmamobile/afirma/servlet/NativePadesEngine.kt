@@ -12,7 +12,6 @@ import dev.junta.firmamobile.signing.LocalSignature
 import dev.junta.firmamobile.signing.LocalSignatureError
 import dev.junta.firmamobile.signing.LocalSignatureResult
 import dev.junta.firmamobile.signing.SigningAlgorithm
-import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.InputStream
@@ -21,7 +20,8 @@ import java.security.cert.X509Certificate
 import java.time.Clock
 import java.util.Calendar
 import java.util.TimeZone
-import org.bouncycastle.asn1.ASN1InputStream
+import org.bouncycastle.asn1.ASN1Encoding
+import org.bouncycastle.asn1.ASN1Primitive
 
 /** Invisible PDF signatures through the existing Android PDFBox and CMS
  * implementations. No profile, endpoint, key export, timestamp or network API.
@@ -64,7 +64,7 @@ internal class NativePadesEngine(
                 check(!requireExistingSignature || previous.isNotEmpty())
                 val signature = PDSignature().apply {
                     setFilter(PDSignature.FILTER_ADOBE_PPKLITE)
-                    setSubFilter(COSName.getPDFName(options.subFilter))
+                    setSubFilter(COSName.getPDFName(options.effectiveSubFilter))
                     signDate = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply { timeInMillis = clock.millis() }
                     options.reason?.let { reason = it }
                     options.location?.let { location = it }
@@ -116,7 +116,7 @@ internal class NativePadesEngine(
                 val range = it.byteRange
                 range?.size == 4 && range[2].toLong() + range[3] == signedPdf.size.toLong()
             } ?: return false
-            if (signature.filter != PDSignature.FILTER_ADOBE_PPKLITE.name || signature.subFilter != options.subFilter ||
+            if (signature.filter != PDSignature.FILTER_ADOBE_PPKLITE.name || signature.subFilter != options.effectiveSubFilter ||
                 signature.signDate == null || signature.reason != options.reason ||
                 signature.location != options.location || signature.contactInfo != options.contact
             ) return false
@@ -137,11 +137,11 @@ internal class NativePadesEngine(
                 try { if (!MessageDigest.isEqual(fromGap, signature.contents)) return false }
                 finally { fromGap.fill(0) }
                 rawCms = signature.contents
-                val input = ByteArrayInputStream(rawCms)
-                ASN1InputStream(input).use { parser -> if (parser.readObject() == null) return false }
-                val consumed = rawCms.size - input.available()
-                if (consumed <= 0 || consumed > SIGNATURE_SPACE || rawCms.drop(consumed).any { it != 0.toByte() }) return false
+                val consumed = NativeCmsBounds.paddedRootLength(rawCms, SIGNATURE_SPACE) ?: return false
                 cmsBytes = rawCms.copyOf(consumed)
+                val canonical = ASN1Primitive.fromByteArray(cmsBytes).getEncoded(ASN1Encoding.DER)
+                try { if (!MessageDigest.isEqual(canonical, cmsBytes)) return false }
+                finally { canonical.fill(0) }
                 cms.verifyDigestWithPolicy(cmsBytes, content, certificate, algorithm, options.policy)
             } finally { content.fill(0); rawCms?.fill(0); cmsBytes?.fill(0) }
         }

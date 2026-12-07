@@ -123,7 +123,7 @@ class NativePadesRequestTest {
 
     @Test fun pdfPolicyConflictsAndUnknownNamesAreRejectedWhileExplicitPoliciesAreAccepted() {
         val pdf = nativePadesFixture()
-        val refused = listOf("expPolicy=FirmaAGE\nsignatureSubFilter=adbe.pkcs7.detached", "expPolicy=FirmaAGE18", "expPolicy=firmaage")
+        val refused = listOf("expPolicy=FirmaAGE18", "expPolicy=firmaage")
         for (properties in refused) {
             assertTrue(properties, parse(pdf, properties = properties) is AfirmaServletParseResult.Unsupported)
         }

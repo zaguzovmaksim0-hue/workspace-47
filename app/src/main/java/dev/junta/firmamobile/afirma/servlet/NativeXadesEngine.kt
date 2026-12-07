@@ -109,7 +109,7 @@ internal class NativeXadesEngine(private val clock: Clock = Clock.systemUTC()) {
         val issuer = one(certReference, XA, "IssuerSerial")
         require(one(issuer, DS, "X509IssuerName").textContent == certificate.issuerX500Principal.name)
         require(one(issuer, DS, "X509SerialNumber").textContent == certificate.serialNumber.toString())
-        one(one(signedSignature, XA, "SignaturePolicyIdentifier"), XA, "SignaturePolicyImplied")
+        NativeXadesPolicyXml.verify(signedSignature, options.policy)
         val format = one(one(properties, XA, "SignedDataObjectProperties"), XA, "DataObjectFormat")
         require(format.getAttribute("ObjectReference") == "#" + references[0].getAttribute("Id"))
         require(one(format, XA, "MimeType").textContent == options.mimeType)
@@ -266,9 +266,7 @@ internal class NativeXadesEngine(private val clock: Clock = Clock.systemUTC()) {
         val issuer = element(doc, XA, "xades:IssuerSerial"); cert.appendChild(issuer)
         issuer.appendChild(element(doc, DS, "ds:X509IssuerName", certificate.issuerX500Principal.name))
         issuer.appendChild(element(doc, DS, "ds:X509SerialNumber", certificate.serialNumber.toString()))
-        signed.appendChild(element(doc, XA, "xades:SignaturePolicyIdentifier").apply {
-            appendChild(element(doc, XA, "xades:SignaturePolicyImplied"))
-        })
+        signed.appendChild(NativeXadesPolicyXml.build(doc, options.policy))
         val dataProps = element(doc, XA, "xades:SignedDataObjectProperties"); props.appendChild(dataProps)
         dataProps.appendChild(element(doc, XA, "xades:DataObjectFormat").apply {
             setAttribute("ObjectReference", "#$referenceId")

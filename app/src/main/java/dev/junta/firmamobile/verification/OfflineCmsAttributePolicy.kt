@@ -64,6 +64,7 @@ internal object OfflineCmsAttributePolicy {
                 certificate,
                 declaredDigestOids,
             )
+            PKCSObjectIdentifiers.id_aa_ets_sigPolicyId -> OfflineCmsSignaturePolicy.validate(singleValue(attribute))
             CMSAttributes.signingTime ->
                 OfflineCmsSigningTimePolicy.validate(singleValue(attribute))
             CMSAttributes.cmsAlgorithmProtect -> {

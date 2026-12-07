@@ -100,7 +100,7 @@ class NativePadesOptionsTest {
     @Test fun firmaAgeExpandsOnlyThroughThePolicyAwareParser() {
         val age = mapOf("expPolicy" to "FirmaAGE")
         assertNull(NativePadesOptions.parse(age))
-        val variants = listOf(age, age + ("signatureSubFilter" to "ETSI.CAdES.detached"), age + ("mode" to "implicit"))
+        val variants = listOf(age, age + ("signatureSubFilter" to "ETSI.CAdES.detached"), age + ("mode" to "implicit"), age + ("signatureSubFilter" to "adbe.pkcs7.detached"))
         for (properties in variants) {
             val options = checkNotNull(NativePadesOptions.parseWithPolicy(properties))
             assertEquals("ETSI.CAdES.detached", options.subFilter)
@@ -113,7 +113,6 @@ class NativePadesOptionsTest {
 
     @Test fun policyNamesThatAutoFirmaRefusesForPdfAreRejected() {
         val refused = listOf(
-            mapOf("expPolicy" to "FirmaAGE", "signatureSubFilter" to "adbe.pkcs7.detached"),
             mapOf("expPolicy" to "FirmaAGE18"), mapOf("expPolicy" to "firmaage"), mapOf("expPolicy" to ""),
             mapOf("expPolicy" to "FirmaAGE", "signatureSubFilter" to "adbe.pkcs7.sha1"),
         )
@@ -128,7 +127,7 @@ class NativePadesOptionsTest {
         )
         for (filter in listOf("ETSI.CAdES.detached", "adbe.pkcs7.detached")) {
             val options = checkNotNull(NativePadesOptions.parseWithPolicy(policy + ("signatureSubFilter" to filter)))
-            assertEquals(filter, options.subFilter)
+            assertEquals("ETSI.CAdES.detached", options.subFilter)
             assertEquals("1.3.6.1.4.1.55555.47.1", options.policy?.identifier)
             assertEquals("SHA-256", options.policy?.hashAlgorithm)
         }

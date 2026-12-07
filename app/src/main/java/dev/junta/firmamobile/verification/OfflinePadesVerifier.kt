@@ -99,6 +99,13 @@ internal object OfflinePadesVerifier {
                 attribute.attrValues.getObjectAt(0), certificate, setOf(signer.digestAlgOID),
             )
         }
+        val policies = signer.signedAttributes?.getAll(PKCSObjectIdentifiers.id_aa_ets_sigPolicyId)
+        require(policies == null || policies.size() <= 1)
+        if (policies != null && policies.size() == 1) {
+            val attribute = org.bouncycastle.asn1.cms.Attribute.getInstance(policies.get(0))
+            require(attribute.attrValues.size() == 1)
+            OfflineCmsSignaturePolicy.validate(attribute.attrValues.getObjectAt(0))
+        }
         val algorithm = checkNotNull(NativePdfSignerAlgorithms.fromOids(signer.digestAlgOID, signer.encryptionAlgOID))
         val leaf = JcaX509CertificateConverter().setProvider(BundledBouncyCastle.provider).getCertificate(certificate)
         require(algorithm.acceptsCertificate(leaf))

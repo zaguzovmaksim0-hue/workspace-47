@@ -51,8 +51,8 @@ class NativeCadesPolicyRequestTest {
 
     @Test fun unsupportedFormatsAndOtherRequirementsRemainRejected() {
         // PDF requests carry policies in their PAdES options; see NativePadesRequestTest.
-        assertFalse(request(policy(), "XAdES") is AfirmaServletParseResult.Accepted)
-        assertFalse(request(mapOf("expPolicy" to "FirmaAGE"), "XAdES") is AfirmaServletParseResult.Accepted)
+        assertTrue(request(policy(), "XAdES") is AfirmaServletParseResult.Accepted)
+        assertTrue(request(mapOf("expPolicy" to "FirmaAGE"), "XAdES") is AfirmaServletParseResult.Accepted)
         assertFalse(request(policy() + ("tsaURL" to "https://tsa.synthetic.example")) is AfirmaServletParseResult.Accepted)
     }
 

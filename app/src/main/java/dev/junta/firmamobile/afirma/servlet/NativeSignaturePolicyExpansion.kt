@@ -21,11 +21,13 @@ internal object NativeSignaturePolicyExpansion {
     private const val HASH_ALGORITHM = "policyIdentifierHashAlgorithm"
     private const val SHA1_URI = "http://www.w3.org/2000/09/xmldsig#sha1"
 
-    enum class Format { CADES, PADES }
+    enum class Format { CADES, PADES, XADES }
 
     private class Definition(val identifier: String, val qualifier: String, val hash: String)
 
-    // FirmaAGE is AGE policy 1.9 for CAdES, XAdES and PAdES; policy 1.8 never covered PAdES.
+    // clienteafirma/afirma-core/src/main/resources/policy.properties uses the same
+    // SHA-1 policy-document fingerprint for AGE 1.9 in all three formats.
+    // This is independent of the signature digest; never relabel it as SHA-256.
     private val AGE_1_9 = Definition(
         "urn:oid:2.16.724.1.3.1.1.2.1.9",
         "https://sede.administracion.gob.es/politica_de_firma_anexo_1.pdf",
