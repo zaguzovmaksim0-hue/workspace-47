@@ -9,6 +9,7 @@ class BrowserPopupTransport private constructor(
     private var message: Message?,
     private var transport: WebView.WebViewTransport?,
     private var canAttach: (() -> Boolean)?,
+    val initialDesktopSite: Boolean = false,
 ) {
     var attached: Boolean = false
         private set
@@ -45,10 +46,15 @@ class BrowserPopupTransport private constructor(
     }
 
     companion object {
-        fun create(parent: WebView, message: Message, canAttach: () -> Boolean): BrowserPopupTransport? {
+        fun create(
+            parent: WebView,
+            message: Message,
+            initialDesktopSite: Boolean = false,
+            canAttach: () -> Boolean,
+        ): BrowserPopupTransport? {
             val native = message.obj as? WebView.WebViewTransport ?: return null
             if (message.target == null) return null
-            return BrowserPopupTransport(parent, message, native, canAttach)
+            return BrowserPopupTransport(parent, message, native, canAttach, initialDesktopSite)
         }
     }
 }

@@ -219,7 +219,9 @@ fun BrowserScreen(
             trustController.navigate(validatedEntryUrl).activeProfileId,
         )
     }
-    var desktopSite by remember(selectedServiceId, entryUrl) { mutableStateOf(false) }
+    var desktopSite by remember(selectedServiceId, entryUrl, popupTransport) {
+        mutableStateOf(popupTransport?.initialDesktopSite == true)
+    }
     val webViewRef = remember { AtomicReference<WebView?>() }
     val bridgeAttachmentLease = remember {
         BrowserOwnedResourceLease<WebView, WebMessageBridgeAttachment>()
@@ -1474,7 +1476,11 @@ fun BrowserScreen(
                                 val token = popupLease.reserve(
                                     owner, navigationEpoch.longValue, requiresConfirmation = !userGesture,
                                 ) ?: return@popupRequest false
-                                val transfer = BrowserPopupTransport.create(owner, message) {
+                                val transfer = BrowserPopupTransport.create(
+                                    owner,
+                                    message,
+                                    initialDesktopSite = desktopSite,
+                                ) {
                                     activePopup?.token == token && activePopup?.requiresConfirmation == false &&
                                         popupLease.canAttach(token) &&
                                         !operationState(nativeRetrieval.hasPending)
