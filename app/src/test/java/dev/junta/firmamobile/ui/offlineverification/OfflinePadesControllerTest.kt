@@ -3,6 +3,7 @@ package dev.junta.firmamobile.ui.offlineverification
 import dev.junta.firmamobile.history.InMemoryOperationJournal
 import dev.junta.firmamobile.history.LocalOutcome
 import dev.junta.firmamobile.history.OperationKind
+import dev.junta.firmamobile.verification.OFFLINE_CMS_MAX_BYTES
 import dev.junta.firmamobile.verification.OfflinePadesVerifierTest
 import java.io.ByteArrayInputStream
 import java.time.Instant
@@ -56,7 +57,7 @@ class OfflinePadesControllerTest {
         owner.verify(); yield()
         assertEquals(OfflineVerificationOutcome.INVALID, owner.state.value.outcome)
         owner.clearOriginal()
-        choose(OfflineInputKind.CMS, ByteArray(1_048_577))
+        choose(OfflineInputKind.CMS, ByteArray(OFFLINE_CMS_MAX_BYTES + 1))
         owner.verify(); yield()
         assertEquals(OfflineVerificationOutcome.LIMIT_EXCEEDED, owner.state.value.outcome)
         owner.close()
