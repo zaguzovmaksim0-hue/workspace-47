@@ -53,7 +53,7 @@ class SigningConfirmationDialogTest {
         rule.onNodeWithTag("signing-confirmation").assertIsDisplayed()
         rule.onNodeWithTag("signing-confirmation-confirm").assertTextEquals("Firmar")
         rule.onNodeWithText("Sitio: www.juntadeandalucia.es").assertIsDisplayed()
-        rule.onNodeWithText("Perfil: Junta de Andalucía").assertIsDisplayed()
+        rule.onNodeWithText("Sede: Junta de Andalucía").assertIsDisplayed()
         rule.onNodeWithText("Nivel de soporte: Verificada en escenario real").assertIsDisplayed()
         rule.onNodeWithText("Operación: Autenticación con certificado").assertIsDisplayed()
         rule.onNodeWithText("Certificado: Persona de Prueba").assertIsDisplayed()

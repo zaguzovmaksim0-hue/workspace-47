@@ -43,7 +43,7 @@ internal fun SigningConfirmationDialog(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text(stringResource(R.string.signing_site, state.siteHost))
-                Text(stringResource(R.string.signing_profile, state.profileName))
+                Text(stringResource(R.string.signing_service, state.profileName))
                 Text(
                     stringResource(
                         R.string.signing_support_level,

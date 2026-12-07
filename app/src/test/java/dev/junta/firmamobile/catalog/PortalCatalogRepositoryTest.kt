@@ -23,6 +23,7 @@ import org.robolectric.annotation.SQLiteMode
 @ConscryptMode(ConscryptMode.Mode.OFF)
 @GraphicsMode(GraphicsMode.Mode.LEGACY)
 @SQLiteMode(SQLiteMode.Mode.LEGACY)
+@Suppress("LargeClass")
 class PortalCatalogRepositoryTest {
     private val catalog = BuiltInSiteProfiles.catalog
     private val publicCatalog by lazy(::loadBundledPublicPortalCatalog)
@@ -72,16 +73,12 @@ class PortalCatalogRepositoryTest {
             assertEquals(PortalLaunchTarget(profileId, java.net.URI(launch)), qaRepository.resolveLaunch(portal))
             assertEquals(PortalOpenTarget.InApp(PortalLaunchTarget(profileId, java.net.URI(launch))),
                 qaRepository.resolveOpenTarget(portal))
-            assertEquals(
-                PortalOpenTarget.PublicWeb(java.net.URI(launch)),
-                qaRepository.resolveUniversalOpenTarget(portal),
-            )
             val release = releaseRepository.portals().single { it.portalId == portal.portalId }
             assertNull(releaseRepository.resolveLaunch(release))
             assertEquals(PortalOpenTarget.PublicWeb(java.net.URI(launch)), releaseRepository.resolveOpenTarget(release))
             assertEquals(
-                qaRepository.resolveUniversalOpenTarget(portal),
-                releaseRepository.resolveUniversalOpenTarget(release),
+                qaRepository.resolveOpenTarget(portal)?.entryUrl,
+                releaseRepository.resolveOpenTarget(release)?.entryUrl,
             )
             val attacks = listOfNotNull(
                 launch + "&extra=1", launch.replace("code=SIRIOWS", "code=OTHER").takeIf { it != launch },
@@ -124,6 +121,7 @@ class PortalCatalogRepositoryTest {
     }
 
     @Test
+    @Suppress("LongMethod")
     fun `public catalog stays complete while release opens only eligible trusted profiles`() {
         val qaPortals = qaRepository.portals()
         val releasePortals = releaseRepository.portals()
@@ -319,7 +317,9 @@ class PortalCatalogRepositoryTest {
         val portalId = PortalId("age-ministerio-de-educacion-formacion-profesional-y-deportes")
         val profileId = ProfileId("reg-age-redsara")
         val ministryEntry = java.net.URI(
-            "https://www.educacionfpydeportes.gob.es/servicios-al-ciudadano/catalogo/general/20/203317/italia/laboral-liceo-cervantes-roma-2026.html",
+            "https://www.educacionfpydeportes.gob.es/servicios-al-ciudadano/ca" +
+                "talogo/general/20/203317/italia/laboral-liceo-cervantes-roma-2026" +
+                ".html",
         )
         val regAgeStart = java.net.URI("https://reg.redsara.es/es/")
 
@@ -469,7 +469,8 @@ class PortalCatalogRepositoryTest {
         val portalId = PortalId("age-pag-reg")
         val profileId = ProfileId("reg-age-redsara")
         val pagEntry = java.net.URI(
-            "https://sede.administracion.gob.es/PAG_Sede/ServiciosElectronicos/RegistroElectronicoGeneral.html?idioma=es&imprimir=1",
+            "https://sede.administracion.gob.es/PAG_Sede/ServiciosElectronicos" +
+                "/RegistroElectronicoGeneral.html?idioma=es&imprimir=1",
         )
         val regAgeStart = java.net.URI("https://reg.redsara.es/es/")
 
@@ -692,7 +693,8 @@ class PortalCatalogRepositoryTest {
     fun `unizar verified authentication is enabled in qa and release`() {
         val profileId = ProfileId("unizar-tramitador")
         val expectedUrl = java.net.URI(
-            "https://tramita.unizar.es/tramitador/ciudadano?entrada=ciudadano&fkIdioma=es&idEntidad=ROOT&idLogica=loginComponent",
+            "https://tramita.unizar.es/tramitador/ciudadano?entrada=ciudadano&" +
+                "fkIdioma=es&idEntidad=ROOT&idLogica=loginComponent",
         )
 
         listOf(qaRepository, releaseRepository).forEach { repository ->
@@ -1396,7 +1398,10 @@ class PortalCatalogRepositoryTest {
             publicCatalog.copy(
                 entries = publicCatalog.entries.map { entry ->
                     if (entry.portalId == portalId) {
-                        entry.copy(launchUrl = java.net.URI("https://sedeelectronica.cabildodelapalma.es/not-the-profile-start"))
+                        entry.copy(
+                            launchUrl = java.net.URI(
+                                "https://sedeelectronica.cabildodelapalma.es/not-the-profile-start",
+                            ))
                     } else {
                         entry
                     }
@@ -1587,7 +1592,9 @@ class PortalCatalogRepositoryTest {
         val portalId = PortalId("age-ministerio-de-asuntos-exteriores-union-europea-y-cooperacion")
         val profileId = ProfileId("reg-age-redsara")
         val exterioresEntry = java.net.URI(
-            "https://www.exteriores.gob.es/Consulados/monterrey/es/ServiciosConsulares/Paginas/index.aspx?scca=Inscripci%C3%B3n+Consular&scco=M%C3%A9xico&scd=198&scs=Baja+del+Registro+de+Matr%C3%ADcula",
+            "https://www.exteriores.gob.es/Consulados/monterrey/es/ServiciosCo" +
+                "nsulares/Paginas/index.aspx?scca=Inscripci%C3%B3n+Consular&scco=M" +
+                "%C3%A9xico&scd=198&scs=Baja+del+Registro+de+Matr%C3%ADcula",
         )
         val regAgeStart = java.net.URI("https://reg.redsara.es/es/")
 
@@ -1743,7 +1750,8 @@ class PortalCatalogRepositoryTest {
     fun `Juventud e Infancia REG alias keeps ministry metadata and inherits only the exact QA REG AGE launch`() {
         val portalId = PortalId("age-ministerio-de-juventud-e-infancia")
         val profileId = ProfileId("reg-age-redsara")
-        val juventudEntry = java.net.URI("https://juventudeinfancia.sede.gob.es/servicio?id=Registro-Electr%C3%B3nico-General")
+        val juventudEntry = java.net.URI("https://juventudeinfancia.sede.gob.es/servicio?id=Registro-Electr" +
+            "%C3%B3nico-General")
         val regAgeStart = java.net.URI("https://reg.redsara.es/es/")
 
         val qaPortal = qaRepository.portals().single { it.portalId == portalId }
@@ -1893,10 +1901,13 @@ class PortalCatalogRepositoryTest {
 
         val tamperedCatalog = publicCatalog.copy(
             entries = publicCatalog.entries.map { entry ->
-                if (entry.portalId == portalId) entry.copy(launchUrl = java.net.URI("https://reg.redsara.es/es/not-the-profile-start")) else entry
+                if (entry.portalId == portalId) {
+                    entry.copy(launchUrl = java.net.URI("https://reg.redsara.es/es/not-the-profile-start"))
+                } else entry
             },
         )
-        val tampered = PortalCatalogRepository(SiteProfileRegistry(catalog, BuildTrustPolicy.QA), catalog, tamperedCatalog)
+        val tampered =
+            PortalCatalogRepository(SiteProfileRegistry(catalog, BuildTrustPolicy.QA), catalog, tamperedCatalog)
         val tamperedPortal = tampered.portals().single { it.portalId == portalId }
         assertFalse(tamperedPortal.isEnabled)
         assertTrue(tamperedPortal.capabilities.isEmpty())
@@ -1970,10 +1981,13 @@ class PortalCatalogRepositoryTest {
 
         val tamperedCatalog = publicCatalog.copy(
             entries = publicCatalog.entries.map { entry ->
-                if (entry.portalId == portalId) entry.copy(launchUrl = java.net.URI("https://reg.redsara.es/es/not-the-profile-start")) else entry
+                if (entry.portalId == portalId) {
+                    entry.copy(launchUrl = java.net.URI("https://reg.redsara.es/es/not-the-profile-start"))
+                } else entry
             },
         )
-        val tampered = PortalCatalogRepository(SiteProfileRegistry(catalog, BuildTrustPolicy.QA), catalog, tamperedCatalog)
+        val tampered =
+            PortalCatalogRepository(SiteProfileRegistry(catalog, BuildTrustPolicy.QA), catalog, tamperedCatalog)
         val tamperedPortal = tampered.portals().single { it.portalId == portalId }
         assertFalse(tamperedPortal.isEnabled)
         assertTrue(tamperedPortal.capabilities.isEmpty())
@@ -2158,7 +2172,8 @@ class PortalCatalogRepositoryTest {
     fun `SEPES opens only its exact Transportes public page while the shared signer remains isolated`() {
         val portalId = PortalId("age-entidad-publica-empresarial-de-suelo-sepes")
         val profileId = ProfileId("sepes-transportes-public-complaints")
-        val publicPage = java.net.URI("https://sede.transportes.gob.es/grupo-transportes/entidad-publica-empresarial-suelo-sepes/quejas-reclamaciones")
+        val publicPage = java.net.URI("https://sede.transportes.gob.es/grupo-transportes/entidad-publica" +
+            "-empresarial-suelo-sepes/quejas-reclamaciones")
 
         val qaPortal = qaRepository.portals().single { it.portalId == portalId }
         assertEquals(profileId, qaPortal.profileId)
@@ -2332,7 +2347,8 @@ class PortalCatalogRepositoryTest {
                 entry
             }
         })
-        val tampered = PortalCatalogRepository(SiteProfileRegistry(catalog, BuildTrustPolicy.QA), catalog, tamperedCatalog)
+        val tampered =
+            PortalCatalogRepository(SiteProfileRegistry(catalog, BuildTrustPolicy.QA), catalog, tamperedCatalog)
         val tamperedPortal = tampered.portals().single { it.portalId == portalId }
         assertFalse(tamperedPortal.isEnabled)
         assertEquals(null, tampered.resolveLaunch(tamperedPortal))
@@ -2360,9 +2376,12 @@ class PortalCatalogRepositoryTest {
         assertEquals(null, releaseRepository.resolveLaunch(releasePortal))
 
         val tamperedCatalog = publicCatalog.copy(entries = publicCatalog.entries.map { entry ->
-            if (entry.portalId == portalId) entry.copy(entryUrl = java.net.URI("https://www.sededgsfp.gob.es.evil.example/")) else entry
+            if (entry.portalId == portalId) {
+                entry.copy(entryUrl = java.net.URI("https://www.sededgsfp.gob.es.evil.example/"))
+            } else entry
         })
-        val tampered = PortalCatalogRepository(SiteProfileRegistry(catalog, BuildTrustPolicy.QA), catalog, tamperedCatalog)
+        val tampered =
+            PortalCatalogRepository(SiteProfileRegistry(catalog, BuildTrustPolicy.QA), catalog, tamperedCatalog)
         val tamperedPortal = tampered.portals().single { it.portalId == portalId }
         assertFalse(tamperedPortal.isEnabled)
         assertTrue(tamperedPortal.capabilities.isEmpty())
@@ -2375,7 +2394,8 @@ class PortalCatalogRepositoryTest {
         val portalId = PortalId("age-secretaria-de-estado-de-comercio")
         val profileId = ProfileId("reg-age-redsara")
         val procedure = java.net.URI(
-            "https://sede.mineco.gob.es/es/procedimientos-y-servicios-electronicos/areas-tematicas/comercio/detalle-procedimiento?val=3057517",
+            "https://sede.mineco.gob.es/es/procedimientos-y-servicios-electron" +
+                "icos/areas-tematicas/comercio/detalle-procedimiento?val=3057517",
         )
         val regAgeStart = java.net.URI("https://reg.redsara.es/es/")
 
@@ -2415,7 +2435,8 @@ class PortalCatalogRepositoryTest {
 
     @Test
     fun `Digital Sede REG alias keeps migrated SEDIA SETID metadata and inherits only exact QA REG AGE launch`() {
-        val portalId = PortalId("age-sede-electronica-de-la-s-e-de-digitalizacion-e-inteligencia-artificial-y-s-e-de-telecomunica")
+        val portalId =
+            PortalId("age-sede-electronica-de-la-s-e-de-digitalizacion-e-inteligencia-artificial-y-s-e-de-telecomunica")
         val profileId = ProfileId("reg-age-redsara")
         val historicalEntry = java.net.URI("https://sedediatid.digital.gob.es/es-es/Paginas/Index.aspx")
         val regAgeStart = java.net.URI("https://reg.redsara.es/es/")
@@ -2506,7 +2527,8 @@ class PortalCatalogRepositoryTest {
         val portalId = PortalId("age-tesoro-publico")
         val profileId = ProfileId("reg-age-redsara")
         val procedure = java.net.URI(
-            "https://www.tesoropublico.gob.es/es/servicios/adhesion-al-codigo-de-buenas-practicas-para-deudores-hipotecarios-en-riesgo-de",
+            "https://www.tesoropublico.gob.es/es/servicios/adhesion-al-codigo-" +
+                "de-buenas-practicas-para-deudores-hipotecarios-en-riesgo-de",
         )
         val regAgeStart = java.net.URI("https://reg.redsara.es/es/")
 
@@ -2804,7 +2826,9 @@ class PortalCatalogRepositoryTest {
         val tamperedCatalog = publicCatalog.copy(
             entries = publicCatalog.entries.map { entry ->
                 if (entry.portalId == portalId) {
-                    entry.copy(entryUrl = java.net.URI("https://eidas2.izenpe.com/cert-authn-external-validation/authenticate"))
+                    entry.copy(
+                        entryUrl = java.net.URI("https://eidas2.izenpe.com/cert-authn-external-validation/authenti" +
+                        "cate"))
                 } else {
                     entry
                 }
@@ -2846,7 +2870,9 @@ class PortalCatalogRepositoryTest {
         val tamperedCatalog = publicCatalog.copy(
             entries = publicCatalog.entries.map { entry ->
                 if (entry.portalId == portalId) {
-                    entry.copy(entryUrl = java.net.URI("https://gestiona2.comunidad.madrid/auto_certificado/SelCertificado"))
+                    entry.copy(
+                        entryUrl = java.net.URI("https://gestiona2.comunidad.madrid/auto_certificado/SelCertificad" +
+                        "o"))
                 } else {
                     entry
                 }
@@ -2898,7 +2924,9 @@ class PortalCatalogRepositoryTest {
 
         val releaseItem = releaseRepository.portals().single { it.portalId == qaItem.portalId }
         val metadata = publicCatalog.entries.single { it.portalId == releaseItem.portalId }
-        assertEquals(PortalOpenTarget.PublicWeb(metadata.launchUrl ?: metadata.entryUrl), releaseRepository.resolveOpenTarget(releaseItem))
+        assertEquals(
+            PortalOpenTarget.PublicWeb(metadata.launchUrl ?: metadata.entryUrl),
+            releaseRepository.resolveOpenTarget(releaseItem))
         assertFalse(releaseItem.isEnabled)
         assertTrue(releaseItem.opensWithoutProfile)
         assertTrue(releaseItem.canOpen)

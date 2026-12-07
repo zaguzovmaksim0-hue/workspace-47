@@ -75,7 +75,6 @@ internal fun LazyListScope.catalogFlatRows(state: PortalCatalogUiState, actions:
             portal = portal,
             isFavorite = portal.portalId in state.favoritePortalIds,
             onOpen = actions.onOpenPortal,
-            onOptions = actions.onShowPortalOptions,
             onToggleFavorite = { actions.onToggleFavorite(it.portalId) },
         )
     }

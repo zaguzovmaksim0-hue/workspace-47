@@ -1,9 +1,6 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
     <string name="catalog_open_site">Abrir sitio</string>
-    <string name="catalog_site_options">Opcións do sitio</string>
-    <string name="catalog_options_hint">Preme opcións ou mantén premida unha sede.</string>
-    <string name="catalog_options_close">Pechar</string>
     <string name="catalog_loading">Cargando sedes…</string>
     <string name="catalog_filter_all">Todos</string>
     <string name="catalog_filter_favorites">Só favoritos</string>

@@ -131,8 +131,8 @@ import java.util.concurrent.atomic.AtomicReference
 internal fun BrowserLayout(
     certificateOwner: String,
     currentUrl: String = JuntaOriginPolicy.START_URL,
-    profileName: String = "Junta de Andalucía",
-    trustLabel: String = stringResource(R.string.browser_trust_signing),
+    profileName: String? = null,
+    trustLabel: String = stringResource(R.string.browser_site_status),
     browserInsets: WindowInsets = BrowserWindowInsetsPolicy.current(),
     onBack: () -> Unit,
     onHome: () -> Unit,
@@ -144,7 +144,7 @@ internal fun BrowserLayout(
     onDeleteAllBrowserData: () -> Unit,
     onOpenInBrowser: (() -> Unit)? = null,
     certificateAvailable: Boolean = true,
-    publicBrowsing: Boolean = false,
+    clearCurrentOriginOnly: Boolean = false,
     content: @Composable (Modifier) -> Unit,
 ) {
     var showSiteInformation by remember(currentUrl) { mutableStateOf(false) }
@@ -207,7 +207,6 @@ internal fun BrowserLayout(
                 unavailableAddress = stringResource(R.string.browser_address_unavailable),
             ),
             trustLabel = trustLabel,
-            publicBrowsing = publicBrowsing,
             onDismiss = { showSiteInformation = false },
         )
     }
@@ -237,7 +236,12 @@ internal fun BrowserLayout(
         AlertDialog(
             onDismissRequest = { confirmClearSession = false },
             title = { Text(stringResource(R.string.browser_clear_session_title)) },
-            text = { Text(stringResource(if (publicBrowsing) R.string.public_browsing_clear_copy else R.string.browser_clear_session_copy)) },
+            text = {
+                Text(stringResource(
+                    if (clearCurrentOriginOnly) R.string.browser_clear_current_origin_session_copy
+                    else R.string.browser_clear_session_copy,
+                ))
+            },
             confirmButton = {
                 TextButton(onClick = {
                     confirmClearSession = false

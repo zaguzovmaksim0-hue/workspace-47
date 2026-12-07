@@ -244,7 +244,7 @@ internal fun CatalogEmptyNotice(title: String, text: String, modifier: Modifier 
     }
 }
 
-/** The legend of the LEDs, then the two printed notes: universal AutoFirma support and long-press. */
+/** The verification legend and its evidence-based explanation. */
 @Suppress("FunctionNaming")
 @Composable
 internal fun CatalogFooterTips(modifier: Modifier = Modifier) {
@@ -265,14 +265,9 @@ internal fun CatalogFooterTips(modifier: Modifier = Modifier) {
             )
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(
-                    text = stringResource(R.string.catalog_universal_afirma_copy),
-                    modifier = Modifier.fillMaxWidth().testTag("catalog-universal-afirma"),
+                    text = stringResource(R.string.catalog_verification_copy),
+                    modifier = Modifier.fillMaxWidth().testTag("catalog-verification-copy"),
                     color = JuntaInk,
-                    style = MaterialTheme.typography.bodySmall,
-                )
-                Text(
-                    text = stringResource(R.string.catalog_options_hint),
-                    color = JuntaMutedInk,
                     style = MaterialTheme.typography.bodySmall,
                 )
             }

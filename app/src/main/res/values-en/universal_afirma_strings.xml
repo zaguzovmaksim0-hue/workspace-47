@@ -1,7 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="catalog_open_universal_afirma">Open with AutoFirma</string>
-    <string name="catalog_open_universal_without_profile">Open in universal mode (without profile)</string>
-    <string name="catalog_universal_afirma_copy">Only services marked as verified have been tested end to end with this app.</string>
+    <string name="catalog_verification_copy">Only services marked as verified have been tested end to end with this app.</string>
     <string name="native_afirma_reason">Technical code: %1$s</string>
 </resources>

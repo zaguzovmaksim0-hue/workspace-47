@@ -27,12 +27,13 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.longClick
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import dev.junta.firmamobile.profile.BuiltInSiteProfiles
 import dev.junta.firmamobile.ui.theme.JuntaFirmaTheme
-import org.junit.Assert.*
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -56,7 +57,7 @@ class CatalogSimplicityTest {
         )
     }
     private val portal by lazy { repo.portals().first { it.isEnabled } }
-    private val opened = mutableListOf<PortalOpenTarget?>(); private val universal = mutableListOf<PortalOpenTarget?>()
+    private val opened = mutableListOf<PortalOpenTarget?>()
     private val favorites = mutableListOf<PortalId>(); private var locations = 0
     private val state = mutableStateOf(PortalCatalogUiState())
 
@@ -70,49 +71,53 @@ class CatalogSimplicityTest {
         rule.onNodeWithTag("catalog-open-${portal.portalId.value}").performClick()
         rule.runOnIdle {
             assertEquals(listOf(PortalOpenTarget.InApp(checkNotNull(repo.resolveLaunch(portal)))), opened)
-            assertTrue(universal.isEmpty())
             assertTrue(favorites.isEmpty())
         }
     }
 
-    @Test fun longPressOffersExplicitUniversalRecoveryWithoutOpeningAutomatically() {
-        showOne(); scrollToCard()
-        rule.onNodeWithText(portal.displayName).performTouchInput { longClick() }
-        rule.onNodeWithTag("catalog-site-options").assertIsDisplayed()
-        rule.runOnIdle { assertTrue(opened.isEmpty()); assertTrue(universal.isEmpty()) }
-        rule.onNodeWithTag("catalog-open-profile-${portal.portalId.value}").assertDoesNotExist()
-        rule.onNodeWithText("Abrir en modo universal (sin perfil)").assertIsDisplayed()
-        rule.onNodeWithTag("catalog-open-universal-${portal.portalId.value}").performClick()
-        rule.runOnIdle {
-            assertTrue(opened.isEmpty())
-            assertEquals(listOf(PortalOpenTarget.PublicWeb(checkNotNull(repo.resolveLaunch(portal)).entryUrl)), universal)
-        }
-        rule.onNodeWithTag("catalog-site-options").assertDoesNotExist()
-    }
-
-    @Test fun screenReaderOptionsRetainFavoriteManagementWithoutASecondFavoriteButton() {
-        showOne(); scrollToCard()
-        val actions = rule.onNodeWithTag(cardTag()).fetchSemanticsNode().config[SemanticsActions.CustomActions]
-        rule.runOnIdle { assertEquals(1, actions.size); assertTrue(actions.single().action()) }
-        rule.onNodeWithTag("catalog-option-favorite").performClick()
-        rule.runOnIdle { assertEquals(listOf(portal.portalId), favorites); assertTrue(opened.isEmpty()) }
-        rule.onNodeWithTag("catalog-site-options").assertDoesNotExist()
-    }
-
-    @Test fun visibleOptionsKeyHasAnIndependentTouchTargetAndDoesNotOpenThePortal() {
+    @Test fun cardHasNoLongPressOrOptionsAction() {
         showOne()
-        val tag = "catalog-options-${portal.portalId.value}"
+        scrollToCard()
+        val open = rule.onNodeWithTag("catalog-open-${portal.portalId.value}")
+        assertFalse(open.fetchSemanticsNode().config.contains(SemanticsActions.OnLongClick))
+        val card = rule.onNodeWithTag(cardTag())
+        assertFalse(card.fetchSemanticsNode().config.contains(SemanticsActions.CustomActions))
+        rule.onNodeWithTag("catalog-options-${portal.portalId.value}").assertDoesNotExist()
+        rule.onNodeWithTag("catalog-site-options").assertDoesNotExist()
+        rule.runOnIdle { assertTrue(opened.isEmpty()) }
+    }
+
+    @Test fun favoriteStarHasIndependentTouchTargetAndDoesNotOpenPortal() {
+        showOne()
+        val tag = "catalog-favorite-${portal.portalId.value}"
         rule.onNodeWithTag("catalog-list").performScrollToNode(hasTestTag(tag))
         rule.onNodeWithTag(tag)
             .assertIsDisplayed()
-            .assertContentDescriptionEquals(text(dev.junta.firmamobile.R.string.catalog_site_options))
+            .assertContentDescriptionEquals(text(dev.junta.firmamobile.R.string.catalog_favorite_add))
             .assertWidthIsAtLeast(48.dp)
             .assertHeightIsAtLeast(48.dp)
             .performTouchInput { click() }
-        rule.onNodeWithTag("catalog-site-options").assertIsDisplayed()
         rule.runOnIdle {
             assertTrue(opened.isEmpty())
-            assertTrue(universal.isEmpty())
+            assertEquals(listOf(portal.portalId), favorites)
+        }
+    }
+
+    @Test fun releaseFallbackCardOpensCanonicalAddressWithoutBinding() {
+        val release = PortalCatalogRepository(
+            BuiltInSiteProfiles.releaseRegistry,
+            BuiltInSiteProfiles.catalog,
+            loadBundledPublicPortalCatalog(),
+        )
+        val item = release.portals().single { it.portalId.value == "junta-andalucia-ovorion" }
+        rule.setContent {
+            JuntaFirmaTheme {
+                CatalogPortalCard(item, false, { opened += release.resolveOpenTarget(it) }, {})
+            }
+        }
+        rule.onNodeWithTag("catalog-open-${item.portalId.value}").performClick()
+        rule.runOnIdle {
+            assertEquals(listOf(PortalOpenTarget.PublicWeb(item.entryUrl)), opened)
             assertTrue(favorites.isEmpty())
         }
     }
@@ -155,7 +160,7 @@ class CatalogSimplicityTest {
                 val density = LocalDensity.current
                 CompositionLocalProvider(LocalDensity provides Density(density.density, 1.8f)) {
                     Box(Modifier.width(280.dp).verticalScroll(rememberScrollState())) {
-                        CatalogPortalCard(portal, false, { opened += repo.resolveOpenTarget(it) }, {}, {})
+                        CatalogPortalCard(portal, false, { opened += repo.resolveOpenTarget(it) }, {})
                     }
                 }
             }
@@ -180,8 +185,7 @@ class CatalogSimplicityTest {
         rule.setContent {
             JuntaFirmaTheme {
                 PortalCatalogScreen(state.value, {}, {}, { locations++ }, {}, {}, {}, { favorites += it },
-                    { opened += repo.resolveOpenTarget(it) }, {}, {},
-                    onOpenUniversalPortal = { universal += repo.resolveUniversalOpenTarget(it) })
+                    { opened += repo.resolveOpenTarget(it) }, {}, {})
             }
         }
     }

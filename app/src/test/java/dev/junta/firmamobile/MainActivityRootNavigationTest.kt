@@ -7,8 +7,9 @@ import android.view.View
 import android.view.ViewGroup
 import android.webkit.WebView
 import androidx.activity.ComponentDialog
-import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -16,7 +17,6 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performCustomAccessibilityActionWithLabel
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextReplacement
@@ -29,6 +29,8 @@ import dev.junta.firmamobile.certificate.CertificateLoadResult
 import dev.junta.firmamobile.certificate.CertificateSelectionResult
 import dev.junta.firmamobile.certificate.CertificateSummary
 import dev.junta.firmamobile.certificate.StoredCertificateReference
+import dev.junta.firmamobile.profile.BuiltInSiteProfiles
+import dev.junta.firmamobile.profile.ProfileId
 import java.time.Instant
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -117,7 +119,8 @@ class MainActivityRootNavigationTest {
     @Test fun typedPublicAddressOpensWithoutCertificateAndHomeExitsToCatalog() {
         openPublicBrowser()
         rule.onNodeWithText("Sin certificado desbloqueado").assertIsDisplayed()
-        assertPublicMode(true)
+        assertCommonConsentNotice("public.example")
+        assertBrowserBinding(null)
         assertLoadedUrl(PUBLIC_URL)
         rule.onNodeWithContentDescription("Inicio de la aplicación").performClick()
         rule.onNodeWithTag("catalog-list").assertIsDisplayed()
@@ -141,7 +144,7 @@ class MainActivityRootNavigationTest {
         rule.onNodeWithTag("catalog-open-junta-andalucia-ovorion").performClick()
         awaitBrowser()
         assertLoadedUrl(OVORION_URL)
-        assertPublicMode(false)
+        assertBoundProfile("junta-andalucia")
         rule.onNodeWithText("Sin certificado desbloqueado").assertIsDisplayed()
     }
 
@@ -150,19 +153,7 @@ class MainActivityRootNavigationTest {
         rule.onNodeWithTag("catalog-open-age-pag-reg").performClick()
         awaitBrowser()
         assertLoadedUrl("https://reg.redsara.es/es/")
-        assertPublicMode(false)
-    }
-
-    @OptIn(ExperimentalTestApi::class)
-    @Test fun explicitUniversalRecoveryOpensWithoutTheCatalogProfile() {
-        findPortal("Punto de Acceso General", "age-pag-reg")
-        rule.onNodeWithTag("catalog-card-age-pag-reg")
-            .performCustomAccessibilityActionWithLabel("Opciones del sitio")
-        rule.onNodeWithTag("catalog-open-universal-age-pag-reg").performClick()
-        awaitBrowser()
-        assertLoadedUrl("https://reg.redsara.es/es/")
-        assertPublicMode(true)
-        rule.onNodeWithText("Sin certificado desbloqueado").assertIsDisplayed()
+        assertBoundProfile("reg-age-redsara")
     }
 
     @Test fun typingAProfileStartStillOpensASeparatePublicSession() {
@@ -171,7 +162,8 @@ class MainActivityRootNavigationTest {
         rule.onNodeWithTag("public-web-open-confirm").performClick()
         awaitBrowser()
         assertLoadedUrl(OVORION_URL)
-        assertPublicMode(true)
+        assertCommonConsentNotice("www.juntadeandalucia.es")
+        assertBrowserBinding(null)
     }
 
     @Test fun publicNavigationToAProfileStartKeepsTheSameUnprofiledSession() {
@@ -182,7 +174,8 @@ class MainActivityRootNavigationTest {
             original.webViewClient.onPageStarted(original, OVORION_URL, null)
             original.webViewClient.onPageFinished(original, OVORION_URL)
         }
-        assertPublicMode(true)
+        assertCommonConsentNotice("www.juntadeandalucia.es")
+        assertBrowserBinding(null)
         scenario.onActivity { assertSame(original, browser(it)) }
         rule.onNodeWithText("Modo específico del portal").assertDoesNotExist()
     }
@@ -345,13 +338,31 @@ class MainActivityRootNavigationTest {
         }
         rule.onNodeWithTag("catalog-list")
             .performScrollToNode(hasTestTag("catalog-open-$portalId"))
+        val open = rule.onNodeWithTag("catalog-open-$portalId")
+        assertFalse(open.fetchSemanticsNode().config.contains(SemanticsActions.OnLongClick))
+        rule.onNodeWithTag("catalog-favorite-$portalId").assertIsDisplayed()
+        rule.onNodeWithTag("catalog-options-$portalId").assertDoesNotExist()
+        rule.onNodeWithTag("catalog-site-options").assertDoesNotExist()
     }
 
-    private fun assertPublicMode(expected: Boolean) {
+    private fun assertBrowserBinding(expected: ProfileId?) {
+        scenario.onActivity { activity ->
+            assertEquals(expected, checkNotNull(activity.activeBrowserSession).profileId)
+        }
+    }
+
+    private fun assertBoundProfile(id: String) {
+        val profileId = ProfileId(id)
+        assertBrowserBinding(profileId)
+        assertCommonConsentNotice(checkNotNull(BuiltInSiteProfiles.runtimeRegistry.profile(profileId)).displayName)
+    }
+
+    private fun assertCommonConsentNotice(expectedTitle: String) {
         rule.onNodeWithContentDescription("Más opciones").performClick()
         rule.onNodeWithText("Información del sitio").performClick()
-        if (expected) rule.onNodeWithTag("public-browsing-notice").assertExists()
-        else rule.onNodeWithTag("public-browsing-notice").assertDoesNotExist()
+        rule.onNodeWithTag("public-browsing-notice").assertIsDisplayed()
+        rule.onNodeWithText("Certificado y firma").assertIsDisplayed()
+        rule.onNodeWithTag("browser_profile_title").assertTextEquals(expectedTitle)
         rule.onNodeWithTag("browser-site-information-close").performClick()
     }
 
@@ -400,7 +411,8 @@ class MainActivityRootNavigationTest {
         override suspend fun forget() = Unit
 
         override suspend fun certificateChoices(password: CharArray) = listOf(1, 2).map {
-            CertificateEntryChoice(it, CertificateSummary("Titular $it", "Emisor", Instant.EPOCH, Instant.EPOCH), "h$it")
+            CertificateEntryChoice(
+                it, CertificateSummary("Titular $it", "Emisor", Instant.EPOCH, Instant.EPOCH), "h$it")
         }
 
         override suspend fun unlockChosen(password: CharArray, certificateSha256: String): CertificateLoadResult {
@@ -411,6 +423,7 @@ class MainActivityRootNavigationTest {
 
     private companion object {
         const val PUBLIC_URL = "https://public.example/characterization"
-        const val OVORION_URL = "https://www.juntadeandalucia.es/empleoformacionytrabajoautonomo/ovorion/auth/signInAutcertjs"
+        const val OVORION_URL = "https://www.juntadeandalucia.es/empleoformacionytrabajoautonomo/o" +
+            "vorion/auth/signInAutcertjs"
     }
 }

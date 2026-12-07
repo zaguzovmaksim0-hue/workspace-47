@@ -6,7 +6,9 @@ import dev.junta.firmamobile.profile.SiteProfileRegistry
 import java.text.Collator
 import java.text.Normalizer
 import java.util.Locale
-import org.junit.Assert.*
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.random.Random
 import org.junit.runner.RunWith
@@ -22,13 +24,15 @@ import org.robolectric.annotation.SQLiteMode
 class CatalogRepositoryIndexTest {
     private val catalog = loadBundledPublicPortalCatalog()
     private val profiles = BuiltInSiteProfiles.catalog
-    private fun repository(mode: BuildTrustPolicy) = PortalCatalogRepository(SiteProfileRegistry(profiles, mode), profiles, catalog)
+    private fun repository(mode: BuildTrustPolicy) =
+        PortalCatalogRepository(SiteProfileRegistry(profiles, mode), profiles, catalog)
 
     @Test fun everyRegionAndAccentSearchKeepsThePreviousOrderingAndMembership() {
         for (mode in listOf(BuildTrustPolicy.QA, BuildTrustPolicy.RELEASE)) {
             val repo = repository(mode); val all = repo.portals()
             assertEquals(183, all.size)
-            for (region in listOf(null) + PortalRegionCode.entries) for (text in listOf("", "sede", "CÁDIZ", "registro", "universidad", "xxyy-not-found")) {
+            for (region in listOf(null) + PortalRegionCode.entries)
+                for (text in listOf("", "sede", "CÁDIZ", "registro", "universidad", "xxyy-not-found")) {
                 val query = PortalCatalogQuery(searchText = text, selectedRegion = region)
                 assertEquals("$mode/$region/$text", previous(all, query), repo.portals(query))
             }
@@ -39,7 +43,9 @@ class CatalogRepositoryIndexTest {
         val repo = repository(BuildTrustPolicy.QA); val all = repo.portals()
         val favorites = all.take(5).map { it.portalId }.toSet()
         val recent = all.takeLast(6).map { it.portalId }.reversed()
-        for (filter in PortalCatalogFilter.entries) for (scope in PortalCatalogRegionScope.entries) for (region in listOf(null, PortalRegionCode.SPAIN, PortalRegionCode.ANDALUSIA)) {
+        for (filter in PortalCatalogFilter.entries)
+            for (scope in PortalCatalogRegionScope.entries)
+                for (region in listOf(null, PortalRegionCode.SPAIN, PortalRegionCode.ANDALUSIA)) {
             val q = PortalCatalogQuery(filter = filter, regionScope = scope, selectedRegion = region,
                 favoritePortalIds = favorites, recentPortalIds = recent)
             assertEquals("$filter/$scope/$region", previous(all, q), repo.portals(q))
@@ -49,9 +55,11 @@ class CatalogRepositoryIndexTest {
     @Test fun publicAliasesStaySearchableAndLaunchAuthorityIsNotAPropertyOfTheIndex() {
         val repo = repository(BuildTrustPolicy.QA)
         for (entry in catalog.entries.filter { it.launchUrl != null }) {
-            val item = repo.portals(PortalCatalogQuery(searchText = entry.displayName)).single { it.portalId == entry.portalId }
-            assertEquals(entry.launchUrl, repo.resolveUniversalOpenTarget(item)!!.entryUrl)
-            assertNull(repo.resolveUniversalOpenTarget(item.copy(entryUrl = java.net.URI("https://forged.example/"))))
+            val item =
+                repo.portals(PortalCatalogQuery(searchText = entry.displayName))
+                    .single { it.portalId == entry.portalId }
+            assertEquals(entry.launchUrl, repo.resolveOpenTarget(item)!!.entryUrl)
+            assertNull(repo.resolveOpenTarget(item.copy(entryUrl = java.net.URI("https://forged.example/"))))
         }
     }
 
@@ -89,6 +97,7 @@ class CatalogRepositoryIndexTest {
     }
 
     /** Independent search/filter/sort reference, not a call into the new index. */
+    @Suppress("CyclomaticComplexMethod")
     private fun previous(all: List<PortalCatalogItem>, q: PortalCatalogQuery): List<PortalCatalogItem> {
         val aliases = catalog.entries.associate { it.portalId to key(it.displayName) }
         val tokens = key(q.searchText).split(Regex("[\\s\\p{Z}]+")).filter(String::isNotEmpty)
@@ -96,13 +105,16 @@ class CatalogRepositoryIndexTest {
             val category = when (q.filter) {
                 PortalCatalogFilter.ALL -> true
                 PortalCatalogFilter.STATE -> item.governmentLevel == PortalGovernmentLevel.STATE
-                PortalCatalogFilter.AUTONOMOUS_COMMUNITIES -> item.governmentLevel == PortalGovernmentLevel.AUTONOMOUS_COMMUNITY
-                PortalCatalogFilter.LOCAL_ADMINISTRATION -> item.governmentLevel == PortalGovernmentLevel.LOCAL_ADMINISTRATION
+                PortalCatalogFilter.AUTONOMOUS_COMMUNITIES ->
+                    item.governmentLevel == PortalGovernmentLevel.AUTONOMOUS_COMMUNITY
+                PortalCatalogFilter.LOCAL_ADMINISTRATION ->
+                    item.governmentLevel == PortalGovernmentLevel.LOCAL_ADMINISTRATION
                 PortalCatalogFilter.UNIVERSITIES -> item.governmentLevel == PortalGovernmentLevel.UNIVERSITY
                 PortalCatalogFilter.FAVORITES -> item.portalId in q.favoritePortalIds
                 PortalCatalogFilter.RECENT -> item.portalId in q.recentPortalIds
                 PortalCatalogFilter.CERTIFICATE_ACCESS -> PortalMechanism.CERTIFICATE_ACCESS in item.observedMechanisms
-                PortalCatalogFilter.ELECTRONIC_SIGNATURE -> PortalMechanism.ELECTRONIC_SIGNATURE in item.observedMechanisms
+                PortalCatalogFilter.ELECTRONIC_SIGNATURE ->
+                    PortalMechanism.ELECTRONIC_SIGNATURE in item.observedMechanisms
             }
             val region = q.regionScope == PortalCatalogRegionScope.ALL ||
                 q.selectedRegion != null && item.regionCode in setOf(PortalRegionCode.SPAIN, q.selectedRegion)
@@ -128,5 +140,6 @@ class CatalogRepositoryIndexTest {
             }
         }
     }
-    private fun key(value: String) = Normalizer.normalize(value, Normalizer.Form.NFD).replace(Regex("\\p{M}+"), "").lowercase(Locale.ROOT).trim()
+    private fun key(value: String) = Normalizer.normalize(value, Normalizer.Form.NFD)
+        .replace(Regex("\\p{M}+"), "").lowercase(Locale.ROOT).trim()
 }

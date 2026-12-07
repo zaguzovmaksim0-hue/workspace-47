@@ -26,10 +26,9 @@ import dev.junta.firmamobile.ui.theme.JuntaTeal
 @Suppress("FunctionNaming") // Compose UI naming convention.
 @Composable
 internal fun BrowserSiteInformationDialog(
-    profileName: String,
+    profileName: String?,
     host: String,
     trustLabel: String,
-    publicBrowsing: Boolean,
     onDismiss: () -> Unit,
 ) {
     AlertDialog(
@@ -48,8 +47,8 @@ internal fun BrowserSiteInformationDialog(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                BrowserServiceIdentity(profileName, host, trustLabel)
-                if (publicBrowsing) PublicBrowsingNotice()
+                BrowserServiceIdentity(profileName ?: host, host, trustLabel)
+                PublicBrowsingNotice()
             }
         },
         confirmButton = {

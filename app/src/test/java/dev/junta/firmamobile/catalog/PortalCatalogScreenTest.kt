@@ -53,6 +53,7 @@ import org.robolectric.annotation.SQLiteMode
 @ConscryptMode(ConscryptMode.Mode.OFF)
 @GraphicsMode(GraphicsMode.Mode.LEGACY)
 @SQLiteMode(SQLiteMode.Mode.LEGACY)
+@Suppress("LargeClass")
 class PortalCatalogScreenTest {
     @get:Rule
     val rule = createComposeRule()
@@ -122,7 +123,7 @@ class PortalCatalogScreenTest {
             val locale = LocalConfiguration.current.locales[0]
             expected = prefix + checkNotNull(portal.lastVerifiedOn)
                 .format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale))
-            JuntaFirmaTheme { CatalogPortalCard(portal, false, {}, {}, {}) }
+            JuntaFirmaTheme { CatalogPortalCard(portal, false, {}, {}) }
         }
         rule.onNodeWithTag("catalog-verified-on-${portal.portalId.value}", useUnmergedTree = true).assertIsDisplayed()
         rule.onAllNodesWithTag("catalog-status-${portal.portalId.value}", useUnmergedTree = true).assertCountEquals(1)
@@ -131,7 +132,7 @@ class PortalCatalogScreenTest {
     }
 
     private fun setVerificationCard(portal: PortalCatalogItem) {
-        rule.setContent { JuntaFirmaTheme { CatalogPortalCard(portal, false, {}, {}, {}) } }
+        rule.setContent { JuntaFirmaTheme { CatalogPortalCard(portal, false, {}, {}) } }
     }
 
     @Test
@@ -420,10 +421,8 @@ class PortalCatalogScreenTest {
         val open = rule.onNodeWithTag("catalog-open-${portal.portalId.value}").assertIsDisplayed()
         assertEquals("Abrir sitio", open.fetchSemanticsNode().config[SemanticsActions.OnClick].label)
         rule.onNodeWithTag("catalog-favorite-${portal.portalId.value}").assertIsDisplayed()
-        val options = rule.onNodeWithTag("catalog-card-${portal.portalId.value}")
-            .fetchSemanticsNode().config[SemanticsActions.CustomActions]
-        rule.runOnIdle { assertTrue(options.single().action()) }
-        rule.onNodeWithTag("catalog-option-favorite").assertIsDisplayed()
+        assertFalse(open.fetchSemanticsNode().config.contains(SemanticsActions.OnLongClick))
+        rule.onNodeWithTag("catalog-site-options").assertDoesNotExist()
     }
 
     @Test
@@ -1121,6 +1120,7 @@ class PortalCatalogScreenTest {
         )
     }
 
+    @Suppress("LongParameterList")
     private fun setCatalogContent(
         state: PortalCatalogUiState,
         onSearchTextChange: (String) -> Unit = {},

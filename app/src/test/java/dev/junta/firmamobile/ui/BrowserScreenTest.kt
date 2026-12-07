@@ -8,6 +8,7 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextEquals
 import dev.junta.firmamobile.testing.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -226,12 +227,13 @@ class BrowserScreenTest {
     fun siteInformationIsHiddenUntilMenuRequestAndCanReopenWithoutNavigation() {
         val url = mutableStateOf("https://public.example/start")
         val events = mutableListOf<String>()
+        val originOnly = mutableStateOf(true)
         rule.setContent {
             JuntaFirmaTheme {
                 BrowserLayout(
                     certificateOwner = "Persona de Prueba",
                     currentUrl = url.value,
-                    publicBrowsing = true,
+                    clearCurrentOriginOnly = originOnly.value,
                     browserInsets = WindowInsets(0.dp, 0.dp, 0.dp, 0.dp),
                     onBack = { events += "back" }, onHome = { events += "home" },
                     onReload = { events += "reload" }, onChangeCertificate = {},
@@ -243,11 +245,14 @@ class BrowserScreenTest {
         rule.onNodeWithTag("public-browsing-notice").assertDoesNotExist()
         rule.onNodeWithTag("webauthn-status").assertDoesNotExist()
         rule.onNodeWithTag(BROWSER_TOOLBAR_TAG).assertHeightIsEqualTo(56.dp)
-        repeat(2) {
+        for (originOnlyScope in listOf(true, false)) {
+            rule.runOnIdle { originOnly.value = originOnlyScope }
             rule.onNodeWithContentDescription("Más opciones").performClick()
             rule.onNodeWithText("Información del sitio").performClick()
             rule.onNodeWithTag("browser-site-information").assertIsDisplayed()
             rule.onNodeWithTag("public-browsing-notice").assertIsDisplayed()
+            rule.onNodeWithText("Certificado y firma").assertIsDisplayed()
+            rule.onNodeWithTag(BROWSER_PROFILE_TITLE_TAG).assertTextEquals("public.example")
             rule.onNodeWithTag("webauthn-status").assertDoesNotExist()
             rule.onNodeWithTag("browser-site-information-close").performClick()
             rule.onNodeWithTag("browser-site-information").assertDoesNotExist()

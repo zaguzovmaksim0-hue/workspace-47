@@ -44,13 +44,13 @@ internal fun PublicBrowsingNotice() {
         )
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(
-                text = stringResource(R.string.public_browsing_title),
+                text = stringResource(R.string.browser_consent_title),
                 modifier = Modifier.semantics { heading() },
                 style = MaterialTheme.typography.titleSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Text(
-                text = stringResource(R.string.public_browsing_explanation),
+                text = stringResource(R.string.browser_consent_explanation),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
