@@ -5,7 +5,11 @@ import dev.junta.firmamobile.profile.BuiltInSiteProfiles
 import dev.junta.firmamobile.profile.Capability
 import dev.junta.firmamobile.profile.ExactOrigin
 import dev.junta.firmamobile.profile.ProfileId
+import dev.junta.firmamobile.profile.SiteProfileRegistry
 import java.net.IDN
+import java.net.URI
+import java.net.URISyntaxException
+import java.util.Collections
 import java.util.Locale
 
 data class TrustedOrigin(
@@ -30,15 +34,26 @@ object JuntaOriginPolicy {
     const val START_URL =
         "https://www.juntadeandalucia.es/empleoformacionytrabajoautonomo/ovorion/auth/signInAutcertjs"
 
-    val allowedHosts: Set<String> by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
-        BuiltInSiteProfiles.catalog.profiles.asSequence()
-            .mapNotNull { BuiltInSiteProfiles.runtimeRegistry.profile(it.profileId) }
+    // The verified-only setting may be installed after an early origin lookup. Never
+    // reuse the broader registry's host set for an active restricted registry.
+    private var hostSnapshot: Pair<SiteProfileRegistry, Set<String>>? = null
+
+    val allowedHosts: Set<String>
+        get() = hostsFor(BuiltInSiteProfiles.runtimeRegistry)
+
+    @Synchronized
+    internal fun hostsFor(registry: SiteProfileRegistry): Set<String> {
+        hostSnapshot?.let { (owner, hosts) -> if (owner === registry) return hosts }
+        val hosts = BuiltInSiteProfiles.catalog.profiles.asSequence()
+            .mapNotNull { registry.profile(it.profileId) }
             .flatMap { profile ->
-                (browserOrigins(profile.profileId) +
-                    (profile.clientAuthPolicy?.requestOrigins ?: emptySet()))
-                    .asSequence()
+                (profile.initiatorOrigins + profile.redirectOrigins + profile.trustedBrowseOrigins +
+                    profile.clientAuthPolicy?.requestOrigins.orEmpty()).asSequence()
             }
             .mapTo(linkedSetOf()) { it.host }
+            .let(Collections::unmodifiableSet)
+        hostSnapshot = registry to hosts
+        return hosts
     }
 
     fun browserOrigins(profileId: ProfileId): Set<ExactOrigin> {
@@ -102,21 +117,34 @@ object JuntaOriginPolicy {
 
     private fun canonicalOrigin(uri: Uri): TrustedOrigin? {
         if (uri.isOpaque || !uri.scheme.equals(HTTPS_SCHEME, ignoreCase = true)) return null
-        if (uri.encodedUserInfo != null) return null
-        val host = normalizeHost(uri.host ?: return null) ?: return null
-        val port = try {
-            uri.port.takeIf { it != -1 } ?: HTTPS_PORT
-        } catch (_: Exception) {
-            return null
-        }
-        if (port != HTTPS_PORT) return null
+        val host = hostFromHttpsAuthority(uri.encodedAuthority ?: return null) ?: return null
         return TrustedOrigin(HTTPS_SCHEME, host, HTTPS_PORT)
     }
 
-    private fun normalizeHost(host: String): String? = try {
-        IDN.toASCII(host, IDN.USE_STD3_ASCII_RULES).lowercase(Locale.ROOT)
-    } catch (_: IllegalArgumentException) {
+    // Only the literal authority is parsed: Android Uri getters may report -1 both for
+    // an omitted port and for an invalid explicit port. Never promote the latter to 443.
+    internal fun hostFromHttpsAuthority(authority: String): String? {
+        val port = authority.substringAfter(':', HTTPS_PORT.toString())
+        if (port.trimStart('0') != HTTPS_PORT.toString()) return null
+        val encoded = authority.substringBefore(':')
+        val host = if ('%' in encoded) decodeHost(encoded) else encoded
+        return host?.let(::normalizeHost)
+    }
+
+    private fun decodeHost(encoded: String): String? = try {
+        val uri = URI("https://$encoded")
+        uri.authority?.takeIf { uri.rawAuthority == encoded }
+    } catch (_: URISyntaxException) {
         null
+    }
+
+    private fun normalizeHost(host: String): String? {
+        if (host.isEmpty() || host.any { Character.getType(it) == Character.FORMAT.toInt() }) return null
+        return try {
+            IDN.toASCII(host, IDN.USE_STD3_ASCII_RULES).lowercase(Locale.ROOT)
+        } catch (_: IllegalArgumentException) {
+            null
+        }
     }
 
     private const val HTTPS_SCHEME = "https"

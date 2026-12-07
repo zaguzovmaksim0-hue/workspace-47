@@ -1,6 +1,7 @@
 package dev.junta.firmamobile.network
 
 import java.io.ByteArrayInputStream
+import java.security.GeneralSecurityException
 import java.security.MessageDigest
 import java.security.cert.CertificateFactory
 import java.security.cert.X509Certificate
@@ -55,17 +56,22 @@ ltu/aQrsMuUhP7HE/v+uXe5CuboV5ubZhHU=
 """
 
     val certificates: List<X509Certificate> by lazy {
-        runCatching {
+        try {
             val factory = CertificateFactory.getInstance("X.509")
             val parsed = factory.generateCertificates(ByteArrayInputStream(ACCOMP_PEM.toByteArray()))
-                .filterIsInstance<X509Certificate>()
-            if (parsed.size != 1 || fingerprint(parsed.single()) != ACCOMP_SHA256) {
-                emptyList()
-            } else {
-                parsed
-            }
-        }.getOrDefault(emptyList())
+            val ca = parsed.singleOrNull() as? X509Certificate
+            // The one pinned entry is exposed as an immutable singleton, never a provider list.
+            listOfNotNull(ca?.takeIf(::isPinnedSigningCa))
+        } catch (_: GeneralSecurityException) {
+            emptyList()
+        }
     }
+
+    private const val KEY_CERT_SIGN = 5
+
+    private fun isPinnedSigningCa(certificate: X509Certificate): Boolean =
+        certificate.basicConstraints >= 0 && certificate.keyUsage?.getOrNull(KEY_CERT_SIGN) == true &&
+            fingerprint(certificate) == ACCOMP_SHA256
 
     private fun fingerprint(certificate: X509Certificate): String =
         MessageDigest.getInstance("SHA-256")
