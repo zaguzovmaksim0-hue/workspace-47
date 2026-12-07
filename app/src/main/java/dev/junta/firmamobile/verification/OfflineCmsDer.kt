@@ -10,6 +10,7 @@ private const val OFFLINE_CMS_DER_SHORT_LENGTH_LIMIT = 0x80
 private const val OFFLINE_CMS_DER_LONG_LENGTH_COUNT_MASK = 0x7f
 private const val OFFLINE_CMS_DER_MAX_LENGTH_OCTETS = 4
 private const val OFFLINE_CMS_DER_MAX_TAG_OCTETS = 5
+private const val OFFLINE_CMS_DER_TAG_BITS = 7
 private const val OFFLINE_CMS_DER_EXPECTED_ROOTS = 1
 private const val OFFLINE_CMS_DER_BITS_PER_BYTE = 8
 
@@ -121,10 +122,10 @@ internal object OfflineCmsDer {
             return null
         }
         val first = encoded[start].toInt() and OFFLINE_CMS_DER_UNSIGNED_BYTE_MASK
-        val offset = if ((first and OFFLINE_CMS_DER_TAG_NUMBER_MASK) != OFFLINE_CMS_DER_TAG_NUMBER_MASK) {
-            start + 1
-        } else {
-            readHighTagEnd(encoded, start + 1, parentEnd)
+        val offset = when {
+            first == 0 || first == OFFLINE_CMS_DER_CONSTRUCTED_MASK -> null // Reserved end-of-contents tag.
+            (first and OFFLINE_CMS_DER_TAG_NUMBER_MASK) != OFFLINE_CMS_DER_TAG_NUMBER_MASK -> start + 1
+            else -> readHighTagEnd(encoded, start + 1, parentEnd)
         }
         return offset?.let {
             OfflineCmsDerIdentifier(it, (first and OFFLINE_CMS_DER_CONSTRUCTED_MASK) != 0)
@@ -133,12 +134,12 @@ internal object OfflineCmsDer {
 
     private fun readHighTagEnd(encoded: ByteArray, start: Int, parentEnd: Int): Int? {
         var offset = start
-        var count = 0
-        while (offset < parentEnd && count < OFFLINE_CMS_DER_MAX_TAG_OCTETS) {
+        var tag = 0L
+        while (offset < parentEnd && offset - start < OFFLINE_CMS_DER_MAX_TAG_OCTETS) {
             val value = encoded[offset++].toInt() and OFFLINE_CMS_DER_UNSIGNED_BYTE_MASK
-            count++
-            if ((value and OFFLINE_CMS_DER_CONTINUATION_MASK) == 0) {
-                return offset
+            tag = (tag shl OFFLINE_CMS_DER_TAG_BITS) or (value and OFFLINE_CMS_DER_LONG_LENGTH_COUNT_MASK).toLong()
+            if (tag == 0L || (value and OFFLINE_CMS_DER_CONTINUATION_MASK) == 0) {
+                return offset.takeIf { tag in OFFLINE_CMS_DER_TAG_NUMBER_MASK.toLong()..Int.MAX_VALUE.toLong() }
             }
         }
         return null
@@ -169,7 +170,7 @@ internal object OfflineCmsDer {
     ): OfflineCmsDerLength? {
         val count = first and OFFLINE_CMS_DER_LONG_LENGTH_COUNT_MASK
         if (count == 0 || count > OFFLINE_CMS_DER_MAX_LENGTH_OCTETS ||
-            start + 1 + count > parentEnd
+            count > parentEnd - start - 1
         ) {
             return null
         }
