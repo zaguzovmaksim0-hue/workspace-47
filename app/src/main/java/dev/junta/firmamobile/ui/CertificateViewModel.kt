@@ -182,7 +182,7 @@ class CertificateViewModel(
         }
         pendingChoice = null
         choiceExpiryJob?.cancel()
-        unlockForDuration(pending.password, pending.duration) { gateway.unlockChosen(it, choice.certificateSha256) }
+        unlockForDuration(pending.password, pending.duration, choice.certificateSha256)
     }
 
     fun cancelCertificateChoice() = dropPendingChoice()
@@ -216,21 +216,29 @@ class CertificateViewModel(
     private fun unlockForDuration(
         password: CharArray,
         duration: Duration,
-        load: suspend (CharArray) -> CertificateLoadResult = gateway::unlock,
+        chosenSha256: String? = null,
     ) {
         val current = mutableState.value as? CertificateUiState.Locked
         if (current == null || current.revocationPending || revocationJob?.isActive == true) {
             password.fill('\u0000')
             return
         }
-        val locked = current.copy(choices = emptyList())
+        var locked = current.copy(choices = emptyList())
         cancelCurrentOperation()
         mutableState.value = CertificateUiState.Unlocking(locked.reference, locked.summary)
         val unlockJob = viewModelScope.launch {
             try {
-                when (val result = load(password)) {
+                val result = if (chosenSha256 == null) gateway.unlock(password)
+                else gateway.unlockChosen(password, chosenSha256)
+                when (result) {
                     is CertificateLoadResult.Success -> {
                         ensureActive()
+                        if (chosenSha256 != null) {
+                            val bound = verifiedChoiceReference(locked.reference, chosenSha256)
+                            ensureActive()
+                            locked = locked.copy(reference = bound, summary = bound.summary)
+                            mutableState.value = CertificateUiState.Unlocking(bound, bound.summary)
+                        }
                         val issuedAt = clock.instant()
                         val expiresAt = issuedAt.plus(duration)
                         val lease = session.createUnlockLease(expiresAt, duration)
@@ -271,6 +279,17 @@ class CertificateViewModel(
         }
         unlockJob.invokeOnCompletion { password.fill('\u0000') }
         operationJob = unlockJob
+    }
+
+    /** The chooser persists the binding before returning; never cache against stale file metadata. */
+    private suspend fun verifiedChoiceReference(
+        previous: StoredCertificateReference,
+        chosenSha256: String,
+    ): StoredCertificateReference {
+        val expected = previous.copy(selectedCertificateSha256 = chosenSha256, summary = null)
+        val committed = checkNotNull(gateway.currentReference())
+        check(committed.copy(summary = null) == expected)
+        return committed
     }
 
     private suspend fun clearFailedPersistence(locked: CertificateUiState.Locked): Boolean {
