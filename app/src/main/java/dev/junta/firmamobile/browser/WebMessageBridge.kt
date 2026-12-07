@@ -233,8 +233,12 @@ class WebMessageBridge internal constructor(
         },
     )
 
-    fun attach(webView: WebView): WebMessageBridgeAttachment {
-        val originRules = (
+    internal fun attach(
+        webView: WebView,
+        binding: PopupAdapterBinding? = null,
+        isCurrent: () -> Boolean = { true },
+    ): WebMessageBridgeAttachment {
+        val profileRules = (
             JuntaOriginPolicy.webMessageOriginRules(profileId) +
                 if (staBatchEnabled) {
                     setOf(checkNotNull(batchRuntime).sourceOrigin)
@@ -242,7 +246,11 @@ class WebMessageBridge internal constructor(
                     emptySet()
                 }
             ).toSet()
-        if (originRules.isEmpty()) {
+        val originRules = binding?.origins?.intersect(profileRules) ?: profileRules
+        val bridgeName = binding?.bridgeName ?: BRIDGE_NAME
+        val listenerSupported = WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)
+        if (!listenerSupported || originRules.isEmpty()) {
+            if (!listenerSupported) logger.recordBrowserEvent(DiagnosticEventCode.WEB_MESSAGE_FEATURE_UNAVAILABLE)
             return WebMessageBridgeAttachment(webView = webView)
         }
         val shimFlags = AfirmaShimCompatibilityFlags.fromFeatures(
@@ -253,36 +261,29 @@ class WebMessageBridge internal constructor(
                 staBatchSourceOrigin = batchRuntime?.sourceOrigin,
             ),
         )
-        if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
-            logger.recordBrowserEvent(DiagnosticEventCode.WEB_MESSAGE_FEATURE_UNAVAILABLE)
-            return WebMessageBridgeAttachment(webView = webView)
-        }
-
         WebViewCompat.addWebMessageListener(
             webView,
-            BRIDGE_NAME,
+            bridgeName,
             originRules,
-        ) { _, message, sourceOrigin, isMainFrame, replyProxy ->
-            receive(message, sourceOrigin, isMainFrame, replyProxy)
+        ) { owner, message, sourceOrigin, isMainFrame, replyProxy ->
+            if (owner === webView && isCurrent()) {
+                receive(message, sourceOrigin, isMainFrame, replyProxy)
+            }
         }
 
-        val scriptHandler = if (
-            WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)
-        ) {
-            WebViewCompat.addDocumentStartJavaScript(
-                webView,
+        val scriptHandler = runCatching {
+            installBridgeScript(webView, originRules, logger) {
                 AfirmaJavascriptShim.load(
                     webView.context,
                     miniAppletMode,
                     qaDiagnosticsEnabled,
                     flags = shimFlags,
                     staBatchOrigin = batchRuntime?.sourceOrigin ?: MelillaBatchBridgeAdapter.SOURCE_ORIGIN,
-                ),
-                originRules,
-            )
-        } else {
-            logger.recordBrowserEvent(DiagnosticEventCode.DOCUMENT_START_SCRIPT_UNAVAILABLE)
-            null
+                ).replace("window.$BRIDGE_NAME", "window.$bridgeName")
+            }
+        }.getOrElse { failure ->
+            WebViewCompat.removeWebMessageListener(webView, bridgeName)
+            throw failure
         }
 
         return WebMessageBridgeAttachment(
@@ -290,6 +291,7 @@ class WebMessageBridge internal constructor(
             listenerAttached = true,
             scriptHandler = scriptHandler,
             abandonPending = ::abandonAllMiniAppletRequests,
+            bridgeName = bridgeName,
         )
     }
 
@@ -926,29 +928,58 @@ private class StaBatchBridgeAdapterOps(
     }
 }
 
+private fun installBridgeScript(
+    webView: WebView,
+    originRules: Set<String>,
+    logger: SanitizedLogger,
+    script: () -> String,
+): ScriptHandler? = if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+    WebViewCompat.addDocumentStartJavaScript(webView, script(), originRules)
+} else {
+    logger.recordBrowserEvent(DiagnosticEventCode.DOCUMENT_START_SCRIPT_UNAVAILABLE)
+    null
+}
+
 class WebMessageBridgeAttachment internal constructor(
     private val webView: WebView,
     val listenerAttached: Boolean = false,
     private val scriptHandler: ScriptHandler? = null,
     private val abandonPending: () -> Unit = {},
+    private val bridgeName: String = WebMessageBridge.BRIDGE_NAME,
+    private val children: List<WebMessageBridgeAttachment> = emptyList(),
 ) : AutoCloseable {
     val documentStartScriptAttached: Boolean
-        get() = scriptHandler != null
+        get() = if (children.isEmpty()) scriptHandler != null else children.all { it.documentStartScriptAttached }
 
     private var closed = false
 
     fun abandonMiniAppletRequests() {
-        abandonPending()
+        runPopupCleanup(listOf(abandonPending) + children.map { child -> { child.abandonMiniAppletRequests() } })
     }
 
     override fun close() {
         if (closed) return
         closed = true
-        abandonPending()
-        scriptHandler?.remove()
-        if (listenerAttached) {
-            WebViewCompat.removeWebMessageListener(webView, WebMessageBridge.BRIDGE_NAME)
-        }
+        runPopupCleanup(
+            listOf<() -> Unit>(
+                abandonPending,
+                { scriptHandler?.remove() },
+                {
+                    if (listenerAttached && children.isEmpty()) {
+                        WebViewCompat.removeWebMessageListener(webView, bridgeName)
+                    }
+                },
+            ) + children.map { child -> { child.close() } },
+        )
+    }
+
+    companion object {
+        internal fun combine(webView: WebView, attachments: List<WebMessageBridgeAttachment>) =
+            WebMessageBridgeAttachment(
+                webView = webView,
+                listenerAttached = attachments.all { it.listenerAttached },
+                children = attachments,
+            )
     }
 }
 

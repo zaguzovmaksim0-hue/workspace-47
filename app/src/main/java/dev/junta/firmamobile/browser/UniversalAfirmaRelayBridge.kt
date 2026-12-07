@@ -154,6 +154,7 @@ internal class UniversalAfirmaRelayHandler(
         require(rawMessage.toByteArray(Charsets.UTF_8).size <= MAX_MESSAGE_BYTES)
         val request = parseRequest(rawMessage, document.matches) ?: error("invalid_relay_request")
         operations.markBlocked(scope, request.servlet)
+        require(currentEpoch() == epoch)
         val reply = when (request.op) {
             RelayOperation.CHECK -> RelayReply(request.rid, REPLY_OK)
             RelayOperation.GET -> when (val result = operations.poll(scope, request.id!!)) {
@@ -287,10 +288,6 @@ internal class UniversalAfirmaRelayBridge(
     private val isCurrent: (WebView) -> Boolean = { true },
 ) {
     private var closed = false
-    private val handler = UniversalAfirmaRelayHandler(
-        operations = AfirmaRelayStoreOperations(store),
-        currentEpoch = currentEpoch,
-    )
 
     fun attach(webView: WebView): AutoCloseable {
         val listenerSupported =
@@ -338,6 +335,10 @@ internal class UniversalAfirmaRelayBridge(
         val pageUrl = webView.url.orEmpty()
         scope.launch {
             if (!ownsDocument(webView, epoch, pageUrl)) return@launch
+            val handler = UniversalAfirmaRelayHandler(
+                operations = AfirmaRelayStoreOperations(store),
+                currentEpoch = { if (ownsDocument(webView, epoch, pageUrl)) epoch else Long.MIN_VALUE },
+            )
             val reply = runCatching {
                 handler.handle(
                     rawMessage = rawMessage,

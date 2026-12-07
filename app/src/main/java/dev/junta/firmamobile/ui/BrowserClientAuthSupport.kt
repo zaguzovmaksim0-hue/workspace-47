@@ -129,10 +129,9 @@ internal class BrowserPopupState(
     val token: UUID,
     val entryOrigin: URI,
     val transport: BrowserPopupTransport,
+    val frame: BrowserPopupFrame,
     val requiresConfirmation: Boolean = false,
-) {
-    var child: WebView? = null
-}
+)
 
 internal data class PendingCertificateSelection(
     val request: CertificateSelectionBridgeRequest,
