@@ -3,7 +3,8 @@ package dev.junta.firmamobile.browser
 import java.lang.ref.WeakReference
 
 /** Main-thread readiness of a committed HTTPS document. Only the most recent probe can bind a
- * nonce, and duplicate commit callbacks cannot change a binding without navigation invalidation.
+ * nonce. Pending probes preserve confirmation; only invalidation or a rejected latest response
+ * revokes it. Duplicate commit callbacks cannot change a binding without navigation invalidation.
  */
 internal class NativeAfirmaDocumentGate<Owner : Any> {
     private class Binding<Owner>(val owner: Owner, val epoch: Long, val id: String)
@@ -25,14 +26,16 @@ internal class NativeAfirmaDocumentGate<Owner : Any> {
 
     fun probe(): Any = Any().also {
         pendingProbe = it
-        confirmed = false
     }
 
     fun commit(probe: Any, owner: Owner, epoch: Long, javascriptResult: String?): Boolean {
         if (probe !== pendingProbe) return false
         pendingProbe = null
         val id = VerifiedAfirmaFrameSource.documentIdFromJavascript(javascriptResult)
-        return id != null && confirmBinding(owner, epoch, id)
+        return if (id == null) {
+            confirmed = false
+            false
+        } else confirmBinding(owner, epoch, id)
     }
 
     private fun confirmBinding(owner: Owner, epoch: Long, id: String): Boolean {
