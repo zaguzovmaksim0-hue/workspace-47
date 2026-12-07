@@ -460,7 +460,12 @@ internal object AfirmaServletInvocationParser {
             detached = true
         }
         preserveCosignMode(bytes, remote, format)
-        if (pdf && !remote) requirePdf(bytes)
+        if (pdf && !remote) {
+            requirePdf(bytes)
+            padesOptions?.visiblePlacement?.let {
+                if (NativePadesVisibleWidget.validate(bytes, it) == null) invalid("pdf_visible_placement")
+            }
+        }
     }
 
     private fun InvocationBuildState.decodeSignatureData(): ByteArray {

@@ -54,6 +54,9 @@ internal class NativeAfirmaOperation(
                     MessageDigest.getInstance("SHA-256").digest(payload).joinToString("") { "%02x".format(it) }
                 } else null,
                 requiresExactCertificate = invocation.requiresExactCertificate,
+                visibleSignaturePage = invocation.padesOptions?.visiblePlacement?.let {
+                    requireNotNull(NativePadesVisibleWidget.validate(payload, it))
+                },
                 providedDigestAlgorithm = invocation.precalculatedHash?.digestName,
                 signaturePolicySummary = (invocation.cadesPolicy ?: invocation.padesOptions?.policy
                     ?: invocation.xadesOptions?.policy)?.let {

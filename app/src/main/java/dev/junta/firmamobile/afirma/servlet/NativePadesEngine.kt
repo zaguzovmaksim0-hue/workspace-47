@@ -24,7 +24,7 @@ import java.util.TimeZone
 import org.bouncycastle.asn1.ASN1Encoding
 import org.bouncycastle.asn1.ASN1Primitive
 
-/** Invisible PDF signatures through the existing Android PDFBox and CMS
+/** PDF signatures through the existing Android PDFBox and CMS
  * implementations. No profile, endpoint, key export, timestamp or network API.
  * The byte-preserving incremental output is independently re-opened and checked
  * before it is eligible for the existing explicit one-shot upload. */
@@ -73,7 +73,7 @@ internal class NativePadesEngine(
                 }
                 SignatureOptions().use { size ->
                     size.setPreferredSignatureSize(SIGNATURE_SPACE)
-                    document.addSignature(signature, size)
+                    NativePadesVisibleWidget.addSignature(document, signature, size, options.visiblePlacement)
                     val external = document.saveIncrementalForExternalSigning(output)
                     // The document cannot be mutated after this call.
                     range = external.content.use { digestBounded(it, maxOutputBytes, algorithm) }
@@ -125,6 +125,7 @@ internal class NativePadesEngine(
             if (signature.reason != options.reason || signature.location != options.location ||
                 signature.contactInfo != options.contact
             ) return false
+            if (!NativePadesVisibleWidget.matches(document, signature, options.visiblePlacement)) return false
             val array = signature.cosObject.getDictionaryObject(COSName.BYTERANGE) as? com.tom_roush.pdfbox.cos.COSArray ?: return false
             if (array.size() != 4) return false
             val range = IntArray(4)
