@@ -140,7 +140,19 @@ class ReleaseReadinessPolicy(unittest.TestCase):
         expected = re.search(r"expected = \{([^}]+)\}", script).group(1)
         self.assertEqual(methods, set(re.findall(r'"(\w+)"', expected)))
         self.assertIn(f"OK ({len(methods)} tests)", script)
-        self.assertEqual(len(methods), 5)
+        self.assertEqual(len(methods), 6)
+        self.assertIn("importedEcKeysRoundTripInAllThreeContainersAndRejectWrongAlgorithms", methods)
+        self.assertIn("pkcs12ImportRejectsUnsupportedSecp256k1", methods)
+
+    def test_crypto_smoke_jdk_annotation_suppression_is_exact_and_test_only(self):
+        script = (ROOT / "scripts/ci/release-r8-smoke.sh").read_text()
+        production_rules = (ROOT / "app/proguard-rules.pro").read_text()
+        jdk_type = "javax.lang.model.element.Modifier"
+        rule = f"-dontwarn {jdk_type}"
+        self.assertEqual(re.findall(r"(?m)^[ \t]*'(-dontwarn [^']+)'", script), [rule])
+        self.assertIn(f"'{rule}' >\"$scratch/test-only.pro\"", script)
+        self.assertIn("release.testProguardFile(new File(work, 'test-only.pro'))", script)
+        self.assertNotIn(jdk_type, production_rules)
 
     def test_release_source_manifest_and_network_policy(self):
         manifest_contract(ET.parse(MAIN / "AndroidManifest.xml").getroot())

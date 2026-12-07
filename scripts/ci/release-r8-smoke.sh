@@ -55,7 +55,11 @@ if [[ ${1:-} == --crypto-r8 ]]; then
   # for this build; never add a production keep rule or change QA source sets in git.
   mkdir "$scratch/test-source"
   cp app/src/androidTest/java/dev/junta/firmamobile/ReleaseCryptoSmokeInstrumentedTest.kt "$scratch/test-source/"
-  printf '%s\n' '-keep class dev.junta.firmamobile.ReleaseCryptoSmokeInstrumentedTest { *; }' >"$scratch/test-only.pro"
+  # Error Prone's CLASS-retained IncompatibleModifiers annotation refers to a
+  # JDK compiler type absent on Android. Suppress only that type in test R8.
+  printf '%s\n' \
+    '-keep class dev.junta.firmamobile.ReleaseCryptoSmokeInstrumentedTest { *; }' \
+    '-dontwarn javax.lang.model.element.Modifier' >"$scratch/test-only.pro"
   cat >"$scratch/release-test.init.gradle" <<'GROOVY'
 beforeProject { p ->
     if (p.path == ':app') {
@@ -111,7 +115,8 @@ GROOVY
 import pathlib, sys
 expected = {"detachedCadesAcceptsOnlyTheOriginalPayload", "padesPreservesThePdfPrefixAndDetectsAChangedSignedByte",
             "externallyDetachedXadesRequiresTheMatchingOriginalWithoutNetwork",
-            "pkcs12ImportRejectsWrongPasswordAndMalformedBytes", "importedEcKeysSignDerButRsaAdaptersRejectThem"}
+            "pkcs12ImportRejectsWrongPasswordAndMalformedBytes", "importedEcKeysRoundTripInAllThreeContainersAndRejectWrongAlgorithms",
+            "pkcs12ImportRejectsUnsupportedSecp256k1"}
 seen = []
 method = None
 lines = pathlib.Path(sys.argv[1]).read_text().splitlines()
@@ -125,10 +130,10 @@ for line in lines:
         elif code != "1":
             sys.exit("Instrumentation failed or skipped a test: " + line)
         method = None
-if sorted(seen) != sorted(expected) or "OK (5 tests)" not in lines or "INSTRUMENTATION_CODE: -1" not in lines:
+if sorted(seen) != sorted(expected) or "OK (6 tests)" not in lines or "INSTRUMENTATION_CODE: -1" not in lines:
     sys.exit("Missing release crypto PASS evidence; see instrumentation.txt")
 PY
-  printf 'Release R8 crypto smoke: all three formats, PKCS12 import and EC checks passed; evidence: %s\n' "$result_dir"
+  printf 'Release R8 crypto smoke: RSA and all three EC curves, PKCS12 and container checks passed; evidence: %s\n' "$result_dir"
   exit 0
 fi
 
