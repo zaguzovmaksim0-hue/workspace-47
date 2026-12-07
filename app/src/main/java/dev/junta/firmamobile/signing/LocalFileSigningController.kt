@@ -134,24 +134,23 @@ internal class LocalFileSigningController(
         }
         var attempted = false
         try {
-            readySnapshot.use { snapshot ->
-                owned.use { value ->
-                    checkCurrent(token)
-                    checkNotNull(session.identityForSigning(snapshot))
-                    open().use { output ->
-                        attempted = true
-                        writeSignatureChunks(token, snapshot, value, output)
-                    }
-                }
-                synchronized(this) {
-                    checkCurrent(token)
-                    checkNotNull(session.identityForSigning(snapshot))
-                    mutableState.value = LocalFileSigningState.Saved
-                }
+            checkCurrent(token)
+            checkNotNull(session.identityForSigning(readySnapshot))
+            open().use { output ->
+                attempted = true
+                writeSignatureChunks(token, readySnapshot, owned, output)
+            }
+            synchronized(this) {
+                checkCurrent(token)
+                checkNotNull(session.identityForSigning(readySnapshot))
+                mutableState.value = LocalFileSigningState.Saved
             }
         } catch (_: Exception) {
             if (attempted) runCatching(discardUnfinished)
             fail(token)
+        } finally {
+            owned.close()
+            readySnapshot.close()
         }
     }
 
