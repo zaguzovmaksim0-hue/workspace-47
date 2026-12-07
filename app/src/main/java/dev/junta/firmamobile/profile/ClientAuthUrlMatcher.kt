@@ -7,21 +7,42 @@ import java.nio.charset.StandardCharsets
 internal fun strictClientAuthHttpsUri(raw: String): URI? = runCatching {
     require(raw.length <= CLIENT_AUTH_MAX_URL_CHARS && raw.none(Char::isISOControl))
     val uri = URI(raw)
-    require(!uri.isOpaque && uri.scheme == "https" && uri.host != null && uri.userInfo == null)
+    require(uri.pinnedHttpsHost() != null)
     require(uri.port == -1 || uri.port in 1..65_535)
-    ExactOrigin.parse("https://${uri.host}")
     uri
 }.getOrNull()
 
+// Validate the full authority before extracting its DNS name. URI.host by itself omits userinfo
+// and Java also reports -1 for a syntactically present but empty port.
+// Port is checked by the caller against the route; some known certificate endpoints use a nondefault port.
+internal fun URI.pinnedHttpsHost(): ExactOrigin? {
+    if (!scheme.equals("https", ignoreCase = true) || host == null) return null
+    val expectedAuthority = if (port == -1) host else "$host:$port"
+    return if (rawAuthority == expectedAuthority) {
+        runCatching { ExactOrigin.parse("https://$host") }.getOrNull()
+    } else {
+        null
+    }
+}
+
+// Keep URI's existing raw-path/query equality (including percent-escape hex case); never call
+// normalize() or decode a path for a certificate decision.
+private fun URI.withImplicitHttpsPort(): URI {
+    if (port != 443) return this
+    val suffix = rawSchemeSpecificPart.removePrefix("//$rawAuthority")
+    return URI("$scheme://$host$suffix" + rawFragment?.let { "#$it" }.orEmpty())
+}
+
 internal fun ClientAuthPolicy.matchesSourceUrl(uri: URI): Boolean {
-    if (uri.rawFragment != null) return false
+    if (uri.rawFragment != null || uri.pinnedHttpsHost() == null) return false
     if (sourceFixedQueryParameters.isEmpty() && sourceRequiredEphemeralQueryParameters.isEmpty()) {
-        return sourceBase64UrlConstraints.isEmpty() && uri in sourceUrls
+        val normalized = uri.withImplicitHttpsPort()
+        return sourceBase64UrlConstraints.isEmpty() && sourceUrls.any { it.withImplicitHttpsPort() == normalized }
     }
     val effectivePort = if (uri.port == -1) 443 else uri.port
     val baseMatches = sourceUrls.any { base ->
         val basePort = if (base.port == -1) 443 else base.port
-        uri.scheme == "https" && uri.host == base.host && effectivePort == basePort &&
+        uri.host.equals(base.host, ignoreCase = true) && effectivePort == basePort &&
             uri.rawPath == base.rawPath && base.rawQuery == null && base.rawFragment == null
     }
     if (!baseMatches) return false
@@ -45,7 +66,7 @@ internal fun ClientAuthPolicy.matchesRequestUrl(uri: URI): Boolean {
     if (uri.rawPath != requestPath || uri.rawFragment != null) return false
     val effectivePort = if (uri.port == -1) 443 else uri.port
     if (effectivePort != requestPort) return false
-    val origin = runCatching { ExactOrigin.parse("https://${uri.host}") }.getOrNull() ?: return false
+    val origin = uri.pinnedHttpsHost() ?: return false
     if (origin !in requestOrigins) return false
     val expectedNames = fixedQueryParameters.keys + requiredEphemeralQueryParameters
     if (expectedNames.isEmpty()) return uri.rawQuery == null
@@ -62,7 +83,7 @@ internal fun ClientAuthPolicy.matchesRequestUrl(uri: URI): Boolean {
 /** Sanitized first reason [matchesRequestUrl] rejects [uri]; site parameter names are only counted. */
 internal fun ClientAuthPolicy.requestMismatchReason(uri: URI): String? {
     if (matchesRequestUrl(uri)) return null
-    val origin = runCatching { ExactOrigin.parse("https://${uri.host}") }.getOrNull()
+    val origin = uri.pinnedHttpsHost()
     val port = if (uri.port == -1) 443 else uri.port
     return when {
         uri.rawPath != requestPath || uri.rawFragment != null -> "path"
@@ -139,10 +160,10 @@ internal fun ClientAuthPolicy.hasLinkedEphemeralParameters(source: URI, target: 
 }
 
 private fun URI.matchesClientAuthConstraint(constraint: ClientAuthUrlConstraint): Boolean {
-    if (isOpaque || scheme != "https" || host == null || userInfo != null || rawFragment != null) return false
+    if (rawFragment != null) return false
     val effectivePort = if (port == -1) 443 else port
     if (effectivePort != constraint.origin.port) return false
-    val origin = runCatching { ExactOrigin.parse("https://$host") }.getOrNull() ?: return false
+    val origin = pinnedHttpsHost() ?: return false
     if (origin != constraint.origin || rawPath != constraint.path) return false
     val expectedNames = constraint.fixedQueryParameters.keys + constraint.requiredEphemeralQueryParameters
     if (expectedNames.isEmpty()) return rawQuery == null

@@ -3353,10 +3353,10 @@ object SiteProfileCatalogParser {
     private fun strictHttpsUrl(raw: String): URI {
         require(raw.length <= MAX_HTTPS_URL_CHARS && !raw.any(Char::isISOControl))
         val uri = URI(raw)
-        require(!uri.isOpaque && uri.scheme == "https" && uri.host != null && uri.userInfo == null)
+        require(uri.scheme == "https")
         require(uri.port == -1 || uri.port == HTTPS_PORT)
         require(uri.rawFragment == null)
-        val origin = ExactOrigin.parse("https://${uri.host}")
+        val origin = requireNotNull(uri.pinnedHttpsHost())
         require(uri.host == origin.host)
         return uri
     }
@@ -5372,7 +5372,7 @@ private class StrictJson(private val source: String) {
                     'u' -> {
                         require(index + JSON_UNICODE_ESCAPE_DIGITS <= source.length)
                         val hex = source.substring(index, index + JSON_UNICODE_ESCAPE_DIGITS)
-                        require(hex.all { it.isDigit() || it.lowercaseChar() in 'a'..'f' })
+                        require(hex.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' })
                         out.append(hex.toInt(JSON_HEX_RADIX).toChar())
                         index += JSON_UNICODE_ESCAPE_DIGITS
                     }
