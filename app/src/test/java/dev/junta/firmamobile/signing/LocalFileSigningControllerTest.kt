@@ -177,7 +177,6 @@ class LocalFileSigningControllerTest {
 
     @Test
     fun failedOpenBeforeStreamCreationNeverCallsDiscardUnfinished() {
-        val controller = LocalFileSigningController(unlockedSession())
         val token = controller.begin()
         controller.load(token, "document") { byteArrayOf(1).inputStream() }
         controller.sign(token)
