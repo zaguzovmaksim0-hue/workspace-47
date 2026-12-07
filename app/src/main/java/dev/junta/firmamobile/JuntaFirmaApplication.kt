@@ -69,6 +69,7 @@ class JuntaFirmaApplication : Application() {
         super.onCreate()
         ProfileScopePreferences(this).resetVerifiedOnly()
         RuntimeProfileScope.configure(false)
+        okhttp3.OkHttp.initialize(this)
         PDFBoxResourceLoader.init(this)
         sanitizedLogger = ApplicationSanitizedLoggerFactory.create(
             filesDirectory = filesDir,
