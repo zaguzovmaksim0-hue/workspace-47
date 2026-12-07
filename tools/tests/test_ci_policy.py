@@ -161,9 +161,15 @@ class CiPolicyTest(unittest.TestCase):
     def test_ci_runs_android_python_go_and_release_fail_closed_gates(self) -> None:
         source = self.read(CI)
         for required in (
-            "testDebugUnitTest testQaUnitTest",
-            "lintDebug lintQa",
-            "assembleDebug assembleQa assembleQaAndroidTest",
+            "testDebugUnitTest",
+            "testQaUnitTest",
+            "testOptimizedUnitTest",
+            "lintDebug",
+            "lintQa",
+            "lintOptimized",
+            "assembleDebug",
+            "assembleQa assembleQaAndroidTest",
+            "assembleOptimized",
             "python -m unittest discover -s tools/tests",
             "go test ./... -race -count=1",
             "go vet ./...",
