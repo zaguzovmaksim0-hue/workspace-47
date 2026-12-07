@@ -8,6 +8,7 @@ import java.text.Normalizer
 import java.util.Locale
 import org.junit.Assert.*
 import org.junit.Test
+import kotlin.random.Random
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.ConscryptMode
@@ -64,10 +65,33 @@ class CatalogRepositoryIndexTest {
         assertEquals(183, repo.portals().size)
     }
 
-    /** Independent prior search/filter/sort behavior, not a call into the new index. */
+    @Test fun seededQueriesAndFiltersMatchReferenceIn500Cases() {
+        val repo = repository(BuildTrustPolicy.QA)
+        val all = repo.portals()
+        val random = Random(20261207)
+        val words = listOf("sede", "CÁDIZ", "cita", "registro", "firma", "universidad", "missing")
+        repeat(500) { case ->
+            val tokens = List(random.nextInt(4)) { words.random(random) }
+            val query = PortalCatalogQuery(
+                searchText = tokens.joinToString(" "),
+                selectedRegion = PortalRegionCode.entries.random(random),
+                filter = quickCatalogFilters.random(random),
+                favoritePortalIds = all.shuffled(random).take(16).map { it.portalId }.toSet(),
+                recentPortalIds = all.shuffled(random).take(8).map { it.portalId },
+            )
+            val actual = repo.portals(query)
+            assertEquals("case $case", previous(all, query), actual)
+            assertEquals(actual, repo.portals(query.copy(searchText = tokens.shuffled(random).joinToString("  "))))
+            val narrower = repo.portals(query.copy(searchText = (tokens + words.random(random)).joinToString(" ")))
+            assertTrue(actual.containsAll(narrower))
+            assertEquals(actual.size, actual.map { it.portalId }.distinct().size)
+        }
+    }
+
+    /** Independent search/filter/sort reference, not a call into the new index. */
     private fun previous(all: List<PortalCatalogItem>, q: PortalCatalogQuery): List<PortalCatalogItem> {
         val aliases = catalog.entries.associate { it.portalId to key(it.displayName) }
-        val needle = key(q.searchText)
+        val tokens = key(q.searchText).split(Regex("[\\s\\p{Z}]+")).filter(String::isNotEmpty)
         val found = all.filter { item ->
             val category = when (q.filter) {
                 PortalCatalogFilter.ALL -> true
@@ -82,8 +106,9 @@ class CatalogRepositoryIndexTest {
             }
             val region = q.regionScope == PortalCatalogRegionScope.ALL ||
                 q.selectedRegion != null && item.regionCode in setOf(PortalRegionCode.SPAIN, q.selectedRegion)
-            category && region && (needle.isEmpty() || needle in aliases.getValue(item.portalId) ||
-                listOf(item.displayName, item.organization, item.territory, item.purpose).any { needle in key(it) })
+            val fields = listOf(item.displayName, item.organization, item.territory, item.purpose).map(::key) +
+                aliases.getValue(item.portalId)
+            category && region && tokens.all { token -> fields.any { token in it } }
         }
         if (q.filter == PortalCatalogFilter.RECENT) {
             val order = q.recentPortalIds.withIndex().associate { it.value to it.index }

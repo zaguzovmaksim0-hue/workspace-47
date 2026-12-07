@@ -2,7 +2,13 @@
 <resources>
     <string name="catalog_open_site">Obre el lloc</string>
     <string name="catalog_site_options">Opcions del lloc</string>
-    <string name="catalog_options_hint">Mantén premuda una seu per veure’n les opcions.</string>
+    <string name="catalog_options_hint">Toca opcions o mantén premuda una seu.</string>
     <string name="catalog_options_close">Tanca</string>
     <string name="catalog_loading">Carregant seus…</string>
+    <string name="catalog_filter_all">Tots</string>
+    <string name="catalog_filter_favorites">Només preferits</string>
+    <string name="catalog_filter_recent">Només recents</string>
+    <string name="catalog_filter_favorites_empty">Cap preferit coincideix. Utilitza l’estrella.</string>
+    <string name="catalog_filter_recent_empty">Cap recent coincideix. Obre un portal.</string>
+    <string name="catalog_filter_reset">Mostra tots els portals</string>
 </resources>

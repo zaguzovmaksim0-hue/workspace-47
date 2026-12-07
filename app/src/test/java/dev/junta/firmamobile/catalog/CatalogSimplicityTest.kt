@@ -12,7 +12,11 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.assertWidthIsAtLeast
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasTestTag
@@ -86,13 +90,31 @@ class CatalogSimplicityTest {
         rule.onNodeWithTag("catalog-site-options").assertDoesNotExist()
     }
 
-    @Test fun screenReaderOptionsRetainFavoriteManagementWithoutAPermanentButton() {
+    @Test fun screenReaderOptionsRetainFavoriteManagementWithoutASecondFavoriteButton() {
         showOne(); scrollToCard()
         val actions = rule.onNodeWithTag(cardTag()).fetchSemanticsNode().config[SemanticsActions.CustomActions]
         rule.runOnIdle { assertEquals(1, actions.size); assertTrue(actions.single().action()) }
         rule.onNodeWithTag("catalog-option-favorite").performClick()
         rule.runOnIdle { assertEquals(listOf(portal.portalId), favorites); assertTrue(opened.isEmpty()) }
         rule.onNodeWithTag("catalog-site-options").assertDoesNotExist()
+    }
+
+    @Test fun visibleOptionsKeyHasAnIndependentTouchTargetAndDoesNotOpenThePortal() {
+        showOne()
+        val tag = "catalog-options-${portal.portalId.value}"
+        rule.onNodeWithTag("catalog-list").performScrollToNode(hasTestTag(tag))
+        rule.onNodeWithTag(tag)
+            .assertIsDisplayed()
+            .assertContentDescriptionEquals(text(dev.junta.firmamobile.R.string.catalog_site_options))
+            .assertWidthIsAtLeast(48.dp)
+            .assertHeightIsAtLeast(48.dp)
+            .performTouchInput { click() }
+        rule.onNodeWithTag("catalog-site-options").assertIsDisplayed()
+        rule.runOnIdle {
+            assertTrue(opened.isEmpty())
+            assertTrue(universal.isEmpty())
+            assertTrue(favorites.isEmpty())
+        }
     }
 
     @Test fun geolocationIsHiddenUntilTheRegionPickerAndStillNeedsAnExplicitTap() {

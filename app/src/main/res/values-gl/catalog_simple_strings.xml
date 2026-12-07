@@ -2,7 +2,13 @@
 <resources>
     <string name="catalog_open_site">Abrir sitio</string>
     <string name="catalog_site_options">Opcións do sitio</string>
-    <string name="catalog_options_hint">Mantén premida unha sede para ver as súas opcións.</string>
+    <string name="catalog_options_hint">Preme opcións ou mantén premida unha sede.</string>
     <string name="catalog_options_close">Pechar</string>
     <string name="catalog_loading">Cargando sedes…</string>
+    <string name="catalog_filter_all">Todos</string>
+    <string name="catalog_filter_favorites">Só favoritos</string>
+    <string name="catalog_filter_recent">Só recentes</string>
+    <string name="catalog_filter_favorites_empty">Sen favoritos coincidentes. Usa a estrela.</string>
+    <string name="catalog_filter_recent_empty">Sen recentes coincidentes. Abre un portal.</string>
+    <string name="catalog_filter_reset">Ver todos os portais</string>
 </resources>

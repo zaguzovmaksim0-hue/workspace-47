@@ -2,7 +2,13 @@
 <resources>
     <string name="catalog_open_site">Open site</string>
     <string name="catalog_site_options">Site options</string>
-    <string name="catalog_options_hint">Press and hold a site to see its options.</string>
+    <string name="catalog_options_hint">Tap options or touch and hold a site.</string>
     <string name="catalog_options_close">Close</string>
     <string name="catalog_loading">Loading sites…</string>
+    <string name="catalog_filter_all">All</string>
+    <string name="catalog_filter_favorites">Favorites only</string>
+    <string name="catalog_filter_recent">Recent only</string>
+    <string name="catalog_filter_favorites_empty">No matching favorites. Use the star to save sites.</string>
+    <string name="catalog_filter_recent_empty">No matching recent sites. Open one to add it.</string>
+    <string name="catalog_filter_reset">Show all portals</string>
 </resources>

@@ -1,9 +1,12 @@
 package dev.junta.firmamobile.catalog
 
+import java.text.Normalizer
+import java.util.Locale
 import java.util.concurrent.Callable
 import java.util.concurrent.Executors
 import org.junit.Assert.*
 import org.junit.Test
+import kotlin.random.Random
 
 class CatalogSearchIndexTest {
     private fun row(id: String, region: Int = 0, name: String = id, vararg fields: String) =
@@ -29,12 +32,62 @@ class CatalogSearchIndexTest {
         assertEquals(listOf("a", "b"), index.find("ÁRBOL", 0))
     }
 
-    @Test fun aliasAndMetadataFieldsAreSearchableButFieldsDoNotMergeIntoOneMatch() {
+    @Test fun aliasAndMetadataFieldsAreSearchableAcrossTokensButNotMergedIntoOneToken() {
         val index = CatalogSearchIndex(listOf(row("one", 0, "Perfil interno", "Sede pública", "Universidad Cádiz")))
         assertEquals(listOf("one"), index.find("SEDE PUBLICA", null))
         assertEquals(listOf("one"), index.find("cadiz", null))
-        assertTrue(index.find("interno sede", null).isEmpty())
+        assertEquals(listOf("one"), index.find("interno sede", null))
+        assertTrue(index.find("internosede", null).isEmpty())
     }
+
+    @Test fun multipleTokensMatchAcrossFieldsInEitherOrderWithAccentsAndWhitespace() {
+        val index = CatalogSearchIndex(listOf(
+            row("match", 1, "Cita previa", "Provincia de Cádiz"),
+            row("only-city", 1, "Registro", "Cádiz"),
+            row("only-service", 1, "Cita previa", "Sevilla"),
+        ))
+        for (query in listOf("cita cadiz", "cadiz cita", "  CÍTA\tCÁDIZ  ", "cita\u00a0cadiz")) {
+            assertEquals(query, listOf("match"), index.find(query, 1))
+        }
+        assertTrue(index.find("cita cadiz extra", 1).isEmpty())
+    }
+
+    @Test fun seededTokenAndPropertiesMatchAnIndependentReferenceIn500Cases() {
+        val random = Random(20261207)
+        val vocabulary = listOf("cita", "Cádiz", "firma", "Árbol", "sede", "registro")
+        repeat(500) { case ->
+            val rows = List(24) { n ->
+                val fields = List(random.nextInt(1, 5)) { vocabulary.random(random) }
+                row("id-$n", random.nextInt(4), "Nombre $n", *fields.toTypedArray())
+            }
+            val index = CatalogSearchIndex(rows, compareNames = naturalOrder())
+            val region = random.nextInt(4)
+            val tokens = List(random.nextInt(5)) { (vocabulary + "missing").random(random) }
+            val query = tokens.joinToString("  ")
+            val actual = index.find(query, region)
+            val expected = naiveMatches(rows, tokens, region)
+            assertEquals("case $case", expected, actual)
+            assertEquals(actual, index.find(tokens.shuffled(random).joinToString("\t"), region))
+            val narrower = index.find((tokens + vocabulary.random(random)).joinToString(" "), region)
+            assertTrue(actual.containsAll(narrower))
+            assertEquals(actual.size, actual.distinct().size)
+        }
+    }
+
+    private fun naiveMatches(
+        rows: List<CatalogSearchIndex.Row<String>>,
+        tokens: List<String>,
+        region: Int,
+    ): List<String> {
+        val normalized = tokens.map(::referenceKey)
+        return rows.filter { row ->
+            normalized.all { token -> row.fields.any { referenceKey(it).contains(token) } }
+        }.sortedWith(compareBy({ if (it.region == region && region != 0) -1 else it.region }, { it.name }, { it.id }))
+            .map { it.value }
+    }
+
+    private fun referenceKey(value: String): String = Normalizer.normalize(value, Normalizer.Form.NFD)
+        .replace(Regex("\\p{M}+"), "").lowercase(Locale.ROOT)
 
     @Test fun publicIndexDoesNotCacheQueryResultsOrMutableFilterState() {
         val index = CatalogSearchIndex(listOf(row("one"), row("two")))
