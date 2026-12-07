@@ -34,7 +34,7 @@ internal class DocumentDownloadPlan private constructor(
     val isInline: Boolean get() = inline != null
 
     /** Releases the form body and any document already staged for this offer. */
-    fun discard() { form?.close(); inline?.close() }
+    fun discard() { clientIdentity?.close(); form?.close(); inline?.close() }
 
     companion object {
         const val MAX_BYTES = 32L * 1024 * 1024
@@ -48,14 +48,30 @@ internal class DocumentDownloadPlan private constructor(
             val target = PublicBrowserAddress.parseNavigation(url.substringBefore('#'))
             val ua = agent(userAgent)
             if (source == null || target == null || ua == null || lengthHint < -1 || lengthHint > MAX_BYTES) {
-                form?.close(); return null
+                form?.close(); clientIdentity?.close(); return null
             }
             val sessionCookies = cookies?.takeIf {
                 standardPort(source) && standardPort(target) && site(source.host) == site(target.host)
             }
+            val acceptedIdentity = clientIdentity?.takeIf {
+                permitsIdentity(it, source, target, if (form == null) "GET" else "POST")
+            }
+            if (acceptedIdentity == null) clientIdentity?.close()
             return DocumentDownloadPlan(target, origin(source), origin(target), DownloadFileName.safe(proposedName),
-                mime(mimeType), lengthHint, ua, source, sessionCookies, form, null,
-                clientIdentity?.takeIf { standardPort(source) && standardPort(target) && it.appliesTo(target.host) })
+                mime(mimeType), lengthHint, ua, source, sessionCookies, form, null, acceptedIdentity)
+        }
+
+        private fun permitsIdentity(identity: ClientTlsIdentity, source: URI, target: URI, method: String): Boolean {
+            val port = if (target.port == -1) DOWNLOAD_HTTPS_PORT else target.port
+            val transfer = identity.transfer
+            val exactOrigin = origin(source) == origin(target)
+            val matchingEndpoint = identity.appliesTo(target.host, port)
+            val sourceAllowed = when {
+                transfer != null -> exactOrigin && transfer.matches(target, method)
+                !standardPort(target) -> exactOrigin
+                else -> standardPort(source)
+            }
+            return matchingEndpoint && sourceAllowed
         }
 
         /** Takes ownership of [staged]; it is deleted when no plan is returned. */
@@ -107,7 +123,12 @@ internal class DownloadTicketStore(private val nowNanos: () -> Long = System::na
     private fun expire() {
         val value = slot ?: return
         val age = nowNanos() - value.born
-        if (age < 0 || age >= 120_000_000_000L) { slot = null; value.plan.discard() }
+        if (age < 0 || age >= TTL_NANOS) { slot = null; value.plan.discard() }
+    }
+
+    companion object {
+        const val TTL_MILLIS = 120_000L
+        private const val TTL_NANOS = 120_000_000_000L
     }
 }
 

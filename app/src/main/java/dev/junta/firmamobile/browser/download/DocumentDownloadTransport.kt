@@ -75,40 +75,77 @@ internal class DocumentDownloadTransport(
     }
 
     suspend fun fetch(plan: DocumentDownloadPlan, directory: File, progress: (Long) -> Unit = {}): StagedDocument {
-        val start = plan.url?.toASCIIString()?.toHttpUrlOrNull() ?: throw DocumentDownloadException(DocumentDownloadProblem.NETWORK)
-        val file = try {
-            if (!directory.isDirectory && !directory.mkdirs()) throw IOException("Staging unavailable")
-            StagedDocument.createFile(directory)
-        } catch (_: Exception) { throw DocumentDownloadException(DocumentDownloadProblem.STORAGE) }
+        val identity = plan.clientIdentity
+        val target = plan.url ?: throw DocumentDownloadException(DocumentDownloadProblem.NETWORK)
+        if (identity?.begin(target, if (plan.form == null) "GET" else "POST") == false) {
+            throw DocumentDownloadException(DocumentDownloadProblem.AUTHENTICATION)
+        }
+        try {
+            val result = fetchClaimed(plan, directory, progress)
+            if (identity?.finish() == false) {
+                result.close()
+                throw DocumentDownloadException(DocumentDownloadProblem.AUTHENTICATION)
+            }
+            return result
+        } finally {
+            identity?.close()
+        }
+    }
+
+    private suspend fun fetchClaimed(
+        plan: DocumentDownloadPlan, directory: File, progress: (Long) -> Unit,
+    ): StagedDocument {
+        val start = plan.url?.toASCIIString()?.toHttpUrlOrNull()
+            ?: throw DocumentDownloadException(DocumentDownloadProblem.NETWORK)
+        val file = stageFile(directory)
         var base: OkHttpClient? = null
         try {
-            val client = try { baseClient() } catch (_: Exception) { throw DocumentDownloadException(DocumentDownloadProblem.NETWORK) }
+            val client = baseClient()
             base = client
-            val received = ResponseCookies()
-            var url = start
-            var post = plan.form != null
-            var sameSiteChain = plan.sendsSession
-            repeat(MAX_REDIRECTS + 1) {
-                checkDestination(start, url, post)
-                sameSiteChain = sameSiteChain && isSameSiteStandardPort(plan.referrer, url)
-                val request = request(plan, url, post, sameSiteChain, received)
-                when (val outcome = exchange(clientFor(client, plan, url), request, plan, file, received, progress)) {
-                    is Outcome.Done -> return outcome.staged
-                    is Outcome.Redirect -> {
-                        // Browsers turn a POST into a GET after 301/302/303; 307/308 keep it.
-                        post = post && outcome.code in METHOD_PRESERVING_REDIRECTS
-                        url = outcome.location
-                    }
-                }
-            }
-            throw DocumentDownloadException(DocumentDownloadProblem.REDIRECT)
+            return followRedirects(client, plan, start, file, progress)
         } catch (failure: Throwable) {
             StagedDocument.abandon(file)
-            if (failure is CancellationException || failure is DocumentDownloadException) throw failure
-            throw DocumentDownloadException(DocumentDownloadProblem.NETWORK)
+            throw transferFailure(failure)
         } finally {
             base?.let { it.connectionPool.evictAll(); it.dispatcher.executorService.shutdown() }
         }
+    }
+
+    private suspend fun followRedirects(
+        client: OkHttpClient, plan: DocumentDownloadPlan, start: HttpUrl, file: File, progress: (Long) -> Unit,
+    ): StagedDocument {
+        val received = ResponseCookies()
+        var url = start
+        var post = plan.form != null
+        var sameSiteChain = plan.sendsSession
+        var sameOriginChain = true
+        repeat(MAX_REDIRECTS + 1) { hop ->
+            requireActive(plan)
+            checkDestination(start, url, post)
+            sameSiteChain = sameSiteChain && isSameSiteStandardPort(plan.referrer, url)
+            val request = request(plan, url, post, sameSiteChain, received)
+            sameOriginChain = sameOriginChain && sameOrigin(start, url)
+            // Never re-enter a credentialed origin after leaving it. An explicit
+            // interactive capability authorizes only the initial exact request.
+            val sendIdentity = sameOriginChain && (hop == 0 || plan.clientIdentity?.transfer == null)
+            val hopClient = if (sendIdentity) clientFor(client, plan, url) else client
+            val outcome = try {
+                exchange(hopClient, request, plan, file, received, progress)
+            } finally {
+                plan.clientIdentity?.transfer?.clearCancellation()
+            }
+            when (outcome) {
+                is Outcome.Done -> {
+                    requireActive(plan, outcome.staged)
+                    return outcome.staged
+                }
+                is Outcome.Redirect -> {
+                    post = post && outcome.code in METHOD_PRESERVING_REDIRECTS
+                    url = outcome.location
+                }
+            }
+        }
+        throw DocumentDownloadException(DocumentDownloadProblem.REDIRECT)
     }
 
     private fun checkDestination(approved: HttpUrl, target: HttpUrl, post: Boolean) {
@@ -130,10 +167,10 @@ internal class DocumentDownloadTransport(
             chain.proceed(chain.request())
         }.build()
 
-    /** The certificate is offered only to the host of the certificate session. */
+    /** The certificate is offered only to the exact endpoint of the certificate session. */
     private fun clientFor(base: OkHttpClient, plan: DocumentDownloadPlan, url: HttpUrl): OkHttpClient {
         val identity = plan.clientIdentity?.takeIf {
-            url.port == DOWNLOAD_HTTPS_PORT && it.appliesTo(url.host)
+            it.appliesTo(url.host, url.port)
         } ?: return base
         val keys = try { identity.keyManager() } catch (_: Exception) { null }
             ?: throw DocumentDownloadException(DocumentDownloadProblem.AUTHENTICATION)
@@ -172,6 +209,7 @@ internal class DocumentDownloadTransport(
         suspendCancellableCoroutine { continuation ->
             val call = client.newCall(request)
             continuation.invokeOnCancellation { call.cancel() }
+            plan.clientIdentity?.transfer?.watchCancellation { call.cancel() }
             call.enqueue(object : Callback {
                 override fun onFailure(call: Call, e: IOException) {
                     if (continuation.isActive) continuation.resumeWith(Result.failure(DocumentDownloadException(DocumentDownloadProblem.NETWORK)))
@@ -206,7 +244,10 @@ internal class DocumentDownloadTransport(
                             if (!continuation.isActive) throw DocumentDownloadException(DocumentDownloadProblem.CANCELLED)
                             val receipt = body.byteStream().use { input -> file.outputStream().use { output ->
                                 BoundedDocumentCopy.copy(input, output, DocumentDownloadPlan.MAX_BYTES, length,
-                                    active = { continuation.isActive && !call.isCanceled() }, progress = progress)
+                                    active = {
+                                        continuation.isActive && !call.isCanceled() &&
+                                            plan.clientIdentity?.isAuthorized() != false
+                                    }, progress = progress)
                             } }
                             if (!continuation.isActive) throw DocumentDownloadException(DocumentDownloadProblem.CANCELLED)
                             val name = DownloadFileName.fromContentDisposition(
@@ -285,5 +326,21 @@ internal class DocumentDownloadTransport(
                 return addresses
             }
         }
+    }
+}
+
+private fun stageFile(directory: File): File = try {
+    if (!directory.isDirectory && !directory.mkdirs()) throw IOException("Staging unavailable")
+    StagedDocument.createFile(directory)
+} catch (_: Exception) { throw DocumentDownloadException(DocumentDownloadProblem.STORAGE) }
+
+private fun transferFailure(failure: Throwable): Throwable =
+    if (failure is CancellationException || failure is DocumentDownloadException) failure
+    else DocumentDownloadException(DocumentDownloadProblem.NETWORK)
+
+private fun requireActive(plan: DocumentDownloadPlan, staged: StagedDocument? = null) {
+    if (plan.clientIdentity?.isAuthorized() == false) {
+        staged?.close()
+        throw DocumentDownloadException(DocumentDownloadProblem.AUTHENTICATION)
     }
 }

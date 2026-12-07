@@ -1,6 +1,8 @@
 package dev.junta.firmamobile.browser.download
 
+import dev.junta.firmamobile.certificate.CertificateSession
 import dev.junta.firmamobile.certificate.CertificateSummary
+import java.net.URI
 import dev.junta.firmamobile.certificate.UnlockedIdentity
 import java.net.InetAddress
 import java.time.Instant
@@ -239,6 +241,150 @@ class DocumentDownloadTransportTest {
             assertEquals("CN=Synthetic Holder", (request.handshake!!.peerCertificates.first() as java.security.cert.X509Certificate).subjectX500Principal.name)
         }
     }
+    @Test fun sameHostDifferentPortRedirectCannotPresentClientCertificate() =
+        twoEndpointTlsFixture("download.example", requireForeignCert = true) { source, foreign, transport, directory, client ->
+            val start = "https://download.example:${source.port}"
+            val next = "https://download.example:${foreign.port}"
+            source.enqueue(MockResponse.Builder().code(302).addHeader("Location", "$next/receipt").build())
+            foreign.enqueue(MockResponse.Builder().code(200).body("%PDF-should-not-arrive").build())
+            val plan = tlsPlan(start, source.port, client)
+            assertThrows(DocumentDownloadException::class.java) {
+                runBlocking { transport.fetch(plan, directory) }
+            }
+            assertNotNull(source.takeRequest(1, TimeUnit.SECONDS)?.handshake?.peerCertificates?.firstOrNull())
+            assertEquals(0, foreign.requestCount)
+            assertTrue(directory.listFiles().orEmpty().isEmpty())
+        }
+
+    @Test fun crossHostRedirectCannotPresentClientCertificate() =
+        twoEndpointTlsFixture("other.example", requireForeignCert = true) { source, foreign, transport, directory, client ->
+            val start = "https://download.example:${source.port}"
+            val next = "https://other.example:${foreign.port}"
+            source.enqueue(MockResponse.Builder().code(302).addHeader("Location", "$next/receipt").build())
+            foreign.enqueue(MockResponse.Builder().code(200).body("%PDF-should-not-arrive").build())
+            val plan = tlsPlan(start, source.port, client)
+            assertThrows(DocumentDownloadException::class.java) {
+                runBlocking { transport.fetch(plan, directory) }
+            }
+            assertNotNull(source.takeRequest(1, TimeUnit.SECONDS)?.handshake?.peerCertificates?.firstOrNull())
+            assertEquals(0, foreign.requestCount)
+            assertTrue(directory.listFiles().orEmpty().isEmpty())
+        }
+
+    @Test fun redirectBackNeverReactivatesCertificateEvenWhenOriginalEndpointSolicitsIt() =
+        twoEndpointTlsFixture("other.example") { source, foreign, transport, directory, client ->
+            val start = "https://download.example:${source.port}"
+            val next = "https://other.example:${foreign.port}"
+            source.enqueue(MockResponse.Builder().code(302).addHeader("Location", "$next/bounce").build())
+            foreign.enqueue(MockResponse.Builder().code(302).addHeader("Location", "$start/receipt").build())
+            source.enqueue(MockResponse.Builder().code(200).body("%PDF-should-not-arrive").build())
+            val plan = tlsPlan(start, source.port, client)
+            assertThrows(DocumentDownloadException::class.java) {
+                runBlocking { transport.fetch(plan, directory) }
+            }
+            assertNotNull(source.takeRequest(1, TimeUnit.SECONDS)?.handshake?.peerCertificates?.firstOrNull())
+            assertTrue(checkNotNull(foreign.takeRequest(1, TimeUnit.SECONDS)).handshake!!.peerCertificates.isEmpty())
+            assertEquals(1, source.requestCount)
+            assertEquals(1, foreign.requestCount)
+            assertTrue(directory.listFiles().orEmpty().isEmpty())
+        }
+
+    @Test fun sessionLockDuringActiveTransferCancelsCallAndDeletesPartialFile() {
+        val client = HeldCertificate.Builder().commonName("Synthetic Holder").build()
+        mtlsFixture(client) { f ->
+            val session = CertificateSession()
+            val identity = identity(client)
+            session.unlock(identity)
+            val target = URI("https://download.example/download")
+            val transfer = DownloadTransferAuthorization(target, "GET")
+            val registration = session.observeGeneration(session.currentGeneration(), transfer::close)
+            val plan = f.plan(identity = ClientTlsIdentity("download.example", transfer = transfer) {
+                session.identityForSigning()
+            })
+            f.server.enqueue(MockResponse.Builder().code(200).addHeader("Content-Type", "application/pdf")
+                .body("%PDF-" + "x".repeat(64 * 1024)).build())
+            val partial = CompletableDeferred<Long>()
+            val release = CountDownLatch(1)
+            try {
+                runBlocking {
+                    val task = async {
+                        runCatching {
+                            f.transport.fetch(plan, f.directory) { count ->
+                                if (partial.complete(count)) check(release.await(10, TimeUnit.SECONDS))
+                            }
+                        }
+                    }
+                    try {
+                        withTimeout(10_000) { partial.await() }
+                        session.lock()
+                        session.unlock(identity)
+                        assertTrue(transfer.isClosed())
+                    } finally {
+                        release.countDown()
+                    }
+                    val result = withTimeout(10_000) { task.await() }
+                    result.getOrNull()?.close()
+                    assertTrue(result.isFailure)
+                }
+                assertTrue(f.dispatcher.executorService.awaitTermination(10, TimeUnit.SECONDS))
+                assertEquals(1, f.server.requestCount)
+                assertTrue(f.directory.listFiles().orEmpty().isEmpty())
+            } finally {
+                release.countDown()
+                registration.close()
+                plan.discard()
+            }
+        }
+    }
+
+    private fun tlsPlan(origin: String, port: Int, client: HeldCertificate): DocumentDownloadPlan =
+        checkNotNull(DocumentDownloadPlan.create(
+            "$origin/page", "$origin/download", "receipt.pdf", "application/pdf", -1, "Fixture",
+            clientIdentity = ClientTlsIdentity("download.example", port) { identity(client) },
+        ))
+
+    /** Real independent ports, no interceptor rewriting the TLS destination. */
+    private fun twoEndpointTlsFixture(
+        otherHost: String,
+        requireForeignCert: Boolean = false,
+        block: (MockWebServer, MockWebServer, DocumentDownloadTransport, java.io.File, HeldCertificate) -> Unit,
+    ) {
+        val client = HeldCertificate.Builder().commonName("Synthetic Holder").build()
+        val builder = HeldCertificate.Builder().commonName("download.example")
+            .addSubjectAlternativeName("download.example")
+        if (otherHost != "download.example") builder.addSubjectAlternativeName(otherHost)
+        val certificate = builder.build()
+        val served = HandshakeCertificates.Builder().heldCertificate(certificate)
+            .addTrustedCertificate(client.certificate).build()
+        val trusted = HandshakeCertificates.Builder().addTrustedCertificate(certificate.certificate).build()
+        val source = MockWebServer()
+        val foreign = MockWebServer()
+        val directory = Files.createTempDirectory("two-endpoint-tls-").toFile()
+        try {
+            source.useHttps(served.sslSocketFactory())
+            foreign.useHttps(served.sslSocketFactory())
+            source.requireClientAuth()
+            if (requireForeignCert) foreign.requireClientAuth()
+            source.start(InetAddress.getByName("127.0.0.1"), 0)
+            foreign.start(InetAddress.getByName("127.0.0.1"), 0)
+            val dns = object : Dns {
+                override fun lookup(hostname: String): List<InetAddress> =
+                    listOf(InetAddress.getByName("127.0.0.1"))
+            }
+            val transport = DocumentDownloadTransport(
+                dns = dns,
+                clientBuilder = { OkHttpClient.Builder().sslSocketFactory(trusted.sslSocketFactory(), trusted.trustManager) },
+                trustManager = { trusted.trustManager },
+                admit = { it.isHttps && it.host in setOf("download.example", otherHost) },
+            )
+            block(source, foreign, transport, directory, client)
+        } finally {
+            source.close()
+            foreign.close()
+            directory.deleteRecursively()
+        }
+    }
+
     @Test fun lockedCertificateSessionFailsInsteadOfSendingWithoutIt() {
         val client = HeldCertificate.Builder().commonName("Synthetic Holder").build()
         mtlsFixture(client) { f ->

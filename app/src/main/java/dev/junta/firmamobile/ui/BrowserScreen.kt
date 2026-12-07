@@ -396,12 +396,23 @@ fun BrowserScreen(
             },
             onPrompt = { interactivePrompt = it },
             onProblem = { interactiveProblem = it },
-        )
+        ).also { controller ->
+            val app = context.applicationContext as? dev.junta.firmamobile.JuntaFirmaApplication
+            app?.let {
+                controller.bindCertificateSession(it.certificateSession) { revoke ->
+                    if (android.os.Looper.myLooper() == mainHandler.looper) revoke()
+                    else mainHandler.post { revoke() }
+                }
+            }
+        }
     }
     LaunchedEffect(certificateState, certificatePanelVisible) {
         interactiveClientAuth.refreshIdentity()
     }
     LaunchedEffect(clientCertPreferenceState) {
+        if (clientCertPreferenceState != ClientCertPreferenceBarrierState.IDLE) {
+            interactiveClientAuth.revokeDownloadLease()
+        }
         // Another process-scoped clear may supersede this callback. Once the
         // platform settles, an old preservation flag cannot escape its barrier.
         if (clientCertPreferenceState != ClientCertPreferenceBarrierState.CLEARING) {
@@ -652,13 +663,16 @@ fun BrowserScreen(
         }
     }
 
-    fun advanceNavigationEpoch() {
+    fun advanceNavigationEpoch(nextUrl: String? = null) {
         nativeDocumentGate.invalidate()
         closePopup()
         nativeRetrieval.invalidate()
         nativeAfirma.invalidate()
         nativeFallback.invalidate()
-        interactiveClientAuth.cancelPending()
+        check(navigationEpoch.longValue != Long.MAX_VALUE)
+        interactiveClientAuth.onNavigation(
+            webViewRef.get(), navigationEpoch.longValue, navigationEpoch.longValue + 1, nextUrl,
+        )
         bridgeAttachmentLease.current()?.abandonMiniAppletRequests()
         cancelNativePreparation()
         nativeAdmission.clear()
@@ -666,7 +680,6 @@ fun BrowserScreen(
         nativeRetrievalSource.set(null)
         val retiredEpoch = navigationEpoch.longValue
         afirmaRelayStore.invalidate(retiredEpoch)
-        check(navigationEpoch.longValue != Long.MAX_VALUE)
         navigationEpoch.longValue++
         onNavigationEpochChanged(navigationEpoch.longValue)
     }
@@ -1034,6 +1047,9 @@ fun BrowserScreen(
                 val continuingConfirmedClientAuth =
                     inPlaceHandler?.hasProceeded() == true && inPlaceHandler.isAuthFlowUrl(url)
                 if (continuingConfirmedClientAuth) {
+                    interactiveClientAuth.onNavigation(
+                        webViewRef.get(), navigationEpoch.longValue, navigationEpoch.longValue, url,
+                    )
                     pageLoading = true
                     browserError = null
                     blockedReason = null
@@ -1053,7 +1069,7 @@ fun BrowserScreen(
                     pendingRequest = null
                     abandonClientAuth()
                 }
-                advanceNavigationEpoch()
+                advanceNavigationEpoch(url)
                 onCancelSigning(SigningCancelReason.NAVIGATION, null)
             }
 
@@ -1463,6 +1479,11 @@ fun BrowserScreen(
                             },
                             launch = onDocumentDownload,
                         )
+                        webView.setDocumentDownloadClientIdentity { target, method ->
+                            interactiveClientAuth.downloadIdentity(webView, navigationEpoch.longValue, target, method) {
+                                clientCertPreferenceCoordinator.state.value == ClientCertPreferenceBarrierState.IDLE
+                            }
+                        }
                         webView.setPopupListeners(
                             create = popupRequest@{ owner, _, userGesture, message ->
                                 val isForegroundOwner = owner === webViewRef.get() &&
@@ -1860,9 +1881,11 @@ fun BrowserScreen(
                             // and only after the WebView itself has validated and presented it.
                             val certificateHost = tlsGrant.authorized.target.host
                             val certificatePort = tlsGrant.authorized.target.port
-                            webView.setDocumentDownloadClientIdentity { host ->
-                                if (certificateHost != null && host.equals(certificateHost, ignoreCase = true) &&
-                                    (certificatePort == -1 || certificatePort == 443)
+                            webView.setDocumentDownloadClientIdentity { target, _ ->
+                                val host = target.host ?: return@setDocumentDownloadClientIdentity null
+                                val standardPort = target.port == -1 || target.port == 443
+                                val confirmedPort = certificatePort == -1 || certificatePort == 443
+                                if (host.equals(certificateHost, ignoreCase = true) && standardPort && confirmedPort
                                 ) {
                                     dev.junta.firmamobile.browser.download.ClientTlsIdentity(host) {
                                         clientCertificateIdentityProvider()
@@ -1942,6 +1965,7 @@ fun BrowserScreen(
                             interactiveClientAuth.cancelPending()
                             val retiredEpoch = navigationEpoch.longValue
                             afirmaRelayStore.invalidate(retiredEpoch)
+                            interactiveClientAuth.revokeDownloadLease()
                             normalClientRef.set(null)
                             onWebViewChanged(null)
                         }
