@@ -5,7 +5,21 @@ import dev.junta.firmamobile.catalog.PortalId
 import dev.junta.firmamobile.catalog.PortalLaunchTarget
 import dev.junta.firmamobile.profile.ProfileId
 
-internal enum class CatalogSmokeOperation { OPEN, INSPECT }
+internal enum class CatalogSmokeOperation {
+    OPEN,
+    INSPECT,
+    ;
+
+    companion object {
+        // Only the two ASCII protocol words; never uppercase or log unchecked broadcast extras.
+        fun parse(wire: String?): CatalogSmokeOperation? = entries.firstOrNull { operation ->
+            wire != null && operation.name.length == wire.length &&
+                operation.name.indices.all { i ->
+                    wire[i] == operation.name[i] || wire[i] == operation.name[i].lowercaseChar()
+                }
+        }
+    }
+}
 
 internal enum class CatalogSmokeResultCode {
     INVALID_REQUEST,
@@ -42,14 +56,10 @@ internal class CatalogSmokeController(
     private val adapterIdForProfile: (ProfileId) -> String?,
 ) {
     fun execute(request: CatalogSmokeRequest): CatalogSmokeOutcome {
-        val runId = request.runId?.takeIf(RUN_ID::matches)
-            ?: return invalid(request.runId)
+        val runId = request.runId?.takeIf(RUN_ID::matches) ?: return invalid(null)
         val portalId = request.portalId?.let { raw -> runCatching { PortalId(raw) }.getOrNull() }
             ?: return invalid(runId)
-        val operation = request.operation
-            ?.uppercase()
-            ?.let { raw -> runCatching { CatalogSmokeOperation.valueOf(raw) }.getOrNull() }
-            ?: return invalid(runId, portalId)
+        val operation = CatalogSmokeOperation.parse(request.operation) ?: return invalid(runId, portalId)
         val portal = repository.portals().singleOrNull { it.portalId == portalId }
             ?: return CatalogSmokeOutcome(
                 runId = runId,
@@ -91,7 +101,7 @@ internal class CatalogSmokeController(
     }
 
     private fun invalid(runId: String?, portalId: PortalId? = null) = CatalogSmokeOutcome(
-        runId = runId?.takeIf(RUN_ID::matches),
+        runId = runId,
         portalId = portalId,
         profileId = null,
         adapterId = null,

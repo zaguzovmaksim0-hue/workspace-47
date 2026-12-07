@@ -59,15 +59,27 @@ def _regular(path):
         raise ValueError("expected a regular non-symlink source file")
 
 
+def _directory(root, relative):
+    root = Path(root).resolve()
+    directory = root / relative
+    if directory.resolve() != directory:
+        raise ValueError("linked shim directory")
+    return directory
+
+
 def _read_parts(root):
-    directory = Path(root) / "config/afirma_shim"
+    directory = _directory(root, "config/afirma_shim")
     if directory.is_symlink() or not directory.is_dir():
         raise ValueError("missing or linked source directory")
     manifest = directory / "manifest.json"
     _regular(manifest)
     if manifest.stat().st_size > 8192:
         raise ValueError("manifest is too large")
-    specification = json.loads(manifest.read_text(encoding="utf-8"), object_pairs_hook=_object)
+    with manifest.open("rb") as stream:
+        manifest_bytes = stream.read(8193)
+    if len(manifest_bytes) > 8192:
+        raise ValueError("manifest is too large")
+    specification = json.loads(manifest_bytes.decode("utf-8"), object_pairs_hook=_object)
     if not isinstance(specification, dict) or set(specification) != {"format", "parts"}:
         raise ValueError("invalid manifest shape")
     if type(specification["format"]) is not int or specification["format"] != 1:
@@ -89,7 +101,8 @@ def _read_parts(root):
         size = path.stat().st_size
         if size == 0 or size > MAX_SOURCE_BYTES - total_bytes:
             raise ValueError("source size outside bounds")
-        data = path.read_bytes()
+        with path.open("rb") as stream:
+            data = stream.read(size + 1)
         if len(data) != size:
             raise ValueError("source changed while reading")
         try:
@@ -98,6 +111,8 @@ def _read_parts(root):
             raise ValueError("source must be UTF-8") from error
         if "\r" in text or not text.endswith("\n"):
             raise ValueError("source must use LF with a final newline")
+        if not text.strip() or "\0" in text:
+            raise ValueError("empty or corrupted JavaScript fragment")
         total_bytes += len(data)
         parts.append(data)
     combined = b"".join(parts)
@@ -114,25 +129,32 @@ def synchronize(root, *, write=False):
     parts = _read_parts(root)
     if len(parts) != RESOURCE_RANGES[-1][2]:
         raise ValueError("unexpected packaged source count")
-    raw = Path(root) / RAW
+    raw = _directory(root, RAW)
     expected = {name for name, _, _ in RESOURCE_RANGES}
     if {p.name for p in raw.glob("afirma_shim*.js")} - expected:
         raise ValueError("unlisted packaged shim fragment")
-    changed = False
+    # A bad later slot must not leave the earlier packaged modules half updated.
+    pending = []
     for name, start, end in RESOURCE_RANGES:
-        changed = _synchronize_output(raw / name, b"".join(parts[start:end]), write=write) or changed
-    return changed
-
-
-def _synchronize_output(output, combined, *, write):
-    if output.is_symlink():
-        raise ValueError("output must not be a symlink")
-    if output.exists():
-        _regular(output)
-        if output.read_bytes() == combined:
-            return False
-    if not write:
+        output = raw / name
+        combined = b"".join(parts[start:end])
+        if output.is_symlink():
+            raise ValueError("output must not be a symlink")
+        if output.exists():
+            _regular(output)
+            if output.stat().st_size == len(combined):
+                with output.open("rb") as stream:
+                    if stream.read(len(combined) + 1) == combined:
+                        continue
+        pending.append((output, combined))
+    if pending and not write:
         raise ValueError("packaged shim is stale; run tools/generate_afirma_shim.py --write")
+    for output, combined in pending:
+        _replace_output(output, combined)
+    return bool(pending)
+
+
+def _replace_output(output, combined):
     mode = stat.S_IMODE(output.stat().st_mode) if output.exists() else 0o644
     output.parent.mkdir(parents=True, exist_ok=True)
     descriptor, name = tempfile.mkstemp(prefix=".afirma-shim-", dir=output.parent)
@@ -148,7 +170,6 @@ def _synchronize_output(output, combined, *, write):
         os.replace(temporary, output)
     finally:
         temporary.unlink(missing_ok=True)
-    return True
 
 
 def main():

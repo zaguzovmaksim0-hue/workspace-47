@@ -506,7 +506,7 @@ def enumerate_directory(fetcher: inventory.Fetcher, kind: str, snapshot_date: st
         raise PagLocalDirectoryError("source fetch must be exactly one non-redirected GET")
     if result.status != 200:
         raise PagLocalDirectoryError(f"source returned HTTP status {result.status}")
-    if result.content_type not in {"text/html", "application/xhtml+xml"}:
+    if not inventory.is_html_media_type(result.content_type):
         raise PagLocalDirectoryError("source is not HTML")
     if len(result.body) > MAX_SOURCE_BYTES:
         raise PagLocalDirectoryError("source body exceeded the fixed limit")

@@ -1203,6 +1203,21 @@ def scan_inventory(inventory: InventoryInput, fetcher: Fetcher, limits: ScanLimi
     return sorted(records, key=lambda item: (str(item["seed_id"]), str(item["entry_url"])))
 
 
+def unique_json_object(pairs):
+    """Identifiers and evidence must not depend on which duplicate key wins."""
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise InventoryError("duplicate key in inventory JSON")
+        result[key] = value
+    return result
+
+
+def is_html_media_type(value: str) -> bool:
+    media_type = value.partition(";")[0].strip().lower()
+    return media_type in {"text/html", "application/xhtml+xml"}
+
+
 def _load_json(path: Path, max_bytes: int) -> object:
     if path.is_symlink():
         raise InventoryError("input must be a regular non-symlink file")
@@ -1212,8 +1227,12 @@ def _load_json(path: Path, max_bytes: int) -> object:
     if resolved.stat().st_size > max_bytes:
         raise InventoryError("input exceeded the configured size limit")
     try:
-        return json.loads(resolved.read_text(encoding="utf-8"))
-    except (UnicodeError, json.JSONDecodeError) as exc:
+        with resolved.open("rb") as stream:
+            payload = stream.read(max_bytes + 1)
+        if len(payload) > max_bytes:
+            raise InventoryError("input exceeded the configured size limit")
+        return json.loads(payload.decode("utf-8"), object_pairs_hook=unique_json_object)
+    except (UnicodeError, json.JSONDecodeError, RecursionError) as exc:
         raise InventoryError("input is not valid UTF-8 JSON") from exc
 
 
@@ -1222,7 +1241,7 @@ def load_inventory(path: Path) -> InventoryInput:
     if not isinstance(raw, dict):
         raise InventoryError("inventory input root must be an object")
     _require_exact_keys(raw, ROOT_KEYS, "inventory root")
-    if raw["schema_version"] != SCHEMA_VERSION:
+    if type(raw["schema_version"]) is not int or raw["schema_version"] != SCHEMA_VERSION:
         raise InventoryError("unsupported inventory schema_version")
     snapshot_id = _require_string(raw["snapshot_id"], "snapshot_id")
     if not SEED_ID_RE.fullmatch(snapshot_id):
@@ -1310,7 +1329,7 @@ def load_inventory(path: Path) -> InventoryInput:
 
 
 def write_jsonl_atomic(path: Path, records: Sequence[Mapping[str, object]]) -> None:
-    if path.exists() and path.is_symlink():
+    if path.is_symlink():
         raise InventoryError("output path must not be a symlink")
     parent = path.parent.resolve(strict=True)
     if not parent.is_dir():

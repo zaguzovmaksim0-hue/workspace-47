@@ -222,9 +222,12 @@ def parse_directory_html(html: str) -> tuple[DirectoryAnchor, ...]:
         raise CcaaDirectoryError("directory HTML could not be parsed safely") from exc
 
     source_labels = [anchor.source_label for anchor in anchors]
-    duplicates = sorted(
-        {label for label in source_labels if source_labels.count(label) > 1}
-    )
+    seen: set[str] = set()
+    duplicates: set[str] = set()
+    for label in source_labels:
+        if label in seen:
+            duplicates.add(label)
+        seen.add(label)
     unknown = sorted(set(source_labels) - EXPECTED_SOURCE_LABELS)
     missing = sorted(EXPECTED_SOURCE_LABELS - set(source_labels))
     if duplicates or unknown or missing or len(anchors) != len(SOURCE_LABEL_ORDER):
@@ -367,7 +370,7 @@ def enumerate_directory(
         raise CcaaDirectoryError("source fetch must be exactly one non-redirected GET")
     if result.status != 200:
         raise CcaaDirectoryError(f"source returned HTTP status {result.status}")
-    if result.content_type not in {"text/html", "application/xhtml+xml"}:
+    if not inventory.is_html_media_type(result.content_type):
         raise CcaaDirectoryError("source is not HTML")
     if len(result.body) > MAX_SOURCE_BYTES:
         raise CcaaDirectoryError("source body exceeded the fixed limit")
