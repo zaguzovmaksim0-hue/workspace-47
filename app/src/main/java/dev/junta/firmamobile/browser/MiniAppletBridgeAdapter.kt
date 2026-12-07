@@ -1,8 +1,6 @@
 package dev.junta.firmamobile.browser
 
 import android.net.Uri
-import android.util.JsonReader
-import android.util.JsonToken
 import dev.junta.firmamobile.profile.Capability
 import dev.junta.firmamobile.profile.CompatibilityStatus
 import dev.junta.firmamobile.profile.ExactOrigin
@@ -49,7 +47,6 @@ import dev.junta.firmamobile.signing.ProtocolInputAdapter
 import dev.junta.firmamobile.signing.AccedaPadesAdapter
 import dev.junta.firmamobile.signing.UgrCadesDetachedAdapter
 import dev.junta.firmamobile.signing.XuntaPadesTriPhaseAdapter
-import java.io.StringReader
 import java.net.URI
 import java.time.Clock
 import java.util.Base64
@@ -131,13 +128,9 @@ internal class ProfileMiniAppletBridgeAdapter(
         if (rawMessage.length > WebMessageProtocol.MAX_MESSAGE_CHARS) {
             return MiniAppletBridgeRouteResult.NotApplicable
         }
-        val streamedKeys = rawMessage.uniqueTopLevelKeys()
-        val json = try {
-            JSONObject(rawMessage)
-        } catch (_: Exception) {
-            return MiniAppletBridgeRouteResult.NotApplicable
-        }
-        val messageType = json.optString(TYPE_FIELD)
+        val envelope = FlatBridgeEnvelope.read(rawMessage)
+        val json = envelope.fields
+        val messageType = json.strictString(TYPE_FIELD)
         if (messageType != TYPE_MINIAPPLET_SIGN && messageType != TYPE_MINIAPPLET_CANCEL) {
             return MiniAppletBridgeRouteResult.NotApplicable
         }
@@ -150,9 +143,8 @@ internal class ProfileMiniAppletBridgeAdapter(
         } else {
             SIGN_KEYS
         }
-        if (streamedKeys == null || json.keySet() != streamedKeys ||
-            streamedKeys != requiredKeys
-        ) {
+        if (!envelope.valid) return MiniAppletBridgeRouteResult.Rejected(null, SigningErrorCode.INVALID_REQUEST)
+        if (json.keySet() != requiredKeys) {
             return MiniAppletBridgeRouteResult.Rejected(requestId, SigningErrorCode.INVALID_REQUEST)
         }
         if (!isMainFrame) {
@@ -850,23 +842,6 @@ internal class ProfileMiniAppletBridgeAdapter(
                 ),
             ),
         )
-    }
-
-    private fun String.uniqueTopLevelKeys(): Set<String>? = try {
-        JsonReader(StringReader(this)).use { reader ->
-            reader.isLenient = false
-            val names = linkedSetOf<String>()
-            reader.beginObject()
-            while (reader.hasNext()) {
-                if (!names.add(reader.nextName())) return null
-                reader.skipValue()
-            }
-            reader.endObject()
-            if (reader.peek() != JsonToken.END_DOCUMENT) return null
-            names
-        }
-    } catch (_: Exception) {
-        null
     }
 
     private fun JSONObject.strictUuid(name: String): UUID? {
@@ -2045,8 +2020,7 @@ class MiniAppletReplyChannel internal constructor(
             }
             require(certificateDer.size <= MAX_CERTIFICATE_BYTES)
             val certificateBase64 = Base64.getEncoder().encodeToString(certificateDer)
-            postMessage(encoder.encodeSuccess(requestId, signatureBase64, certificateBase64))
-            true
+            postIfCurrent(encoder.encodeSuccess(requestId, signatureBase64, certificateBase64))
         } catch (_: Exception) {
             false
         } finally {
@@ -2063,13 +2037,18 @@ class MiniAppletReplyChannel internal constructor(
             return false
         }
         return try {
-            postMessage(encoder.encodeError(requestId, code))
-            true
+            postIfCurrent(encoder.encodeError(requestId, code))
         } catch (_: Exception) {
             false
         } finally {
             onTerminal()
         }
+    }
+
+    private fun postIfCurrent(encoded: String): Boolean {
+        if (!canDeliver()) return false
+        postMessage(encoded)
+        return true
     }
 
     override fun abandon(): Boolean {

@@ -46,6 +46,8 @@ class WebMessageRouter(
         nativeUriOnly: Boolean,
     ): WebMessageRouteResult = when {
         !isMainFrame -> WebMessageRouteResult.Rejected(parsed.requestId, ERROR_NOT_MAIN_FRAME)
+        nativeUriOnly && parsed.documentId == null ->
+            WebMessageRouteResult.Rejected(parsed.requestId, WebMessageErrorCode.INVALID_DOCUMENT_ID.name)
         nativeUriOnly -> {
             val canonical = NativeAfirmaNavigation.extract(parsed.uri)
             if (canonical == null) {
