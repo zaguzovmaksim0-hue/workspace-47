@@ -157,6 +157,8 @@ class _AgeDirectoryParser(HTMLParser):
             self._button_open = True
             self._button_text = []
         elif tag == "a" and self._card_depth is not None:
+            if sum(key == "href" for key, _ in attrs_list) > 1:
+                raise InventoryError("ambiguous AGE directory card href")
             href = attrs.get("href")
             if href is not None:
                 self._card_hrefs.append(href)
@@ -244,6 +246,9 @@ def _fallback_origin(raw_url: str, institution_name: str) -> str:
 
 
 def _sanitize_card_href(href: str, institution_name: str) -> tuple[str, str]:
+    if (not href or href.startswith(("#", "?"))
+            or any(c.isspace() or ord(c) < 0x20 or 0x7F <= ord(c) <= 0x9F for c in href)):
+        raise InventoryError("AGE card link must identify a destination")
     resolved = urljoin(SOURCE_URL, href)
     parts = urlsplit(resolved)
     if parts.query or parts.fragment or ";" in parts.path:
