@@ -17,10 +17,11 @@ class BrowserPopupTransport private constructor(
 
     internal fun prepareDownloads(epoch: Long, currentEpoch: () -> Long?) {
         val opener = parent?.takeIf { message != null && downloadProvenance == null } ?: return
-        val origin = PopupDownloadProvenance.exactOrigin(opener.url.orEmpty()) ?: return
+        val openerPage = opener.url.orEmpty()
+        val origin = PopupDownloadProvenance.exactOrigin(openerPage) ?: return
         downloadProvenance = PopupDownloadProvenance(origin, epoch)
         downloadEpoch = {
-            currentEpoch().takeIf { PopupDownloadProvenance.exactOrigin(opener.url.orEmpty()) == origin }
+            currentEpoch().takeIf { opener.url == openerPage }
         }
     }
 

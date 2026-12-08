@@ -128,6 +128,8 @@ internal class BrowserDownloadCapture(private val view: WebView) {
         if (pageUrl != null && pageUrl.substringBefore('#') != "about:blank") invalidatePopup()
         val source = resolveBrowserDownloadSource(pageUrl, evidence.methodOf(raw)) { consumePopup(raw) }
             ?: run { notice(R.string.document_download_unsupported); return false }
+        // Popup provenance proves only GET and the exact origin, not a TLS grant.
+        // identityFor still consults this child view's own independently authorized provider.
         val page = source.page
         fun guessedName() = suggestedName(raw, disposition, mimeType)
         return when (selectBrowserDownloadRoute(raw, source.method)) {

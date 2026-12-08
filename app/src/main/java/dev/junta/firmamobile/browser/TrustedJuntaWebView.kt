@@ -39,6 +39,7 @@ class TrustedJuntaWebView(context: Context) : WebView(context) {
     internal fun beginNativeRelease(): Boolean {
         if (nativeReleaseScheduled || isNativeReleased) return false
         nativeReleaseScheduled = true
+        downloads.invalidatePopup()
         return true
     }
 
@@ -57,7 +58,7 @@ class TrustedJuntaWebView(context: Context) : WebView(context) {
     }
 
     init {
-        configureSettings()
+        settings.configureTrustedBrowserSettings()
         webAuthnEngineState = NativeWebAuthnSupport.configure(settings)
         webChromeClient = chrome
         CookieManager.getInstance().apply {
@@ -108,24 +109,23 @@ class TrustedJuntaWebView(context: Context) : WebView(context) {
     fun setFileChooserListener(listener: (WebView, android.webkit.ValueCallback<Array<android.net.Uri>>, android.webkit.WebChromeClient.FileChooserParams) -> Boolean) {
         chrome.fileChooser = listener
     }
+}
 
-    @Suppress("DEPRECATION")
-    private fun configureSettings() {
-        settings.apply {
-            javaScriptEnabled = true
-            domStorageEnabled = true
-            useWideViewPort = true
-            loadWithOverviewMode = true
-            safeBrowsingEnabled = true
-            mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
-            allowFileAccess = false
-            allowContentAccess = false
-            allowFileAccessFromFileURLs = false
-            allowUniversalAccessFromFileURLs = false
-            javaScriptCanOpenWindowsAutomatically = false
-            setSupportMultipleWindows(false)
-            setGeolocationEnabled(false)
-            mediaPlaybackRequiresUserGesture = true
-        }
-    }
+@SuppressLint("SetJavaScriptEnabled")
+@Suppress("DEPRECATION")
+private fun WebSettings.configureTrustedBrowserSettings() {
+    javaScriptEnabled = true
+    domStorageEnabled = true
+    useWideViewPort = true
+    loadWithOverviewMode = true
+    safeBrowsingEnabled = true
+    mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+    allowFileAccess = false
+    allowContentAccess = false
+    allowFileAccessFromFileURLs = false
+    allowUniversalAccessFromFileURLs = false
+    javaScriptCanOpenWindowsAutomatically = false
+    setSupportMultipleWindows(false)
+    setGeolocationEnabled(false)
+    mediaPlaybackRequiresUserGesture = true
 }

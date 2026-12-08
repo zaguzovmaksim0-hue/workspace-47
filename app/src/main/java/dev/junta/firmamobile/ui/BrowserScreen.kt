@@ -1224,6 +1224,7 @@ fun BrowserScreen(
                 val continuingConfirmedClientAuth =
                     inPlaceHandler?.hasProceeded() == true && inPlaceHandler.isAuthFlowUrl(url)
                 if (continuingConfirmedClientAuth) {
+                    closePopup()
                     interactiveClientAuth.onNavigation(
                         webViewRef.get(), navigationEpoch.longValue, navigationEpoch.longValue, url,
                     )
@@ -1540,11 +1541,12 @@ fun BrowserScreen(
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_PAUSE && activePopup?.requiresConfirmation == true) closePopup()
             if (event == Lifecycle.Event.ON_STOP) {
-                popupTransport?.invalidateDownloads()
-                activePopup?.transport?.invalidateDownloads()
                 wasBackgrounded = true
                 val expectedReturn = popupStack.externalReturn.onStop(currentMayRetainExternalReturn)
-                if (!expectedReturn) closePopup()
+                if (!expectedReturn) {
+                    popupTransport?.invalidateDownloads()
+                    closePopup()
+                }
                 cancelNativePreparation()
                 nativeSave.onBackground(expectedReturn)
                 nativeRetrieval.onBackground()
@@ -1571,6 +1573,10 @@ fun BrowserScreen(
                 // the same decision regardless of lifecycle callback order.
                 val returnStillValid = popupStack.externalReturn.onStart(currentConsumeExternalReturn)
                 if (!returnStillValid) nativeSave.invalidate()
+                if (!returnStillValid) {
+                    popupTransport?.invalidateDownloads()
+                    closePopup()
+                }
                 nativeRetrieval.onForeground()
                 nativeAfirma.onForeground(returnStillValid)
                 interactiveClientAuth.onForeground(returnStillValid)
@@ -1808,10 +1814,13 @@ fun BrowserScreen(
                                 ) {
                                     popupLease.release(token)
                                     transfer.cancel()
-                                    return@popupRequest false
+                                    // The null handoff has already completed Chromium's message.
+                                    return@popupRequest true
                                 }
                                 transfer.prepareDownloads(navigationEpoch.longValue) {
-                                    navigationEpoch.longValue.takeIf { popupLease.isCurrent(token) }
+                                    navigationEpoch.longValue.takeIf {
+                                        popupLease.isCurrent(token) && popupStack.isTop(token)
+                                    }
                                 }
                                 activePopup = BrowserPopupState(
                                     token, URI("https", null, page.host, page.port, null, null, null), transfer, frame,
