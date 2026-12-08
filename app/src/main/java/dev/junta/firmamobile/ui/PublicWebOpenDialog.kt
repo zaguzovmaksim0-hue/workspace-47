@@ -1,10 +1,7 @@
 package dev.junta.firmamobile.ui
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -17,14 +14,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.SecureFlagPolicy
 import dev.junta.firmamobile.R
 import dev.junta.firmamobile.browser.PublicBrowserAddress
 import java.net.URI
 
-/** The address is transient UI input, not a persisted catalog/trust entry. */
+/** Transient user input: neither revealing the host nor expanding details grants any permission. */
 @Composable
 internal fun PublicWebOpenDialog(onOpen: (URI) -> Unit, onDismiss: () -> Unit) {
     var address by remember { mutableStateOf("") }
@@ -32,22 +28,22 @@ internal fun PublicWebOpenDialog(onOpen: (URI) -> Unit, onDismiss: () -> Unit) {
     val admitted = remember(submittedAddress) { PublicBrowserAddress.parseUserInput(submittedAddress) }
     val decision = rememberDialogDecision()
     val dismiss = { decision.deliver(onDismiss) }
-    AlertDialog(
+    AccessibleConsentDialog(
         onDismissRequest = dismiss,
         modifier = Modifier.testTag("public-web-open-dialog"),
         properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
         title = { Text(stringResource(R.string.public_web_open_title)) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(
-                    value = address, onValueChange = { address = it },
-                    modifier = Modifier.fillMaxWidth().testTag("public-web-address"),
-                    label = { Text(stringResource(R.string.public_web_address)) },
-                    placeholder = { Text("https://") },
-                    singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-                )
-                Text(stringResource(R.string.public_web_open_hint))
-            }
+            OutlinedTextField(
+                value = address, onValueChange = { address = it },
+                modifier = Modifier.fillMaxWidth().testTag("public-web-address"),
+                label = { Text(stringResource(R.string.wave12_handoff_address)) },
+                singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+            )
+            val host = ConsentDisplayText.host(admitted?.host)
+            Text(host?.let { stringResource(R.string.wave12_handoff_web_destination, it) }
+                ?: stringResource(R.string.wave12_handoff_web_prompt))
+            HandoffTechnicalDetails(stringResource(R.string.public_web_open_hint))
         },
         confirmButton = {
             TextButton(
@@ -55,13 +51,13 @@ internal fun PublicWebOpenDialog(onOpen: (URI) -> Unit, onDismiss: () -> Unit) {
                 onClick = {
                     if (admitted != null && address == submittedAddress) decision.deliver { onOpen(admitted) }
                 },
-                modifier = Modifier.testTag("public-web-open-confirm"),
-            ) {
-                Text(stringResource(R.string.public_browsing_open))
-            }
+                modifier = consentActionModifier(Modifier.testTag("public-web-open-confirm")),
+            ) { Text(stringResource(R.string.public_browsing_open)) }
         },
         dismissButton = {
-            TextButton(onClick = dismiss, enabled = decision.open) { Text(stringResource(R.string.cancel)) }
+            TextButton(onClick = dismiss, enabled = decision.open, modifier = consentActionModifier()) {
+                Text(stringResource(R.string.cancel))
+            }
         },
     )
 }

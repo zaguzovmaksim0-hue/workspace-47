@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave12_handoff_details">Xehetasun teknikoak</string>
+    <string name="wave12_handoff_hide">Ezkutatu xehetasun teknikoak</string>
+    <string name="wave12_handoff_phone">Telefonoaren aplikazioa irekiko da, zenbakia markatuta. Zuk erabakiko duzu deitu ala ez.</string>
+    <string name="wave12_handoff_email">Zirriborro bat irekiko da posta-aplikazioan. Zuk erabakiko duzu bidali ala ez.</string>
+    <string name="wave12_handoff_named">Esteka aplikazio honetan irekiko da: %1$s. Izapidearen datuak izan ditzake. Orri honek irekita jarraituko du.</string>
+    <string name="wave12_handoff_generic">Beste aplikazio bat irekiko da. Estekak izapidearen datuak izan ditzake. Orri honek irekita jarraituko du.</string>
+    <string name="wave12_handoff_web_alternative">Jarraitu webgunean: %1$s</string>
+    <string name="wave12_handoff_address">Webgunearen helbidea</string>
+    <string name="wave12_handoff_web_destination">Webgune hau irekiko da: %1$s. Orria irekitzeak ez du zure ziurtagiria erabiltzeko baimenik ematen.</string>
+    <string name="wave12_handoff_web_prompt">Idatzi edo itsatsi ireki nahi duzun orriaren helbidea.</string>
+</resources>

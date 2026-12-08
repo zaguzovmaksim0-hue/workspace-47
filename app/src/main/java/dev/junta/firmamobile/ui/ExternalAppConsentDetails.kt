@@ -49,4 +49,25 @@ internal class ExternalAppConsentDetails(
     val contactSubject = ConsentDisplayText.label(contactSubject)
     val fallbackHost = ConsentDisplayText.host(fallbackHost)?.takeIf { this.sourceHost != null }
     val canOpenApp = this.sourceHost != null && readableTarget
+
+    /** A label comes from the installed explicit package, never from a URI or its query. */
+    fun summary(installedLabel: String?): HandoffAppSummary {
+        val kind = when (scheme) {
+            "tel" -> HandoffAppKind.PHONE
+            "mailto" -> HandoffAppKind.EMAIL
+            else -> HandoffAppKind.OTHER
+        }
+        val name = ConsentDisplayText.label(installedLabel)?.trim()?.takeIf {
+            canOpenApp && kind == HandoffAppKind.OTHER && requestedPackage != null &&
+                it.length <= MAX_APP_NAME && it != requestedPackage && it.none { c -> c in ":/?#\\" }
+        }
+        return HandoffAppSummary(kind, name)
+    }
+
+    private companion object {
+        const val MAX_APP_NAME = 48
+    }
 }
+
+internal enum class HandoffAppKind { PHONE, EMAIL, OTHER }
+internal data class HandoffAppSummary(val kind: HandoffAppKind, val installedName: String?)

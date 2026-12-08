@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave12_handoff_details">Technical details</string>
+    <string name="wave12_handoff_hide">Hide technical details</string>
+    <string name="wave12_handoff_phone">Your phone app will open with the number ready. You decide whether to call.</string>
+    <string name="wave12_handoff_email">Your email app will open a draft. You decide whether to send it.</string>
+    <string name="wave12_handoff_named">The link will open in %1$s and may include information about your request. This page will stay open.</string>
+    <string name="wave12_handoff_generic">Another app will open a link that may include information about your request. This page will stay open.</string>
+    <string name="wave12_handoff_web_alternative">Continue on the website: %1$s</string>
+    <string name="wave12_handoff_address">Website address</string>
+    <string name="wave12_handoff_web_destination">You are about to open %1$s. Opening the page does not authorize the use of your certificate.</string>
+    <string name="wave12_handoff_web_prompt">Type or paste the address of the page you want to open.</string>
+</resources>

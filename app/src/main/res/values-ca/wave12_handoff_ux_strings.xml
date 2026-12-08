@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave12_handoff_details">Detalls tècnics</string>
+    <string name="wave12_handoff_hide">Amaga els detalls tècnics</string>
+    <string name="wave12_handoff_phone">S’obrirà el telèfon amb el número preparat. Tu decideixes si truques.</string>
+    <string name="wave12_handoff_email">S’obrirà un esborrany al correu. Tu decideixes si l’envies.</string>
+    <string name="wave12_handoff_named">L’enllaç s’obrirà amb %1$s i pot incloure dades del tràmit. Aquesta pàgina continuarà oberta.</string>
+    <string name="wave12_handoff_generic">S’obrirà una altra aplicació amb un enllaç que pot incloure dades del tràmit. Aquesta pàgina continuarà oberta.</string>
+    <string name="wave12_handoff_web_alternative">Continua al web: %1$s</string>
+    <string name="wave12_handoff_address">Adreça del lloc web</string>
+    <string name="wave12_handoff_web_destination">S’obrirà %1$s. Obrir la pàgina no autoritza l’ús del teu certificat.</string>
+    <string name="wave12_handoff_web_prompt">Escriu o enganxa l’adreça de la pàgina que vols obrir.</string>
+</resources>
