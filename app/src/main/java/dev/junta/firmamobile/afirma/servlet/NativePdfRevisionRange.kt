@@ -1,13 +1,13 @@
 package dev.junta.firmamobile.afirma.servlet
 
+import dev.junta.firmamobile.signing.PdfPreviewSource
+
 /** Checks revision byte layout; CMS/dictionary binding and authentication are external. */
 internal object NativePdfRevisionRange {
-    private val header = byteArrayOf(37, 80, 68, 70, 45)
     private val eof = byteArrayOf(37, 37, 69, 79, 70)
 
     fun revisionEnd(document: ByteArray, range: IntArray): Int? {
         if (document.size !in 5..NativeAfirmaLimits.PDF_OUTPUT_BYTES || range.size != 4) return null
-        for (i in header.indices) if (document[i] != header[i]) return null
         val start = range[1].toLong()
         val end = range[2].toLong()
         val remaining = range[3].toLong()
@@ -16,6 +16,8 @@ internal object NativePdfRevisionRange {
         val coveredEndLong = end + remaining
         if (coveredEndLong > document.size.toLong()) return null
         val first = start.toInt()
+        // The entire header must be covered by the signed first byte range.
+        if (!PdfPreviewSource.hasPdfHeaderInPrefix(document, first)) return null
         val next = end.toInt()
         if ((next - first - 2) % 2 != 0 ||
             document[first] != 60.toByte() || document[next - 1] != 62.toByte()) return null

@@ -28,13 +28,14 @@ class PdfPreviewSource internal constructor(
     internal companion object {
         private const val HEADER = "%PDF-"
 
-        private const val HEADER_PREFIX_BYTES = 1024
+        const val HEADER_PREFIX_BYTES = 1024
 
         fun isPdf(bytes: ByteArray): Boolean = bytes.size >= HEADER.length &&
             HEADER.indices.all { bytes[it] == HEADER[it].code.toByte() }
 
-        fun hasPdfHeaderInPrefix(bytes: ByteArray): Boolean =
-            (0..(min(bytes.size, HEADER_PREFIX_BYTES) - HEADER.length)).any { offset ->
+        /** Optional bound restricts detection to bytes covered by the first signed range. */
+        fun hasPdfHeaderInPrefix(bytes: ByteArray, availableBytes: Int = bytes.size): Boolean =
+            (0..(minOf(bytes.size, availableBytes.coerceAtLeast(0), HEADER_PREFIX_BYTES) - HEADER.length)).any { offset ->
                 HEADER.indices.all { bytes[offset + it] == HEADER[it].code.toByte() }
             }
 

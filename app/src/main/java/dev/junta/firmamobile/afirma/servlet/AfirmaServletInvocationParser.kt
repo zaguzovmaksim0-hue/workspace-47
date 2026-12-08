@@ -344,6 +344,9 @@ internal object AfirmaServletInvocationParser {
                 service, service, properties.filterKeys { it !in setOf("serverUrl", "serverurl") })
             detached = true
         } else if (xades) {
+            if (requestedFormat.equals("AUTO", true) &&
+                !AutoFirmaXmlEncoding.supportsLocalSigning(checkNotNull(payload))
+            ) unsupported("local_xml_encoding_not_implemented")
             xadesOptions = NativeXadesOptions.parse(format, properties)
                 ?: unsupported("xades_constraint_not_implemented")
             detached = true

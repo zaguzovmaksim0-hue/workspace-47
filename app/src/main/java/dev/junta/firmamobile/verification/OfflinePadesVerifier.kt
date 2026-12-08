@@ -5,6 +5,7 @@ import com.tom_roush.pdfbox.pdmodel.PDDocument
 import dev.junta.firmamobile.afirma.servlet.NativePdfRevisionRange
 import dev.junta.firmamobile.afirma.servlet.NativePdfSignatureHistory
 import dev.junta.firmamobile.signing.BundledBouncyCastle
+import dev.junta.firmamobile.signing.PdfPreviewSource
 import dev.junta.firmamobile.signing.acceptsCertificate
 import dev.junta.firmamobile.signing.ecAlgorithm
 import dev.junta.firmamobile.afirma.servlet.NativePdfSignerAlgorithms
@@ -20,7 +21,6 @@ import org.bouncycastle.cms.jcajce.JcaSimpleSignerInfoVerifierBuilder
 
 private const val MAX_DISPLAY_CHARACTERS = 256
 private const val MAX_PDF_MEMORY_BYTES = 16_777_216L
-private const val PDF_HEADER = "%PDF-"
 
 internal data class OfflineDocumentSignature(
     val signer: String,
@@ -48,11 +48,12 @@ internal fun offlineDisplayText(value: String): String = value.take(MAX_DISPLAY_
 internal object OfflinePadesVerifier {
     const val MAX_BYTES = NativeAfirmaLimits.PDF_OUTPUT_BYTES
 
-    fun isPdf(bytes: ByteArray): Boolean = bytes.size >= PDF_HEADER.length &&
-        PDF_HEADER.indices.all { bytes[it] == PDF_HEADER[it].code.toByte() }
+    fun isPdf(bytes: ByteArray): Boolean = PdfPreviewSource.hasPdfHeaderInPrefix(bytes) &&
+        !OfflineCmsPrefix.isSignedData(bytes)
 
     fun verify(pdf: ByteArray): OfflinePadesResult {
         if (pdf.size > MAX_BYTES) return OfflinePadesResult(OfflineCmsStatus.LIMIT_EXCEEDED)
+        if (!PdfPreviewSource.hasPdfHeaderInPrefix(pdf)) return OfflinePadesResult(OfflineCmsStatus.INVALID)
         val snapshot = pdf.copyOf()
         return try {
             val memory = MemoryUsageSetting.setupMainMemoryOnly(MAX_PDF_MEMORY_BYTES)

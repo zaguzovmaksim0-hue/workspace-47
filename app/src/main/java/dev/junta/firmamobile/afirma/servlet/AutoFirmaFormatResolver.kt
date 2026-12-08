@@ -1,9 +1,7 @@
 package dev.junta.firmamobile.afirma.servlet
 
 import dev.junta.firmamobile.signing.PdfPreviewSource
-import java.io.ByteArrayInputStream
-import java.nio.ByteBuffer
-import java.nio.charset.CodingErrorAction
+import java.io.StringReader
 import javax.xml.parsers.SAXParserFactory
 import org.xml.sax.Attributes
 import org.xml.sax.SAXParseException
@@ -23,9 +21,7 @@ internal object AutoFirmaFormatResolver {
     }
 
     private fun isXml(bytes: ByteArray): Boolean {
-        val text = decodeCandidate(bytes)?.takeIf {
-            it.trimStart('\uFEFF', ' ', '\t', '\r', '\n').startsWith('<')
-        } ?: return false
+        val text = AutoFirmaXmlEncoding.decodeCandidate(bytes) ?: return false
         // Explicit guard also protects Android XML providers lacking JAXP security features.
         if (text.contains("<!DOCTYPE") || text.contains("<!ENTITY")) throw Rejected(Failure.UNSAFE_XML)
         val handler = RootHandler()
@@ -41,24 +37,11 @@ internal object AutoFirmaFormatResolver {
         reader.errorHandler = handler
         reader.setEntityResolver { _, _ -> throw Rejected(Failure.UNSAFE_XML) }
         return try {
-            reader.parse(org.xml.sax.InputSource(ByteArrayInputStream(bytes)))
+            reader.parse(org.xml.sax.InputSource(StringReader(text)))
             handler.hasRoot
         } catch (_: SAXParseException) {
+            if (AutoFirmaXmlEncoding.hasDeclaration(text)) throw Rejected(Failure.UNSAFE_XML)
             false
-        }
-    }
-
-    private fun decodeCandidate(bytes: ByteArray): String? {
-        val charset = when {
-            bytes.size >= 2 && bytes[0] == 0xff.toByte() && bytes[1] == 0xfe.toByte() -> Charsets.UTF_16LE
-            bytes.size >= 2 && bytes[0] == 0xfe.toByte() && bytes[1] == 0xff.toByte() -> Charsets.UTF_16BE
-            else -> Charsets.UTF_8
-        }
-        return try {
-            charset.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
-                .onUnmappableCharacter(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(bytes)).toString()
-        } catch (_: java.nio.charset.CharacterCodingException) {
-            null
         }
     }
 
@@ -67,7 +50,8 @@ internal object AutoFirmaFormatResolver {
             private set
 
         override fun startElement(uri: String?, localName: String?, qName: String?, attributes: Attributes?) {
-            if (!hasRoot && (localName ?: qName).equals("Facturae", ignoreCase = true)) {
+            val rootName = localName?.takeIf(String::isNotEmpty) ?: qName?.substringAfterLast(':')
+            if (!hasRoot && rootName.equals("Facturae", ignoreCase = true)) {
                 throw Rejected(Failure.FACTURAE)
             }
             hasRoot = true

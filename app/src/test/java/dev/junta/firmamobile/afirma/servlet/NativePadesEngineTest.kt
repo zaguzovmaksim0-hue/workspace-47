@@ -157,7 +157,7 @@ class NativePadesEngineTest {
 }
 
 /** Stable simple PDF with an actual content stream; not a government document. */
-internal fun nativePadesFixture(): ByteArray {
+internal fun nativePadesFixture(prefix: ByteArray = ByteArray(0)): ByteArray {
     val bodies = listOf(
         "<< /Type /Catalog /Pages 2 0 R >>",
         "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
@@ -165,6 +165,7 @@ internal fun nativePadesFixture(): ByteArray {
         "0 0 1 RG 2 w 20 20 260 160 re S\n".let { "<< /Length ${it.length} >>\nstream\n${it}endstream" },
     )
     val out = ByteArrayOutputStream(); fun put(text: String) { out.write(text.toByteArray(Charsets.US_ASCII)) }
+    out.write(prefix)
     put("%PDF-1.4\n% synthetic native PAdES test\n"); val offsets = mutableListOf<Int>()
     bodies.forEachIndexed { index, body -> offsets.add(out.size()); put("${index+1} 0 obj\n$body\nendobj\n") }
     val xref = out.size(); put("xref\n0 5\n0000000000 65535 f \n")
