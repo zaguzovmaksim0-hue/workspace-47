@@ -259,6 +259,66 @@ class ClientAuthWebViewClientTest {
     }
 
     @Test
+    fun sslAbandonedOwnedRendererStillRecoversExactlyOnceWithoutReauthorizing() {
+        val clears = AtomicInteger()
+        val callbacks = RecordingCallbacks {}
+        val client = client(AtomicInteger(20), callbacks, clears)
+        val sslHandler = Shadow.newInstanceOf(SslErrorHandler::class.java)
+        client.onReceivedSslError(webView, sslHandler, Shadow.newInstanceOf(SslError::class.java))
+
+        assertTrue(shadowOf(sslHandler).wasCancelCalled())
+        assertEquals(403, client.shouldInterceptRequest(webView, navigationRequest(TARGET, true))?.statusCode)
+        assertTrue(client.onRenderProcessGone(webView, RecordingRenderProcessGoneDetail()))
+        assertTrue(client.onRenderProcessGone(webView, RecordingRenderProcessGoneDetail()))
+        assertEquals(listOf("renderer"), callbacks.events)
+        val certificate = RecordingRequest()
+        client.onReceivedClientCertRequest(webView, certificate)
+        assertEquals(0, certificate.proceeds)
+        assertEquals(1, certificate.ignores)
+        assertEquals(1, clears.get())
+    }
+
+    @Test
+    fun seededRendererRecoveryUsesPhysicalOwnerIndependentlyOfRevokedEpoch() {
+        val random = Random(0xB093)
+        val replacement = WebView(context)
+        // Every combination runs, with randomized order and optional epoch advancement.
+        val cases = (0..3).flatMap { state -> listOf(false, true).map { ssl -> state to ssl } }
+        repeat(4) {
+            cases.shuffled(random).forEach { (state, ssl) ->
+                val ownership = DedicatedOwnerEpoch()
+                ownership.bind(webView)
+                val epoch = ownership.advance()
+                val callbacks = RecordingCallbacks {}
+                val client = ownedClient(ownership, webView, epoch, callbacks)
+                if (ssl) {
+                    client.onReceivedSslError(
+                        webView,
+                        Shadow.newInstanceOf(SslErrorHandler::class.java),
+                        Shadow.newInstanceOf(SslError::class.java),
+                    )
+                }
+                when (state) {
+                    1 -> ownership.advance() // Stale authorization, same physical owner.
+                    2 -> ownership.bind(null) // Retired owner.
+                    3 -> ownership.bind(replacement) // Replaced owner, possibly same epoch.
+                }
+                if (random.nextBoolean()) ownership.advance()
+
+                assertTrue(client.onRenderProcessGone(webView, RecordingRenderProcessGoneDetail()))
+                assertTrue(client.onRenderProcessGone(webView, RecordingRenderProcessGoneDetail()))
+                assertEquals(if (state < 2) listOf("renderer") else emptyList<String>(), callbacks.events)
+                assertEquals(403, client.shouldInterceptRequest(webView, navigationRequest(TARGET, true))?.statusCode)
+                val certificate = RecordingRequest()
+                client.onReceivedClientCertRequest(webView, certificate)
+                assertEquals(0, certificate.proceeds)
+                assertEquals(1, certificate.ignores)
+            }
+        }
+        replacement.destroy()
+    }
+
+    @Test
     fun rendererDeathAbandonsTheOneShotClientTlsGrant() {
         val epoch = AtomicInteger(20)
         val clears = AtomicInteger()

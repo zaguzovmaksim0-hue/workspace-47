@@ -15,7 +15,10 @@ import java.time.Duration
 import java.time.Instant
 import java.time.ZoneId
 import java.time.ZoneOffset
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 import javax.security.auth.x500.X500Principal
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -395,6 +398,44 @@ class ClientAuthRequestHandlerTest {
 
         assertEquals(1, request.proceeds)
         assertEquals(0, request.ignores)
+        assertEquals(1, clears.get())
+    }
+
+    @Test
+    fun abandonWhileChallengeIsResolvingIdentityPreventsLateProceed() {
+        val entered = CountDownLatch(1)
+        val resume = CountDownLatch(1)
+        val clears = AtomicInteger()
+        val handler = ClientAuthRequestHandler(
+            grant = ClientAuthGrant(authorized(monotonic), 20),
+            identityProvider = {
+                entered.countDown()
+                check(resume.await(5, TimeUnit.SECONDS))
+                identity
+            },
+            currentNavigationEpoch = { 20 },
+            clearClientCertPreferences = { clears.incrementAndGet() },
+            clock = clock,
+            monotonicNanos = monotonic::nowNanos,
+        )
+        val request = RecordingRequest()
+        val failure = AtomicReference<Throwable?>()
+        val worker = Thread {
+            failure.set(runCatching { handler.handle(request) }.exceptionOrNull())
+        }
+        worker.start()
+        try {
+            assertTrue(entered.await(5, TimeUnit.SECONDS))
+            handler.abandon()
+        } finally {
+            resume.countDown()
+            worker.join(5_000)
+        }
+        assertFalse(worker.isAlive)
+        assertEquals(null, failure.get())
+        assertEquals(0, request.proceeds)
+        assertEquals(1, request.ignores)
+        assertFalse(handler.hasProceeded())
         assertEquals(1, clears.get())
     }
 

@@ -60,6 +60,8 @@ internal class ClientAuthRequestHandler(
     private val monotonicNanos: () -> Long = MonotonicSecurityTime::nowNanos,
 ) {
     private val terminal = AtomicBoolean(false)
+    private val decisionLock = Any()
+    private var abandoned = false // Guarded by decisionLock.
     private val proceeded = AtomicBoolean(false)
     private val preferenceCleanupDelegated = AtomicBoolean(false)
     private val preferencesCleared = AtomicBoolean(false)
@@ -90,11 +92,21 @@ internal class ClientAuthRequestHandler(
             val chain = identity.chain.ifEmpty { listOf(identity.certificate) }.toTypedArray()
             identity.withPrivateKey { privateKey ->
                 check(privateKey.algorithm.equals(identity.certificate.publicKey.algorithm, ignoreCase = true))
-                proceeded = true
-                request.proceed(privateKey, chain)
+                synchronized(decisionLock) {
+                    if (!abandoned) {
+                        proceeded = true
+                        request.proceed(privateKey, chain)
+                        this.proceeded.set(true)
+                    }
+                }
             }
-            this.proceeded.set(true)
-            onDiagnostic(ClientAuthRequestDiagnostic.PROCEEDED)
+            if (proceeded) {
+                onDiagnostic(ClientAuthRequestDiagnostic.PROCEEDED)
+            } else {
+                request.ignore()
+                onDiagnostic(ClientAuthRequestDiagnostic.REJECTED_TERMINAL)
+                clearPreferencesOnce()
+            }
         } catch (_: Exception) {
             if (!proceeded) request.ignore()
             onDiagnostic(ClientAuthRequestDiagnostic.REJECTED_EXCEPTION)
@@ -128,7 +140,10 @@ internal class ClientAuthRequestHandler(
     }
 
     fun abandon() {
-        terminal.compareAndSet(false, true)
+        synchronized(decisionLock) {
+            abandoned = true
+            terminal.set(true)
+        }
         clearPreferencesOnce()
     }
 
@@ -221,6 +236,7 @@ internal class ClientAuthWebViewClient(
     private val initialTargetStarted = AtomicBoolean(false)
     private val ownerEpoch = AtomicReference<ClientAuthOwnerEpoch?>(ClientAuthOwnerEpoch(grant.navigationEpoch))
     private val lastBlockedEpoch = AtomicLong(-1L)
+    private val rendererRecoveryClaimed = AtomicBoolean(false)
 
     override fun onReceivedClientCertRequest(view: WebView, request: ClientCertRequest) {
         if (!isCurrentWebView(view)) {
@@ -314,9 +330,12 @@ internal class ClientAuthWebViewClient(
         view: WebView,
         detail: RenderProcessGoneDetail,
     ): Boolean {
-        val wasCurrent = isCurrentWebView(view)
+        // Renderer recovery follows physical ownership, not the revoked TLS epoch.
+        // SSL cancellation must deny all later admission without orphaning the still-owned view.
         abandon()
-        if (wasCurrent) callbacks.onRenderProcessGone(view)
+        if (ownsRenderer(view) && rendererRecoveryClaimed.compareAndSet(false, true)) {
+            callbacks.onRenderProcessGone(view)
+        }
         return true
     }
 
@@ -350,6 +369,12 @@ internal class ClientAuthWebViewClient(
     }
 
     private fun isCurrentWebView(view: WebView): Boolean = currentOwnedBinding(view) != null
+
+    private fun ownsRenderer(view: WebView): Boolean = try {
+        ownerBinding(view)?.owner === view
+    } catch (_: Exception) {
+        false
+    }
 
     private fun blockNavigation(
         view: WebView,
