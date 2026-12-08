@@ -2,18 +2,12 @@ package dev.junta.firmamobile.catalog
 
 import android.content.ClipboardManager
 import android.content.Context
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -26,7 +20,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -37,13 +30,9 @@ import dev.junta.firmamobile.R
 import dev.junta.firmamobile.ui.JuntaElevatedPanel
 import dev.junta.firmamobile.ui.JuntaFieldShape
 import dev.junta.firmamobile.ui.JuntaPrimaryButton
-import dev.junta.firmamobile.ui.theme.JuntaHairline
 import dev.junta.firmamobile.ui.theme.JuntaInk
-import dev.junta.firmamobile.ui.theme.JuntaMutedInk
-import dev.junta.firmamobile.ui.theme.JuntaPaperElevated
-import dev.junta.firmamobile.ui.theme.JuntaTeal
 
-/** Small inline component above the catalog, never a modal address dialog. */
+/** Small inline component, never a modal address dialog. */
 @Composable
 internal fun CatalogAddressCard(
     state: CatalogAddressInput,
@@ -53,61 +42,85 @@ internal fun CatalogAddressCard(
     onSubmit: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val shape = JuntaFieldShape
-    JuntaElevatedPanel(
-        modifier = modifier,
-        testTag = "catalog-address-card",
-    ) {
+    JuntaElevatedPanel(modifier = modifier, testTag = "catalog-address-card") {
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(stringResource(R.string.catalog_address_title), color = JuntaInk,
-            style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
-        Text(stringResource(R.string.catalog_address_hint), color = JuntaMutedInk,
-            style = MaterialTheme.typography.bodySmall)
-        OutlinedTextField(
-            value = state.text, onValueChange = onEdit,
-            label = { Text(stringResource(R.string.catalog_address_label)) },
-            placeholder = { Text("sede.example.org") },
-            singleLine = true, enabled = !state.opening, isError = state.error != null,
-            shape = shape,
-            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None,
-                autoCorrectEnabled = false, keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
-            keyboardActions = KeyboardActions(onGo = { onSubmit() }),
-            modifier = Modifier.fillMaxWidth().testTag("public-web-address"),
-            trailingIcon = {
-                Row {
-                    if (state.text.isEmpty()) {
-                        TextButton(onClick = onPaste, enabled = !state.opening,
-                            modifier = Modifier.heightIn(min = 48.dp).testTag("catalog-address-paste")) {
-                            Text(stringResource(R.string.catalog_address_paste), style = MaterialTheme.typography.labelMedium)
-                        }
-                    }
-                    if (state.text.isNotEmpty() || state.error != null) {
-                        val clearLabel = stringResource(R.string.catalog_address_clear)
-                        IconButton(onClick = onClear, enabled = !state.opening,
-                            modifier = Modifier.testTag("catalog-address-clear")
-                                .semantics { contentDescription = clearLabel }) {
-                            Icon(painterResource(R.drawable.ic_ui_close), contentDescription = null)
-                        }
-                    }
-                }
-            },
-            supportingText = {
-                val error = state.error
-                if (error != null) {
-                    Text(stringResource(when (error) {
-                        CatalogAddressInput.Error.EMPTY -> R.string.catalog_address_required
-                        CatalogAddressInput.Error.INVALID -> R.string.catalog_address_invalid
-                        CatalogAddressInput.Error.TOO_LONG -> R.string.catalog_address_too_long
-                        CatalogAddressInput.Error.CLIPBOARD_EMPTY -> R.string.catalog_address_clipboard_empty
-                    }), modifier = Modifier.testTag("catalog-address-error"))
-                } else if (state.hostPreview != null) {
-                    Text(stringResource(R.string.catalog_address_destination, checkNotNull(state.hostPreview)),
-                        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("catalog-address-host"))
-                }
-            },
-        )
-        AddressOpenButton(state, onSubmit, Modifier.fillMaxWidth())
+            Text(
+                stringResource(R.string.catalog_address_title),
+                color = JuntaInk,
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.semantics { heading() },
+            )
+            OutlinedTextField(
+                value = state.text,
+                onValueChange = onEdit,
+                label = { Text(stringResource(R.string.catalog_address_label)) },
+                singleLine = true,
+                enabled = !state.opening,
+                isError = state.error != null,
+                shape = JuntaFieldShape,
+                keyboardOptions = KeyboardOptions(
+                    capitalization = KeyboardCapitalization.None,
+                    autoCorrectEnabled = false,
+                    keyboardType = KeyboardType.Uri,
+                    imeAction = ImeAction.Go,
+                ),
+                keyboardActions = KeyboardActions(onGo = { onSubmit() }),
+                modifier = Modifier.fillMaxWidth().testTag("public-web-address"),
+                trailingIcon = { AddressEditAction(state, onClear, onPaste) },
+                supportingText = { AddressGuidance(state) },
+            )
+            AddressOpenButton(state, onSubmit, Modifier.fillMaxWidth())
         }
+    }
+}
+
+@Composable
+private fun AddressEditAction(state: CatalogAddressInput, onClear: () -> Unit, onPaste: () -> Unit) {
+    val touchTarget = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+    if (state.showClearAction) {
+        IconButton(
+            onClick = onClear,
+            enabled = !state.opening,
+            modifier = touchTarget.testTag("catalog-address-clear"),
+        ) {
+            Icon(painterResource(R.drawable.ic_ui_close), stringResource(R.string.catalog_address_clear))
+        }
+    } else {
+        TextButton(
+            onClick = onPaste,
+            enabled = !state.opening,
+            modifier = touchTarget.testTag("catalog-address-paste"),
+        ) {
+            Text(stringResource(R.string.catalog_address_paste), style = MaterialTheme.typography.labelMedium)
+        }
+    }
+}
+
+@Composable
+private fun AddressGuidance(state: CatalogAddressInput) {
+    val error = state.error
+    val host = state.hostPreview
+    when {
+        error != null -> Text(
+            stringResource(
+                when (error) {
+                    CatalogAddressInput.Error.EMPTY -> R.string.catalog_address_required
+                    CatalogAddressInput.Error.INVALID -> R.string.wave12_catalog_address_invalid
+                    CatalogAddressInput.Error.TOO_LONG -> R.string.wave12_catalog_address_too_long
+                    CatalogAddressInput.Error.CLIPBOARD_EMPTY -> R.string.catalog_address_clipboard_empty
+                },
+            ),
+            modifier = Modifier.testTag("catalog-address-error"),
+        )
+        host != null -> Text(
+            stringResource(R.string.catalog_address_destination, host),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.testTag("catalog-address-host"),
+        )
+        state.text.isEmpty() -> Text(
+            stringResource(R.string.wave12_catalog_address_example, CatalogAddressInput.EXAMPLE_HOST),
+        )
     }
 }
 

@@ -5,13 +5,10 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
@@ -21,6 +18,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
@@ -30,7 +28,6 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.junta.firmamobile.R
@@ -44,6 +41,7 @@ import dev.junta.firmamobile.ui.theme.Firma
 import dev.junta.firmamobile.ui.theme.JuntaInk
 import dev.junta.firmamobile.ui.theme.JuntaMutedInk
 
+private const val HERO_LARGE_TEXT_SCALE = 1.5f
 private val CounterShape = RoundedCornerShape(10.dp)
 
 /**
@@ -58,28 +56,34 @@ internal fun CatalogHero(
     onBack: () -> Unit,
     onChangeRegion: () -> Unit,
 ) {
-    Column(modifier = Modifier.fillMaxWidth()) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+    val largeText = LocalDensity.current.fontScale >= HERO_LARGE_TEXT_SCALE
+    Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
             CatalogBackKey(onBack)
-            Spacer(modifier = Modifier.width(8.dp))
-            Text(
-                text = stringResource(R.string.catalog_title),
-                modifier = Modifier.weight(1f).semantics { heading() },
-                color = JuntaInk,
-                style = MaterialTheme.typography.headlineSmall,
-                fontSize = 19.sp,
-                lineHeight = 23.sp,
-                letterSpacing = (-0.2).sp,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (serviceCount != null) {
-                Spacer(modifier = Modifier.width(8.dp))
-                CatalogCounter(serviceCount)
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = stringResource(R.string.catalog_title),
+                    modifier = Modifier.semantics { heading() },
+                    color = JuntaInk,
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontSize = 19.sp,
+                    lineHeight = 23.sp,
+                    letterSpacing = (-0.2).sp,
+                )
+                if (largeText && serviceCount != null) {
+                    Text(
+                        pluralStringResource(R.plurals.catalog_section_service_count, serviceCount, serviceCount),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = JuntaMutedInk,
+                    )
+                }
             }
+            if (!largeText && serviceCount != null) CatalogCounter(serviceCount)
         }
-        Spacer(modifier = Modifier.height(14.dp))
-        CatalogRegionSelector(regionName = regionName, onClick = onChangeRegion)
+        CatalogRegionSelector(regionName, largeText, onChangeRegion)
     }
 }
 
@@ -112,7 +116,7 @@ private fun CatalogCounter(count: Int) {
         modifier = Modifier
             .firmaDisplay(CounterShape)
             .clearAndSetSemantics { contentDescription = spoken }
-            .padding(horizontal = 10.dp, vertical = 5.dp),
+            .padding(horizontal = 10.dp, vertical = 3.dp),
         horizontalAlignment = Alignment.End,
     ) {
         Text(
@@ -135,56 +139,56 @@ private fun CatalogCounter(count: Int) {
     }
 }
 
-/** "My region" row; the whole row changes it, the light key only shows where to press. */
+/** The whole region row is one touch target. Allow its caption and action to stack at large type. */
 @Suppress("FunctionNaming")
 @Composable
-private fun CatalogRegionSelector(regionName: String, onClick: () -> Unit) {
+private fun CatalogRegionSelector(regionName: String, largeText: Boolean, onClick: () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 56.dp)
+            .heightIn(min = 48.dp)
             .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onClick)
             .testTag("catalog-region-selector"),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        FirmaEngraved(size = 40.dp) {
-            Icon(
-                painter = painterResource(R.drawable.ic_ui_location),
-                contentDescription = null,
-                tint = Firma.accent,
-                modifier = Modifier.size(20.dp),
-            )
+        if (!largeText) {
+            FirmaEngraved(size = 32.dp) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_ui_location),
+                    contentDescription = null,
+                    tint = Firma.accent,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
         }
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = stringResource(R.string.catalog_my_region_label),
                 color = JuntaMutedInk,
                 style = MaterialTheme.typography.bodySmall,
-                fontSize = 12.5.sp,
             )
-            Text(
-                text = regionName,
-                color = JuntaInk,
-                style = MaterialTheme.typography.titleMedium,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
+            Text(text = regionName, color = JuntaInk, style = MaterialTheme.typography.titleMedium)
+            if (largeText) CatalogRegionChangeKey(interaction)
         }
-        FirmaKey(
-            onClick = null,
-            style = FirmaKeyStyle.LIGHT,
-            shape = CircleShape,
-            interactionSource = interaction,
-        ) {
-            Text(
-                text = stringResource(R.string.catalog_region_change),
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                color = Firma.keyLightInk,
-                style = MaterialTheme.typography.labelLarge,
-                maxLines = 1,
-            )
-        }
+        if (!largeText) CatalogRegionChangeKey(interaction)
+    }
+}
+
+@Composable
+private fun CatalogRegionChangeKey(interaction: MutableInteractionSource) {
+    FirmaKey(
+        onClick = null,
+        style = FirmaKeyStyle.LIGHT,
+        shape = CircleShape,
+        interactionSource = interaction,
+    ) {
+        Text(
+            text = stringResource(R.string.catalog_region_change),
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+            color = Firma.keyLightInk,
+            style = MaterialTheme.typography.labelLarge,
+        )
     }
 }
