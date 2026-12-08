@@ -1,5 +1,6 @@
 package dev.junta.firmamobile.signing
 
+import dev.junta.firmamobile.afirma.servlet.NativeSigningXml
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
@@ -149,7 +150,9 @@ internal object XadesDetachedCodec {
         val signingCertificate = certificateChain.first()
         val rsaPublicKey = signingCertificate.publicKey as? RSAPublicKey
             ?: error("RSA certificate required")
-        val input = parse(data)
+        val input = XsigWireXml.withUtf8(data, MAX_INPUT_BYTES) {
+            NativeSigningXml.parse(it, MAX_INPUT_BYTES, preflight = true)
+        }
         val output = newDocument()
         val root = output.createElement(ROOT)
         output.appendChild(root)

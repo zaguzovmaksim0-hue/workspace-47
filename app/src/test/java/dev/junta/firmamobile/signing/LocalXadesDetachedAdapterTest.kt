@@ -49,6 +49,18 @@ class LocalXadesDetachedAdapterTest {
     }
 
     @Test
+    fun acceptsDeclaredLatin1AndUtf16RegistrationWithoutChangingSpanishText() = runTest {
+        val charsets = listOf(Charsets.ISO_8859_1, Charsets.UTF_16LE, Charsets.UTF_16BE, Charsets.UTF_16)
+        for (charset in charsets.shuffled(kotlin.random.Random(833193))) {
+            val xml = "<?xml version='1.0' encoding='${charset.name()}'?><resumen>Peña Ávila</resumen>"
+            val request = request(data = xml.toByteArray(charset))
+            val prepared = adapter.prepare(request, identity.chain) as ProtocolPrepareResult.Success
+            prepared.preSign.close()
+            request.close()
+        }
+    }
+
+    @Test
     fun rejectsNonXmlWrongTupleAndNonEmptyProperties() = runTest {
         val malformed = request(data = "not-xml".encodeToByteArray())
         assertTrue(adapter.prepare(malformed, identity.chain) is ProtocolPrepareResult.Failure)

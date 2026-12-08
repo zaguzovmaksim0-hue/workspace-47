@@ -1,5 +1,7 @@
 package dev.junta.firmamobile.signing
 
+import dev.junta.firmamobile.afirma.servlet.AutoFirmaXmlEncoding
+import dev.junta.firmamobile.afirma.servlet.NativeSigningXml
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
@@ -29,6 +31,7 @@ import org.bouncycastle.asn1.x500.style.IETFUtils
 import org.w3c.dom.Document
 import org.w3c.dom.Element
 import org.w3c.dom.Node
+import org.xml.sax.SAXParseException
 
 /** Local XAdES-BES detached adapter for the exact Policía Nacional AutoScript contract. */
 class PoliciaXadesDetachedAdapter internal constructor(
@@ -257,8 +260,6 @@ internal object PoliciaXadesDetachedCodec {
         val signingCertificate = certificateChain.first()
         val rsaPublicKey = signingCertificate.publicKey as? RSAPublicKey
             ?: error("RSA certificate required")
-        require(!containsDoctypeDeclaration(data))
-
         val xmlDoc = tryParseXml(data)
         val isXml = xmlDoc != null
 
@@ -629,31 +630,19 @@ internal object PoliciaXadesDetachedCodec {
         return secureDocumentBuilderFactory().newDocumentBuilder().parse(ByteArrayInputStream(bytes))
     }
 
-    private fun containsDoctypeDeclaration(bytes: ByteArray): Boolean = runCatching {
-        Charsets.UTF_8.newDecoder()
-            .onMalformedInput(CodingErrorAction.REPORT)
-            .onUnmappableCharacter(CodingErrorAction.REPORT)
-            .decode(ByteBuffer.wrap(bytes))
-            .toString()
-            .contains("<!DOCTYPE", ignoreCase = true)
-    }.getOrDefault(false)
-
-    private fun tryParseXml(bytes: ByteArray): Document? = runCatching {
-        require(bytes.isNotEmpty())
-        val decoded = Charsets.UTF_8.newDecoder()
-            .onMalformedInput(CodingErrorAction.REPORT)
-            .onUnmappableCharacter(CodingErrorAction.REPORT)
-            .decode(ByteBuffer.wrap(bytes))
-            .toString()
-        if (decoded.contains("<!DOCTYPE", ignoreCase = true)) {
-            return@runCatching null
+    private fun tryParseXml(bytes: ByteArray): Document? {
+        val candidate = AutoFirmaXmlEncoding.decodeCandidate(bytes) ?: return null
+        // The portal also submits unclosed HTML as opaque bytes. Only XML syntax failure on a
+        // non-declared document may select that path; budgets and forbidden declarations still fail.
+        return try {
+            XsigWireXml.withUtf8(bytes, MAX_INPUT_BYTES) {
+                NativeSigningXml.parse(it, MAX_INPUT_BYTES, preflight = true)
+            }
+        } catch (error: SAXParseException) {
+            if (AutoFirmaXmlEncoding.hasDeclaration(candidate)) throw error
+            null
         }
-        val trimmed = decoded.trim()
-        if (!trimmed.startsWith("<") || !trimmed.endsWith(">")) {
-            return@runCatching null
-        }
-        secureDocumentBuilderFactory().newDocumentBuilder().parse(ByteArrayInputStream(bytes))
-    }.getOrNull()
+    }
 
     private fun secureDocumentBuilderFactory(): DocumentBuilderFactory =
         DocumentBuilderFactory.newInstance().apply {

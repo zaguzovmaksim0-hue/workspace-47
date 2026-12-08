@@ -132,6 +132,24 @@ class PoliciaXadesDetachedAdapterTest {
     }
 
     @Test
+    fun declaredSpanishXmlKeepsXmlReferenceAndDtdIsRejectedAcrossEncodings() {
+        val random = kotlin.random.Random(832241)
+        val charsets = listOf(Charsets.ISO_8859_1, Charsets.UTF_16LE, Charsets.UTF_16BE, Charsets.UTF_16)
+        for (charset in charsets.shuffled(random)) {
+            val label = "A Coruña y Ávila " + random.nextInt()
+            val prolog = "<?xml version='1.0' encoding='${charset.name()}'?>"
+            val body = "<solicitud>$label</solicitud>"
+            val material = PoliciaXadesDetachedCodec.createPreSign((prolog + body).toByteArray(charset),
+                nonRepudiationIdentity.chain, clock)
+            val content = parse(material.unsignedDocument).documentElement.singleChild("CONTENT")
+            assertEquals(XML_MIME_TYPE, content.getAttribute("MimeType"))
+            assertEquals(label, content.singleChild("solicitud").textContent)
+            val dtd = (prolog + "<!DOCTYPE solicitud>" + body).toByteArray(charset)
+            assertTrue(runCatching { PoliciaXadesDetachedCodec.createPreSign(dtd, nonRepudiationIdentity.chain, clock) }.isFailure)
+        }
+    }
+
+    @Test
     fun createsAutoFirmaCompatibleSha1XadesDetachedWithHtmlFragmentPayload() = runTest {
         val htmlPayload = "<div><br><p>Solicitud genérica de prueba</p></div>".encodeToByteArray()
         val request = request(data = htmlPayload.copyOf())

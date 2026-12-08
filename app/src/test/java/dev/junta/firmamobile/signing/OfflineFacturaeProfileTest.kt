@@ -2,16 +2,23 @@ package dev.junta.firmamobile.signing
 
 import dev.junta.firmamobile.afirma.servlet.NativeSigningXml
 import dev.junta.firmamobile.afirma.servlet.NativeXadesPackaging
-import java.security.MessageDigest
-import java.security.Signature
-import java.util.Base64
+import dev.junta.firmamobile.certificate.UnlockedIdentity
 import kotlin.random.Random
 import org.junit.Assert.assertEquals
 import org.junit.Test
-import org.w3c.dom.Element
 
 class OfflineFacturaeProfileTest {
     @Test fun exactFacturaeVersionsRequireBoundPolicyAndWholeInvoice() {
+        val algorithms = listOf(
+            SigningAlgorithm.SHA256_WITH_RSA to freshSyntheticIdentity(),
+            SigningAlgorithm.SHA256_WITH_ECDSA to syntheticEcIdentity("secp256r1"),
+            SigningAlgorithm.SHA384_WITH_ECDSA to syntheticEcIdentity("secp384r1"),
+            SigningAlgorithm.SHA512_WITH_ECDSA to syntheticEcIdentity("secp521r1"),
+        )
+        algorithms.forEach { (algorithm, identity) -> verifyFacturaeVersions(algorithm, identity) }
+    }
+
+    private fun verifyFacturaeVersions(algorithm: SigningAlgorithm, identity: UnlockedIdentity) {
         val versions = listOf(
             "3.2" to "http://www.facturae.es/Facturae/2009/v3.2/Facturae",
             "3.2.1" to "http://www.facturae.es/Facturae/2014/v3.2.1/Facturae",
@@ -19,14 +26,19 @@ class OfflineFacturaeProfileTest {
         )
         val random = Random(260612)
         for ((version, ns) in versions) {
-            val value = random.nextInt().toString()
+            val value = "Peña Ávila " + random.nextInt()
             val payload = "<fe:Facturae xmlns:fe='$ns'><FileHeader><SchemaVersion>$version</SchemaVersion>" +
                 "</FileHeader><Invoices><Invoice>$value</Invoice></Invoices></fe:Facturae>"
-            val fixture = XsigSyntheticFixtures.sign(NativeXadesPackaging.ENVELOPED, payload.toByteArray())
+            val fixture = XsigSyntheticFixtures.sign(NativeXadesPackaging.ENVELOPED, payload.toByteArray(),
+                algorithm = algorithm, identity = identity)
             val correct = signPolicy(fixture, "Ohixl6upD6av8N7pEvDABhEL6hM=")
             assertEquals(XsigCryptographicStatus.VERIFIED, XsigVerifier.verify(correct, null).cryptographicStatus)
             assertEquals(XsigCryptographicStatus.INVALID,
                 XsigVerifier.verify(correct, byteArrayOf()).cryptographicStatus)
+            val v2 = NativeSigningXml.parse(correct)
+            XsigSyntheticFixtures.useV2(v2)
+            val signedV2 = XsigSyntheticFixtures.resign(v2, fixture)
+            assertEquals(XsigCryptographicStatus.VERIFIED, XsigVerifier.verify(signedV2, null).cryptographicStatus)
             val bad = NativeSigningXml.parse(correct)
             bad.getElementsByTagName("Invoice").item(0).textContent = "changed"
             assertEquals(XsigCryptographicStatus.INVALID,
@@ -57,22 +69,6 @@ class OfflineFacturaeProfileTest {
         policy.appendChild(digest)
         digest.appendChild(element(ds, "ds:DigestMethod").apply { setAttribute("Algorithm", ds + "sha1") })
         digest.appendChild(element(ds, "ds:DigestValue", hash))
-        val props = doc.getElementsByTagNameNS(xa, "SignedProperties").item(0) as Element
-        val info = doc.getElementsByTagNameNS(ds, "SignedInfo").item(0)
-        val ref = NativeSigningXml.children(info).single {
-            it.getAttribute("URI") == "#" + props.getAttribute("Id")
-        }
-        val updated = MessageDigest.getInstance("SHA-256").digest(NativeSigningXml.canonical(props))
-        NativeSigningXml.one(ref, ds, "DigestValue").textContent = Base64.getEncoder().encodeToString(updated)
-        val signature = fixture.identity.withPrivateKey { key ->
-            Signature.getInstance("SHA256withRSA").run {
-                initSign(key)
-                update(NativeSigningXml.canonical(info))
-                sign()
-            }
-        }
-        doc.getElementsByTagNameNS(ds, "SignatureValue").item(0).textContent =
-            Base64.getEncoder().encodeToString(signature)
-        return NativeSigningXml.serialize(doc)
+        return XsigSyntheticFixtures.resign(doc, fixture)
     }
 }
