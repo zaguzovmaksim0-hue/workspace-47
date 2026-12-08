@@ -35,18 +35,34 @@ internal class CookieRootHandoff internal constructor(
 /** One process-wide UI-thread owner and generation for all shared-cookie deletion. */
 private object CompatibilityCookieJar {
     private const val CLEANUP_TIMEOUT_MS = 15_000L
-    private val storage = CompatibilityCleanupStorage()
+    private var storage = CompatibilityCleanupStorage()
     private val views = mutableSetOf<SessionThirdPartyCookies>()
-    val ownership = CookieRootHandoffCoordinator { candidate ->
+    var ownership = CookieRootHandoffCoordinator { candidate ->
         views.any { it !== candidate && it.acceptanceEnabled }
     }
+        private set
     val admission get() = ownership.admission
     private var destructionUncertain = false
-    private val gate = CookieCleanupGeneration()
+    private var gate = CookieCleanupGeneration()
     private val owner get() = ownership.owner
     private val waiters = mutableListOf<(Boolean) -> Unit>()
 
+    private val bindApplicationProcess: (Context) -> Unit = { context ->
+        val app = context.applicationContext ?: context
+        if (!storage.isBoundTo(app)) {
+            storage = CompatibilityCleanupStorage()
+            views.clear()
+            ownership = CookieRootHandoffCoordinator { candidate ->
+                views.any { it !== candidate && it.acceptanceEnabled }
+            }
+            destructionUncertain = false
+            gate = CookieCleanupGeneration()
+            waiters.clear()
+        }
+    }
+
     fun register(session: SessionThirdPartyCookies, context: Context, handoff: CookieRootHandoff?) {
+        bindApplicationProcess(context)
         views.forEach { it.invalidatePending() }
         views.add(session)
         if (!storage.initialized) {
@@ -87,6 +103,7 @@ private object CompatibilityCookieJar {
         forceCookiePurge: Boolean = false,
         work: ((Boolean) -> Unit) -> Unit = { it(true) },
     ) {
+        bindApplicationProcess(context)
         if (storage.initialize(context)) gate.requireRecovery()
         val token = gate.begin()
         if (token == null) {
@@ -480,17 +497,22 @@ internal fun SessionThirdPartyCookies.release() {
 }
 
 private class CompatibilityCleanupStorage {
+    private var boundApp: Context? = null
     private var preferences: SharedPreferences? = null
     var initialized = false
         private set
     var available = false
         private set
 
+    fun isBoundTo(appContext: Context): Boolean = boundApp == null || boundApp === appContext
+
     /** Unknown storage state is recovered just like a persisted dirty marker. */
     fun initialize(context: Context): Boolean {
-        if (initialized) return false
+        val app = context.applicationContext ?: context
+        if (initialized && boundApp === app) return false
+        boundApp = app
         initialized = true
-        preferences = runCatching { context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE) }.getOrNull()
+        preferences = runCatching { app.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE) }.getOrNull()
         val dirty = runCatching { preferences?.getBoolean(DIRTY, false) }.getOrNull()
         available = dirty != null
         return dirty != false

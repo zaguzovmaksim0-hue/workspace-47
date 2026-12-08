@@ -547,22 +547,24 @@ class SessionThirdPartyCookiesLifecycleTest {
 
     private fun verifyRetiredRootLookup(destroyFirst: Boolean, epoch: Long) {
         val root = TrustedJuntaWebView(context)
-        approve(root, epoch)
-        val stale = BrowserDownloadCapture(root).browserCookies()
-        cookies.setCookie(IDP, "old=synthetic")
-        assertEquals("old=synthetic", stale.cookieFor(IDP))
-        val handoff = checkNotNull(root.thirdPartyCookies.beginRootHandoff { true })
-        assertTrue(root.thirdPartyCookies.retireForHandoff(handoff))
-        assertNull(stale.cookieFor(IDP))
-        if (destroyFirst) root.destroy()
-        val next = TrustedJuntaWebView(context, null, handoff)
+        var next: TrustedJuntaWebView? = null
         try {
+            approve(root, epoch)
+            val stale = BrowserDownloadCapture(root).browserCookies()
+            cookies.setCookie(IDP, "old=synthetic")
+            assertEquals("old=synthetic", stale.cookieFor(IDP))
+            val handoff = checkNotNull(root.thirdPartyCookies.beginRootHandoff { true })
+            assertTrue(root.thirdPartyCookies.retireForHandoff(handoff))
+            assertNull(stale.cookieFor(IDP))
+            if (destroyFirst) root.destroy()
+            val replacement = TrustedJuntaWebView(context, null, handoff)
+            next = replacement
             if (!destroyFirst) root.destroy()
-            assertTrue(next.thirdPartyCookies.enabled)
-            next.loadUrl(PORTAL)
-            val nextLookup = BrowserDownloadCapture(next).browserCookies()
+            assertTrue(replacement.thirdPartyCookies.enabled)
+            replacement.loadUrl(PORTAL)
+            val nextLookup = BrowserDownloadCapture(replacement).browserCookies()
             assertEquals("old=synthetic", nextLookup.cookieFor(IDP))
-            next.destroy()
+            replacement.destroy()
             drainCleanup()
             val fresh = TrustedJuntaWebView(context)
             try {
@@ -576,33 +578,36 @@ class SessionThirdPartyCookiesLifecycleTest {
                 cookies.removeAllCookies(null)
             }
         } finally {
-            next.destroy()
+            next?.destroy()
             root.destroy()
+            drainCleanup()
         }
     }
 
     private fun verifyClosedPopupLookup(approveRoot: Boolean, logicalReleaseFirst: Boolean, epoch: Long) {
         val parent = TrustedJuntaWebView(context)
-        if (approveRoot) approve(parent, epoch) else parent.loadUrl(PORTAL)
-        val child = TrustedJuntaWebView(context, parent.thirdPartyCookies)
+        var child: TrustedJuntaWebView? = null
         try {
-            assertTrue(child.admitNetwork())
-            assertTrue(child.thirdPartyCookies.admitPopupAttachment(parent.thirdPartyCookies))
+            if (approveRoot) approve(parent, epoch) else parent.loadUrl(PORTAL)
+            val popup = TrustedJuntaWebView(context, parent.thirdPartyCookies)
+            child = popup
+            assertTrue(popup.admitNetwork())
+            assertTrue(popup.thirdPartyCookies.admitPopupAttachment(parent.thirdPartyCookies))
             val parentLookup = BrowserDownloadCapture(parent).browserCookies()
-            val stale = BrowserDownloadCapture(child).browserCookies()
+            val stale = BrowserDownloadCapture(popup).browserCookies()
             cookies.setCookie(IDP, "shared=synthetic")
             assertEquals("shared=synthetic", stale.cookieFor(IDP))
             if (logicalReleaseFirst) {
-                assertTrue(child.beginNativeRelease())
+                assertTrue(popup.beginNativeRelease())
                 assertNull(stale.cookieFor(IDP))
             }
-            child.destroy()
+            popup.destroy()
             assertNull(stale.cookieFor(IDP))
             assertEquals("shared=synthetic", parentLookup.cookieFor(IDP))
             assertEquals(approveRoot, parent.thirdPartyCookies.enabled)
             assertTrue(SessionThirdPartyCookies.admitsNetwork())
         } finally {
-            child.destroy()
+            child?.destroy()
             parent.destroy()
             drainCleanup()
             cookies.removeAllCookies(null)
