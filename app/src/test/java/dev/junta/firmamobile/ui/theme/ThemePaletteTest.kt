@@ -1,5 +1,6 @@
 package dev.junta.firmamobile.ui.theme
 
+import androidx.compose.ui.graphics.toArgb
 import kotlin.math.pow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -67,6 +68,19 @@ class ThemePaletteTest {
     @Test
     fun darkFallbackNormalTextAndButtonLabelsMeetAaContrast() {
         assertJuntaTextContrast(JuntaDarkPalette)
+    }
+
+    @Test
+    fun retentionLabelsMeetAaContrastOnTheActualRecessAndSelectedKey() {
+        for ((palette, device) in listOf(
+            JuntaLightPalette to FirmaLightColors, JuntaDarkPalette to FirmaDarkColors,
+        )) {
+            val recess = device.recess.toArgb().toLong() and 0xFFFFFFFFL
+            val keyFace = device.keyLight.toArgb().toLong() and 0xFFFFFFFFL
+            val keyInk = device.keyLightInk.toArgb().toLong() and 0xFFFFFFFFL
+            assertTrue(themeContrastRatio(palette.ink, recess) >= 4.5)
+            assertTrue(themeContrastRatio(keyInk, keyFace) >= 4.5)
+        }
     }
 
     @Test

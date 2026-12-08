@@ -17,6 +17,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.SecureFlagPolicy
@@ -100,9 +102,13 @@ private fun BatchSigningDocuments(state: SigningUiState.AwaitingConfirmation) {
         ),
         modifier = Modifier.testTag("signing-batch-documents-count"),
     )
+    val expansionState = stringResource(
+        if (expanded) R.string.native_consent_expanded else R.string.native_consent_collapsed,
+    )
     TextButton(
         onClick = { expanded = !expanded },
-        modifier = Modifier.testTag("signing-batch-documents-toggle"),
+        modifier = Modifier.testTag("signing-batch-documents-toggle")
+            .semantics { stateDescription = expansionState },
     ) {
         Text(
             stringResource(

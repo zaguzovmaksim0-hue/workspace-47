@@ -3,6 +3,9 @@ package dev.junta.firmamobile.ui
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -142,7 +145,10 @@ class SigningConfirmationDialogTest {
         rule.onNodeWithTag("signing-batch-documents-count").performScrollTo()
             .assertTextEquals("3 documentos en el lote")
         rule.onNodeWithTag("signing-batch-documents").assertDoesNotExist()
-        rule.onNodeWithTag("signing-batch-documents-toggle").performScrollTo().performClick()
+        val toggle = rule.onNodeWithTag("signing-batch-documents-toggle").performScrollTo()
+        toggle.assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Contraído"))
+        toggle.performClick()
+        toggle.assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Expandido"))
         rule.onNodeWithText("Documento 1 · ID: doc-z").performScrollTo().assertIsDisplayed()
         rule.onNodeWithText("Documento 2 · ID: report-A").performScrollTo().assertIsDisplayed()
         rule.onNodeWithText("Documento 3").performScrollTo().assertIsDisplayed()

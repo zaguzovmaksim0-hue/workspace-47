@@ -26,8 +26,12 @@
     <string name="offline_verification_read_failed">The files could not be read or checked. Select local files again.</string>
     <string name="offline_verification_pdf_signer_count">Supported signatures with revision integrity checked: %1$d of %2$d</string>
     <string name="offline_verification_pdf_count_unavailable">A reliable signature count is unavailable.</string>
-    <string name="offline_verification_next_detached">Select the matching original file and press Verify.</string>
-    <string name="offline_verification_next_read_failed">Select the local files again and press Verify.</string>
+    <string name="offline_verification_next_detached">
+        Select the matching original file and press Verify.
+    </string>
+    <string name="offline_verification_next_read_failed">
+        Select the local files again and press Verify.
+    </string>
     <string name="offline_verification_next_limit">
         Choose a file within the stated limits; do not modify the signed document.
     </string>

@@ -8,6 +8,14 @@ import androidx.activity.result.ActivityResultRegistry
 import androidx.activity.result.ActivityResultRegistryOwner
 import androidx.activity.result.contract.ActivityResultContract
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.height
+import androidx.compose.ui.unit.width
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.onNodeWithTag
@@ -19,6 +27,7 @@ import dev.junta.firmamobile.testing.createComposeRule
 import dev.junta.firmamobile.ui.theme.JuntaFirmaTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -47,7 +56,10 @@ class CertificateReminderSettingsTest {
                 certificateReminderSettingsDialog(CertificateReminderSettingsUiState(), { changes += it }, {}, {})
             }
         }
-        rule.onNodeWithTag("certificate-reminder-toggle").assertIsOff()
+        val toggle = rule.onNodeWithTag("certificate-reminder-toggle").assertIsOff()
+        toggle.assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Switch))
+        val bounds = toggle.getUnclippedBoundsInRoot()
+        assertTrue(bounds.height >= 48.dp && bounds.width >= 48.dp)
         assertEquals(emptyList<Boolean>(), changes)
         rule.onNodeWithTag("certificate-reminder-toggle").performClick()
         assertEquals(listOf(true), changes)
