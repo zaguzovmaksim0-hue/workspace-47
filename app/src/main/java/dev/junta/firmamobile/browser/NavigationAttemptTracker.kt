@@ -56,6 +56,7 @@ internal class NavigationAttemptTracker {
         isPost: Boolean = false,
         retryGetUrl: String? = null,
     ): Long? {
+        val confirmedGet = retryGetUrl.takeIf { !isPost && it == url }
         val existing = current.get()
         val known = ownership.provisionalFor(url, epoch) != null
         val sameDocument = ownership.ownsCurrent(url, existing?.startedUrl)
@@ -67,7 +68,7 @@ internal class NavigationAttemptTracker {
                 NavigationCallbackOwnership.Provisional(
                     urlDigest(url), epoch, explicit,
                     awaitsFreshStart = sameDocument && existing?.hasStarted == true,
-                    retryGetUrl = retryGetUrl.takeIf { !isPost && it == url },
+                    retryGetUrl = confirmedGet,
                 ),
                 sameDocument,
             )
@@ -77,11 +78,12 @@ internal class NavigationAttemptTracker {
             presentationSettled = false
             return ++presentationRevision
         }
-        // A non-GET observation invalidates a previously queued GET presentation.
-        val observedNonGet = !explicit && retryGetUrl == null
-        return if (known && observedNonGet && ownership.clearRetryTargets(url, epoch)) {
-            ++presentationRevision
-        } else null
+        // A main-frame non-GET may arrive before or after onPageStarted consumed the queue.
+        val revoked = if (explicit || confirmedGet != null) false else {
+            val queued = ownership.clearRetryTargets(url, epoch)
+            current.revokeObservedGet(url, epoch) || queued
+        }
+        return if (revoked) ++presentationRevision else null
     }
 
     val presentationRevisionSnapshot: Long
@@ -413,6 +415,12 @@ private class NavigationCallbackOwnership {
         const val MAX_OWNED_ALIASES = 8
         const val MAX_PROVISIONAL = 4
     }
+}
+
+private fun AtomicReference<NavigationAttemptTracker.Attempt?>.revokeObservedGet(url: String, epoch: Long): Boolean {
+    val active = get() ?: return false
+    return active.navigationEpoch == epoch && active.retryGetUrl == url &&
+        compareAndSet(active, active.copy(retryGetUrl = null))
 }
 
 private fun AtomicReference<NavigationAttemptTracker.Attempt?>.consumeBlankReport(

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave13_download_unknown_request">Ezin da deskarga modu seguruan errepikatu. Begiratu egiaztagiriak eskaera berriz bidali gabe.</string>
+    <string name="wave13_download_form_unavailable">Egiaztagiria bidalitako inprimakiari dagokio. Bilatu zure espedienteetan, eskaera berriz bidali gabe.</string>
+    <string name="wave13_download_page_unavailable">Ezin da dokumentua leiho honetatik ireki. Bilatu egiaztagiria zure espedienteetan.</string>
+    <string name="wave13_download_too_large">Dokumentuak 32 MiB baino gehiago ditu. Deskargatu ataritik telefonoaren nabigatzailea erabiliz.</string>
+    <string name="wave13_download_busy">Beste eragiketa bat dago irekita. Amaitu edo itxi, eta itzuli deskargatzeko estekara.</string>
+    <string name="wave13_download_invalid_address">Esteka hau ez da deskargatzeko helbide egokia. Ireki dokumentua atarian.</string>
+    <string name="wave13_download_unavailable">Ezin izan da fitxategia prestatu. Bilatu kopia bat zure espedienteetan.</string>
+</resources>

@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave13_dialogs_password_file">Check the export password. If the file still does not open, try another .p12 or .pfx copy.</string>
+    <string name="wave13_dialogs_password">Use the password you chose when you exported the certificate, not your portal password.</string>
+    <string name="wave13_dialogs_file">Choose another .p12 or .pfx copy, or export the certificate again.</string>
+    <string name="wave13_dialogs_encryption">Export the certificate again using a current encryption method.</string>
+    <string name="wave13_dialogs_single">Export only the identity you want to use for this procedure.</string>
+    <string name="wave13_dialogs_private_key">Export a copy that includes the private key or choose another certificate.</string>
+    <string name="wave13_dialogs_signing">Choose a certificate that can sign documents.</string>
+    <string name="wave13_dialogs_expired">Choose a valid certificate or ask the issuer for a new one.</string>
+    <string name="wave13_dialogs_early">Check the date on your phone. If it is correct, wait until the certificate becomes valid or choose another one.</string>
+    <string name="wave13_dialogs_match">Export the certificate again together with its matching private key.</string>
+    <string name="wave13_dialogs_access">Save a copy on your phone and select it again in the file picker.</string>
+    <string name="wave13_dialogs_full">Remove a certificate you no longer use from the list, then add this one again.</string>
+    <string name="wave13_dialogs_saved">Select it from your saved certificates. You do not need to add it again.</string>
+    <string name="wave13_dialogs_storage">Reopen the app and check your certificate list before trying again.</string>
+    <string name="wave13_dialogs_select">Select a saved certificate or choose a .p12 or .pfx file.</string>
+    <string name="wave13_dialogs_desktop_on">Desktop view is on</string>
+    <string name="wave13_dialogs_desktop_off">Mobile view is on</string>
+    <string name="wave13_dialogs_other">Try another certificate that you can use for this procedure.</string>
+    <string name="wave13_dialogs_external_title">Open AutoFirma?</string>
+    <string name="wave13_dialogs_external_review">You will review the request in the official app. Opening it does not sign the document.</string>
+    <string name="wave13_dialogs_help_title">Certificate help</string>
+    <string name="wave13_dialogs_diagnosis_ambiguous">The file could not be opened with that password.</string>
+    <string name="wave13_dialogs_diagnosis_file">The certificate file cannot be read.</string>
+    <string name="wave13_dialogs_diagnosis_protection">This phone does not support how the file is protected.</string>
+    <string name="wave13_dialogs_diagnosis_type">The certificate format is not recognised.</string>
+    <string name="wave13_dialogs_diagnosis_key">The app does not support this type of key.</string>
+</resources>

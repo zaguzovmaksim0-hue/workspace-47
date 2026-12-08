@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave13_download_unknown_request">No se puede repetir esta descarga con seguridad. Consulta tus justificantes sin reenviar la solicitud.</string>
+    <string name="wave13_download_form_unavailable">El justificante depende del formulario enviado. Búscalo en tus expedientes sin reenviar la solicitud.</string>
+    <string name="wave13_download_page_unavailable">Esta ventana no tiene acceso al documento. Busca el justificante en tus expedientes.</string>
+    <string name="wave13_download_too_large">El documento supera los 32 MiB. Descárgalo desde el portal con el navegador del teléfono.</string>
+    <string name="wave13_download_busy">Hay otra operación abierta. Termínala o ciérrala y vuelve al enlace de descarga.</string>
+    <string name="wave13_download_invalid_address">Este enlace no permite descargar el archivo. Abre el documento desde el portal.</string>
+    <string name="wave13_download_unavailable">No se ha podido preparar el archivo. Busca una copia en tus expedientes.</string>
+</resources>

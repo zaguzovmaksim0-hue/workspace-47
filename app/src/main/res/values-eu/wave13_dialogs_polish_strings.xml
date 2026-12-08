@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave13_dialogs_password_file">Egiaztatu esportatzeko pasahitza. Fitxategia oraindik irekitzen ez bada, probatu beste .p12 edo .pfx kopia batekin.</string>
+    <string name="wave13_dialogs_password">Erabili ziurtagiria esportatzean aukeratu zenuen pasahitza, ez atarikoa.</string>
+    <string name="wave13_dialogs_file">Aukeratu beste .p12 edo .pfx kopia bat, edo esportatu ziurtagiria berriro.</string>
+    <string name="wave13_dialogs_encryption">Esportatu berriro ziurtagiria egungo zifratze-metodo batekin.</string>
+    <string name="wave13_dialogs_single">Esportatu izapide honetan erabili nahi duzun identitatea bakarrik.</string>
+    <string name="wave13_dialogs_private_key">Esportatu gako pribatua duen kopia bat edo aukeratu beste ziurtagiri bat.</string>
+    <string name="wave13_dialogs_signing">Aukeratu dokumentuak sinatzeko balio duen ziurtagiri bat.</string>
+    <string name="wave13_dialogs_expired">Aukeratu indarrean dagoen ziurtagiri bat edo eskatu berri bat eman zizun erakundeari.</string>
+    <string name="wave13_dialogs_early">Egiaztatu telefonoaren data. Zuzena bada, itxaron ziurtagiria indarrean sartu arte edo aukeratu beste bat.</string>
+    <string name="wave13_dialogs_match">Esportatu berriro ziurtagiria dagokion gako pribatuarekin batera.</string>
+    <string name="wave13_dialogs_access">Gorde kopia bat telefonoan eta hautatu berriro fitxategi-hautagailuan.</string>
+    <string name="wave13_dialogs_full">Kendu zerrendatik jada erabiltzen ez duzun ziurtagiri bat eta gehitu hau berriro.</string>
+    <string name="wave13_dialogs_saved">Hautatu gordetako ziurtagirien zerrendan; ez duzu berriro gehitu beharrik.</string>
+    <string name="wave13_dialogs_storage">Ireki berriro aplikazioa eta begiratu ziurtagirien zerrenda berriro saiatu aurretik.</string>
+    <string name="wave13_dialogs_select">Hautatu gordetako ziurtagiri bat edo aukeratu .p12 edo .pfx fitxategi bat.</string>
+    <string name="wave13_dialogs_desktop_on">Ordenagailuko ikuspegia aktibatuta</string>
+    <string name="wave13_dialogs_desktop_off">Mugikorreko ikuspegia aktibatuta</string>
+    <string name="wave13_dialogs_other">Probatu izapide honetarako erabil dezakezun beste ziurtagiri batekin.</string>
+    <string name="wave13_dialogs_external_title">AutoFirma ireki?</string>
+    <string name="wave13_dialogs_external_review">Eskaera aplikazio ofizialean berrikusiko duzu. Irekitzeak ez du dokumentua sinatzen.</string>
+    <string name="wave13_dialogs_help_title">Ziurtagiriarekin laguntza</string>
+    <string name="wave13_dialogs_diagnosis_ambiguous">Ezin izan da fitxategia ireki pasahitz horrekin.</string>
+    <string name="wave13_dialogs_diagnosis_file">Ezin da irakurri ziurtagiriaren fitxategia.</string>
+    <string name="wave13_dialogs_diagnosis_protection">Telefono honek ez du onartzen fitxategiaren babes-sistema.</string>
+    <string name="wave13_dialogs_diagnosis_type">Ez da ezagutzen ziurtagiriaren formatua.</string>
+    <string name="wave13_dialogs_diagnosis_key">Aplikazioak ez du gako mota hau onartzen.</string>
+</resources>

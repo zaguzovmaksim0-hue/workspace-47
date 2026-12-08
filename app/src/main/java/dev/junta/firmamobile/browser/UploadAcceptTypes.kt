@@ -26,7 +26,7 @@ internal object UploadAcceptTypes {
     private const val MAX_HINT_ENTRIES = 64
     private const val MAX_HINT_CHARS = 4096
 
-    /** Empty means unrestricted, with no EXTRA_MIME_TYPES (including unknown signature extensions). */
+    /** Empty means unrestricted: a provider may label .xsig or .csig as XML, binary, or an unknown type. */
     fun resolve(accept: Array<out String?>): List<String> {
         // A hint affects convenience only. On excess leave every document selectable.
         val bounded = accept.size <= MAX_HINT_ENTRIES && accept.sumOf { it?.length?.toLong() ?: 0L } <= MAX_HINT_CHARS
@@ -37,7 +37,7 @@ internal object UploadAcceptTypes {
         val types = linkedSetOf<String>()
         for (raw in accept) {
             if (raw == null) continue
-            for (part in raw.split(',')) {
+            for (part in raw.split(',', ';')) {
                 val token = part.trim().lowercase()
                 if (token.isEmpty()) continue
                 val type = extensions[token] ?: token.takeIf(mime::matches)

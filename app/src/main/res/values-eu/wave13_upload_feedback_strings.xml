@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave13_upload_too_many">Fitxategi gehiegi hautatu dituzu. Hautatu gehienez %1$d.</string>
+    <string name="wave13_upload_unreadable">Ezin da hautatutako fitxategia irakurri. Gorde kopia bat gailuan eta hautatu kopia hori.</string>
+    <string name="wave13_upload_unsupported">Ezin da fitxategirik horrela hautatu. Begiratu atariak fitxategiak eransteko beste aukerarik ematen duen.</string>
+    <string name="wave13_upload_picker_unavailable">Ezin izan da fitxategi-hautatzailea ireki. Egiaztatu gailuko fitxategien aplikazioa erabilgarri dagoela eta saiatu berriro.</string>
+    <string name="wave13_upload_busy">Beste fitxategi-hautaketa bat dago irekita. Amaitu edo utzi bertan behera beste bat hasi aurretik.</string>
+</resources>
