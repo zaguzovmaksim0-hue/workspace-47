@@ -138,9 +138,45 @@ class ChainCompletingTrustManagerTest {
     @Test
     fun `multiple missing intermediates are completed in issuer order`() {
         val pki = Pki()
-        val manager = manager(pki, listOf(pki.intermediate, pki.lowerIntermediate))
+        val platform = delegate(pki.root)
+        val bundled = listOf(pki.intermediate, pki.lowerIntermediate)
+        val manager = ChainCompletingTrustManager(platform, bundled, clock) { chain, authType, _ ->
+            platform.checkServerTrusted(chain, authType)
+            chain.toList()
+        }
         assertEquals(listOf(pki.deepLeaf, pki.lowerIntermediate, pki.intermediate),
             manager.checkServerTrusted(arrayOf(pki.deepLeaf), "RSA", "portal.example"))
+    }
+
+    @Test
+    fun hostSpecificDecisionAndVerifiedChainSurviveEveryCompletionAttempt() {
+        val pki = Pki()
+        val platform = delegate(pki.root)
+        val permitted = mutableSetOf("valid.example")
+        val hosts = mutableListOf<String>()
+        val manager = ChainCompletingTrustManager(platform, listOf(pki.intermediate), clock) { chain, authType, host ->
+            hosts.add(host)
+            if (host !in permitted) throw CertificateException("Host not authorized by fixture")
+            if (chain.size < 2) throw CertificateException("Missing intermediate")
+            platform.checkServerTrusted(chain, authType)
+            chain.toList() + pki.root
+        }
+        val random = kotlin.random.Random(231111)
+        val cases = listOf("valid.example" to true, "different.example" to false) +
+            List(24) { "sede${random.nextInt(1_000_000)}.example" to random.nextBoolean() }
+        for ((host, approved) in cases) {
+            if (approved) permitted.add(host) else permitted.remove(host)
+            hosts.clear()
+            if (approved) {
+                assertEquals(listOf(pki.leaf, pki.intermediate, pki.root),
+                    manager.checkServerTrusted(arrayOf(pki.leaf), "RSA", host))
+            } else {
+                assertThrows(CertificateException::class.java) {
+                    manager.checkServerTrusted(arrayOf(pki.leaf), "RSA", host)
+                }
+            }
+            assertEquals(listOf(host, host), hosts)
+        }
     }
 
     @Test
