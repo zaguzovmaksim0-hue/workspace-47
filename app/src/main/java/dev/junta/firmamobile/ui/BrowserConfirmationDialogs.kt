@@ -134,7 +134,7 @@ internal fun CertificateSelectionConfirmationDialog(
     onCancel: () -> Unit,
 ) {
     val confirmArmed = rememberConsentArmed(Unit)
-    AlertDialog(
+    AccessibleConsentDialog(
         onDismissRequest = onCancel,
         title = { Text(stringResource(R.string.certificate_selection_title)) },
         text = {
@@ -147,12 +147,12 @@ internal fun CertificateSelectionConfirmationDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = onContinue, enabled = confirmArmed) {
+            TextButton(onClick = onContinue, enabled = confirmArmed, modifier = consentActionModifier()) {
                 Text(stringResource(R.string.certificate_selection_confirm))
             }
         },
         dismissButton = {
-            TextButton(onClick = onCancel) { Text(stringResource(R.string.cancel)) }
+            TextButton(onClick = onCancel, modifier = consentActionModifier()) { Text(stringResource(R.string.cancel)) }
         },
     )
 }
@@ -166,7 +166,7 @@ internal fun ClientAuthConfirmationDialog(
     onCancel: () -> Unit,
 ) {
     val confirmArmed = rememberConsentArmed(host)
-    AlertDialog(
+    AccessibleConsentDialog(
         onDismissRequest = onCancel,
         modifier = Modifier.testTag("client-auth-confirmation"),
         title = { Text(stringResource(R.string.interactive_tls_title)) },
@@ -191,13 +191,16 @@ internal fun ClientAuthConfirmationDialog(
             TextButton(
                 onClick = onContinue,
                 enabled = confirmArmed,
-                modifier = Modifier.testTag("client-auth-confirmation-continue"),
+                modifier = consentActionModifier(Modifier.testTag("client-auth-confirmation-continue")),
             ) {
                 Text(stringResource(R.string.continue_to_portal))
             }
         },
         dismissButton = {
-            TextButton(onClick = onCancel, modifier = Modifier.testTag("client-auth-confirmation-cancel")) {
+            TextButton(
+                onClick = onCancel,
+                modifier = consentActionModifier(Modifier.testTag("client-auth-confirmation-cancel")),
+            ) {
                 Text(stringResource(R.string.cancel))
             }
         },
