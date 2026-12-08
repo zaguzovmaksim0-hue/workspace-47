@@ -56,6 +56,8 @@ class BoundedOfflineDocumentFailureTest {
         val pdfLimit = OfflineInputKind.CMS.maxBytes
         val pdfPrefix = "%PDF-".toByteArray()
         assertExactLimitRead(pdfLimit, pdfPrefix, 19)
+        // The entire header may end at byte 1024, but not one byte later.
+        assertExactLimitRead(pdfLimit, ByteArray(1019) + pdfPrefix, 19)
         val cmsLimit = dev.junta.firmamobile.verification.OFFLINE_CMS_MAX_BYTES
         assertExactLimitRead(cmsLimit, byteArrayOf(), 7)
         assertOversizeRejected(cmsLimit + 1, byteArrayOf())

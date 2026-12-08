@@ -12,6 +12,7 @@ import dev.junta.firmamobile.signing.LocalSignature
 import dev.junta.firmamobile.signing.LocalSignatureError
 import dev.junta.firmamobile.signing.LocalSignatureResult
 import dev.junta.firmamobile.signing.SigningAlgorithm
+import dev.junta.firmamobile.signing.PdfPreviewSource
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.InputStream
@@ -45,7 +46,7 @@ internal class NativePadesEngine(
         options: NativePadesOptions = NativePadesOptions(), requireExistingSignature: Boolean = false): LocalSignatureResult {
         if (pdf.size > maxInputBytes) return failure(LocalSignatureError.INPUT_TOO_LARGE)
         if (!algorithm.acceptsCertificate(identity.certificate)) return failure(LocalSignatureError.UNSUPPORTED_KEY)
-        if (!pdfHeader(pdf)) return failure()
+        if (!PdfPreviewSource.hasPdfHeaderInPrefix(pdf)) return failure()
         val original = pdf.copyOf()
         val output = ClearingOutput(maxOutputBytes)
         var range: ByteArray? = null
@@ -107,7 +108,9 @@ internal class NativePadesEngine(
     fun verify(signedPdf: ByteArray, original: ByteArray, certificate: X509Certificate,
         algorithm: SigningAlgorithm, options: NativePadesOptions = NativePadesOptions()): Boolean = runCatching {
         if (original.size !in 5..maxInputBytes || signedPdf.size !in 5..maxOutputBytes) return false
-        if (!pdfHeader(original) || !pdfHeader(signedPdf)) return false
+        if (!PdfPreviewSource.hasPdfHeaderInPrefix(original) ||
+            !PdfPreviewSource.hasPdfHeaderInPrefix(signedPdf)
+        ) return false
         val previous = load(original).use { NativePdfSignatureHistory.inspect(original, it) } ?: return false
         load(signedPdf).use { document ->
             val all = NativePdfSignatureHistory.inspect(signedPdf, document) ?: return false
@@ -153,8 +156,6 @@ internal class NativePadesEngine(
     // The InputStream overload also copied the entire PDF into the scratch budget.
     private fun load(bytes: ByteArray): PDDocument = PDDocument.load(
         bytes, "", null, null, MemoryUsageSetting.setupMainMemoryOnly(16L * 1024 * 1024))
-    private fun pdfHeader(bytes: ByteArray) = bytes.size >= 5 &&
-        bytes[0] == 37.toByte() && bytes[1] == 80.toByte() && bytes[2] == 68.toByte() && bytes[3] == 70.toByte() && bytes[4] == 45.toByte()
     private fun failure(code: LocalSignatureError = LocalSignatureError.SIGNATURE_FAILED) = LocalSignatureResult.Failure(code)
     private fun digestBounded(input: InputStream, limit: Int, algorithm: SigningAlgorithm): ByteArray {
         val digest = MessageDigest.getInstance(digestName(algorithm))

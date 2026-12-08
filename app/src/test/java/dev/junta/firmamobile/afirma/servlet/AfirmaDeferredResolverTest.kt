@@ -57,6 +57,22 @@ class AfirmaDeferredResolverTest {
         assertEquals(1, fetched); actual!!.close()
     }
 
+    @Test fun retrievedAutoResolvesBeforeReturningConsentDetails() = runBlocking {
+        for ((payload, format) in listOf("%PDF-1.7" to "PAdES", "<root/>" to "XAdES", "text" to "CAdES")) {
+            val fields = mapOf("format" to "AUTO", "dat" to b64(payload.toByteArray()))
+            val response = wire(xml(fields))
+            AfirmaDeferredResolver(AfirmaRequestTransport { _, _ ->
+                AfirmaRetrievedBytes(response)
+            }).resolve(deferred()).use { operation ->
+                assertTrue(checkNotNull(operation.details.format).contains(format))
+                assertEquals(payload.toByteArray().size, operation.details.payloadBytes)
+            }
+        }
+        assertProblem(AfirmaRetrievalProblem.UNSUPPORTED,
+            wire(xml(mapOf("format" to "AUTO", "dat" to b64("<Facturae/>".toByteArray())))))
+        assertProblem(AfirmaRetrievalProblem.INVALID, wire(xml(mapOf("format" to "AUTO", "dat" to ""))))
+    }
+
     @Test fun outerAesDownloadAndInnerResultCipherAreParsedIndependently() = runBlocking {
         val key = ByteArray(32) { it.toByte() }; val iv = ByteArray(16) { (it + 1).toByte() }
         val config = "{\"algo\":\"AES\",\"key\":\"${b64(key)}\",\"iv\":\"${b64(iv)}\"}"

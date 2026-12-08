@@ -28,7 +28,7 @@ internal class NativeAfirmaOperation(
     private var closed = false
     private val invoked = AtomicBoolean(false)
     override val pdfPreviews: Map<Int, PdfPreviewSource?> = if (invocation.padesOptions != null) {
-        mapOf(0 to PdfPreviewSource(NativeAfirmaLimits.PDF_INPUT_BYTES) {
+        mapOf(0 to PdfPreviewSource(NativeAfirmaLimits.PDF_INPUT_BYTES, allowLeadingPrefix = true) {
             synchronized(lock) { check(!closed && !invoked.get()); invocation.payloadCopy() }
         })
     } else emptyMap()

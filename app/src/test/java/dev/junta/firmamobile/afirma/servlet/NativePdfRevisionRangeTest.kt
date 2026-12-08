@@ -1,5 +1,6 @@
 package dev.junta.firmamobile.afirma.servlet
 
+import kotlin.random.Random
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotSame
@@ -99,6 +100,31 @@ class NativePdfRevisionRangeTest {
         val maximumRange = range.copyOf().apply { this[3] = maximum.size - this[2] }
         assertEquals(maximum.size, NativePdfRevisionRange.revisionEnd(maximum, maximumRange))
         rejected(maximum.copyOf(NativeAfirmaLimits.PDF_OUTPUT_BYTES + 1), maximumRange)
+    }
+
+    @Test fun seededPrefixedRevisionsRequireTheHeaderInsideTheFirstSignedSegment() {
+        val random = Random(0x52414e47)
+        val gap = "<0A>"
+        repeat(200) { index ->
+            val offset = when (index % 4) {
+                0 -> 1019
+                1 -> 1020
+                else -> random.nextInt(1100)
+            }
+            val junk = "x".repeat(offset)
+            val first = junk + prefix
+            val doc = ascii(first + gap + tail)
+            val range = intArrayOf(0, first.length, first.length + gap.length, tail.length)
+            if (offset <= 1019) {
+                assertEquals(doc.size, NativePdfRevisionRange.revisionEnd(doc, range))
+                assertArrayEquals(ascii(first + tail), NativePdfRevisionRange.extract(doc, range))
+            } else {
+                rejected(doc, range)
+            }
+        }
+        // A header after the signature gap or in an unsigned later revision is not sufficient.
+        rejected(ascii("junk!" + gap + prefix + tail), intArrayOf(0, 5, 9, prefix.length + tail.length))
+        rejected(ascii("junk!" + gap + tail + prefix), intArrayOf(0, 5, 9, tail.length))
     }
 
     @Test fun extractReturnsAnIndependentCopy() {
