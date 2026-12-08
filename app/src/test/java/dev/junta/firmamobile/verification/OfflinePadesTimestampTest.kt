@@ -24,7 +24,7 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class OfflinePadesTimestampTest {
-    @Test fun cmsDssAndTimestampAreUnsupportedNotInvalidAndCannotBeCosigned() {
+    @Test fun cmsDssAndTimestampVerifyIntegrityButCannotBeCosigned() {
         val signed = OfflinePadesVerifierTest.signedPdf()
         val withDss = OfflinePadesVerifierTest.appendRevision(signed, listOf(
             1 to "<< /Type /Catalog /Pages 2 0 R /DSS 8 0 R /AcroForm << /Fields [5 0 R] /SigFlags 3 >> >>",
@@ -32,7 +32,7 @@ class OfflinePadesTimestampTest {
         ), "", 9)
         val pdf = timestamped(withDss)
         val result = OfflinePadesVerifier.verify(pdf)
-        assertEquals(OfflineCmsStatus.UNSUPPORTED, result.status)
+        assertEquals(OfflineCmsStatus.VERIFIED, result.status)
         assertEquals(1, result.verifiedSigners)
         assertTrue(result.document!!.signatures.single().verified)
         assertFalse(result.document.unsignedChanges)
@@ -77,13 +77,41 @@ class OfflinePadesTimestampTest {
         assertEquals(OfflineCmsStatus.INVALID, OfflinePadesVerifier.verify(bad).status)
     }
 
-    private fun timestamped(previous: ByteArray): ByteArray = appendSignature(
+    @Test fun rsaAndAllSupportedEcCurvesVerifyTimestampChains() {
+        val cases = listOf("secp256r1" to "SHA256withECDSA", "secp384r1" to "SHA384withECDSA",
+            "secp521r1" to "SHA512withECDSA")
+        for ((curve, algorithm) in cases) {
+            val key = KeyPairGenerator.getInstance("EC").apply {
+                initialize(java.security.spec.ECGenParameterSpec(curve))
+            }.generateKeyPair()
+            val pdf = OfflinePadesVerifierTest.signedPdf(signingKey = key, signatureAlgorithm = algorithm)
+            assertEquals(OfflineCmsStatus.VERIFIED, OfflinePadesVerifier.verify(timestamped(pdf, tsa(curve, algorithm))).status)
+        }
+    }
+
+    @Test fun nonTimestampCmsCannotMasqueradeAsRfc3161() {
+        val signed = OfflinePadesVerifierTest.signedPdf()
+        val random = Random(260609)
+        repeat(8) {
+            val bad = appendSignature(signed, "DocTimeStamp", "ETSI.RFC3161") {
+                val fixture = OfflineCadesFixtures()
+                fixture.signed(fixture.binding())
+            }
+            assertEquals(OfflineCmsStatus.INVALID, OfflinePadesVerifier.verify(bad).status)
+            val unknown = appendSignature(signed, "Sig", "unknown.${random.nextInt(100000)}") {
+                byteArrayOf(1, 2, 3)
+            }
+            assertEquals(OfflineCmsStatus.UNSUPPORTED, OfflinePadesVerifier.verify(unknown).status)
+        }
+    }
+
+    private fun timestamped(previous: ByteArray, generator: TimeStampTokenGenerator = tsa): ByteArray = appendSignature(
         previous, "DocTimeStamp", "ETSI.RFC3161",
     ) { content ->
         val request = TimeStampRequestGenerator().apply { setCertReq(true) }.generate(
             NISTObjectIdentifiers.id_sha256, MessageDigest.getInstance("SHA-256").digest(content),
         )
-        tsa.generate(request, BigInteger.ONE, Date(1_767_225_600_000L)).encoded
+        generator.generate(request, BigInteger.ONE, Date(1_767_225_600_000L)).encoded
     }
 
     private fun appendSignature(
@@ -114,18 +142,26 @@ class OfflinePadesTimestampTest {
     }
 
     companion object {
-        private val tsa by lazy {
-            val key = KeyPairGenerator.getInstance("RSA").apply { initialize(2048) }.generateKeyPair()
+        private val tsa by lazy { tsa(null, "SHA256withRSA") }
+
+        private fun tsa(curve: String?, algorithm: String): TimeStampTokenGenerator {
+            val key = if (curve == null) {
+                KeyPairGenerator.getInstance("RSA").apply { initialize(2048) }.generateKeyPair()
+            } else {
+                KeyPairGenerator.getInstance("EC").apply {
+                    initialize(java.security.spec.ECGenParameterSpec(curve))
+                }.generateKeyPair()
+            }
             val name = X500Name("CN=Synthetic TSA")
             val cert = JcaX509v3CertificateBuilder(
                 name, BigInteger.ONE, Date(0), Date(4_102_444_800_000L), name, key.public,
             ).addExtension(Extension.extendedKeyUsage, true, ExtendedKeyUsage(KeyPurposeId.id_kp_timeStamping))
-                .build(JcaContentSignerBuilder("SHA256withRSA").build(key.private))
+                .build(JcaContentSignerBuilder(algorithm).build(key.private))
             val digest = JcaDigestCalculatorProviderBuilder().build()
             val signer = JcaSignerInfoGeneratorBuilder(digest).build(
-                JcaContentSignerBuilder("SHA256withRSA").build(key.private), cert,
+                JcaContentSignerBuilder(algorithm).build(key.private), cert,
             )
-            TimeStampTokenGenerator(
+            return TimeStampTokenGenerator(
                 signer, digest.get(org.bouncycastle.asn1.x509.AlgorithmIdentifier(NISTObjectIdentifiers.id_sha256)),
                 ASN1ObjectIdentifier("1.2.3.4"),
             ).apply { addCertificates(CollectionStore(listOf(cert))) }

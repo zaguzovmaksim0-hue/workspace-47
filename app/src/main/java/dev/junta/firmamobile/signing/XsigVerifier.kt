@@ -1,5 +1,6 @@
 package dev.junta.firmamobile.signing
 
+import dev.junta.firmamobile.afirma.servlet.NativeSigningXml
 import dev.junta.firmamobile.afirma.servlet.NativeXadesEngine
 import dev.junta.firmamobile.afirma.servlet.NativeXadesPackaging
 
@@ -16,7 +17,13 @@ object XsigVerifier {
         if (bytes.isEmpty()) return result(XsigCryptographicStatus.READ_FAILED)
         if (bytes.size > MAX_XSIG_BYTES) return result(XsigCryptographicStatus.LIMIT_EXCEEDED)
 
-        val profile = XsigProfileClassifier.classify(bytes)
+        val document = runCatching {
+            NativeSigningXml.parse(bytes, MAX_XSIG_BYTES, preflight = true)
+        }.getOrNull() ?: return result(XsigCryptographicStatus.UNSUPPORTED)
+        if (document.documentElement.localName == "Facturae") {
+            return OfflineFacturaeProfile.verify(document, original)
+        }
+        val profile = XsigProfileClassifier.classify(document)
             ?: return result(XsigCryptographicStatus.UNSUPPORTED)
 
         return try {

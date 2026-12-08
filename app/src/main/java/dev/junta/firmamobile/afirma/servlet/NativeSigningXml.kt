@@ -24,6 +24,7 @@ internal object NativeSigningXml {
     const val DS = "http://www.w3.org/2000/09/xmldsig#"
     const val XADES = "http://uri.etsi.org/01903/v1.3.2#"
     const val C14N = "http://www.w3.org/2001/10/xml-exc-c14n#"
+    const val INCLUSIVE_C14N = "http://www.w3.org/TR/2001/REC-xml-c14n-20010315"
     private val ready: Boolean by lazy { Init.init(); true }
 
     fun parse(
@@ -83,10 +84,11 @@ internal object NativeSigningXml {
         runCatching { setAttribute("http://javax.xml.XMLConstants/property/accessExternalDTD", "") }
         runCatching { setAttribute("http://javax.xml.XMLConstants/property/accessExternalSchema", "") }
     }
-    fun canonical(node: Node, maxBytes: Int = 2_097_152): ByteArray {
+    fun canonical(node: Node, maxBytes: Int = 2_097_152, algorithm: String = C14N): ByteArray {
+        require(algorithm in setOf(C14N, INCLUSIVE_C14N))
         check(ready)
         return boundedOutput(maxBytes) { out ->
-            Canonicalizer.getInstance(C14N).canonicalizeSubtree(node, out)
+            Canonicalizer.getInstance(algorithm).canonicalizeSubtree(node, out)
         }
     }
     fun serialize(doc: Document, maxBytes: Int = 2_097_152): ByteArray {
