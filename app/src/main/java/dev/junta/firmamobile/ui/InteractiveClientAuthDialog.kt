@@ -42,13 +42,7 @@ internal fun InteractiveClientAuthDialog(
                         R.string.interactive_tls_certificate, certificateDisplayNameText(it),
                     ))
                 }
-                when (prompt.problem) {
-                    InteractiveClientAuthProblem.NO_CERTIFICATE -> Text(stringResource(R.string.interactive_tls_unlock_copy))
-                    InteractiveClientAuthProblem.INCOMPATIBLE_CERTIFICATE -> Text(stringResource(R.string.interactive_tls_incompatible))
-                    InteractiveClientAuthProblem.UNSUPPORTED_SERVER_KEY_TYPE ->
-                        Text(stringResource(R.string.interactive_tls_unsupported_server))
-                    else -> Unit
-                }
+                ClientAuthProblemNotice(prompt.problem)
                 Text(stringResource(R.string.interactive_tls_cache_notice))
                 if (prompt.canConfirm) {
                     TextButton(
@@ -80,4 +74,15 @@ internal fun InteractiveClientAuthDialog(
             }
         },
     )
+}
+
+@Composable
+private fun ClientAuthProblemNotice(problem: InteractiveClientAuthProblem?) {
+    val message = when (problem) {
+        InteractiveClientAuthProblem.NO_CERTIFICATE -> R.string.interactive_tls_unlock_copy
+        InteractiveClientAuthProblem.INCOMPATIBLE_CERTIFICATE -> R.string.interactive_tls_incompatible
+        InteractiveClientAuthProblem.UNSUPPORTED_SERVER_KEY_TYPE -> R.string.interactive_tls_unsupported_server
+        else -> return
+    }
+    Text(stringResource(message))
 }

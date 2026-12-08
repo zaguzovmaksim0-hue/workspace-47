@@ -13,6 +13,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import dev.junta.firmamobile.R
 import dev.junta.firmamobile.afirma.servlet.AfirmaConsentDetails
 import dev.junta.firmamobile.afirma.servlet.AfirmaConsentPhase
 import dev.junta.firmamobile.afirma.servlet.AfirmaConsentPrompt
@@ -62,7 +63,9 @@ class ConsentFontScaleTest {
             SigningConfirmationDialog(state, { events += "sign" }, { events += "cancel" })
         }
         checkReview("signing-confirmation-confirm", "signing-confirmation-cancel", listOf(
-            "Sitio: $HOST", "Sede: Junta de Andalucía", "Operación: Autenticación con certificado",
+            text(R.string.signing_site, state.siteHost),
+            text(R.string.signing_service, state.profileName),
+            text(R.string.signing_operation, state.safeDescription),
         ), events)
     }
 
@@ -78,7 +81,7 @@ class ConsentFontScaleTest {
             NativeAfirmaConsentDialog(prompt, { events += "sign" }, {}, { events += "cancel" }, {})
         }
         checkReview("native-afirma-confirm", "native-afirma-cancel", listOf(
-            "https://$HOST", "Documentos en el lote: 12",
+            "https://$HOST", text(R.string.native_multiphase_count, 12),
         ), events)
     }
 
@@ -92,7 +95,7 @@ class ConsentFontScaleTest {
                 localFileSigningDialog(state, false, { events += "sign" }, {}, { events += "cancel" })
             }
             checkReview("local-signing-confirm", "local-signing-cancel", listOf(
-                "Archivo: $name", "Certificado: $OWNER",
+                text(R.string.local_signing_name, name), text(R.string.signing_certificate, OWNER),
             ), events)
         } finally {
             document.close()
@@ -106,8 +109,8 @@ class ConsentFontScaleTest {
             InteractiveClientAuthDialog(prompt, { events += "sign" }, {}, { events += "cancel" })
         }
         checkReview("interactive-client-auth-confirm", "interactive-client-auth-cancel", listOf(
-            "https://$HOST", "no una firma de documentos",
-        ), events, substring = true)
+            text(R.string.interactive_tls_page, prompt.pageOrigin), text(R.string.interactive_tls_operation),
+        ), events)
     }
 
     @Test fun inPlaceCertificateApprovalKeepsActionsReachable() {
@@ -120,6 +123,8 @@ class ConsentFontScaleTest {
             HOST, OWNER,
         ), events, substring = true)
     }
+
+    private fun text(id: Int, vararg args: Any): String = RuntimeEnvironment.getApplication().getString(id, *args)
 
     private fun show(content: @Composable () -> Unit) {
         RuntimeEnvironment.setFontScale(2f)
@@ -144,13 +149,14 @@ class ConsentFontScaleTest {
         val cancel = rule.onNodeWithTag(cancelTag).assertIsDisplayed().assertIsEnabled().assertHasClickAction()
         val confirmBounds = confirm.getUnclippedBoundsInRoot()
         val cancelBounds = cancel.getUnclippedBoundsInRoot()
-        assertTrue(confirmBounds.height >= 48.dp && confirmBounds.width >= 48.dp)
-        assertTrue(cancelBounds.height >= 48.dp && cancelBounds.width >= 48.dp)
+        assertTrue(confirmBounds.bottom - confirmBounds.top >= 48.dp && confirmBounds.right - confirmBounds.left >= 48.dp)
+        assertTrue(cancelBounds.bottom - cancelBounds.top >= 48.dp && cancelBounds.right - cancelBounds.left >= 48.dp)
         assertTrue(confirmBounds.bottom <= cancelBounds.top)
         for (reviewText in reviewTexts) {
             val node = rule.onNodeWithText(reviewText, substring = substring)
             node.performScrollTo().assertIsDisplayed()
-            assertTrue(node.getUnclippedBoundsInRoot().width <= 320.dp)
+            val bounds = node.getUnclippedBoundsInRoot()
+            assertTrue(bounds.right - bounds.left <= 320.dp)
             confirm.assertIsDisplayed()
             cancel.assertIsDisplayed()
             assertEquals(confirmBounds, confirm.getUnclippedBoundsInRoot())
