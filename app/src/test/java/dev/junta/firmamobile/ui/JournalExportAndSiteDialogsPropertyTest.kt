@@ -41,10 +41,11 @@ class JournalExportAndSiteDialogsPropertyTest {
         val destination = JournalExportDestination {
             openEmptyJournalTarget(declared, { opens++; file }, { actual }) { outputOpens++; it }
         }
-        val allowed = declared == 0L && actual == 0L
+        val mayOpen = declared == null || declared == 0L
+        val allowed = mayOpen && actual == 0L
         val result = JournalExportWriter.write(data, destination)
         assertEquals(if (allowed) JournalExportStatus.EXPORTED else JournalExportStatus.FAILED, result)
-        assertEquals(if (declared == 0L) 1 else 0, opens)
+        assertEquals(if (mayOpen) 1 else 0, opens)
         assertEquals(if (allowed) 1 else 0, outputOpens)
         assertEquals(opens, file.closes)
         assertArrayEquals(if (allowed) byteArrayOf(21, 42) else byteArrayOf(), file.toByteArray())

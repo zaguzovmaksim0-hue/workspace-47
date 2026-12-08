@@ -13,7 +13,7 @@ internal fun interface JournalExportDestination {
 }
 
 /**
- * Provider metadata and the independently opened append-only handle must both describe an empty file.
+ * Known provider metadata must not contradict emptiness; the append-only handle must prove it.
  * Never truncate or delete the selection. The stream takes ownership only after successful creation.
  */
 internal fun <H : Closeable> openEmptyJournalTarget(
@@ -22,7 +22,7 @@ internal fun <H : Closeable> openEmptyJournalTarget(
     sizeOf: (H) -> Long,
     streamFor: (H) -> OutputStream,
 ): OutputStream? {
-    val handle = if (declaredSize == 0L) openAppend() else null
+    val handle = if (declaredSize == null || declaredSize == 0L) openAppend() else null
     if (handle == null) return null
     var transferred = false
     return try {

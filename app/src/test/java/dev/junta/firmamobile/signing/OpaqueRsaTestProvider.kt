@@ -2,6 +2,7 @@ package dev.junta.firmamobile.signing
 
 import dev.junta.firmamobile.certificate.KeystorePlacement
 import dev.junta.firmamobile.certificate.UnlockedIdentity
+import java.math.BigInteger
 import java.security.AlgorithmParameters
 import java.security.InvalidKeyException
 import java.security.PrivateKey
@@ -11,6 +12,7 @@ import java.security.Security
 import java.security.Signature
 import java.security.SignatureException
 import java.security.SignatureSpi
+import java.security.interfaces.RSAPrivateKey
 import java.security.spec.AlgorithmParameterSpec
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicInteger
@@ -23,8 +25,9 @@ internal class OpaqueRsaFixture private constructor(
     /** Signature names the handle accepts; null accepts every service. */
     private val authorized: Set<String>?,
     placement: KeystorePlacement?,
+    rsaFacade: Boolean,
 ) {
-    private val source = nonExportableSyntheticIdentity().identity
+    private val source = syntheticIdentity()
     /** The same key as an in-memory PKCS#12 identity, for byte comparisons. */
     val softwareIdentity: UnlockedIdentity get() = source
     val encodingReads = AtomicInteger()
@@ -34,11 +37,16 @@ internal class OpaqueRsaFixture private constructor(
     var failAtSign = false
     var corruptSignature = false
     val algorithms = mutableListOf<String>()
-    private val handle = object : PrivateKey {
+    private open inner class OpaqueHandle : PrivateKey {
         override fun getAlgorithm() = "RSA"
         override fun getFormat(): String? { formatReads.incrementAndGet(); return null }
         override fun getEncoded(): ByteArray? { encodingReads.incrementAndGet(); throw IllegalStateException("Opaque key is not exportable") }
     }
+    private inner class OpaqueRsaHandle : OpaqueHandle(), RSAPrivateKey {
+        override fun getModulus(): BigInteger = error("Opaque modulus must not be read")
+        override fun getPrivateExponent(): BigInteger = error("Opaque exponent must not be read")
+    }
+    private val handle: PrivateKey = if (rsaFacade) OpaqueRsaHandle() else OpaqueHandle()
     val identity = UnlockedIdentity(handle, source.certificate, source.chain, source.summary, placement)
     private val provider = object : Provider("FirmaOpaqueTest-" + UUID.randomUUID(), 1.0, "Isolated synthetic opaque RSA contract") {
         init {
@@ -89,8 +97,17 @@ internal class OpaqueRsaFixture private constructor(
             authorized: Set<String>?,
             placement: KeystorePlacement?,
             block: (OpaqueRsaFixture) -> T,
+        ): T = withProvider(authorized, placement, false, block)
+
+        fun <T> useFacade(block: (OpaqueRsaFixture) -> T): T = withProvider(null, null, true, block)
+
+        private fun <T> withProvider(
+            authorized: Set<String>?,
+            placement: KeystorePlacement?,
+            rsaFacade: Boolean,
+            block: (OpaqueRsaFixture) -> T,
         ): T = synchronized(lock) {
-            val value = OpaqueRsaFixture(authorized, placement)
+            val value = OpaqueRsaFixture(authorized, placement, rsaFacade)
             val originalProviders = Security.getProviders().map { it.name }
             check(Security.insertProviderAt(value.provider, 1) == 1)
             try { block(value) }

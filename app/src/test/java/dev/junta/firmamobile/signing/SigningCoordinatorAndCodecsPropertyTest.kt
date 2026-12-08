@@ -188,7 +188,7 @@ class SigningCoordinatorAndCodecsPropertyTest {
     }
 
     @Test
-    fun lateBatchTimersAndDuplicatePreparationsCannotOwnTheCurrentPrompt() {
+    fun lateBatchTimersAndDuplicatePreparationsCannotOwnTheCurrentPrompt() = runBlocking {
         val schedules = mutableListOf<() -> Unit>()
         val scheduler = SigningExpiryScheduler { _, action -> schedules.add(action); SigningExpiryHandle {} }
         val transport = ProfileHttpTransport { _, _ -> error("No network before confirmation") }
@@ -198,24 +198,36 @@ class SigningCoordinatorAndCodecsPropertyTest {
             currentOrigin = { trusted }, expiryScheduler = scheduler, monotonicNanos = { 0L },
             profileDisplayName = "Melilla", compatibilityStatus = CompatibilityStatus.VERIFIED_CONTRACT,
         )
+        val random = Random(741_111)
         coordinator.use {
-            val owner = Reply(UUID(1, 1))
-            val first = batchRequest(owner.requestId, adapter.id)
-            assertEquals(SigningPreparationResult.Ready(owner.requestId), it.prepare(first, owner))
-            assertTrue(it.prepare(first, owner) is SigningPreparationResult.Rejected)
-            assertTrue(first.isOpen())
-            assertTrue(owner.failures.isEmpty())
-            assertTrue(it.cancel(SigningCancelReason.USER, owner.requestId))
-            val next = Reply(owner.requestId)
-            val second = batchRequest(next.requestId, adapter.id)
-            assertEquals(SigningPreparationResult.Ready(next.requestId), it.prepare(second, next))
-            schedules.first().invoke()
-            assertTrue(it.state.value is SigningUiState.AwaitingConfirmation)
-            assertTrue(second.isOpen())
-            assertTrue(next.failures.isEmpty())
-            schedules.last().invoke()
-            assertFalse(second.isOpen())
-            assertEquals(listOf(SigningErrorCode.REQUEST_EXPIRED), next.failures)
+            repeat(32) {
+                val owner = Reply(UUID(random.nextLong(), random.nextLong()))
+                val first = batchRequest(owner.requestId, adapter.id)
+                assertEquals(SigningPreparationResult.Ready(owner.requestId), coordinator.prepare(first, owner))
+                assertTrue(coordinator.prepare(first, owner) is SigningPreparationResult.Rejected)
+                assertTrue(first.isOpen())
+                assertTrue(owner.failures.isEmpty())
+                val staleTimer = schedules.last()
+                assertTrue(coordinator.cancel(SigningCancelReason.USER, owner.requestId))
+                val duplicate = Reply(owner.requestId)
+                val replay = batchRequest(duplicate.requestId, adapter.id)
+                assertEquals(SigningPreparationResult.Rejected(SigningErrorCode.INVALID_REQUEST),
+                    coordinator.prepare(replay, duplicate))
+                assertFalse(replay.isOpen())
+                val next = Reply(UUID(random.nextLong(), random.nextLong()))
+                val second = batchRequest(next.requestId, adapter.id)
+                assertEquals(SigningPreparationResult.Ready(next.requestId), coordinator.prepare(second, next))
+                staleTimer.invoke()
+                assertEquals(SigningExecutionResult.Failed(SigningErrorCode.INVALID_REQUEST),
+                    coordinator.confirm(owner.requestId))
+                assertFalse(coordinator.cancel(SigningCancelReason.USER, owner.requestId))
+                assertTrue(coordinator.state.value is SigningUiState.AwaitingConfirmation)
+                assertTrue(second.isOpen())
+                assertTrue(next.failures.isEmpty())
+                schedules.last().invoke()
+                assertFalse(second.isOpen())
+                assertEquals(listOf(SigningErrorCode.REQUEST_EXPIRED), next.failures)
+            }
         }
     }
 

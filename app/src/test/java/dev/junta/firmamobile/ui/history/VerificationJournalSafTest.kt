@@ -167,9 +167,33 @@ class VerificationJournalSafTest {
         }
         assertRefused(0) // Nonempty; do not even open.
         provider.outputSize = { null }
-        assertRefused(0) // Provider cannot state a size.
+        assertRefused(1) // Unknown metadata cannot override an occupied descriptor.
         provider.outputSize = { 0L }
-        assertRefused(1) // Metadata went stale; the actual append-only handle is not empty.
+        assertRefused(2) // Metadata went stale; the actual append-only handle is not empty.
+    }
+
+    @Test
+    fun omittedSizeAllowsExportOnlyWhenTheAppendDescriptorProvesEmpty() = Fixture().use { fixture ->
+        fixture.provider.outputSize = { null }
+        val target = SafJournalExportDestination(fixture.context.contentResolver, fixture.outputUri)
+        val result = runBlocking { JournalExportWriter.write(byteArrayOf(21, 42), target) }
+        assertEquals(JournalExportStatus.EXPORTED, result)
+        assertEquals(listOf<Byte>(21, 42), fixture.output.readBytes().toList())
+        assertEquals(1, fixture.provider.outputOpens.get())
+    }
+
+    @Test
+    fun omittedSizeAndUnknownDescriptorSizeFailWithoutWriting() = Fixture().use { fixture ->
+        fixture.provider.outputSize = { null }
+        // Robolectric implements pipes as temporary regular files; model the platform's
+        // unknown stat result at the descriptor boundary without replacing the SAF open.
+        val target = SafJournalExportDestination(
+            fixture.context.contentResolver, fixture.outputUri, descriptorSize = { -1L },
+        )
+        val result = runBlocking { JournalExportWriter.write(byteArrayOf(21, 42), target) }
+        assertEquals(JournalExportStatus.FAILED, result)
+        assertEquals(0L, fixture.output.length())
+        assertEquals(1, fixture.provider.outputOpens.get())
     }
 
     @Test

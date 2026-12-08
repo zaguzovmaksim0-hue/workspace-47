@@ -43,8 +43,11 @@ internal fun journalCreateDocumentPicker(controller: VerificationJournalControll
 }
 
 /** Only a transient reference; no display-name query, persistence grant, logging or sharing. */
-internal class SafJournalExportDestination(private val resolver: ContentResolver, private val uri: Uri) :
-    JournalExportDestination {
+internal class SafJournalExportDestination(
+    private val resolver: ContentResolver,
+    private val uri: Uri,
+    private val descriptorSize: (ParcelFileDescriptor) -> Long = { it.statSize },
+) : JournalExportDestination {
     override fun open(): OutputStream? {
         if (uri.scheme != ContentResolver.SCHEME_CONTENT || uri.authority.isNullOrBlank()) return null
         val size = resolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { cursor ->
@@ -55,8 +58,9 @@ internal class SafJournalExportDestination(private val resolver: ContentResolver
                 null
             }
         }
+        // Missing SIZE is inconclusive; the append-only descriptor must independently prove emptiness.
         // "wa", unlike "wt" or "w", requests append without ever truncating existing bytes.
-        return openEmptyJournalTarget(size, { resolver.openFileDescriptor(uri, "wa") }, { it.statSize }) {
+        return openEmptyJournalTarget(size, { resolver.openFileDescriptor(uri, "wa") }, descriptorSize) {
             ParcelFileDescriptor.AutoCloseOutputStream(it)
         }
     }

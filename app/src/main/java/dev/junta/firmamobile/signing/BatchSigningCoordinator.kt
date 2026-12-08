@@ -31,15 +31,20 @@ internal class BatchSigningCoordinator(
     private val compatibilityStatus: CompatibilityStatus,
     private val profileRegistry: SiteProfileRegistry? = null,
     private val phaseExecutor: BatchPhaseExecutor = BatchPhaseExecutor(),
+    private val maxUsedRequestIds: Int = MAX_USED_REQUEST_IDS,
 ) : AutoCloseable {
     private val mutableState = MutableStateFlow<SigningUiState>(SigningUiState.Idle)
     val state: StateFlow<SigningUiState> = mutableState.asStateFlow()
 
     private var pending: Operation? = null
     private var active: Operation? = null
+    // A UUID identifies one consent for the entire coordinator lifetime. Never evict
+    // a used ID: an arbitrarily late UI callback could otherwise target another operation.
+    private val usedRequestIds = mutableSetOf<UUID>()
 
     init {
         require(profileDisplayName.isNotBlank())
+        require(maxUsedRequestIds in 1..MAX_USED_REQUEST_IDS)
     }
 
     @Synchronized
@@ -59,6 +64,12 @@ internal class BatchSigningCoordinator(
             return reject(request, reply, SigningErrorCode.PROFILE_NOT_ACTIVE)
         }
         if (pending != null || active != null) {
+            return reject(request, reply, SigningErrorCode.PROTOCOL_FAILED)
+        }
+        if (request.requestId in usedRequestIds) {
+            return reject(request, reply, SigningErrorCode.INVALID_REQUEST)
+        }
+        if (usedRequestIds.size >= maxUsedRequestIds) {
             return reject(request, reply, SigningErrorCode.PROTOCOL_FAILED)
         }
         val certificateSnapshot = certificateSession.signingSnapshot()
@@ -92,6 +103,7 @@ internal class BatchSigningCoordinator(
             adapter = operationAdapter,
             startedAtNanos = startedAtNanos,
         )
+        usedRequestIds.add(request.requestId)
         pending = operation
         try {
             operation.attachExpiry(
@@ -484,6 +496,7 @@ internal class BatchSigningCoordinator(
     }
 
     private companion object {
+        const val MAX_USED_REQUEST_IDS = 65_536
         val CONFIRMATION_LIFETIME: Duration = Duration.ofMinutes(2)
         val CONFIRMATION_LIFETIME_NANOS: Long =
             MonotonicSecurityTime.durationNanos(CONFIRMATION_LIFETIME)
