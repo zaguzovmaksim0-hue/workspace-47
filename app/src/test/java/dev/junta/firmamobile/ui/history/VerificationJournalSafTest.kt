@@ -44,6 +44,7 @@ import java.time.Instant
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -66,7 +67,10 @@ class VerificationJournalSafTest {
     @get:Rule val rule = createComposeRule()
 
     @Test
-    fun realVerifyRecordsOneCoarseEventAndOnlyAnExplicitSafActionExportsItWithoutPersistence() = Fixture().use { fixture ->
+    fun realVerifyRecordsOneCoarseEventAndOnlyAnExplicitSafActionExportsItWithoutPersistence() =
+        Fixture().use(::verifyAndExport)
+
+    private fun verifyAndExport(fixture: Fixture) {
         val composition = mutableIntStateOf(0)
         rule.setContent {
             CompositionLocalProvider(LocalActivityResultRegistryOwner provides fixture.registry.owner) {
@@ -77,7 +81,8 @@ class VerificationJournalSafTest {
         scrollClick("open-offline-verification")
         click("offline-verification-close")
         scrollClick("open-verification-journal")
-        rule.onNodeWithText(fixture.context.getString(R.string.verification_journal_empty)).performScrollTo().assertExists()
+        rule.onNodeWithText(fixture.context.getString(R.string.verification_journal_empty))
+            .performScrollTo().assertExists()
         assertTrue(fixture.registry.launches.isEmpty())
         assertEquals(0, fixture.provider.outputOpens.get())
         click("verification-journal-close")
@@ -91,7 +96,8 @@ class VerificationJournalSafTest {
         assertEquals(0, fixture.provider.queries.get())
         click("offline-verification-verify")
         awaitTag("offline-verification-result")
-        rule.onNodeWithText(fixture.context.getString(R.string.signature_verification_invalid)).performScrollTo().assertExists()
+        rule.onNodeWithText(fixture.context.getString(R.string.signature_verification_invalid))
+            .performScrollTo().assertExists()
         assertEquals(1, fixture.provider.inputOpens.get())
         click("offline-verification-close")
         scrollClick("open-verification-journal")
@@ -101,6 +107,20 @@ class VerificationJournalSafTest {
             .performScrollTo().assertExists()
         assertEquals(1, fixture.registry.launches.size)
         assertEquals(0, fixture.provider.outputOpens.get())
+        val exportedText = exportToEmptyAndCheckFields(fixture)
+        rule.onNodeWithText("PRIVATE-PROVIDER-CANARY", substring = true).assertDoesNotExist()
+        click("verification-journal-close")
+        scrollClick("open-verification-journal")
+        rule.onNodeWithTag("verification-journal-row-1").performScrollTo().assertExists()
+        click("verification-journal-close")
+        rule.runOnIdle { composition.intValue++ } // A fresh AppRoot composition owns a new, empty journal.
+        scrollClick("open-verification-journal")
+        rule.onNodeWithText(fixture.context.getString(R.string.verification_journal_empty))
+            .performScrollTo().assertExists()
+        assertEquals(exportedText, fixture.output.readText()) // Prior external copies are not revoked.
+    }
+
+    private fun exportToEmptyAndCheckFields(fixture: Fixture): String {
         val queriesBeforeExport = fixture.provider.queries.get()
         scrollClick("verification-journal-export")
         val export = launch(fixture.registry, 2)
@@ -111,12 +131,12 @@ class VerificationJournalSafTest {
         assertTrue(export.intent.getBooleanExtra(Intent.EXTRA_LOCAL_ONLY, false))
         assertEquals(0, export.intent.flags and Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
         assertEquals(0, fixture.provider.outputOpens.get())
-        fixture.output.writeText("STALE-OVERWRITE-CANARY-".repeat(30))
+        assertEquals(0L, fixture.output.length()) // Export is authorized only to a new empty document.
         rule.runOnIdle { assertTrue(fixture.registry.deliver(export, fixture.outputUri)) }
         awaitText(fixture.context.getString(R.string.verification_journal_exported))
         assertEquals(1, fixture.provider.outputOpens.get())
         assertFalse(fixture.provider.outputOpenedOnMain.get())
-        assertEquals(queriesBeforeExport, fixture.provider.queries.get()) // No destination/display-name query.
+        assertEquals(queriesBeforeExport + 1, fixture.provider.queries.get()) // SIZE only, never DISPLAY_NAME.
         assertTrue(fixture.context.contentResolver.persistedUriPermissions.isEmpty())
         val exportedText = fixture.output.readText()
         assertTrue(fixture.output.length() in 1L..16_384L)
@@ -130,15 +150,50 @@ class VerificationJournalSafTest {
         assertEquals("VERIFY", entry.getString("kind"))
         assertEquals("FAILED", entry.getString("outcome"))
         Instant.parse(entry.getString("occurredAt"))
-        rule.onNodeWithText("PRIVATE-PROVIDER-CANARY", substring = true).assertDoesNotExist()
-        click("verification-journal-close")
-        scrollClick("open-verification-journal")
-        rule.onNodeWithTag("verification-journal-row-1").performScrollTo().assertExists()
-        click("verification-journal-close")
-        rule.runOnIdle { composition.intValue++ } // A fresh AppRoot composition owns a new, empty journal.
-        scrollClick("open-verification-journal")
-        rule.onNodeWithText(fixture.context.getString(R.string.verification_journal_empty)).performScrollTo().assertExists()
-        assertEquals(exportedText, fixture.output.readText()) // Prior external copies are not revoked.
+        return exportedText
+    }
+
+    @Test
+    fun occupiedUnknownOrChangedDestinationIsNeverReplaced() = Fixture().use { fixture ->
+        val original = "EXISTING-SYNTHETIC-JOURNAL"
+        fixture.output.writeText(original)
+        val provider = fixture.provider
+        val target = SafJournalExportDestination(fixture.context.contentResolver, fixture.outputUri)
+        fun assertRefused(expectedOpens: Int) {
+            val result = runBlocking { JournalExportWriter.write(byteArrayOf(21, 42), target) }
+            assertEquals(JournalExportStatus.FAILED, result)
+            assertEquals(original, fixture.output.readText())
+            assertEquals(expectedOpens, provider.outputOpens.get())
+        }
+        assertRefused(0) // Nonempty; do not even open.
+        provider.outputSize = { null }
+        assertRefused(1) // Unknown metadata cannot override an occupied descriptor.
+        provider.outputSize = { 0L }
+        assertRefused(2) // Metadata went stale; the actual append-only handle is not empty.
+    }
+
+    @Test
+    fun omittedSizeAllowsExportOnlyWhenTheAppendDescriptorProvesEmpty() = Fixture().use { fixture ->
+        fixture.provider.outputSize = { null }
+        val target = SafJournalExportDestination(fixture.context.contentResolver, fixture.outputUri)
+        val result = runBlocking { JournalExportWriter.write(byteArrayOf(21, 42), target) }
+        assertEquals(JournalExportStatus.EXPORTED, result)
+        assertEquals(listOf<Byte>(21, 42), fixture.output.readBytes().toList())
+        assertEquals(1, fixture.provider.outputOpens.get())
+    }
+
+    @Test
+    fun omittedSizeAndUnknownDescriptorSizeFailWithoutWriting() = Fixture().use { fixture ->
+        fixture.provider.outputSize = { null }
+        // Robolectric implements pipes as temporary regular files; model the platform's
+        // unknown stat result at the descriptor boundary without replacing the SAF open.
+        val target = SafJournalExportDestination(
+            fixture.context.contentResolver, fixture.outputUri, descriptorSize = { -1L },
+        )
+        val result = runBlocking { JournalExportWriter.write(byteArrayOf(21, 42), target) }
+        assertEquals(JournalExportStatus.FAILED, result)
+        assertEquals(0L, fixture.output.length())
+        assertEquals(1, fixture.provider.outputOpens.get())
     }
 
     @Test
@@ -260,6 +315,7 @@ class VerificationJournalSafTest {
         val queries = AtomicInteger()
         val outputOpenedOnMain = AtomicBoolean()
         val failOutput = AtomicBoolean()
+        var outputSize: () -> Long? = { output.length() }
         override fun onCreate() = true
         override fun getType(uri: Uri) = "application/octet-stream"
         override fun query(
@@ -271,21 +327,23 @@ class VerificationJournalSafTest {
         ): Cursor {
             queries.incrementAndGet()
             check(projection?.toList() == listOf(OpenableColumns.SIZE))
-            return MatrixCursor(arrayOf(OpenableColumns.SIZE)).apply { addRow(arrayOf<Any>(input.length())) }
+            val size = if (uri.lastPathSegment == "input") input.length() else outputSize()
+            return MatrixCursor(arrayOf(OpenableColumns.SIZE)).apply { addRow(arrayOf<Any?>(size)) }
         }
         override fun openAssetFile(uri: Uri, mode: String): AssetFileDescriptor {
             if (mode == "r") {
                 inputOpens.incrementAndGet()
-                return AssetFileDescriptor(ParcelFileDescriptor.open(input, ParcelFileDescriptor.MODE_READ_ONLY), 0, input.length())
+                val readOnly = ParcelFileDescriptor.open(input, ParcelFileDescriptor.MODE_READ_ONLY)
+                return AssetFileDescriptor(readOnly, 0, input.length())
             }
-            check(mode == "wt")
+            check(mode == "wa")
             outputOpens.incrementAndGet()
             if (Looper.myLooper() == Looper.getMainLooper()) outputOpenedOnMain.set(true)
             if (failOutput.get()) {
                 output.writeBytes(byteArrayOf(0x7b))
                 throw IOException("content://private/PRIVATE-PROVIDER-CANARY.json")
             }
-            val flags = ParcelFileDescriptor.MODE_WRITE_ONLY or ParcelFileDescriptor.MODE_CREATE or ParcelFileDescriptor.MODE_TRUNCATE
+            val flags = ParcelFileDescriptor.MODE_WRITE_ONLY or ParcelFileDescriptor.MODE_APPEND
             return AssetFileDescriptor(ParcelFileDescriptor.open(output, flags), 0, AssetFileDescriptor.UNKNOWN_LENGTH)
         }
         override fun insert(uri: Uri, values: ContentValues?): Uri? = null

@@ -27,9 +27,6 @@ internal data class OfflineCmsParsedContainer(
 
 internal object OfflineCmsParsing {
     fun parse(encoded: ByteArray): OfflineCmsParsedContainer {
-        require(OfflineCmsDer.hasSafeNesting(encoded)) {
-            "Invalid CMS nesting"
-        }
         val signedData = readSignedData(encoded)
         val signerInfos = signedData.getSignerInfos()
         val certificateSet = signedData.getCertificates()
@@ -53,6 +50,7 @@ internal object OfflineCmsParsing {
             validateVersions(signedData, signerInfos)
             OfflineCmsAlgorithmPolicy.validateSignedData(signedData)
             val certificates = readCertificates(certificateSet)
+            OfflineCmsEcDomainPolicy.validateDeclaredSignerDomains(signerInfos, certificates)
             val parsed = OfflineCmsParsedContainer(attachedContent, certificates, signerInfos.size())
             ownershipTransferred = true
             return parsed
@@ -82,6 +80,12 @@ internal object OfflineCmsParsing {
     }
 
     private fun readSignedData(encoded: ByteArray): SignedData {
+        if (encoded.size > OFFLINE_CMS_MAX_BYTES) {
+            throw OfflineCmsLimitException()
+        }
+        require(OfflineCmsDer.hasSafeNesting(encoded)) {
+            "Invalid CMS nesting"
+        }
         val root = readCanonicalRoot(encoded)
         val contentInfo = ContentInfo.getInstance(root)
         if (contentInfo.getContentType() != CMSObjectIdentifiers.signedData) {

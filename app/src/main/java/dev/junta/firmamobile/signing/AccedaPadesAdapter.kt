@@ -1,7 +1,7 @@
 package dev.junta.firmamobile.signing
 
 import java.io.ByteArrayInputStream
-import java.io.ByteArrayOutputStream
+import java.nio.ByteBuffer
 import java.security.Provider
 import java.security.cert.X509Certificate
 import java.time.Clock
@@ -111,6 +111,7 @@ class AccedaPadesAdapter internal constructor(
             context.profileId == PROFILE_ID &&
             context.profileVersion == PROFILE_VERSION &&
             context.origin.serialized == INITIATOR_ORIGIN &&
+            safeDescription == SAFE_DESCRIPTION &&
             format == SigningFormat.PADES &&
             algorithm == SigningAlgorithm.SHA1_WITH_RSA
 
@@ -193,7 +194,10 @@ internal data class PadesPreSignMaterial(
 
 internal object PadesDetachedCodec {
     const val CONTENTS_HEX_CHARS = 16384
-    private const val MAX_PDF_SIZE = 524_288
+    private const val MAX_PDF_SIZE = AccedaPadesAdapter.MAX_PDF_BYTES
+    // CMS covers both segments, but not the '<...>' signature slot.
+    private const val MAX_SIGNED_PDF_SIZE = MAX_PDF_SIZE + CONTENTS_HEX_CHARS + 2
+    private const val HEX_DIGITS = "0123456789ABCDEF"
     private val PDF_HEADER = byteArrayOf(0x25, 0x50, 0x44, 0x46, 0x2D) // %PDF-
     private val OBJ_DEF_REGEX = Regex("""(?:^|\n)(\d+)\s+(\d+)\s+obj\b""")
     private val ROOT_REF_REGEX = Regex("""/Root\s+(\d+)\s+\d+\s+R""")
@@ -227,6 +231,8 @@ internal object PadesDetachedCodec {
             .withZone(ZoneOffset.UTC)
             .format(clock.instant())
 
+        // Up to three fresh object numbers, plus one for the trailer's /Size.
+        require(parsedDoc.maxObjNum <= Int.MAX_VALUE - 4)
         val existingAcroFormNum = parsedDoc.existingAcroFormObjNum
         val acroFormObjNum: Int
         val sigFieldObjNum: Int
@@ -395,6 +401,7 @@ internal object PadesDetachedCodec {
 
         val totalLen = currOffset
         val len2 = totalLen - off2
+        require(totalLen <= MAX_SIGNED_PDF_SIZE && off1 + len2 <= MAX_PDF_SIZE)
 
         val sigHeader = (
             "$sigDictObjNum 0 obj\n" +
@@ -409,21 +416,20 @@ internal object PadesDetachedCodec {
         ).toByteArray(Charsets.US_ASCII)
         require(sigHeader.size == sigHeaderLen)
 
-        val out = ByteArrayOutputStream(totalLen)
-        out.write(pdfBytes)
-        updatedCatalogObj?.let { out.write(it) }
-        out.write(updatedPageObj)
-        out.write(updatedAcroFormObj)
-        out.write(sigFieldObj)
-        out.write(sigHeader)
-        val placeholderBytes = ByteArray(CONTENTS_HEX_CHARS) { '0'.code.toByte() }
-        out.write(placeholderBytes)
-        out.write(sigFooter)
-        out.write(xrefBytes)
-        out.write(trailerBytes)
+        val out = ByteBuffer.allocate(totalLen)
+        out.put(pdfBytes)
+        updatedCatalogObj?.let { out.put(it) }
+        out.put(updatedPageObj)
+        out.put(updatedAcroFormObj)
+        out.put(sigFieldObj)
+        out.put(sigHeader)
+        repeat(CONTENTS_HEX_CHARS) { out.put('0'.code.toByte()) }
+        out.put(sigFooter)
+        out.put(xrefBytes)
+        out.put(trailerBytes)
 
-        val pdfTemplate = out.toByteArray()
-        require(pdfTemplate.size == totalLen)
+        val pdfTemplate = out.array()
+        require(!out.hasRemaining())
         require(pdfTemplate[off1] == '<'.code.toByte())
         require(pdfTemplate[off2 - 1] == '>'.code.toByte())
 
@@ -431,20 +437,27 @@ internal object PadesDetachedCodec {
         System.arraycopy(pdfTemplate, 0, byteRangeData, 0, off1)
         System.arraycopy(pdfTemplate, off2, byteRangeData, off1, len2)
 
-        val cadesMaterial = CadesDetachedCodec.createPreSign(
-            content = byteRangeData,
-            expectedContentBytes = byteRangeData.size,
-            certificateChain = certificateChain,
-            clock = clock,
-            provider = provider,
-            signingAlgorithm = signingAlgorithm,
-        )
+        var retainedTemplate = false
+        val cadesMaterial = try {
+            CadesDetachedCodec.createPreSign(
+                content = byteRangeData,
+                expectedContentBytes = byteRangeData.size,
+                certificateChain = certificateChain,
+                clock = clock,
+                provider = provider,
+                signingAlgorithm = signingAlgorithm,
+            ).also { retainedTemplate = true }
+        } finally {
+            if (!retainedTemplate) pdfTemplate.fill(0)
+            // The CMS material owns its own copy on success.
+            byteRangeData.fill(0)
+        }
 
         return PadesPreSignMaterial(
             pdfTemplate = pdfTemplate,
             contentsStartOffset = off1 + 1,
             contentsHexLength = CONTENTS_HEX_CHARS,
-            byteRangeData = byteRangeData,
+            byteRangeData = cadesMaterial.detachedContent,
             placeholderCms = cadesMaterial.placeholderCms,
             signedAttributes = cadesMaterial.signedAttributes,
             signingCertificateFingerprint = cadesMaterial.signingCertificateFingerprint,
@@ -471,22 +484,24 @@ internal object PadesDetachedCodec {
             provider = provider,
             signingAlgorithm = signingAlgorithm,
         )
-        val hex = cmsBytes.toHexUpper()
-        require(hex.length <= contentsHexLength)
-        val paddedHex = hex.padEnd(contentsHexLength, '0')
-        val hexBytes = paddedHex.toByteArray(Charsets.US_ASCII)
+        val completedPdf = try {
+            require(contentsHexLength == CONTENTS_HEX_CHARS && cmsBytes.size <= contentsHexLength / 2)
+            require(contentsStartOffset in 0..(pdfTemplate.size - contentsHexLength))
+            pdfTemplate.copyOf().apply {
+                fill('0'.code.toByte(), contentsStartOffset, contentsStartOffset + contentsHexLength)
+                for ((index, byte) in cmsBytes.withIndex()) {
+                    val value = byte.toInt() and 0xFF
+                    this[contentsStartOffset + index * 2] = HEX_DIGITS[value ushr 4].code.toByte()
+                    this[contentsStartOffset + index * 2 + 1] = HEX_DIGITS[value and 0xF].code.toByte()
+                }
+            }
+        } finally {
+            cmsBytes.fill(0)
+        }
 
-        val completedPdf = pdfTemplate.copyOf()
-        System.arraycopy(hexBytes, 0, completedPdf, contentsStartOffset, contentsHexLength)
-
-        require(
-            validate(
-                signatureDocument = completedPdf,
-                expectedCertificateFingerprint = signingCertificateFingerprint,
-                provider = provider,
-                signingAlgorithm = signingAlgorithm,
-            ),
-        )
+        val valid = validate(completedPdf, signingCertificateFingerprint, provider, signingAlgorithm)
+        if (!valid) completedPdf.fill(0)
+        require(valid)
         return completedPdf
     }
 
@@ -496,7 +511,7 @@ internal object PadesDetachedCodec {
         provider: Provider = BundledBouncyCastle.provider,
         signingAlgorithm: SigningAlgorithm = SigningAlgorithm.SHA1_WITH_RSA,
     ): Boolean = runCatching {
-        require(signatureDocument.size in 32..MAX_PDF_SIZE)
+        require(signatureDocument.size in 32..MAX_SIGNED_PDF_SIZE)
         require(signatureDocument.startsWithBytes(PDF_HEADER))
         val text = String(signatureDocument, Charsets.ISO_8859_1)
         require(text.contains("%%EOF"))
@@ -541,10 +556,10 @@ internal object PadesDetachedCodec {
             val off2 = brMatch.groupValues[2].toInt()
             val len2 = brMatch.groupValues[3].toInt()
 
-            require(off1 > 0)
-            require(off2 > off1 + 2)
-            require(len2 > 0)
-            require(off2 + len2 == signatureDocument.size)
+            require(off1 in 1 until signatureDocument.size)
+            require(off2 in (off1 + 3) until signatureDocument.size)
+            require(len2 == signatureDocument.size - off2)
+            require(off1 + len2 <= MAX_PDF_SIZE)
             require(signatureDocument[off1] == '<'.code.toByte())
             require(signatureDocument[off2 - 1] == '>'.code.toByte())
 
@@ -560,14 +575,19 @@ internal object PadesDetachedCodec {
             System.arraycopy(signatureDocument, 0, byteRangeData, 0, off1)
             System.arraycopy(signatureDocument, off2, byteRangeData, off1, len2)
 
-            val valid = CadesDetachedCodec.validate(
-                signatureDocument = cmsBytes,
-                detachedContent = byteRangeData,
-                expectedContentBytes = byteRangeData.size,
-                expectedCertificateFingerprint = expectedCertificateFingerprint,
-                provider = provider,
-                signingAlgorithm = signingAlgorithm,
-            )
+            val valid = try {
+                CadesDetachedCodec.validate(
+                    signatureDocument = cmsBytes,
+                    detachedContent = byteRangeData,
+                    expectedContentBytes = byteRangeData.size,
+                    expectedCertificateFingerprint = expectedCertificateFingerprint,
+                    provider = provider,
+                    signingAlgorithm = signingAlgorithm,
+                )
+            } finally {
+                cmsBytes.fill(0)
+                byteRangeData.fill(0)
+            }
             if (valid) {
                 signatureValidated = true
                 break
@@ -578,9 +598,13 @@ internal object PadesDetachedCodec {
 
     private fun extractCmsDerFromPaddedHex(hexString: String): ByteArray {
         val rawBytes = hexString.hexToBytes()
-        return ASN1InputStream(ByteArrayInputStream(rawBytes)).use { stream ->
-            val obj = stream.readObject() ?: error("Empty ASN.1 structure")
-            obj.encoded
+        return try {
+            ASN1InputStream(ByteArrayInputStream(rawBytes)).use { stream ->
+                val obj = stream.readObject() ?: error("Empty ASN.1 structure")
+                obj.encoded
+            }
+        } finally {
+            rawBytes.fill(0)
         }
     }
 
@@ -675,16 +699,20 @@ internal object PadesDetachedCodec {
 
     private val PAGE_TYPE_REGEX = Regex("""/Type\s*/Page\b""")
 
-    private fun resolveFirstPage(nodeNum: Int, objectBodies: Map<Int, String>): Int {
-        val body = objectBodies[nodeNum] ?: error("Missing page node $nodeNum")
-        if (PAGE_TYPE_REGEX.containsMatchIn(body) || (body.contains("/MediaBox") && !body.contains("/Kids"))) {
-            return nodeNum
+    private val KIDS_ARRAY_REGEX = Regex("""/Kids\s*\[\s*([\s\S]*?)\s*\]""")
+
+    internal fun resolveFirstPage(nodeNum: Int, objectBodies: Map<Int, String>): Int {
+        var current = nodeNum
+        val visited = mutableSetOf<Int>()
+        while (visited.add(current)) {
+            val body = objectBodies[current] ?: error("Missing page node")
+            if (PAGE_TYPE_REGEX.containsMatchIn(body) || (body.contains("/MediaBox") && !body.contains("/Kids"))) {
+                return current
+            }
+            val kids = KIDS_ARRAY_REGEX.find(body)?.groupValues?.get(1) ?: error("Missing /Kids")
+            current = OBJ_REF_REGEX.find(kids)?.groupValues?.get(1)?.toIntOrNull() ?: error("Empty /Kids")
         }
-        val kidsMatch = Regex("""/Kids\s*\[\s*([\s\S]*?)\s*\]""").find(body)
-            ?: error("Missing /Kids in page node $nodeNum")
-        val firstKid = OBJ_REF_REGEX.find(kidsMatch.groupValues[1])?.groupValues?.get(1)?.toIntOrNull()
-            ?: error("Empty /Kids in page node $nodeNum")
-        return resolveFirstPage(firstKid, objectBodies)
+        error("Repeated page node")
     }
 
     private fun ByteArray.startsWithBytes(prefix: ByteArray): Boolean {
@@ -693,17 +721,6 @@ internal object PadesDetachedCodec {
             if (this[i] != prefix[i]) return false
         }
         return true
-    }
-
-    private fun ByteArray.toHexUpper(): String {
-        val hexChars = CharArray(size * 2)
-        val digits = "0123456789ABCDEF"
-        for (i in indices) {
-            val v = this[i].toInt() and 0xFF
-            hexChars[i * 2] = digits[v ushr 4]
-            hexChars[i * 2 + 1] = digits[v and 0x0F]
-        }
-        return String(hexChars)
     }
 
     private fun String.hexToBytes(): ByteArray {

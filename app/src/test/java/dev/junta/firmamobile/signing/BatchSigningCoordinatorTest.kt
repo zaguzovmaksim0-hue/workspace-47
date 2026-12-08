@@ -349,6 +349,64 @@ class BatchSigningCoordinatorTest {
         }
     }
 
+    @Test
+    fun cancelledAndCompletedIdsCannotBeReusedOrAffectAnotherConsent() = runBlocking {
+        val first = RecordingBatchReply(REQUEST_ID, timeline)
+        assertEquals(SigningPreparationResult.Ready(REQUEST_ID), coordinator.prepare(request(), first))
+        assertTrue(coordinator.cancel(SigningCancelReason.USER, REQUEST_ID))
+        assertReplayRejected(REQUEST_ID)
+
+        val secondId = UUID(1, 2)
+        val second = RecordingBatchReply(secondId, timeline)
+        assertEquals(SigningPreparationResult.Ready(secondId), coordinator.prepare(request(secondId), second))
+        assertEquals(SigningExecutionResult.Failed(SigningErrorCode.INVALID_REQUEST), coordinator.confirm(REQUEST_ID))
+        assertFalse(coordinator.cancel(SigningCancelReason.USER, REQUEST_ID))
+        assertTrue(adapter.events.isEmpty())
+        assertTrue(engine.events.isEmpty())
+        assertTrue(second.events.isEmpty())
+        assertEquals(SigningExecutionResult.Delivered(secondId), coordinator.confirm(secondId))
+        assertReplayRejected(secondId)
+
+        val thirdId = UUID(1, 3)
+        val third = RecordingBatchReply(thirdId, timeline)
+        assertEquals(SigningPreparationResult.Ready(thirdId), coordinator.prepare(request(thirdId), third))
+        assertEquals(SigningExecutionResult.Failed(SigningErrorCode.INVALID_REQUEST), coordinator.confirm(secondId))
+        assertFalse(coordinator.cancel(SigningCancelReason.USER, secondId))
+        assertEquals(listOf("prepare", "complete"), adapter.events)
+        assertEquals(2, engine.events.size)
+        assertTrue(third.events.isEmpty())
+        assertTrue(coordinator.cancel(SigningCancelReason.USER, thirdId))
+    }
+
+    @Test
+    fun fullReplayLedgerRefusesNewConsentWithoutEvictingAnOldId() {
+        BatchSigningCoordinator(
+            session, adapter, localSignatureEngine = engine, currentOrigin = { MELILLA_ORIGIN },
+            currentNavigationEpoch = { NAVIGATION_EPOCH }, expiryScheduler = expiryScheduler,
+            profileDisplayName = "Melilla", compatibilityStatus = CompatibilityStatus.VERIFIED_CONTRACT,
+        ).withMaxUsedRequestIdsForTesting(1).use { bounded ->
+            val first = RecordingBatchReply(REQUEST_ID, timeline)
+            assertEquals(SigningPreparationResult.Ready(REQUEST_ID), bounded.prepare(request(), first))
+            assertTrue(bounded.cancel(SigningCancelReason.USER, REQUEST_ID))
+            val fresh = UUID(1, 2)
+            assertEquals(SigningPreparationResult.Rejected(SigningErrorCode.PROTOCOL_FAILED),
+                bounded.prepare(request(fresh), RecordingBatchReply(fresh, timeline)))
+            assertEquals(SigningPreparationResult.Rejected(SigningErrorCode.INVALID_REQUEST),
+                bounded.prepare(request(), RecordingBatchReply(REQUEST_ID, timeline)))
+            assertTrue(adapter.events.isEmpty())
+            assertTrue(engine.events.isEmpty())
+        }
+    }
+
+    private fun assertReplayRejected(id: UUID) {
+        val replay = request(id)
+        val reply = RecordingBatchReply(id, timeline)
+        assertEquals(SigningPreparationResult.Rejected(SigningErrorCode.INVALID_REQUEST),
+            coordinator.prepare(replay, reply))
+        assertFalse(replay.isOpen())
+        assertEquals(listOf("failure:INVALID_REQUEST"), reply.events)
+    }
+
     private fun request(
         requestId: UUID = REQUEST_ID,
         protocolId: SigningProtocolId = MelillaBatchProtocolAdapter.ID,

@@ -16,6 +16,7 @@ import dev.junta.firmamobile.certificate.Pkcs12Loader
 import dev.junta.firmamobile.certificate.UnlockedIdentity
 import dev.junta.firmamobile.signing.BouncyCastleCadesSigner
 import dev.junta.firmamobile.signing.JcaLocalSignatureEngine
+import dev.junta.firmamobile.signing.LocalSignatureError
 import dev.junta.firmamobile.signing.LocalSignatureResult
 import dev.junta.firmamobile.signing.SoftwareEcSignatureAlgorithm
 import dev.junta.firmamobile.signing.SoftwareEcSignatureEngine
@@ -33,8 +34,8 @@ import java.io.File
 import java.math.BigInteger
 import java.security.KeyPairGenerator
 import java.security.KeyStore
-import java.security.spec.ECGenParameterSpec
 import java.security.MessageDigest
+import java.security.spec.ECGenParameterSpec
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneOffset
@@ -68,6 +69,13 @@ class ReleaseCryptoSmokeInstrumentedTest {
     private val identity by lazy { loadIdentity(syntheticPkcs12()) }
     private val sha2 = listOf(SigningAlgorithm.SHA256_WITH_RSA, SigningAlgorithm.SHA384_WITH_RSA,
         SigningAlgorithm.SHA512_WITH_RSA)
+
+    // Pin the complete public contract: enum iteration alone would silently lose a removed curve.
+    private val ecPairs = mapOf(
+        SoftwareEcSignatureAlgorithm.P256_SHA256 to SigningAlgorithm.SHA256_WITH_ECDSA,
+        SoftwareEcSignatureAlgorithm.P384_SHA384 to SigningAlgorithm.SHA384_WITH_ECDSA,
+        SoftwareEcSignatureAlgorithm.P521_SHA512 to SigningAlgorithm.SHA512_WITH_ECDSA,
+    )
 
     @Before
     fun checkTargetWhenReleaseEvidenceIsRequested() {
@@ -112,10 +120,7 @@ class ReleaseCryptoSmokeInstrumentedTest {
             val valid = OfflinePadesVerifier.verify(signed)
             assertEquals(algorithm.name, OfflineCmsStatus.VERIFIED, valid.status)
             assertEquals(1, valid.verifiedSigners)
-            // Change the PDF header minor version, preserving length, xref and signature ranges.
-            assertTrue(original.copyOfRange(0, 7).contentEquals("%PDF-1.".toByteArray(Charsets.US_ASCII)))
-            val changed = signed.copyOf().apply { this[7] = if (this[7] == '4'.code.toByte()) '5'.code.toByte() else '4'.code.toByte() }
-            assertEquals(OfflineCmsStatus.INVALID, OfflinePadesVerifier.verify(changed).status)
+            assertEquals(OfflineCmsStatus.INVALID, OfflinePadesVerifier.verify(changedPdf(signed)).status)
         }
     }
 
@@ -129,8 +134,10 @@ class ReleaseCryptoSmokeInstrumentedTest {
             val valid = XsigVerifier.verify(signature, payload)
             assertEquals(algorithm.name, XsigCryptographicStatus.VERIFIED, valid.cryptographicStatus)
             assertEquals(XsigCertificateTrust.NOT_EVALUATED, valid.certificateTrust)
-            assertEquals(XsigCryptographicStatus.ORIGINAL_REQUIRED, XsigVerifier.verify(signature, null).cryptographicStatus)
-            assertEquals(XsigCryptographicStatus.INVALID, XsigVerifier.verify(signature, changed(payload)).cryptographicStatus)
+            assertEquals(XsigCryptographicStatus.ORIGINAL_REQUIRED,
+                XsigVerifier.verify(signature, null).cryptographicStatus)
+            assertEquals(XsigCryptographicStatus.INVALID,
+                XsigVerifier.verify(signature, changed(payload)).cryptographicStatus)
         }
     }
 
@@ -139,7 +146,9 @@ class ReleaseCryptoSmokeInstrumentedTest {
         val encoded = syntheticPkcs12()
         try {
             val wrong = load(encoded, "incorrect".toCharArray())
-            assertTrue(wrong is CertificateLoadResult.Failure)
+            val allowed = setOf(CertificateErrorCode.INVALID_PASSWORD, CertificateErrorCode.INVALID_PASSWORD_OR_FILE)
+            assertTrue("Wrong password must be rejected during authentication",
+                wrong is CertificateLoadResult.Failure && wrong.code in allowed)
             val malformed = load(byteArrayOf(1, 2, 3), password())
             assertEquals(CertificateLoadResult.Failure(CertificateErrorCode.INVALID_PKCS12_FILE), malformed)
             // Fixed-seed corrupt envelopes must never yield a private-key identity.
@@ -153,33 +162,99 @@ class ReleaseCryptoSmokeInstrumentedTest {
     }
 
     @Test
-    fun importedEcKeysSignDerButRsaAdaptersRejectThem() {
+    fun importedEcKeysRoundTripInAllThreeContainersAndRejectWrongAlgorithms() {
+        val algorithms = ecPairs.values.toList()
+        assertEquals(SoftwareEcSignatureAlgorithm.entries.toSet(), ecPairs.keys)
+        ecPairs.entries.forEachIndexed { index, (curve, algorithm) ->
+            val ec = loadIdentity(syntheticPkcs12(curve.namedCurve, curve.jcaName))
+            val payload = fixture(index)
+            checkRawDer(ec, curve)
+            checkEcCades(ec, algorithm, payload)
+            checkEcPades(ec, algorithm)
+            checkEcXades(ec, algorithm, payload)
+            assertMismatch(ec, payload, sha2[index])
+            assertMismatch(ec, payload, algorithms[(index + 1) % algorithms.size])
+        }
+        assertMismatch(identity, fixture(0), algorithms.first())
+    }
+
+    @Test
+    fun pkcs12ImportRejectsUnsupportedSecp256k1() {
+        // Generate a genuine named-curve PFX even when Android's default EC generator lacks K-256.
+        val encoded = syntheticPkcs12("secp256k1", "SHA256withECDSA")
+        try {
+            assertEquals(CertificateLoadResult.Failure(CertificateErrorCode.UNSUPPORTED_KEY_TYPE),
+                load(encoded, password()))
+        } finally {
+            encoded.fill(0)
+        }
+    }
+
+    private fun checkRawDer(ec: UnlockedIdentity, curve: SoftwareEcSignatureAlgorithm) {
         val engine = SoftwareEcSignatureEngine()
-        for (algorithm in SoftwareEcSignatureAlgorithm.entries) {
-            val ec = loadIdentity(syntheticPkcs12(algorithm))
-            repeat(3) { index ->
-                val payload = fixture(index)
-                val result = ec.withPrivateKey {
-                    engine.sign(payload, SoftwareEcSignatureRequest(it, ec.certificate, algorithm))
-                }
-                assertTrue(result is SoftwareEcSignatureResult.Success)
-                val der = (result as SoftwareEcSignatureResult.Success).derSignature
-                assertTrue(engine.verify(payload, der, ec.certificate, algorithm))
-                assertFalse(engine.verify(changed(payload), der, ec.certificate, algorithm))
-                assertRsaAdaptersReject(ec, payload, sha2[index])
+        repeat(3) { index ->
+            val payload = fixture(index)
+            val result = ec.withPrivateKey {
+                engine.sign(payload, SoftwareEcSignatureRequest(it, ec.certificate, curve))
+            }
+            assertTrue(result is SoftwareEcSignatureResult.Success)
+            val der = (result as SoftwareEcSignatureResult.Success).derSignature
+            try {
+                assertTrue(engine.verify(payload, der, ec.certificate, curve))
+                assertFalse(engine.verify(changed(payload), der, ec.certificate, curve))
+            } finally {
+                der.fill(0)
             }
         }
     }
 
-    private fun assertRsaAdaptersReject(ec: UnlockedIdentity, payload: ByteArray, algorithm: SigningAlgorithm) {
+    private fun checkEcCades(ec: UnlockedIdentity, algorithm: SigningAlgorithm, payload: ByteArray) {
+        val signer = NativeCadesEngine(clock = clock)
+        val signed = bytes(signer.sign(payload, ec, algorithm, detached = true))
+        assertTrue(algorithm.name, signer.verify(signed, payload, ec.certificate, algorithm, detached = true))
+        val report = OfflineCmsVerifier.verify(signed, payload)
+        assertEquals(algorithm.name, OfflineCmsStatus.VERIFIED, report.status)
+        assertEquals(1, report.verifiedSigners)
+        assertEquals(OfflineCmsStatus.INVALID, OfflineCmsVerifier.verify(signed, changed(payload)).status)
+    }
+
+    private fun checkEcPades(ec: UnlockedIdentity, algorithm: SigningAlgorithm) {
+        val original = syntheticPdf()
+        val signer = NativePadesEngine(clock = clock)
+        val signed = bytes(signer.sign(original, ec, algorithm))
+        assertArrayEquals(original, signed.copyOf(original.size))
+        assertTrue(algorithm.name, signer.verify(signed, original, ec.certificate, algorithm))
+        val report = OfflinePadesVerifier.verify(signed)
+        assertEquals(algorithm.name, OfflineCmsStatus.VERIFIED, report.status)
+        assertEquals(1, report.verifiedSigners)
+        assertEquals(OfflineCmsStatus.INVALID, OfflinePadesVerifier.verify(changedPdf(signed)).status)
+    }
+
+    private fun checkEcXades(ec: UnlockedIdentity, algorithm: SigningAlgorithm, payload: ByteArray) {
+        val signer = NativeXadesEngine(clock)
         val format = NativeXadesOptions(NativeXadesPackaging.EXTERNALLY_DETACHED, "application/octet-stream", null)
-        assertTrue(JcaLocalSignatureEngine().sign(payload, ec, algorithm) is LocalSignatureResult.Failure)
-        assertTrue(BouncyCastleCadesSigner(clock = clock).signDetached(payload, ec, algorithm) is LocalSignatureResult.Failure)
-        assertTrue(
-            NativeCadesEngine(clock = clock).sign(payload, ec, algorithm, detached = true) is LocalSignatureResult.Failure,
-        )
-        assertTrue(NativePadesEngine(clock = clock).sign(syntheticPdf(), ec, algorithm) is LocalSignatureResult.Failure)
-        assertTrue(NativeXadesEngine(clock).sign(payload, ec, algorithm, format) is LocalSignatureResult.Failure)
+        val signed = bytes(signer.sign(payload, ec, algorithm, format))
+        // Verify the exact external bytes. The general-purpose Xsig importer currently only classifies RSA.
+        assertTrue(algorithm.name, signer.verify(signed, payload, ec.certificate, algorithm, format))
+        assertFalse(algorithm.name, signer.verify(signed, changed(payload), ec.certificate, algorithm, format))
+    }
+
+    private fun assertMismatch(key: UnlockedIdentity, payload: ByteArray, algorithm: SigningAlgorithm) {
+        val format = NativeXadesOptions(NativeXadesPackaging.EXTERNALLY_DETACHED, "application/octet-stream", null)
+        val rejected = LocalSignatureResult.Failure(LocalSignatureError.UNSUPPORTED_KEY)
+        assertEquals(rejected, JcaLocalSignatureEngine().sign(payload, key, algorithm))
+        assertEquals(rejected, BouncyCastleCadesSigner(clock = clock).signDetached(payload, key, algorithm))
+        assertEquals(rejected, NativeCadesEngine(clock = clock).sign(payload, key, algorithm, detached = true))
+        assertEquals(rejected, NativePadesEngine(clock = clock).sign(syntheticPdf(), key, algorithm))
+        assertEquals(rejected, NativeXadesEngine(clock).sign(payload, key, algorithm, format))
+    }
+
+    private fun changedPdf(signed: ByteArray): ByteArray {
+        // Change just the minor version; preserve length, xref and signature ranges.
+        assertTrue(signed.copyOfRange(0, 7).contentEquals("%PDF-1.".toByteArray(Charsets.US_ASCII)))
+        return signed.copyOf().apply {
+            this[7] = if (this[7] == '4'.code.toByte()) '5'.code.toByte() else '4'.code.toByte()
+        }
     }
 
     private fun syntheticPdf() = ByteArrayOutputStream().use { out ->
@@ -212,18 +287,20 @@ class ReleaseCryptoSmokeInstrumentedTest {
         return (result as LocalSignatureResult.Success).signature.use { it.withBytes { value -> value.copyOf() } }
     }
 
-    private fun syntheticPkcs12(ec: SoftwareEcSignatureAlgorithm? = null): ByteArray {
+    private fun syntheticPkcs12(curve: String? = null, certificateAlgorithm: String = "SHA256withRSA"): ByteArray {
         val provider = BouncyCastleProvider()
-        val pair = if (ec == null) {
+        val pair = if (curve == null) {
             KeyPairGenerator.getInstance("RSA").apply { initialize(2048) }.generateKeyPair()
         } else {
-            KeyPairGenerator.getInstance("EC").apply { initialize(ECGenParameterSpec(ec.namedCurve)) }.generateKeyPair()
+            KeyPairGenerator.getInstance("EC", provider).apply { initialize(ECGenParameterSpec(curve)) }
+                .generateKeyPair()
         }
         val name = X500Principal("CN=Firma Mobile synthetic smoke")
         val from = now.minusSeconds(3600)
         val until = now.plusSeconds(3600)
+        val signer = JcaContentSignerBuilder(certificateAlgorithm).setProvider(provider).build(pair.private)
         val signed = JcaX509v3CertificateBuilder(name, BigInteger.ONE, Date.from(from), Date.from(until), name,
-            pair.public).build(JcaContentSignerBuilder(ec?.jcaName ?: "SHA256withRSA").setProvider(provider).build(pair.private))
+            pair.public).build(signer)
         val certificate = JcaX509CertificateConverter().setProvider(provider).getCertificate(signed)
         val password = password()
         return try {

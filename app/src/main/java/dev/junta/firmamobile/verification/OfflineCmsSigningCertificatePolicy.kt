@@ -72,9 +72,11 @@ internal object OfflineCmsSigningCertificatePolicy {
 
     private fun validateHash(hash: ByteArray, certificate: X509CertificateHolder, digestOid: String) {
         val name = requireNotNull(OfflineCmsAlgorithmPolicy.digestName(digestOid)) { "Invalid ESS digest" }
+        val digest = MessageDigest.getInstance(name, BundledBouncyCastle.provider)
+        require(hash.size == digest.digestLength) { "Invalid ESS certificate hash length" }
         val encoded = certificate.toASN1Structure().getEncoded(ASN1Encoding.DER)
         try {
-            val expected = MessageDigest.getInstance(name, BundledBouncyCastle.provider).digest(encoded)
+            val expected = digest.digest(encoded)
             try {
                 require(MessageDigest.isEqual(expected, hash)) { "ESS certificate hash mismatch" }
             } finally {

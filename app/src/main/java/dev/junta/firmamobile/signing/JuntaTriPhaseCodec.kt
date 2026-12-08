@@ -515,7 +515,20 @@ internal class AutoFirmaCadesTriPhaseCodec(
             decoded.fill(0)
             fail(TriPhaseCodecError.RESPONSE_TOO_LARGE)
         }
+        if (!hasZeroBase64PadBits(encoded, decoded.size)) {
+            decoded.fill(0)
+            fail(TriPhaseCodecError.RESPONSE_FORMAT_INVALID)
+        }
         return decoded
+    }
+
+    /** RFC 4648 §3.5: Java accepts non-zero unused bits, even with the strict decoder. */
+    private fun hasZeroBase64PadBits(encoded: ByteArray, decodedSize: Int): Boolean {
+        val remainder = decodedSize % 3
+        if (remainder == 0) return true
+        // Both alphabets share all possible final sextets for a partial quantum.
+        val tail = encoded[(decodedSize / 3) * 4 + remainder].toInt().toChar()
+        return if (remainder == 1) tail in "AQgw" else tail in "AEIMQUYcgkosw048"
     }
 
     private fun buildBody(write: (SensitiveBodyBuilder) -> Unit): ByteArray {
@@ -720,7 +733,7 @@ internal class AutoFirmaCadesTriPhaseCodec(
             val output = ClearingByteArrayOutputStream()
             return try {
                 output.write("<xml>\n <firmas".encodeToByteArray())
-                if (format != null) output.write(" format=\"CAdES\"".encodeToByteArray())
+                if (format != null) output.write(" format=\"$format\"".encodeToByteArray())
                 output.write(">\n  <firma Id=\"".encodeToByteArray())
                 writeXmlEscaped(output, id)
                 output.write('"'.code)

@@ -32,8 +32,9 @@ internal fun ExternalAppConsentDialog(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Text(stringResource(R.string.external_app_source, details.sourceHost))
-                Text(stringResource(R.string.external_app_scheme, details.scheme))
+                val source = details.sourceHost ?: stringResource(R.string.browser_address_unavailable)
+                Text(stringResource(R.string.external_app_source, source))
+                details.scheme?.let { Text(stringResource(R.string.external_app_scheme, it)) }
                 details.requestedPackage?.let { packageName ->
                     Text(stringResource(R.string.external_app_package, packageName))
                 }
@@ -57,6 +58,7 @@ internal fun ExternalAppConsentDialog(
         confirmButton = {
             TextButton(
                 onClick = onOpenApp,
+                enabled = details.canOpenApp,
                 modifier = Modifier.testTag("external-app-open"),
             ) {
                 Text(stringResource(R.string.external_app_open))

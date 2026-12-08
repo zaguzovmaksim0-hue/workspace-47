@@ -3,6 +3,7 @@ package dev.junta.firmamobile.signing
 import java.security.MessageDigest
 import java.security.cert.X509Certificate
 import org.bouncycastle.asn1.nist.NISTObjectIdentifiers
+import org.bouncycastle.asn1.sec.SECObjectIdentifiers
 import org.bouncycastle.asn1.x509.AlgorithmIdentifier
 import org.bouncycastle.asn1.x9.X9ObjectIdentifiers
 import org.bouncycastle.cert.X509CertificateHolder
@@ -36,20 +37,25 @@ internal class SoftwareEcCadesPolicy(algorithm: SoftwareEcSignatureAlgorithm) {
     ): Certificate {
         val expected = SoftwareEcCurvePolicy.parameters(algorithm)
         val original = SoftwareEcCurvePolicy.publicSpec(source, expected)
-            ?: throw SoftwareEcCadesFailure(SoftwareEcCadesError.UNSUPPORTED_KEY)
+            ?: unsupportedKey()
         val encoded = ownedEncoding(source, limits.maxCertificateBytes, buffers)
         SoftwareEcCadesDerGate.requireBoundedTree(encoded)
         val holder = X509CertificateHolder(encoded)
+        if (!algorithm.matchesNamedKey(holder.subjectPublicKeyInfo.algorithm)) {
+            unsupportedKey()
+        }
         val canonical = buffers.encode(holder.toASN1Structure(), limits.maxCertificateBytes,
             SoftwareEcCadesError.CERTIFICATE_TOO_LARGE)
         require(encoded.contentEquals(canonical))
         val snapshot = JcaX509CertificateConverter().setProvider(BundledBouncyCastle.provider).getCertificate(holder)
         val parsed = SoftwareEcCurvePolicy.publicSpec(snapshot, expected)
         if (parsed == null || parsed.w != original.w) {
-            throw SoftwareEcCadesFailure(SoftwareEcCadesError.UNSUPPORTED_KEY)
+            unsupportedKey()
         }
         return Certificate(holder, snapshot, encoded)
     }
+
+    private fun unsupportedKey(): Nothing = throw SoftwareEcCadesFailure(SoftwareEcCadesError.UNSUPPORTED_KEY)
 
     private fun ownedEncoding(source: X509Certificate, maxBytes: Int, buffers: SoftwareEcCadesBuffers): ByteArray {
         val sourceEncoding = source.encoded
@@ -60,4 +66,14 @@ internal class SoftwareEcCadesPolicy(algorithm: SoftwareEcSignatureAlgorithm) {
     }
 
     class Certificate(val holder: X509CertificateHolder, val snapshot: X509Certificate, val encoded: ByteArray)
+}
+
+/** Compare the curve identifier in the certificate itself, not just provider-normalized math. */
+internal fun SoftwareEcSignatureAlgorithm.matchesNamedKey(identifier: AlgorithmIdentifier): Boolean {
+    val namedCurve = when (this) {
+        SoftwareEcSignatureAlgorithm.P256_SHA256 -> X9ObjectIdentifiers.prime256v1
+        SoftwareEcSignatureAlgorithm.P384_SHA384 -> SECObjectIdentifiers.secp384r1
+        SoftwareEcSignatureAlgorithm.P521_SHA512 -> SECObjectIdentifiers.secp521r1
+    }
+    return identifier.algorithm == X9ObjectIdentifiers.id_ecPublicKey && identifier.parameters == namedCurve
 }

@@ -2,6 +2,11 @@ package dev.junta.firmamobile.signing
 
 import java.security.Provider
 import java.time.Clock
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
+import java.time.format.DateTimeParseException
+import java.time.format.ResolverStyle
+import java.util.Locale
 
 /** Local detached CAdES adapter for the exact public Gobierno de Canarias certificate-login challenge. */
 class CanariasCertificateLoginCadesAdapter internal constructor(
@@ -52,15 +57,17 @@ class CanariasCertificateLoginCadesAdapter internal constructor(
                 "(!(O=PKI))(!(O=DO_NOT_TRUST*)))",
         )
         internal const val CHALLENGE_BYTES = 29
-        private val CHALLENGE_PATTERN = Regex(
-            "(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun), [0-9]{2} " +
-                "(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) " +
-                "[0-9]{4} [0-9]{2}:[0-9]{2}:[0-9]{2} GMT",
-        )
+        private val GMT_CHALLENGE = DateTimeFormatter.ofPattern("EEE, dd MMM uuuu HH:mm:ss 'GMT'", Locale.ENGLISH)
+            .withResolverStyle(ResolverStyle.STRICT)
 
-        internal fun isExactChallenge(data: ByteArray): Boolean =
-            data.size == CHALLENGE_BYTES &&
-                data.all { byte -> (byte.toInt() and 0xff) in 0x20..0x7e } &&
-                CHALLENGE_PATTERN.matches(data.toString(Charsets.US_ASCII))
+        internal fun isExactChallenge(data: ByteArray): Boolean {
+            if (data.size != CHALLENGE_BYTES) return false
+            return try {
+                LocalDateTime.parse(data.toString(Charsets.US_ASCII), GMT_CHALLENGE)
+                true
+            } catch (_: DateTimeParseException) {
+                false
+            }
+        }
     }
 }

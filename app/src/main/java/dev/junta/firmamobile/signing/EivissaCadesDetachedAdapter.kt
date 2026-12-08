@@ -36,7 +36,8 @@ class EivissaCadesDetachedAdapter internal constructor(
         const val SAFE_DESCRIPTION = "Firma de Instancia General en la Sede electrónica del Consell Insular d’Eivissa"
         const val MAX_PAYLOAD_BYTES = 524_288
         const val MAX_EXTRA_PROPERTIES_CHARS = 16_384
-        private val MIME_TYPE = Regex("[A-Za-z0-9][A-Za-z0-9!#$&^_.+\\-/]{0,127}")
+        private const val MIME_COMPONENT = "[A-Za-z0-9][A-Za-z0-9!#$&^_.+\\-]*"
+        private val MIME_TYPE = Regex("$MIME_COMPONENT/$MIME_COMPONENT")
         private val EXTRA_PROPERTIES = Regex(
             "headless=true\\nfilter=encodedcert:([A-Za-z0-9+/]+={0,2});filter=nonexpired:\\n" +
                 "mode=implicit\\n(?:mimeType=([^\\r\\n]{1,128})\\n)?",

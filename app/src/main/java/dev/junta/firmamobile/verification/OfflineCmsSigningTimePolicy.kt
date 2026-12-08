@@ -2,6 +2,7 @@ package dev.junta.firmamobile.verification
 
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
+import java.time.format.DateTimeParseException
 import java.time.format.ResolverStyle
 import java.util.Locale
 import org.bouncycastle.asn1.ASN1Encodable
@@ -20,14 +21,25 @@ internal object OfflineCmsSigningTimePolicy {
         .withResolverStyle(ResolverStyle.STRICT)
 
     fun validate(value: ASN1Encodable) {
-        val canonical = when (val time = value.toASN1Primitive()) {
+        val time = value.toASN1Primitive()
+        val canonical = when (time) {
             is ASN1UTCTime -> utc(time.toString())
             is ASN1GeneralizedTime -> generalized(time.getTimeString())
             else -> throw IllegalArgumentException("Invalid CMS signing time")
         }
         // Signing time is a signer assertion; it never decides certificate validity or timestamp trust.
-        LocalDateTime.parse(canonical, format)
+        val date = calendarDate(canonical)
+        if (time is ASN1GeneralizedTime && date.year in OFFLINE_CMS_FIRST_UTC_YEAR..OFFLINE_CMS_LAST_UTC_YEAR) {
+            throw OfflineCmsUnsupportedProfileException()
+        }
     }
+
+    private fun calendarDate(text: String): LocalDateTime =
+        try {
+            LocalDateTime.parse(text, format)
+        } catch (expected: DateTimeParseException) {
+            throw IllegalArgumentException("Invalid CMS signing time")
+        }
 
     private fun utc(text: String): String {
         requireFormat(text, OFFLINE_CMS_UTC_TIME_DIGITS)
@@ -39,9 +51,6 @@ internal object OfflineCmsSigningTimePolicy {
         requireFormat(text, OFFLINE_CMS_GENERALIZED_TIME_DIGITS)
         val year = text.substring(0, OFFLINE_CMS_YEAR_DIGITS).toInt()
         require(year > 0) { "Invalid CMS signing year" }
-        if (year in OFFLINE_CMS_FIRST_UTC_YEAR..OFFLINE_CMS_LAST_UTC_YEAR) {
-            throw OfflineCmsUnsupportedProfileException()
-        }
         return text
     }
 

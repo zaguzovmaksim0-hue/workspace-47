@@ -37,9 +37,20 @@ internal class BatchSigningCoordinator(
 
     private var pending: Operation? = null
     private var active: Operation? = null
+    // A UUID identifies one consent for the entire coordinator lifetime. Never evict
+    // a used ID: an arbitrarily late UI callback could otherwise target another operation.
+    private val usedRequestIds = mutableSetOf<UUID>()
+    private var maxUsedRequestIds: Int = MAX_USED_REQUEST_IDS
 
     init {
         require(profileDisplayName.isNotBlank())
+    }
+
+    @Synchronized
+    internal fun withMaxUsedRequestIdsForTesting(limit: Int): BatchSigningCoordinator {
+        require(limit in 1..MAX_USED_REQUEST_IDS)
+        maxUsedRequestIds = limit
+        return this
     }
 
     @Synchronized
@@ -59,6 +70,12 @@ internal class BatchSigningCoordinator(
             return reject(request, reply, SigningErrorCode.PROFILE_NOT_ACTIVE)
         }
         if (pending != null || active != null) {
+            return reject(request, reply, SigningErrorCode.PROTOCOL_FAILED)
+        }
+        if (request.requestId in usedRequestIds) {
+            return reject(request, reply, SigningErrorCode.INVALID_REQUEST)
+        }
+        if (usedRequestIds.size >= maxUsedRequestIds) {
             return reject(request, reply, SigningErrorCode.PROTOCOL_FAILED)
         }
         val certificateSnapshot = certificateSession.signingSnapshot()
@@ -92,10 +109,11 @@ internal class BatchSigningCoordinator(
             adapter = operationAdapter,
             startedAtNanos = startedAtNanos,
         )
+        usedRequestIds.add(request.requestId)
         pending = operation
         try {
             operation.attachExpiry(
-                expiryScheduler.schedule(expiryDelay) { expirePending(request.requestId) },
+                expiryScheduler.schedule(expiryDelay) { expirePending(operation) },
             )
         } catch (_: Exception) {
             val ownsTerminal = operation.claimFlow()
@@ -326,9 +344,10 @@ internal class BatchSigningCoordinator(
         reply: BatchSigningReplySink,
         code: SigningErrorCode,
     ): SigningPreparationResult.Rejected {
-        request.close()
-        runCatching { reply.failure(code) }
-        mutableState.value = SigningUiState.Failed(request.requestId, code)
+        // A duplicate invocation may carry the very same request and reply as the owner.
+        if (request !== pending?.request && request !== active?.request) request.close()
+        if (reply !== pending?.reply && reply !== active?.reply) runCatching { reply.failure(code) }
+        if (pending == null && active == null) mutableState.value = SigningUiState.Failed(request.requestId, code)
         return SigningPreparationResult.Rejected(code)
     }
 
@@ -348,14 +367,14 @@ internal class BatchSigningCoordinator(
         return SigningExecutionResult.Failed(cancellationCode ?: code)
     }
 
-    private fun expirePending(requestId: UUID) {
+    private fun expirePending(expected: Operation) {
         val operation = synchronized(this) {
-            val candidate = pending?.takeIf { it.request.requestId == requestId } ?: return
+            val candidate = pending?.takeIf { it === expected } ?: return
             if (!candidate.claimFlow()) return
             pending = null
             candidate.clearSensitive()
             mutableState.value = SigningUiState.Failed(
-                requestId,
+                candidate.request.requestId,
                 SigningErrorCode.REQUEST_EXPIRED,
             )
             candidate
@@ -483,6 +502,7 @@ internal class BatchSigningCoordinator(
     }
 
     private companion object {
+        const val MAX_USED_REQUEST_IDS = 65_536
         val CONFIRMATION_LIFETIME: Duration = Duration.ofMinutes(2)
         val CONFIRMATION_LIFETIME_NANOS: Long =
             MonotonicSecurityTime.durationNanos(CONFIRMATION_LIFETIME)
