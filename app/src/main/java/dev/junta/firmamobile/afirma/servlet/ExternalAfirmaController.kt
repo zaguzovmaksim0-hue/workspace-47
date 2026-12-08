@@ -2,7 +2,6 @@ package dev.junta.firmamobile.afirma.servlet
 
 import dev.junta.firmamobile.certificate.UnlockedIdentity
 import dev.junta.firmamobile.security.BoundedReplayLedger
-import dev.junta.firmamobile.security.MonotonicSecurityTime
 import java.io.Closeable
 import java.net.URI
 import java.security.MessageDigest
@@ -20,7 +19,7 @@ internal class ExternalAfirmaController(
     identityProvider: () -> UnlockedIdentity?,
     private val prepare: (AfirmaServletInvocation) -> PreparedAfirmaOperation,
     private val onPrompt: (AfirmaConsentPrompt?) -> Unit,
-    monotonicNanos: () -> Long = MonotonicSecurityTime::nowNanos,
+    fetchSupport: ExternalAfirmaFetchSupport = ExternalAfirmaFetchSupport(),
 ) : Closeable {
     private var owner: ExternalAfirmaContext? = null
     private var prompt: AfirmaConsentPrompt? = null
@@ -31,14 +30,29 @@ internal class ExternalAfirmaController(
         identityProvider = identityProvider,
         canRespond = { canRespond() },
         onPrompt = { prompt = it; onPrompt(it) },
-        monotonicNanos = monotonicNanos,
+        monotonicNanos = fetchSupport.monotonicNanos,
     )
 
-    val hasPending: Boolean get() = consent.hasPending
+    val retrieval = ExternalAfirmaRetrieval(scope, fetchSupport.resolver, canRespond, fetchSupport.onPrompt,
+        { context, operation ->
+            val accepted = runCatching {
+                check(canRespond())
+                check(!ExternalAfirmaReplay.ledger.contains(context.requestSha256))
+                owner = context
+                consent.offer(context, 0L, ExternalOnceOperation(operation, context))
+            }.getOrDefault(false)
+            if (!accepted) {
+                operation.close()
+                owner = null
+            }
+            accepted
+        }, fetchSupport.monotonicNanos)
+
+    val hasPending: Boolean get() = consent.hasPending || retrieval.hasPending
 
     fun receiveResult(rawUri: String): ExternalAfirmaReceiveResult = when {
         closed -> ExternalAfirmaReceiveResult.UNAVAILABLE
-        consent.hasPending -> ExternalAfirmaReceiveResult.BUSY
+        hasPending -> ExternalAfirmaReceiveResult.BUSY
         !canRespond() -> ExternalAfirmaReceiveResult.UNAVAILABLE
         else -> when (val parsed = AfirmaServletInvocationParser.parseExternal(rawUri)) {
             is AfirmaServletParseResult.Accepted -> if (offer(parsed.invocation)) {
@@ -46,12 +60,9 @@ internal class ExternalAfirmaController(
             } else ExternalAfirmaReceiveResult.REVIEW_FAILED
             is AfirmaServletParseResult.Invalid -> ExternalAfirmaReceiveResult.INVALID_REQUEST
             is AfirmaServletParseResult.Unsupported -> ExternalAfirmaReceiveResult.unsupported(parsed.reason)
-            is AfirmaServletParseResult.Deferred -> {
-                // External parsing currently rejects retrieval. Preserve fail-closed
-                // behavior and clear owned bytes if that parser contract changes.
-                parsed.invocation.close()
-                ExternalAfirmaReceiveResult.INDIRECT_RETRIEVAL_UNSUPPORTED
-            }
+            is AfirmaServletParseResult.Deferred -> if (retrieval.offer(parsed.invocation)) {
+                ExternalAfirmaReceiveResult.OFFERED
+            } else ExternalAfirmaReceiveResult.REVIEW_FAILED
         }
     }
 
@@ -88,10 +99,10 @@ internal class ExternalAfirmaController(
         consent.dismiss(token)
         owner = null
     }
-    fun tick() = consent.tick()
-    fun onBackground() = consent.onBackground(expectedExternalReturn = false)
+    fun tick() { retrieval.tick(); consent.tick() }
+    fun onBackground() { retrieval.invalidate(); consent.onBackground(expectedExternalReturn = false) }
     fun onForeground() = consent.onForeground(returnStillValid = false)
-    override fun close() { closed = true; consent.close(); owner = null }
+    override fun close() { closed = true; retrieval.invalidate(permanent = true); consent.close(); owner = null }
 }
 
 /** Reserve replay authority after identity/token validation, before any native effect. */
@@ -115,7 +126,7 @@ private object ExternalAfirmaReplay {
     val ledger = BoundedReplayLedger<String>(retention = Duration.ofMinutes(2), maxEntries = 128)
 }
 
-private fun matchesReview(invocation: AfirmaServletInvocation, details: AfirmaConsentDetails): Boolean {
+internal fun matchesReview(invocation: AfirmaServletInvocation, details: AfirmaConsentDetails): Boolean {
     val bytes = invocation.payloadCopy()
     val digest = try { MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) } }
         finally { bytes.fill(0) }
@@ -132,4 +143,4 @@ private fun matchesReview(invocation: AfirmaServletInvocation, details: AfirmaCo
 }
 
 private fun recipient(uri: URI): String =
-    URI("https", null, uri.host, uri.port, uri.path, null, null).toASCIIString()
+    AfirmaEndpointPolicy.recipient(uri)

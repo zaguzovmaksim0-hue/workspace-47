@@ -189,4 +189,47 @@ class NativeAfirmaConsentDialogTest {
         rule.onNodeWithTag("native-afirma-close").performClick()
         rule.runOnIdle { assertEquals(1, closed) }
     }
+    @Test
+    @Config(qualifiers = "en")
+    fun externalVisiblePdfAndHonestDeliveryRetainOwnerGating() {
+        val original = prompt()
+        val state = mutableStateOf(original.copy(details = original.details.copy(
+            sourceOrigin = null, format = "PDF · PAdES", visibleSignaturePage = 2,
+            visibleSignaturePosition = "10, 20, 100, 120",
+            externalContext = ExternalAfirmaContext.from("afirma://sign?fileid=fixture"),
+        )))
+        var confirmed = 0
+        var allowed = false
+        var cancelled = 0
+        rule.setContent { JuntaFirmaTheme {
+            NativeAfirmaConsentDialog(state.value, NativeConsentActions({ confirmed++ }, {}, { cancelled++ }, {}),
+                ExternalOwnerBinding(7L, { _, _, _ -> }, { _, _ -> allowed }))
+        } }
+        rule.onNodeWithTag("external-afirma-warning").assertExists()
+        rule.onNodeWithTag("native-afirma-pdf-visible-page").performScrollTo()
+            .assertTextEquals("Visible signature on PDF page 2.")
+        rule.onNodeWithText("10, 20, 100, 120", substring = true).performScrollTo().assertIsDisplayed()
+        rule.onNodeWithTag("native-afirma-details").assertDoesNotExist()
+        rule.mainClock.advanceTimeBy(CONSENT_ARM_DELAY_MS)
+        rule.waitForIdle()
+        rule.onNodeWithTag("native-afirma-confirm").performClick()
+        rule.runOnIdle { assertEquals(0, confirmed); allowed = true }
+        rule.onNodeWithTag("native-afirma-confirm").performClick()
+        rule.runOnIdle {
+            assertEquals(1, confirmed)
+            state.value = state.value.copy(phase = AfirmaConsentPhase.CANCELLING)
+        }
+        rule.onNodeWithTag("native-afirma-confirm").assertDoesNotExist()
+        rule.onNodeWithTag("native-afirma-stop-cancel").performClick()
+        rule.runOnIdle {
+            assertEquals(1, cancelled)
+            state.value = state.value.copy(phase = AfirmaConsentPhase.FINISHED, problem = AfirmaConsentProblem.HANDED_TO_PAGE)
+        }
+        rule.onNodeWithText("This is not a server confirmation.", substring = true).performScrollTo().assertIsDisplayed()
+        rule.runOnIdle { state.value = state.value.copy(problem = AfirmaConsentProblem.CANCEL_HANDED_TO_PAGE) }
+        rule.onNodeWithText("We cannot confirm whether the server received it.", substring = true)
+            .performScrollTo().assertIsDisplayed()
+        rule.onNodeWithTag("native-afirma-confirm").assertDoesNotExist()
+    }
+
 }

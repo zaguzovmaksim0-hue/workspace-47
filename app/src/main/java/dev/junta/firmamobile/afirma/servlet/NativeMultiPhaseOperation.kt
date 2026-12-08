@@ -328,7 +328,7 @@ internal class NativeMultiPhaseOperation(
     private fun url64(bytes: ByteArray) = Base64.getUrlEncoder().encodeToString(bytes)
 }
 
-private fun destination(uri: URI) = URI("https", null, uri.host, uri.port, uri.path, null, null).toASCIIString()
+private fun destination(uri: URI) = AfirmaEndpointPolicy.recipient(uri)
 
 private fun markSkipped(rows: List<MutableMap<String, Any?>>) {
     rows.forEach { it["result"] = "SKIPPED"; it.remove("signature") }

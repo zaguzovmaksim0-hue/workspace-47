@@ -8,4 +8,9 @@
     <string name="external_afirma_busy">A signing operation is already in progress. The external request was rejected and the current operation continues.</string>
     <string name="external_afirma_rejected">The external request is invalid or not supported. Nothing was signed or sent.</string>
     <string name="external_afirma_expired">The external request expired before it could be reviewed. Start it again from its source.</string>
+    <string name="external_afirma_fetch_warning">The request came from outside this app and we cannot verify who sent it. Downloading may delete the request from the server. If you cancel afterwards, you may need to start a new request in the website or app that started this one. This step does not sign anything or send your certificate yet.</string>
+    <string name="external_afirma_fetch_restart">Go back to the website or app that started the request and start a new one. The download will not be repeated automatically.</string>
+    <string name="external_afirma_fetch_confirm">Download request</string>
+    <string name="external_afirma_fetch_unknown_destination">Shown after download</string>
+    <string name="external_afirma_retrieval_label">Request server</string>
 </resources>

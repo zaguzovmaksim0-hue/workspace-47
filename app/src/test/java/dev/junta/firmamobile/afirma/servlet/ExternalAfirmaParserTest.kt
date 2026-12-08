@@ -29,7 +29,7 @@ class ExternalAfirmaParserTest {
         }
     }
 
-    @Test fun externalSyntaxRejectsIndirectHeadlessAmbiguousAndUnsupportedRequests() {
+    @Test fun externalSyntaxRejectsUnsafeIndirectHeadlessAmbiguousAndUnsupportedRequests() {
         val fields = mapOf("id" to "synthetic", "stservlet" to "https://store.example/put")
         val select = uri("selectcert", fields)
         val rejected = listOf(
@@ -37,7 +37,7 @@ class ExternalAfirmaParserTest {
             select.replace("afirma:", "intent:"), select.replace("selectcert", "websocket"),
             select.replace("https%3A", "http%3A"), select + "&stickycert=true",
             uri("selectcert", fields + mapOf("properties" to b64("headless=true"))),
-            uri("selectcert", mapOf("fileid" to "remote", "rtservlet" to "https://store.example/get")),
+            uri("selectcert", mapOf("fileid" to "remote", "rtservlet" to "http://store.example/get")),
             "afirma://selectcert?" + "x".repeat(1_048_576),
         )
         for (raw in rejected) {

@@ -1,9 +1,12 @@
 package dev.junta.firmamobile
 
 import android.Manifest
+import android.app.KeyguardManager
 import android.content.Intent
 import android.net.Uri
 import android.os.Looper
+import android.view.View
+import androidx.activity.ComponentDialog
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
@@ -30,6 +33,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.ConscryptMode
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.annotation.SQLiteMode
+import org.robolectric.shadows.ShadowDialog
 import org.robolectric.shadows.ShadowToast
 import org.robolectric.util.ReflectionHelpers
 import org.robolectric.util.ReflectionHelpers.ClassParameter
@@ -49,6 +53,7 @@ class MainActivityExternalAfirmaTest {
     @Before fun grantOverlayProtection() {
         // Robolectric does not grant this manifest-declared normal permission automatically.
         shadowOf(app).grantPermissions(Manifest.permission.HIDE_OVERLAY_WINDOWS)
+        shadowOf(checkNotNull(app.getSystemService(KeyguardManager::class.java))).setKeyguardLocked(false)
     }
 
     @After fun close() {
@@ -124,6 +129,24 @@ class MainActivityExternalAfirmaTest {
         rule.onNodeWithTag("native-afirma-unlock").assertDoesNotExist()
     }
 
+    @Test fun openingAndClosingCertificatePanelKeepsTheExternalReview() {
+        launch()
+        deliverWarm(SELECT)
+        awaitConsent()
+        rule.onNodeWithTag("native-afirma-unlock").performClick()
+        rule.onNodeWithTag("native-afirma-consent").assertDoesNotExist()
+        focusDialog()
+        assertTrue(app.signingAdmission.externalActive)
+        rule.runOnIdle {
+            (ShadowDialog.getLatestDialog() as ComponentDialog).onBackPressedDispatcher.onBackPressed()
+        }
+        awaitConsent()
+        rule.onNodeWithText(app.getString(R.string.native_afirma_locked)).assertExists()
+        rule.onNodeWithTag("native-afirma-unlock").assertExists()
+        rule.onNodeWithTag("native-afirma-confirm").assertDoesNotExist()
+        assertTrue(app.signingAdmission.externalActive)
+    }
+
     @Test fun anUnparseableDeliveryIsRejectedAndReleasesAdmission() {
         launch()
         deliverWarm("afirma://unknown-operation?id=x")
@@ -135,8 +158,8 @@ class MainActivityExternalAfirmaTest {
     @Test fun refusedProtocolsShowDistinctMessagesWithoutUnlockingOrKeepingAdmission() {
         launch()
         val requests = listOf(
-            "afirma://sign?fileid=fixture&rtservlet=https%3A%2F%2Fretrieve.example%2Fget" to
-                R.string.external_afirma_indirect_unsupported,
+            "afirma://sign?fileid=fixture&rtservlet=http%3A%2F%2Fretrieve.example%2Fget" to
+                R.string.external_afirma_invalid_request,
             "afirma://websocket?ports=12345&idsession=fixture" to R.string.external_afirma_websocket_unsupported,
             "afirma://sign?dat=%GG" to R.string.external_afirma_invalid_request,
         )
@@ -147,6 +170,18 @@ class MainActivityExternalAfirmaTest {
             assertFalse(app.signingAdmission.externalActive)
             assertSame(ExternalAfirmaDelivery.None, app.externalAfirmaInbox.take())
         }
+    }
+
+    @Test fun externalIndirectReviewNeedsExplicitFetchAndHoldsAdmissionUntilDismissal() {
+        launch()
+        deliverWarm("afirma://sign?fileid=fixture&rtservlet=https%3A%2F%2Fretrieve.example%2Fget")
+        rule.onNodeWithTag("external-afirma-fetch").assertExists()
+        focusDialog()
+        rule.onNodeWithTag("native-afirma-consent").assertDoesNotExist()
+        assertTrue(app.signingAdmission.externalActive)
+        rule.onNodeWithTag("external-afirma-fetch-dismiss").performClick()
+        rule.onNodeWithTag("external-afirma-fetch").assertDoesNotExist()
+        assertFalse(app.signingAdmission.externalActive)
     }
 
     @Test fun aStaleDeliveryOnAnOrdinaryLaunchOnlyReportsExpiry() {
@@ -181,20 +216,43 @@ class MainActivityExternalAfirmaTest {
         rule.waitUntil(20_000) {
             rule.onAllNodesWithTag("native-afirma-consent").fetchSemanticsNodes().size == 1
         }
+        focusDialog()
     }
 
-    // Robolectric never gives a window focus by itself; drive the platform callback the real way.
+    // Robolectric's ViewRoot focus callback is not backed by a real window manager.
+    // Model its AttachInfo state and dispatch the same view/tree notifications;
+    // a bare Activity callback does not change View.hasWindowFocus().
+    private fun setWindowFocus(decor: View, focused: Boolean) {
+        val info = ReflectionHelpers.getField<Any>(decor, "mAttachInfo")
+        ReflectionHelpers.setField(info, "mWindowVisibility", View.VISIBLE)
+        ReflectionHelpers.setField(info, "mHasWindowFocus", focused)
+        assertEquals(focused, decor.hasWindowFocus())
+        decor.dispatchWindowFocusChanged(focused)
+        ReflectionHelpers.callInstanceMethod<Any>(decor.viewTreeObserver, "dispatchOnWindowFocusChange",
+            ClassParameter.from(Boolean::class.javaPrimitiveType, focused))
+    }
+
     private fun focus() {
         scenario.onActivity { activity ->
-            val root = activity.window.decorView.parent
-            runCatching {
-                ReflectionHelpers.callInstanceMethod<Any>(root, "windowFocusChanged",
-                    ClassParameter.from(Boolean::class.javaPrimitiveType, true))
-            }.recoverCatching {
-                ReflectionHelpers.callInstanceMethod<Any>(root, "windowFocusChanged",
-                    ClassParameter.from(Boolean::class.javaPrimitiveType, true),
-                    ClassParameter.from(Boolean::class.javaPrimitiveType, true))
-            }.getOrThrow()
+            setWindowFocus(activity.window.decorView, true)
+            assertTrue(activity.hasWindowFocus())
+            assertTrue(activity.window.decorView.isShown)
+            assertEquals(View.VISIBLE, activity.window.decorView.windowVisibility)
+            activity.onWindowFocusChanged(true)
+        }
+        shadowOf(Looper.getMainLooper()).idle()
+        rule.waitForIdle()
+    }
+
+    private fun focusDialog() {
+        scenario.onActivity { activity ->
+            setWindowFocus(activity.window.decorView, false)
+            assertFalse(activity.hasWindowFocus())
+            activity.onWindowFocusChanged(false)
+            val dialog = checkNotNull(ShadowDialog.getLatestDialog())
+            assertTrue(dialog.isShowing)
+            setWindowFocus(checkNotNull(dialog.window).decorView, true)
+            dialog.onWindowFocusChanged(true)
         }
         shadowOf(Looper.getMainLooper()).idle()
         rule.waitForIdle()

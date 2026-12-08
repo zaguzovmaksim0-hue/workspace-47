@@ -4,23 +4,34 @@ import java.io.Closeable
 import java.net.URI
 import java.util.concurrent.atomic.AtomicBoolean
 
+internal class AfirmaDeferredOrigin(val sourceOrigin: String?, val externalContext: ExternalAfirmaContext?) {
+    init { require((sourceOrigin != null) != (externalContext != null)) }
+}
+
+internal class AfirmaDeferredResult(val id: String?, val storage: URI?)
+
+internal class AfirmaDeferredCipher(val legacyKey: String?, val aes: AfirmaAesParameters?)
+
 /** Configuration-download capability from the current document. No certificate
  * or signing consent is carried by this object. Sensitive fields are not in UI
  * state or toString. Each parsed instance permits at most one retrieval. */
 internal class AfirmaDeferredInvocation(
     val operation: AfirmaServletOperation,
-    val sourceOrigin: String,
+    origin: AfirmaDeferredOrigin,
     val retrievalUrl: URI,
     val fileId: String,
-    val expectedResponseId: String?,
-    val expectedStorageUrl: URI?,
-    private val legacyKey: String?,
-    cipher: AfirmaAesParameters?,
+    result: AfirmaDeferredResult,
+    cipher: AfirmaDeferredCipher,
 ) : Closeable {
-    private var ownedCipher = cipher?.copy()
+    val expectedResponseId = result.id
+    val expectedStorageUrl = result.storage
+    val sourceOrigin = origin.sourceOrigin
+    val externalContext = origin.externalContext
+    private val legacyKey = cipher.legacyKey
+    private var ownedCipher = cipher.aes?.copy()
     private var closed = false
     private val requested = AtomicBoolean(false)
-    val retrievalDisplay: String = URI("https", null, retrievalUrl.host, retrievalUrl.port, retrievalUrl.path, null, null).toASCIIString()
+    val retrievalDisplay: String = AfirmaEndpointPolicy.recipient(retrievalUrl)
 
     @Synchronized fun begin() {
         check(!closed && requested.compareAndSet(false, true)) { "Retrieval already consumed or closed" }

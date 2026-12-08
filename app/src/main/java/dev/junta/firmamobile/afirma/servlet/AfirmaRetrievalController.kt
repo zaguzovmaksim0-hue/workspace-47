@@ -4,7 +4,6 @@ import java.io.Closeable
 import java.security.MessageDigest
 import java.time.Duration
 import java.util.UUID
-import okhttp3.HttpUrl.Companion.toHttpUrl
 import java.util.concurrent.atomic.AtomicBoolean
 import dev.junta.firmamobile.security.MonotonicSecurityTime
 import kotlinx.coroutines.CancellationException
@@ -54,6 +53,9 @@ internal class AfirmaRetrievalController<Owner : Any>(
     val hasPending: Boolean get() = current != null
 
     fun offer(owner: Owner, epoch: Long, request: AfirmaDeferredInvocation): Boolean {
+        if (request.sourceOrigin == null) {
+            request.close(); return false
+        }
         if (closed || backgrounded || current != null || !isCurrent(owner, epoch) || !canRespond()) {
             request.close(); return false
         }
@@ -160,11 +162,12 @@ internal class AfirmaRetrievalController<Owner : Any>(
         pending.loading = false; pending.release(); publish(pending, problem)
     }
     private fun publish(pending: Pending<Owner>, problem: AfirmaRetrievalProblem?) {
-        if (current === pending) onPrompt(AfirmaRetrievalPrompt(pending.token, pending.request.sourceOrigin,
-            pending.request.retrievalDisplay, pending.loading, problem))
+        if (current === pending) onPrompt(AfirmaRetrievalPrompt(pending.token,
+            checkNotNull(pending.request.sourceOrigin), pending.request.retrievalDisplay, pending.loading, problem))
     }
     private fun fingerprint(request: AfirmaDeferredInvocation): String {
-        val input = (request.retrievalUrl.toASCIIString().toHttpUrl().toString() + "\u0000" + request.fileId).toByteArray(Charsets.UTF_8)
+        val input = (AfirmaEndpointPolicy.canonical(request.retrievalUrl).toString() + "\u0000" + request.fileId)
+            .toByteArray(Charsets.UTF_8)
         return try { MessageDigest.getInstance("SHA-256").digest(input).joinToString("") { "%02x".format(it) } }
         finally { input.fill(0) }
     }

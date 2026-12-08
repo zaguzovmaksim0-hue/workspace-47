@@ -8,4 +8,9 @@
     <string name="external_afirma_busy">Ja hi ha una operació de signatura en curs. S\'ha rebutjat la petició externa i l\'operació actual continua.</string>
     <string name="external_afirma_rejected">La petició externa no és vàlida o no s\'admet. No s\'ha signat ni enviat res.</string>
     <string name="external_afirma_expired">La petició externa ha caducat abans de poder revisar-la. Torna a iniciar-la des del seu origen.</string>
+    <string name="external_afirma_fetch_warning">La sol·licitud ve de fora de l’aplicació i no podem verificar qui l’ha enviada. En baixar-la, el servidor pot eliminar-la. Si després cancel·les, potser hauràs d’iniciar una sol·licitud nova al lloc web o a l’aplicació que l’ha iniciada. Aquest pas encara no signa res ni envia el teu certificat.</string>
+    <string name="external_afirma_fetch_restart">Torna al lloc web o a l’aplicació que ha iniciat la sol·licitud i comença’n una de nova. La baixada no es repetirà automàticament.</string>
+    <string name="external_afirma_fetch_confirm">Baixa la sol·licitud</string>
+    <string name="external_afirma_fetch_unknown_destination">Es mostrarà després de la baixada</string>
+    <string name="external_afirma_retrieval_label">Servidor de la sol·licitud</string>
 </resources>

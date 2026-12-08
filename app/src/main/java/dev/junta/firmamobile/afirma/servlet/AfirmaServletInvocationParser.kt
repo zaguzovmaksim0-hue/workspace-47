@@ -46,7 +46,7 @@ internal object AfirmaServletInvocationParser {
                 else -> unsupported("operation_not_implemented")
             }
             val values = parameters(uri.rawQuery ?: invalid("missing_parameters"))
-            return build(op, source, values, allowIndirect = external == null, external = external)
+            return build(op, source, values, allowIndirect = true, external = external)
     }
 
     private fun hasProtocolAuthority(uri: URI): Boolean =
@@ -59,15 +59,16 @@ internal object AfirmaServletInvocationParser {
      * through a synthetic URI and accidentally interpret '%' or '+' twice. */
     internal fun parseRetrieved(
         operation: AfirmaServletOperation,
-        sourceOrigin: String,
+        sourceOrigin: String?,
         values: Map<String, String>,
+        external: ExternalAfirmaContext? = null,
     ): AfirmaServletParseResult = safely {
         if (values.size > 64 || values.keys.any { !NAME.matches(it) } ||
             values.entries.sumOf { it.key.length.toLong() + it.value.length } > MAX_URI
         ) invalid("invalid_retrieved_parameters")
         if (values.any { (name, value) -> hasParameterControl(name, value) })
             invalid("invalid_retrieved_parameters")
-        build(operation, sourceOrigin, values, allowIndirect = false)
+        build(operation, sourceOrigin, values, allowIndirect = false, external = external)
     }
 
     private class InvocationBuildState(
@@ -214,10 +215,9 @@ internal object AfirmaServletInvocationParser {
 
     private fun InvocationBuildState.deferredInvocation(): AfirmaServletParseResult? {
         if (values.containsKey("fileid")) {
-            if (!allowIndirect) {
-                if (external != null) unsupported("indirect_retrieval_not_allowed")
-                unsupported("recursive_retrieval")
-            }
+            if (!allowIndirect) unsupported("recursive_retrieval")
+            if (external != null && values.keys.any { it !in EXTERNAL_RETRIEVAL_FIELDS })
+                invalid("unexpected_external_retrieval_parameter")
             if (values.keys.any { it in setOf("dat", "format", "algorithm", "properties", "cop") })
                 invalid("mixed_inline_and_indirect")
             val fileId = values.getValue("fileid")
@@ -229,7 +229,9 @@ internal object AfirmaServletInvocationParser {
             if (values["rid"] != null && values["id"] != null && values["rid"] != values["id"])
                 invalid("conflicting_response_id")
             return AfirmaServletParseResult.Deferred(AfirmaDeferredInvocation(
-                op, checkNotNull(source), retrieval, fileId, responseId, expectedStorage, key, advancedCipher,
+                op, AfirmaDeferredOrigin(source, external?.withRetrieval(retrieval)),
+                retrieval, fileId, AfirmaDeferredResult(responseId, expectedStorage),
+                AfirmaDeferredCipher(key, advancedCipher),
             ))
         }
         return null
@@ -380,7 +382,8 @@ internal object AfirmaServletInvocationParser {
         val bytes = decodeSignatureData()
         payload = bytes
         val concrete = try {
-            AutoFirmaFormatResolver.resolve(bytes)
+            // External retrieved XML candidates must not silently become binary CAdES.
+            AutoFirmaFormatResolver.resolve(bytes, rejectMalformedXml = external != null && !allowIndirect)
         } catch (error: AutoFirmaFormatResolver.Rejected) {
             when (error.failure) {
                 AutoFirmaFormatResolver.Failure.EMPTY -> invalid("empty_auto_payload")
@@ -665,6 +668,8 @@ internal object AfirmaServletInvocationParser {
     internal val SESSION_ID = Regex("[A-Za-z0-9_-]{1,128}")
     private val CONSENT_SUPPRESSION_FLAGS = setOf("headless", "silent", "autosign", "sticky", "stickycert",
         "resetsticky", "skipconsent", "suppressconsent")
+    private val EXTERNAL_RETRIEVAL_FIELDS = setOf("fileid", "rtservlet", "stservlet", "id", "rid",
+        "key", "cipher", "op", "v", "ver", "jvc", "appname", "aw", "dlgload", "mcv", "minimumProtocolVersion")
     private val KNOWN_PARAMETERS = setOf("id", "key", "dat", "properties", "algorithm", "format", "stservlet",
         "fileid", "rid", "cipher", "rtservlet", "serverurl", "op", "cop", "jvc", "ver", "v", "appname", "dlgload", "aw",
         "batchpresignerurl", "batchpostsignerurl", "jsonbatch", "localBatchProcess", "needcert",

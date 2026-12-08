@@ -2,7 +2,6 @@ package dev.junta.firmamobile.afirma.servlet
 
 import java.io.StringReader
 import java.nio.ByteBuffer
-import java.nio.charset.CodingErrorAction
 import javax.xml.parsers.SAXParserFactory
 import org.xml.sax.Attributes
 import org.xml.sax.InputSource
@@ -24,9 +23,7 @@ internal object AfirmaConfigurationXml {
 
     fun parse(bytes: ByteArray): AfirmaXmlParameters {
         require(bytes.isNotEmpty() && bytes.size <= MAX_BYTES) { "Invalid configuration size" }
-        val text = Charsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
-            .onUnmappableCharacter(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(bytes)).toString()
-            .removePrefix("\uFEFF")
+        val text = decodeOwnedUtf8(ByteBuffer.wrap(bytes)).removePrefix("\uFEFF")
         require(text.none { it.isISOControl() && it !in "\r\n\t" }) { "Invalid XML control" }
         // This UTF-8 precondition is enforced before invoking any XML parser,
         // including platforms that do not expose every optional SAX feature.
@@ -114,31 +111,54 @@ internal object AfirmaConfigurationXml {
 
     private fun formDecode(value: String, key: String): String {
         if (value.none { it in "%+" || it !in ' '..'~' }) return value
-        val output = java.io.ByteArrayOutputStream(value.length)
+        require(value.length <= MAX_BYTES)
+        return decodeForm(value, key, ByteArray(minOf(MAX_BYTES, value.length * 3)))
+    }
+
+    /** The caller transfers the scratch buffer; even partial writes must be erased. */
+    internal fun decodeForm(value: String, key: String, bytes: ByteArray): String = try {
+        require(bytes.size <= MAX_BYTES && value.length <= MAX_BYTES)
+        val output = ByteBuffer.wrap(bytes)
+        val encoder = Charsets.UTF_8.newEncoder()
         var position = 0
         while (position < value.length) {
-            val c = value[position]
-            when (c) {
-                '%' -> {
-                    require(position + 2 < value.length)
-                    val a = value[position + 1].digitToIntOrNull(16) ?: error("Invalid form escape")
-                    val b = value[position + 2].digitToIntOrNull(16) ?: error("Invalid form escape")
-                    output.write(a * 16 + b); position += 3
-                }
-                '+' -> { output.write(32); position++ }
-                else -> {
-                    val begin = position
-                    while (position < value.length && value[position] !in "%+") position++
-                    output.write(value.substring(begin, position).toByteArray(Charsets.UTF_8))
-                }
-            }
+            position = appendFormPart(value, position, output, encoder)
         }
-        val bytes = output.toByteArray()
+        output.flip()
+        decodeOwnedUtf8(output).also { require(!AfirmaServletInvocationParser.hasParameterControl(key, it)) }
+    } finally { bytes.fill(0) }
+
+    private fun decodeOwnedUtf8(input: ByteBuffer): String {
+        val chars = CharArray(input.remaining())
         return try {
-            Charsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
-                .onUnmappableCharacter(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(bytes)).toString()
-                .also { require(!AfirmaServletInvocationParser.hasParameterControl(key, it)) }
-        } finally { bytes.fill(0) }
+            val output = java.nio.CharBuffer.wrap(chars)
+            val decoder = Charsets.UTF_8.newDecoder()
+            check(decoder.decode(input, output, true).isUnderflow)
+            check(decoder.flush(output).isUnderflow)
+            String(chars, 0, output.position())
+        } finally { chars.fill('\u0000') }
+    }
+
+    private fun appendFormPart(
+        value: String, position: Int, output: ByteBuffer, encoder: java.nio.charset.CharsetEncoder,
+    ): Int = when (value[position]) {
+        '%' -> {
+            require(position + 2 < value.length)
+            val a = value[position + 1].digitToIntOrNull(16) ?: error("Invalid form escape")
+            val b = value[position + 2].digitToIntOrNull(16) ?: error("Invalid form escape")
+            output.put((a * 16 + b).toByte())
+            position + 3
+        }
+        '+' -> { output.put(32); position + 1 }
+        else -> {
+            var end = position
+            while (end < value.length && value[end] !in "%+") end++
+            encoder.reset()
+            val result = encoder.encode(java.nio.CharBuffer.wrap(value, position, end), output, true)
+            check(result.isUnderflow)
+            check(encoder.flush(output).isUnderflow)
+            end
+        }
     }
 
     private val NAME = Regex("[A-Za-z][A-Za-z0-9_-]{0,63}")

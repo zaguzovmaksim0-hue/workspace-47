@@ -61,7 +61,7 @@ internal class NativeHttpsSigningService(
                 encoded.writeTo(sink)
             }
         }
-        val request = Request.Builder().url(endpoint.toASCIIString()).post(body).build()
+        val request = Request.Builder().url(AfirmaEndpointPolicy.canonical(endpoint)).post(body).build()
         require(request.url.queryParameterNames.none { name -> form.keys.any { it.equals(name, true) } })
         val client = clientBuilder().proxy(Proxy.NO_PROXY).dns(dns).cookieJar(CookieJar.NO_COOKIES)
             .authenticator(Authenticator.NONE).proxyAuthenticator(Authenticator.NONE)

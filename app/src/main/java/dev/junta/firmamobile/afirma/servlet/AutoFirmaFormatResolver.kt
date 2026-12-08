@@ -13,14 +13,14 @@ internal object AutoFirmaFormatResolver {
     enum class Failure { EMPTY, FACTURAE, UNSAFE_XML }
     class Rejected(val failure: Failure) : IllegalArgumentException(failure.name)
 
-    fun resolve(bytes: ByteArray): Format {
+    fun resolve(bytes: ByteArray, rejectMalformedXml: Boolean = false): Format {
         if (bytes.isEmpty()) throw Rejected(Failure.EMPTY)
         // Inspect XML first so a PDF marker inside a Facturae cannot bypass rejection.
-        if (isXml(bytes)) return Format.XADES
+        if (isXml(bytes, rejectMalformedXml)) return Format.XADES
         return if (PdfPreviewSource.hasPdfHeaderInPrefix(bytes)) Format.PADES else Format.CADES
     }
 
-    private fun isXml(bytes: ByteArray): Boolean {
+    private fun isXml(bytes: ByteArray, rejectMalformedXml: Boolean): Boolean {
         val text = AutoFirmaXmlEncoding.decodeCandidate(bytes) ?: return false
         // Explicit guard also protects Android XML providers lacking JAXP security features.
         rejectUnsafeDeclarations(text)
@@ -40,7 +40,7 @@ internal object AutoFirmaFormatResolver {
             reader.parse(org.xml.sax.InputSource(StringReader(text)))
             handler.hasRoot
         } catch (_: SAXParseException) {
-            if (AutoFirmaXmlEncoding.hasDeclaration(text)) throw Rejected(Failure.UNSAFE_XML)
+            if (rejectMalformedXml || AutoFirmaXmlEncoding.hasDeclaration(text)) throw Rejected(Failure.UNSAFE_XML)
             false
         }
     }
