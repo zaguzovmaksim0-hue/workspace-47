@@ -28,14 +28,18 @@ class NativeAfirmaCancellationTest {
                 aes?.close()
                 var authorizations = 0
                 var uploads = 0
-                val operation = NativeAfirmaOperation(invocation, AfirmaResultTransport { endpoint, id, result ->
-                    assertEquals(1, authorizations)
-                    assertEquals(ENDPOINT, endpoint)
-                    assertEquals(SESSION_ID, id)
-                    assertEquals("CANCEL", result)
-                    uploads++
-                    AfirmaDeliveryResult.ACKNOWLEDGED
-                })
+                val operation = NativeAfirmaOperation(
+                    invocation,
+                    AfirmaResultTransport { endpoint, id, result ->
+                        assertEquals(1, authorizations)
+                        assertEquals(ENDPOINT, endpoint)
+                        assertEquals(SESSION_ID, id)
+                        assertEquals("CANCEL", result)
+                        uploads++
+                        AfirmaDeliveryResult.ACKNOWLEDGED
+                    },
+                    clock = NativeCadesCoSignFixtures.clock,
+                )
                 try {
                     assertEquals(AfirmaDeliveryResult.ACKNOWLEDGED, operation.notifyCancellation {
                         assertEquals(callerContext, currentCoroutineContext())
@@ -205,19 +209,39 @@ class NativeAfirmaCancellationTest {
         kind: AfirmaServletOperation = AfirmaServletOperation.SIGN,
         key: String? = "12345678",
         cipherParameters: AfirmaAesParameters? = null,
-    ) = AfirmaServletInvocation(
-        AfirmaServletMetadata(
-            operation = kind,
-            sourceOrigin = "https://portal.example",
-            storageUrl = ENDPOINT,
-            sessionId = SESSION_ID,
-            key = key,
-            algorithm = if (kind == AfirmaServletOperation.SIGN) SigningAlgorithm.SHA256_WITH_RSA else null,
-            detached = true,
-        ),
-        payload = if (kind == AfirmaServletOperation.SIGN) "Synthetic unsigned payload".toByteArray() else ByteArray(0),
-        cipherParameters = cipherParameters,
-    )
+    ): AfirmaServletInvocation {
+        val signingKind = kind in setOf(
+            AfirmaServletOperation.SIGN,
+            AfirmaServletOperation.COSIGN,
+            AfirmaServletOperation.COUNTERSIGN,
+        )
+        return AfirmaServletInvocation(
+            AfirmaServletMetadata(
+                operation = kind,
+                sourceOrigin = "https://portal.example",
+                storageUrl = ENDPOINT,
+                sessionId = SESSION_ID,
+                key = key,
+                algorithm = if (signingKind) SigningAlgorithm.SHA256_WITH_RSA else null,
+                detached = true,
+                counterSignTarget = if (kind == AfirmaServletOperation.COUNTERSIGN) {
+                    NativeCounterSignTarget.LEAFS
+                } else {
+                    null
+                },
+            ),
+            payload = when (kind) {
+                AfirmaServletOperation.SIGN -> "Synthetic unsigned payload".toByteArray()
+                AfirmaServletOperation.COSIGN,
+                AfirmaServletOperation.COUNTERSIGN,
+                -> NativeCadesCoSignFixtures.signed(detached = true)
+                AfirmaServletOperation.BATCH,
+                AfirmaServletOperation.SELECT_CERTIFICATE,
+                -> ByteArray(0)
+            },
+            cipherParameters = cipherParameters,
+        )
+    }
 
     private fun assertReleased(invocation: AfirmaServletInvocation) {
         expectFailure<IllegalStateException> { invocation.payloadCopy() }
