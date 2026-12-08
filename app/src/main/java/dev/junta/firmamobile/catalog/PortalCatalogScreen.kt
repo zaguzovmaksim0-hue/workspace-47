@@ -43,8 +43,6 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.MutableState
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -487,11 +485,9 @@ private fun CatalogScreenContent(
         searching,
     ) { mutableStateOf(setOf<String>()) }
     val syncedAddress = rememberSyncedCatalogAddressInput(
-        searchText = state.searchText,
+        state = state,
         onSearchTextChange = onSearchTextChange,
     )
-    val suppressAddressOpening = syncedAddress.suppressTruncatedAddressOpening &&
-        syncedAddress.input.text == state.searchText
 
     LazyColumn(
         state = listState,
@@ -500,11 +496,8 @@ private fun CatalogScreenContent(
     ) {
         CatalogTopItems(
             state = state,
-            addressInput = syncedAddress.input,
-            onAddressInputChange = syncedAddress::update,
-            onSearchTextChange = syncedAddress::emitSearchText,
+            address = syncedAddress,
             onOpenPublicWeb = onOpenPublicWeb,
-            suppressAddressOpening = suppressAddressOpening,
             onHideKeyboard = { focusManager.clearFocus() },
             onBackToCertificate = onBackToCertificate,
             onChangeRegion = onChangeRegion,
@@ -533,107 +526,11 @@ private fun CatalogScreenContent(
     }
 }
 
-private class SyncedCatalogAddressInput(
-    val input: CatalogAddressInput,
-    private val state: MutableState<CatalogAddressInput>,
-    private val onSearchTextChange: (String) -> Unit,
-    private val pendingSearches: MutableState<List<String>>,
-    private val locallyEdited: MutableState<Boolean>,
-    val suppressTruncatedAddressOpening: Boolean,
-) {
-    fun update(value: CatalogAddressInput) {
-        locallyEdited.value = true
-        state.value = value
-    }
-
-    fun resetSearch() {
-        // A filter reset must not consume a transient manual URL draft.
-        if (!looksLikeCatalogAddress(input.text)) update(input.clear())
-        emitSearchText("")
-    }
-
-    fun emitSearchText(value: String) {
-        pendingSearches.value = (pendingSearches.value + value)
-            .takeLast(CatalogSearchLimit.MAX_PENDING_SEARCHES)
-        onSearchTextChange(value)
-    }
-}
-
-private fun syncedSearchUpdate(
-    pending: List<String>,
-    searchText: String,
-    draft: CatalogAddressInput,
-): Pair<CatalogAddressInput, List<String>> {
-    val echoIndex = pending.indexOf(searchText)
-    // Without an event identifier, an unknown value cannot be reliably
-    // distinguished from an echo evicted from the bounded buffer. Retain the
-    // newer draft only for a non-empty value that could be a prefix of it;
-    // every other unknown value, including an external reset, is applied so a
-    // full pending buffer cannot lock out parent changes.
-    val isEvictedEcho = echoIndex < 0 &&
-        pending.size == CatalogSearchLimit.MAX_PENDING_SEARCHES &&
-        searchText.isNotEmpty() &&
-        draft.text.startsWith(searchText)
-    val nextDraft = when {
-        echoIndex >= 0 || isEvictedEcho -> draft
-        searchText.isEmpty() -> draft.clear()
-        else -> draft.edit(searchText)
-    }
-    val nextPending = when {
-        echoIndex >= 0 -> pending.drop(echoIndex + 1)
-        isEvictedEcho -> pending
-        else -> emptyList()
-    }
-    return nextDraft to nextPending
-}
-
-@Composable
-private fun rememberSyncedCatalogAddressInput(
-    searchText: String,
-    onSearchTextChange: (String) -> Unit,
-): SyncedCatalogAddressInput {
-    val addressInputState = remember {
-        mutableStateOf(CatalogAddressInput.empty().edit(searchText))
-    }
-    var previousSearchText by remember { mutableStateOf(searchText) }
-    val pendingSearches = remember { mutableStateOf(emptyList<String>()) }
-    val locallyEdited = remember { mutableStateOf(false) }
-    val suppressTruncatedAddressOpening = searchText.length == CatalogSearchLimit.CHARS &&
-        looksLikeCatalogAddress(searchText) &&
-        !locallyEdited.value
-
-    SideEffect {
-        if (searchText == previousSearchText) return@SideEffect
-        val draft = addressInputState.value
-        val (nextDraft, nextPending) = syncedSearchUpdate(
-            pending = pendingSearches.value,
-            searchText = searchText,
-            draft = draft,
-        )
-        addressInputState.value = nextDraft
-        locallyEdited.value = nextDraft == draft
-        pendingSearches.value = nextPending
-        previousSearchText = searchText
-    }
-
-    return SyncedCatalogAddressInput(
-        input = addressInputState.value,
-        state = addressInputState,
-        onSearchTextChange = onSearchTextChange,
-        pendingSearches = pendingSearches,
-        locallyEdited = locallyEdited,
-        suppressTruncatedAddressOpening = suppressTruncatedAddressOpening,
-    )
-}
-
 @Suppress("LongParameterList", "FunctionNaming")
 private fun LazyListScope.CatalogTopItems(
     state: PortalCatalogUiState,
-    addressInput: CatalogAddressInput,
-    onAddressInputChange: (CatalogAddressInput) -> Unit,
-    onSearchTextChange: (String) -> Unit,
+    address: CatalogAddressController,
     onOpenPublicWeb: ((java.net.URI) -> Unit)?,
-    suppressAddressOpening: Boolean,
     onHideKeyboard: () -> Unit,
     onBackToCertificate: () -> Unit,
     onChangeRegion: () -> Unit,
@@ -653,12 +550,9 @@ private fun LazyListScope.CatalogTopItems(
     }
     item(key = "catalog-search", contentType = "catalog-search") {
         CatalogSearchAddressField(
-            addressInput = addressInput,
+            address = address,
             actions = CatalogAddressFieldActions(
-                onAddressInputChange = onAddressInputChange,
-                onSearchTextChange = onSearchTextChange,
                 onOpenPublicWeb = onOpenPublicWeb,
-                suppressAddressOpening = suppressAddressOpening,
                 onHideKeyboard = onHideKeyboard,
             ),
             modifier = Modifier.padding(top = 14.dp),
@@ -808,48 +702,27 @@ private fun CatalogSnackbarHost(
 }
 
 private data class CatalogAddressFieldActions(
-    val onAddressInputChange: (CatalogAddressInput) -> Unit,
-    val onSearchTextChange: (String) -> Unit,
     val onOpenPublicWeb: ((java.net.URI) -> Unit)?,
-    val suppressAddressOpening: Boolean,
     val onHideKeyboard: () -> Unit,
 )
-
-private fun CatalogAddressFieldActions.emitSearchOrAddressTransition(
-    previous: CatalogAddressInput,
-    next: CatalogAddressInput,
-) {
-    if (!looksLikeCatalogAddress(next.text)) {
-        onSearchTextChange(next.text.take(CatalogSearchLimit.CHARS))
-    } else if (!looksLikeCatalogAddress(previous.text)) {
-        onSearchTextChange("")
-    }
-}
 
 @Suppress("FunctionNaming")
 @Composable
 private fun CatalogSearchAddressField(
-    addressInput: CatalogAddressInput,
+    address: CatalogAddressController,
     actions: CatalogAddressFieldActions,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
+    val addressInput = address.input
     val canOpenAddress = actions.onOpenPublicWeb != null
 
     fun openTypedAddress() {
-        if (actions.onOpenPublicWeb == null || actions.suppressAddressOpening) return
-        val submission = addressInput.submit()
-        actions.onAddressInputChange(submission.state)
-        submission.destination?.let { destination ->
+        if (actions.onOpenPublicWeb == null) return
+        address.submit()?.let { destination ->
             actions.onHideKeyboard()
             actions.onOpenPublicWeb(destination)
         }
-    }
-
-    fun updateText(value: String) {
-        val next = addressInput.edit(value)
-        actions.onAddressInputChange(next)
-        actions.emitSearchOrAddressTransition(addressInput, next)
     }
 
     Column(
@@ -859,43 +732,20 @@ private fun CatalogSearchAddressField(
         CatalogSearchTextField(
             addressInput = addressInput,
             canOpenAddress = canOpenAddress,
-            onSearchTextChange = ::updateText,
-            onPaste = {
-                val value = readCatalogClipboardText(context)
-                val next = addressInput.paste(value)
-                actions.onAddressInputChange(next)
-                actions.emitSearchOrAddressTransition(addressInput, next)
-            },
-            onClear = {
-                val hadText = addressInput.text.isNotEmpty()
-                actions.onAddressInputChange(addressInput.clear())
-                if (hadText) {
-                    actions.onSearchTextChange("")
-                }
-            },
+            onSearchTextChange = address::edit,
+            onPaste = { address.paste(readCatalogClipboardText(context)) },
+            onClear = address::clear,
             onOpenAddress = ::openTypedAddress,
             onHideKeyboard = actions.onHideKeyboard,
         )
         val addressIntent = looksLikeCatalogAddress(addressInput.text)
-        val canShowOpenButton = !actions.suppressAddressOpening &&
+        val canShowOpenButton = !address.suppressAddressOpening &&
             addressInput.canSubmit &&
             (addressInput.destination != null || addressIntent)
         if (canOpenAddress && canShowOpenButton) {
             CatalogOpenAddressButton(onClick = ::openTypedAddress)
         }
     }
-}
-
-private object CatalogSearchLimit {
-    const val CHARS = 160
-    const val MAX_PENDING_SEARCHES = 32
-}
-
-private fun looksLikeCatalogAddress(text: String): Boolean {
-    val value = text.trim()
-    return value.startsWith("http://", ignoreCase = true) ||
-        value.startsWith("https://", ignoreCase = true) ||
-        (!value.contains("://") && value.contains('.') && !value.contains(' '))
 }
 
 @Suppress("LongParameterList", "FunctionNaming", "LongMethod")
