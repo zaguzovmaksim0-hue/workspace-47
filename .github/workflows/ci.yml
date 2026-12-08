@@ -141,7 +141,8 @@ jobs:
           export JFM_RELEASE_KEY_ALIAS=ci-only
           trap 'rm -f "$JFM_RELEASE_STORE_FILE"' EXIT
           keytool -genkeypair -keystore "$JFM_RELEASE_STORE_FILE" -storetype PKCS12 -alias "$JFM_RELEASE_KEY_ALIAS" -keyalg RSA -keysize 3072 -validity 2 -dname "CN=CI ONLY NOT FOR DISTRIBUTION" -storepass:env JFM_RELEASE_STORE_PASSWORD -keypass:env JFM_RELEASE_KEY_PASSWORD -noprompt
-          ./gradlew testReleaseUnitTest lintRelease assembleRelease --no-daemon
+          ./gradlew testReleaseUnitTest --no-daemon
+          ./gradlew lintRelease assembleRelease --no-daemon
           python3 tools/verify_legal_bundle.py --apk app/build/outputs/apk/release/app-release.apk
           printf '%s\n' "$VERIFY_REF" > app/build/outputs/apk/release/SOURCE_COMMIT.txt
           printf '%s\n' 'CI-ONLY SIGNATURE. MUST BE VERIFIED AND RE-SIGNED PRIVATELY BEFORE DISTRIBUTION.' > app/build/outputs/apk/release/DO_NOT_DISTRIBUTE.txt
