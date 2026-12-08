@@ -2,7 +2,6 @@ package dev.junta.firmamobile.ui
 
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -15,6 +14,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -39,7 +39,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.junta.firmamobile.R
 import dev.junta.firmamobile.ui.theme.Firma
-import dev.junta.firmamobile.ui.theme.JuntaHairline
 import dev.junta.firmamobile.ui.theme.JuntaInk
 import dev.junta.firmamobile.ui.theme.JuntaMutedInk
 import dev.junta.firmamobile.ui.theme.JuntaPaperElevated
@@ -50,6 +49,9 @@ private const val KEYPAD_COLUMNS = 4
 private const val NARROW_KEYPAD_COLUMNS = 2
 private val KeypadKeySize = 60.dp
 private val KeypadMinColumn = 68.dp
+private val RowGutter = 16.dp
+private val RowLeadingWidth = 40.dp
+private val RowSlotGap = 12.dp
 
 /** Grouped list plate; rows inside are separated by [JuntaListDivider]. */
 @Suppress("FunctionNaming") // Compose UI naming convention.
@@ -58,9 +60,8 @@ internal fun JuntaListPanel(content: @Composable ColumnScope.() -> Unit) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(JuntaPanelShape)
+            .clip(JuntaPlateShape)
             .background(JuntaPaperElevated)
-            .border(1.dp, JuntaHairline, JuntaPanelShape)
             .padding(vertical = 4.dp),
         content = content,
     )
@@ -69,7 +70,14 @@ internal fun JuntaListPanel(content: @Composable ColumnScope.() -> Unit) {
 @Suppress("FunctionNaming") // Compose UI naming convention.
 @Composable
 internal fun JuntaListDivider() {
-    FirmaDivider(modifier = Modifier.padding(start = 70.dp, end = 16.dp))
+    // Use the same measured slots as the rows, including RTL and fractional pixel rounding.
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = RowGutter),
+        horizontalArrangement = Arrangement.spacedBy(RowSlotGap),
+    ) {
+        Spacer(Modifier.width(RowLeadingWidth))
+        FirmaDivider(modifier = Modifier.weight(1f))
+    }
 }
 
 /** One full-width, tappable action with an engraved glyph, optional explanation and chevron. */
@@ -85,16 +93,17 @@ internal fun JuntaToolRow(
     tone: JuntaTone = JuntaTone.VIOLET,
 ) {
     val actionAlpha = if (enabled) 1f else DISABLED_ROW_ALPHA
+    val detail = subtitle?.takeIf { it.isNotBlank() }
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .heightIn(min = 60.dp)
+            .heightIn(min = if (detail == null) 56.dp else 64.dp)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+            .padding(horizontal = RowGutter, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(14.dp),
+        horizontalArrangement = Arrangement.spacedBy(RowSlotGap),
     ) {
-        JuntaIconBubble(iconRes = iconRes, tone = tone, modifier = Modifier.alpha(actionAlpha), size = 40.dp)
+        JuntaIconBubble(iconRes = iconRes, tone = tone, modifier = Modifier.alpha(actionAlpha), size = RowLeadingWidth)
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,
@@ -102,9 +111,9 @@ internal fun JuntaToolRow(
                 color = JuntaInk,
                 style = MaterialTheme.typography.bodyLarge,
             )
-            if (subtitle != null) {
+            if (detail != null) {
                 Text(
-                    text = subtitle,
+                    text = detail,
                     color = JuntaMutedInk,
                     style = MaterialTheme.typography.bodySmall,
                 )
@@ -171,7 +180,7 @@ internal fun JuntaToolTile(
                 modifier = Modifier.size(24.dp),
             )
         }
-        Spacer(modifier = Modifier.height(6.dp))
+        Spacer(modifier = Modifier.height(4.dp))
         ToolCaption(caption, enabled)
     }
 }
@@ -198,7 +207,6 @@ private fun ToolCaption(caption: String, enabled: Boolean) {
             style = MaterialTheme.typography.bodyMedium,
             fontSize = 14.sp,
             textAlign = TextAlign.Center,
-            maxLines = 2,
         )
     }
 }
