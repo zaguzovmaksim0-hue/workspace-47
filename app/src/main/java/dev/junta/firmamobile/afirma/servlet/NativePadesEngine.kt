@@ -108,7 +108,9 @@ internal class NativePadesEngine(
     fun verify(signedPdf: ByteArray, original: ByteArray, certificate: X509Certificate,
         algorithm: SigningAlgorithm, options: NativePadesOptions = NativePadesOptions()): Boolean = runCatching {
         if (original.size !in 5..maxInputBytes || signedPdf.size !in 5..maxOutputBytes) return false
-        if (!PdfPreviewSource.hasPdfHeaderInPrefix(original) || !PdfPreviewSource.hasPdfHeaderInPrefix(signedPdf)) return false
+        if (!PdfPreviewSource.hasPdfHeaderInPrefix(original) ||
+            !PdfPreviewSource.hasPdfHeaderInPrefix(signedPdf)
+        ) return false
         val previous = load(original).use { NativePdfSignatureHistory.inspect(original, it) } ?: return false
         load(signedPdf).use { document ->
             val all = NativePdfSignatureHistory.inspect(signedPdf, document) ?: return false

@@ -49,35 +49,54 @@ internal object AutoFirmaXmlEncoding {
 
     private fun selectEncoding(physical: Charset?, declared: String?): Charset {
         if (declared == null) return physical ?: Charsets.UTF_8
-        val requested = when (declared.uppercase(java.util.Locale.ROOT)) {
+        val requested = declaredCharset(physical, declared)
+        if (physical != null && physical != requested) reject()
+        if (physical == null && isUtf16(requested)) reject()
+        return requested
+    }
+
+    private fun declaredCharset(physical: Charset?, declared: String): Charset =
+        when (declared.uppercase(java.util.Locale.ROOT)) {
             "UTF-8" -> Charsets.UTF_8
             "ISO-8859-1" -> Charsets.ISO_8859_1
             "US-ASCII" -> Charsets.US_ASCII
-            "UTF-16" -> if (physical == Charsets.UTF_16LE || physical == Charsets.UTF_16BE) physical else reject()
+            "UTF-16" -> physical?.takeIf(::isUtf16) ?: reject()
             "UTF-16LE" -> Charsets.UTF_16LE
             "UTF-16BE" -> Charsets.UTF_16BE
             else -> reject()
         }
-        if (physical != null && physical != requested) reject()
-        if (physical == null && (requested == Charsets.UTF_16LE || requested == Charsets.UTF_16BE)) reject()
-        return requested
-    }
+
+    private const val BYTE_MASK = 0xff
+    private const val BOM_FE = 0xfe
+    private const val BOM_FF = 0xff
+    private const val UTF8_BOM_FIRST = 0xef
+    private const val UTF8_BOM_SECOND = 0xbb
+    private const val UTF8_BOM_THIRD = 0xbf
+    private const val XML_OPEN = '<'.code
+    private const val EBCDIC_OPEN = 0x4c
+    private const val EBCDIC_QUESTION = 0x6f
+    private const val EBCDIC_X = 0xa7
+    private const val EBCDIC_M = 0x94
+
+    private val utf8Bom = intArrayOf(UTF8_BOM_FIRST, UTF8_BOM_SECOND, UTF8_BOM_THIRD)
+    private val utf16LeBom = intArrayOf(BOM_FF, BOM_FE)
+    private val utf16BeBom = intArrayOf(BOM_FE, BOM_FF)
 
     // XML 1.0 autodetection signatures for unsupported UCS-4 byte orders and EBCDIC.
     private val unsupportedSignatures = listOf(
-        intArrayOf(0, 0, 0xfe, 0xff), intArrayOf(0xff, 0xfe, 0, 0),
-        intArrayOf(0, 0, 0xff, 0xfe), intArrayOf(0xfe, 0xff, 0, 0),
-        intArrayOf(0, 0, 0, 0x3c), intArrayOf(0x3c, 0, 0, 0),
-        intArrayOf(0, 0, 0x3c, 0), intArrayOf(0, 0x3c, 0, 0),
-        intArrayOf(0x4c, 0x6f, 0xa7, 0x94),
+        intArrayOf(0, 0, BOM_FE, BOM_FF), intArrayOf(BOM_FF, BOM_FE, 0, 0),
+        intArrayOf(0, 0, BOM_FF, BOM_FE), intArrayOf(BOM_FE, BOM_FF, 0, 0),
+        intArrayOf(0, 0, 0, XML_OPEN), intArrayOf(XML_OPEN, 0, 0, 0),
+        intArrayOf(0, 0, XML_OPEN, 0), intArrayOf(0, XML_OPEN, 0, 0),
+        intArrayOf(EBCDIC_OPEN, EBCDIC_QUESTION, EBCDIC_X, EBCDIC_M),
     )
 
     private fun physicalEncoding(bytes: ByteArray): Charset? {
-        if (unsupportedSignatures.any { bytes.startsWithBytes(*it) }) reject()
+        if (unsupportedSignatures.any { bytes.startsWithBytes(it) }) reject()
         return when {
-            bytes.startsWithBytes(0xef, 0xbb, 0xbf) -> Charsets.UTF_8
-            bytes.startsWithBytes(0xff, 0xfe) -> Charsets.UTF_16LE
-            bytes.startsWithBytes(0xfe, 0xff) -> Charsets.UTF_16BE
+            bytes.startsWithBytes(utf8Bom) -> Charsets.UTF_8
+            bytes.startsWithBytes(utf16LeBom) -> Charsets.UTF_16LE
+            bytes.startsWithBytes(utf16BeBom) -> Charsets.UTF_16BE
             bytes.size >= 2 && bytes[0] == 0.toByte() && xmlStart(bytes[1]) -> Charsets.UTF_16BE
             bytes.size >= 2 && bytes[1] == 0.toByte() && xmlStart(bytes[0]) -> Charsets.UTF_16LE
             else -> null
@@ -86,8 +105,11 @@ internal object AutoFirmaXmlEncoding {
 
     private fun xmlStart(byte: Byte): Boolean = byte.toInt().toChar() in "< \t\r\n"
 
-    private fun ByteArray.startsWithBytes(vararg prefix: Int): Boolean =
-        size >= prefix.size && prefix.indices.all { this[it].toInt() and 0xff == prefix[it] }
+    private fun ByteArray.startsWithBytes(prefix: IntArray): Boolean =
+        size >= prefix.size && prefix.indices.all { this[it].toInt() and BYTE_MASK == prefix[it] }
 
     private fun reject(): Nothing = throw AutoFirmaFormatResolver.Rejected(AutoFirmaFormatResolver.Failure.UNSAFE_XML)
 }
+
+private fun isUtf16(charset: Charset): Boolean =
+    charset == Charsets.UTF_16LE || charset == Charsets.UTF_16BE

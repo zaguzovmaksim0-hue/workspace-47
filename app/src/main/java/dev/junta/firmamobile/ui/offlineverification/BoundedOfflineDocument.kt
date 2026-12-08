@@ -66,7 +66,11 @@ internal object BoundedOfflineDocument {
         fun documentLimit(kind: OfflineInputKind, input: InputStream, checkActive: () -> Unit): Int {
             if (kind != OfflineInputKind.CMS) return kind.maxBytes
             readTo(input, PdfPreviewSource.HEADER_PREFIX_BYTES, checkActive)
-            val header = if (chunks.isEmpty()) ByteArray(0) else chunks[0].copyOf(minOf(size, PdfPreviewSource.HEADER_PREFIX_BYTES))
+            val header = if (chunks.isEmpty()) {
+                ByteArray(0)
+            } else {
+                chunks[0].copyOf(minOf(size, PdfPreviewSource.HEADER_PREFIX_BYTES))
+            }
             val isPdf = OfflinePadesVerifier.isPdf(header)
             header.fill(0)
             return if (isPdf) kind.maxBytes else OFFLINE_CMS_MAX_BYTES

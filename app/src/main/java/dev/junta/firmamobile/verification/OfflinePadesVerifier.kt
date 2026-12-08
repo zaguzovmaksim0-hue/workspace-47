@@ -52,8 +52,8 @@ internal object OfflinePadesVerifier {
         !OfflineCmsPrefix.isSignedData(bytes)
 
     fun verify(pdf: ByteArray): OfflinePadesResult {
-        if (pdf.size > MAX_BYTES) return OfflinePadesResult(OfflineCmsStatus.LIMIT_EXCEEDED)
-        if (!PdfPreviewSource.hasPdfHeaderInPrefix(pdf)) return OfflinePadesResult(OfflineCmsStatus.INVALID)
+        val rejection = preflight(pdf)
+        if (rejection != null) return OfflinePadesResult(rejection)
         val snapshot = pdf.copyOf()
         return try {
             val memory = MemoryUsageSetting.setupMainMemoryOnly(MAX_PDF_MEMORY_BYTES)
@@ -95,6 +95,13 @@ internal object OfflinePadesVerifier {
             OfflinePadesResult(OfflineCmsStatus.INVALID)
         } finally { snapshot.fill(0) }
     }
+
+    private fun preflight(pdf: ByteArray): OfflineCmsStatus? =
+        when {
+            pdf.size > MAX_BYTES -> OfflineCmsStatus.LIMIT_EXCEEDED
+            !PdfPreviewSource.hasPdfHeaderInPrefix(pdf) -> OfflineCmsStatus.INVALID
+            else -> null
+        }
 
     private fun verifySigner(
         signer: SignerInformation,

@@ -23,7 +23,7 @@ internal object AutoFirmaFormatResolver {
     private fun isXml(bytes: ByteArray): Boolean {
         val text = AutoFirmaXmlEncoding.decodeCandidate(bytes) ?: return false
         // Explicit guard also protects Android XML providers lacking JAXP security features.
-        if (text.contains("<!DOCTYPE") || text.contains("<!ENTITY")) throw Rejected(Failure.UNSAFE_XML)
+        rejectUnsafeDeclarations(text)
         val handler = RootHandler()
         val reader = SAXParserFactory.newInstance().apply {
             isNamespaceAware = true
@@ -43,6 +43,10 @@ internal object AutoFirmaFormatResolver {
             if (AutoFirmaXmlEncoding.hasDeclaration(text)) throw Rejected(Failure.UNSAFE_XML)
             false
         }
+    }
+
+    private fun rejectUnsafeDeclarations(text: String) {
+        if (text.contains("<!DOCTYPE") || text.contains("<!ENTITY")) throw Rejected(Failure.UNSAFE_XML)
     }
 
     private class RootHandler : DefaultHandler() {

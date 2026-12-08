@@ -13,9 +13,8 @@ internal object OfflineCmsPrefix {
         if (bytes.size < 2 || bytes[0].toInt() != SEQUENCE) return false
         val length = bytes[1].toInt() and BYTE_MASK
         val lengthBytes = if (length <= LONG_LENGTH) 0 else length - LONG_LENGTH
-        if (lengthBytes > MAX_LENGTH_BYTES) return false
         val offset = 2 + lengthBytes
-        return bytes.size >= offset + signedDataOid.size &&
+        return lengthBytes <= MAX_LENGTH_BYTES && bytes.size >= offset + signedDataOid.size &&
             signedDataOid.indices.all { bytes[offset + it] == signedDataOid[it] }
     }
 }

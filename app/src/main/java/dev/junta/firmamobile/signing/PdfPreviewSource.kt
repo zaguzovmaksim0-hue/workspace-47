@@ -34,10 +34,12 @@ class PdfPreviewSource internal constructor(
             HEADER.indices.all { bytes[it] == HEADER[it].code.toByte() }
 
         /** Optional bound restricts detection to bytes covered by the first signed range. */
-        fun hasPdfHeaderInPrefix(bytes: ByteArray, availableBytes: Int = bytes.size): Boolean =
-            (0..(minOf(bytes.size, availableBytes.coerceAtLeast(0), HEADER_PREFIX_BYTES) - HEADER.length)).any { offset ->
+        fun hasPdfHeaderInPrefix(bytes: ByteArray, availableBytes: Int = bytes.size): Boolean {
+            val lastOffset = minOf(bytes.size, availableBytes.coerceAtLeast(0), HEADER_PREFIX_BYTES) - HEADER.length
+            return (0..lastOffset).any { offset ->
                 HEADER.indices.all { bytes[offset + it] == HEADER[it].code.toByte() }
             }
+        }
 
         private fun validHeader(bytes: ByteArray, allowLeadingPrefix: Boolean): Boolean =
             if (allowLeadingPrefix) hasPdfHeaderInPrefix(bytes) else isPdf(bytes)
