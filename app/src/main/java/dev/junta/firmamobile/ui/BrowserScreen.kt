@@ -123,6 +123,7 @@ import dev.junta.firmamobile.browser.NativeAfirmaAdmission
 import dev.junta.firmamobile.browser.NativeAfirmaOutcome
 import dev.junta.firmamobile.browser.NativeAfirmaNavigation
 import dev.junta.firmamobile.browser.prepareRelayOperation
+import dev.junta.firmamobile.browser.prepareRelayResultTransport
 import dev.junta.firmamobile.browser.ValenciaCertificateSelectionBridgeAdapter
 import dev.junta.firmamobile.browser.XuntaCertificateSelectionBridgeAdapter
 import dev.junta.firmamobile.browser.WebMessageBridgeAttachment
