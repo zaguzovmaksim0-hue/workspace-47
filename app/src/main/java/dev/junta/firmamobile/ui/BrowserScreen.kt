@@ -1619,7 +1619,7 @@ fun BrowserScreen(
             webView?.loadUrl(validatedEntryUrl)
         },
         onClearSession = popupFrame?.resetSession ?: ::clearSession,
-        onDeleteAllBrowserData = popupFrame?.deleteAllData ?: ::deleteAllBrowserData,
+        onDeleteAllBrowserData = popupFrame?.deleteAllBrowserData ?: ::deleteAllBrowserData,
     ) { modifier ->
         Column(modifier = modifier) {
             BrowserPageStatus(
@@ -1721,7 +1721,7 @@ fun BrowserScreen(
                                 val frame = BrowserPopupFrame(
                                     popupStack, token, popupClearLease,
                                     popupFrame?.resetSession ?: ::clearSession,
-                                    popupFrame?.deleteAllData ?: ::deleteAllBrowserData,
+                                    popupFrame?.deleteAllBrowserData ?: ::deleteAllBrowserData,
                                 )
                                 if (!popupStack.push(popupFrame?.token, token) { restore ->
                                         retirePopup(token, restore)

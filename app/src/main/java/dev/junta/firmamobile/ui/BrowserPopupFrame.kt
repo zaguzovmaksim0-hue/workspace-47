@@ -15,7 +15,7 @@ internal class BrowserPopupFrame(
     val token: UUID,
     val clearLease: PopupTreeClearLease,
     val resetSession: () -> Unit,
-    val deleteAllData: () -> Unit,
+    val deleteAllBrowserData: () -> Unit,
 ) {
     var hasVisibleChild by mutableStateOf(false)
     private var retired = false
