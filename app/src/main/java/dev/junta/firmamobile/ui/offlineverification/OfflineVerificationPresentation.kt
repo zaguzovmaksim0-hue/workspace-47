@@ -82,7 +82,7 @@ internal class OfflineVerificationPresentation private constructor(
         ): Boolean {
             val allVerified = count.total in 1..MAX_PRESENTED_SIGNERS && count.verified == count.total
             val currentRevisionCovered = !document.unsignedChanges &&
-                document.signatures.lastOrNull()?.laterChanges == false
+                document.signatures.lastOrNull()?.laterChanges == document.verifiedTrailingTimestampCoverage
             return allVerified && currentRevisionCovered && verifiedSigners == count.verified
         }
     }

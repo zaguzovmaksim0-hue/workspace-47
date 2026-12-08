@@ -2,11 +2,17 @@ package dev.junta.firmamobile.verification
 
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 import dev.junta.firmamobile.afirma.servlet.NativePdfSignatureHistory
+import dev.junta.firmamobile.ui.offlineverification.OfflineVerificationOutcome
+import dev.junta.firmamobile.ui.offlineverification.OfflineVerificationPresentation
+import dev.junta.firmamobile.ui.offlineverification.OfflineVerificationState
+import dev.junta.firmamobile.ui.offlineverification.OfflineVerificationWorker
+import dev.junta.firmamobile.ui.offlineverification.SyntheticOfflineDocument
 import java.math.BigInteger
 import java.security.KeyPairGenerator
 import java.security.MessageDigest
 import java.util.Date
 import kotlin.random.Random
+import kotlinx.coroutines.test.runTest
 import org.bouncycastle.asn1.ASN1ObjectIdentifier
 import org.bouncycastle.asn1.nist.NISTObjectIdentifiers
 import org.bouncycastle.asn1.x500.X500Name
@@ -36,7 +42,85 @@ class OfflinePadesTimestampTest {
         assertEquals(1, result.verifiedSigners)
         assertTrue(result.document!!.signatures.single().verified)
         assertFalse(result.document.unsignedChanges)
+        assertTrue(result.document.verifiedTrailingTimestampCoverage)
+        assertTrue(result.document.signatures.single().laterChanges)
+        val presentation = OfflineVerificationPresentation.from(OfflineVerificationState(
+            outcome = OfflineVerificationOutcome.VERIFIED,
+            verifiedSigners = result.verifiedSigners,
+            document = result.document,
+        ))!!
+        assertEquals(OfflineVerificationOutcome.VERIFIED, presentation.nextStep)
+        assertTrue(presentation.positive)
         PDDocument.load(pdf).use { assertNull(NativePdfSignatureHistory.inspect(pdf, it)) }
+    }
+
+    @Test fun workerAndPresentationKeepVerifiedTimestampCoverageSeparateFromSignerRevision() = runTest {
+        val rsa = timestamped(OfflinePadesVerifierTest.signedPdf())
+        val key = KeyPairGenerator.getInstance("EC").apply {
+            initialize(java.security.spec.ECGenParameterSpec("secp256r1"))
+        }.generateKeyPair()
+        val ec = timestamped(
+            OfflinePadesVerifierTest.signedPdf(signingKey = key, signatureAlgorithm = "SHA256withECDSA"),
+            tsa("secp256r1", "SHA256withECDSA"),
+        )
+        for (pdf in listOf(rsa, ec)) {
+            val state = workerState(pdf)
+            assertEquals(OfflineVerificationOutcome.VERIFIED, state.outcome)
+            assertEquals(1, state.verifiedSigners)
+            val document = checkNotNull(state.document)
+            assertTrue(document.verifiedTrailingTimestampCoverage)
+            assertTrue(document.signatures.single().laterChanges)
+            val presentation = checkNotNull(OfflineVerificationPresentation.from(state))
+            assertEquals(OfflineVerificationOutcome.VERIFIED, presentation.nextStep)
+            assertTrue(presentation.positive)
+        }
+    }
+
+    @Test fun workerAndPresentationRejectSeededTrailingChangesAndTamperedTimestamp() = runTest {
+        val pdf = timestamped(OfflinePadesVerifierTest.signedPdf())
+        val text = pdf.toString(Charsets.US_ASCII)
+        val gap = text.lastIndexOf("/Contents <") + "/Contents <".length
+        val marker = "Validation evidence"
+        val coveredOffset = text.lastIndexOf(marker)
+        assertTrue(coveredOffset >= 0)
+        val random = Random(260608)
+        repeat(8) {
+            val trailing = pdf + "\n% unsigned ${random.nextInt()}\n".toByteArray()
+            assertInvalidWorkerPresentation(trailing)
+            val tampered = pdf.copyOf().apply {
+                // Corrupt the DER header, leaving the PDF byte range and covered content unchanged.
+                this[gap] = 'f'.code.toByte()
+                this[gap + 1] = "0123456789abcdef"[random.nextInt(16)].code.toByte()
+            }
+            assertInvalidWorkerPresentation(tampered)
+            val brokenImprint = pdf.copyOf().apply {
+                val at = coveredOffset + random.nextInt(marker.length)
+                this[at] = (this[at].toInt() xor 1).toByte()
+            }
+            assertInvalidWorkerPresentation(brokenImprint)
+        }
+        val unsignedRevision = OfflinePadesVerifierTest.appendRevision(
+            pdf, listOf(9 to "<< /Title (Unsigned later revision) >>"), "/Info 9 0 R", 10,
+        )
+        assertInvalidWorkerPresentation(unsignedRevision)
+    }
+
+    private suspend fun assertInvalidWorkerPresentation(pdf: ByteArray) {
+        val state = workerState(pdf)
+        assertEquals(OfflineVerificationOutcome.INVALID, state.outcome)
+        assertFalse(state.document?.verifiedTrailingTimestampCoverage == true)
+        val presentation = checkNotNull(OfflineVerificationPresentation.from(state))
+        assertEquals(OfflineVerificationOutcome.INVALID, presentation.nextStep)
+        assertFalse(presentation.positive)
+    }
+
+    private suspend fun workerState(pdf: ByteArray): OfflineVerificationState {
+        val completion = OfflineVerificationWorker.verify(SyntheticOfflineDocument(pdf), null) { _, _ ->
+            error("PDF must not reach the CMS worker")
+        }
+        return OfflineVerificationState(
+            outcome = completion.outcome, verifiedSigners = completion.verifiedSigners, document = completion.document,
+        )
     }
 
     @Test fun seededMutationsOfCmsAndTimestampCoveredBytesAreInvalid() {
@@ -65,6 +149,7 @@ class OfflinePadesTimestampTest {
         val result = OfflinePadesVerifier.verify(timestamped(broken))
         assertEquals(OfflineCmsStatus.INVALID, result.status)
         assertFalse(result.document!!.signatures.single().verified)
+        assertFalse(result.document.verifiedTrailingTimestampCoverage)
     }
 
     @Test fun unknownSubFilterDoesNotOverrideFailedSupportedCms() {

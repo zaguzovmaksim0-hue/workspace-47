@@ -40,6 +40,9 @@ internal data class OfflinePadesResult(
 internal data class OfflineDocumentVerification(
     val signatures: List<OfflineDocumentSignature>,
     val unsignedChanges: Boolean = false,
+    // True only when the entire revision chain verifies and ends in a DocTimeStamp.
+    // The CMS signer's own revision coverage remains unchanged.
+    val verifiedTrailingTimestampCoverage: Boolean = false,
 )
 
 /** Metadata is transient UI data only; never pass it to the session journal. */
@@ -67,7 +70,12 @@ internal object OfflinePadesVerifier {
                 val status = documentStatus(snapshot, doc, history, outcomes, changed)
                 OfflinePadesResult(
                     status,
-                    signatures.count { it.verified }, document = OfflineDocumentVerification(signatures, changed),
+                    signatures.count { it.verified },
+                    document = OfflineDocumentVerification(
+                        signatures, changed,
+                        verifiedTrailingTimestampCoverage = status == OfflineCmsStatus.VERIFIED &&
+                            history.lastOrNull()?.documentTimestamp == true,
+                    ),
                 )
             }
         } catch (_: Exception) {
