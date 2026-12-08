@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="signing_clean_compatibility_notice">Algunhas operacións non se verificaron en escenarios reais. Comproba sempre o resultado no portal.</string>
+    <string name="signing_clean_policy_notice">A sinatura incluirá o identificador e a pegada dunha política non verificada. Consulta os detalles antes de confirmar; isto non acredita o cumprimento das súas regras.</string>
+    <string name="signing_clean_hash_notice">O portal enviou unha pegada, non o documento orixinal. Asinarase sen recalculala; non podemos comprobar que documento representa. Revisa o trámite antes de confirmar.</string>
+</resources>

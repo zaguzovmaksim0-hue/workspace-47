@@ -5,6 +5,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import dev.junta.firmamobile.testing.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import dev.junta.firmamobile.signing.SigningErrorCode
@@ -40,6 +41,7 @@ class SigningStatusDialogTest {
         }
 
         rule.onNodeWithText("Firmando…").assertIsDisplayed()
+        rule.onNodeWithTag("signing-status-progress").assertIsDisplayed()
         rule.onNodeWithText("No cierres la aplicación.").assertIsDisplayed()
         rule.onNodeWithText("Cerrar").assertDoesNotExist()
         rule.onNodeWithText(RAW_PAYLOAD).assertDoesNotExist()
@@ -58,6 +60,7 @@ class SigningStatusDialogTest {
 
         val copy = "Conectando de forma segura con el servicio de firma…"
         rule.onNodeWithText(copy).assertIsDisplayed()
+        rule.onNodeWithTag("signing-status-progress").assertIsDisplayed()
         rule.onNodeWithText("Cerrar").assertDoesNotExist()
         for (forbidden in FORBIDDEN_UI_TERMS) {
             rule.onNodeWithText(forbidden, substring = true, ignoreCase = true).assertDoesNotExist()

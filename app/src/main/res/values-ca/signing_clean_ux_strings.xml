@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="signing_clean_compatibility_notice">Algunes operacions no s’han verificat en escenaris reals. Comprova sempre el resultat al portal.</string>
+    <string name="signing_clean_policy_notice">La signatura inclourà l’identificador i l’empremta d’una política no verificada. Consulta els detalls abans de confirmar; això no acredita el compliment de les seves regles.</string>
+    <string name="signing_clean_hash_notice">El portal ha enviat una empremta, no el document original. Es signarà sense recalcular-la; no podem comprovar quin document representa. Revisa el tràmit abans de confirmar.</string>
+</resources>

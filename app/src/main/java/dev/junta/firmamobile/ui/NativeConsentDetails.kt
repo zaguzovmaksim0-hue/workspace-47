@@ -1,24 +1,18 @@
 package dev.junta.firmamobile.ui
 
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.key
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
 import dev.junta.firmamobile.R
 import dev.junta.firmamobile.afirma.servlet.AfirmaConsentPhase
 import dev.junta.firmamobile.afirma.servlet.AfirmaConsentProblem
@@ -38,9 +32,9 @@ internal fun ConsentSignaturePolicy(prompt: AfirmaConsentPrompt) {
     if (!prompt.details.delegatedSigning && cadesCosign) {
         Text(stringResource(R.string.native_cades_cosign_notice), Modifier.testTag("native-cades-cosign-notice"))
     }
-    prompt.details.signaturePolicySummary?.let { policy ->
+    if (prompt.details.signaturePolicySummary != null) {
         Text(
-            stringResource(R.string.native_cades_policy_notice, policy),
+            stringResource(R.string.signing_clean_policy_notice),
             Modifier.testTag("native-cades-policy-notice"),
         )
     }
@@ -51,7 +45,7 @@ internal fun ConsentSignaturePolicy(prompt: AfirmaConsentPrompt) {
         )
     }
     if (prompt.details.providedDigestAlgorithm != null) {
-        Text(stringResource(R.string.native_cades_provided_hash_notice, prompt.details.providedDigestAlgorithm),
+        Text(stringResource(R.string.signing_clean_hash_notice),
             Modifier.testTag("native-cades-provided-hash-notice"))
     }
     if (prompt.details.providedDigestItems > 0) {
@@ -99,9 +93,6 @@ internal fun ConsentPdfPreview(prompt: AfirmaConsentPrompt, review: Boolean) {
         Text(stringResource(R.string.native_afirma_pdf_visible_page, page),
             Modifier.testTag("native-afirma-pdf-visible-page"))
     }
-    prompt.details.visibleSignaturePosition?.let { position ->
-        Text(stringResource(R.string.native_afirma_pdf_visible_position, position))
-    }
 }
 
 @Composable
@@ -147,40 +138,43 @@ private fun ConsentCancellationProblem(problem: AfirmaConsentProblem) {
 
 @Composable
 internal fun ConsentDetails(prompt: AfirmaConsentPrompt) {
-    var detailsExpanded by remember(prompt.token) { mutableStateOf(false) }
-    val detailsState = stringResource(
-        if (detailsExpanded) R.string.native_consent_expanded else R.string.native_consent_collapsed,
-    )
-    TextButton(
-        onClick = { detailsExpanded = !detailsExpanded },
-        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
-            .testTag("native-afirma-details-toggle")
-            .semantics { stateDescription = detailsState },
-    ) {
-        Text(stringResource(
-            if (detailsExpanded) R.string.native_consent_hide_details else R.string.native_consent_show_details,
-        ))
-    }
-    if (detailsExpanded) {
-        Column(Modifier.fillMaxWidth().testTag("native-afirma-details"),
-            verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            nativeFormatText(prompt.details)?.let {
-                Text(stringResource(R.string.native_afirma_format, it))
-            }
-            prompt.details.algorithm?.let { Text(stringResource(R.string.native_afirma_algorithm, it)) }
-            if (prompt.details.operation != "selectcert") {
-                Text(stringResource(when {
-                    prompt.details.batchItems != null -> R.string.native_batch_descriptor_size
-                    prompt.details.providedDigestAlgorithm == null -> R.string.native_afirma_size
-                    else -> R.string.native_cades_provided_hash_size
-                }, prompt.details.payloadBytes))
-                prompt.details.payloadSha256?.let { Text(stringResource(when {
-                    prompt.details.batchItems != null -> R.string.native_batch_descriptor_digest
-                    prompt.details.providedDigestAlgorithm == null -> R.string.native_afirma_digest
-                    else -> R.string.native_cades_received_hash_fingerprint
-                }, it)) }
-            }
+    SigningTechnicalDetails(prompt.token, "native-afirma-details-toggle", "native-afirma-details") {
+        ConsentEndpointDetails(prompt)
+        Text(stringResource(R.string.native_afirma_title))
+        ConsentPolicyTechnicalDetails(prompt)
+        prompt.details.visibleSignaturePosition?.let { position ->
+            Text(stringResource(R.string.native_afirma_pdf_visible_position, position))
         }
+        Text(stringResource(R.string.compatibility_operation_notice))
+        nativeFormatText(prompt.details)?.let {
+            Text(stringResource(R.string.native_afirma_format, it))
+        }
+        prompt.details.algorithm?.let { Text(stringResource(R.string.native_afirma_algorithm, it)) }
+        if (prompt.details.operation != "selectcert") {
+            Text(stringResource(when {
+                prompt.details.batchItems != null -> R.string.native_batch_descriptor_size
+                prompt.details.providedDigestAlgorithm == null -> R.string.native_afirma_size
+                else -> R.string.native_cades_provided_hash_size
+            }, prompt.details.payloadBytes))
+            prompt.details.payloadSha256?.let { Text(stringResource(when {
+                prompt.details.batchItems != null -> R.string.native_batch_descriptor_digest
+                prompt.details.providedDigestAlgorithm == null -> R.string.native_afirma_digest
+                else -> R.string.native_cades_received_hash_fingerprint
+            }, it)) }
+        }
+        if (prompt.phase == AfirmaConsentPhase.REVIEW) {
+            prompt.details.batchReview?.let { NativeBatchEvidenceDetails(it) }
+        }
+    }
+}
+
+@Composable
+private fun ConsentPolicyTechnicalDetails(prompt: AfirmaConsentPrompt) {
+    prompt.details.signaturePolicySummary?.let { policy ->
+        Text(stringResource(R.string.native_cades_policy_notice, policy))
+    }
+    prompt.details.providedDigestAlgorithm?.let { algorithm ->
+        Text(stringResource(R.string.native_cades_provided_hash_notice, algorithm))
     }
 }
 

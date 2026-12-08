@@ -38,6 +38,7 @@ class NativePrecalculatedHashConsentTest {
         val prompt = prompt(details("SHA-256"), locked = true)
         rule.setContent { JuntaFirmaTheme { NativeAfirmaConsentDialog(prompt, { confirmations++ }, { unlocks++ }, {}, {}) } }
         rule.onNodeWithTag("native-cades-provided-hash-notice").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("Huella recibida: 32 bytes; tamaño del documento original desconocido.").assertDoesNotExist()
         rule.onNodeWithTag("native-afirma-details-toggle").performScrollTo().performClick()
         rule.onNodeWithText("Huella recibida: 32 bytes; tamaño del documento original desconocido.").performScrollTo().assertIsDisplayed()
         rule.onNodeWithTag("native-afirma-confirm").assertDoesNotExist()

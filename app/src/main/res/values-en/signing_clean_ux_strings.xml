@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="signing_clean_compatibility_notice">Some operations have not been verified in real scenarios. Always check the result on the portal.</string>
+    <string name="signing_clean_policy_notice">The signature will include the identifier and digest of an unverified policy. Check the details before confirming; this does not establish compliance with its rules.</string>
+    <string name="signing_clean_hash_notice">The portal sent a digest, not the original document. It will be signed without recalculating it; we cannot verify which document it represents. Check the procedure before confirming.</string>
+</resources>
