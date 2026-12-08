@@ -24,32 +24,55 @@ internal object NativePadesWidgetHistory {
             .filter { except != null && it.signature?.cosObject === except.cosObject }
             .flatMap { it.widgets }.map { it.cosObject }
         val pages = document.pages.map { it.cosObject }
+        val identities = pageIdentities(pages)
         val annotations = document.pages.map { page ->
             val raw = page.cosObject.getDictionaryObject(COSName.ANNOTS) as? COSArray
             if (raw == null) emptyList() else (0 until raw.size()).mapNotNull { index ->
                 val value = raw.getObject(index)
                 if (excluded.any { it === value }) null
-                else annotationFingerprint(raw.get(index), value)
+                else annotationFingerprint(raw.get(index), value, identities)
             }
         }
         val fields = document.signatureFields.filter { except == null || it.signature?.cosObject !== except.cosObject }
             .associate { field ->
                 field.fullyQualifiedName to field.widgets.map { widget ->
                     val index = pages.indexOfFirst { it === widget.page?.cosObject }
-                    "$index:" + fingerprint(widget.cosObject)
+                    "$index:" + fingerprint(widget.cosObject, identities)
                 }
             }
         return Snapshot(annotations, fields)
     }
 
-    private fun annotationFingerprint(raw: COSBase?, value: COSBase?): String {
-        val reference = if (raw is COSObject) raw.objectNumber.toString() + ":" + raw.generationNumber else "direct"
-        return "$reference:" + fingerprint(value)
+    // A destination identifies a page, not the mutable graph hanging off that page.
+    // Page-tree ancestors are identified by their first descendant and distance from it.
+    private fun pageIdentities(pages: List<COSDictionary>): Map<COSDictionary, String> {
+        val identities = IdentityHashMap<COSDictionary, String>()
+        pages.forEachIndexed { index, page -> identities[page] = "page:$index" }
+        pages.forEachIndexed { index, page ->
+            var parent = page.getDictionaryObject(COSName.PARENT) as? COSDictionary
+            var level = 1
+            while (parent != null && parent.getDictionaryObject(COSName.TYPE) == COSName.PAGES &&
+                !identities.containsKey(parent)) {
+                identities[parent] = "page-tree:$index:$level"
+                parent = parent.getDictionaryObject(COSName.PARENT) as? COSDictionary
+                level++
+            }
+        }
+        return identities
     }
 
-    fun fingerprint(base: COSBase?): String = Digest().apply { visit(base, 0) }.finish()
+    private fun annotationFingerprint(raw: COSBase?, value: COSBase?,
+        identities: Map<COSDictionary, String>): String {
+        val reference = if (raw is COSObject) raw.objectNumber.toString() + ":" + raw.generationNumber else "direct"
+        return "$reference:" + fingerprint(value, identities)
+    }
 
-    private class Digest {
+    fun fingerprint(base: COSBase?): String = fingerprint(base, null)
+
+    private fun fingerprint(base: COSBase?, identities: Map<COSDictionary, String>?): String =
+        Digest(identities).apply { visit(base, 0) }.finish()
+
+    private class Digest(private val identities: Map<COSDictionary, String>?) {
         private val hash = MessageDigest.getInstance("SHA-256")
         private val active = IdentityHashMap<COSBase, Boolean>()
         private var nodes = 0
@@ -75,7 +98,7 @@ internal object NativePadesWidgetHistory {
             }
             try {
                 when (value) {
-                    is COSDictionary -> dictionary(value, depth)
+                    is COSDictionary -> visitDictionary(base, value, depth)
                     is COSArray -> {
                         token("array:" + value.size())
                         for (index in 0 until value.size()) visit(value.get(index), depth + 1)
@@ -85,9 +108,26 @@ internal object NativePadesWidgetHistory {
             } finally { active.remove(value) }
         }
 
-        private fun dictionary(value: COSDictionary, depth: Int) {
+        private fun visitDictionary(base: COSBase?, value: COSDictionary, depth: Int) {
+            val identity = identities?.get(value)
+            val type = value.getDictionaryObject(COSName.TYPE)
+            when {
+                identity != null -> token(identity)
+                identities != null && (type == COSName.PAGE || type == COSName.PAGES) -> {
+                    // Orphaned page/tree references have no page index. Retain the indirect
+                    // identity, or hash only the non-navigation entries of a direct orphan.
+                    token("orphan:$type")
+                    if (base is COSObject) token("${base.objectNumber}:${base.generationNumber}")
+                    else dictionary(value, depth, setOf(COSName.ANNOTS, COSName.PARENT, COSName.KIDS))
+                }
+                else -> dictionary(value, depth)
+            }
+        }
+
+        private fun dictionary(value: COSDictionary, depth: Int, excluded: Set<COSName> = emptySet()) {
             token("dict")
-            val keys = value.keySet().filterNot { depth == 0 && it in navigationKeys }.sortedBy { it.name }
+            val keys = value.keySet()
+                .filterNot { it in excluded || depth == 0 && it in navigationKeys }.sortedBy { it.name }
             for (key in keys) {
                 token(key.name)
                 visit(value.getItem(key), depth + 1)
