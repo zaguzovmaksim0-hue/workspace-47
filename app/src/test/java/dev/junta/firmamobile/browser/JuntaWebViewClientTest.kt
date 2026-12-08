@@ -29,6 +29,12 @@ import java.security.cert.X509Certificate
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 import java.util.Base64
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
+import kotlin.random.Random
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
@@ -815,7 +821,7 @@ class JuntaWebViewClientTest {
             clientAuthAuthorizer = ClientAuthNavigationAuthorizer(BuiltInSiteProfiles.qaRegistry),
             activeProfileId = { profileId },
             currentNavigationEpoch = { 200L },
-            onInPlaceClientAuthChallenge = { authorized, request ->
+            onInPlaceClientAuthChallenge = { authorized, request, _ ->
                 captured = authorized
                 capturedRequest = request
             },
@@ -844,7 +850,7 @@ class JuntaWebViewClientTest {
             clientAuthAuthorizer = ClientAuthNavigationAuthorizer(BuiltInSiteProfiles.qaRegistry),
             activeProfileId = { profileId },
             currentNavigationEpoch = { 205L },
-            onInPlaceClientAuthChallenge = { authorized, request ->
+            onInPlaceClientAuthChallenge = { authorized, request, _ ->
                 captured = authorized
                 capturedRequest = request
             },
@@ -875,7 +881,7 @@ class JuntaWebViewClientTest {
             clientAuthAuthorizer = ClientAuthNavigationAuthorizer(BuiltInSiteProfiles.qaRegistry, lateClock),
             activeProfileId = { profileId },
             currentNavigationEpoch = { 206L },
-            onInPlaceClientAuthChallenge = { _, _ -> inPlaceCalls++ },
+            onInPlaceClientAuthChallenge = { _, _, _ -> inPlaceCalls++ },
             onInteractiveClientAuthChallenge = { _, _ -> interactiveCalls++ },
         )
 
@@ -913,7 +919,7 @@ class JuntaWebViewClientTest {
             clientAuthAuthorizer = ClientAuthNavigationAuthorizer(BuiltInSiteProfiles.qaRegistry),
             activeProfileId = { profileId },
             currentNavigationEpoch = { 207L },
-            onInPlaceClientAuthChallenge = { authorized, request ->
+            onInPlaceClientAuthChallenge = { authorized, request, _ ->
                 captured = authorized
                 capturedRequest = request
             },
@@ -957,7 +963,7 @@ class JuntaWebViewClientTest {
             activeProfileId = { profileId },
             currentPageUrl = { currentUrl },
             currentNavigationEpoch = { 208L },
-            onInPlaceClientAuthChallenge = { authorized, request ->
+            onInPlaceClientAuthChallenge = { authorized, request, _ ->
                 captured = authorized
                 capturedRequest = request
             },
@@ -989,6 +995,39 @@ class JuntaWebViewClientTest {
     }
 
     @Test
+    fun methodPreservingRedirectStillArmsExactClavePostChallenge() {
+        // WebResourceRequest exposes isRedirect and method, not the HTTP 307/308 status.
+        val cases = listOf(
+            Triple("diputacion-tarragona-sede", TARRAGONA_VALID_SOURCE, "https://cert.valid.aoc.cat/o/oauth2/cert"),
+            Triple("diputacion-malaga-instancia-general", MALAGA_CLAVE_SERVICE_REDIRECT, MALAGA_CLAVE_CERT_TARGET),
+        )
+        for ((profileName, source, target) in cases) {
+            val profile = ProfileId(profileName)
+            val fresh = mutableListOf<AuthorizedClientAuthTarget>()
+            val challenges = mutableListOf<AuthorizedClientAuthTarget>()
+            val client = JuntaWebViewClient(
+                callbacks = RecordingBrowserCallbacks(),
+                logger = logger,
+                navigationPolicy = JuntaNavigationPolicy(profile, BuiltInSiteProfiles.qaRegistry),
+                currentPageUrl = { source },
+                clientAuthAuthorizer = ClientAuthNavigationAuthorizer(BuiltInSiteProfiles.qaRegistry),
+                activeProfileId = { profile },
+                currentNavigationEpoch = { 200L },
+                onClientAuthTarget = { authorized, _ -> fresh.add(authorized) },
+                onInPlaceClientAuthChallenge = { authorized, _, _ -> challenges.add(authorized) },
+            )
+            client.onPageStarted(webView, source, null)
+            assertFalse(client.shouldOverrideUrlLoading(webView, redirectRequest(target, "POST")))
+            assertTrue(client.hasPendingClientAuth())
+            assertTrue(fresh.isEmpty())
+            val cert = RecordingClientCertRequest(requestHost = java.net.URI(target).host)
+            client.onReceivedClientCertRequest(webView, cert)
+            assertEquals(target, challenges.single().target.toASCIIString())
+            assertEquals(0, cert.ignores)
+        }
+    }
+
+    @Test
     fun malagaGetWrongTargetAndUnarmedClientCertificateChallengeFailClosed() {
         val profileId = ProfileId("diputacion-malaga-instancia-general")
         val scenarios = listOf(
@@ -1005,7 +1044,7 @@ class JuntaWebViewClientTest {
                 clientAuthAuthorizer = ClientAuthNavigationAuthorizer(BuiltInSiteProfiles.qaRegistry),
                 activeProfileId = { profileId },
                 currentNavigationEpoch = { 206L + index },
-                onInPlaceClientAuthChallenge = { _, _ -> callbackCount++ },
+                onInPlaceClientAuthChallenge = { _, _, _ -> callbackCount++ },
             )
             malagaClient.onPageStarted(webView, MALAGA_CLAVE_SERVICE_REDIRECT, null)
             assertNull(malagaClient.shouldInterceptRequest(webView, request(target, method = method)))
@@ -1034,7 +1073,7 @@ class JuntaWebViewClientTest {
                 clientAuthAuthorizer = ClientAuthNavigationAuthorizer(BuiltInSiteProfiles.qaRegistry),
                 activeProfileId = { profileId },
                 currentNavigationEpoch = { 210L + index },
-                onInPlaceClientAuthChallenge = { _, _ -> callbackCount++ },
+                onInPlaceClientAuthChallenge = { _, _, _ -> callbackCount++ },
             )
             tarragonaClient.onPageStarted(webView, TARRAGONA_VALID_SOURCE, null)
             assertNull(tarragonaClient.shouldInterceptRequest(webView, request(target, method = method)))
@@ -1284,7 +1323,7 @@ class JuntaWebViewClientTest {
                 clientAuthAuthorizer = ClientAuthNavigationAuthorizer(BuiltInSiteProfiles.qaRegistry),
                 activeProfileId = { ProfileId(EuskadiClientAuthPostBridgeAdapter.PROFILE_ID) },
                 currentNavigationEpoch = { 7L },
-                onClientAuthTarget = { capturedAuthorizedTarget = it },
+                onClientAuthTarget = { authorized, _ -> capturedAuthorizedTarget = authorized },
             )
 
             val overridden = euskadiClient.shouldOverrideUrlLoading(
@@ -1355,6 +1394,39 @@ class JuntaWebViewClientTest {
         assertNull(captured)
     }
 
+    @Test
+    fun postRedirectNeverSuppliesOrPreservesPattexGetRedirectAuthority() {
+        assertPattexRedirectMethodGate("POST", false, PATTEX_SOURCE)
+        assertPattexRedirectMethodGate("POST", true, PATTEX_SOURCE)
+        assertPattexRedirectMethodGate("POST", true, "https://pattex.juntaex.es/PATTEX/otro.jsf")
+    }
+
+    @Test
+    fun seededNonGetRedirectsCannotBecomePattexGetSources() {
+        val random = Random(0xB040602)
+        repeat(64) {
+            assertPattexRedirectMethodGate(
+                nonGetMethods.random(random),
+                random.nextBoolean(),
+                listOf(PATTEX_SOURCE, "https://pattex.juntaex.es/PATTEX/otro.jsf").random(random),
+            )
+        }
+    }
+
+    private fun assertPattexRedirectMethodGate(method: String, hasGetSource: Boolean, hop: String) {
+        val captured = mutableListOf<AuthorizedClientAuthTarget>()
+        val client = pattexClient({ 10L }) { captured.add(it) }
+        if (hasGetSource) client.shouldInterceptRequest(webView, request(PATTEX_SOURCE))
+        client.shouldOverrideUrlLoading(webView, redirectRequest(hop, method))
+        client.shouldOverrideUrlLoading(webView, redirectRequest(PATTEX_TARGET))
+        assertTrue("A $method redirect cannot supply or preserve GET authority", captured.isEmpty())
+
+        // An actual GET source can still arm a subsequent exact redirect.
+        client.shouldInterceptRequest(webView, request(PATTEX_SOURCE))
+        assertTrue(client.shouldOverrideUrlLoading(webView, redirectRequest(PATTEX_TARGET)))
+        assertEquals(PATTEX_SOURCE, captured.single().source.toASCIIString())
+    }
+
     private fun pattexClient(
         epoch: () -> Long,
         onTarget: (AuthorizedClientAuthTarget) -> Unit,
@@ -1366,7 +1438,7 @@ class JuntaWebViewClientTest {
         clientAuthAuthorizer = ClientAuthNavigationAuthorizer(BuiltInSiteProfiles.qaRegistry),
         activeProfileId = { ProfileId(PATTEX_PROFILE) },
         currentNavigationEpoch = epoch,
-        onClientAuthTarget = onTarget,
+        onClientAuthTarget = { authorized, _ -> onTarget(authorized) },
     )
 
     @Test
@@ -1382,7 +1454,7 @@ class JuntaWebViewClientTest {
             clientAuthAuthorizer = authorizer,
             activeProfileId = { ProfileId("carne-joven-andalucia") },
             currentNavigationEpoch = { 1L },
-            onClientAuthTarget = { capturedAuthorizedTarget = it },
+            onClientAuthTarget = { authorized, _ -> capturedAuthorizedTarget = authorized },
         )
 
         authorizer.observeTopLevelNavigation(
@@ -1434,7 +1506,7 @@ class JuntaWebViewClientTest {
             clientAuthAuthorizer = authorizer,
             activeProfileId = { ProfileId("carne-joven-andalucia") },
             currentNavigationEpoch = { 1L },
-            onClientAuthTarget = { capturedAuthorizedTarget = it },
+            onClientAuthTarget = { authorized, _ -> capturedAuthorizedTarget = authorized },
         )
 
         authorizer.observeTopLevelNavigation(
@@ -1490,7 +1562,7 @@ class JuntaWebViewClientTest {
             clientAuthAuthorizer = authorizer,
             activeProfileId = { profileId },
             currentNavigationEpoch = { 20L },
-            onClientAuthTarget = { captured = it },
+            onClientAuthTarget = { authorized, _ -> captured = authorized },
         )
 
         assertFalse(veaClient.shouldOverrideUrlLoading(webView, request(source)))
@@ -1518,7 +1590,7 @@ class JuntaWebViewClientTest {
             clientAuthAuthorizer = ClientAuthNavigationAuthorizer(BuiltInSiteProfiles.qaRegistry),
             activeProfileId = { profileId },
             currentNavigationEpoch = { epoch },
-            onInPlaceClientAuthChallenge = { authorized, _ ->
+            onInPlaceClientAuthChallenge = { authorized, _, _ ->
                 assertEquals(confirmed.profileId, authorized.profileId)
                 assertEquals(confirmed.source, authorized.source)
                 challengeCount++
@@ -1568,7 +1640,7 @@ class JuntaWebViewClientTest {
             clientAuthAuthorizer = ClientAuthNavigationAuthorizer(BuiltInSiteProfiles.qaRegistry),
             activeProfileId = { profileId },
             currentNavigationEpoch = { epoch },
-            onInPlaceClientAuthChallenge = { authorized, _ -> challenge = authorized },
+            onInPlaceClientAuthChallenge = { authorized, _, _ -> challenge = authorized },
         )
 
         assertTrue(inPlaceClient.armConfirmedInPlaceClientAuth(confirmed, epoch))
@@ -1601,7 +1673,7 @@ class JuntaWebViewClientTest {
             clientAuthAuthorizer = ClientAuthNavigationAuthorizer(BuiltInSiteProfiles.qaRegistry),
             activeProfileId = { profileId },
             currentNavigationEpoch = { 70L },
-            onPreconfirmedClientAuthNetworkTimeout = { authorized ->
+            onPreconfirmedClientAuthNetworkTimeout = { authorized, _ ->
                 retryTarget = authorized
                 retryCount++
                 true
@@ -1635,6 +1707,153 @@ class JuntaWebViewClientTest {
     }
 
     @Test
+    fun nonGetTargetCannotPublishOrConsumePendingGetAuthorizerSource() {
+        for (isRedirect in listOf(false, true)) {
+            assertGetAuthorizerMethodGate("POST", isRedirect, isVea = true)
+            assertGetAuthorizerMethodGate("POST", isRedirect, isVea = false)
+        }
+    }
+
+    @Test
+    fun seededNonGetTargetsLeaveGetAuthorizerSourceAvailable() {
+        val random = Random(0xB040601)
+        repeat(64) {
+            assertGetAuthorizerMethodGate(nonGetMethods.random(random), random.nextBoolean(), random.nextBoolean())
+        }
+    }
+
+    private fun assertGetAuthorizerMethodGate(method: String, isRedirect: Boolean, isVea: Boolean) {
+        val profile = ProfileId(if (isVea) "junta-andalucia-vea-peg" else "carne-joven-andalucia")
+        val source = if (isVea) veaSourceUrl() else CARNE_JOVEN_SOURCE
+        val target = if (isVea) veaTargetUrl() else carneJovenTargetUrl()
+        val currentPage = if (isVea) VEA_AUTH_FACADE else CARNE_JOVEN_INDEX
+        val captured = mutableListOf<AuthorizedClientAuthTarget>()
+        val authorizer = ClientAuthNavigationAuthorizer(BuiltInSiteProfiles.qaRegistry)
+        val client = JuntaWebViewClient(
+            callbacks = RecordingBrowserCallbacks(),
+            logger = logger,
+            navigationPolicy = JuntaNavigationPolicy(profile, BuiltInSiteProfiles.qaRegistry),
+            currentPageUrl = { currentPage },
+            clientAuthAuthorizer = authorizer,
+            activeProfileId = { profile },
+            currentNavigationEpoch = { 20L },
+            onClientAuthTarget = { authorized, _ -> captured.add(authorized) },
+        )
+        assertFalse(client.shouldOverrideUrlLoading(webView, request(source)))
+        val nonGet = if (isRedirect) redirectRequest(target, method) else request(target, method)
+        client.shouldOverrideUrlLoading(webView, nonGet)
+        assertTrue("A $method callback must not publish a fresh GET target", captured.isEmpty())
+        assertFalse(client.hasPendingClientAuth())
+
+        // No rearming: the exact GET must consume the original pending source.
+        assertTrue(client.shouldOverrideUrlLoading(webView, redirectRequest(target)))
+        assertEquals(source, captured.single().source.toASCIIString())
+        assertEquals(target, captured.single().target.toASCIIString())
+        client.shouldOverrideUrlLoading(webView, redirectRequest(target))
+        assertEquals(1, captured.size)
+    }
+
+    @Test
+    fun postToSameTargetCannotConsumeGetPreconfirmationOrRetry() {
+        assertGetPreconfirmationMethodGate("POST", "POST", false)
+        assertGetPreconfirmationMethodGate("POST", "GET", true)
+    }
+
+    @Test
+    fun seededNonGetCallbacksCannotConsumeGetPreconfirmationOrRetry() {
+        val random = Random(0xB040614)
+        val nonGet = listOf("POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS", "UNKNOWN", "get ")
+        repeat(64) {
+            val rejectedMethod = nonGet.random(random)
+            val retryMethod = (nonGet + listOf("GET", "get")).random(random)
+            assertGetPreconfirmationMethodGate(
+                rejectedMethod,
+                retryMethod,
+                retryMethod.equals("GET", ignoreCase = true),
+            )
+        }
+    }
+
+    private fun assertGetPreconfirmationMethodGate(
+        rejectedMethod: String,
+        timeoutMethod: String,
+        expectRetry: Boolean,
+    ) {
+        val confirmed = confirmedCarneJovenTarget(70L)
+        val profile = confirmed.profileId
+        val events = RecordingBrowserCallbacks()
+        var challenges = 0
+        var retries = 0
+        val client = JuntaWebViewClient(
+            callbacks = events,
+            logger = logger,
+            navigationPolicy = JuntaNavigationPolicy(profile, BuiltInSiteProfiles.qaRegistry),
+            activeProfileId = { profile },
+            currentNavigationEpoch = { 70L },
+            onInPlaceClientAuthChallenge = { _, _, _ -> challenges++ },
+            onPreconfirmedClientAuthNetworkTimeout = { _, _ -> retries++; true },
+        )
+        val target = carneJovenTargetUrl()
+        assertTrue(client.armConfirmedInPlaceClientAuth(confirmed, 70L))
+        client.shouldInterceptRequest(webView, request(CARNE_JOVEN_SOURCE))
+        client.onPageStarted(webView, CARNE_JOVEN_SOURCE, null)
+
+        client.shouldOverrideUrlLoading(webView, request(target, rejectedMethod))
+        val premature = RecordingClientCertRequest()
+        client.onReceivedClientCertRequest(webView, premature)
+        assertEquals("Non-GET must not publish the GET grant: $rejectedMethod", 0, challenges)
+        assertEquals(1, premature.ignores)
+        assertTrue("GET preconfirmation must remain armed", client.hasPendingClientAuth())
+
+        assertFalse(client.shouldOverrideUrlLoading(webView, request(target)))
+        client.onPageStarted(webView, target, null)
+        client.onReceivedError(
+            webView,
+            request(target, timeoutMethod),
+            TestWebResourceError(WebViewClient.ERROR_TIMEOUT, "synthetic connect timeout"),
+        )
+        assertEquals("Timeout method $timeoutMethod", if (expectRetry) 1 else 0, retries)
+        assertEquals(!expectRetry, events.events.contains("error:NETWORK_ERROR"))
+        assertFalse(client.hasPendingClientAuth())
+        val late = RecordingClientCertRequest()
+        client.onReceivedClientCertRequest(webView, late)
+        assertEquals(1, late.ignores)
+        assertEquals(0, challenges)
+    }
+
+    @Test
+    fun confirmedContinuationOnlyResolvesForModernGet() {
+        val confirmed = confirmedVeaTarget(70L).copy(target = java.net.URI(veaClusterContinuationUrl()))
+        var resolutions = 0
+        var challenges = 0
+        val client = JuntaWebViewClient(
+            callbacks = RecordingBrowserCallbacks(),
+            logger = logger,
+            navigationPolicy = JuntaNavigationPolicy(confirmed.profileId, BuiltInSiteProfiles.qaRegistry),
+            activeProfileId = { confirmed.profileId },
+            currentNavigationEpoch = { 70L },
+            resolveConfirmedClientAuthContinuationUrl = {
+                resolutions++
+                confirmed.takeIf { target -> it == target.target.toASCIIString() }
+            },
+            onInPlaceClientAuthChallenge = { _, _, _ -> challenges++ },
+        )
+        val target = veaClusterContinuationUrl()
+        for (method in listOf("POST", "HEAD", "PATCH")) {
+            client.shouldOverrideUrlLoading(webView, request(target, method))
+            assertFalse(client.hasPendingClientAuth())
+        }
+        assertEquals(0, resolutions)
+        assertFalse(client.shouldOverrideUrlLoading(webView, request(target)))
+        assertEquals(1, resolutions)
+        client.onPageStarted(webView, target, null)
+        val cert = RecordingClientCertRequest(requestHost = "ws235-4.juntadeandalucia.es")
+        client.onReceivedClientCertRequest(webView, cert)
+        assertEquals(1, challenges)
+        assertEquals(0, cert.ignores)
+    }
+
+    @Test
     fun carneJovenChromiumConnectionTimedOutMappedAsConnectErrorStillRetries() {
         val profileId = ProfileId("carne-joven-andalucia")
         val confirmed = confirmedCarneJovenTarget(70L)
@@ -1647,7 +1866,7 @@ class JuntaWebViewClientTest {
             clientAuthAuthorizer = ClientAuthNavigationAuthorizer(BuiltInSiteProfiles.qaRegistry),
             activeProfileId = { profileId },
             currentNavigationEpoch = { 70L },
-            onPreconfirmedClientAuthNetworkTimeout = {
+            onPreconfirmedClientAuthNetworkTimeout = { _, _ ->
                 retryCount++
                 true
             },
@@ -1688,7 +1907,7 @@ class JuntaWebViewClientTest {
             clientAuthAuthorizer = ClientAuthNavigationAuthorizer(BuiltInSiteProfiles.qaRegistry),
             activeProfileId = { profileId },
             currentNavigationEpoch = { 70L },
-            onPreconfirmedClientAuthNetworkTimeout = {
+            onPreconfirmedClientAuthNetworkTimeout = { _, _ ->
                 retryCount++
                 true
             },
@@ -1730,11 +1949,11 @@ class JuntaWebViewClientTest {
             clientAuthAuthorizer = ClientAuthNavigationAuthorizer(BuiltInSiteProfiles.qaRegistry),
             activeProfileId = { profileId },
             currentNavigationEpoch = { 70L },
-            onPreconfirmedClientAuthNetworkTimeout = {
+            onPreconfirmedClientAuthNetworkTimeout = { _, _ ->
                 retryCount++
                 true
             },
-            onInPlaceClientAuthChallenge = { _, _ -> challengeCount++ },
+            onInPlaceClientAuthChallenge = { _, _, _ -> challengeCount++ },
         )
         assertTrue(inPlaceClient.armConfirmedInPlaceClientAuth(confirmed, 70L))
         inPlaceClient.shouldInterceptRequest(webView, request(CARNE_JOVEN_SOURCE))
@@ -1771,7 +1990,7 @@ class JuntaWebViewClientTest {
             clientAuthAuthorizer = ClientAuthNavigationAuthorizer(BuiltInSiteProfiles.qaRegistry),
             activeProfileId = { profileId },
             currentNavigationEpoch = { 70L },
-            onPreconfirmedClientAuthNetworkTimeout = {
+            onPreconfirmedClientAuthNetworkTimeout = { _, _ ->
                 retryCount++
                 true
             },
@@ -1841,7 +2060,7 @@ class JuntaWebViewClientTest {
             clientAuthAuthorizer = ClientAuthNavigationAuthorizer(BuiltInSiteProfiles.qaRegistry),
             activeProfileId = { profileId },
             currentNavigationEpoch = { epoch },
-            onInPlaceClientAuthChallenge = { _, _ -> challengeCount++ },
+            onInPlaceClientAuthChallenge = { _, _, _ -> challengeCount++ },
         )
         assertTrue(inPlaceClient.armConfirmedInPlaceClientAuth(confirmed, epoch))
 
@@ -1876,7 +2095,7 @@ class JuntaWebViewClientTest {
             clientAuthAuthorizer = ClientAuthNavigationAuthorizer(BuiltInSiteProfiles.qaRegistry),
             activeProfileId = { profileId },
             currentNavigationEpoch = { epoch },
-            onInPlaceClientAuthChallenge = { _, _ -> challengeCount++ },
+            onInPlaceClientAuthChallenge = { _, _, _ -> challengeCount++ },
         )
         assertTrue(inPlaceClient.armConfirmedInPlaceClientAuth(confirmed, epoch))
         inPlaceClient.shouldInterceptRequest(webView, request(source))
@@ -1888,6 +2107,1011 @@ class JuntaWebViewClientTest {
 
         assertEquals(0, challengeCount)
         assertEquals(1, request.ignores)
+    }
+
+    @Test
+    fun staleSameUrlPendingGrantCannotBeReboundAfterEpochAdvance() {
+        var epoch = 60L
+        var challenges = 0
+        val client = veaEpochClient({ epoch }, { epoch++ }) { challenges++ }
+        assertTrue(client.armConfirmedInPlaceClientAuth(confirmedVeaTarget(epoch), epoch))
+        client.shouldInterceptRequest(webView, request(veaSourceUrl()))
+        assertFalse(client.shouldOverrideUrlLoading(webView, request(veaTargetUrl())))
+        assertTrue(client.hasPendingClientAuth())
+
+        epoch++
+        client.onPageStarted(webView, veaTargetUrl(), null)
+        val challenge = RecordingClientCertRequest()
+        client.onReceivedClientCertRequest(webView, challenge)
+
+        assertEquals(0, challenges)
+        assertEquals(1, challenge.ignores)
+        assertFalse(client.hasPendingClientAuth())
+    }
+
+    @Test
+    fun unrelatedPageStartRevokesPreconfirmationEvenWithoutEpochAdvance() {
+        var challenges = 0
+        val client = veaEpochClient({ 60L }, {}) { challenges++ }
+        val confirmed = confirmedVeaTarget(60L)
+        assertTrue(client.armConfirmedInPlaceClientAuth(confirmed, 60L))
+        client.shouldInterceptRequest(webView, request(veaSourceUrl()))
+        client.onPageStarted(webView, VEA_AUTH_FACADE, null)
+        assertFalse(client.hasPendingClientAuth())
+
+        client.onPageStarted(webView, veaSourceUrl(), null)
+        client.shouldInterceptRequest(webView, request(veaSourceUrl()))
+        client.shouldOverrideUrlLoading(webView, request(veaTargetUrl()))
+        val challenge = RecordingClientCertRequest()
+        client.onReceivedClientCertRequest(webView, challenge)
+        assertEquals(0, challenges)
+        assertEquals(1, challenge.ignores)
+        assertFalse(client.armConfirmedInPlaceClientAuth(confirmed, 59L))
+    }
+
+    @Test
+    fun explicitClearDuringTargetCallbackCannotConsumePreconfirmation() {
+        var challenges = 0
+        val client = veaEpochClient({ 60L }, {}) { challenges++ }
+        assertTrue(client.armConfirmedInPlaceClientAuth(confirmedVeaTarget(60L), 60L))
+        client.shouldInterceptRequest(webView, request(veaSourceUrl()))
+        client.shouldOverrideUrlLoading(
+            webView,
+            interleavedRequest(veaTargetUrl(), "GET") { client.clearPendingClientAuth() },
+        )
+        val challenge = RecordingClientCertRequest()
+        client.onReceivedClientCertRequest(webView, challenge)
+        assertEquals(0, challenges)
+        assertEquals(1, challenge.ignores)
+        assertFalse(client.hasPendingClientAuth())
+    }
+
+    @Test
+    fun latePostObservationCannotStampNewEpochOrReplaceNewerGrant() {
+        val profile = ProfileId("diputacion-malaga-instancia-general")
+        var epoch = 205L
+        var challenges = 0
+        val client = JuntaWebViewClient(
+            callbacks = RecordingBrowserCallbacks(),
+            logger = logger,
+            navigationPolicy = JuntaNavigationPolicy(profile),
+            clientAuthAuthorizer = ClientAuthNavigationAuthorizer(BuiltInSiteProfiles.qaRegistry),
+            activeProfileId = { profile },
+            currentNavigationEpoch = { epoch },
+            onInPlaceClientAuthChallenge = { _, _, _ -> challenges++ },
+        )
+        client.onPageStarted(webView, MALAGA_CLAVE_SERVICE_REDIRECT, null)
+        client.shouldInterceptRequest(
+            webView,
+            interleavedRequest(MALAGA_CLAVE_CERT_TARGET, "POST") { epoch++ },
+        )
+        assertFalse(client.hasPendingClientAuth())
+        client.shouldInterceptRequest(
+            webView,
+            interleavedRequest(MALAGA_CLAVE_CERT_TARGET, "POST") {
+                epoch++
+                client.clearPendingClientAuth()
+                client.onPageStarted(webView, MALAGA_CLAVE_SERVICE_REDIRECT, null)
+                client.shouldInterceptRequest(webView, request(MALAGA_CLAVE_CERT_TARGET, "POST"))
+            },
+        )
+        assertTrue(client.hasPendingClientAuth())
+        client.onReceivedClientCertRequest(webView, RecordingClientCertRequest("pasarela-ident.clave.gob.es"))
+        assertEquals(1, challenges)
+        val replay = RecordingClientCertRequest("pasarela-ident.clave.gob.es")
+        client.onReceivedClientCertRequest(webView, replay)
+        assertEquals(1, challenges)
+        assertEquals(1, replay.ignores)
+    }
+
+    @Test
+    fun exactPostConsumptionAndPublicationCannotBeSplitBySameEpochDuplicate() {
+        for (malaga in listOf(false, true)) {
+            for (overrideFirst in listOf(false, true)) {
+                assertAtomicExactPost(malaga, overrideFirst, 1)
+            }
+        }
+    }
+
+    @Test
+    fun seededExactPostOverlapPublishesExactlyOneGrant() {
+        val random = Random(0xB040642)
+        repeat(24) {
+            assertAtomicExactPost(random.nextBoolean(), random.nextBoolean(), random.nextInt(1, 5))
+        }
+    }
+
+    private fun assertAtomicExactPost(malaga: Boolean, overrideFirst: Boolean, duplicates: Int) {
+        val profile = ProfileId(
+            if (malaga) "diputacion-malaga-instancia-general" else "diputacion-tarragona-sede",
+        )
+        val source = if (malaga) MALAGA_CLAVE_SERVICE_REDIRECT else TARRAGONA_VALID_SOURCE
+        val target = if (malaga) MALAGA_CLAVE_CERT_TARGET else "https://cert.valid.aoc.cat/o/oauth2/cert"
+        val consuming = CountDownLatch(1)
+        val duplicateReady = CountDownLatch(1)
+        val probe = AtomicBoolean(false)
+        val firstClock = AtomicBoolean(true)
+        val pool = Executors.newSingleThreadExecutor()
+        var challenges = 0
+        lateinit var client: JuntaWebViewClient
+        val epoch: () -> Long = {
+            // Every epoch-monitor entry after the authorizer's first clock read
+            // must see the pending grant. This detects even a split that happens
+            // to reacquire the monitor before the duplicate thread.
+            if (probe.get()) assertTrue("Consumed exact POST must already be published", client.hasPendingClientAuth())
+            205L
+        }
+        try {
+            client = JuntaWebViewClient(
+                callbacks = RecordingBrowserCallbacks(),
+                logger = logger,
+                navigationPolicy = JuntaNavigationPolicy(profile),
+                currentPageUrl = { source },
+                clientAuthAuthorizer = ClientAuthNavigationAuthorizer(BuiltInSiteProfiles.qaRegistry) {
+                    if (firstClock.compareAndSet(true, false)) {
+                        assertTrue(Thread.holdsLock(epoch))
+                        consuming.countDown()
+                        assertTrue(duplicateReady.await(5, TimeUnit.SECONDS))
+                        probe.set(true)
+                    }
+                    MonotonicSecurityTime.nowNanos()
+                },
+                activeProfileId = { profile },
+                currentNavigationEpoch = epoch,
+                onInPlaceClientAuthChallenge = { _, _, _ -> challenges++ },
+            )
+            client.onPageStarted(webView, source, null)
+            val duplicate = pool.submit {
+                assertTrue(consuming.await(5, TimeUnit.SECONDS))
+                duplicateReady.countDown()
+                repeat(duplicates) {
+                    client.shouldInterceptRequest(webView, request(target, "POST"))
+                }
+            }
+            if (overrideFirst) {
+                assertFalse(client.shouldOverrideUrlLoading(webView, request(target, "POST")))
+            } else {
+                client.shouldInterceptRequest(webView, request(target, "POST"))
+            }
+            duplicate.get(5, TimeUnit.SECONDS)
+            assertTrue(client.hasPendingClientAuth())
+            probe.set(false)
+            client.onReceivedClientCertRequest(webView, RecordingClientCertRequest(java.net.URI(target).host))
+            client.onReceivedClientCertRequest(webView, RecordingClientCertRequest(java.net.URI(target).host))
+            assertEquals(1, challenges)
+        } finally {
+            probe.set(false)
+            duplicateReady.countDown()
+            pool.shutdownNow()
+        }
+    }
+
+    @Test
+    fun subframeLegacyAndInactiveCallbacksCannotEvictExactPostObservation() {
+        assertNonOwnerCallbacksPreservePost(
+            "diputacion-malaga-instancia-general",
+            MALAGA_CLAVE_SERVICE_REDIRECT,
+            MALAGA_CLAVE_CERT_TARGET,
+            listOf(0, 1, 2, 3),
+        )
+        assertNonOwnerCallbacksPreservePost(
+            "diputacion-tarragona-sede",
+            TARRAGONA_VALID_SOURCE,
+            "https://cert.valid.aoc.cat/o/oauth2/cert",
+            listOf(0, 1, 2, 3),
+        )
+    }
+
+    @Test
+    fun seededNonOwnerCallbackInterleavingsPreserveExactPostGrant() {
+        val random = Random(0xB040612)
+        repeat(48) {
+            val malaga = random.nextBoolean()
+            assertNonOwnerCallbacksPreservePost(
+                if (malaga) "diputacion-malaga-instancia-general" else "diputacion-tarragona-sede",
+                if (malaga) MALAGA_CLAVE_SERVICE_REDIRECT else TARRAGONA_VALID_SOURCE,
+                if (malaga) MALAGA_CLAVE_CERT_TARGET else "https://cert.valid.aoc.cat/o/oauth2/cert",
+                List(random.nextInt(1, 10)) { random.nextInt(4) },
+            )
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun assertNonOwnerCallbacksPreservePost(
+        profileName: String,
+        source: String,
+        target: String,
+        interleavings: List<Int>,
+    ) {
+        val profile = ProfileId(profileName)
+        var active = true
+        var challenges = 0
+        val client = JuntaWebViewClient(
+            callbacks = RecordingBrowserCallbacks(),
+            logger = logger,
+            navigationPolicy = JuntaNavigationPolicy(profile),
+            currentPageUrl = { source },
+            isActiveWebView = { active },
+            clientAuthAuthorizer = ClientAuthNavigationAuthorizer(BuiltInSiteProfiles.qaRegistry),
+            activeProfileId = { profile },
+            currentNavigationEpoch = { 205L },
+            onInPlaceClientAuthChallenge = { authorized, _, epoch ->
+                assertEquals(target, authorized.target.toASCIIString())
+                assertEquals(205L, epoch)
+                challenges++
+            },
+        )
+        client.onPageStarted(webView, source, null)
+        client.shouldInterceptRequest(webView, interleavedRequest(target, "POST") {
+            for (event in interleavings) {
+                when (event) {
+                    0 -> client.shouldOverrideUrlLoading(webView, subframeRequest(source))
+                    1 -> client.shouldOverrideUrlLoading(webView, source)
+                    2 -> {
+                        active = false
+                        assertTrue(client.shouldOverrideUrlLoading(webView, request(source)))
+                        assertTrue(client.shouldOverrideUrlLoading(webView, source))
+                        active = true
+                    }
+                    else -> client.shouldInterceptRequest(webView, subframeRequest(source))
+                }
+            }
+        })
+        val cert = RecordingClientCertRequest(java.net.URI(target).host)
+        client.onReceivedClientCertRequest(webView, cert)
+        assertEquals(1, challenges)
+        assertEquals(0, cert.ignores)
+    }
+
+    @Test
+    fun pattexNonGetNativeRedirectRevokesSourceBeforeEarlyReturn() {
+        val captured = mutableListOf<AuthorizedClientAuthTarget>()
+        val client = pattexClient({ 10L }) { captured.add(it) }
+        client.requireUnifiedNativeAdmission = true
+        client.shouldInterceptRequest(webView, request(PATTEX_SOURCE))
+        assertTrue(client.shouldOverrideUrlLoading(webView, redirectRequest(universalAfirmaTargets().first(), "POST")))
+        assertNull(lastRedirectSource(client))
+        client.shouldOverrideUrlLoading(webView, redirectRequest(PATTEX_TARGET))
+        assertTrue(captured.isEmpty())
+        client.shouldInterceptRequest(webView, request(PATTEX_SOURCE))
+        assertTrue(client.shouldOverrideUrlLoading(webView, redirectRequest(PATTEX_TARGET)))
+        assertEquals(PATTEX_SOURCE, captured.single().source.toASCIIString())
+    }
+
+    @Test
+    fun blockedAndUpgradedGetRedirectsAreNotRecordedAsSources() {
+        val random = Random(0xB040622)
+        val rejected = listOf("javascript:alert(1)", PATTEX_SOURCE.replace("https://", "http://"))
+        repeat(24) {
+            val client = pattexClient({ 10L }) { error("Rejected redirect must not authorize") }
+            client.shouldInterceptRequest(webView, request(PATTEX_SOURCE))
+            assertTrue(client.shouldOverrideUrlLoading(webView, redirectRequest(rejected.random(random))))
+            assertNull(lastRedirectSource(client))
+        }
+        // The public browser policy actually upgrades this HTTP hop, rather
+        // than merely rejecting it as an insecure profile-specific URL.
+        val upgrading = JuntaWebViewClient(
+            callbacks = RecordingBrowserCallbacks(),
+            logger = logger,
+            navigationPolicy = JuntaNavigationPolicy(null),
+        )
+        upgrading.shouldInterceptRequest(webView, request("https://example.org/source"))
+        assertTrue(upgrading.shouldOverrideUrlLoading(webView, redirectRequest("http://example.org/help")))
+        assertEquals("https://example.org/help", shadowOf(webView).lastLoadedUrl)
+        assertNull(lastRedirectSource(upgrading))
+        val allowed = pattexClient({ 10L }) { error("No client-auth target expected") }
+        val hop = "https://pattex.juntaex.es/PATTEX/otro.jsf"
+        assertFalse(allowed.shouldOverrideUrlLoading(webView, redirectRequest(hop)))
+        assertTrue(lastRedirectSource(allowed) != null)
+    }
+
+    private fun lastRedirectSource(client: JuntaWebViewClient): Any? {
+        val field = JuntaWebViewClient::class.java.getDeclaredField("lastMainFrameRequest")
+        field.isAccessible = true
+        return (field.get(client) as AtomicReference<*>).get()
+    }
+
+    @Test
+    fun postToPublishedGetTargetRevokesBeforePageStartAndTlsChallenge() {
+        assertPublishedGetRevocation("POST", false)
+        assertPublishedGetRevocation("POST", true)
+    }
+
+    @Test
+    fun seededNonGetMethodsRevokePublishedGetWithoutConsumingUnarmedSource() {
+        val random = Random(0xB040633)
+        repeat(48) {
+            assertPublishedGetRevocation(nonGetMethods.random(random), random.nextBoolean())
+        }
+    }
+
+    private fun assertPublishedGetRevocation(method: String, intercept: Boolean) {
+        var epoch = 70L
+        var challenges = 0
+        val client = veaEpochClient({ epoch }, { epoch++ }) { challenges++ }
+        val source = veaSourceUrl()
+        val target = veaTargetUrl()
+        assertTrue(client.armConfirmedInPlaceClientAuth(confirmedVeaTarget(epoch), epoch))
+        client.shouldInterceptRequest(webView, request(source))
+        client.onPageStarted(webView, source, null)
+        assertFalse(client.shouldOverrideUrlLoading(webView, request(target)))
+        assertTrue(client.hasPendingClientAuth())
+        if (intercept) client.shouldInterceptRequest(webView, request(target, method))
+        else client.shouldOverrideUrlLoading(webView, request(target, method))
+        assertFalse(client.hasPendingClientAuth())
+        client.onPageStarted(webView, target, null)
+        val cert = RecordingClientCertRequest()
+        client.onReceivedClientCertRequest(webView, cert)
+        assertEquals(0, challenges)
+        assertEquals(1, cert.ignores)
+    }
+
+    @Test
+    fun postDuringTargetPageStartRevokesSelectedGetRatherThanRebindingIt() {
+        for (intercept in listOf(false, true)) {
+            var epoch = 70L
+            var inject = false
+            var challenges = 0
+            lateinit var client: JuntaWebViewClient
+            client = veaEpochClient({ epoch }, {
+                epoch++
+                if (inject) {
+                    val post = request(veaTargetUrl(), "POST")
+                    if (intercept) client.shouldInterceptRequest(webView, post)
+                    else client.shouldOverrideUrlLoading(webView, post)
+                }
+            }) { challenges++ }
+            assertTrue(client.armConfirmedInPlaceClientAuth(confirmedVeaTarget(epoch), epoch))
+            client.shouldInterceptRequest(webView, request(veaSourceUrl()))
+            client.onPageStarted(webView, veaSourceUrl(), null)
+            assertFalse(client.shouldOverrideUrlLoading(webView, request(veaTargetUrl())))
+            inject = true
+            client.onPageStarted(webView, veaTargetUrl(), null)
+            assertFalse(client.hasPendingClientAuth())
+            val cert = RecordingClientCertRequest()
+            client.onReceivedClientCertRequest(webView, cert)
+            assertEquals(0, challenges)
+            assertEquals(1, cert.ignores)
+        }
+    }
+
+    @Test
+    fun suspendedNonGetRevokesSelectedGetAcrossPageStartAndFinish() {
+        for (intercept in listOf(false, true)) {
+            for (duringFinish in listOf(false, true)) {
+                assertSuspendedGetRevocation("POST", intercept, duringFinish, 1, true)
+            }
+        }
+    }
+
+    @Test
+    fun seededSuspendedNonGetRevocationIsBoundToSelectedGrant() {
+        val random = Random(0xB040643)
+        repeat(32) {
+            val transfers = random.nextInt(1, 3)
+            val exact = random.nextBoolean()
+            assertSuspendedGetRevocation(
+                nonGetMethods.random(random), random.nextBoolean(), random.nextBoolean(), transfers, exact,
+            )
+        }
+    }
+
+    private fun assertSuspendedGetRevocation(
+        method: String,
+        intercept: Boolean,
+        duringFinish: Boolean,
+        transfers: Int,
+        exact: Boolean,
+    ) {
+        val epoch = DedicatedOwnerEpoch()
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val pool = Executors.newSingleThreadExecutor()
+        var challenges = 0
+        var inject = false
+        var worker: java.util.concurrent.Future<*>? = null
+        lateinit var client: JuntaWebViewClient
+        val target = veaTargetUrl()
+        fun startRequest() {
+            worker = pool.submit {
+                val post = interleavedRequest(if (exact) target else "$target&other=1", method) {
+                    assertFalse(Thread.holdsLock(epoch))
+                    entered.countDown()
+                    assertTrue(release.await(5, TimeUnit.SECONDS))
+                }
+                if (intercept) client.shouldInterceptRequest(webView, post)
+                else client.shouldOverrideUrlLoading(webView, post)
+            }
+            assertTrue(entered.await(5, TimeUnit.SECONDS))
+        }
+        try {
+            client = veaEpochClient(epoch, {
+                epoch.advance { }
+                if (inject) {
+                    inject = false
+                    startRequest()
+                }
+            }) { challenges++ }
+            assertTrue(client.armConfirmedInPlaceClientAuth(confirmedVeaTarget(epoch()), epoch()))
+            client.shouldInterceptRequest(webView, request(veaSourceUrl()))
+            client.onPageStarted(webView, veaSourceUrl(), null)
+            assertFalse(client.shouldOverrideUrlLoading(webView, request(target)))
+            assertTrue(client.hasPendingClientAuth())
+            if (duringFinish) inject = true else startRequest()
+            repeat(transfers) { client.onPageStarted(webView, target, null) }
+            release.countDown()
+            checkNotNull(worker).get(5, TimeUnit.SECONDS)
+            val revoked = exact && transfers == 1
+            assertEquals(!revoked, client.hasPendingClientAuth())
+            client.onReceivedClientCertRequest(webView, RecordingClientCertRequest())
+            assertEquals(if (revoked) 0 else 1, challenges)
+        } finally {
+            release.countDown()
+            pool.shutdownNow()
+        }
+    }
+
+    @Test
+    fun pageStartRejectsLatePostPublicationButRebindsPreviouslySelectedExactPost() {
+        val profile = ProfileId("diputacion-malaga-instancia-general")
+        var epoch = 205L
+        var inject = true
+        var challenges = 0
+        lateinit var client: JuntaWebViewClient
+        client = JuntaWebViewClient(
+            callbacks = EpochAdvancingBrowserCallbacks {
+                epoch++
+                if (inject) {
+                    client.shouldInterceptRequest(webView, request(MALAGA_CLAVE_CERT_TARGET, "POST"))
+                    assertFalse(client.hasPendingClientAuth())
+                }
+            },
+            logger = logger,
+            navigationPolicy = JuntaNavigationPolicy(profile),
+            clientAuthAuthorizer = ClientAuthNavigationAuthorizer(BuiltInSiteProfiles.qaRegistry),
+            activeProfileId = { profile },
+            currentNavigationEpoch = { epoch },
+            onInPlaceClientAuthChallenge = { _, _, grantedEpoch ->
+                assertEquals(epoch, grantedEpoch)
+                challenges++
+            },
+        )
+        client.onPageStarted(webView, MALAGA_CLAVE_SERVICE_REDIRECT, null)
+        assertFalse(client.hasPendingClientAuth())
+        inject = false
+        client.shouldInterceptRequest(webView, request(MALAGA_CLAVE_CERT_TARGET, "POST"))
+        assertTrue(client.hasPendingClientAuth())
+        client.onPageStarted(webView, MALAGA_CLAVE_CERT_TARGET, null)
+        client.onReceivedClientCertRequest(webView, RecordingClientCertRequest("pasarela-ident.clave.gob.es"))
+        assertEquals(1, challenges)
+    }
+
+    @Test
+    fun ordinaryAndNativeMainFrameAdmissionSurviveBothBenignRevisionWindows() {
+        for (target in benignAdmissionTargets()) {
+            for (window in 1..2) assertBenignAdmission(target, window, 1, false)
+            assertBenignAdmission(target, 2, 1, true)
+        }
+    }
+
+    @Test
+    fun seededOrdinaryAndNativeAdmissionIgnoresBenignRevisionButNotEpoch() {
+        val random = Random(0xB040651)
+        repeat(48) {
+            assertBenignAdmission(
+                benignAdmissionTargets().random(random), random.nextInt(1, 3),
+                random.nextInt(1, 6), random.nextInt(4) == 0,
+            )
+        }
+    }
+
+    private fun benignAdmissionTargets() = listOf(
+        "https://portal.synthetic.example/help",
+        "afirma://save?dat=c3ludGhldGlj&filename=synthetic.txt",
+        universalAfirmaTargets().first(),
+    )
+
+    private fun assertBenignAdmission(target: String, window: Int, duplicates: Int, retire: Boolean) {
+        val epoch = DedicatedOwnerEpoch()
+        var nativeCalls = 0
+        var injected = false
+        var armed = true
+        lateinit var client: JuntaWebViewClient
+        fun interleave() {
+            if (!armed) return
+            armed = false
+            injected = true
+            assertFalse(Thread.holdsLock(epoch))
+            repeat(duplicates) {
+                client.shouldInterceptRequest(webView, request("https://portal.synthetic.example/form"))
+            }
+            if (retire) epoch.advance { }
+        }
+        client = JuntaWebViewClient(
+            callbacks = RecordingBrowserCallbacks(),
+            logger = logger,
+            navigationPolicy = JuntaNavigationPolicy(null),
+            currentPageUrl = { "https://portal.synthetic.example/form" },
+            currentNavigationEpoch = epoch,
+            isActiveWebView = { if (window == 1) interleave(); true },
+            onNativeAfirmaInvocation = { owner, raw, _ ->
+                assertFalse(Thread.holdsLock(epoch))
+                assertSame(webView, owner)
+                assertEquals(target, raw)
+                nativeCalls++
+                true
+            },
+        ).also { it.requireUnifiedNativeAdmission = true }
+        val navigation = if (window == 2) interleavedRequest(target, "GET", ::interleave) else request(target)
+        val native = target.startsWith("afirma:")
+        assertEquals(retire || native, client.shouldOverrideUrlLoading(webView, navigation))
+        assertTrue(injected)
+        assertEquals(if (native && !retire) 1 else 0, nativeCalls)
+    }
+
+    @Test
+    fun exactTlsClaimSurvivesBothPreClaimBenignRevisionWindows() {
+        for (window in 1..2) {
+            for (get in listOf(true, false)) assertPreClaimInterleaving(get, window, 2, 0)
+            for (retirement in 1..4) assertPreClaimInterleaving(true, window, 1, retirement)
+        }
+    }
+
+    @Test
+    fun staleGrantAtFreshChallengeEntryIsRetiredWithoutSuppressingIndependentConsent() {
+        val epoch = DedicatedOwnerEpoch()
+        val profile = ProfileId("diputacion-malaga-instancia-general")
+        var inPlaceCalls = 0
+        var interactiveCalls = 0
+        val client = JuntaWebViewClient(
+            callbacks = RecordingBrowserCallbacks(),
+            logger = logger,
+            navigationPolicy = JuntaNavigationPolicy(profile),
+            clientAuthAuthorizer = ClientAuthNavigationAuthorizer(BuiltInSiteProfiles.qaRegistry),
+            currentNavigationEpoch = epoch,
+            activeProfileId = { profile },
+            onInPlaceClientAuthChallenge = { _, _, _ -> inPlaceCalls++ },
+            onInteractiveClientAuthChallenge = { _, _ ->
+                assertFalse(Thread.holdsLock(epoch))
+                interactiveCalls++
+            },
+        )
+        client.onPageStarted(webView, MALAGA_CLAVE_SERVICE_REDIRECT, null)
+        client.shouldInterceptRequest(webView, request(MALAGA_CLAVE_CERT_TARGET, "POST"))
+        assertTrue(client.hasPendingClientAuth())
+        epoch.advance { }
+        client.onReceivedClientCertRequest(webView, RecordingClientCertRequest("pasarela-ident.clave.gob.es"))
+        assertFalse(client.hasPendingClientAuth())
+        assertEquals(0, inPlaceCalls)
+        assertEquals(1, interactiveCalls)
+        assertTrue(logger.exportText().contains("stage=client-auth-fallback-epoch"))
+    }
+
+    @Test
+    fun seededTlsClaimIgnoresBenignRevisionButNotExactGrantRetirement() {
+        val random = Random(0xB040652)
+        repeat(48) {
+            val get = random.nextBoolean()
+            val retirement = random.nextInt(5)
+            assertPreClaimInterleaving(
+                get, random.nextInt(1, 3), random.nextInt(1, 6),
+                if (!get && retirement == 2) 0 else retirement,
+            )
+        }
+    }
+
+    private fun assertPreClaimInterleaving(get: Boolean, window: Int, duplicates: Int, retirement: Int) {
+        val epoch = DedicatedOwnerEpoch()
+        val profile = ProfileId(if (get) "junta-andalucia-vea-peg" else "diputacion-malaga-instancia-general")
+        val source = if (get) veaSourceUrl() else MALAGA_CLAVE_SERVICE_REDIRECT
+        val target = if (get) veaTargetUrl() else MALAGA_CLAVE_CERT_TARGET
+        var armed = false
+        var ownerChecks = 0
+        var injected = false
+        var active = true
+        var challenges = 0
+        lateinit var client: JuntaWebViewClient
+        client = JuntaWebViewClient(
+            callbacks = RecordingBrowserCallbacks(),
+            logger = logger,
+            navigationPolicy = JuntaNavigationPolicy(profile),
+            clientAuthAuthorizer = ClientAuthNavigationAuthorizer(BuiltInSiteProfiles.qaRegistry),
+            currentNavigationEpoch = epoch,
+            activeProfileId = { profile },
+            isActiveWebView = {
+                if (armed && ++ownerChecks == window) {
+                    armed = false
+                    injected = true
+                    assertFalse(Thread.holdsLock(epoch))
+                    assertTrue("Injection must precede consumption", client.hasPendingClientAuth())
+                    repeat(duplicates) { client.shouldInterceptRequest(webView, request(source)) }
+                    when (retirement) {
+                        1 -> epoch.advance { }
+                        2 -> client.shouldInterceptRequest(webView, request(target, "POST"))
+                        3 -> client.clearPendingClientAuth()
+                        4 -> active = false
+                    }
+                }
+                active
+            },
+            onInPlaceClientAuthChallenge = { grant, _, expectedEpoch ->
+                assertFalse(Thread.holdsLock(epoch))
+                assertEquals(target, grant.target.toASCIIString())
+                assertEquals(0L, expectedEpoch)
+                challenges++
+            },
+        )
+        if (get) {
+            assertTrue(client.armConfirmedInPlaceClientAuth(confirmedVeaTarget(epoch()), epoch()))
+            client.shouldInterceptRequest(webView, request(source))
+            assertFalse(client.shouldOverrideUrlLoading(webView, request(target)))
+        } else {
+            client.onPageStarted(webView, source, null)
+            client.shouldInterceptRequest(webView, request(target, "POST"))
+        }
+        assertTrue(client.hasPendingClientAuth())
+        armed = true
+        val cert = RecordingClientCertRequest(java.net.URI(target).host)
+        client.onReceivedClientCertRequest(webView, cert)
+        assertTrue("Pre-claim interleaving must execute", injected)
+        assertEquals(if (retirement == 0) 1 else 0, challenges)
+        assertEquals(if (retirement == 0) 0 else 1, cert.ignores)
+        if (retirement == 0) assertFalse(client.hasPendingClientAuth())
+    }
+
+    @Test
+    fun claimedExactPostSurvivesDuplicatePostAndOrdinaryInterceptBeforeDelivery() {
+        assertClaimedDelivery(false, listOf(0, 1), 0)
+    }
+
+    @Test
+    fun claimedPreconfirmedGetSurvivesDuplicatesButNotMatchingRevocation() {
+        assertClaimedDelivery(true, listOf(0, 1), 0)
+        assertClaimedDelivery(true, listOf(0, 1), 1)
+    }
+
+    @Test
+    fun claimedConfirmedContinuationSurvivesIdenticalOverrideWithoutRepublishing() {
+        val epoch = DedicatedOwnerEpoch()
+        val profile = ProfileId("junta-andalucia-vea-peg")
+        val target = veaClusterContinuationUrl()
+        val authorized = confirmedVeaTarget(epoch()).copy(target = java.net.URI(target))
+        var inject = false
+        var injected = false
+        var challenges = 0
+        lateinit var client: JuntaWebViewClient
+        client = JuntaWebViewClient(
+            callbacks = RecordingBrowserCallbacks(),
+            logger = logger,
+            navigationPolicy = JuntaNavigationPolicy(profile, BuiltInSiteProfiles.qaRegistry),
+            currentNavigationEpoch = epoch,
+            resolveConfirmedClientAuthContinuationUrl = { authorized.takeIf { grant -> grant.target.toString() == it } },
+            activeProfileId = {
+                if (inject && !client.hasPendingClientAuth()) {
+                    inject = false
+                    injected = true
+                    assertFalse(client.shouldOverrideUrlLoading(webView, request(target)))
+                    assertFalse(client.hasPendingClientAuth())
+                }
+                profile
+            },
+            onInPlaceClientAuthChallenge = { grant, _, _ ->
+                assertEquals(authorized, grant)
+                challenges++
+            },
+        )
+        assertFalse(client.shouldOverrideUrlLoading(webView, request(target)))
+        assertTrue(client.hasPendingClientAuth())
+        inject = true
+        client.onReceivedClientCertRequest(webView, RecordingClientCertRequest(java.net.URI(target).host))
+        assertTrue(injected)
+        assertEquals(1, challenges)
+        assertFalse(client.hasPendingClientAuth())
+    }
+
+    @Test
+    fun mainFrameFailureRetiresClaimedAndConfirmationReservations() {
+        assertClaimedDelivery(false, listOf(0), 7)
+        assertClaimedDelivery(true, listOf(0), 7)
+        assertConfirmationDelivery(PATTEX_PROFILE, listOf(0), 7)
+    }
+
+    @Test
+    fun seededClaimedDeliverySurvivesBenignObservationsButNotRetirement() {
+        val random = Random(0xB040646)
+        repeat(64) {
+            val get = random.nextBoolean()
+            val retirement = random.nextInt(8)
+            assertClaimedDelivery(
+                get, List(random.nextInt(1, 8)) { random.nextInt(2) },
+                if (!get && retirement == 1) 0 else retirement,
+            )
+        }
+    }
+
+    private fun assertClaimedDelivery(get: Boolean, observations: List<Int>, retirement: Int) {
+        val epoch = DedicatedOwnerEpoch()
+        val profile = ProfileId(if (get) "junta-andalucia-vea-peg" else "diputacion-malaga-instancia-general")
+        val source = if (get) veaSourceUrl() else MALAGA_CLAVE_SERVICE_REDIRECT
+        val target = if (get) veaTargetUrl() else MALAGA_CLAVE_CERT_TARGET
+        val method = if (get) "GET" else "POST"
+        var inject = false
+        var active = true
+        var challenges = 0
+        var injected = false
+        lateinit var client: JuntaWebViewClient
+        client = JuntaWebViewClient(
+            callbacks = RecordingBrowserCallbacks(),
+            logger = logger,
+            navigationPolicy = JuntaNavigationPolicy(profile),
+            clientAuthAuthorizer = ClientAuthNavigationAuthorizer(BuiltInSiteProfiles.qaRegistry),
+            currentNavigationEpoch = epoch,
+            isActiveWebView = { active },
+            activeProfileId = {
+                if (inject && !client.hasPendingClientAuth()) {
+                    inject = false
+                    injected = true
+                    assertFalse(Thread.holdsLock(epoch))
+                    for (event in observations) {
+                        val duplicate = if (event == 0) request(target, method) else request(source)
+                        client.shouldInterceptRequest(webView, duplicate)
+                    }
+                    when (retirement) {
+                        1 -> client.shouldInterceptRequest(webView, request(target, "POST"))
+                        2 -> epoch.advance { }
+                        3 -> client.clearPendingClientAuth()
+                        4 -> client.onPageStarted(webView, target, null)
+                        5 -> active = false
+                        6 -> client.shouldOverrideUrlLoading(webView, request(source))
+                        7 -> client.onReceivedError(
+                            webView, request(target), TestWebResourceError(WebViewClient.ERROR_CONNECT, "failure"),
+                        )
+                    }
+                }
+                profile
+            },
+            onInPlaceClientAuthChallenge = { authorized, _, expectedEpoch ->
+                assertFalse(Thread.holdsLock(epoch))
+                assertEquals(target, authorized.target.toASCIIString())
+                assertEquals(0L, expectedEpoch)
+                challenges++
+            },
+        )
+        if (get) {
+            assertTrue(client.armConfirmedInPlaceClientAuth(confirmedVeaTarget(epoch()), epoch()))
+            client.shouldInterceptRequest(webView, request(source))
+            assertFalse(client.shouldOverrideUrlLoading(webView, request(target)))
+        } else {
+            client.onPageStarted(webView, source, null)
+            client.shouldInterceptRequest(webView, request(target, method))
+        }
+        assertTrue(client.hasPendingClientAuth())
+        inject = true
+        val cert = RecordingClientCertRequest(java.net.URI(target).host)
+        client.onReceivedClientCertRequest(webView, cert)
+        assertTrue("Interleaving must execute after claim", injected)
+        assertEquals(if (retirement == 0) 1 else 0, challenges)
+        assertEquals(if (retirement == 0) 0 else 1, cert.ignores)
+    }
+
+    @Test
+    fun consumedPattexExactGetSurvivesDuplicateInterceptBeforeConfirmation() {
+        assertConfirmationDelivery(PATTEX_PROFILE, listOf(0, 1), 0)
+    }
+
+    @Test
+    fun consumedVeaAndCarneJovenGetSurviveDuplicateInterceptBeforeConfirmation() {
+        assertConfirmationDelivery("junta-andalucia-vea-peg", listOf(0, 1), 0)
+        assertConfirmationDelivery("carne-joven-andalucia", listOf(0, 1), 0)
+    }
+
+    @Test
+    fun seededConfirmationDeliveryIgnoresDuplicatesButNotRetiredAuthority() {
+        val random = Random(0xB040647)
+        val profiles = listOf(PATTEX_PROFILE, "junta-andalucia-vea-peg", "carne-joven-andalucia")
+        repeat(64) {
+            assertConfirmationDelivery(
+                profiles.random(random), List(random.nextInt(1, 8)) { random.nextInt(2) }, random.nextInt(8),
+            )
+        }
+    }
+
+    private fun assertConfirmationDelivery(profileName: String, observations: List<Int>, retirement: Int) {
+        val profile = ProfileId(profileName)
+        val pattex = profileName == PATTEX_PROFILE
+        val vea = profileName == "junta-andalucia-vea-peg"
+        val source = when {
+            pattex -> PATTEX_SOURCE
+            vea -> veaSourceUrl()
+            else -> CARNE_JOVEN_SOURCE
+        }
+        val target = when {
+            pattex -> PATTEX_TARGET
+            vea -> veaTargetUrl()
+            else -> carneJovenTargetUrl()
+        }
+        val page = when {
+            pattex -> null
+            vea -> VEA_AUTH_FACADE
+            else -> CARNE_JOVEN_INDEX
+        }
+        val epoch = DedicatedOwnerEpoch()
+        val localLogger = SanitizedLogger(Clock.fixed(Instant.EPOCH, ZoneOffset.UTC))
+        val confirmed = mutableListOf<AuthorizedClientAuthTarget>()
+        var inject = true
+        var injected = false
+        var active = true
+        lateinit var client: JuntaWebViewClient
+        client = JuntaWebViewClient(
+            callbacks = RecordingBrowserCallbacks(),
+            logger = localLogger,
+            navigationPolicy = JuntaNavigationPolicy(profile, BuiltInSiteProfiles.qaRegistry),
+            currentPageUrl = { page },
+            clientAuthAuthorizer = ClientAuthNavigationAuthorizer(BuiltInSiteProfiles.qaRegistry),
+            activeProfileId = { profile },
+            currentNavigationEpoch = epoch,
+            isActiveWebView = {
+                if (inject && localLogger.exportText().contains("client-auth-target-authorized")) {
+                    inject = false
+                    injected = true
+                    assertFalse(Thread.holdsLock(epoch))
+                    for (event in observations) {
+                        client.shouldInterceptRequest(webView, request(if (event == 0) target else source))
+                    }
+                    when (retirement) {
+                        1 -> client.shouldInterceptRequest(webView, request(target, "POST"))
+                        2 -> epoch.advance { }
+                        3 -> client.clearPendingClientAuth()
+                        4 -> client.onPageStarted(webView, target, null)
+                        5 -> active = false
+                        6 -> client.shouldOverrideUrlLoading(webView, request(source))
+                        7 -> client.onReceivedError(
+                            webView, request(target), TestWebResourceError(WebViewClient.ERROR_CONNECT, "failure"),
+                        )
+                    }
+                }
+                active
+            },
+            onClientAuthTarget = { authorized, expectedEpoch ->
+                assertFalse(Thread.holdsLock(epoch))
+                assertEquals(0L, expectedEpoch)
+                confirmed.add(authorized)
+            },
+        )
+        if (pattex) client.shouldInterceptRequest(webView, request(source))
+        else assertFalse(client.shouldOverrideUrlLoading(webView, request(source)))
+        assertTrue(client.shouldOverrideUrlLoading(webView, redirectRequest(target)))
+        assertTrue("Interleaving must execute after consumption", injected)
+        assertEquals(if (retirement == 0) 1 else 0, confirmed.size)
+        confirmed.singleOrNull()?.let { authorized ->
+            assertEquals(source, authorized.source.toASCIIString())
+            assertEquals(target, authorized.target.toASCIIString())
+        }
+        if (retirement == 0) {
+            client.shouldOverrideUrlLoading(webView, redirectRequest(target))
+            assertEquals(1, confirmed.size)
+        }
+    }
+
+    @Test
+    fun certificateDeliveryReentersAndAllowsConcurrentEpochMonitorAcquisition() {
+        val epoch = DedicatedOwnerEpoch()
+        val profile = ProfileId("diputacion-malaga-instancia-general")
+        val pool = Executors.newSingleThreadExecutor()
+        lateinit var client: JuntaWebViewClient
+        var calls = 0
+        try {
+            client = JuntaWebViewClient(
+                callbacks = RecordingBrowserCallbacks(),
+                logger = logger,
+                navigationPolicy = JuntaNavigationPolicy(profile),
+                clientAuthAuthorizer = ClientAuthNavigationAuthorizer(BuiltInSiteProfiles.qaRegistry),
+                activeProfileId = { profile },
+                currentNavigationEpoch = epoch,
+                onInPlaceClientAuthChallenge = { _, request, expectedEpoch ->
+                    assertFalse(Thread.holdsLock(epoch))
+                    assertEquals(0L, expectedEpoch)
+                    val advance = pool.submit { epoch.advance { } }
+                    advance.get(5, TimeUnit.SECONDS)
+                    client.clearPendingClientAuth()
+                    request.ignore()
+                    calls++
+                },
+            )
+            client.onPageStarted(webView, MALAGA_CLAVE_SERVICE_REDIRECT, null)
+            client.shouldInterceptRequest(webView, request(MALAGA_CLAVE_CERT_TARGET, "POST"))
+            client.onReceivedClientCertRequest(webView, RecordingClientCertRequest("pasarela-ident.clave.gob.es"))
+            assertEquals(1, calls)
+            assertFalse(client.hasPendingClientAuth())
+        } finally {
+            pool.shutdownNow()
+        }
+    }
+
+    @Test
+    fun timeoutRetryCanRearmReentrantlyWithoutHoldingEpochMonitor() {
+        val epoch = DedicatedOwnerEpoch().apply { advance() }
+        val confirmed = confirmedCarneJovenTarget(epoch())
+        val pool = Executors.newSingleThreadExecutor()
+        lateinit var client: JuntaWebViewClient
+        var retries = 0
+        try {
+            client = JuntaWebViewClient(
+                callbacks = RecordingBrowserCallbacks(),
+                logger = logger,
+                navigationPolicy = JuntaNavigationPolicy(confirmed.profileId),
+                activeProfileId = { confirmed.profileId },
+                currentNavigationEpoch = epoch,
+                onPreconfirmedClientAuthNetworkTimeout = { authorized, expectedEpoch ->
+                    assertFalse(Thread.holdsLock(epoch))
+                    pool.submit { synchronized(epoch) { assertEquals(expectedEpoch, epoch()) } }
+                        .get(5, TimeUnit.SECONDS)
+                    assertTrue(client.armConfirmedInPlaceClientAuth(authorized, expectedEpoch))
+                    retries++
+                    true
+                },
+            )
+            val target = carneJovenTargetUrl()
+            assertTrue(client.armConfirmedInPlaceClientAuth(confirmed, epoch()))
+            client.shouldInterceptRequest(webView, request(CARNE_JOVEN_SOURCE))
+            client.onPageStarted(webView, CARNE_JOVEN_SOURCE, null)
+            assertFalse(client.shouldOverrideUrlLoading(webView, request(target)))
+            client.onPageStarted(webView, target, null)
+            client.onReceivedError(
+                webView, request(target), TestWebResourceError(WebViewClient.ERROR_TIMEOUT, "timeout"),
+            )
+            assertEquals(1, retries)
+            assertTrue(client.hasPendingClientAuth())
+        } finally {
+            pool.shutdownNow()
+        }
+    }
+
+    @Test
+    fun explicitInvalidationClearsBothHiddenGrantPhases() {
+        for (consumed in listOf(false, true)) {
+            var challenges = 0
+            val client = veaEpochClient({ 60L }, {}) { challenges++ }
+            assertTrue(client.armConfirmedInPlaceClientAuth(confirmedVeaTarget(60L), 60L))
+            client.shouldInterceptRequest(webView, request(veaSourceUrl()))
+            if (consumed) assertFalse(client.shouldOverrideUrlLoading(webView, request(veaTargetUrl())))
+            assertTrue(client.hasPendingClientAuth())
+            client.clearPendingClientAuth()
+            assertFalse(client.hasPendingClientAuth())
+            client.onPageStarted(webView, if (consumed) veaTargetUrl() else veaSourceUrl(), null)
+            client.shouldOverrideUrlLoading(webView, request(veaTargetUrl()))
+            val challenge = RecordingClientCertRequest()
+            client.onReceivedClientCertRequest(webView, challenge)
+            assertEquals(0, challenges)
+            assertEquals(1, challenge.ignores)
+        }
+    }
+
+    private fun veaEpochClient(
+        epoch: () -> Long,
+        advance: () -> Unit,
+        challenge: () -> Unit,
+    ): JuntaWebViewClient {
+        val profile = ProfileId("junta-andalucia-vea-peg")
+        return JuntaWebViewClient(
+            callbacks = EpochAdvancingBrowserCallbacks(advance),
+            logger = logger,
+            navigationPolicy = JuntaNavigationPolicy(profile, BuiltInSiteProfiles.qaRegistry),
+            clientAuthAuthorizer = ClientAuthNavigationAuthorizer(BuiltInSiteProfiles.qaRegistry),
+            activeProfileId = { profile },
+            currentNavigationEpoch = epoch,
+            onInPlaceClientAuthChallenge = { _, _, _ -> challenge() },
+        )
+    }
+
+    private fun interleavedRequest(rawUrl: String, method: String, interleave: () -> Unit): WebResourceRequest {
+        val delegate = request(rawUrl, method)
+        return object : WebResourceRequest by delegate {
+            override fun getUrl(): Uri {
+                interleave()
+                return Uri.parse(rawUrl)
+            }
+        }
     }
 
     @Test
@@ -1943,7 +3167,7 @@ class JuntaWebViewClientTest {
             resolveConfirmedClientAuthContinuationUrl = { raw ->
                 exactContinuation.takeIf { raw == veaClusterContinuationUrl() }
             },
-            onInPlaceClientAuthChallenge = { authorized, _ -> challenge = authorized },
+            onInPlaceClientAuthChallenge = { authorized, _, _ -> challenge = authorized },
         )
         assertFalse(liveClient.shouldOverrideUrlLoading(webView, request(veaClusterContinuationUrl())))
         liveClient.onPageStarted(webView, veaClusterContinuationUrl(), null)
@@ -2033,7 +3257,7 @@ class JuntaWebViewClientTest {
             clientAuthAuthorizer = ClientAuthNavigationAuthorizer(BuiltInSiteProfiles.qaRegistry),
             activeProfileId = { profileId },
             currentNavigationEpoch = { epoch },
-            onClientAuthTarget = { captured = it },
+            onClientAuthTarget = { authorized, _ -> captured = authorized },
         )
         assertFalse(captureClient.shouldOverrideUrlLoading(webView, request(veaSourceUrl())))
         assertTrue(captureClient.shouldOverrideUrlLoading(webView, request(veaTargetUrl())))
@@ -2072,12 +3296,12 @@ class JuntaWebViewClientTest {
         override fun getRequestHeaders(): Map<String, String> = emptyMap()
     }
 
-    private fun redirectRequest(rawUrl: String) = object : WebResourceRequest {
+    private fun redirectRequest(rawUrl: String, method: String = "GET") = object : WebResourceRequest {
         override fun getUrl(): Uri = Uri.parse(rawUrl)
         override fun isForMainFrame(): Boolean = true
         override fun isRedirect(): Boolean = true
         override fun hasGesture(): Boolean = false
-        override fun getMethod(): String = "GET"
+        override fun getMethod(): String = method
         override fun getRequestHeaders(): Map<String, String> = emptyMap()
     }
 
@@ -2216,6 +3440,7 @@ class JuntaWebViewClientTest {
     }
 
     private companion object {
+        val nonGetMethods = listOf("POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS", "UNKNOWN", "get ")
         const val PATTEX_PROFILE = "extremadura-pattex-client-auth"
         const val PATTEX_SOURCE =
             "https://pattex.juntaex.es/PATTEX/externos.jsf?info=060~user~pass~SEDE_ALTA~https://pattex.juntaex.es~codigo"

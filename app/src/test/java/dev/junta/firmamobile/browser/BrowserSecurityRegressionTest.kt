@@ -275,6 +275,55 @@ class BrowserProfileSecurityRegressionTest {
     }
 
     @Test
+    fun failedCurrentSiteClearAlsoBlocksAutomaticFactoryReloadUntilExplicitRetry() {
+        val screen = projectSource("app/src/main/java/dev/junta/firmamobile/ui/BrowserScreen.kt")
+        val clear = screen.substringAfter("onClearCurrentSite = {", missingDelimiterValue = "")
+            .substringBefore("onClearSession = popupFrame?.resetSession")
+        val reload = screen.substringAfter("fun reloadBrowser() {").substringBefore("Box(Modifier.fillMaxSize())")
+        assertTrue("Failure is recorded before reload is considered",
+            "suppressEntryAfterFailedSiteClear = it == SiteClearResult.FAILED" in clear)
+        assertTrue("Recreating a WebView for TLS preference clearing cannot bypass the failure",
+            "else if (tlsGrant == null && !suppressEntryAfterFailedSiteClear)" in screen)
+        assertTrue("Explicit user retry releases the guard", "suppressEntryAfterFailedSiteClear = false" in reload)
+    }
+
+    @Test
+    fun browserEpochAuthorityIsSharedWithNormalClientAndRetirement() {
+        val screen = projectSource("app/src/main/java/dev/junta/firmamobile/ui/BrowserScreen.kt")
+        val helper = screen.substringAfter("fun incrementNavigationEpoch(").substringBefore("fun advanceNavigationEpoch(")
+        val advance = screen.substringAfter("fun advanceNavigationEpoch(").substringBefore("fun cancelPendingCertificateSelection")
+        val retire = screen.substringAfter("fun retireOwnedWebView(").substringBefore("fun releaseWebView(")
+        val normal = screen.substringAfter("val client = JuntaWebViewClient(").substringBefore("isActiveWebView =")
+        assertTrue("Atomic epoch is mirrored in one helper",
+            "dedicatedOwnerEpoch.advance { navigationEpoch.longValue = it }" in helper)
+        assertTrue("Both transitions use the shared epoch monitor",
+            listOf(advance, retire).all { "synchronized(dedicatedOwnerEpoch)" in it && "incrementNavigationEpoch(publish = false)" in it })
+        assertTrue("Chromium callbacks use the authoritative supplier", "currentNavigationEpoch = dedicatedOwnerEpoch" in normal)
+        assertFalse("No independent Compose epoch increment", "navigationEpoch.longValue++" in screen)
+    }
+
+    @Test
+    fun explicitNavigationAndCertificateActionsRevokeHiddenClientAuthWithoutRevokingExpectedReturn() {
+        val screen = projectSource("app/src/main/java/dev/junta/firmamobile/ui/BrowserScreen.kt")
+        val invalidation = screen.substringAfter("fun clearHiddenClientAuth() {").substringBefore("fun advanceNavigationEpoch")
+        val advance = screen.substringAfter("fun advanceNavigationEpoch(").substringBefore("fun cancelPendingCertificateSelection")
+        val abandon = screen.substringAfter("fun abandonClientAuth() {").substringBefore("fun recoverClientAuthPreparationFailure")
+        val back = screen.substringAfter("fun goBack() {").substringBefore("BackHandler(")
+        val reload = screen.substringAfter("fun reloadBrowser() {").substringBefore("Box(Modifier.fillMaxSize())")
+        val change = screen.substringAfter("onChangeCertificate = {").substringBefore("onLockCertificate = {")
+        val stop = screen.substringAfter("if (event == Lifecycle.Event.ON_STOP)").substringBefore("Lifecycle.Event.ON_START")
+        assertTrue("Hidden grant and UI preconfirmation both revoke", "client.clearPendingClientAuth()" in invalidation &&
+            "preconfirmedInPlaceClientAuthRef.set(null)" in invalidation)
+        assertTrue("Only explicit epoch invalidation clears local grants", "if (nextUrl == null) clearHiddenClientAuth()" in advance)
+        assertTrue("Abandon clears hidden grants", "clearHiddenClientAuth()" in abandon)
+        assertTrue("Back invalidates before WebView navigation", back.indexOf("advanceNavigationEpoch()") in 0 until back.indexOf("webView?.goBack()"))
+        assertTrue("Reload invalidates before WebView navigation", reload.indexOf("advanceNavigationEpoch()") in 0 until reload.indexOf("view?.reload()"))
+        assertTrue("Certificate change clears grants before opening picker", change.indexOf("clearHiddenClientAuth()") in 0 until change.indexOf("onChangeCertificate()"))
+        assertTrue("Hidden state participates in background revocation", "hasPendingClientAuth()" in stop)
+        assertTrue("Expected external return is not unconditionally revoked", "if (!expectedReturn) clearHiddenClientAuth()" in stop)
+    }
+
+    @Test
     fun clearSessionLocksFirstAndExitsOnlyAfterBrowserCleanup() {
         val screenSource = projectSource(
             "app/src/main/java/dev/junta/firmamobile/ui/BrowserScreen.kt",
@@ -442,6 +491,9 @@ class BrowserProfileSecurityRegressionTest {
             .substringBefore("    fun releaseWebView(")
         assertTrue("Retirement must be bound to the exact WebView",
             "webViewRef.compareAndSet(webView, null)" in retirement)
+        assertTrue("Retirement must revoke the detached normal client grant",
+            "val retiredNormalClient = normalClientRef.getAndSet(null)" in retirement &&
+                "retiredNormalClient.clearPendingClientAuth()" in retirement)
         assertTrue("Retirement must revoke the interactive mTLS download lease",
             "{ interactiveClientAuth.revokeDownloadLease() }" in retirement)
     }

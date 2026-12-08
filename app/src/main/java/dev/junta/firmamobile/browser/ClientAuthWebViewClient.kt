@@ -183,41 +183,6 @@ internal class ClientAuthRequestHandler(
     }
 }
 
-/** A single observation of the exact view and its navigation generation. */
-internal data class DedicatedOwnerBinding(
-    val owner: WebView,
-    val epoch: Long,
-    val lease: Any = owner,
-)
-
-/**
- * The UI is the sole writer. The lock makes owner and epoch a linearizable pair
- * for Chromium IO readers; no Compose state or WebView method is read on IO.
- */
-internal class DedicatedOwnerEpoch {
-    private val epoch = AtomicLong(0L)
-    private var owner: WebView? = null
-    private var lease = Any()
-
-    @Synchronized
-    fun bind(view: WebView?) {
-        if (owner !== view) {
-            owner = view
-            lease = Any()
-        }
-    }
-
-    @Synchronized
-    fun advance(): Long {
-        check(epoch.get() != Long.MAX_VALUE)
-        return epoch.incrementAndGet()
-    }
-
-    @Synchronized
-    fun current(view: WebView, isTop: () -> Boolean): DedicatedOwnerBinding? =
-        if (owner === view && isTop()) DedicatedOwnerBinding(view, epoch.get(), lease) else null
-}
-
 /** One admitted main-frame return may advance the UI epoch while IO callbacks are running. */
 private data class ClientAuthOwnerEpoch(val epoch: Long, val advancing: Boolean = false) {
     fun accepts(current: Long): Boolean =

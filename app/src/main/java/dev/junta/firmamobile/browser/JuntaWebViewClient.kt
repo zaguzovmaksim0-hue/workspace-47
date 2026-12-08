@@ -63,7 +63,8 @@ interface BrowserNavigationCallbacks {
     fun onTopLevelPageCommitted(view: WebView, url: String) = Unit
 }
 
-class JuntaWebViewClient(
+// Existing WebView callback injection seam; the epoch-aware callbacks do not add parameters.
+class JuntaWebViewClient @Suppress("LongParameterList") constructor(
     private val callbacks: BrowserNavigationCallbacks,
     private val logger: SanitizedLogger,
     private val navigationPolicy: JuntaNavigationPolicy,
@@ -72,11 +73,11 @@ class JuntaWebViewClient(
     private val clientAuthAuthorizer: ClientAuthNavigationAuthorizer? = null,
     private val activeProfileId: () -> ProfileId? = { null },
     private val currentNavigationEpoch: () -> Long = { 0L },
-    private val onClientAuthTarget: (AuthorizedClientAuthTarget) -> Unit = {},
-    private val onPreconfirmedClientAuthNetworkTimeout: (AuthorizedClientAuthTarget) -> Boolean = { false },
-    private val onInPlaceClientAuthChallenge: (AuthorizedClientAuthTarget, ClientCertRequest) -> Unit = { _, request ->
-        request.ignore()
-    },
+    private val onClientAuthTarget: (AuthorizedClientAuthTarget, Long) -> Unit = { _, _ -> },
+    private val onPreconfirmedClientAuthNetworkTimeout: (AuthorizedClientAuthTarget, Long) -> Boolean =
+        { _, _ -> false },
+    private val onInPlaceClientAuthChallenge: (AuthorizedClientAuthTarget, ClientCertRequest, Long) -> Unit =
+        { _, request, _ -> request.ignore() },
     private val resolveConfirmedClientAuthContinuationUrl: (String) -> AuthorizedClientAuthTarget? = { null },
     private val isConfirmedClientAuthReturnUrl: (String) -> Boolean = { false },
     private val onInteractiveClientAuthChallenge: (WebView, ClientCertRequest) -> Unit = { _, request -> request.ignore() },
@@ -89,13 +90,29 @@ class JuntaWebViewClient(
     private val lastMainFrameRequest = AtomicReference<MainFrameRequest?>(null)
     private val pendingInPlaceClientAuth = AtomicReference<PendingInPlaceClientAuth?>(null)
     private val preconfirmedInPlaceSource = AtomicReference<PreconfirmedInPlaceSource?>(null)
+    private val authObservation = ClientAuthObservationGuard(currentNavigationEpoch)
+    private val grantDispatch = ClientAuthObservationGuard.Dispatch<PendingInPlaceClientAuth>(authObservation)
+    private val grantLifecycle = ClientAuthGrantLifecycle(
+        authObservation, pendingInPlaceClientAuth, grantDispatch, lastMainFrameRequest,
+    )
+    private val navigationDispatcher = JuntaNavigationDispatcher(callbacks, logger, navigationPolicy)
+
     override fun shouldOverrideUrlLoading(
         view: WebView,
         request: WebResourceRequest,
     ): Boolean {
-        if (!isCurrentWebView(view)) return true
+        val (entry, initial) = authObservation.capture(grantLifecycle::select)
+        val active = isCurrentWebView(view)
+        val mainFrame = request.isForMainFrame
+        val (observation, selected) = authObservation.begin(entry, active && mainFrame, grantLifecycle::select)
+        if (!active) return true
         val targetUrl = request.url.toString()
-        return if (!request.isForMainFrame && NativeAfirmaNavigation.extract(targetUrl) != null) {
+        val method = request.method
+        if (mainFrame) revokeSelectedGet(view, targetUrl, method, selected ?: initial)
+        if (observation != null) grantLifecycle.retireForNavigation(view, targetUrl, method, observation)
+        return if (mainFrame && !authObservation.admission.isCurrent(entry)) {
+            true
+        } else if (!mainFrame && NativeAfirmaNavigation.extract(targetUrl) != null) {
             // WebResourceRequest does not identify the initiating frame's origin.
             // A trusted top-level page cannot authorize an embedded frame's request.
             logger.recordNavigationEvent(
@@ -103,280 +120,260 @@ class JuntaWebViewClient(
                 rawUrl = targetUrl,
                 reason = NavigationBlockReason.UNSUPPORTED_AFIRMA_FRAME.name,
                 isMainFrame = false,
-                method = request.method,
+                method = method,
             )
             callbacks.onNavigationBlocked(NavigationBlockReason.UNSUPPORTED_AFIRMA_FRAME)
             true
         } else handleNavigation(
             view,
-            targetUrl,
-            request.isForMainFrame,
-            request.method,
-            request.hasGesture() && !request.isRedirect,
-            request.isRedirect,
+            NavigationRequest(
+                targetUrl, mainFrame, method,
+                request.hasGesture() && !request.isRedirect, request.isRedirect, observation,
+            ),
+            entry.takeIf { mainFrame },
         )
     }
 
     @Deprecated("Legacy callback retained for old WebView implementations")
     override fun shouldOverrideUrlLoading(view: WebView, url: String): Boolean =
-        handleNavigation(view, url, false, UNKNOWN_METHOD)
+        handleNavigation(view, NavigationRequest(url, false, UNKNOWN_METHOD, false, false, null))
 
     private fun handleNavigation(
         view: WebView,
-        targetUrl: String,
-        isModernMainFrame: Boolean,
-        method: String,
-        hasUserGesture: Boolean = false,
-        isRedirect: Boolean = false,
+        request: NavigationRequest,
+        admission: ClientAuthObservationGuard.Entry? = null,
     ): Boolean {
-        if (!isCurrentWebView(view)) return true
-        val nativeRoute = requireUnifiedNativeAdmission &&
-            NativeAfirmaNavigation.recognizes(targetUrl)
-        val modernGet = isModernMainFrame && method.equals(GET_METHOD, ignoreCase = true)
-        if (nativeRoute && !modernGet) {
-            callbacks.onNavigationBlocked(NavigationBlockReason.UNSUPPORTED_AFIRMA_FRAME)
+        val observation = request.observation
+        if (!isCurrentWebView(view) || (admission != null && !authObservation.admission.isCurrent(admission))) {
             return true
         }
-        if (isModernMainFrame && method.equals(GET_METHOD, ignoreCase = true)) {
-            val nativeUri = NativeAfirmaNavigation.extract(targetUrl)
-            val page = currentPageUrl(view)
-            if (nativeRoute) {
-                if (nativeUri == null || page == null || !onNativeAfirmaInvocation.invoke(view, nativeUri, page)) {
-                    callbacks.onNavigationBlocked(NavigationBlockReason.INVALID_AFIRMA_URI)
-                }
-                return true
-            }
-            if (nativeUri != null && page != null && onNativeAfirmaInvocation(view, nativeUri, page)) return true
-            // Ordinary app links are not a new AutoFirma trust path. Only the
-            // current, visible main-frame user click can offer a separate
-            // confirmation; no external Activity is started from this callback.
-            val visibleOwner = view.isShown && view.hasWindowFocus()
-            if (hasUserGesture && page != null && visibleOwner) {
-                navigationPolicy.externalAppForConsent(targetUrl, page)?.let { link ->
-                    if (onExternalAppRequest(view, link)) return true
-                }
+        val nativeDecision = handleNativeNavigation(view, request)
+        val currentUrl = if (nativeDecision == null) currentPageUrl(view) else null
+        val authDecision = nativeDecision ?: observation?.takeIf(authObservation::isCurrent)?.let {
+            handleClientAuthNavigation(view, request, currentUrl)
+        }
+        val handled = authDecision ?: navigationDispatcher.dispatch(
+            view, request, currentUrl, requireUnifiedNativeAdmission,
+        )
+        if (observation != null && request.modernGet && request.isRedirect) {
+            // Only a hop actually admitted by the dispatcher can be a redirect source.
+            authObservation.ifCurrent(observation) {
+                lastMainFrameRequest.set(
+                    MainFrameRequest(request.targetUrl, observation.epoch).takeIf { authDecision == null && !handled },
+                )
             }
         }
-        if (isModernMainFrame) {
-            recordVeaAuthReturnDiagnostic(logger, targetUrl)
-            val continuation = resolveConfirmedClientAuthContinuationUrl(targetUrl)
-            if (continuation != null && continuation.profileId == activeProfileId() &&
-                !continuation.isExpiredOrInvalid()
-            ) {
-                pendingInPlaceClientAuth.set(
-                    PendingInPlaceClientAuth(continuation, currentNavigationEpoch()),
-                )
-                logger.recordNavigationEvent(
-                    code = DiagnosticEventCode.NAVIGATION_ALLOWED,
-                    rawUrl = targetUrl,
-                    isMainFrame = true,
-                    method = method,
-                )
-                return false
-            }
-            if (isConfirmedClientAuthReturnUrl(targetUrl)) {
-                logger.recordNavigationEvent(
-                    code = DiagnosticEventCode.NAVIGATION_ALLOWED,
-                    rawUrl = targetUrl,
-                    isMainFrame = true,
-                    method = method,
-                )
-                return false
-            }
+        return handled
+    }
+
+    private fun revokeSelectedGet(view: WebView, targetUrl: String, method: String, selected: MethodRevocation) {
+        if (!method.equals(GET_METHOD, ignoreCase = true) && isCurrentWebView(view)) {
+            grantLifecycle.revoke(view, targetUrl, selected)
         }
-        val currentUrl = currentPageUrl(view)
+    }
+
+    private fun handleNativeNavigation(view: WebView, request: NavigationRequest): Boolean? {
+        val nativeRoute = requireUnifiedNativeAdmission && NativeAfirmaNavigation.recognizes(request.targetUrl)
+        return when {
+            nativeRoute && !request.modernGet -> {
+                callbacks.onNavigationBlocked(NavigationBlockReason.UNSUPPORTED_AFIRMA_FRAME)
+                true
+            }
+            request.modernGet -> handleModernGet(view, request, nativeRoute)
+            else -> null
+        }
+    }
+
+    private fun handleModernGet(view: WebView, request: NavigationRequest, nativeRoute: Boolean): Boolean? {
+        val nativeUri = NativeAfirmaNavigation.extract(request.targetUrl)
+        val page = currentPageUrl(view)
+        val handled = nativeUri != null && page != null && onNativeAfirmaInvocation(view, nativeUri, page)
+        return when {
+            nativeRoute -> {
+                if (!handled) callbacks.onNavigationBlocked(NavigationBlockReason.INVALID_AFIRMA_URI)
+                true
+            }
+            handled -> true
+            else -> offerExternalApp(view, request, page)
+        }
+    }
+
+    // Ordinary app links require a current, visible main-frame user click.
+    private fun offerExternalApp(view: WebView, request: NavigationRequest, page: String?): Boolean? {
+        val visibleOwner = view.isShown && view.hasWindowFocus()
+        val link = if (request.hasUserGesture && page != null && visibleOwner) {
+            navigationPolicy.externalAppForConsent(request.targetUrl, page)
+        } else null
+        return if (link != null && onExternalAppRequest(view, link)) true else null
+    }
+
+    private fun handleClientAuthNavigation(
+        view: WebView,
+        request: NavigationRequest,
+        currentUrl: String?,
+    ): Boolean? {
         val currentProfileId = activeProfileId()
+        return handleConfirmedContinuation(view, request)
+            ?: handlePostAuth(view, request, currentUrl, currentProfileId)
+            ?: handlePreconfirmedAuth(view, request, currentProfileId)
+            ?: handleObservedAuth(view, request, currentUrl, currentProfileId)
+    }
+
+    private fun handleConfirmedContinuation(view: WebView, request: NavigationRequest): Boolean? {
+        val (targetUrl, _, method) = request
+        // Confirmed continuations belong to the GET navigation, not just its URL.
+        if (!request.modernGet) return null
+        recordVeaAuthReturnDiagnostic(logger, targetUrl)
+        val continuation = resolveConfirmedClientAuthContinuationUrl(targetUrl)
+        return when {
+            continuation != null && isLive(continuation) ->
+                publishAndAllow(view, checkNotNull(request.observation), continuation, targetUrl, method)
+            isConfirmedClientAuthReturnUrl(targetUrl) -> {
+                logAllowed(targetUrl, method)
+                false
+            }
+            else -> null
+        }
+    }
+
+    private fun publishAndAllow(
+        view: WebView,
+        observation: ClientAuthObservationGuard.Snapshot,
+        authorized: AuthorizedClientAuthTarget,
+        targetUrl: String,
+        method: String,
+    ): Boolean {
+        val published = authObservation.ifCurrent(observation) {
+            grantLifecycle.publish(view, observation, authorized)
+        } != null
+        if (published) logAllowed(targetUrl, method)
+        return !published
+    }
+
+    private fun handlePostAuth(
+        view: WebView,
+        request: NavigationRequest,
+        currentUrl: String?,
+        currentProfileId: ProfileId?,
+    ): Boolean? {
+        val (targetUrl, isModernMainFrame, method) = request
+        val observation = checkNotNull(request.observation)
         if (isModernMainFrame && !method.equals(GET_METHOD, ignoreCase = true)) {
-            clientAuthAuthorizer?.observeTopLevelResourceRequest(
-                activeProfileId = currentProfileId,
-                currentUrl = currentUrl,
-                targetUrl = targetUrl,
-                method = method,
-                currentEpoch = currentNavigationEpoch(),
-                isMainFrameRequest = true,
-            )?.let { authorized ->
-                pendingInPlaceClientAuth.set(
-                    PendingInPlaceClientAuth(authorized, currentNavigationEpoch()),
-                )
-                logger.recordNavigationEvent(
-                    code = DiagnosticEventCode.NAVIGATION_ALLOWED,
-                    rawUrl = targetUrl,
-                    isMainFrame = true,
+            // The one-shot authorizer consumption and pending publication are
+            // one state mutation; a duplicate callback cannot split them.
+            val published = authObservation.ifCurrent(observation) {
+                clientAuthAuthorizer?.observeTopLevelResourceRequest(
+                    activeProfileId = currentProfileId,
+                    currentUrl = currentUrl,
+                    targetUrl = targetUrl,
                     method = method,
-                )
+                    currentEpoch = observation.epoch,
+                    isMainFrameRequest = true,
+                )?.let { grantLifecycle.publish(view, observation, it) }
+            }
+            if (published != null) {
+                logAllowed(targetUrl, method)
                 return false
             }
         }
-        if (isModernMainFrame) {
+        return null
+    }
+
+    private fun handlePreconfirmedAuth(
+        view: WebView,
+        request: NavigationRequest,
+        currentProfileId: ProfileId?,
+    ): Boolean? {
+        val (targetUrl, _, method) = request
+        val observation = checkNotNull(request.observation)
+        // A non-GET callback must not consume the armed GET preconfirmation.
+        if (request.modernGet) {
             val preconfirmed = preconfirmedInPlaceSource.get()
             val target = strictClientAuthHttpsUri(targetUrl)
-            if (preconfirmed != null && target != null && preconfirmed.sourceObserved &&
-                preconfirmed.navigationEpoch == currentNavigationEpoch() &&
-                preconfirmed.authorized.profileId == currentProfileId &&
-                !preconfirmed.authorized.isExpiredOrInvalid() &&
-                preconfirmed.authorized.policy.matchesSourceUrl(preconfirmed.authorized.source) &&
-                preconfirmed.authorized.policy.matchesRequestUrl(target)
+            if (preconfirmed != null && target != null &&
+                preconfirmed.canConsume(observation.epoch, currentProfileId, target)
             ) {
                 val refreshed = preconfirmed.authorized.copy(target = target).refreshedAfterUserConfirmation()
-                preconfirmedInPlaceSource.compareAndSet(preconfirmed, null)
-                pendingInPlaceClientAuth.set(
-                    PendingInPlaceClientAuth(
-                        authorized = refreshed,
-                        navigationEpoch = currentNavigationEpoch(),
-                        wasPreconfirmedByUser = true,
-                    ),
-                )
-                logger.recordNavigationEvent(
-                    code = DiagnosticEventCode.NAVIGATION_ALLOWED,
-                    rawUrl = targetUrl,
-                    isMainFrame = true,
-                    method = method,
-                )
-                return false
+                val consumed = consumePreconfirmation(view, observation, preconfirmed, refreshed)
+                if (consumed) logAllowed(targetUrl, method)
+                return !consumed
             }
         }
-        if (currentProfileId?.value != EuskadiClientAuthPostBridgeAdapter.PROFILE_ID) {
-            clientAuthAuthorizer?.observeTopLevelNavigation(
-                activeProfileId = currentProfileId,
-                currentUrl = currentUrl,
-                targetUrl = targetUrl,
-                currentEpoch = currentNavigationEpoch(),
-                isModernMainFrameRequest = isModernMainFrame,
-                redirectingRequestUrl = redirectingMainFrameRequestUrl(isModernMainFrame, isRedirect),
-            )?.let { authorized ->
+        return null
+    }
+
+    private fun PreconfirmedInPlaceSource.canConsume(epoch: Long, profileId: ProfileId?, target: URI): Boolean {
+        val observedSource = sourceObserved && navigationEpoch == epoch && authorized.profileId == profileId
+        val matchesPolicy = authorized.policy.matchesSourceUrl(authorized.source) &&
+            authorized.policy.matchesRequestUrl(target)
+        return observedSource && matchesPolicy && !authorized.isExpiredOrInvalid()
+    }
+
+    private fun consumePreconfirmation(
+        view: WebView,
+        observation: ClientAuthObservationGuard.Snapshot,
+        preconfirmed: PreconfirmedInPlaceSource,
+        refreshed: AuthorizedClientAuthTarget,
+    ): Boolean = authObservation.ifCurrent(observation) {
+        val previous = pendingInPlaceClientAuth.get()
+        val consumed = preconfirmedInPlaceSource.compareAndSet(preconfirmed, null) &&
+            pendingInPlaceClientAuth.compareAndSet(
+                previous, PendingInPlaceClientAuth(view, refreshed, observation.epoch, true),
+            )
+        if (consumed) grantDispatch.clear()
+        consumed
+    } == true
+
+    private fun handleObservedAuth(
+        view: WebView,
+        request: NavigationRequest,
+        currentUrl: String?,
+        currentProfileId: ProfileId?,
+    ): Boolean? {
+        val targetUrl = request.targetUrl
+        val observation = checkNotNull(request.observation)
+        if (request.modernGet && currentProfileId?.value != EuskadiClientAuthPostBridgeAdapter.PROFILE_ID) {
+            val reserved = authObservation.ifCurrent(observation) {
+                clientAuthAuthorizer?.observeTopLevelNavigation(
+                    activeProfileId = currentProfileId,
+                    currentUrl = currentUrl,
+                    targetUrl = targetUrl,
+                    currentEpoch = observation.epoch,
+                    isModernMainFrameRequest = request.isModernMainFrame,
+                    redirectingRequestUrl = redirectingMainFrameRequestUrl(
+                        request.isModernMainFrame, request.isRedirect,
+                    ),
+                )?.let { grantDispatch.reserve(observation, PendingInPlaceClientAuth(view, it, observation.epoch)) }
+            }
+            if (reserved != null) {
                 // Sanitized marker: separates a missing grant from a grant the confirmation UI then dropped.
+                val authorized = reserved.grant.authorized
                 logger.recordPortalCallback("client-auth-target-authorized", authorized.target.host.orEmpty())
-                onClientAuthTarget(authorized)
+                val eligible = isLive(authorized) && isCurrentWebView(view)
+                if (grantDispatch.take(reserved) != null && eligible) {
+                    onClientAuthTarget(authorized, reserved.epoch)
+                }
                 return true
             }
             clientAuthAuthorizer?.declineReason(currentProfileId, targetUrl)?.let { reason ->
                 logger.recordPortalCallback("client-auth-decline-$reason", Uri.parse(targetUrl).host.orEmpty())
             }
         }
-        if (isModernMainFrame && isRedirect) {
-            // shouldInterceptRequest is not called for redirect hops, so the next hop's origin is this target.
-            lastMainFrameRequest.set(MainFrameRequest(targetUrl, currentNavigationEpoch()))
-        }
-        return when (val decision = navigationPolicy.decide(targetUrl, currentUrl)) {
-            NavigationDecision.AllowInWebView -> {
-                if (isModernMainFrame) {
-                    logger.recordNavigationEvent(
-                        code = DiagnosticEventCode.NAVIGATION_ALLOWED,
-                        rawUrl = targetUrl,
-                        isMainFrame = true,
-                        method = method,
-                    )
-                }
-                false
-            }
-            is NavigationDecision.OpenOfficialAutoFirma -> {
-                if (requireUnifiedNativeAdmission || !modernGet) {
-                    logger.recordNavigationEvent(
-                        code = DiagnosticEventCode.NAVIGATION_BLOCKED,
-                        rawUrl = targetUrl,
-                        reason = NavigationBlockReason.UNSUPPORTED_EXTERNAL_INTENT.name,
-                        isMainFrame = isModernMainFrame,
-                        method = method,
-                    )
-                } else {
-                    logger.recordBrowserEvent(DiagnosticEventCode.EXTERNAL_NAVIGATION, "AutoFirma")
-                    callbacks.openOfficialAutoFirma(decision.uri)
-                }
-                true
-            }
-            is NavigationDecision.UpgradeToHttps -> {
-                if (!isModernMainFrame || !method.equals(GET_METHOD, ignoreCase = true)) {
-                    logger.recordNavigationEvent(
-                        code = DiagnosticEventCode.NAVIGATION_BLOCKED,
-                        rawUrl = targetUrl,
-                        reason = NavigationBlockReason.INSECURE_HTTP.name,
-                        isMainFrame = isModernMainFrame,
-                        method = method,
-                    )
-                    if (isModernMainFrame) {
-                        callbacks.onNavigationBlocked(NavigationBlockReason.INSECURE_HTTP)
-                    }
-                } else {
-                    val upgradedUrl = decision.uri.toString()
-                    logger.recordNavigationEvent(
-                        code = DiagnosticEventCode.NAVIGATION_ALLOWED,
-                        rawUrl = upgradedUrl,
-                        isMainFrame = true,
-                        method = GET_METHOD,
-                    )
-                    view.loadUrl(upgradedUrl)
-                }
-                true
-            }
-            is NavigationDecision.OpenExternal -> {
-                if (!isModernMainFrame || !method.equals(GET_METHOD, ignoreCase = true)) {
-                    logger.recordNavigationEvent(
-                        code = DiagnosticEventCode.NAVIGATION_BLOCKED,
-                        rawUrl = targetUrl,
-                        reason = NavigationBlockReason.UNTRUSTED_EXTERNAL_NAVIGATION.name,
-                        isMainFrame = false,
-                        method = method,
-                    )
-                } else {
-                    logger.recordBrowserEvent(
-                        DiagnosticEventCode.EXTERNAL_NAVIGATION,
-                        decision.uri.host,
-                    )
-                    callbacks.openExternal(decision.uri)
-                }
-                true
-            }
-            is NavigationDecision.HandleAfirma -> {
-                if (requireUnifiedNativeAdmission || !isModernMainFrame) {
-                    logger.recordNavigationEvent(
-                        code = DiagnosticEventCode.NAVIGATION_BLOCKED,
-                        rawUrl = targetUrl,
-                        reason = NavigationBlockReason.UNTRUSTED_AFIRMA_ORIGIN.name,
-                        isMainFrame = false,
-                        method = method,
-                    )
-                } else {
-                    logger.recordAfirmaRequest(decision.request)
-                    callbacks.onAfirmaRequest(decision.request)
-                }
-                true
-            }
-            is NavigationDecision.Block -> {
-                val event = if (decision.reason == NavigationBlockReason.PLAY_STORE_FALLBACK) {
-                    DiagnosticEventCode.PLAY_STORE_FALLBACK_INTERCEPTED
-                } else {
-                    DiagnosticEventCode.NAVIGATION_BLOCKED
-                }
-                logger.recordNavigationEvent(
-                    code = event,
-                    rawUrl = targetUrl,
-                    reason = decision.reason.name,
-                    isMainFrame = isModernMainFrame,
-                    method = method,
-                )
-                if (isModernMainFrame) {
-                    callbacks.onNavigationBlocked(decision.reason)
-                }
-                true
-            }
-        }
+        return null
+    }
+
+    private fun logAllowed(targetUrl: String, method: String) {
+        logger.recordNavigationEvent(
+            code = DiagnosticEventCode.NAVIGATION_ALLOWED,
+            rawUrl = targetUrl,
+            isMainFrame = true,
+            method = method,
+        )
     }
 
     override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
         if (!isCurrentWebView(view)) return
-        observedTopLevelUrl.set(url)
-        val inPlaceTargetStart = pendingInPlaceClientAuth.get()?.let { pending ->
-            if (url == pending.authorized.target.toASCIIString()) {
-                pending
-            } else {
-                pendingInPlaceClientAuth.compareAndSet(pending, null)
-                null
-            }
-        }
-        val preconfirmedSourceStart = preconfirmedInPlaceSource.get()?.takeIf { preconfirmed ->
-            preconfirmed.navigationEpoch == currentNavigationEpoch() &&
-                url == preconfirmed.authorized.source.toASCIIString()
-        }
+        val (start, grants) = authObservation.beginPageStart { epoch -> selectPageStartGrants(view, url, epoch) }
         recordVeaAuthReturnDiagnostic(logger, url)
         logger.recordNavigationEvent(
             code = DiagnosticEventCode.PAGE_STARTED,
@@ -384,70 +381,113 @@ class JuntaWebViewClient(
             isMainFrame = true,
             method = UNKNOWN_METHOD,
         )
-        callbacks.onTopLevelNavigationStarted(url)
-        callbacks.onTopLevelUrlChanged(url)
-        preconfirmedSourceStart?.let { started ->
-            val current = preconfirmedInPlaceSource.get()
-            if (current != null &&
-                current.authorized == started.authorized &&
-                current.navigationEpoch == started.navigationEpoch &&
-                current.authorized.profileId == activeProfileId() &&
-                !current.authorized.isExpiredOrInvalid()
-            ) {
-                preconfirmedInPlaceSource.compareAndSet(
-                    current,
-                    current.copy(navigationEpoch = currentNavigationEpoch()),
-                )
+        try {
+            callbacks.onTopLevelNavigationStarted(url)
+            callbacks.onTopLevelUrlChanged(url)
+        } finally {
+            val profile = activeProfileId()
+            authObservation.finishPageStart(start) { epoch ->
+                rebindPageStartGrants(grants, epoch, profile)
+                clientAuthAuthorizer?.onTopLevelPageStarted(url, epoch)
             }
         }
-        inPlaceTargetStart?.let { pending ->
-            val current = pendingInPlaceClientAuth.get()
-            if (current === pending &&
-                pending.authorized.profileId == activeProfileId() &&
-                !pending.authorized.isExpiredOrInvalid()
-            ) {
-                pendingInPlaceClientAuth.compareAndSet(
-                    pending,
-                    pending.copy(navigationEpoch = currentNavigationEpoch()),
-                )
-            }
-        }
-        clientAuthAuthorizer?.onTopLevelPageStarted(url, currentNavigationEpoch())
     }
+
+    private fun selectPageStartGrants(view: WebView, url: String, epoch: Long): PageStartGrants {
+        observedTopLevelUrl.set(url)
+        grantDispatch.clear()
+        val pending = pendingInPlaceClientAuth.get()
+        val targetStart = pending?.takeIf {
+            it.owner === view && it.navigationEpoch == epoch && url == it.authorized.target.toASCIIString()
+        }
+        if (targetStart == null) pendingInPlaceClientAuth.compareAndSet(pending, null)
+        val preconfirmed = preconfirmedInPlaceSource.get()
+        val sourceStart = preconfirmed?.takeIf {
+            it.navigationEpoch == epoch && url == it.authorized.source.toASCIIString()
+        }
+        if (sourceStart == null) preconfirmedInPlaceSource.compareAndSet(preconfirmed, null)
+        return PageStartGrants(targetStart, sourceStart)
+    }
+
+    private fun rebindPageStartGrants(grants: PageStartGrants, epoch: Long, profile: ProfileId?) {
+        val pending = grants.pending
+        if (pending != null) {
+            val rebound = pending.copy(navigationEpoch = epoch, identity = pending.identity.transferred())
+                .takeIf { isLive(pending.authorized, profile) }
+            pendingInPlaceClientAuth.compareAndSet(pending, rebound)
+        }
+        val started = grants.preconfirmed
+        val current = preconfirmedInPlaceSource.get()
+        val sameSource = current != null && current.armToken === started?.armToken &&
+            current.navigationEpoch == started?.navigationEpoch
+        if (current != null && sameSource) {
+            val rebound = current.copy(navigationEpoch = epoch).takeIf { isLive(current.authorized, profile) }
+            preconfirmedInPlaceSource.compareAndSet(current, rebound)
+        }
+    }
+
+    private data class PageStartGrants(
+        val pending: PendingInPlaceClientAuth?,
+        val preconfirmed: PreconfirmedInPlaceSource?,
+    )
+
+    private fun isLive(authorized: AuthorizedClientAuthTarget, profile: ProfileId? = activeProfileId()): Boolean =
+        authorized.profileId == profile && !authorized.isExpiredOrInvalid()
+
+    internal fun clearPendingClientAuth() {
+        authObservation.invalidate {
+            grantDispatch.clear()
+            pendingInPlaceClientAuth.set(null)
+            preconfirmedInPlaceSource.set(null)
+            lastMainFrameRequest.set(null)
+            clientAuthAuthorizer?.invalidate()
+        }
+    }
+
+    internal fun hasPendingClientAuth(): Boolean =
+        pendingInPlaceClientAuth.get() != null || preconfirmedInPlaceSource.get() != null
 
     internal fun armConfirmedInPlaceClientAuth(
         authorized: AuthorizedClientAuthTarget,
         navigationEpoch: Long,
     ): Boolean {
-        if (authorized.policy.transitionMode !in CONFIRMED_IN_PLACE_TRANSITIONS ||
-            authorized.policy.requestMethod != HttpMethod.GET ||
-            authorized.isExpiredOrInvalid() ||
-            !authorized.policy.matchesSourceUrl(authorized.source)
-        ) {
-            return false
-        }
-        pendingInPlaceClientAuth.set(null)
-        preconfirmedInPlaceSource.set(
-            PreconfirmedInPlaceSource(authorized, navigationEpoch, sourceObserved = false),
-        )
-        return true
+        val observation = authObservation.begin()
+        val eligiblePolicy = authorized.policy.transitionMode in CONFIRMED_IN_PLACE_TRANSITIONS &&
+            authorized.policy.requestMethod == HttpMethod.GET
+        val liveSource = isLive(authorized) && authorized.policy.matchesSourceUrl(authorized.source)
+        val eligibleSource = eligiblePolicy && liveSource
+        if (!eligibleSource || observation == null || navigationEpoch != observation.epoch) return false
+        return authObservation.ifCurrent(observation) {
+            grantDispatch.clear()
+            pendingInPlaceClientAuth.set(null)
+            lastMainFrameRequest.set(null)
+            clientAuthAuthorizer?.invalidate()
+            preconfirmedInPlaceSource.set(
+                PreconfirmedInPlaceSource(authorized, navigationEpoch, sourceObserved = false),
+            )
+            true
+        } == true
     }
 
     override fun onReceivedClientCertRequest(view: WebView, request: ClientCertRequest) {
-        if (!isCurrentWebView(view)) {
+        val claimed = grantLifecycle.claim(view) { isCurrentWebView(view) }
+        if (claimed == null) request.ignore() else deliverClientCertChallenge(view, request, claimed)
+    }
+
+    // Chromium and certificate/UI callbacks run outside the epoch monitor.
+    private fun deliverClientCertChallenge(view: WebView, request: ClientCertRequest, claimed: ClaimedChallenge) {
+        val pending = claimed.reserved?.grant
+        val fallbackStage = claimed.fallbackStage
+            ?: inPlaceFallbackStage(pending, request, currentNavigationEpoch(), activeProfileId())
+        val ownerMatches = isCurrentWebView(view) && (pending == null || pending.owner === view)
+        if (!grantLifecycle.take(claimed, ownerMatches)) {
             request.ignore()
-            return
-        }
-        val pending = pendingInPlaceClientAuth.getAndSet(null)
-        val fallbackStage = inPlaceFallbackStage(pending, request)
-        if (fallbackStage != null) {
+        } else if (fallbackStage != null) {
             logger.recordPortalCallback(stage = fallbackStage, host = request.host)
-            // This is a real platform TLS challenge, not permission inferred
-            // from a navigation recipe. The optional delegate requires consent.
             onInteractiveClientAuthChallenge(view, request)
-            return
+        } else {
+            onInPlaceClientAuthChallenge(checkNotNull(pending).authorized, request, claimed.entry.epoch)
         }
-        onInPlaceClientAuthChallenge(checkNotNull(pending).authorized, request)
     }
 
     override fun onPageCommitVisible(view: WebView, url: String) {
@@ -509,47 +549,52 @@ class JuntaWebViewClient(
         view: WebView,
         request: WebResourceRequest,
     ): WebResourceResponse? {
-        if (!isCurrentWebView(view)) return null
-        if (request.isForMainFrame) {
-            val preconfirmed = preconfirmedInPlaceSource.get()
-            if (preconfirmed != null &&
-                preconfirmed.navigationEpoch == currentNavigationEpoch() &&
-                request.method.equals(GET_METHOD, ignoreCase = true)
-            ) {
-                val requestUri = strictClientAuthHttpsUri(request.url.toString())
-                if (requestUri == preconfirmed.authorized.source) {
-                    preconfirmedInPlaceSource.compareAndSet(
-                        preconfirmed,
-                        preconfirmed.copy(sourceObserved = true),
-                    )
-                }
-            }
-            recordVeaAuthReturnDiagnostic(logger, request.url.toString())
-            // Any other main-frame request (e.g. a POST) replaces the source: its redirect must not borrow a GET.
-            lastMainFrameRequest.set(
-                MainFrameRequest(request.url.toString(), currentNavigationEpoch())
-                    .takeIf { request.method.equals(GET_METHOD, ignoreCase = true) },
-            )
+        val (entry, initial) = authObservation.capture(grantLifecycle::select)
+        val eligible = isCurrentWebView(view) && request.isForMainFrame
+        val (observation, selected) = authObservation.begin(entry, eligible, grantLifecycle::select)
+        if (!eligible) return null
+        val targetUrl = request.url.toString()
+        val method = request.method
+        revokeSelectedGet(view, targetUrl, method, selected ?: initial)
+        if (observation != null) {
+            recordVeaAuthReturnDiagnostic(logger, targetUrl)
             logger.recordNavigationEvent(
                 code = DiagnosticEventCode.NETWORK_REQUEST,
-                rawUrl = request.url.toString(),
+                rawUrl = targetUrl,
                 isMainFrame = true,
-                method = request.method,
+                method = method,
             )
-            clientAuthAuthorizer?.observeTopLevelResourceRequest(
-                activeProfileId = activeProfileId(),
-                currentUrl = observedTopLevelUrl.get(),
-                targetUrl = request.url.toString(),
-                method = request.method,
-                currentEpoch = currentNavigationEpoch(),
-                isMainFrameRequest = true,
-            )?.let { authorized ->
-                pendingInPlaceClientAuth.set(
-                    PendingInPlaceClientAuth(authorized, currentNavigationEpoch()),
-                )
+            val profile = activeProfileId()
+            authObservation.ifCurrent(observation) {
+                observeMainFrameRequest(view, observation, targetUrl, method, profile)
             }
         }
         return null
+    }
+
+    private fun observeMainFrameRequest(
+        view: WebView,
+        observation: ClientAuthObservationGuard.Snapshot,
+        targetUrl: String,
+        method: String,
+        profileId: ProfileId?,
+    ) {
+        val preconfirmed = preconfirmedInPlaceSource.get()
+        val isGet = method.equals(GET_METHOD, ignoreCase = true)
+        val sourceMatches = isGet && strictClientAuthHttpsUri(targetUrl) == preconfirmed?.authorized?.source
+        if (preconfirmed != null && preconfirmed.navigationEpoch == observation.epoch && sourceMatches) {
+            preconfirmedInPlaceSource.compareAndSet(preconfirmed, preconfirmed.copy(sourceObserved = true))
+        }
+        // A POST replaces the GET source rather than lending its authority to a redirect.
+        lastMainFrameRequest.set(MainFrameRequest(targetUrl, observation.epoch).takeIf { isGet })
+        clientAuthAuthorizer?.observeTopLevelResourceRequest(
+            activeProfileId = profileId,
+            currentUrl = observedTopLevelUrl.get(),
+            targetUrl = targetUrl,
+            method = method,
+            currentEpoch = observation.epoch,
+            isMainFrameRequest = true,
+        )?.let { grantLifecycle.publish(view, observation, it) }
     }
 
     // WebView reports a server redirect without its origin URL. Before any page commits, the redirecting
@@ -558,8 +603,6 @@ class JuntaWebViewClient(
         if (!isModernMainFrame || !isRedirect) return null
         return lastMainFrameRequest.get()?.takeIf { it.navigationEpoch == currentNavigationEpoch() }?.url
     }
-
-    private data class MainFrameRequest(val url: String, val navigationEpoch: Long)
 
     override fun onReceivedSslError(
         view: WebView,
@@ -598,23 +641,20 @@ class JuntaWebViewClient(
         request: WebResourceRequest,
         error: WebResourceError,
     ) {
-        if (!request.isForMainFrame || !isCurrentWebView(view)) return
-
+        // A main-frame failure is retirement, not a benign duplicate observation.
+        val (observation, _) = authObservation.begin(
+            authObservation.capture(), request.isForMainFrame && isCurrentWebView(view), grantDispatch::clear,
+        )
+        if (observation == null) return
         val pending = pendingInPlaceClientAuth.get()
-        val retryablePreTlsTimeout =
-            (error.errorCode == ERROR_TIMEOUT ||
-                error.description.toString() == CHROMIUM_CONNECTION_TIMED_OUT) &&
-                pending?.wasPreconfirmedByUser == true &&
-                pending.navigationEpoch == currentNavigationEpoch() &&
-                pending.authorized.profileId == activeProfileId() &&
-                request.url.toString() == pending.authorized.target.toASCIIString()
-        if (retryablePreTlsTimeout &&
+        if (isRetryablePreTlsTimeout(request, error, pending) &&
             pending != null &&
-            pendingInPlaceClientAuth.compareAndSet(pending, null)
+            authObservation.ifCurrent(observation) { pendingInPlaceClientAuth.compareAndSet(pending, null) } == true
         ) {
-            val handled = runCatching {
-                onPreconfirmedClientAuthNetworkTimeout(pending.authorized)
-            }.getOrDefault(false)
+            val handled = isCurrentWebView(view) && authObservation.isCurrent(observation) &&
+                runCatching {
+                    onPreconfirmedClientAuthNetworkTimeout(pending.authorized, observation.epoch)
+                }.getOrDefault(false)
             if (handled) {
                 logger.recordPortalCallback(
                     stage = "client-auth-pre-tls-timeout-retry",
@@ -626,12 +666,25 @@ class JuntaWebViewClient(
             request.url.toString() == pending.authorized.target.toASCIIString()
         ) {
             // A failed main-frame target must never retain a usable client-cert grant.
-            pendingInPlaceClientAuth.compareAndSet(pending, null)
+            authObservation.ifCurrent(observation) { pendingInPlaceClientAuth.compareAndSet(pending, null) }
         }
 
         logger.recordBrowserEvent(DiagnosticEventCode.NETWORK_ERROR)
         callbacks.onBrowserError(BrowserErrorCode.NETWORK_ERROR)
     }
+
+    // Retrying restarts a GET flow; never replay a failed non-GET request.
+    private fun isRetryablePreTlsTimeout(
+        request: WebResourceRequest,
+        error: WebResourceError,
+        pending: PendingInPlaceClientAuth?,
+    ): Boolean = request.method.equals(GET_METHOD, ignoreCase = true) &&
+        (error.errorCode == ERROR_TIMEOUT ||
+            error.description.toString() == CHROMIUM_CONNECTION_TIMED_OUT) &&
+        pending?.wasPreconfirmedByUser == true &&
+        pending.navigationEpoch == currentNavigationEpoch() &&
+        pending.authorized.profileId == activeProfileId() &&
+        request.url.toString() == pending.authorized.target.toASCIIString()
 
     override fun onReceivedHttpError(
         view: WebView,
@@ -659,29 +712,8 @@ class JuntaWebViewClient(
         false
     }
 
-    // Names the first reason an in-place grant cannot answer this challenge; null when it can.
-    private fun inPlaceFallbackStage(pending: PendingInPlaceClientAuth?, request: ClientCertRequest): String? {
-        if (pending == null) return "client-auth-fallback-no-pending"
-        val authorized = pending.authorized
-        val nowNanos = MonotonicSecurityTime.nowNanos()
-        return when {
-            pending.navigationEpoch != currentNavigationEpoch() -> "client-auth-fallback-epoch"
-            authorized.profileId != activeProfileId() -> "client-auth-fallback-profile"
-            authorized.isExpiredOrInvalid(nowNanos) -> {
-                val elapsedSeconds = (nowNanos - authorized.observedAtMonotonicNanos) / NANOS_PER_SECOND
-                val bucket = EXPIRED_FALLBACK_BUCKETS.firstOrNull { elapsedSeconds < it.first }?.second ?: "gt60s"
-                "client-auth-fallback-expired-$bucket"
-            }
-            !request.host.equals(authorized.target.host, ignoreCase = true) -> "client-auth-fallback-host"
-            request.port != authorized.policy.requestPort -> "client-auth-fallback-port"
-            else -> null
-        }
-    }
-
     private companion object {
         const val HTTP_ERROR_START = 400
-        const val NANOS_PER_SECOND = 1_000_000_000L
-        val EXPIRED_FALLBACK_BUCKETS = listOf(15L to "lt15s", 30L to "15-30s", 60L to "30-60s")
         const val CHROMIUM_CONNECTION_TIMED_OUT = "net::ERR_CONNECTION_TIMED_OUT"
         const val BLANK_DOCUMENT_RESULT = "blank"
         const val BLANK_DOCUMENT_SETTLE_MILLIS = 3_000L
@@ -694,17 +726,177 @@ class JuntaWebViewClient(
     }
 }
 
+private data class MainFrameRequest(val url: String, val navigationEpoch: Long)
+
+private data class MethodRevocation(
+    val grants: List<PendingInPlaceClientAuth>,
+    val redirect: MainFrameRequest?,
+)
+
+private class ClaimedChallenge(
+    val entry: ClientAuthObservationGuard.Entry,
+    val reserved: ReservedGrant?,
+    val fallbackStage: String? = null,
+)
+
+private class ClientAuthGrantLifecycle(
+    private val guard: ClientAuthObservationGuard,
+    private val pending: AtomicReference<PendingInPlaceClientAuth?>,
+    private val dispatch: ClientAuthObservationGuard.Dispatch<PendingInPlaceClientAuth>,
+    private val redirect: AtomicReference<MainFrameRequest?>,
+) {
+    // Called only inside ifCurrent, including the authorizer's consume transaction.
+    fun publish(
+        view: WebView,
+        observation: ClientAuthObservationGuard.Snapshot,
+        authorized: AuthorizedClientAuthTarget,
+    ) {
+        // An identical continuation can be reported again while the TLS callback
+        // is claiming it. Preserve its identity instead of publishing a replay.
+        val existing = dispatch.selected() ?: pending.get()
+        if (existing?.matchesPublication(view, authorized, observation.epoch) != true) {
+            dispatch.clear()
+            pending.set(PendingInPlaceClientAuth(view, authorized, observation.epoch))
+        }
+    }
+
+    // Owner probes are external. Validate them before each monitor entry;
+    // owner retirement invalidates admission under the shared epoch monitor.
+    fun claim(view: WebView, isActive: () -> Boolean): ClaimedChallenge? {
+        val (entry, selected) = guard.capture(pending::get)
+        val claim = guard.admission.beginClaim(entry, isActive()) ?: return null
+        return if (isActive()) reserveClaim(view, claim, selected) else null
+    }
+
+    // Claim exactly the selected pending identity; replacement or revocation is
+    // not a benign revision. Selection, consumption and reservation are atomic.
+    private fun reserveClaim(
+        view: WebView,
+        entry: ClientAuthObservationGuard.Entry,
+        selected: PendingInPlaceClientAuth?,
+    ): ClaimedChallenge? = guard.admission.ifCurrent(entry) {
+        when {
+            pending.get() !== selected -> null
+            selected == null -> ClaimedChallenge(entry, null)
+            selected.owner !== view -> null
+            selected.navigationEpoch != entry.epoch -> {
+                // A stale grant cannot be reserved. Retire it without blocking
+                // independent consent for a fresh challenge in the current epoch.
+                pending.set(null)
+                ClaimedChallenge(entry, null, "client-auth-fallback-epoch")
+            }
+            else -> {
+                pending.set(null)
+                dispatch.reserveClaim(entry, selected)?.let { ClaimedChallenge(entry, it) }
+            }
+        }
+    }
+
+    fun take(claimed: ClaimedChallenge, ownerMatches: Boolean): Boolean {
+        val reserved = claimed.reserved
+        return if (reserved == null) {
+            ownerMatches && guard.admission.isCurrent(claimed.entry)
+        } else {
+            dispatch.take(reserved) != null && ownerMatches
+        }
+    }
+
+    // Selection follows the same GET identity from publication into claim.
+    fun select() = MethodRevocation(
+        listOfNotNull(pending.get(), dispatch.selected())
+            .filter { it.authorized.policy.requestMethod == HttpMethod.GET },
+        redirect.get(),
+    )
+
+    // A non-GET callback may outlive its publication snapshot; it can only
+    // revoke the selected grant or its immediate page-start successor.
+    fun revoke(view: WebView, targetUrl: String, selected: MethodRevocation) {
+        val target = strictClientAuthHttpsUri(targetUrl)
+        guard.revokeSelected {
+            redirect.compareAndSet(selected.redirect, null)
+            val live = pending.get()
+            if (live != null && selected.grants.any { live.matchesRevocation(it, view, target) }) {
+                pending.compareAndSet(live, null)
+            }
+            dispatch.cancelIf { reserved -> selected.grants.any { reserved.matchesRevocation(it, view, target) } }
+        }
+    }
+
+    // Unlike ordinary intercepts, a distinct explicit main-frame navigation
+    // supersedes the reserved action. An exact duplicate retains its authority.
+    fun retireForNavigation(
+        view: WebView,
+        targetUrl: String,
+        method: String,
+        observation: ClientAuthObservationGuard.Snapshot,
+    ) {
+        val target = strictClientAuthHttpsUri(targetUrl)
+        guard.ifCurrent(observation) {
+            dispatch.cancelIf {
+                it.owner !== view || it.authorized.target != target ||
+                    !method.equals(it.authorized.policy.requestMethod.name, ignoreCase = true)
+            }
+        }
+    }
+}
+
 private data class PreconfirmedInPlaceSource(
     val authorized: AuthorizedClientAuthTarget,
     val navigationEpoch: Long,
     val sourceObserved: Boolean,
+    val armToken: Any = Any(),
 )
 
+private typealias ReservedGrant = ClientAuthObservationGuard.Dispatch.Reservation<PendingInPlaceClientAuth>
+
 private data class PendingInPlaceClientAuth(
+    val owner: WebView,
     val authorized: AuthorizedClientAuthTarget,
     val navigationEpoch: Long,
     val wasPreconfirmedByUser: Boolean = false,
+    val identity: ClientAuthGrantIdentity = ClientAuthGrantIdentity(),
+) {
+    fun matchesPublication(view: WebView, target: AuthorizedClientAuthTarget, epoch: Long): Boolean =
+        owner === view && authorized == target && navigationEpoch == epoch
+
+    fun matchesRevocation(selected: PendingInPlaceClientAuth, view: WebView, target: URI?): Boolean =
+        owner === view && identity.matches(selected.identity) && authorized.target == target
+}
+
+private const val NANOS_PER_SECOND = 1_000_000_000L
+private const val FALLBACK_SHORT_SECONDS = 15L
+private const val FALLBACK_MEDIUM_SECONDS = 30L
+private const val FALLBACK_LONG_SECONDS = 60L
+private val EXPIRED_FALLBACK_BUCKETS = listOf(
+    FALLBACK_SHORT_SECONDS to "lt15s",
+    FALLBACK_MEDIUM_SECONDS to "15-30s",
+    FALLBACK_LONG_SECONDS to "30-60s",
 )
+
+// Names the first reason an in-place grant cannot answer this challenge; null when it can.
+private fun inPlaceFallbackStage(
+    pending: PendingInPlaceClientAuth?,
+    request: ClientCertRequest,
+    epoch: Long,
+    profile: ProfileId?,
+): String? {
+    if (pending == null) return "client-auth-fallback-no-pending"
+    val authorized = pending.authorized
+    val nowNanos = MonotonicSecurityTime.nowNanos()
+    return when {
+        pending.navigationEpoch != epoch -> "client-auth-fallback-epoch"
+        authorized.profileId != profile -> "client-auth-fallback-profile"
+        authorized.isExpiredOrInvalid(nowNanos) -> {
+            val elapsedSeconds = (nowNanos - authorized.observedAtMonotonicNanos) / NANOS_PER_SECOND
+            val bucket = EXPIRED_FALLBACK_BUCKETS.firstOrNull { elapsedSeconds < it.first }?.second ?: "gt60s"
+            "client-auth-fallback-expired-$bucket"
+        }
+        !request.host.equals(authorized.target.host, ignoreCase = true) -> "client-auth-fallback-host"
+        request.port != authorized.policy.requestPort -> "client-auth-fallback-port"
+        else -> null
+    }
+}
+
 
 private val BLANK_DOCUMENT_PROBE = """
     (() => {
