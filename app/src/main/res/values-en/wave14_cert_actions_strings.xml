@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave14_cert_delete_title">Remove the saved key?</string>
+    <string name="wave14_cert_delete_body">This removes only the key stored in this app. Your original .p12 or .pfx file will not be deleted. Keep the file so you can import it again.</string>
+    <string name="wave14_cert_delete_action">Remove</string>
+    <string name="wave14_cert_expired_hint">This certificate has expired. Choose a current certificate or ask the issuer about renewal.</string>
+    <string name="wave14_cert_not_yet_hint">This certificate is not valid yet. Check the date on your phone or choose one that is already valid.</string>
+    <string name="wave14_cert_key_hint">This portal does not accept that key type for this sign-in. Choose a different certificate.</string>
+    <string name="wave14_cert_login_hint">This certificate cannot be used to sign in here. Choose one that allows sign-in.</string>
+    <string name="wave14_cert_sign_hint">This certificate does not allow the signature the portal needs. Choose one that does.</string>
+    <string name="wave14_cert_issuer_hint">Choose a certificate from an issuer that this portal accepts.</string>
+    <string name="wave14_cert_unreadable_hint">The certificate details could not be checked. Try another copy or choose a different certificate.</string>
+</resources>
