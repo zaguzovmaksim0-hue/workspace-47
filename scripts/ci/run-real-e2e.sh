@@ -61,10 +61,13 @@ progress() {
     "${REAL_E2E_SHARD_INDEX:-?}" "$index/$total" "$portal_id" "$stage" "$elapsed"
 }
 
+fixture_cleanup_needed=false
 cleanup() {
   unset REAL_E2E_CERT_P12_B64 REAL_E2E_CERT_PASSWORD || true
   rm -f "$INSTRUMENT_OUTPUT" "$GUEST_LOG" || true
-  adb_bounded shell run-as "$PACKAGE_NAME" rm -rf "$FIXTURE_DIR" >/dev/null 2>&1 || true
+  if [[ "$fixture_cleanup_needed" == true ]]; then
+    adb_bounded shell run-as "$PACKAGE_NAME" rm -rf "$FIXTURE_DIR" >/dev/null 2>&1 || true
+  fi
 }
 trap cleanup EXIT INT TERM
 
@@ -207,7 +210,7 @@ write_synthetic_result() {
     --portal "$portal_id" \
     --output "$result_file" \
     --reason "$reason"
-  "$REPORT_HELPER" validate-result --result "$result_file" --portal "$portal_id"
+  "$REPORT_HELPER" validate-result --result "$result_file" --portal "$portal_id" --catalog "$CATALOG_FILE"
 }
 
 # Device clock (epoch seconds) marking where this portal's guest crash records begin.
@@ -237,9 +240,7 @@ describe_guest_crashes() {
 }
 
 main() {
-  [[ -f "$QA_APK" && -f "$TEST_APK" && -f "$CATALOG_FILE" && -x "$REPORT_HELPER" ]]
-  command -v adb >/dev/null
-  command -v timeout >/dev/null
+  [[ -f "$CATALOG_FILE" && -x "$REPORT_HELPER" ]]
 
   local shard_index="${REAL_E2E_SHARD_INDEX:-}"
   local shard_total="${REAL_E2E_SHARD_TOTAL:-}"
@@ -252,13 +253,21 @@ main() {
   mkdir -p "$RESULTS_DIR" "$LOGS_DIR"
   : >"$PROGRESS_PATH"
   progress SELECT_START
-  mapfile -t portal_ids < <(
-    "$REPORT_HELPER" select \
-      --catalog "$CATALOG_FILE" \
-      --portal "${PORTAL_ID_FILTER:-}" \
-      --shard-index "$shard_index" \
-      --shard-total "$shard_total"
-  )
+  local selected profiled
+  local -a portal_ids=()
+  selected="$("$REPORT_HELPER" select \
+    --catalog "$CATALOG_FILE" \
+    --portal "${PORTAL_ID_FILTER:-}" \
+    --shard-index "$shard_index" \
+    --shard-total "$shard_total")"
+  profiled="$("$REPORT_HELPER" select --profiled-only \
+    --catalog "$CATALOG_FILE" \
+    --portal "${PORTAL_ID_FILTER:-}" \
+    --shard-index "$shard_index" \
+    --shard-total "$shard_total")"
+  if [[ -n "$selected" ]]; then
+    mapfile -t portal_ids <<<"$selected"
+  fi
   printf 'REAL_E2E shard %s/%s selected %d catalog portal(s).\n' \
     "$((shard_index + 1))" "$shard_total" "${#portal_ids[@]}"
   progress SELECT_DONE - 0 "${#portal_ids[@]}"
@@ -275,18 +284,24 @@ main() {
     return 0
   fi
 
-  require_secret REAL_E2E_CERT_P12_B64
-  require_secret REAL_E2E_CERT_PASSWORD
-  progress INSTALL_QA_START - 0 "${#portal_ids[@]}"
-  adb_install_bounded "$QA_APK" >/dev/null
-  progress INSTALL_QA_DONE - 0 "${#portal_ids[@]}"
-  progress INSTALL_TEST_START - 0 "${#portal_ids[@]}"
-  adb_install_bounded "$TEST_APK" >/dev/null
-  progress INSTALL_TEST_DONE - 0 "${#portal_ids[@]}"
-  prepare_device "${#portal_ids[@]}"
-  progress STAGE_FIXTURE_START - 0 "${#portal_ids[@]}"
-  stage_fixture "${#portal_ids[@]}"
-  progress STAGE_FIXTURE_DONE - 0 "${#portal_ids[@]}"
+  if [[ -n "$profiled" ]]; then
+    [[ -f "$QA_APK" && -f "$TEST_APK" ]]
+    command -v adb >/dev/null
+    command -v timeout >/dev/null
+    require_secret REAL_E2E_CERT_P12_B64
+    require_secret REAL_E2E_CERT_PASSWORD
+    progress INSTALL_QA_START - 0 "${#portal_ids[@]}"
+    adb_install_bounded "$QA_APK" >/dev/null
+    progress INSTALL_QA_DONE - 0 "${#portal_ids[@]}"
+    progress INSTALL_TEST_START - 0 "${#portal_ids[@]}"
+    adb_install_bounded "$TEST_APK" >/dev/null
+    progress INSTALL_TEST_DONE - 0 "${#portal_ids[@]}"
+    prepare_device "${#portal_ids[@]}"
+    fixture_cleanup_needed=true
+    progress STAGE_FIXTURE_START - 0 "${#portal_ids[@]}"
+    stage_fixture "${#portal_ids[@]}"
+    progress STAGE_FIXTURE_DONE - 0 "${#portal_ids[@]}"
+  fi
 
   local deep_arg="${REAL_E2E_DEEP_AUTH_SIGNING:-true}"
   [[ "$deep_arg" == true || "$deep_arg" == false ]] || {
@@ -302,6 +317,13 @@ main() {
     progress PORTAL_START "$portal_id" "$index" "${#portal_ids[@]}"
     result_file="$RESULTS_DIR/$portal_id.json"
     navigation_file="$LOGS_DIR/$portal_id.log"
+    if ! grep -Fxq -- "$portal_id" <<<"$profiled"; then
+      write_synthetic_result "$portal_id" "$result_file" CATALOG_ONLY
+      "$REPORT_HELPER" describe-result --result "$result_file" --portal "$portal_id"
+      : >"$navigation_file"
+      progress PORTAL_DONE "$portal_id" "$index" "${#portal_ids[@]}"
+      continue
+    fi
     if [[ "$device_available" != true ]]; then
       write_synthetic_result "$portal_id" "$result_file" EMULATOR_LOST
       "$REPORT_HELPER" describe-result --result "$result_file" --portal "$portal_id"
@@ -346,7 +368,7 @@ main() {
     if [[ "$device_lost" == true ]]; then
       write_synthetic_result "$portal_id" "$result_file" EMULATOR_LOST
     elif ! adb_bounded exec-out run-as "$PACKAGE_NAME" cat "$RESULT_PATH" >"$result_file" 2>/dev/null || \
-       ! "$REPORT_HELPER" validate-result --result "$result_file" --portal "$portal_id"; then
+       ! "$REPORT_HELPER" validate-result --result "$result_file" --portal "$portal_id" --catalog "$CATALOG_FILE"; then
       if [[ $status -eq 124 ]]; then reason=TIMEOUT; else reason=RESULT_MISSING; fi
       write_synthetic_result "$portal_id" "$result_file" "$reason"
     fi

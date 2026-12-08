@@ -650,6 +650,19 @@ class RealE2ePolicyTest(unittest.TestCase):
         self.assertIn('"PASSWORD_MISSING"', source)
         self.assertIn("safeInfrastructureCode(throwable, probeStage)", source)
 
+    def test_direct_profileless_probe_reports_before_any_certificate_or_browser_access(self) -> None:
+        source = self.read(ROOT / "app/src/androidTest/java/dev/junta/firmamobile/RealE2eInstrumentedTest.kt")
+        probe = source.split("fun probeOneCatalogPortalWithRealCertificate()", 1)[1].split(
+            "private fun enterCatalog", 1)[0]
+        self.assertIn("val profileId = entry.profileId?.value", probe)
+        self.assertNotIn("requireNotNull(entry.profileId)", probe)
+        self.assertLess(probe.index("try {"), probe.index("if (profileId == null)"))
+        self.assertLess(probe.index("ProbeClassification.CATALOG_ONLY"), probe.index("require(certificateFile.isFile)"))
+        self.assertLess(probe.index("ProbeClassification.CATALOG_ONLY"), probe.index("resetBrowserState()"))
+        self.assertIn("return", probe.split("if (profileId == null) {", 1)[1].split("}", 1)[0])
+        self.assertIn("writeResult(result)", probe.split("finally {", 1)[1])
+        self.assertIn('.put("profileId", result.profileId ?: JSONObject.NULL)', source)
+
     def test_runner_streams_credentials_without_remote_shell_redirection(self) -> None:
         runner = self.read(RUNNER)
         self.assertIn('adb_bounded shell run-as "$PACKAGE_NAME" mkdir -p "$FIXTURE_DIR"', runner)
