@@ -7,6 +7,7 @@ import com.tom_roush.pdfbox.pdmodel.interactive.digitalsignature.PDSignature
 import com.tom_roush.pdfbox.pdmodel.interactive.digitalsignature.SignatureOptions
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
+import java.io.InputStream
 import java.security.Provider
 import java.security.cert.X509Certificate
 import java.time.Clock
@@ -87,8 +88,9 @@ open class MiniAppletPadesAdapter internal constructor(
             preSign.close()
             return ProtocolCompletionResult.Failure(SigningErrorCode.UNSUPPORTED_PROTOCOL)
         }
-        val state = preSign.consumeState(request) as? MiniAppletPadesState
-        if (state == null) {
+        val state = preSign.consumeState(request)
+        if (state !is MiniAppletPadesState) {
+            state?.close()
             localSignature.close()
             return ProtocolCompletionResult.Failure(SigningErrorCode.PROTOCOL_FAILED)
         }
@@ -143,7 +145,7 @@ open class MiniAppletPadesAdapter internal constructor(
             throw error
         }
         var options: SignatureOptions? = null
-        var output: ClearingByteArrayOutputStream? = null
+        var output: BoundedPadesBuffer? = null
         var detachedContent: ByteArray? = null
         var material: CadesPreSignMaterial? = null
         try {
@@ -161,12 +163,10 @@ open class MiniAppletPadesAdapter internal constructor(
                 setPreferredSignatureSize(PREFERRED_SIGNATURE_BYTES)
             }
             document.addSignature(signature, options)
-            output = ClearingByteArrayOutputStream()
+            output = BoundedPadesBuffer(MAX_OUTPUT_PDF_BYTES)
             val external = document.saveIncrementalForExternalSigning(output)
             detachedContent = external.content.use { stream ->
-                val bytes = stream.readBytes()
-                require(bytes.isNotEmpty() && bytes.size <= MAX_BYTE_RANGE_BYTES)
-                bytes
+                readPadesContent(stream, MAX_BYTE_RANGE_BYTES)
             }
             material = CadesDetachedCodec.createPreSign(
                 content = detachedContent,
@@ -180,16 +180,10 @@ open class MiniAppletPadesAdapter internal constructor(
             detachedContent.fill(0)
             detachedContent = null
             val state = MiniAppletPadesState(
-                document = document,
-                sourcePdf = sourcePdf,
-                signatureOptions = options,
+                resources = MiniAppletPdfResources(document, options, sourcePdf),
                 externalSigningSupport = external,
                 output = output,
-                placeholderCms = material.placeholderCms,
-                detachedContent = material.detachedContent,
-                signingCertificateFingerprint = material.signingCertificateFingerprint,
-                signedAttributes = material.signedAttributes,
-                expectedContentBytes = material.detachedContent.size,
+                material = material,
                 initialSignatureCount = initialSignatureCount,
             )
             options = null
@@ -257,24 +251,31 @@ open class MiniAppletPadesAdapter internal constructor(
     }
 }
 
-private class MiniAppletPadesState(
+private class MiniAppletPdfResources(
     private val document: PDDocument,
-    sourcePdf: ByteArray,
-    private val signatureOptions: SignatureOptions,
+    private val options: SignatureOptions,
+    private var sourcePdf: ByteArray,
+) {
+    fun close() {
+        runCatching { options.close() }
+        runCatching { document.close() }
+        sourcePdf.fill(0)
+        sourcePdf = ByteArray(0)
+    }
+}
+
+private class MiniAppletPadesState(
+    private val resources: MiniAppletPdfResources,
     val externalSigningSupport: ExternalSigningSupport,
-    private val output: ClearingByteArrayOutputStream,
-    placeholderCms: ByteArray,
-    detachedContent: ByteArray,
-    signingCertificateFingerprint: ByteArray,
-    signedAttributes: ByteArray,
-    val expectedContentBytes: Int,
+    private val output: BoundedPadesBuffer,
+    material: CadesPreSignMaterial,
     val initialSignatureCount: Int,
 ) : PreSignState {
-    private var sourcePdf = sourcePdf
-    private var placeholder = placeholderCms
-    private var content = detachedContent
-    private var fingerprint = signingCertificateFingerprint
-    private var attributes = signedAttributes
+    val expectedContentBytes = material.detachedContent.size
+    private var placeholder = material.placeholderCms
+    private var content = material.detachedContent
+    private var fingerprint = material.signingCertificateFingerprint
+    private var attributes = material.signedAttributes
     private var closed = false
 
     fun signedAttributes(): ByteArray = check(!closed).let { attributes.copyOf() }
@@ -296,16 +297,44 @@ private class MiniAppletPadesState(
         fingerprint = ByteArray(0)
         attributes = ByteArray(0)
         output.clear()
-        runCatching { signatureOptions.close() }
-        runCatching { document.close() }
-        sourcePdf.fill(0)
-        sourcePdf = ByteArray(0)
+        resources.close()
     }
 }
 
-private class ClearingByteArrayOutputStream : ByteArrayOutputStream() {
+/** Reject the whole write before allocating or altering the retained prefix. */
+internal class BoundedPadesBuffer(private val limit: Int) : ByteArrayOutputStream() {
+    init { require(limit > 0) }
+
+    override fun write(value: Int) {
+        require(count < limit)
+        super.write(value)
+    }
+
+    override fun write(bytes: ByteArray, offset: Int, length: Int) {
+        require(length in 0..(limit - count))
+        super.write(bytes, offset, length)
+    }
+
     fun clear() {
         buf.fill(0)
         reset()
+    }
+}
+
+internal fun readPadesContent(input: InputStream, limit: Int): ByteArray {
+    val result = BoundedPadesBuffer(limit)
+    val chunk = ByteArray(DEFAULT_BUFFER_SIZE)
+    try {
+        var count = input.read(chunk)
+        while (count != -1) {
+            require(count > 0)
+            result.write(chunk, 0, count)
+            count = input.read(chunk)
+        }
+        require(result.size() > 0)
+        return result.toByteArray()
+    } finally {
+        chunk.fill(0)
+        result.clear()
     }
 }
