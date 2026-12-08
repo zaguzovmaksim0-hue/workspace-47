@@ -109,6 +109,7 @@ class OfflinePadesVerifierTest {
             policy: org.bouncycastle.asn1.ASN1Encodable? = null,
             signingKey: java.security.KeyPair = key,
             signatureAlgorithm: String = "SHA256withRSA",
+            assertions: PadesCmsFixtureAssertions = PadesCmsFixtureAssertions(),
         ): ByteArray {
             val certificate = if (signingKey === key) this.certificate else {
                 val name = X500Name("CN=Synthetic PDF EC signer")
@@ -142,6 +143,7 @@ class OfflinePadesVerifierTest {
                     )
                     val attributes = org.bouncycastle.asn1.ASN1EncodableVector().apply {
                         add(binding)
+                        assertions.addTo(this, certificate)
                         policy?.let {
                             add(org.bouncycastle.asn1.cms.Attribute(
                                 org.bouncycastle.asn1.pkcs.PKCSObjectIdentifiers.id_aa_ets_sigPolicyId,

@@ -52,7 +52,8 @@ internal object OfflineCmsSigningCertificatePolicy {
         val hash = requireNotNull(fields.getObjectAt(hashIndex).toASN1Primitive() as? ASN1OctetString) {
             "Invalid ESS certificate hash"
         }
-        validateHash(hash.getOctets(), certificate, digestOid)
+        val digest = requireNotNull(OfflineCmsAlgorithmPolicy.digestName(digestOid)) { "Invalid ESS digest" }
+        validateHash(hash.getOctets(), certificate, digest)
         if (fields.size() == hashIndex + 2) {
             validateIssuerSerial(sequence(fields.getObjectAt(hashIndex + 1)), certificate)
         }
@@ -70,8 +71,13 @@ internal object OfflineCmsSigningCertificatePolicy {
         return oid
     }
 
-    private fun validateHash(hash: ByteArray, certificate: X509CertificateHolder, digestOid: String) {
-        val name = requireNotNull(OfflineCmsAlgorithmPolicy.digestName(digestOid)) { "Invalid ESS digest" }
+    // SHA-1 identifies legacy certificates only; this never enables a document-signature algorithm.
+    fun validateLegacyLeaf(hash: ByteArray, issuerSerial: ASN1Sequence?, certificate: X509CertificateHolder) {
+        validateHash(hash, certificate, "SHA-1")
+        if (issuerSerial != null) validateIssuerSerial(issuerSerial, certificate)
+    }
+
+    private fun validateHash(hash: ByteArray, certificate: X509CertificateHolder, name: String) {
         val digest = MessageDigest.getInstance(name, BundledBouncyCastle.provider)
         require(hash.size == digest.digestLength) { "Invalid ESS certificate hash length" }
         val encoded = certificate.toASN1Structure().getEncoded(ASN1Encoding.DER)
