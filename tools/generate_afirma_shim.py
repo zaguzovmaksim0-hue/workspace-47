@@ -43,6 +43,21 @@ RESOURCE_RANGES = (
     ("afirma_shim_batch_results.js", 28, 29),
     ("afirma_shim_installation.js", 29, 32),
 )
+# Names, not just counts: a valid permutation must never change which code is
+# shipped to a given portal. compose() can still compose an arbitrary manifest.
+PACKAGED_ORDER = (
+    "00-bootstrap.js", "10-diagnostics.js", "20-contracts.js",
+    "25-cantabria.js", "26-jccm.js", "27-jccm-registro.js",
+    "28-airef.js", "29-cdti.js", "30-policia.js",
+    "31-gran-canaria.js", "32-fuerteventura.js", "33-mineco.js",
+    "34-canarias.js", "35-aemet.js", "35-xunta.js",
+    "36-acceda.js", "37-sevilla-atse.js", "38-ugr.js",
+    "39-badajoz.js", "40-isciii-selection.js", "41-valencia-selection.js",
+    "30-request-ids.js", "30-euskadi-post.js", "40-request-lifecycle.js",
+    "50-single-sign.js", "60-melilla-batch.js", "61-lugo-batch.js",
+    "70-caib-batch.js", "80-setup-and-results.js", "90-observation-and-wrappers.js",
+    "95-installation.js", "99-native-uri.js",
+)
 
 
 def _object(pairs):
@@ -67,7 +82,7 @@ def _directory(root, relative):
     return directory
 
 
-def _read_parts(root):
+def _read_parts(root, *, packaged=False):
     directory = _directory(root, "config/afirma_shim")
     if directory.is_symlink() or not directory.is_dir():
         raise ValueError("missing or linked source directory")
@@ -91,6 +106,8 @@ def _read_parts(root):
         raise ValueError("invalid source name")
     if len(set(names)) != len(names):
         raise ValueError("duplicate source name")
+    if packaged and tuple(names) != PACKAGED_ORDER:
+        raise ValueError("manifest differs from Android module order")
     if {p.name for p in directory.glob("*.js")} != set(names):
         raise ValueError("missing or unlisted JavaScript source")
     parts = []
@@ -126,9 +143,7 @@ def compose(root):
 
 
 def synchronize(root, *, write=False):
-    parts = _read_parts(root)
-    if len(parts) != RESOURCE_RANGES[-1][2]:
-        raise ValueError("unexpected packaged source count")
+    parts = _read_parts(root, packaged=True)
     raw = _directory(root, RAW)
     expected = {name for name, _, _ in RESOURCE_RANGES}
     if {p.name for p in raw.glob("afirma_shim*.js")} - expected:
