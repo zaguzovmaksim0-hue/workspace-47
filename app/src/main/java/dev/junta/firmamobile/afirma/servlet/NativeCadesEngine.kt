@@ -139,8 +139,8 @@ internal class NativeCadesEngine(
                     ),
                 )
             }
-            val signedData = generator.generate(CMSProcessableByteArray(contentCopy), !detached)
-            val generated = if (algorithm.ecAlgorithm() == null) signedData.encoded else signedData.getEncoded("DER")
+            val generated = generator.generate(CMSProcessableByteArray(contentCopy), !detached)
+                .toASN1Structure().getEncoded(org.bouncycastle.asn1.ASN1Encoding.DER)
             encodedSignature = generated
             if (generated.size > maxOutputBytes) {
                 return LocalSignatureResult.Failure(LocalSignatureError.OUTPUT_TOO_LARGE)

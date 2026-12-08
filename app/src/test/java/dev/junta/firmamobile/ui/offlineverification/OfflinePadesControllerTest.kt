@@ -3,8 +3,10 @@ package dev.junta.firmamobile.ui.offlineverification
 import dev.junta.firmamobile.history.InMemoryOperationJournal
 import dev.junta.firmamobile.history.LocalOutcome
 import dev.junta.firmamobile.history.OperationKind
+import dev.junta.firmamobile.verification.OFFLINE_CMS_MAX_BYTES
 import dev.junta.firmamobile.verification.OfflinePadesVerifierTest
 import java.io.ByteArrayInputStream
+import java.io.InputStream
 import java.time.Instant
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
@@ -56,7 +58,21 @@ class OfflinePadesControllerTest {
         owner.verify(); yield()
         assertEquals(OfflineVerificationOutcome.INVALID, owner.state.value.outcome)
         owner.clearOriginal()
-        choose(OfflineInputKind.CMS, ByteArray(1_048_577))
+        val oversize = object : OfflineDocumentSource {
+            override fun declaredSize(): Long? = null
+            override fun open() = OfflineOpenedDocument(null, object : InputStream() {
+                private var remaining = OFFLINE_CMS_MAX_BYTES + 1
+                override fun read(): Int = if (remaining-- > 0) 0 else -1
+                override fun read(buffer: ByteArray, offset: Int, count: Int): Int {
+                    if (remaining <= 0) return -1
+                    val chunk = minOf(count, remaining)
+                    buffer.fill(0, offset, offset + chunk)
+                    remaining -= chunk
+                    return chunk
+                }
+            })
+        }
+        owner.completeSelection(owner.beginSelection(OfflineInputKind.CMS)!!, oversize)
         owner.verify(); yield()
         assertEquals(OfflineVerificationOutcome.LIMIT_EXCEEDED, owner.state.value.outcome)
         owner.close()

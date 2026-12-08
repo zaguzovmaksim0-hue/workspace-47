@@ -32,16 +32,20 @@ internal data class OfflineCmsResult(
     val trust: OfflineCmsTrust = OfflineCmsTrust.NOT_EVALUATED,
 )
 
-internal const val OFFLINE_CMS_MAX_BYTES = 1024 * 1024
-internal const val OFFLINE_CMS_MAX_CONTENT_BYTES = 512 * 1024
+internal const val OFFLINE_CMS_MAX_BYTES = dev.junta.firmamobile.afirma.servlet.NativeAfirmaLimits.CADES_OUTPUT_BYTES
+internal const val OFFLINE_CMS_MAX_CONTENT_BYTES =
+    dev.junta.firmamobile.afirma.servlet.NativeAfirmaLimits.DOCUMENT_BYTES
 
-internal class OfflineCmsUnsupportedProfileException : Exception("Unsupported CMS profile")
+internal open class OfflineCmsUnsupportedProfileException : Exception("Unsupported CMS profile")
+
+internal class OfflineCmsUnsupportedPolicyException : OfflineCmsUnsupportedProfileException()
 
 internal class OfflineCmsLimitException : Exception("CMS limit exceeded")
 
 private data class OfflineCmsSignerCandidate(
     val signer: SignerInformation,
     val publicKey: PublicKey,
+    val policySupported: Boolean,
 )
 
 internal object OfflineCmsVerifier {
@@ -96,6 +100,7 @@ private object OfflineCmsVerification {
                 OfflineCmsResult(OfflineCmsStatus.DETACHED_CONTENT_REQUIRED)
             } else {
                 verifyCandidates(candidates)
+                if (candidates.any { !it.policySupported }) throw OfflineCmsUnsupportedPolicyException()
                 OfflineCmsResult(
                     status = OfflineCmsStatus.VERIFIED,
                     verifiedSigners = candidates.size,
@@ -140,12 +145,12 @@ private object OfflineCmsVerification {
             val signatureOid = signer.getEncryptionAlgOID()
             OfflineCmsAlgorithmPolicy.validateSignerAlgorithms(digestOid, signatureOid)
             val matchedCertificate = certificates[matchingIndexes.single()]
-            OfflineCmsAttributePolicy.validate(signer, matchedCertificate, declaredDigestOids)
+            val policySupported = OfflineCmsAttributePolicy.validate(signer, matchedCertificate, declaredDigestOids)
 
             val certificate = converter.getCertificate(matchedCertificate)
             val publicKey = certificate.publicKey
             OfflineCmsAlgorithmPolicy.validatePublicKey(digestOid, signatureOid, publicKey)
-            candidates.add(OfflineCmsSignerCandidate(signer, publicKey))
+            candidates.add(OfflineCmsSignerCandidate(signer, publicKey, policySupported))
         }
         return candidates
     }

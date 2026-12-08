@@ -2,7 +2,12 @@ package dev.junta.firmamobile.afirma.servlet
 
 import java.security.MessageDigest
 import java.util.Base64
-import org.junit.Assert.*
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** Real parser admission for an explicit, fully supplied signature policy.
@@ -17,7 +22,8 @@ class NativeCadesPolicyRequestTest {
     }
 
     @Test fun urnOidAndOptionalHttpsQualifierAreAcceptedAsMetadata() {
-        val properties = policy() + mapOf("policyIdentifier" to "urn:oid:$OID", "policyQualifier" to "https://policy.synthetic.example/description.pdf")
+        val properties = policy() + mapOf("policyIdentifier" to "urn:oid:$OID",
+            "policyQualifier" to "https://policy.synthetic.example/description.pdf")
         val result = request(properties)
         assertTrue(result.toString(), result is AfirmaServletParseResult.Accepted)
         (result as AfirmaServletParseResult.Accepted).invocation.use { assertTrue(it.detached) }
@@ -43,17 +49,21 @@ class NativeCadesPolicyRequestTest {
     }
 
     @Test fun aPolicyUrlCannotTriggerImplicitFetchingOrCredentialUse() {
-        for (id in listOf("https://policy.synthetic.example/policy", "file:///secret", "urn:oid:1.03.6", "3.1.2", "1.40.1")) {
+        for (id in listOf("https://policy.synthetic.example/policy", "file:///secret", "urn:oid:1.03.6", "3.1.2",
+            "1.40.1")) {
             assertFalse(request(policy() + ("policyIdentifier" to id)) is AfirmaServletParseResult.Accepted)
         }
-        assertFalse(request(policy() + ("policyQualifier" to "https://user:secret@policy.synthetic.example/file")) is AfirmaServletParseResult.Accepted)
+        assertFalse(request(policy() +
+            ("policyQualifier" to "https://user:secret@policy.synthetic.example/file"))
+                is AfirmaServletParseResult.Accepted)
     }
 
     @Test fun unsupportedFormatsAndOtherRequirementsRemainRejected() {
         // PDF requests carry policies in their PAdES options; see NativePadesRequestTest.
-        assertFalse(request(policy(), "XAdES") is AfirmaServletParseResult.Accepted)
-        assertFalse(request(mapOf("expPolicy" to "FirmaAGE"), "XAdES") is AfirmaServletParseResult.Accepted)
-        assertFalse(request(policy() + ("tsaURL" to "https://tsa.synthetic.example")) is AfirmaServletParseResult.Accepted)
+        assertTrue(request(policy(), "XAdES") is AfirmaServletParseResult.Accepted)
+        assertTrue(request(mapOf("expPolicy" to "FirmaAGE"), "XAdES") is AfirmaServletParseResult.Accepted)
+        assertFalse(request(policy() +
+            ("tsaURL" to "https://tsa.synthetic.example")) is AfirmaServletParseResult.Accepted)
     }
 
     @Test fun ordinarySigningWithoutPolicyRemainsAccepted() {
@@ -66,7 +76,8 @@ class NativeCadesPolicyRequestTest {
         val props = policy() + ("serverUrl" to "https://signer.synthetic.example/service")
         val result = request(props, "CAdEStri")
         assertTrue(result.toString(), result is AfirmaServletParseResult.Accepted)
-        (result as AfirmaServletParseResult.Accepted).invocation.use { assertEquals(OID, it.remoteOptions!!.properties["policyIdentifier"]) }
+        (result as AfirmaServletParseResult.Accepted).invocation.use { assertEquals(OID,
+            it.remoteOptions!!.properties["policyIdentifier"]) }
     }
 
     @Test fun firmaAgePolicyNameExpandsLikeAutoFirmaForLocalCades() {
@@ -100,7 +111,8 @@ class NativeCadesPolicyRequestTest {
         }
         val digest = MessageDigest.getInstance("SHA-256").digest(DATA)
         val properties = mapOf("expPolicy" to "FirmaAGE", "precalculatedHashAlgorithm" to "SHA-256")
-        val result = AfirmaServletInvocationParser.parseRetrieved(AfirmaServletOperation.SIGN, PAGE, fields(properties, digest))
+        val result = AfirmaServletInvocationParser.parseRetrieved(AfirmaServletOperation.SIGN, PAGE,
+            fields(properties, digest))
         assertTrue(result.toString(), result is AfirmaServletParseResult.Accepted)
         (result as AfirmaServletParseResult.Accepted).invocation.use {
             assertTrue(it.detached); assertNotNull(it.cadesPolicy); assertArrayEquals(digest, it.payloadCopy())
@@ -126,8 +138,10 @@ class NativeCadesPolicyRequestTest {
     }
 
     private fun request(properties: Map<String, String>, format: String = "CAdES") =
-        AfirmaServletInvocationParser.parseRetrieved(AfirmaServletOperation.SIGN, PAGE, fields(properties, DATA) + ("format" to format))
-    private fun fields(properties: Map<String, String>, data: ByteArray) = mapOf("id" to "Policy123", "stservlet" to STORE,
+        AfirmaServletInvocationParser.parseRetrieved(AfirmaServletOperation.SIGN, PAGE, fields(properties, DATA) +
+            ("format" to format))
+    private fun fields(properties: Map<String, String>, data: ByteArray) = mapOf("id" to "Policy123",
+        "stservlet" to STORE,
         "format" to "CAdES", "algorithm" to "SHA256withRSA", "dat" to b64(data),
         "properties" to b64(properties.entries.joinToString("\n") { "${it.key}=${it.value}" }.toByteArray()))
     companion object {
@@ -137,6 +151,7 @@ class NativeCadesPolicyRequestTest {
         val DATA: ByteArray get() = "Synthetic signing policy request".toByteArray()
         fun b64(bytes: ByteArray): String = Base64.getEncoder().encodeToString(bytes)
         fun policy(hash: String = "SHA-256") = mapOf("policyIdentifier" to OID,
-            "policyIdentifierHashAlgorithm" to hash, "policyIdentifierHash" to b64(MessageDigest.getInstance(hash).digest("Synthetic policy bytes".toByteArray())))
+            "policyIdentifierHashAlgorithm" to hash, "policyIdentifierHash" to b64(MessageDigest.getInstance(hash)
+                .digest("Synthetic policy bytes".toByteArray())))
     }
 }

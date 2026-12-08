@@ -46,8 +46,8 @@ internal data class OfflineCmsOptions(
 )
 
 internal object OfflineCmsFixtures {
-    const val MAX_CMS_BYTES = 1_048_576
-    const val MAX_CONTENT_BYTES = 524_288
+    const val MAX_CMS_BYTES = 10 * 1024 * 1024
+    const val MAX_CONTENT_BYTES = 8 * 1024 * 1024
     const val MAX_SIGNERS = 8
     const val MAX_CERTIFICATES = 32
 
@@ -62,6 +62,7 @@ internal object OfflineCmsFixtures {
     val provider: Provider
         get() = BundledBouncyCastle.provider
 
+    @Suppress("LongParameterList") // Test fixture controls independent CMS mutations.
     fun signer(
         signatureAlgorithm: String = "SHA256withRSA",
         keyAlgorithm: String = "RSA",

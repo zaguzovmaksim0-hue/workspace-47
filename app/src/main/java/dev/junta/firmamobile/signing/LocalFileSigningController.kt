@@ -3,7 +3,6 @@ package dev.junta.firmamobile.signing
 import dev.junta.firmamobile.certificate.CertificateSession
 import dev.junta.firmamobile.certificate.CertificateSigningSnapshot
 import dev.junta.firmamobile.certificate.UnlockedIdentity
-import dev.junta.firmamobile.verification.OFFLINE_CMS_MAX_CONTENT_BYTES
 import dev.junta.firmamobile.verification.OfflineCmsStatus
 import dev.junta.firmamobile.verification.OfflineCmsVerifier
 import java.io.Closeable
@@ -52,7 +51,7 @@ internal class LocalFileSigningController(
     }
 
     fun load(token: Long, name: String, open: () -> InputStream) {
-        val buffer = ByteArray(OFFLINE_CMS_MAX_CONTENT_BYTES + 1)
+        val buffer = ByteArray(BouncyCastleCadesSigner.MAX_INPUT_BYTES + 1)
         var loaded: ByteArray? = null
         try {
             checkCurrent(token)
@@ -214,7 +213,7 @@ internal class LocalFileSigningController(
             check(count > 0)
             size += count
         }
-        require(size <= OFFLINE_CMS_MAX_CONTENT_BYTES)
+        require(size <= BouncyCastleCadesSigner.MAX_INPUT_BYTES)
         return size
     }
 

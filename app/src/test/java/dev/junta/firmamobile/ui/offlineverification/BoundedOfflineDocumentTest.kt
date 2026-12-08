@@ -8,7 +8,7 @@ import org.junit.Test
 class BoundedOfflineDocumentTest {
     @Test
     fun exactLimitIsReadAsOwnedSnapshotAndStreamAndScratchAreCleaned() {
-        val bytes = ByteArray(512 * 1024) { 37 }
+        val bytes = ByteArray(OfflineInputKind.ORIGINAL.maxBytes) { 37 }
         var closed = false
         var scratch: ByteArray? = null
         val source = object : OfflineDocumentSource {

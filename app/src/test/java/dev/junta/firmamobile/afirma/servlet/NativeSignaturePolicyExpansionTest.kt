@@ -24,7 +24,7 @@ class NativeSignaturePolicyExpansionTest {
     }
 
     @Test fun firmaAgeExpandsToTheAgePolicyForCadesAndPades() {
-        for (format in listOf(cades, pades)) {
+        for (format in NativeSignaturePolicyExpansion.Format.entries) {
             val properties = mapOf("expPolicy" to "FirmaAGE", "mode" to "explicit")
             val expanded = checkNotNull(NativeSignaturePolicyExpansion.policyProperties(properties, format))
             assertFalse(expanded.containsKey("expPolicy"))

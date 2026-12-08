@@ -7,9 +7,9 @@
         OCSP/CRL). Dates declarades; segells de temps no validats. XML/XAdES no compatible. Aquesta comprovació no
         acredita la validesa jurídica de la signatura.
     </string>
-    <string name="signature_verification_limits">Només fitxers locals: PDF fins a 10 MiB, CMS fins a 1 MiB i original fins a 512 KiB. L’original opcional només és per a CMS separat; elimina’l per a PDF. Fins a 8 signatures PDF; perfils d’aprovació RSA Adobe/ETSI. Es rebutgen altres perfils i documents xifrats.</string>
+    <string name="signature_verification_limits">Només fitxers locals: PDF fins a 10 MiB, CMS fins a 10 MiB i original fins a 8 MiB. L’original opcional només és per a CMS separat; elimina’l per a PDF. Fins a 8 signatures PDF; perfils d’aprovació RSA Adobe/ETSI. Es rebutgen altres perfils i documents xifrats.</string>
     <string name="signature_verification_pick">Seleccionar signatura CMS o PDF</string>
-    <string name="signature_verification_limit_exceeded">Límit superat: PDF 10 MiB, CMS 1 MiB, original 512 KiB. Integritat no comprovada.</string>
+    <string name="signature_verification_limit_exceeded">Límit superat: PDF 10 MiB, CMS 10 MiB, original 8 MiB. Integritat no comprovada.</string>
     <string name="signature_verification_unsupported">Format o perfil no compatible. Integritat no comprovada.</string>
     <string name="signature_verification_invalid">Integritat no comprovada: signatura invàlida, contingut modificat, original incorrecte o perfil no compatible. Per a PDF o CMS amb contingut inclòs, elimina l’original opcional.</string>
     <string name="signature_verification_no_signatures">No s’han trobat signatures en aquest PDF.</string>
