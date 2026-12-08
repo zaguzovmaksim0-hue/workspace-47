@@ -39,6 +39,9 @@ import dev.junta.firmamobile.R
 internal class HttpAuthWebViewClient(
     private val delegate: WebViewClient,
     private val observeDownloadRequest: (WebResourceRequest) -> Unit = {},
+    private val observePopupRequest: (WebResourceRequest) -> Unit = {},
+    private val invalidatePopupDownload: () -> Unit = {},
+    private val popupPageStarted: (String) -> Unit = {},
 ) : WebViewClient() {
     private var epoch = 0L
     private var closed = false
@@ -179,15 +182,27 @@ internal class HttpAuthWebViewClient(
     fun close() { closed = true; controller.close(); release() }
 
     override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
+        popupPageStarted(url)
         controller.invalidate(); epoch++; delegate.onPageStarted(view, url, favicon)
     }
     override fun onPageFinished(view: WebView, url: String) = delegate.onPageFinished(view, url)
-    override fun onPageCommitVisible(view: WebView, url: String) = delegate.onPageCommitVisible(view, url)
+    override fun onPageCommitVisible(view: WebView, url: String) {
+        if (url != "about:blank") invalidatePopupDownload()
+        delegate.onPageCommitVisible(view, url)
+    }
     override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) = delegate.doUpdateVisitedHistory(view, url, isReload)
     override fun onLoadResource(view: WebView, url: String) = delegate.onLoadResource(view, url)
-    override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) = delegate.shouldOverrideUrlLoading(view, request)
+    override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+        val handled = delegate.shouldOverrideUrlLoading(view, request)
+        if (!handled) observePopupRequest(request)
+        else if (request.isForMainFrame) invalidatePopupDownload()
+        return handled
+    }
     @Suppress("DEPRECATION")
-    override fun shouldOverrideUrlLoading(view: WebView, url: String) = delegate.shouldOverrideUrlLoading(view, url)
+    override fun shouldOverrideUrlLoading(view: WebView, url: String): Boolean {
+        invalidatePopupDownload()
+        return delegate.shouldOverrideUrlLoading(view, url)
+    }
     override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
         observeDownloadRequest(request)
         return delegate.shouldInterceptRequest(view, request)
@@ -212,7 +227,7 @@ internal class HttpAuthWebViewClient(
     override fun shouldOverrideKeyEvent(view: WebView, event: KeyEvent) = delegate.shouldOverrideKeyEvent(view, event)
     override fun onUnhandledKeyEvent(view: WebView, event: KeyEvent) = delegate.onUnhandledKeyEvent(view, event)
     override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
-        close(); return delegate.onRenderProcessGone(view, detail)
+        invalidatePopupDownload(); close(); return delegate.onRenderProcessGone(view, detail)
     }
     @RequiresApi(27)
     override fun onSafeBrowsingHit(view: WebView, request: WebResourceRequest, threatType: Int, callback: SafeBrowsingResponse) {

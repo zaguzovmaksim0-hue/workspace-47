@@ -35,6 +35,44 @@ internal class BrowserDownloadCapture(private val view: WebView) {
     private var pageScript: ScriptHandler? = null
     private var pending: PageRead? = null
     private var closed = false
+    private class PopupBinding(val provenance: PopupDownloadProvenance<WebView>, val currentEpoch: () -> Long?)
+    @Volatile private var popupBinding: PopupBinding? = null
+
+    fun bindPopup(provenance: PopupDownloadProvenance<WebView>, currentEpoch: () -> Long?) {
+        invalidatePopup()
+        popupBinding = PopupBinding(provenance, currentEpoch)
+    }
+
+    fun invalidatePopup() {
+        popupBinding?.provenance?.invalidate()
+        popupBinding = null
+    }
+
+    fun observePopup(request: WebResourceRequest) = observePopupRequest(request, intercepted = false)
+
+    fun popupPageStarted(url: String) {
+        popupBinding?.provenance?.pageStarted(view, url)
+    }
+
+    private fun observePopupRequest(request: WebResourceRequest, intercepted: Boolean) {
+        try {
+            if (request.isForMainFrame) {
+                val record = popupBinding?.provenance
+                if (intercepted) record?.intercept(view, request.url.toString(), request.method, request.isRedirect)
+                else record?.observe(view, request.url.toString(), request.method, request.isRedirect)
+            }
+        } catch (_: Exception) {
+            invalidatePopup()
+        }
+    }
+
+    private fun consumePopup(target: String): String? {
+        val binding = popupBinding ?: return null
+        val epoch = runCatching(binding.currentEpoch).getOrNull()
+        val source = binding.provenance.consume(view, epoch, target)
+        popupBinding = null
+        return source
+    }
 
     fun configure(allowed: () -> Boolean, launch: ((WebView, Intent) -> Boolean)?) {
         canRespond = allowed; launcher = launch
@@ -50,33 +88,65 @@ internal class BrowserDownloadCapture(private val view: WebView) {
     /** Supplies a certificate only for an explicitly authorized download endpoint. */
     fun setClientIdentity(provider: (java.net.URI, String) -> ClientTlsIdentity?) { clientIdentity = provider }
     fun observe(request: WebResourceRequest) {
-        try { evidence.record(request.url.toString(), request.method) }
-        catch (_: Exception) { evidence.clear() }
+        try {
+            evidence.record(request.url.toString(), request.method)
+            observePopupRequest(request, intercepted = true)
+        } catch (_: Exception) {
+            evidence.clear()
+            invalidatePopup()
+        }
     }
-    fun clear() { evidence.clear(); pending?.cancel(); pending = null }
+    fun clear() { invalidatePopup(); evidence.clear(); pending?.cancel(); pending = null }
     fun close() {
         closed = true; clear(); launcher = null; canRespond = { false }; clientIdentity = { _, _ -> null }
         runCatching { pageScript?.remove() }; pageScript = null
         view.setDownloadListener(null)
     }
 
-    internal fun offer(url: String?, userAgent: String?, disposition: String?, mimeType: String?, length: Long): Boolean {
+    internal fun offer(url: String?, userAgent: String?, disposition: String?, mimeType: String?, length: Long): Boolean =
+        withPopupDownloadAttempt(::invalidatePopup) { offerDownload(url, userAgent, disposition, mimeType, length) }
+
+    private fun offerDownload(url: String?, userAgent: String?, disposition: String?, mimeType: String?, length: Long): Boolean {
         if (launcher == null || closed || !view.isAttachedToWindow) return false
-        // A dialog over the page (site information, a system prompt) takes window focus.
-        if (!view.isShown || !view.hasWindowFocus() || pending != null || !runCatching(canRespond).getOrDefault(false)) {
-            notice(R.string.document_download_busy); return false
+        return when {
+            isDownloadBusy() -> { notice(R.string.document_download_busy); false }
+            url == null -> false
+            else -> offerFromPage(url, userAgent, disposition, mimeType, length)
         }
-        val raw = url ?: return false
-        val page = view.url?.takeIf { PublicBrowserAddress.parseNavigation(it.substringBefore('#')) != null }
+    }
+
+    // A dialog over the page (site information, a system prompt) takes window focus.
+    private fun isDownloadBusy(): Boolean =
+        !hasDownloadFocus() || pending != null || !runCatching(canRespond).getOrDefault(false)
+
+    private fun hasDownloadFocus(): Boolean = view.isShown && view.hasWindowFocus()
+
+    private fun offerFromPage(
+        raw: String, userAgent: String?, disposition: String?, mimeType: String?, length: Long,
+    ): Boolean {
+        val pageUrl = view.url
+        if (pageUrl != null && pageUrl.substringBefore('#') != "about:blank") invalidatePopup()
+        val source = resolveBrowserDownloadSource(pageUrl, evidence.methodOf(raw)) { consumePopup(raw) }
             ?: run { notice(R.string.document_download_unsupported); return false }
+        // Popup provenance proves only GET and the exact origin, not a TLS grant.
+        // identityFor still consults this child view's own independently authorized provider.
+        val page = source.page
         fun guessedName() = suggestedName(raw, disposition, mimeType)
-        return when (selectBrowserDownloadRoute(raw, evidence.methodOf(raw))) {
+        return when (selectBrowserDownloadRoute(raw, source.method)) {
             BrowserDownloadRoute.DATA -> start(DataRead(page, raw, disposition, mimeType, userAgent))
             BrowserDownloadRoute.BLOB -> start(BlobRead(page, raw, disposition, mimeType, userAgent))
             BrowserDownloadRoute.POST -> start(FormRead(page, raw, guessedName(), mimeType, length, userAgent))
             BrowserDownloadRoute.UNSUPPORTED -> { notice(R.string.document_download_unsupported); false }
             BrowserDownloadRoute.GET -> deliver(DocumentDownloadPlan.create(page, raw, guessedName(), mimeType, length,
-                userAgent, browserCookies, null, identityFor(raw, "GET")))
+                userAgent, cookiesFor(source, raw), null, identityFor(raw, "GET")))
+        }
+    }
+
+    private fun cookiesFor(source: BrowserDownloadSource, target: String): CookieLookup? = when {
+        !source.fromPopup -> browserCookies
+        !source.allowsBrowserCookiesAt(target) -> null
+        else -> CookieLookup { url ->
+            if (source.allowsBrowserCookiesAt(url)) browserCookies.cookieFor(url) else null
         }
     }
 

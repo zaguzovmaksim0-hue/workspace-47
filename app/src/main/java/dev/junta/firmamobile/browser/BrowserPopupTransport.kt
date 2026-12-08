@@ -2,6 +2,7 @@ package dev.junta.firmamobile.browser
 
 import android.os.Message
 import android.webkit.WebView
+import dev.junta.firmamobile.browser.download.PopupDownloadProvenance
 
 /** Completes exactly one Chromium window handoff, never by replaying a URL. */
 class BrowserPopupTransport private constructor(
@@ -11,6 +12,36 @@ class BrowserPopupTransport private constructor(
     private var canAttach: (() -> Boolean)?,
     val initialDesktopSite: Boolean = false,
 ) {
+    private var downloadProvenance: PopupDownloadProvenance<WebView>? = null
+    private var downloadEpoch: (() -> Long?)? = null
+
+    internal fun prepareDownloads(epoch: Long, currentEpoch: () -> Long?) {
+        val opener = parent?.takeIf { message != null && downloadProvenance == null } ?: return
+        val openerPage = opener.url.orEmpty()
+        val origin = PopupDownloadProvenance.exactOrigin(openerPage) ?: return
+        downloadProvenance = PopupDownloadProvenance(origin, epoch)
+        downloadEpoch = {
+            currentEpoch().takeIf { opener.url == openerPage }
+        }
+    }
+
+    internal fun invalidateDownloads() {
+        downloadProvenance?.invalidate()
+        downloadProvenance = null
+        downloadEpoch = null
+    }
+
+    private fun bindDownloads(child: WebView) {
+        val provenance = downloadProvenance ?: return
+        val currentEpoch = downloadEpoch ?: return
+        if (child is TrustedJuntaWebView && provenance.bind(child)) {
+            child.bindPopupDownloadProvenance(provenance, currentEpoch)
+            downloadEpoch = null
+        } else {
+            invalidateDownloads()
+        }
+    }
+
     var attached: Boolean = false
         private set
 
@@ -23,17 +54,20 @@ class BrowserPopupTransport private constructor(
         if (!runCatching { canAttach?.invoke() == true }.getOrDefault(false) || message !== pending) return false
         releaseReferences()
         return try {
+            bindDownloads(child)
             native.webView = child
             pending.sendToTarget()
             attached = true
             true
         } catch (_: Exception) {
+            invalidateDownloads()
             // Sending may have crossed the platform boundary: no second send.
             false
         }
     }
 
     fun cancel() {
+        invalidateDownloads()
         val pending = message ?: return
         val native = transport
         releaseReferences()

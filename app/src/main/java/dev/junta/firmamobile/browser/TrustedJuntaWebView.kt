@@ -7,6 +7,7 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import dev.junta.firmamobile.BuildConfig
+import dev.junta.firmamobile.browser.download.PopupDownloadProvenance
 
 @SuppressLint("SetJavaScriptEnabled")
 class TrustedJuntaWebView(context: Context) : WebView(context) {
@@ -22,7 +23,13 @@ class TrustedJuntaWebView(context: Context) : WebView(context) {
     override fun setWebViewClient(client: WebViewClient) {
         httpAuthClient?.close()
         downloads.clear()
-        val wrapped = HttpAuthWebViewClient(client, downloads::observe)
+        val wrapped = HttpAuthWebViewClient(
+            client,
+            downloads::observe,
+            downloads::observePopup,
+            downloads::invalidatePopup,
+            downloads::popupPageStarted,
+        )
         httpAuthClient = wrapped
         super.setWebViewClient(wrapped)
     }
@@ -32,6 +39,7 @@ class TrustedJuntaWebView(context: Context) : WebView(context) {
     internal fun beginNativeRelease(): Boolean {
         if (nativeReleaseScheduled || isNativeReleased) return false
         nativeReleaseScheduled = true
+        downloads.invalidatePopup()
         return true
     }
 
@@ -50,7 +58,7 @@ class TrustedJuntaWebView(context: Context) : WebView(context) {
     }
 
     init {
-        configureSettings()
+        settings.configureTrustedBrowserSettings()
         webAuthnEngineState = NativeWebAuthnSupport.configure(settings)
         webChromeClient = chrome
         CookieManager.getInstance().apply {
@@ -83,6 +91,10 @@ class TrustedJuntaWebView(context: Context) : WebView(context) {
         downloads.configure(canRespond, launch)
     }
 
+    internal fun bindPopupDownloadProvenance(provenance: PopupDownloadProvenance<WebView>, currentEpoch: () -> Long?) {
+        downloads.bindPopup(provenance, currentEpoch)
+    }
+
     /** [identity] returns the certificate session for a download endpoint, or null. */
     internal fun setDocumentDownloadClientIdentity(
         identity: (java.net.URI, String) -> dev.junta.firmamobile.browser.download.ClientTlsIdentity?,
@@ -97,24 +109,23 @@ class TrustedJuntaWebView(context: Context) : WebView(context) {
     fun setFileChooserListener(listener: (WebView, android.webkit.ValueCallback<Array<android.net.Uri>>, android.webkit.WebChromeClient.FileChooserParams) -> Boolean) {
         chrome.fileChooser = listener
     }
+}
 
-    @Suppress("DEPRECATION")
-    private fun configureSettings() {
-        settings.apply {
-            javaScriptEnabled = true
-            domStorageEnabled = true
-            useWideViewPort = true
-            loadWithOverviewMode = true
-            safeBrowsingEnabled = true
-            mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
-            allowFileAccess = false
-            allowContentAccess = false
-            allowFileAccessFromFileURLs = false
-            allowUniversalAccessFromFileURLs = false
-            javaScriptCanOpenWindowsAutomatically = false
-            setSupportMultipleWindows(false)
-            setGeolocationEnabled(false)
-            mediaPlaybackRequiresUserGesture = true
-        }
-    }
+@SuppressLint("SetJavaScriptEnabled")
+@Suppress("DEPRECATION")
+private fun WebSettings.configureTrustedBrowserSettings() {
+    javaScriptEnabled = true
+    domStorageEnabled = true
+    useWideViewPort = true
+    loadWithOverviewMode = true
+    safeBrowsingEnabled = true
+    mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+    allowFileAccess = false
+    allowContentAccess = false
+    allowFileAccessFromFileURLs = false
+    allowUniversalAccessFromFileURLs = false
+    javaScriptCanOpenWindowsAutomatically = false
+    setSupportMultipleWindows(false)
+    setGeolocationEnabled(false)
+    mediaPlaybackRequiresUserGesture = true
 }
