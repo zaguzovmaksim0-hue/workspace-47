@@ -1,6 +1,7 @@
 package dev.junta.firmamobile.ui
 
 import android.net.Uri
+import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -10,6 +11,7 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -104,7 +106,7 @@ class CertificateExpirationNoticeTest {
     fun changingTheCurrentExpiryRemovesThePreviousNotice() {
         var validUntil by mutableStateOf(Instant.parse("2026-11-07T12:00:00Z"))
         rule.setContent {
-            JuntaFirmaTheme { CertificateExpirationNotice(validUntil, clock = clock) }
+            JuntaFirmaTheme { CertificateExpirationNotice(summary(validUntil), clock.snapshot()) }
         }
         rule.onNodeWithTag("certificate-expiration-notice").assertExists()
         rule.runOnIdle { validUntil = Instant.parse("2027-01-01T12:00:00Z") }
@@ -171,16 +173,52 @@ class CertificateExpirationNoticeTest {
         rule.onNodeWithTag("certificate-expiration-notice").assertDoesNotExist()
     }
 
+    @Test
+    fun displayAndNoticeAgreeAcrossExpiryAndClockRollback() {
+        val summary = summary(now)
+        var snapshot by mutableStateOf(clock.snapshot())
+        rule.setContent {
+            JuntaFirmaTheme {
+                Column {
+                    FirmaValidityDisplay(summary, snapshot)
+                    CertificateExpirationNotice(summary, snapshot)
+                }
+            }
+        }
+        rule.onNodeWithTag("certificate-expiration-notice").assertTextContains("Tu certificado caduca hoy")
+        rule.onNodeWithContentDescription("Certificado próximo a caducar", substring = true).assertExists()
+        rule.runOnIdle { snapshot = snapshot.copy(now = now.plusNanos(1)) }
+        rule.onNodeWithTag("certificate-expiration-notice").assertTextContains("Tu certificado ha caducado")
+        rule.onNodeWithContentDescription("Certificado caducado", substring = true).assertExists()
+        rule.onNodeWithContentDescription("18/10/2026 12:00:00 Z", substring = true).assertExists()
+        rule.runOnIdle { snapshot = snapshot.copy(now = now.minusNanos(1)) }
+        rule.onNodeWithTag("certificate-expiration-notice").assertTextContains("Tu certificado caduca hoy")
+        rule.onNodeWithContentDescription("Certificado próximo a caducar", substring = true).assertExists()
+    }
+
+    @Test
+    fun notYetValidNoticeUsesTheStartTimestampInsteadOfAnExpiryWarning() {
+        val summary = summary(now.plusSeconds(60)).copy(validFrom = now.plusSeconds(1))
+        rule.setContent {
+            JuntaFirmaTheme { CertificateExpirationNotice(summary, clock.snapshot()) }
+        }
+        rule.onNodeWithTag("certificate-expiration-notice")
+            .assertTextContains("Certificado aún no válido")
+            .assertTextContains("18/10/2026 12:00:01 Z", substring = true)
+    }
+
+    private fun Clock.snapshot() = CertificateClockSnapshot(instant(), zone)
+
     private fun showNotice(validUntil: String, clock: Clock = this.clock) {
         rule.setContent {
-            JuntaFirmaTheme { CertificateExpirationNotice(Instant.parse(validUntil), clock = clock) }
+            JuntaFirmaTheme { CertificateExpirationNotice(summary(Instant.parse(validUntil)), clock.snapshot()) }
         }
     }
 
     private fun summary(validUntil: Instant) = CertificateSummary(
         ownerName = "Persona sintética",
         issuerName = "Emisor sintético",
-        validFrom = Instant.now().minusSeconds(365L * 86_400L),
+        validFrom = validUntil.minusSeconds(365L * 86_400L),
         validUntil = validUntil,
     )
 
