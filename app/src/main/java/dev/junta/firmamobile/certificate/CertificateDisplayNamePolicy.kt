@@ -26,18 +26,23 @@ internal object CertificateDisplayNamePolicy {
     }
 
     internal fun visibleLabel(name: String): String {
-        val out = StringBuilder(minOf(name.length, MAX_DISPLAY_NAME_LENGTH))
+        val source = boundedText(name, MAX_SUBJECT_LENGTH)
+        return boundedText(readableCertificateLabel(source), MAX_DISPLAY_NAME_LENGTH).ifBlank { DEFAULT_DISPLAY_NAME }
+    }
+
+    private fun boundedText(name: String, limit: Int): String {
+        val out = StringBuilder(minOf(name.length, limit))
         var offset = 0
-        while (offset < name.length && out.length < MAX_DISPLAY_NAME_LENGTH) {
+        while (offset < name.length && out.length < limit) {
             val code = name.codePointAt(offset)
             val width = Character.charCount(code)
             offset += width
             if (!isHiddenCodePoint(code)) {
-                if (out.length + width > MAX_DISPLAY_NAME_LENGTH) break
+                if (out.length + width > limit) break
                 out.appendCodePoint(code)
             }
         }
-        return out.toString().ifBlank { DEFAULT_DISPLAY_NAME }
+        return out.toString()
     }
 
     private fun isHiddenCodePoint(code: Int): Boolean = when (Character.getType(code)) {
@@ -52,5 +57,6 @@ internal object CertificateDisplayNamePolicy {
             character in '\u202a'..'\u202e' ||
             character in '\u2066'..'\u2069'
 
+    private const val MAX_SUBJECT_LENGTH = 2048
     private const val MAX_DISPLAY_NAME_LENGTH = 256
 }
