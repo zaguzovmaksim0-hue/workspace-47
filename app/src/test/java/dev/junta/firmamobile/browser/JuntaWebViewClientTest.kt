@@ -3030,7 +3030,7 @@ class JuntaWebViewClientTest {
 
     @Test
     fun timeoutRetryCanRearmReentrantlyWithoutHoldingEpochMonitor() {
-        val epoch = DedicatedOwnerEpoch()
+        val epoch = DedicatedOwnerEpoch().apply { advance() }
         val confirmed = confirmedCarneJovenTarget(epoch())
         val pool = Executors.newSingleThreadExecutor()
         lateinit var client: JuntaWebViewClient
