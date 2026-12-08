@@ -88,12 +88,14 @@ class DataUrlDocumentPropertyTest {
             val raw = "data:," + "a".repeat(size.toInt())
             if (size > cap) {
                 assertThrows(IOException::class.java) { DataUrlDocument.write(raw, out) }
+                assertEquals(0L, out.count)
+                assertEquals(null, out.scratch)
             } else {
                 assertEquals(size, DataUrlDocument.write(raw, out).receipt.bytes)
                 assertEquals(size, out.count)
+                assertTrue(out.scratch!!.all { it == 0.toByte() })
             }
             assertTrue(out.count <= cap)
-            assertTrue(out.scratch!!.all { it == 0.toByte() })
         }
     }
 
