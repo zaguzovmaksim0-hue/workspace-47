@@ -189,9 +189,7 @@ private fun localFileSigningDialog(
             Column(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                if (state !is LocalFileSigningState.Review || state.previewSource == null) {
-                    Text(stringResource(R.string.local_signing_scope))
-                }
+                Text(stringResource(R.string.local_signing_scope))
                 localFileSigningDetails(state)
                 if (shareFailed) Text(stringResource(R.string.ux_w11_02_share_failed))
                 if (!pickerPending) {
