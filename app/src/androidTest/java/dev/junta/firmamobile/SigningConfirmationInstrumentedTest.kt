@@ -476,6 +476,9 @@ val strings = checkNotNull(activityContext).resources
                                 val view = findWebView(activity.window.decorView)
                                 ready = view === original && view?.url == fixtureUrl &&
                                     view?.title == "NATIVE_AFIRMA_READY" && view?.progress == 100 &&
+                                    view?.isShown == true && view.hasWindowFocus() &&
+                                    (activity.application as JuntaFirmaApplication).clientCertPreferenceCoordinator.state.value ==
+                                        dev.junta.firmamobile.browser.ClientCertPreferenceBarrierState.IDLE &&
                                     activity.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
                             }
                             ready && fixtureFinished.get() && fixtureIntercepted.get()
@@ -505,6 +508,11 @@ val strings = checkNotNull(activityContext).resources
                     scenario.onActivity {
                         val view = checkNotNull(original)
                         assertTrue(view.webViewClient.shouldOverrideUrlLoading(view, request))
+                    }
+                    // Android window callbacks and dialog composition are not synchronized by the Compose clock.
+                    // Observe the original request once; never retry an AutoFirma invocation.
+                    rule.waitUntil(timeoutMillis = 10_000) {
+                        runCatching { rule.onNodeWithTag("native-afirma-unlock").assertIsDisplayed() }.isSuccess
                     }
                     rule.onNodeWithTag("native-afirma-unlock").assertIsDisplayed().performClick()
                     rule.onNodeWithContentDescription(strings.getString(R.string.certificate_password))

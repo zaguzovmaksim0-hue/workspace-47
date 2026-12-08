@@ -124,7 +124,8 @@ class Pkcs12Loader internal constructor(
         } catch (cancellation: CancellationException) {
             throw cancellation
         } catch (error: Pkcs12ReadFailure) {
-            failure(error.code)
+            val unsupported = pkcs12Bytes?.let { provesUnsupportedKey(it, passwordCopy, error.code) } == true
+            failure(if (unsupported) CertificateErrorCode.UNSUPPORTED_KEY_TYPE else error.code)
         } catch (_: Exception) {
             failure(CertificateErrorCode.INVALID_PASSWORD_OR_FILE)
         } finally {
@@ -256,7 +257,7 @@ class Pkcs12Loader internal constructor(
 }
 
 /** The bound includes certificate-only aliases, but they can never become candidates. */
-private fun privateKeyAliases(keyStore: KeyStore): List<String>? {
+internal fun privateKeyAliases(keyStore: KeyStore): List<String>? {
     val aliases = mutableListOf<String>()
     val enumeration = keyStore.aliases()
     while (enumeration.hasMoreElements()) {
@@ -398,7 +399,7 @@ internal fun classifyPkcs12Failure(
     }
 }
 
-private fun invalidPkcs12Envelope(bytes: ByteArray): Boolean {
+internal fun invalidPkcs12Envelope(bytes: ByteArray): Boolean {
     if (bytes.size < 2 || bytes[0] != ASN1_SEQUENCE_TAG.toByte()) return true
     val firstLength = bytes[1].toInt() and UNSIGNED_BYTE_MASK
     return when {
@@ -443,7 +444,7 @@ private const val UNSIGNED_BYTE_MASK = 0xff
 private const val BITS_PER_BYTE = 8
 
 /** RSA, or an in-memory EC key on exactly P-256/P-384/P-521 checked with that curve's own digest. */
-private fun keyMatchAlgorithm(
+internal fun keyMatchAlgorithm(
     privateKey: java.security.PrivateKey,
     certificate: X509Certificate,
 ): String? {

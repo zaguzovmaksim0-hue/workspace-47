@@ -5,6 +5,8 @@ import java.security.GeneralSecurityException
 import java.security.MessageDigest
 import java.security.cert.CertificateFactory
 import java.security.cert.X509Certificate
+import java.util.Base64
+import java.util.Locale
 
 /** Certificates that may complete an otherwise trusted server chain.
  * They are never trust anchors: the platform trust manager still decides.
@@ -56,17 +58,31 @@ ltu/aQrsMuUhP7HE/v+uXe5CuboV5ubZhHU=
 """
 
     val certificates: List<X509Certificate> by lazy {
-        try {
-            val factory = CertificateFactory.getInstance("X.509")
-            val parsed = factory.generateCertificates(ByteArrayInputStream(ACCOMP_PEM.toByteArray()))
-            val ca = parsed.singleOrNull() as? X509Certificate
-            // The one pinned entry is exposed as an immutable singleton, never a provider list.
-            listOfNotNull(ca?.takeIf(::isPinnedSigningCa))
+        listOfNotNull(parsePinnedCertificate(ACCOMP_PEM))
+    }
+
+    /** Decode exactly one PEM block before asking the platform X.509 provider to parse DER.
+     * Reject extra certificates, trailing DER, and any certificate other than the pinned CA.
+     */
+    internal fun parsePinnedCertificate(pem: String): X509Certificate? {
+        val text = pem.trim()
+        if (!text.startsWith(PEM_BEGIN) || !text.endsWith(PEM_END)) return null
+        return try {
+            val encoded = text.removePrefix(PEM_BEGIN).removeSuffix(PEM_END)
+                .filterNot(Char::isWhitespace)
+            val der = Base64.getDecoder().decode(encoded)
+            val ca = CertificateFactory.getInstance("X.509")
+                .generateCertificate(ByteArrayInputStream(der)) as? X509Certificate
+            ca?.takeIf { it.encoded.contentEquals(der) && isPinnedSigningCa(it) }
         } catch (_: GeneralSecurityException) {
-            emptyList()
+            null
+        } catch (_: IllegalArgumentException) {
+            null
         }
     }
 
+    private const val PEM_BEGIN = "-----BEGIN CERTIFICATE-----"
+    private const val PEM_END = "-----END CERTIFICATE-----"
     private const val KEY_CERT_SIGN = 5
 
     private fun isPinnedSigningCa(certificate: X509Certificate): Boolean =
@@ -76,5 +92,5 @@ ltu/aQrsMuUhP7HE/v+uXe5CuboV5ubZhHU=
     private fun fingerprint(certificate: X509Certificate): String =
         MessageDigest.getInstance("SHA-256")
             .digest(certificate.encoded)
-            .joinToString(separator = ":") { byte -> "%02X".format(byte) }
+            .joinToString(separator = ":") { byte -> String.format(Locale.ROOT, "%02X", byte) }
 }

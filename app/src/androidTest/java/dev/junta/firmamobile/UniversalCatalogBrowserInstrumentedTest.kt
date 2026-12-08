@@ -107,6 +107,28 @@ class UniversalCatalogBrowserInstrumentedTest {
         portalId: String?, alias: Boolean, typed: Boolean = false, redirect: Boolean = false,
         iframe: Boolean = false, relay: Boolean = false,
     ) {
+        val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as JuntaFirmaApplication
+        val catalog = app.resources.openRawResource(R.raw.public_portal_catalog_v1).bufferedReader().use {
+            PublicPortalCatalogParser.parse(it.readText())
+        }
+        // Every current QA catalogue entry has a profile. Exercise a genuine public
+        // fallback under the strict release registry instead of guessing an obsolete unbound entry.
+        val registry = if (portalId == null) BuiltInSiteProfiles.releaseRegistry else BuiltInSiteProfiles.runtimeRegistry
+        val repository = PortalCatalogRepository(registry, BuiltInSiteProfiles.catalog, catalog)
+        if (portalId == null) app.useStrictCatalogForTest = true
+        try {
+            exerciseCatalog(repository, catalog, portalId, alias, typed, redirect, iframe, relay)
+        } finally {
+            if (portalId == null) app.useStrictCatalogForTest = false
+        }
+    }
+
+    @Suppress("LongMethod", "CyclomaticComplexMethod", "LongParameterList")
+    private fun exerciseCatalog(
+        repository: PortalCatalogRepository,
+        catalog: dev.junta.firmamobile.catalog.PublicPortalCatalog,
+        portalId: String?, alias: Boolean, typed: Boolean, redirect: Boolean, iframe: Boolean, relay: Boolean,
+    ) {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             var activityContext: android.content.Context? = null
             scenario.onActivity { activityContext = it }
@@ -114,19 +136,9 @@ class UniversalCatalogBrowserInstrumentedTest {
             var target: URI? = null; var searchName = ""
             var selectedId = ""
             var binding: ProfileId? = null
-            scenario.onActivity { activity ->
-                val catalog = activity.resources.openRawResource(R.raw.public_portal_catalog_v1).bufferedReader().use {
-                    PublicPortalCatalogParser.parse(it.readText())
-                }
-                val repository =
-                    PortalCatalogRepository(BuiltInSiteProfiles.runtimeRegistry, BuiltInSiteProfiles.catalog, catalog)
-                val item = if (portalId != null) {
-                    repository.portals().single { it.portalId.value == portalId }
-                } else {
-                    repository.portals().first { candidate ->
-                        repository.resolveOpenTarget(candidate) is PortalOpenTarget.PublicWeb &&
-                            catalog.entries.single { it.portalId == candidate.portalId }.launchUrl == null
-                    }
+            scenario.onActivity {
+                val item = repository.portals().single {
+                    it.portalId.value == (portalId ?: "junta-andalucia-ovorion")
                 }
                 selectedId = item.portalId.value
                 val metadata = catalog.entries.single { it.portalId == item.portalId }

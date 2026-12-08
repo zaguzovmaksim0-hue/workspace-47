@@ -12,7 +12,11 @@ internal const val BROWSER_CONTENT_TAG = "browser_content"
 object BrowserAddressPresentation {
     /** The right-hand site identity must not disappear behind an ellipsized, untrusted subdomain. */
     fun hostOf(url: String, unavailableAddress: String): String =
-        PublicBrowserAddress.parseNavigation(url)?.host?.lowercase(Locale.ROOT)?.let(::siteFirst) ?: unavailableAddress
+        exactHostOf(url)?.let(::siteFirst) ?: unavailableAddress
+
+    /** A DNS identity, not the toolbar's composite public-suffix presentation. */
+    internal fun exactHostOf(url: String): String? =
+        PublicBrowserAddress.parseNavigation(url)?.host?.lowercase(Locale.ROOT)
 
     private fun siteFirst(host: String): String? {
         if (host.count { it == '.' } < 2) return host

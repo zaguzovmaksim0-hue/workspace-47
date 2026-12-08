@@ -185,6 +185,10 @@ class ReleaseCryptoSmokeInstrumentedTest {
         try {
             assertEquals(CertificateLoadResult.Failure(CertificateErrorCode.UNSUPPORTED_KEY_TYPE),
                 load(encoded, password()))
+            val wrong = load(encoded, "incorrect".toCharArray())
+            assertTrue(wrong is CertificateLoadResult.Failure && wrong.code in setOf(
+                CertificateErrorCode.INVALID_PASSWORD, CertificateErrorCode.INVALID_PASSWORD_OR_FILE,
+            ))
         } finally {
             encoded.fill(0)
         }
