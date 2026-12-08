@@ -20,6 +20,8 @@ import java.security.PrivateKey
 import java.security.cert.X509Certificate
 import java.time.Clock
 import java.time.ZoneOffset
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
@@ -385,7 +387,6 @@ class ClientAuthWebViewClientTest {
     fun unexpectedPageStartStopsLoadWithoutPublishingUrlOrReusingCertificateGrant() {
         val callbacks = RecordingCallbacks {}
         val clears = AtomicInteger()
-        val client = client(AtomicInteger(21), callbacks, clears)
         val blockedUrl = "https://example.org/unexpected"
         var stops = 0
         val stoppingView = object : WebView(context) {
@@ -393,6 +394,7 @@ class ClientAuthWebViewClientTest {
                 stops++
             }
         }
+        val client = client(AtomicInteger(21), callbacks, clears, owner = stoppingView)
         client.onPageStarted(stoppingView, blockedUrl, null)
         client.onPageFinished(stoppingView, blockedUrl)
         assertEquals(1, stops)
@@ -400,7 +402,7 @@ class ClientAuthWebViewClientTest {
         assertEquals(Looper.getMainLooper(), callbacks.blockedOnLooper)
         assertEquals(1, clears.get())
         val cert = RecordingRequest()
-        client.onReceivedClientCertRequest(webView, cert)
+        client.onReceivedClientCertRequest(stoppingView, cert)
         assertEquals(0, cert.proceeds)
         assertEquals(1, cert.ignores)
     }
@@ -558,12 +560,189 @@ class ClientAuthWebViewClientTest {
         assertEquals(null, handler.resolveRequestContinuation(continuation.replace("synthetic-ticket", "other-ticket")))
     }
 
+    @Test
+    fun nonHandoffRetirementAdvancesGrantAndRejectsPriorView() {
+        val ownership = DedicatedOwnerEpoch()
+        ownership.bind(webView)
+        val oldEpoch = ownership.advance()
+        val oldClient = ownedClient(ownership, webView, oldEpoch)
+        ownership.bind(null)
+        val newEpoch = ownership.advance()
+        val newView = WebView(context)
+        ownership.bind(newView)
+        val newClient = ownedClient(ownership, newView, newEpoch)
+
+        assertEquals(oldEpoch + 1, newEpoch)
+        for (method in listOf("GET", "POST")) {
+            val request = navigationRequest(TARGET, true, method)
+            assertEquals(403, interceptOnWorker(oldClient, request)?.statusCode)
+            assertEquals(403, interceptOnWorker(newClient, request)?.statusCode)
+            assertEquals(null, interceptOnWorker(newClient, request, newView))
+        }
+        val certificate = RecordingRequest()
+        newClient.onReceivedClientCertRequest(newView, certificate)
+        assertEquals(1, certificate.proceeds)
+        assertEquals(0, certificate.ignores)
+    }
+
+    @Test
+    fun seededInFlightAdmissionCannotCrossOwnerOrEpochTransition() {
+        val random = Random(0xB091)
+        val replacement = WebView(context)
+        repeat(24) {
+            val ownership = DedicatedOwnerEpoch()
+            ownership.bind(webView)
+            val epoch = ownership.advance()
+            val client = ownedClient(ownership, webView, epoch)
+            val entered = CountDownLatch(1)
+            val resume = CountDownLatch(1)
+            val method = if (random.nextBoolean()) "GET" else "POST"
+            val request = navigationRequest(TARGET, true, method, beforeUrl = {
+                entered.countDown()
+                check(resume.await(5, TimeUnit.SECONDS))
+            })
+            val result = AtomicReference<Result<WebResourceResponse?>>()
+            val worker = Thread {
+                result.set(runCatching { client.shouldInterceptRequest(webView, request) })
+            }
+            worker.start()
+            try {
+                assertTrue(entered.await(5, TimeUnit.SECONDS))
+                when (it % 4) {
+                    0 -> ownership.bind(replacement) // handoff, same epoch
+                    1 -> ownership.advance() // same view, new epoch
+                    2 -> {
+                        ownership.bind(null)
+                        ownership.advance()
+                        ownership.bind(replacement)
+                    }
+                    else -> {
+                        ownership.advance()
+                        ownership.bind(replacement)
+                    }
+                }
+            } finally {
+                resume.countDown()
+                worker.join(5_000)
+            }
+            assertFalse(worker.isAlive)
+            assertEquals(403, checkNotNull(result.get()).getOrThrow()?.statusCode)
+            assertEquals(403, interceptOnWorker(client, navigationRequest(TARGET, true, method))?.statusCode)
+            val currentView = if (it % 4 == 1) webView else replacement
+            val current = checkNotNull(ownership.current(currentView) { true })
+            val currentClient = ownedClient(ownership, currentView, current.epoch)
+            assertEquals(null, interceptOnWorker(currentClient, navigationRequest(TARGET, true, method), currentView))
+        }
+    }
+
+    @Test
+    fun admittedReturnDoesNotReauthorizeRequestFromPreviousEpoch() {
+        val ownership = DedicatedOwnerEpoch()
+        ownership.bind(webView)
+        val epoch = ownership.advance()
+        val callbacks = RecordingCallbacks { ownership.advance() }
+        val client = ownedClient(ownership, webView, epoch, callbacks)
+        client.onPageStarted(webView, TARGET, null)
+        val entered = CountDownLatch(1)
+        val resume = CountDownLatch(1)
+        val request = navigationRequest(RETURN, true, "POST", beforeUrl = {
+            entered.countDown()
+            check(resume.await(5, TimeUnit.SECONDS))
+        })
+        val result = AtomicReference<Result<WebResourceResponse?>>()
+        val worker = Thread {
+            result.set(runCatching { client.shouldInterceptRequest(webView, request) })
+        }
+        worker.start()
+        try {
+            assertTrue(entered.await(5, TimeUnit.SECONDS))
+            client.onPageStarted(webView, RETURN, null)
+            assertEquals(epoch + 1, ownership.current(webView) { true }?.epoch)
+            // A fresh request in the admitted successor epoch must still work.
+            assertEquals(null, interceptOnWorker(client, navigationRequest(RETURN, true, "GET")))
+        } finally {
+            resume.countDown()
+            worker.join(5_000)
+        }
+        assertFalse(worker.isAlive)
+        assertEquals(403, checkNotNull(result.get()).getOrThrow()?.statusCode)
+        assertEquals(null, interceptOnWorker(client, navigationRequest(RETURN, true, "POST")))
+        assertFalse(callbacks.events.contains("blocked:INVALID_URL"))
+    }
+
+    @Test
+    fun queuedOldBlockCannotSuppressNewGenerationBlock() {
+        val ownership = DedicatedOwnerEpoch()
+        ownership.bind(webView)
+        val epoch = ownership.advance()
+        val callbacks = RecordingCallbacks { ownership.advance() }
+        val client = ownedClient(ownership, webView, epoch, callbacks)
+        val blocked = navigationRequest("https://example.org/blocked", true, "POST")
+        client.onPageStarted(webView, TARGET, null)
+        assertEquals(403, interceptOnWorker(client, blocked)?.statusCode)
+
+        // The first IO notification remains queued while an admitted return advances the epoch.
+        client.onPageStarted(webView, RETURN, null)
+        assertEquals(403, interceptOnWorker(client, blocked)?.statusCode)
+        assertEquals(403, interceptOnWorker(client, blocked)?.statusCode)
+        assertFalse(callbacks.events.contains("blocked:INVALID_URL"))
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(1, callbacks.events.count { it == "blocked:INVALID_URL" })
+    }
+
+    @Test
+    fun seededBlockedNotificationsRemainGenerationScoped() {
+        val random = Random(0xB092)
+        val ownership = DedicatedOwnerEpoch()
+        ownership.bind(webView)
+        val epoch = ownership.advance()
+        val callbacks = RecordingCallbacks { ownership.advance() }
+        val client = ownedClient(ownership, webView, epoch, callbacks)
+        client.onPageStarted(webView, TARGET, null)
+        var notifications = 0
+        repeat(12) {
+            repeat(random.nextInt(1, 5)) {
+                val method = if (random.nextBoolean()) "GET" else "POST"
+                val request = navigationRequest("https://example.org/blocked", true, method)
+                assertEquals(403, interceptOnWorker(client, request)?.statusCode)
+            }
+            if (random.nextBoolean() || it == 11) {
+                shadowOf(Looper.getMainLooper()).idle()
+                notifications++
+                assertEquals(notifications, callbacks.events.count { it == "blocked:INVALID_URL" })
+            }
+            client.onPageStarted(webView, RETURN, null)
+        }
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(notifications, callbacks.events.count { it == "blocked:INVALID_URL" })
+    }
+
+    private fun ownedClient(
+        ownership: DedicatedOwnerEpoch,
+        owner: WebView,
+        epoch: Long,
+        callbacks: BrowserNavigationCallbacks = RecordingCallbacks {},
+    ): ClientAuthWebViewClient {
+        val grant = ClientAuthGrant(authorized(), epoch)
+        val handler = ClientAuthRequestHandler(
+            grant = grant,
+            identityProvider = { synthetic.identity },
+            currentNavigationEpoch = { ownership.current(owner) { true }?.epoch ?: -1L },
+            clearClientCertPreferences = {},
+            clock = clock,
+        )
+        return ClientAuthWebViewClient(grant, handler, callbacks, { candidate ->
+            if (candidate === owner) ownership.current(candidate) { true } else null
+        })
+    }
+
     private fun interceptOnWorker(
         client: ClientAuthWebViewClient,
         request: WebResourceRequest,
+        view: WebView = webView,
     ): WebResourceResponse? {
         val result = AtomicReference<Result<WebResourceResponse?>>()
-        val worker = Thread { result.set(runCatching { client.shouldInterceptRequest(webView, request) }) }
+        val worker = Thread { result.set(runCatching { client.shouldInterceptRequest(view, request) }) }
         worker.start()
         worker.join(5_000)
         assertFalse("interception must return without waiting for UI", worker.isAlive)
@@ -575,9 +754,13 @@ class ClientAuthWebViewClientTest {
         isMainFrame: Boolean,
         method: String = "GET",
         isRedirect: Boolean = false,
+        beforeUrl: () -> Unit = {},
     ) =
         object : WebResourceRequest {
-            override fun getUrl(): Uri = Uri.parse(rawUrl)
+            override fun getUrl(): Uri {
+                beforeUrl()
+                return Uri.parse(rawUrl)
+            }
             override fun isForMainFrame(): Boolean = isMainFrame
             override fun isRedirect(): Boolean = isRedirect
             override fun hasGesture(): Boolean = true
@@ -605,6 +788,9 @@ class ClientAuthWebViewClientTest {
             grant = grant,
             requestHandler = handler,
             callbacks = callbacks,
+            ownerBinding = { candidate ->
+                if (candidate === webView) DedicatedOwnerBinding(webView, epoch.get().toLong()) else null
+            },
             isTerminalReturnUrl = isTerminalReturnUrl,
             onTerminalReturnUrl = onTerminalReturnUrl,
         )
@@ -641,7 +827,9 @@ class ClientAuthWebViewClientTest {
             clearClientCertPreferences = { clears.incrementAndGet() },
             clock = clock,
         )
-        return ClientAuthWebViewClient(grant, handler, callbacks)
+        return ClientAuthWebViewClient(grant, handler, callbacks, { candidate ->
+            if (candidate === webView) DedicatedOwnerBinding(webView, epoch.get().toLong()) else null
+        })
     }
 
     private fun client(
@@ -650,6 +838,7 @@ class ClientAuthWebViewClientTest {
         clears: AtomicInteger = AtomicInteger(),
         isActiveWebView: (WebView) -> Boolean = { true },
         authorized: AuthorizedClientAuthTarget = authorized(),
+        owner: WebView = webView,
     ): ClientAuthWebViewClient {
         val grant = ClientAuthGrant(authorized, epoch.get().toLong())
         val handler = ClientAuthRequestHandler(
@@ -663,7 +852,11 @@ class ClientAuthWebViewClientTest {
             grant = grant,
             requestHandler = handler,
             callbacks = callbacks,
-            isActiveWebView = isActiveWebView,
+            ownerBinding = { candidate ->
+                if (candidate === owner && isActiveWebView(candidate)) {
+                    DedicatedOwnerBinding(owner, epoch.get().toLong())
+                } else null
+            },
         )
     }
 

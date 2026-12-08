@@ -63,6 +63,9 @@ class ClientAuthWebViewInstrumentedTest {
                 grant = grant,
                 requestHandler = requestHandler(grant, preferencesCleared),
                 callbacks = callbacks,
+                ownerBinding = { candidate ->
+                    if (candidate === webView) DedicatedOwnerBinding(webView, grant.navigationEpoch) else null
+                },
             )
             webView.webViewClient = client
 
@@ -97,6 +100,9 @@ class ClientAuthWebViewInstrumentedTest {
                     grant = grant,
                     requestHandler = requestHandler(grant),
                     callbacks = RecordingCallbacks(),
+                    ownerBinding = { candidate ->
+                        if (candidate === view) DedicatedOwnerBinding(view, grant.navigationEpoch) else null
+                    },
                 )
                 view.loadDataWithBaseURL(
                     TARGET,
