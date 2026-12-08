@@ -43,6 +43,16 @@ class OfflineXmlWorkerTest {
         assertEquals(OfflineVerificationOutcome.VERIFIED, verify(cms))
     }
 
+    @Test fun xmlContainingPdfMarkerRetainsXmlRouting() = runBlocking {
+        val random = Random(260655)
+        repeat(24) {
+            val xml = "<root>" + " ".repeat(random.nextInt(512)) + "%PDF-</root>"
+            val bytes = xml.toByteArray()
+            assertTrue(dev.junta.firmamobile.verification.OfflinePadesVerifier.isPdf(bytes))
+            assertEquals(OfflineVerificationOutcome.UNSUPPORTED, verify(bytes))
+        }
+    }
+
     @Test fun detachedXmlRequestsOriginal() = runBlocking {
         val fixture = XsigSyntheticFixtures.sign(NativeXadesPackaging.EXTERNALLY_DETACHED, "original".toByteArray())
         assertEquals(OfflineVerificationOutcome.DETACHED_CONTENT_REQUIRED, verify(fixture.bytes))

@@ -70,8 +70,8 @@ internal object BoundedOfflineDocument {
             val header = chunks.firstOrNull()?.copyOf(minOf(size, SNIFF_BYTES)) ?: ByteArray(0)
             return try {
                 when {
-                    OfflinePadesVerifier.isPdf(header) -> OfflinePadesVerifier.MAX_BYTES
                     OfflineXmlPrefix.matches(header) -> XsigVerifier.MAX_XSIG_BYTES
+                    OfflinePadesVerifier.isPdf(header) -> OfflinePadesVerifier.MAX_BYTES
                     else -> OFFLINE_CMS_MAX_BYTES
                 }
             } finally { header.fill(0) }

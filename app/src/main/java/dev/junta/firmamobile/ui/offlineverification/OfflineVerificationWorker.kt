@@ -34,15 +34,16 @@ internal object OfflineVerificationWorker {
                     BoundedOfflineDocument.read(source, OfflineInputKind.ORIGINAL) { context.ensureActive() }
                 }
                 context.ensureActive()
-                val result = if (OfflinePadesVerifier.isPdf(cms)) {
+                // XML can contain a literal PDF marker in its first 1 KiB.
+                val result = if (OfflineXmlPrefix.matches(cms)) {
+                    xmlCompletion(cms, original)
+                } else if (OfflinePadesVerifier.isPdf(cms)) {
                     if (original != null) {
                         OfflineVerificationCompletion(OfflineVerificationOutcome.INVALID)
                     } else {
                         val pdf = OfflinePadesVerifier.verify(cms)
                         completion(OfflineCmsResult(pdf.status, pdf.verifiedSigners)).copy(document = pdf.document)
                     }
-                } else if (OfflineXmlPrefix.matches(cms)) {
-                    xmlCompletion(cms, original)
                 } else {
                     completion(verifyCms(cms, original))
                 }

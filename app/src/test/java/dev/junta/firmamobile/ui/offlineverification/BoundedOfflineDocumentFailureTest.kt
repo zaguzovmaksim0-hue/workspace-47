@@ -69,6 +69,9 @@ class BoundedOfflineDocumentFailureTest {
             assertExactLimitRead(xmlLimit, prefix, 19)
             assertOversizeRejected(xmlLimit + 1, prefix)
         }
+        val xmlWithPdfMarker = "<root>%PDF-".toByteArray()
+        assertExactLimitRead(xmlLimit, xmlWithPdfMarker, 19)
+        assertOversizeRejected(xmlLimit + 1, xmlWithPdfMarker)
         val empty = BoundedOfflineDocument.read(SyntheticOfflineDocument(byteArrayOf()), OfflineInputKind.ORIGINAL) {}
         assertArrayEquals(byteArrayOf(), empty)
     }
