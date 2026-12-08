@@ -807,6 +807,18 @@ class BrowserSecurityRegressionTest {
     }
 
     @Test
+    fun dedicatedDownloadCredentialReadsCheckLiveClientAndPhysicalOwner() {
+        val screen = projectSource(
+            "app/src/main/java/dev/junta/firmamobile/ui/BrowserScreen.kt",
+        )
+        val closure = screen.substringAfter("ClientTlsIdentity(host) {")
+            .substringBefore("} else null")
+        assertTrue("client.identityForDownload(webView).takeIf {" in closure)
+        assertTrue("isTopOwner(webView) && dedicatedClientRef.get() === client" in closure)
+        assertFalse("handler.identityForDownload()" in closure)
+    }
+
+    @Test
     fun terminalTlsReturnDispatchChecksLiveOwnerBeforeUiHandoff() {
         val client = projectSource(
             "app/src/main/java/dev/junta/firmamobile/browser/ClientAuthWebViewClient.kt",

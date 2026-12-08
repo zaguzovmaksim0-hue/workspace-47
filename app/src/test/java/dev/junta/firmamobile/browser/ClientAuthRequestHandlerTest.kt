@@ -399,6 +399,8 @@ class ClientAuthRequestHandlerTest {
 
         handler.handle(request)
         assertEquals(1, clears.get())
+        assertFalse(handler.hasProceeded())
+        assertEquals(null, handler.identityForDownload())
 
         handler.abandon()
 
@@ -539,6 +541,51 @@ class ClientAuthRequestHandlerTest {
             assertEquals(candidate.certificate.publicKey.algorithm, 1, request.proceeds)
             assertEquals(0, request.ignores)
         }
+    }
+
+    @Test
+    fun downloadAuthorizationRequiresSuccessfulProceedAndNeverSurvivesAbandon() {
+        var reads = 0
+        val handler = ClientAuthRequestHandler(
+            grant = ClientAuthGrant(authorized(), 9, checkNotNull(certificateSelectionFingerprint(identity))),
+            identityProvider = { reads++; identity },
+            currentNavigationEpoch = { 9 },
+            clearClientCertPreferences = {},
+            clock = clock,
+            monotonicNanos = monotonic::nowNanos,
+        )
+        assertEquals(null, handler.identityForDownload())
+        assertEquals(0, reads)
+        handler.handle(RecordingRequest())
+        assertTrue(handler.hasProceeded())
+        assertEquals(identity, handler.identityForDownload())
+        handler.abandon()
+        val before = reads
+        assertTrue(handler.hasProceeded())
+        assertEquals(null, handler.identityForDownload())
+        assertEquals(before, reads)
+    }
+
+    @Test
+    fun abandonmentDuringDownloadIdentityReadFailsClosed() {
+        lateinit var handler: ClientAuthRequestHandler
+        var revokeOnRead = false
+        handler = ClientAuthRequestHandler(
+            grant = ClientAuthGrant(authorized(), 9, checkNotNull(certificateSelectionFingerprint(identity))),
+            identityProvider = {
+                if (revokeOnRead) handler.abandon()
+                identity
+            },
+            currentNavigationEpoch = { 9 },
+            clearClientCertPreferences = {},
+            clock = clock,
+            monotonicNanos = monotonic::nowNanos,
+        )
+        handler.handle(RecordingRequest())
+        assertTrue(handler.hasProceeded())
+        revokeOnRead = true
+        assertEquals(null, handler.identityForDownload())
+        assertEquals(null, handler.identityForDownload())
     }
 
     @Test

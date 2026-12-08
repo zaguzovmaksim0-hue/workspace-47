@@ -68,6 +68,8 @@ internal class ClientAuthRequestHandler(
     private val decisionLock = Any()
     private var abandoned = false // Guarded by decisionLock.
     private val proceeded = AtomicBoolean(false)
+    // Historical proceed is not authority: only a successful, non-revoked grant permits downloads.
+    private val downloadAuthorized = AtomicBoolean(false)
     private val preferenceCleanupDelegated = AtomicBoolean(false)
     private val preferencesCleared = AtomicBoolean(false)
 
@@ -106,6 +108,7 @@ internal class ClientAuthRequestHandler(
                         proceeded = true
                         request.proceed(privateKey, chain)
                         this.proceeded.set(true)
+                        if (!abandoned) downloadAuthorized.set(true)
                     }
                 }
             }
@@ -127,11 +130,13 @@ internal class ClientAuthRequestHandler(
 
     val expectedCertificateFingerprint: String get() = grant.expectedCertificateFingerprint
 
-    /** A dedicated download must never bind a new leaf before its first credential read. */
-    fun identityForDownload(): UnlockedIdentity? =
-        runCatching(identityProvider).getOrNull()?.takeIf {
-            hasProceeded() && matchesCertificateFingerprint(it, expectedCertificateFingerprint)
+    /** Every credential read requires a live grant and the originally confirmed leaf. */
+    fun identityForDownload(): UnlockedIdentity? {
+        if (!downloadAuthorized.get()) return null
+        return runCatching(identityProvider).getOrNull()?.takeIf {
+            matchesCertificateFingerprint(it, expectedCertificateFingerprint) && downloadAuthorized.get()
         }
+    }
 
     fun isAuthFlowUrl(rawUrl: String): Boolean {
         if (!hasProceeded()) return false
@@ -157,6 +162,16 @@ internal class ClientAuthRequestHandler(
     }
 
     fun abandon() {
+        synchronized(decisionLock) {
+            abandoned = true
+            terminal.set(true)
+            downloadAuthorized.set(false)
+        }
+        clearPreferencesOnce()
+    }
+
+    /** Permitted in-session navigation closes handshakes, not the live download grant. */
+    internal fun stopFurtherHandshakes() {
         synchronized(decisionLock) {
             abandoned = true
             terminal.set(true)
@@ -285,20 +300,27 @@ internal class ClientAuthWebViewClient(
         }
         val isInitialTarget = url == grant.authorized.target.toASCIIString() &&
             initialTargetStarted.compareAndSet(false, true)
+        if (isTerminalReturnUrl(url)) {
+            requestHandler.abandon()
+            if (grant.authorized.policy.returnUrlConstraints.isNotEmpty()) {
+                postTerminalReturn(view, url)
+                return
+            }
+        } else if (!isInitialTarget) {
+            requestHandler.stopFurtherHandshakes()
+        }
         if (!isInitialTarget) {
             if (grant.authorized.policy.returnUrlConstraints.isNotEmpty()) {
-                requestHandler.abandon()
-                if (isTerminalReturnUrl(url)) {
-                    postTerminalReturn(view, url)
-                    return
-                }
                 callbacks.onTopLevelUrlChanged(url)
                 return
             }
-            requestHandler.abandon()
             startOwnedNavigation(view, url)
         }
-        if (isCurrentWebView(view)) callbacks.onTopLevelUrlChanged(url)
+        if (isCurrentWebView(view)) {
+            callbacks.onTopLevelUrlChanged(url)
+        } else {
+            requestHandler.abandon()
+        }
     }
 
     override fun onPageFinished(view: WebView, url: String) {
@@ -330,6 +352,18 @@ internal class ClientAuthWebViewClient(
     fun abandon() {
         ownerEpoch.set(null)
         requestHandler.abandon()
+    }
+
+    fun identityForDownload(view: WebView): UnlockedIdentity? {
+        if (!hasDownloadOwner(view)) return null
+        val identity = requestHandler.identityForDownload()
+        return identity.takeIf { hasDownloadOwner(view) }
+    }
+
+    private fun hasDownloadOwner(view: WebView): Boolean {
+        val owned = ownerEpoch.get() != null && isCurrentWebView(view)
+        if (!owned) requestHandler.abandon()
+        return owned
     }
 
     private fun stopRevokedOwner(view: WebView) {

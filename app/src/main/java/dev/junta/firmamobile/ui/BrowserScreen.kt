@@ -2307,7 +2307,9 @@ fun BrowserScreen(
                                 if (host.equals(certificateHost, ignoreCase = true) && standardPort && confirmedPort
                                 ) {
                                     dev.junta.firmamobile.browser.download.ClientTlsIdentity(host) {
-                                        handler.identityForDownload().takeIf { isTopOwner(webView) }
+                                        client.identityForDownload(webView).takeIf {
+                                            isTopOwner(webView) && dedicatedClientRef.get() === client
+                                        }
                                     }
                                 } else null
                             }
