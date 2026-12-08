@@ -7,10 +7,14 @@ import java.security.MessageDigest
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneOffset
+import java.util.Locale
 import java.util.UUID
+import kotlin.random.Random
 import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -191,6 +195,76 @@ class AccedaPadesAdapterTest {
         assertTrue(dummyRange.all { it == 0.toByte() })
         assertTrue(dummyCms.all { it == 0.toByte() })
         assertTrue(dummyFp.all { it == 0.toByte() })
+    }
+
+    @Test
+    fun incrementalSignaturePreservesTheExistingRevisionAndItsLatin1Dictionaries() = runTest {
+        val rng = Random(0xACCEDA)
+        val labels = listOf("España", "Diputación", "Aragón", "A Coruña", "València", "Peñíscola")
+        for (ending in listOf("", "\r", "\n", "\r\n")) {
+            val label = labels[rng.nextInt(labels.size)]
+            val original = documentWithLabel(label, ending)
+            val first = signPdf(original)
+            assertArrayEquals(original, first.copyOf(original.size))
+            val revision = first.copyOfRange(original.size, first.size).toString(Charsets.ISO_8859_1)
+            if (ending.isEmpty()) assertEquals(10.toByte(), first[original.size])
+            assertTrue(revision.contains("/Title ($label)"))
+            assertTrue(revision.contains("/Desc ($label)"))
+            assertTrue(revision.contains("/ID [($label)($label)]"))
+            val second = signPdf(first)
+            assertArrayEquals(first, second.copyOf(first.size))
+            assertTrue(PadesDetachedCodec.validate(first))
+            assertTrue(PadesDetachedCodec.validate(second))
+        }
+    }
+
+    @Test
+    fun completionReleasesOwnedInputsEvenWhenThePrepareStateHasTheWrongType() = runTest {
+        val rng = Random(0xACC0)
+        repeat(5) {
+            request().use { owner ->
+                var closes = 0
+                val state = object : PreSignState { override fun close() { closes++ } }
+                val pre = PreSignResult(owner, rng.nextBytes(16), state)
+                val local = LocalSignature(rng.nextBytes(32))
+                assertEquals(
+                    ProtocolCompletionResult.Failure(SigningErrorCode.PROTOCOL_FAILED),
+                    adapter.complete(owner, pre, local),
+                )
+                assertThrows(IllegalStateException::class.java) { local.withBytes {} }
+                pre.close()
+                assertEquals(1, closes)
+            }
+        }
+    }
+
+    private fun documentWithLabel(label: String, ending: String): ByteArray {
+        val body = StringBuilder("%PDF-1.4\n")
+        val offsets = mutableListOf<Int>()
+        val dicts = listOf(
+            "/Type /Catalog /Pages 2 0 R /Title ($label)",
+            "/Type /Pages /Kids [3 0 R] /Count 1",
+            "/Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Desc ($label)",
+        )
+        dicts.forEachIndexed { index, dict ->
+            offsets += body.length
+            body.append("${index + 1} 0 obj\n<< $dict >>\nendobj\n")
+        }
+        val xref = body.length
+        body.append("xref\n0 4\n0000000000 65535 f \n")
+        offsets.forEach { body.append(String.format(Locale.ROOT, "%010d 00000 n \n", it)) }
+        body.append("trailer\n<< /Size 4 /Root 1 0 R /ID [($label)($label)] >>\nstartxref\n$xref\n%%EOF$ending")
+        return body.toString().toByteArray(Charsets.ISO_8859_1)
+    }
+
+    private suspend fun signPdf(document: ByteArray): ByteArray = request(document.copyOf()).use { owner ->
+        val prepared = (adapter.prepare(owner, identity.chain) as ProtocolPrepareResult.Success).preSign
+        val local = prepared.withBytesToSign {
+            (JcaLocalSignatureEngine().sign(it, identity, SigningAlgorithm.SHA1_WITH_RSA) as LocalSignatureResult.Success).signature
+        }
+        val completed = adapter.complete(owner, prepared, local) as ProtocolCompletionResult.Success
+        assertThrows(IllegalStateException::class.java) { local.withBytes {} }
+        completed.signature.use { it.withBytes { bytes -> bytes.copyOf() } }
     }
 
     private suspend fun assertFailure(request: NormalizedSignRequest, code: SigningErrorCode) {

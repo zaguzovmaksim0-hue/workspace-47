@@ -11,9 +11,11 @@ import java.time.Clock
 import java.time.Instant
 import java.time.ZoneOffset
 import java.util.UUID
+import kotlin.random.Random
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -73,6 +75,31 @@ class TransparenciaPadesAdapterTest {
         assertFailure(request(format = SigningFormat.CADES), SigningErrorCode.UNSUPPORTED_PROTOCOL)
         assertFailure(request(extraProperties = "headless=true\nfilters=expired:"), SigningErrorCode.PROTOCOL_FAILED)
         assertFailure(request("not a pdf".encodeToByteArray()), SigningErrorCode.PROTOCOL_FAILED)
+    }
+
+
+    @Test
+    fun fullOutputRejectsSingleAndBulkWritesBeforeChangingPreviousBytes() {
+        val output = BoundedPadesBuffer(4)
+        val original = byteArrayOf(1, 2, 3, 4)
+        output.write(original)
+        assertThrows(IllegalArgumentException::class.java) { output.write(0) }
+        assertThrows(IllegalArgumentException::class.java) { output.write(original, 1, 2) }
+        assertArrayEquals(original, output.toByteArray())
+        output.clear()
+        assertEquals(0, output.size())
+    }
+
+    @Test
+    fun seededDetachedContentIsNonEmptyAndBoundedInclusively() {
+        val rng = Random(0x5C0FE)
+        repeat(32) {
+            val limit = rng.nextInt(1, 10000)
+            val payload = rng.nextBytes(limit + 1)
+            assertArrayEquals(payload.copyOf(limit), readPadesContent(payload.inputStream(0, limit), limit))
+            assertThrows(IllegalArgumentException::class.java) { readPadesContent(payload.inputStream(), limit) }
+            assertThrows(IllegalArgumentException::class.java) { readPadesContent(byteArrayOf().inputStream(), limit) }
+        }
     }
 
     private suspend fun assertFailure(request: NormalizedSignRequest, expected: SigningErrorCode) {
