@@ -518,10 +518,13 @@ private fun CatalogScreenContent(
                 onToggleFavorite = onToggleFavorite,
                 onOpenPortal = onOpenPortal,
             ),
-            onResetFilter = {
-                onSelectFilter(PortalCatalogFilter.ALL)
-                syncedAddress.resetSearch()
-            },
+            emptyActions = CatalogEmptyActions(
+                clearText = syncedAddress::resetSearch,
+                resetFilters = {
+                    onSelectFilter(PortalCatalogFilter.ALL)
+                    state.onSelectRegionScope(PortalCatalogRegionScope.ALL)
+                },
+            ),
         )
     }
 }
@@ -559,7 +562,7 @@ private fun LazyListScope.CatalogTopItems(
         )
     }
     item(key = "catalog-filters", contentType = "catalog-filters") {
-        CatalogQuickFilters(state.filter, onSelectFilter)
+        CatalogQuickFilters(state, onSelectFilter)
     }
 }
 
@@ -568,11 +571,11 @@ private fun LazyListScope.CatalogResults(
     state: PortalCatalogUiState,
     expandedSectionKeys: Set<String>,
     actions: CatalogSectionActions,
-    onResetFilter: () -> Unit,
+    emptyActions: CatalogEmptyActions,
 ) {
     when {
         state.catalogLoading -> CatalogLoadingItem()
-        state.sections.isEmpty() -> CatalogEmptyItem(state.filter, onResetFilter)
+        state.sections.isEmpty() -> CatalogEmptyItem(state, emptyActions)
         state.filter != PortalCatalogFilter.ALL -> catalogFlatRows(state, actions)
         else -> CatalogSections(
             state = state,
@@ -592,9 +595,9 @@ private fun LazyListScope.CatalogLoadingItem() {
 }
 
 @Suppress("FunctionNaming")
-private fun LazyListScope.CatalogEmptyItem(filter: PortalCatalogFilter, onResetFilter: () -> Unit) {
+private fun LazyListScope.CatalogEmptyItem(state: PortalCatalogUiState, actions: CatalogEmptyActions) {
     item(key = "catalog-empty", contentType = "catalog-empty") {
-        CatalogFilterEmptyNotice(filter, onResetFilter)
+        CatalogFilterEmptyNotice(state, actions)
     }
 }
 
