@@ -2587,6 +2587,179 @@ class JuntaWebViewClientTest {
     }
 
     @Test
+    fun ordinaryAndNativeMainFrameAdmissionSurviveBothBenignRevisionWindows() {
+        for (target in benignAdmissionTargets()) {
+            for (window in 1..2) assertBenignAdmission(target, window, 1, false)
+            assertBenignAdmission(target, 2, 1, true)
+        }
+    }
+
+    @Test
+    fun seededOrdinaryAndNativeAdmissionIgnoresBenignRevisionButNotEpoch() {
+        val random = Random(0xB040651)
+        repeat(48) {
+            assertBenignAdmission(
+                benignAdmissionTargets().random(random), random.nextInt(1, 3),
+                random.nextInt(1, 6), random.nextInt(4) == 0,
+            )
+        }
+    }
+
+    private fun benignAdmissionTargets() = listOf(
+        "https://portal.synthetic.example/help",
+        "afirma://save?dat=c3ludGhldGlj&filename=synthetic.txt",
+        universalAfirmaTargets().first(),
+    )
+
+    private fun assertBenignAdmission(target: String, window: Int, duplicates: Int, retire: Boolean) {
+        val epoch = DedicatedOwnerEpoch()
+        var nativeCalls = 0
+        var injected = false
+        var armed = true
+        lateinit var client: JuntaWebViewClient
+        fun interleave() {
+            if (!armed) return
+            armed = false
+            injected = true
+            assertFalse(Thread.holdsLock(epoch))
+            repeat(duplicates) {
+                client.shouldInterceptRequest(webView, request("https://portal.synthetic.example/form"))
+            }
+            if (retire) epoch.advance { }
+        }
+        client = JuntaWebViewClient(
+            callbacks = RecordingBrowserCallbacks(),
+            logger = logger,
+            navigationPolicy = JuntaNavigationPolicy(null),
+            currentPageUrl = { "https://portal.synthetic.example/form" },
+            currentNavigationEpoch = epoch,
+            isActiveWebView = { if (window == 1) interleave(); true },
+            onNativeAfirmaInvocation = { owner, raw, _ ->
+                assertFalse(Thread.holdsLock(epoch))
+                assertSame(webView, owner)
+                assertEquals(target, raw)
+                nativeCalls++
+                true
+            },
+        ).also { it.requireUnifiedNativeAdmission = true }
+        val navigation = if (window == 2) interleavedRequest(target, "GET", ::interleave) else request(target)
+        val native = target.startsWith("afirma:")
+        assertEquals(retire || native, client.shouldOverrideUrlLoading(webView, navigation))
+        assertTrue(injected)
+        assertEquals(if (native && !retire) 1 else 0, nativeCalls)
+    }
+
+    @Test
+    fun exactTlsClaimSurvivesBothPreClaimBenignRevisionWindows() {
+        for (window in 1..2) {
+            for (get in listOf(true, false)) assertPreClaimInterleaving(get, window, 2, 0)
+            for (retirement in 1..4) assertPreClaimInterleaving(true, window, 1, retirement)
+        }
+    }
+
+    @Test
+    fun staleGrantAtFreshChallengeEntryIsRetiredWithoutSuppressingIndependentConsent() {
+        val epoch = DedicatedOwnerEpoch()
+        val profile = ProfileId("diputacion-malaga-instancia-general")
+        var inPlaceCalls = 0
+        var interactiveCalls = 0
+        val client = JuntaWebViewClient(
+            callbacks = RecordingBrowserCallbacks(),
+            logger = logger,
+            navigationPolicy = JuntaNavigationPolicy(profile),
+            clientAuthAuthorizer = ClientAuthNavigationAuthorizer(BuiltInSiteProfiles.qaRegistry),
+            currentNavigationEpoch = epoch,
+            activeProfileId = { profile },
+            onInPlaceClientAuthChallenge = { _, _, _ -> inPlaceCalls++ },
+            onInteractiveClientAuthChallenge = { _, _ ->
+                assertFalse(Thread.holdsLock(epoch))
+                interactiveCalls++
+            },
+        )
+        client.onPageStarted(webView, MALAGA_CLAVE_SERVICE_REDIRECT, null)
+        client.shouldInterceptRequest(webView, request(MALAGA_CLAVE_CERT_TARGET, "POST"))
+        assertTrue(client.hasPendingClientAuth())
+        epoch.advance { }
+        client.onReceivedClientCertRequest(webView, RecordingClientCertRequest("pasarela-ident.clave.gob.es"))
+        assertFalse(client.hasPendingClientAuth())
+        assertEquals(0, inPlaceCalls)
+        assertEquals(1, interactiveCalls)
+        assertTrue(logger.exportText().contains("stage=client-auth-fallback-epoch"))
+    }
+
+    @Test
+    fun seededTlsClaimIgnoresBenignRevisionButNotExactGrantRetirement() {
+        val random = Random(0xB040652)
+        repeat(48) {
+            val get = random.nextBoolean()
+            val retirement = random.nextInt(5)
+            assertPreClaimInterleaving(
+                get, random.nextInt(1, 3), random.nextInt(1, 6),
+                if (!get && retirement == 2) 0 else retirement,
+            )
+        }
+    }
+
+    private fun assertPreClaimInterleaving(get: Boolean, window: Int, duplicates: Int, retirement: Int) {
+        val epoch = DedicatedOwnerEpoch()
+        val profile = ProfileId(if (get) "junta-andalucia-vea-peg" else "diputacion-malaga-instancia-general")
+        val source = if (get) veaSourceUrl() else MALAGA_CLAVE_SERVICE_REDIRECT
+        val target = if (get) veaTargetUrl() else MALAGA_CLAVE_CERT_TARGET
+        var armed = false
+        var ownerChecks = 0
+        var injected = false
+        var active = true
+        var challenges = 0
+        lateinit var client: JuntaWebViewClient
+        client = JuntaWebViewClient(
+            callbacks = RecordingBrowserCallbacks(),
+            logger = logger,
+            navigationPolicy = JuntaNavigationPolicy(profile),
+            clientAuthAuthorizer = ClientAuthNavigationAuthorizer(BuiltInSiteProfiles.qaRegistry),
+            currentNavigationEpoch = epoch,
+            activeProfileId = { profile },
+            isActiveWebView = {
+                if (armed && ++ownerChecks == window) {
+                    armed = false
+                    injected = true
+                    assertFalse(Thread.holdsLock(epoch))
+                    assertTrue("Injection must precede consumption", client.hasPendingClientAuth())
+                    repeat(duplicates) { client.shouldInterceptRequest(webView, request(source)) }
+                    when (retirement) {
+                        1 -> epoch.advance { }
+                        2 -> client.shouldInterceptRequest(webView, request(target, "POST"))
+                        3 -> client.clearPendingClientAuth()
+                        4 -> active = false
+                    }
+                }
+                active
+            },
+            onInPlaceClientAuthChallenge = { grant, _, expectedEpoch ->
+                assertFalse(Thread.holdsLock(epoch))
+                assertEquals(target, grant.target.toASCIIString())
+                assertEquals(0L, expectedEpoch)
+                challenges++
+            },
+        )
+        if (get) {
+            assertTrue(client.armConfirmedInPlaceClientAuth(confirmedVeaTarget(epoch()), epoch()))
+            client.shouldInterceptRequest(webView, request(source))
+            assertFalse(client.shouldOverrideUrlLoading(webView, request(target)))
+        } else {
+            client.onPageStarted(webView, source, null)
+            client.shouldInterceptRequest(webView, request(target, "POST"))
+        }
+        assertTrue(client.hasPendingClientAuth())
+        armed = true
+        val cert = RecordingClientCertRequest(java.net.URI(target).host)
+        client.onReceivedClientCertRequest(webView, cert)
+        assertTrue("Pre-claim interleaving must execute", injected)
+        assertEquals(if (retirement == 0) 1 else 0, challenges)
+        assertEquals(if (retirement == 0) 0 else 1, cert.ignores)
+        if (retirement == 0) assertFalse(client.hasPendingClientAuth())
+    }
+
+    @Test
     fun claimedExactPostSurvivesDuplicatePostAndOrdinaryInterceptBeforeDelivery() {
         assertClaimedDelivery(false, listOf(0, 1), 0)
     }

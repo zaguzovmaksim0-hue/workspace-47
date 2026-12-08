@@ -9,14 +9,14 @@ package dev.junta.firmamobile.browser
 internal class ClientAuthObservationGuard(private val currentEpoch: () -> Long) {
     internal class Snapshot(val epoch: Long)
     internal class PageStart(val epoch: Long)
-    internal class Entry(val epoch: Long, val revision: Any)
+    internal class Entry(val epoch: Long, val revision: Any, val authority: Any)
 
     private var revision = Any()
     private var current: Snapshot? = null
     private var authority = Any()
     private var pageStart: PageStart? = null
 
-    fun capture(): Entry = synchronized(currentEpoch) { Entry(currentEpoch(), revision) }
+    fun capture(): Entry = synchronized(currentEpoch) { Entry(currentEpoch(), revision, authority) }
 
     fun <T> capture(select: () -> T): Pair<Entry, T> = synchronized(currentEpoch) {
         capture() to select()
@@ -41,6 +41,25 @@ internal class ClientAuthObservationGuard(private val currentEpoch: () -> Long) 
             revision = Any()
             Snapshot(entry.epoch).also { current = it }
         } else null
+    }
+
+    val admission = Admission()
+
+    // Admission and TLS claim are bound to retirement, not publication revision.
+    internal inner class Admission {
+        fun isCurrent(entry: Entry): Boolean = ifCurrent(entry) { true } == true
+
+        fun <T> ifCurrent(entry: Entry, action: () -> T): T? = synchronized(currentEpoch) {
+            if (pageStart == null && entry.epoch == currentEpoch() && entry.authority === authority) action() else null
+        }
+
+        fun beginClaim(entry: Entry, eligible: Boolean): Entry? = ifCurrent(entry) {
+            if (eligible) {
+                revision = Any()
+                current = null
+                entry
+            } else null
+        }
     }
 
     // Only state mutations belong in ifCurrent. A claimed UI action must run
@@ -73,6 +92,7 @@ internal class ClientAuthObservationGuard(private val currentEpoch: () -> Long) 
         if (pageStart === start) {
             revision = Any()
             current = null
+            authority = Any()
             if (epoch == start.epoch || epoch == start.epoch + 1) {
                 try {
                     action(epoch)
@@ -96,6 +116,10 @@ internal class ClientAuthObservationGuard(private val currentEpoch: () -> Long) 
 
         fun reserve(snapshot: Snapshot, grant: T): Reservation<T>? = guard.ifCurrent(snapshot) {
             Reservation(snapshot.epoch, grant, guard.authority).also { current = it }
+        }
+
+        fun reserveClaim(entry: Entry, grant: T): Reservation<T>? = guard.admission.ifCurrent(entry) {
+            Reservation(entry.epoch, grant, guard.authority).also { current = it }
         }
 
         fun selected(): T? = synchronized(guard.currentEpoch) {

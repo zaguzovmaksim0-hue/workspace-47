@@ -110,7 +110,7 @@ class JuntaWebViewClient @Suppress("LongParameterList") constructor(
         val method = request.method
         if (mainFrame) revokeSelectedGet(view, targetUrl, method, selected ?: initial)
         if (observation != null) grantLifecycle.retireForNavigation(view, targetUrl, method, observation)
-        return if (mainFrame && observation == null) {
+        return if (mainFrame && !authObservation.admission.isCurrent(entry)) {
             true
         } else if (!mainFrame && NativeAfirmaNavigation.extract(targetUrl) != null) {
             // WebResourceRequest does not identify the initiating frame's origin.
@@ -130,6 +130,7 @@ class JuntaWebViewClient @Suppress("LongParameterList") constructor(
                 targetUrl, mainFrame, method,
                 request.hasGesture() && !request.isRedirect, request.isRedirect, observation,
             ),
+            entry.takeIf { mainFrame },
         )
     }
 
@@ -137,14 +138,20 @@ class JuntaWebViewClient @Suppress("LongParameterList") constructor(
     override fun shouldOverrideUrlLoading(view: WebView, url: String): Boolean =
         handleNavigation(view, NavigationRequest(url, false, UNKNOWN_METHOD, false, false, null))
 
-    private fun handleNavigation(view: WebView, request: NavigationRequest): Boolean {
+    private fun handleNavigation(
+        view: WebView,
+        request: NavigationRequest,
+        admission: ClientAuthObservationGuard.Entry? = null,
+    ): Boolean {
         val observation = request.observation
-        if (!isCurrentWebView(view) || (observation != null && !authObservation.isCurrent(observation))) {
+        if (!isCurrentWebView(view) || (admission != null && !authObservation.admission.isCurrent(admission))) {
             return true
         }
         val nativeDecision = handleNativeNavigation(view, request)
         val currentUrl = if (nativeDecision == null) currentPageUrl(view) else null
-        val authDecision = nativeDecision ?: observation?.let { handleClientAuthNavigation(view, request, currentUrl) }
+        val authDecision = nativeDecision ?: observation?.takeIf(authObservation::isCurrent)?.let {
+            handleClientAuthNavigation(view, request, currentUrl)
+        }
         val handled = authDecision ?: navigationDispatcher.dispatch(
             view, request, currentUrl, requireUnifiedNativeAdmission,
         )
@@ -463,41 +470,23 @@ class JuntaWebViewClient @Suppress("LongParameterList") constructor(
     }
 
     override fun onReceivedClientCertRequest(view: WebView, request: ClientCertRequest) {
-        val observation = authObservation.begin(authObservation.capture(), eligible = isCurrentWebView(view))
-        if (observation == null) {
-            request.ignore()
-            return
-        }
-        val reserved = authObservation.ifCurrent(observation) {
-            pendingInPlaceClientAuth.getAndSet(null)?.let { grantDispatch.reserve(observation, it) }
-        }
-        // The grant was claimed under the monitor. Never call Chromium or
-        // certificate/UI code with that monitor held.
-        deliverClientCertChallenge(view, request, observation, reserved)
+        val claimed = grantLifecycle.claim(view) { isCurrentWebView(view) }
+        if (claimed == null) request.ignore() else deliverClientCertChallenge(view, request, claimed)
     }
 
-    private fun deliverClientCertChallenge(
-        view: WebView,
-        request: ClientCertRequest,
-        observation: ClientAuthObservationGuard.Snapshot,
-        reserved: ReservedGrant?,
-    ) {
-        val pending = reserved?.grant
-        val fallbackStage = inPlaceFallbackStage(pending, request, currentNavigationEpoch(), activeProfileId())
+    // Chromium and certificate/UI callbacks run outside the epoch monitor.
+    private fun deliverClientCertChallenge(view: WebView, request: ClientCertRequest, claimed: ClaimedChallenge) {
+        val pending = claimed.reserved?.grant
+        val fallbackStage = claimed.fallbackStage
+            ?: inPlaceFallbackStage(pending, request, currentNavigationEpoch(), activeProfileId())
         val ownerMatches = isCurrentWebView(view) && (pending == null || pending.owner === view)
-        val canDeliver = if (reserved == null) {
-            ownerMatches && authObservation.isCurrent(observation)
-        } else {
-            grantDispatch.take(reserved) != null && ownerMatches
-        }
-        if (!canDeliver) {
+        if (!grantLifecycle.take(claimed, ownerMatches)) {
             request.ignore()
         } else if (fallbackStage != null) {
             logger.recordPortalCallback(stage = fallbackStage, host = request.host)
-            // A real TLS challenge may still be offered through independent consent.
             onInteractiveClientAuthChallenge(view, request)
         } else {
-            onInPlaceClientAuthChallenge(checkNotNull(pending).authorized, request, observation.epoch)
+            onInPlaceClientAuthChallenge(checkNotNull(pending).authorized, request, claimed.entry.epoch)
         }
     }
 
@@ -744,6 +733,12 @@ private data class MethodRevocation(
     val redirect: MainFrameRequest?,
 )
 
+private class ClaimedChallenge(
+    val entry: ClientAuthObservationGuard.Entry,
+    val reserved: ReservedGrant?,
+    val fallbackStage: String? = null,
+)
+
 private class ClientAuthGrantLifecycle(
     private val guard: ClientAuthObservationGuard,
     private val pending: AtomicReference<PendingInPlaceClientAuth?>,
@@ -762,6 +757,47 @@ private class ClientAuthGrantLifecycle(
         if (existing?.matchesPublication(view, authorized, observation.epoch) != true) {
             dispatch.clear()
             pending.set(PendingInPlaceClientAuth(view, authorized, observation.epoch))
+        }
+    }
+
+    // Owner probes are external. Validate them before each monitor entry;
+    // owner retirement invalidates admission under the shared epoch monitor.
+    fun claim(view: WebView, isActive: () -> Boolean): ClaimedChallenge? {
+        val (entry, selected) = guard.capture(pending::get)
+        val claim = guard.admission.beginClaim(entry, isActive()) ?: return null
+        return if (isActive()) reserveClaim(view, claim, selected) else null
+    }
+
+    // Claim exactly the selected pending identity; replacement or revocation is
+    // not a benign revision. Selection, consumption and reservation are atomic.
+    private fun reserveClaim(
+        view: WebView,
+        entry: ClientAuthObservationGuard.Entry,
+        selected: PendingInPlaceClientAuth?,
+    ): ClaimedChallenge? = guard.admission.ifCurrent(entry) {
+        when {
+            pending.get() !== selected -> null
+            selected == null -> ClaimedChallenge(entry, null)
+            selected.owner !== view -> null
+            selected.navigationEpoch != entry.epoch -> {
+                // A stale grant cannot be reserved. Retire it without blocking
+                // independent consent for a fresh challenge in the current epoch.
+                pending.set(null)
+                ClaimedChallenge(entry, null, "client-auth-fallback-epoch")
+            }
+            else -> {
+                pending.set(null)
+                dispatch.reserveClaim(entry, selected)?.let { ClaimedChallenge(entry, it) }
+            }
+        }
+    }
+
+    fun take(claimed: ClaimedChallenge, ownerMatches: Boolean): Boolean {
+        val reserved = claimed.reserved
+        return if (reserved == null) {
+            ownerMatches && guard.admission.isCurrent(claimed.entry)
+        } else {
+            dispatch.take(reserved) != null && ownerMatches
         }
     }
 

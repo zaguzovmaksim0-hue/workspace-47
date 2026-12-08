@@ -92,6 +92,55 @@ class ClientAuthObservationGuardTest {
     }
 
     @Test
+    fun admissionAndClaimSurviveRevisionsBeforeBeginAndBeforeReserve() {
+        val epoch = DedicatedOwnerEpoch()
+        val guard = ClientAuthObservationGuard(epoch)
+        val dispatch = ClientAuthObservationGuard.Dispatch<String>(guard)
+        val entry = guard.capture()
+        assertTrue(guard.begin() != null)
+        assertNull(guard.begin(entry))
+        assertTrue(guard.admission.isCurrent(entry))
+        val claim = checkNotNull(guard.admission.beginClaim(entry, true))
+        assertTrue(guard.begin() != null)
+        val reserved = checkNotNull(dispatch.reserveClaim(claim, "exact"))
+        assertTrue(guard.admission.isCurrent(entry))
+        assertEquals("exact", dispatch.take(reserved))
+        assertNull(dispatch.take(reserved))
+    }
+
+    @Test
+    fun seededAdmissionAndClaimRetirementIsIndependentOfPublicationRevision() {
+        val random = Random(0xB040653)
+        repeat(512) {
+            val epoch = DedicatedOwnerEpoch()
+            val guard = ClientAuthObservationGuard(epoch)
+            val dispatch = ClientAuthObservationGuard.Dispatch<String>(guard)
+            val entry = guard.capture()
+            val retirement = random.nextInt(4)
+            val beforeBegin = random.nextBoolean()
+            fun retire() {
+                when (retirement) {
+                    1 -> epoch.advance { }
+                    2 -> guard.invalidate { }
+                    3 -> {
+                        val (page, _) = guard.beginPageStart { Unit }
+                        guard.finishPageStart(page) { }
+                    }
+                }
+            }
+            repeat(random.nextInt(1, 8)) { assertTrue(guard.begin() != null) }
+            if (beforeBegin) retire()
+            val claim = guard.admission.beginClaim(entry, true)
+            repeat(random.nextInt(1, 8)) { assertTrue(guard.begin() != null) }
+            if (!beforeBegin) retire()
+            assertEquals(retirement == 0, guard.admission.isCurrent(entry))
+            val reserved = claim?.let { dispatch.reserveClaim(it, "exact") }
+            assertEquals(retirement == 0, reserved != null)
+            if (reserved != null) assertEquals("exact", dispatch.take(reserved))
+        }
+    }
+
+    @Test
     fun epochAdvanceAndRevocationCannotInterleaveWithPublication() {
         val epoch = DedicatedOwnerEpoch()
         val guard = ClientAuthObservationGuard(epoch)
@@ -306,7 +355,11 @@ class ClientAuthObservationGuardTest {
                 assertNull(guard.begin(entry))
             }
             guard.finishPageStart(page) { }
-            entries.forEach { assertNull(guard.begin(it)) }
+            entries.forEach {
+                assertNull(guard.begin(it))
+                assertFalse(guard.admission.isCurrent(it))
+                assertNull(guard.admission.beginClaim(it, true))
+            }
             assertTrue(guard.isCurrent(checkNotNull(guard.begin())))
         }
     }
