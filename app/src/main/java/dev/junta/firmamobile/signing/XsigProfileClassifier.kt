@@ -18,6 +18,7 @@ internal data class XsigProfile(
     val algorithm: SigningAlgorithm,
     val options: NativeXadesOptions,
     val embeddedPayload: ByteArray?,
+    val certificateV2: Boolean,
 )
 
 // Detekt: the classifier intentionally keeps profile recognition in one bounded
@@ -30,7 +31,9 @@ internal object XsigProfileClassifier {
     private const val BASE64_TRANSFORM = NativeSigningXml.DS + "base64"
 
     fun classify(bytes: ByteArray): XsigProfile? = runCatching {
-        classify(NativeSigningXml.parse(bytes, XsigVerifier.MAX_XSIG_BYTES, preflight = true))
+        XsigWireXml.withUtf8(bytes, XsigVerifier.MAX_XSIG_BYTES) {
+            classify(NativeSigningXml.parse(it, XsigVerifier.MAX_XSIG_BYTES, preflight = true))
+        }
     }.getOrNull()
 
     fun classify(document: Document): XsigProfile? = runCatching {
@@ -44,6 +47,7 @@ internal object XsigProfileClassifier {
 
         val certificate = embeddedCertificate(signature) ?: return@runCatching null
         val algorithm = signatureAlgorithm(signedInfo) ?: return@runCatching null
+        val certificateV2 = hasCertificateV2(signature)
         val dataReference = references.first()
         val transforms = transforms(dataReference) ?: return@runCatching null
         val mimeType = dataObjectMimeType(signature) ?: return@runCatching null
@@ -60,8 +64,18 @@ internal object XsigProfileClassifier {
             embeddedPayload?.fill(0)
             return@runCatching null
         }
-        XsigProfile(packaging, certificate, algorithm, accepted, embeddedPayload)
+        XsigProfile(packaging, certificate, algorithm, accepted, embeddedPayload, certificateV2)
     }.getOrNull()
+
+    private fun hasCertificateV2(signature: Element): Boolean {
+        val xa = NativeSigningXml.XADES
+        val properties = NativeSigningXml.one(requireNotNull(qualifyingProperties(signature)), xa, "SignedProperties")
+        val signed = NativeSigningXml.one(properties, xa, "SignedSignatureProperties")
+        val binding = NativeSigningXml.children(signed).single {
+            it.namespaceURI == xa && it.localName in setOf("SigningCertificate", "SigningCertificateV2")
+        }
+        return binding.localName == "SigningCertificateV2"
+    }
 
     private fun classifyPayload(
         document: Document, signature: Element, dataReference: Element, transforms: List<String>,
@@ -147,7 +161,8 @@ internal object XsigProfileClassifier {
         val result = mutableListOf<String>()
         for (group in groups) {
             for (transform in NativeSigningXml.children(group)) {
-                if (transform.namespaceURI != NativeSigningXml.DS || transform.localName != "Transform") {
+                if (transform.namespaceURI != NativeSigningXml.DS || transform.localName != "Transform" ||
+                    NativeSigningXml.children(transform).isNotEmpty()) {
                     return null
                 }
                 result.add(transform.getAttribute("Algorithm"))
@@ -157,8 +172,8 @@ internal object XsigProfileClassifier {
     }
 
     private fun isSha256Urn(uri: String): Boolean =
-        uri.length == SHA256_URN_LENGTH &&
-            uri.removePrefix(SHA256_URN_PREFIX).all { it.isDigit() || it in 'a'..'f' }
+        uri.length == SHA256_URN_LENGTH && uri.startsWith(SHA256_URN_PREFIX) &&
+            uri.removePrefix(SHA256_URN_PREFIX).all { it in '0'..'9' || it in 'a'..'f' }
 
     private fun isEnvelopingTarget(target: Element, signature: Element): Boolean =
         target.namespaceURI == NativeSigningXml.DS &&

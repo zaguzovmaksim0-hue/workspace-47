@@ -80,10 +80,15 @@ class AccedaPadesAdapter internal constructor(
         localSignature: LocalSignature,
     ): ProtocolCompletionResult {
         if (!request.matchesContract()) {
+            localSignature.close()
             return ProtocolCompletionResult.Failure(SigningErrorCode.UNSUPPORTED_PROTOCOL)
         }
-        val state = preSign.consumeState(request) as? PadesPreSignState
-            ?: return ProtocolCompletionResult.Failure(SigningErrorCode.PROTOCOL_FAILED)
+        val state = preSign.consumeState(request)
+        if (state !is PadesPreSignState) {
+            state?.close()
+            localSignature.close()
+            return ProtocolCompletionResult.Failure(SigningErrorCode.PROTOCOL_FAILED)
+        }
         return state.use { ownedState ->
             try {
                 val result = localSignature.withBytes { signature ->
@@ -102,6 +107,8 @@ class AccedaPadesAdapter internal constructor(
                 ProtocolCompletionResult.Success(LocalSignature(result))
             } catch (_: Exception) {
                 ProtocolCompletionResult.Failure(SigningErrorCode.PROTOCOL_FAILED)
+            } finally {
+                localSignature.close()
             }
         }
     }
@@ -262,7 +269,7 @@ internal object PadesDetachedCodec {
                     "/AcroForm $acroFormObjNum 0 R\n" +
                     ">>\n" +
                     "endobj\n"
-            ).toByteArray(Charsets.US_ASCII)
+            ).toByteArray(Charsets.ISO_8859_1)
         } else {
             null
         }
@@ -275,7 +282,7 @@ internal object PadesDetachedCodec {
                     "/SigFlags 3\n" +
                     ">>\n" +
                     "endobj\n"
-            ).toByteArray(Charsets.US_ASCII)
+            ).toByteArray(Charsets.ISO_8859_1)
         } else {
             val existingBody = parsedDoc.existingAcroFormBody ?: ""
             val bodyWithoutSigFlags = existingBody.replace(SIG_FLAGS_REGEX, "").trim()
@@ -294,7 +301,7 @@ internal object PadesDetachedCodec {
                     "/SigFlags 3\n" +
                     ">>\n" +
                     "endobj\n"
-            ).toByteArray(Charsets.US_ASCII)
+            ).toByteArray(Charsets.ISO_8859_1)
         }
 
         val updatedPageObj: ByteArray = run {
@@ -313,7 +320,7 @@ internal object PadesDetachedCodec {
                     bodyWithAnnot + "\n" +
                     ">>\n" +
                     "endobj\n"
-            ).toByteArray(Charsets.US_ASCII)
+            ).toByteArray(Charsets.ISO_8859_1)
         }
 
         val sigFieldObj = (
@@ -351,7 +358,9 @@ internal object PadesDetachedCodec {
         ).toByteArray(Charsets.US_ASCII)
 
         val updatedOffsets = sortedMapOf<Int, Int>()
-        var currOffset = pdfBytes.size
+        // Terminate a trailing %%EOF comment without changing an octet of the signed revision.
+        val needsLineBreak = pdfBytes.last() != '\n'.code.toByte()
+        var currOffset = pdfBytes.size + if (needsLineBreak) 1 else 0
 
         updatedCatalogObj?.let {
             updatedOffsets[parsedDoc.rootObjNum] = currOffset
@@ -396,7 +405,7 @@ internal object PadesDetachedCodec {
                 "startxref\n" +
                 "$xrefOffset\n" +
                 "%%EOF\n"
-        ).toByteArray(Charsets.US_ASCII)
+        ).toByteArray(Charsets.ISO_8859_1)
         currOffset += trailerBytes.size
 
         val totalLen = currOffset
@@ -418,6 +427,7 @@ internal object PadesDetachedCodec {
 
         val out = ByteBuffer.allocate(totalLen)
         out.put(pdfBytes)
+        if (needsLineBreak) out.put('\n'.code.toByte())
         updatedCatalogObj?.let { out.put(it) }
         out.put(updatedPageObj)
         out.put(updatedAcroFormObj)
@@ -539,61 +549,56 @@ internal object PadesDetachedCodec {
             .map { it.groupValues[1].toInt() }
             .toSet()
 
-        var signatureValidated = false
-        for (fieldNum in fieldRefs) {
-            val fieldBody = parsed.objectBodies[fieldNum] ?: continue
-            if (!fieldBody.contains("/FT /Sig") && !fieldBody.contains("/FT/Sig")) continue
-            if (!fieldBody.contains("/Widget")) continue
-            if (!pageAnnotRefs.contains(fieldNum)) return false
+        // This is the writer postcondition: only the field just appended by createPreSign
+        // must cover this entire revision. Prior signatures refer to earlier file lengths.
+        val fieldNum = fieldRefs.last()
+        val fieldBody = parsed.objectBodies[fieldNum] ?: return false
+        if (!fieldBody.contains("/FT /Sig") && !fieldBody.contains("/FT/Sig")) return false
+        if (!fieldBody.contains("/Widget")) return false
+        if (!pageAnnotRefs.contains(fieldNum)) return false
 
-            val vMatch = Regex("""/V\s+(\d+)\s+\d+\s+R""").find(fieldBody) ?: continue
-            val sigDictNum = vMatch.groupValues[1].toInt()
-            val sigDictBody = parsed.objectBodies[sigDictNum] ?: continue
-            if (!sigDictBody.contains("/Type /Sig") && !sigDictBody.contains("/Type/Sig")) continue
+        val vMatch = Regex("""/V\s+(\d+)\s+\d+\s+R""").find(fieldBody) ?: return false
+        val sigDictNum = vMatch.groupValues[1].toInt()
+        val sigDictBody = parsed.objectBodies[sigDictNum] ?: return false
+        if (!sigDictBody.contains("/Type /Sig") && !sigDictBody.contains("/Type/Sig")) return false
 
-            val brMatch = BYTE_RANGE_REGEX.find(sigDictBody) ?: continue
-            val off1 = brMatch.groupValues[1].toInt()
-            val off2 = brMatch.groupValues[2].toInt()
-            val len2 = brMatch.groupValues[3].toInt()
+        val brMatch = BYTE_RANGE_REGEX.find(sigDictBody) ?: return false
+        val off1 = brMatch.groupValues[1].toInt()
+        val off2 = brMatch.groupValues[2].toInt()
+        val len2 = brMatch.groupValues[3].toInt()
 
-            require(off1 in 1 until signatureDocument.size)
-            require(off2 in (off1 + 3) until signatureDocument.size)
-            require(len2 == signatureDocument.size - off2)
-            require(off1 + len2 <= MAX_PDF_SIZE)
-            require(signatureDocument[off1] == '<'.code.toByte())
-            require(signatureDocument[off2 - 1] == '>'.code.toByte())
+        require(off1 in 1 until signatureDocument.size)
+        require(off2 in (off1 + 3) until signatureDocument.size)
+        require(len2 == signatureDocument.size - off2)
+        require(off1 + len2 <= MAX_PDF_SIZE)
+        require(signatureDocument[off1] == '<'.code.toByte())
+        require(signatureDocument[off2 - 1] == '>'.code.toByte())
 
-            val hexChars = String(
-                signatureDocument,
-                off1 + 1,
-                (off2 - 1) - (off1 + 1),
-                Charsets.US_ASCII,
+        val hexChars = String(
+            signatureDocument,
+            off1 + 1,
+            (off2 - 1) - (off1 + 1),
+            Charsets.US_ASCII,
+        )
+        val cmsBytes = extractCmsDerFromPaddedHex(hexChars)
+
+        val byteRangeData = ByteArray(off1 + len2)
+        System.arraycopy(signatureDocument, 0, byteRangeData, 0, off1)
+        System.arraycopy(signatureDocument, off2, byteRangeData, off1, len2)
+
+        try {
+            CadesDetachedCodec.validate(
+                signatureDocument = cmsBytes,
+                detachedContent = byteRangeData,
+                expectedContentBytes = byteRangeData.size,
+                expectedCertificateFingerprint = expectedCertificateFingerprint,
+                provider = provider,
+                signingAlgorithm = signingAlgorithm,
             )
-            val cmsBytes = extractCmsDerFromPaddedHex(hexChars)
-
-            val byteRangeData = ByteArray(off1 + len2)
-            System.arraycopy(signatureDocument, 0, byteRangeData, 0, off1)
-            System.arraycopy(signatureDocument, off2, byteRangeData, off1, len2)
-
-            val valid = try {
-                CadesDetachedCodec.validate(
-                    signatureDocument = cmsBytes,
-                    detachedContent = byteRangeData,
-                    expectedContentBytes = byteRangeData.size,
-                    expectedCertificateFingerprint = expectedCertificateFingerprint,
-                    provider = provider,
-                    signingAlgorithm = signingAlgorithm,
-                )
-            } finally {
-                cmsBytes.fill(0)
-                byteRangeData.fill(0)
-            }
-            if (valid) {
-                signatureValidated = true
-                break
-            }
+        } finally {
+            cmsBytes.fill(0)
+            byteRangeData.fill(0)
         }
-        signatureValidated
     }.getOrDefault(false)
 
     private fun extractCmsDerFromPaddedHex(hexString: String): ByteArray {
