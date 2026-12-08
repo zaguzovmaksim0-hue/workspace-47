@@ -55,6 +55,16 @@ class DocumentDownloadTransportTest {
         assertEquals("sid=synthetic; hop=chain", second.headers["Cookie"])
         assertEquals(2, asked.size); assertTrue(asked[1].endsWith("/final.pdf"))
     }
+    @Test fun receiptRedirectRetiresOnlyTheChangedBrowserCookie() = fixture { f ->
+        f.server.enqueue(MockResponse.Builder().code(303).addHeader("Location", "/receipt/file.pdf")
+            .addHeader("Set-Cookie", "sid=; Max-Age=0; Path=/receipt; Secure").build())
+        f.server.enqueue(MockResponse.Builder().code(200).body("%PDF-test").build())
+        val plan = f.plan(cookies = CookieLookup { "sid=previous; language=es" })
+        runBlocking { f.transport.fetch(plan, f.directory) }.close()
+        assertEquals("sid=previous; language=es", checkNotNull(f.server.takeRequest(1, TimeUnit.SECONDS)).headers["Cookie"])
+        assertEquals("language=es", checkNotNull(f.server.takeRequest(1, TimeUnit.SECONDS)).headers["Cookie"])
+    }
+
     @Test fun onlyFinalSuccessfulResponseSuppliesSanitizedFileName() = fixture { f ->
         f.server.enqueue(MockResponse.Builder().code(302).addHeader("Location", "/final.pdf")
             .addHeader("Content-Disposition", "attachment; filename=redirect.pdf").build())

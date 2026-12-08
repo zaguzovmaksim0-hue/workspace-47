@@ -193,7 +193,7 @@ class SiteDataCleaner(
         require(effectivePort in MIN_PORT..MAX_PORT)
         require(allowNonDefaultPort || effectivePort == HTTPS_PORT)
         require(uri.rawAuthority == if (uri.port == -1) host else "$host:${uri.port}")
-        require(uri.rawPath == null || uri.rawPath.startsWith('/'))
+        require(uri.rawPath.isNullOrEmpty() || uri.rawPath.startsWith('/'))
         val origin = ExactOrigin.parse("https://$host")
         // ExactOrigin remains a default-port trust model; storage is keyed by the actual port.
         val serializedOrigin = if (effectivePort == HTTPS_PORT) {
