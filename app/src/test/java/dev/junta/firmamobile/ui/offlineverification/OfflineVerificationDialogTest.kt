@@ -51,10 +51,14 @@ class OfflineVerificationDialogTest {
         awaitOutcome(OfflineVerificationOutcome.VERIFIED)
         rule.onNodeWithText(text(R.string.signature_verification_scope)).assertExists()
         rule.onNodeWithText(text(R.string.offline_verification_verified)).performScrollTo().assertExists()
-        rule.onNodeWithText("Firmas con integridad comprobada: 1").assertExists()
+        val context = RuntimeEnvironment.getApplication()
+        rule.onNodeWithText(context.getString(R.string.offline_verification_signer_count, 1)).assertExists()
         rule.onNodeWithText("Firmante de confianza").assertDoesNotExist()
         rule.onNodeWithText("Firma válida").assertDoesNotExist()
-        rule.onNodeWithText("Offline CMS Verifier Test", substring = true).assertDoesNotExist()
+        val label = context.getString(R.string.signature_verification_signer, 1, "Offline CMS Verifier Test")
+        rule.onNodeWithText(label).performScrollTo().assertExists()
+        rule.onNodeWithText(text(R.string.signature_verification_valid)).performScrollTo().assertExists()
+        rule.onNodeWithText(text(R.string.offline_verification_next_verified)).performScrollTo().assertExists()
         rule.onNodeWithTag("offline-verification-close").performClick()
         rule.onNodeWithTag("offline-verification-dialog").assertDoesNotExist()
         rule.runOnIdle { assertEquals(OfflineVerificationState(), controller.state.value) }
@@ -148,7 +152,7 @@ class OfflineVerificationDialogTest {
         rule.onNodeWithText(text(R.string.signature_verification_scope)).performScrollTo().assertExists()
         rule.onNodeWithText(text(R.string.offline_verification_next_invalid)).performScrollTo().assertExists()
         for (index in 1..2) {
-            val label = context.getString(R.string.signature_verification_signer, index, "CN=Synthetic PDF signer")
+            val label = context.getString(R.string.signature_verification_signer, index, "Synthetic PDF signer")
             rule.onNodeWithText(label).performScrollTo().assertExists()
         }
         rule.onNodeWithText(text(R.string.signature_verification_unsigned_changes)).performScrollTo().assertExists()
