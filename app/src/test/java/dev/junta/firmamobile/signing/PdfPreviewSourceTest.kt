@@ -44,6 +44,40 @@ class PdfPreviewSourceTest {
         assertTrue(input.all { it == 0.toByte() })
     }
 
+    @Test fun replacementWithAnEquallySizedPdfIsNeverRendered() {
+        val approved = "%PDF-1.7\nfirst".encodeToByteArray()
+        val replacement = "%PDF-1.7\nother".encodeToByteArray()
+        var document = approved
+        val source = checkNotNull(PdfPreviewSource.fromLocalInput(64) { document.copyOf() })
+        source.use {
+            document = replacement
+            var displayed = false
+            assertThrows(IllegalArgumentException::class.java) { it.withBytes { displayed = true } }
+            assertFalse(displayed)
+        }
+    }
+
+    @Test fun seededPreviewPinsBytesRatherThanLocationAndWipesEveryBorrowedCopy() {
+        val random = kotlin.random.Random(10_033)
+        repeat(80) {
+            val approved = "%PDF-1.7\n".encodeToByteArray() + random.nextBytes(1 + random.nextInt(128))
+            var current = approved
+            lateinit var last: ByteArray
+            val source = checkNotNull(PdfPreviewSource.fromLocalInput(approved.size) {
+                current.copyOf().also { last = it }
+            })
+            source.use { owner ->
+                for (same in listOf(true, false, true).shuffled(random)) {
+                    current = approved.copyOf()
+                    if (!same) current[current.lastIndex] = (current.last().toInt() xor 1).toByte()
+                    if (same) owner.withBytes { assertArrayEquals(approved, it) }
+                    else assertThrows(IllegalArgumentException::class.java) { owner.withBytes { error("unexpected") } }
+                    assertTrue(last.all { it == 0.toByte() })
+                }
+            }
+        }
+    }
+
     @Test fun bitmapBoundsCoverPortraitLandscapeAndHostilePageDimensions() {
         assertEquals(1080 to 1080, PdfPreviewLimits.dimensions(100, 100))
         for ((width, height) in listOf(595 to 842, 842 to 595, 1 to Int.MAX_VALUE, Int.MAX_VALUE to 1)) {

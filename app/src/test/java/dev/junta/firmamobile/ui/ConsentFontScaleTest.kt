@@ -64,9 +64,10 @@ class ConsentFontScaleTest {
         }
         checkReview("signing-confirmation-confirm", "signing-confirmation-cancel", listOf(
             text(R.string.signing_site, state.siteHost),
-            text(R.string.signing_service, state.profileName),
             text(R.string.signing_operation, state.safeDescription),
-        ), events)
+            text(R.string.signing_certificate, OWNER),
+        ), events, detailsToggle = "signing-technical-details-toggle",
+            detailTexts = listOf(text(R.string.signing_service, state.profileName)))
     }
 
     @Test fun nativeSigningKeepsOriginAndBatchSummaryReachable() {
@@ -81,8 +82,8 @@ class ConsentFontScaleTest {
             NativeAfirmaConsentDialog(prompt, { events += "sign" }, {}, { events += "cancel" }, {})
         }
         checkReview("native-afirma-confirm", "native-afirma-cancel", listOf(
-            "https://$HOST", text(R.string.native_multiphase_count, 12),
-        ), events)
+            HOST, OWNER, text(R.string.native_multiphase_count, 12),
+        ), events, detailsToggle = "native-afirma-details-toggle", detailTexts = listOf("https://$HOST"))
     }
 
     @Test fun localSigningKeepsFilenameAndActionsReachable() {
@@ -109,8 +110,9 @@ class ConsentFontScaleTest {
             InteractiveClientAuthDialog(prompt, { events += "sign" }, {}, { events += "cancel" })
         }
         checkReview("interactive-client-auth-confirm", "interactive-client-auth-cancel", listOf(
-            text(R.string.interactive_tls_page, prompt.pageOrigin), text(R.string.interactive_tls_operation),
-        ), events)
+            text(R.string.interactive_tls_server, prompt.server), text(R.string.interactive_tls_operation),
+        ), events, detailsToggle = "interactive-client-auth-details-toggle",
+            detailTexts = listOf(text(R.string.interactive_tls_page, prompt.pageOrigin)))
     }
 
     @Test fun inPlaceCertificateApprovalKeepsActionsReachable() {
@@ -147,6 +149,8 @@ class ConsentFontScaleTest {
         reviewTexts: List<String>,
         events: List<String>,
         substring: Boolean = false,
+        detailsToggle: String? = null,
+        detailTexts: List<String> = emptyList(),
     ) {
         val confirm = rule.onNodeWithTag(confirmTag).assertIsDisplayed().assertIsEnabled().assertHasClickAction()
         val cancel = rule.onNodeWithTag(cancelTag).assertIsDisplayed().assertIsEnabled().assertHasClickAction()
@@ -155,7 +159,7 @@ class ConsentFontScaleTest {
         assertTrue(confirmBounds.bottom - confirmBounds.top >= 48.dp && confirmBounds.right - confirmBounds.left >= 48.dp)
         assertTrue(cancelBounds.bottom - cancelBounds.top >= 48.dp && cancelBounds.right - cancelBounds.left >= 48.dp)
         assertTrue(confirmBounds.bottom <= cancelBounds.top)
-        for (reviewText in reviewTexts) {
+        fun checkText(reviewText: String) {
             val node = rule.onNodeWithText(reviewText, substring = substring)
             node.performScrollTo().assertIsDisplayed()
             val bounds = node.getUnclippedBoundsInRoot()
@@ -164,6 +168,11 @@ class ConsentFontScaleTest {
             cancel.assertIsDisplayed()
             assertEquals(confirmBounds, confirm.getUnclippedBoundsInRoot())
             assertEquals(cancelBounds, cancel.getUnclippedBoundsInRoot())
+        }
+        reviewTexts.forEach(::checkText)
+        if (detailsToggle != null) {
+            rule.onNodeWithTag(detailsToggle).performScrollTo().performClick()
+            detailTexts.forEach(::checkText)
         }
         rule.runOnIdle { assertTrue(events.isEmpty()) }
         confirm.performClick()

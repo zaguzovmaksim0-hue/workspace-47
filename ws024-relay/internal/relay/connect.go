@@ -58,6 +58,11 @@ func parseFixedCONNECTWithBuffer(r *bufio.Reader, header []byte) (ConnectRequest
 	return parseConnectHeader(header[:n])
 }
 
+// terminalRead preserves an error returned together with the final prefetched bytes.
+type terminalRead struct{ err error }
+
+func (r terminalRead) Read([]byte) (int, error) { return 0, r.err }
+
 // readOwnedCONNECT reads into caller-owned storage rather than bufio.Reader's
 // inaccessible backing array. The parsed prefix is wiped before returning;
 // any bytes past the terminator remain available to the opaque tunnel.
@@ -74,6 +79,11 @@ func readOwnedCONNECT(r io.Reader, buffer []byte) (ConnectRequest, io.Reader, er
 			if err != nil {
 				clear(buffer)
 				return ConnectRequest{}, nil, err
+			}
+			// The reader is not required to repeat an error returned with bytes.
+			// Drain the opaque prefix first without converting a failed read into EOF.
+			if readErr != nil {
+				r = terminalRead{readErr}
 			}
 			return request, io.MultiReader(bytes.NewReader(buffer[end:n]), r), nil
 		}

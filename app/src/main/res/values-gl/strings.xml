@@ -356,4 +356,20 @@
     <string name="catalog_favorite_add_description">Engadir %1$s a preferidos</string>
     <string name="catalog_favorite_remove_description">Retirar %1$s de preferidos</string>
     <string name="browser_desktop_site">Versión de escritorio</string>
+    <string name="connectivity_diagnose">Diagnosticar a conexión</string>
+    <string name="connectivity_port">Porto %1$d</string>
+    <string name="connectivity_checking">Comprobando DNS, TCP e TLS…</string>
+    <string name="connectivity_pass">✓ Correcto · %1$d ms</string>
+    <string name="connectivity_fail">✗ Erro · %1$d ms</string>
+    <string name="connectivity_pending">— Pendente</string>
+    <string name="connectivity_invalid">O enderezo non é un destino HTTPS válido para esta comprobación.</string>
+    <string name="connectivity_dns_failed">Non se puido resolver o nome do portal nun enderezo público. Comproba a conexión e o DNS.</string>
+    <string name="connectivity_tcp_timeout">O servidor non respondeu a tempo neste porto. Pode ser un problema de encamiñamento, da devasa ou da rexión da VPN. Proba cun servidor VPN en España ou desactívaa.</string>
+    <string name="connectivity_tcp_failed">Non se puido establecer a conexión TCP. Comproba a rede e a devasa ou proba outra conexión.</string>
+    <string name="connectivity_tls_failed">A negociación TLS non se completou de forma segura. Pode haber un problema co certificado do servidor ou o portal pode esixir un certificado de cliente.</string>
+    <string name="connectivity_reachable">O servidor respondeu nos niveis DNS, TCP e TLS. O problema pode estar no portal ou na sesión. Volve ao navegador e tenta cargar a páxina de novo.</string>
+    <string name="connectivity_cancelled">Comprobación cancelada.</string>
+    <string name="connectivity_again">Volver comprobar</string>
+    <string name="connectivity_close">Pechar</string>
+    <string name="connectivity_scope">Proba directa dun enderezo público, sen peticións web nin certificados de cliente da aplicación. Pode seguir unha ruta diferente da do navegador.</string>
 </resources>

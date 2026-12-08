@@ -3,6 +3,7 @@ package dev.junta.firmamobile.ui
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.assertIsDisplayed
 import dev.junta.firmamobile.testing.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -36,6 +37,9 @@ class NativeCadesPolicyConsentTest {
     @Test fun policyReferenceIsDisclosedWhileTheCertificateIsStillLocked() {
         show(prompt(details().copy(signaturePolicySummary = "1.3.6.1.4.1.55555.47.1 · SHA-256 · synthetic"), true))
         rule.onNodeWithTag("native-cades-policy-notice").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("1.3.6.1.4.1.55555.47.1", substring = true).assertDoesNotExist()
+        rule.onNodeWithTag("native-afirma-details-toggle").performScrollTo().performClick()
+        rule.onNodeWithText("1.3.6.1.4.1.55555.47.1", substring = true).performScrollTo().assertIsDisplayed()
         rule.onNodeWithTag("native-afirma-confirm").assertDoesNotExist()
         rule.runOnIdle { assertEquals(0, confirmations); assertEquals(0, unlocks) }
     }

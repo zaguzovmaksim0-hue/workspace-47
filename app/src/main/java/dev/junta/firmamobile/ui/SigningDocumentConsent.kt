@@ -27,6 +27,12 @@ internal fun SigningDocumentConsent(evidence: DocumentConsentEvidence, showPdfPr
         text = stringResource(R.string.signing_document_name_unavailable),
         modifier = Modifier.testTag("signing-document-name"),
     )
+}
+
+@Composable
+internal fun SigningDocumentTechnicalDetails(evidence: DocumentConsentEvidence) {
+    val document = evidence.actualDocument ?: return
+    val digest = document.sha256ForDisplay() ?: return
     Text(
         text = stringResource(R.string.signing_document_bytes, document.byteCount),
         modifier = Modifier.testTag("signing-document-bytes"),

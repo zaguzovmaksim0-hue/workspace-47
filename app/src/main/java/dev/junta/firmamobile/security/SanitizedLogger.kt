@@ -65,7 +65,10 @@ class SanitizedLogger(
         for (name in SIZE_FIELDS) {
             request.parameters[name].orEmpty().take(MAX_VALUES_PER_FIELD).forEachIndexed { index, parameter ->
                 fields += "parameter.$name.$index.length=${parameter.decodedValue.length}"
-                if (name == "dat") fields += "parameter.$name.$index.sha256_8=${sha256Prefix(parameter.decodedValue)}"
+                if (name == "dat") {
+                    val digest = DiagnosticFingerprint.sha256Prefix(parameter.decodedValue)
+                    fields += "parameter.$name.$index.sha256_8=$digest"
+                }
             }
         }
         append(fields.joinToString(separator = " "))
@@ -150,7 +153,7 @@ class SanitizedLogger(
                 code == DiagnosticEventCode.PAGE_STARTED ||
                 code == DiagnosticEventCode.PAGE_FINISHED,
         )
-        val parsed = rawUrl.takeIf { it.length <= MAX_DIAGNOSTIC_PATH_LENGTH }?.let {
+        val parsed = rawUrl.takeIf { it.length <= DiagnosticFingerprint.MAX_INPUT_CHARS }?.let {
             runCatching { URI(it) }.getOrNull()
         }
         val host = DiagnosticFields.host(parsed?.host.orEmpty())
@@ -163,7 +166,7 @@ class SanitizedLogger(
             "method=${DiagnosticFields.method(method)}",
             "main_frame=$isMainFrame",
             "path_length=${rawPath?.length ?: 0}",
-            "path_sha256_8=${rawPath?.let(::sha256Prefix) ?: "omitted"}",
+            "path_sha256_8=${rawPath?.let(DiagnosticFingerprint::sha256Prefix) ?: "omitted"}",
         )
         if (reason != null) fields += "reason=${DiagnosticFields.token("reason", reason)}"
         append(fields.joinToString(separator = " "))
@@ -213,36 +216,13 @@ class SanitizedLogger(
         runCatching { sink.emit(record) }
     }
 
-    private fun sha256Prefix(value: String): String {
-        if (value.length > MAX_DIAGNOSTIC_PATH_LENGTH) return "omitted"
-        val bytes = value.encodeToByteArray()
-        val digest = try {
-            MessageDigest.getInstance("SHA-256").digest(bytes)
-        } finally {
-            bytes.fill(0)
-        }
-        return try {
-            buildString(SHA256_PREFIX_BYTES * 2) {
-                repeat(SHA256_PREFIX_BYTES) { index ->
-                    append(HEX[(digest[index].toInt() ushr 4) and 0x0f])
-                    append(HEX[digest[index].toInt() and 0x0f])
-                }
-            }
-        } finally {
-            digest.fill(0)
-        }
-    }
-
     private companion object {
         const val DEFAULT_CAPACITY = 200
         const val MAX_CAPACITY = 1000
-        const val SHA256_PREFIX_BYTES = 4
         const val NOT_AVAILABLE = "NOT_AVAILABLE"
         const val INVALID_LENGTH = -1
         const val MAX_OBSERVED_ARGUMENTS = 32
         const val MAX_OBSERVED_ARGUMENT_LENGTH = 1_048_576
-        const val MAX_DIAGNOSTIC_PATH_LENGTH = 1_048_576
-        const val HEX = "0123456789abcdef"
         const val MAX_VALUES_PER_FIELD = 2
         val SIZE_FIELDS = listOf("algorithm", "dat", "format", "properties", "ver")
     }
@@ -338,6 +318,16 @@ internal object DiagnosticFields {
         (safeHost to it) in catalogRoutes
     }
 
+    // Only this exact host, length and fingerprint tuple is eligible for persistence.
+    fun isPublishedRoute(host: String?, length: Int, fingerprint: String): Boolean =
+        host != null && Triple(host, length, fingerprint) in publishedRouteStamps
+
+    private val publishedRouteStamps by lazy {
+        catalogRoutes.mapTo(hashSetOf()) { (host, path) ->
+            Triple(host, path.length, DiagnosticFingerprint.sha256Prefix(path))
+        }
+    }
+
     private val catalogRoutes by lazy {
         runCatching {
             buildSet {
@@ -367,4 +357,32 @@ internal object DiagnosticFields {
     }
 
     private fun words(text: String): Set<String> = text.trim().split(Regex("\\s+")).toSet()
+}
+
+private object DiagnosticFingerprint {
+    const val MAX_INPUT_CHARS = 1_048_576
+    private const val SHA256_PREFIX_BYTES = 4
+    private const val HEX = "0123456789abcdef"
+    private const val NIBBLE_BITS = 4
+    private const val NIBBLE_MASK = 0x0f
+
+    fun sha256Prefix(value: String): String {
+        if (value.length > MAX_INPUT_CHARS) return "omitted"
+        val bytes = value.encodeToByteArray()
+        val digest = try {
+            MessageDigest.getInstance("SHA-256").digest(bytes)
+        } finally {
+            bytes.fill(0)
+        }
+        return try {
+            buildString(SHA256_PREFIX_BYTES * 2) {
+                repeat(SHA256_PREFIX_BYTES) { index ->
+                    append(HEX[(digest[index].toInt() ushr NIBBLE_BITS) and NIBBLE_MASK])
+                    append(HEX[digest[index].toInt() and NIBBLE_MASK])
+                }
+            }
+        } finally {
+            digest.fill(0)
+        }
+    }
 }

@@ -73,13 +73,24 @@ internal class QaDiagnosticFileSink(
         val fields = record.split(' ', limit = MAX_FIELDS + 1)
         val firstKey = fields.first().substringBefore('=')
         if (fields.size > MAX_FIELDS || firstKey !in HEADER_FIELDS) return false
-        val seen = mutableSetOf<String>()
+        val seen = mutableMapOf<String, String>()
         val valid = fields.all { field ->
             val key = field.substringBefore('=')
             val value = field.substringAfter('=', "")
-            seen.add(key) && value.isNotEmpty() && validField(key, value)
+            seen.put(key, value) == null && value.isNotEmpty() && validField(key, value)
         }
-        return valid && "event" in seen
+        return valid && "event" in seen && hasPublishedPathMetadata(seen)
+    }
+
+    private fun hasPublishedPathMetadata(fields: Map<String, String>): Boolean {
+        val length = fields["path_length"]?.toIntOrNull()
+        val fingerprint = fields["path_sha256_8"]
+        return when {
+            fingerprint == null -> length == null
+            fingerprint == "omitted" -> length == 0
+            length == null -> false
+            else -> DiagnosticFields.isPublishedRoute(fields["host"], length, fingerprint)
+        }
     }
 
     private fun validField(key: String, value: String): Boolean = when (key) {

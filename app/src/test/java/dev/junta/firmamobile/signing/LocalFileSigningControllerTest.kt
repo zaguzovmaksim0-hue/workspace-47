@@ -300,6 +300,37 @@ class LocalFileSigningControllerTest {
         assertFalse(opened)
     }
 
+    @Test
+    fun onePickerDeliveryOwnsReviewEvenWhenAnotherCallbackRunsDuringOpen() {
+        val token = controller.begin()
+        var duplicateOpens = 0
+        controller.load(token, "first.pdf") {
+            controller.load(token, "second.pdf") { duplicateOpens++; byteArrayOf(2).inputStream() }
+            byteArrayOf(1).inputStream()
+        }
+        assertEquals(0, duplicateOpens)
+        assertEquals("first.pdf", (controller.state.value as LocalFileSigningState.Review).name)
+        controller.close()
+    }
+
+    @Test
+    fun seededPickerRedeliveryNeverReopensFilesOrInvalidatesTheOriginalReview() {
+        val random = kotlin.random.Random(10_031)
+        repeat(36) { n ->
+            val token = controller.begin()
+            val bytes = random.nextBytes(1 + random.nextInt(128))
+            var opens = 0
+            controller.load(token, "document-$n") { opens++; bytes.inputStream() }
+            val first = controller.state.value as LocalFileSigningState.Review
+            repeat(1 + random.nextInt(6)) {
+                controller.load(token, "late") { opens++; random.nextBytes(4).inputStream() }
+            }
+            assertTrue(first === controller.state.value)
+            assertEquals(1, opens)
+        }
+        controller.close()
+    }
+
     private fun ecSession(curve: String): CertificateSession {
         val keys = SoftwareEcTestFixtures.keys(curve)
         val certificate = SoftwareEcTestFixtures.certificate(keys)

@@ -351,6 +351,41 @@ class SiteDataCleanerTest {
     }
 
     @Test
+    fun bareHttpsOriginClearsExactlyItsOwnStorage() {
+        val storage = FakeSiteWebStorage()
+        val cookies = FakeCookieStore()
+        val cleaner = testCleaner(cookies, storage)
+        assertEquals(SiteClearResult.WEB_STORAGE_CLEARED_COOKIE_CLEAR_UNAVAILABLE,
+            cleaner.clearOrigin(URI("https://sede.example:8443"), capabilities(true)))
+        assertEquals(listOf("https://sede.example:8443"), storage.deletedOrigins)
+        assertTrue(cookies.writes.isEmpty())
+    }
+
+    @Test
+    fun seededOriginOnlyAndSlashFormsChooseTheSameStorageBucket() {
+        val rng = Random(0x470a02)
+        repeat(600) {
+            val host = "s" + rng.nextInt(100_000) + ".example.es"
+            val port = if (rng.nextBoolean()) 443 else rng.nextInt(1, 65536)
+            val authority = if (port == 443 && rng.nextBoolean()) host else "$host:$port"
+            val canonical = if (port == 443) "https://$host" else "https://$host:$port"
+            val suffix = listOf("", "?record=42", "#fragment").random(rng)
+            val storage = FakeSiteWebStorage()
+            val cookies = FakeCookieStore()
+            val cleaner = testCleaner(cookies, storage)
+            for (path in listOf("", "/")) {
+                val address = URI("https://$authority$path$suffix")
+                assertEquals(address.toString(), SiteClearResult.WEB_STORAGE_CLEARED_COOKIE_CLEAR_UNAVAILABLE,
+                    cleaner.clearOrigin(address, capabilities(rng.nextBoolean())))
+            }
+            assertEquals(listOf(canonical, canonical), storage.deletedOrigins)
+            assertEquals(0, storage.deleteAllCalls)
+            assertTrue(cookies.infoUrls.isEmpty())
+            assertTrue(cookies.writes.isEmpty())
+        }
+    }
+
+    @Test
     fun exactStorageClearNormalizesDefaultPortAndPreservesNonDefaultPorts() {
         val cookies = FakeCookieStore(cookieInfo = listOf("AUTH=secret; Path=/"))
         val storage = FakeSiteWebStorage()

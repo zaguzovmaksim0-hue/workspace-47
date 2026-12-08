@@ -48,6 +48,9 @@ class NativeAfirmaConsentDialogTest {
             .assertIsDisplayed().assertTextEquals("Documento 1 · ID: second-id")
         rule.onNodeWithTag("native-batch-document-1").performScrollTo()
             .assertIsDisplayed().assertTextEquals("Documento 2 · ID: first-id")
+        rule.onNodeWithTag("native-batch-document-bytes-0").assertDoesNotExist()
+        rule.onNodeWithTag("native-batch-document-sha256-0").assertDoesNotExist()
+        rule.onNodeWithTag("native-afirma-details-toggle").performScrollTo().performClick()
         rule.onNodeWithTag("native-batch-document-bytes-0").assertTextEquals("Datos locales del documento: 3 bytes")
         rule.onNodeWithTag("native-batch-document-sha256-0").assertTextEquals(
             "SHA-256 calculado localmente: ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
@@ -91,6 +94,12 @@ class NativeAfirmaConsentDialogTest {
             rule.onNodeWithTag("native-batch-document-sha256-$index").assertDoesNotExist()
         }
         rule.onNodeWithTag("native-batch-document-unavailable-31").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithTag("native-afirma-details-toggle").performScrollTo().performClick()
+        for (index in 0..31) {
+            rule.onNodeWithTag("native-batch-document-sha256-$index").assertDoesNotExist()
+            rule.onNodeWithTag("native-batch-document-bytes-$index").assertDoesNotExist()
+        }
+        rule.onNodeWithTag("native-afirma-details-toggle").performScrollTo().performClick()
         rule.onNodeWithTag("native-afirma-confirm").assertDoesNotExist()
         rule.onNodeWithTag("native-batch-documents-toggle").performScrollTo().performClick()
         rule.onNodeWithTag("native-batch-documents").assertDoesNotExist()
@@ -121,11 +130,14 @@ class NativeAfirmaConsentDialogTest {
         rule.setContent { JuntaFirmaTheme {
             NativeAfirmaConsentDialog(state.value, { actions++ }, { actions++ }, { actions++ }, { actions++ })
         } }
-        rule.onNodeWithText(state.value.details.destination).assertExists()
+        rule.onNodeWithText("store.synthetic.example").assertExists()
+        rule.onNodeWithText("page.synthetic.example").assertExists()
+        rule.onNodeWithText(state.value.details.destination).assertDoesNotExist()
         rule.onNodeWithText("Certificado de prueba").assertExists()
         rule.onNodeWithTag("native-afirma-details").assertDoesNotExist()
         rule.onNodeWithTag("native-afirma-details-toggle").performScrollTo().performClick()
         rule.onNodeWithTag("native-afirma-details").assertExists()
+        rule.onNodeWithText(state.value.details.destination).assertExists()
         rule.onNodeWithText("Algoritmo: SHA256withRSA").assertExists()
         rule.onNodeWithTag("native-afirma-details-toggle").performScrollTo().performClick()
         rule.onNodeWithTag("native-afirma-details").assertDoesNotExist()
@@ -208,8 +220,10 @@ class NativeAfirmaConsentDialogTest {
         rule.onNodeWithTag("external-afirma-warning").assertExists()
         rule.onNodeWithTag("native-afirma-pdf-visible-page").performScrollTo()
             .assertTextEquals("Visible signature on PDF page 2.")
-        rule.onNodeWithText("10, 20, 100, 120", substring = true).performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("10, 20, 100, 120", substring = true).assertDoesNotExist()
         rule.onNodeWithTag("native-afirma-details").assertDoesNotExist()
+        rule.onNodeWithTag("native-afirma-details-toggle").performScrollTo().performClick()
+        rule.onNodeWithText("10, 20, 100, 120", substring = true).performScrollTo().assertIsDisplayed()
         rule.mainClock.advanceTimeBy(CONSENT_ARM_DELAY_MS)
         rule.waitForIdle()
         rule.onNodeWithTag("native-afirma-confirm").performClick()

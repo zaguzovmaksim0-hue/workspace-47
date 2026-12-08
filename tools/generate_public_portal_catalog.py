@@ -94,27 +94,70 @@ REGION_TERRITORY_NAMES = {
 }
 
 
+def _unique_members(pairs):
+    result = {}
+    for key, value in pairs:
+        if not isinstance(key, str) or key in result:
+            raise ValueError("catalog source has a non-string or duplicate field")
+        result[key] = value
+    return result
+
+
+class _InventoryLoader(yaml.SafeLoader):
+    def construct_mapping(self, node, deep=False):
+        self.flatten_mapping(node)
+        return _unique_members(self.construct_pairs(node, deep=deep))
+
+
+def _wire_id(value, pattern, field):
+    if not isinstance(value, str) or not re.fullmatch(pattern, value):
+        raise ValueError(f"invalid {field}")
+    return value
+
+
+def _catalog_url(value, field):
+    """Validate before publishing; do not rewrite the citizen's reviewed destination."""
+    if (not isinstance(value, str) or not value.startswith("https://")
+            or len(value.encode("utf-16-le")) > 4096
+            or any(c.isspace() or ord(c) < 32 or 127 <= ord(c) <= 159 for c in value)
+            or any(c in '#<>"{}|^`\\' for c in value) or re.search(r"%(?![0-9A-Fa-f]{2})", value)):
+        raise ValueError(f"invalid HTTPS {field}")
+    parts = urlsplit(value)
+    host = parts.hostname or ""
+    if (parts.netloc != host or not host or host == "localhost" or len(host) > 253
+            or re.fullmatch(r"(?:[0-9.]+|0x[0-9a-f]+)", host)
+            or not all(re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", label)
+                       for label in host.split("."))
+            or "//" in parts.path or "[" in parts.path or "]" in parts.path
+            or any(segment in (".", "..") for segment in parts.path.split("/"))):
+        raise ValueError(f"invalid HTTPS {field}")
+    return value
+
+
 def _records(markdown: str) -> list[dict[str, object]]:
     records: list[dict[str, object]] = []
     for body in re.findall(r"```yaml\n(.*?)\n```", markdown, flags=re.DOTALL):
-        parsed = yaml.safe_load(body)
-        if isinstance(parsed, dict) and isinstance(parsed.get("records"), list):
-            records.extend(parsed["records"])
+        parsed = yaml.load(body, Loader=_InventoryLoader)
+        if isinstance(parsed, dict) and "records" in parsed:
+            rows = parsed["records"]
+            if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
+                raise ValueError("inventory records must be a list of objects")
+            records.extend(rows)
     return records
 
 
 def _site_profiles(source: Path) -> list[tuple[str, str]]:
     try:
-        parsed = json.loads(source.read_text(encoding="utf-8"))
+        parsed = json.loads(source.read_text(encoding="utf-8"), object_pairs_hook=_unique_members)
     except (OSError, UnicodeError, json.JSONDecodeError) as error:
         raise ValueError(f"invalid site profile catalog: {source}") from error
     if not isinstance(parsed, dict) or set(parsed) not in (
         SITE_PROFILE_ROOT_KEYS, SITE_PROFILE_ROOT_KEYS | {"reviewedOriginShares"},
     ):
         raise ValueError("invalid site profile catalog root")
-    if parsed.get("schemaVersion") != 1:
+    if type(parsed.get("schemaVersion")) is not int or parsed["schemaVersion"] != 1:
         raise ValueError("unsupported site profile schemaVersion")
-    if not isinstance(parsed.get("catalogVersion"), int) or parsed["catalogVersion"] < 1:
+    if type(parsed.get("catalogVersion")) is not int or not 1 <= parsed["catalogVersion"] <= 2_147_483_647:
         raise ValueError("invalid site profile catalogVersion")
     raw_profiles = parsed.get("profiles")
     if not isinstance(raw_profiles, list) or not raw_profiles:
@@ -134,25 +177,8 @@ def _site_profiles(source: Path) -> list[tuple[str, str]]:
                 raise ValueError("invalid lastVerifiedOn ISO date")
             if date.fromisoformat(raw_date) > datetime.now(timezone.utc).date():
                 raise ValueError("lastVerifiedOn cannot be in the future")
-        profile_id = raw_profile.get("profileId")
-        start_url = raw_profile.get("startUrl")
-        if not isinstance(profile_id, str) or not profile_id.strip():
-            raise ValueError(f"invalid profileId at index {index}")
-        if profile_id != profile_id.strip():
-            raise ValueError(f"non-canonical profileId: {profile_id!r}")
-        if not isinstance(start_url, str) or not start_url.strip():
-            raise ValueError(f"invalid profile startUrl: {profile_id}")
-        if start_url != start_url.strip():
-            raise ValueError(f"non-canonical profile startUrl: {profile_id}")
-        parsed_url = urlsplit(start_url)
-        if (
-            parsed_url.scheme != "https"
-            or not parsed_url.hostname
-            or parsed_url.username is not None
-            or parsed_url.password is not None
-            or parsed_url.fragment
-        ):
-            raise ValueError(f"invalid HTTPS profile startUrl: {profile_id}")
+        profile_id = _wire_id(raw_profile.get("profileId"), r"[a-z0-9][a-z0-9-]{0,63}", "profileId")
+        start_url = _catalog_url(raw_profile.get("startUrl"), "profile startUrl")
         if profile_id in profile_ids:
             raise ValueError(f"duplicate profileId: {profile_id}")
         if start_url in start_urls:
@@ -274,7 +300,11 @@ def _region_code(record: dict[str, object]) -> str:
     if explicit is not None:
         if expected_override is None or explicit != expected_override:
             raise ValueError(f"invalid explicit region_code for {inventory_id}")
-        return str(explicit)
+        community = record.get("autonomous_community", "NO_VERIFICADO")
+        if (community not in ("NO_APLICA", "NO_VERIFICADO")
+                and COMMUNITY_REGION_CODES.get(community) != expected_override):
+            raise ValueError(f"explicit region_code contradicts community for {inventory_id}")
+        return expected_override
     if expected_override is not None:
         raise ValueError(f"missing explicit region_code for {inventory_id}")
 
@@ -288,16 +318,17 @@ def _region_code(record: dict[str, object]) -> str:
 
 
 def _entry(record: dict[str, object], profile_bindings: dict[str, str]) -> dict[str, object]:
-    surface_key = str(record["surface_key"])
-    entry_url = str(record["entry_url"])
-    if not entry_url.startswith("https://"):
-        raise ValueError(f"non-HTTPS inventory entry: {surface_key}")
+    surface_key = _wire_id(record.get("surface_key"), r"[a-z0-9][a-z0-9-]{0,95}", "surface_key")
+    inventory_id = _wire_id(record.get("inventory_id"), r"ES-PUB-[0-9]{4}", "inventory_id")
+    entry_url = _catalog_url(record.get("entry_url"), "entry_url")
     evidence_ids = record.get("evidence_ids")
-    if not isinstance(evidence_ids, list) or not evidence_ids:
-        raise ValueError(f"missing evidence IDs: {surface_key}")
+    if (not isinstance(evidence_ids, list) or not evidence_ids
+            or not all(isinstance(v, str) and re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._:-]{0,127}", v)
+                       for v in evidence_ids) or len(set(evidence_ids)) != len(evidence_ids)):
+        raise ValueError(f"invalid or duplicate evidence IDs: {surface_key}")
     return {
         "portalId": surface_key,
-        "inventoryId": str(record["inventory_id"]),
+        "inventoryId": inventory_id,
         "profileId": profile_bindings.get(surface_key),
         "displayName": str(record["surface_name"]),
         "organization": str(record["institution_name"]),
@@ -313,7 +344,7 @@ def _entry(record: dict[str, object], profile_bindings: dict[str, str]) -> dict[
         "catalogStatus": _catalog_status(record),
         "inventoryStatus": str(record["inventory_status"]),
         "discoveryState": str(record["discovery_state"]),
-        "evidenceIds": [str(value) for value in evidence_ids],
+        "evidenceIds": list(evidence_ids),
         "reviewedOn": None if record["reviewed_at"] == "NO_VERIFICADO" else str(record["reviewed_at"]),
         "limitations": str(record["reason"]),
     }

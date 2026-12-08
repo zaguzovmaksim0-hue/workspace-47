@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pdf_preview_page_indicator">%1$d / %2$d</string>
+    <string name="pdf_preview_page_description">Previsualització de la pàgina %1$d del PDF</string>
+    <string name="pdf_preview_previous">Pàgina anterior</string>
+    <string name="pdf_preview_next">Pàgina següent</string>
+    <string name="pdf_preview_first">Primera pàgina</string>
+    <string name="pdf_preview_last">Última pàgina</string>
+    <string name="pdf_preview_retry">Torna a provar la previsualització</string>
+    <string name="pdf_preview_visual_only">La previsualització només permet revisar visualment el document. No valida les signatures.</string>
+</resources>

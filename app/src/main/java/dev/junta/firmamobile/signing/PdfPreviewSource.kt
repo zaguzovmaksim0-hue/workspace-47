@@ -1,6 +1,7 @@
 package dev.junta.firmamobile.signing
 
 import java.io.Closeable
+import java.security.MessageDigest
 import kotlin.math.min
 import kotlin.math.sqrt
 
@@ -52,10 +53,27 @@ class PdfPreviewSource internal constructor(
             val probe = try { load() } catch (_: Exception) { return null }
             return try {
                 if (probe.size <= maxBytes && validHeader(probe, allowLeadingPrefix)) {
-                    PdfPreviewSource(maxBytes, allowLeadingPrefix = allowLeadingPrefix, load = load)
+                    val size = probe.size
+                    val hash = sha256(probe)
+                    PdfPreviewSource(maxBytes, { hash.fill(0) }, allowLeadingPrefix) { readPinned(load, size, hash) }
                 } else null
             } finally { probe.fill(0) }
         }
+
+        /** The caller keeps revocation in its loader; a later read must still represent the probed document. */
+        private fun readPinned(load: () -> ByteArray, size: Int, hash: ByteArray): ByteArray {
+            val bytes = load()
+            var matched = false
+            try {
+                require(bytes.size == size)
+                val actual = sha256(bytes)
+                try { matched = MessageDigest.isEqual(hash, actual) } finally { actual.fill(0) }
+                require(matched)
+                return bytes
+            } finally { if (!matched) bytes.fill(0) }
+        }
+
+        private fun sha256(bytes: ByteArray): ByteArray = MessageDigest.getInstance("SHA-256").digest(bytes)
 
         fun copyOf(bytes: ByteArray, maxBytes: Int): PdfPreviewSource {
             require(bytes.size <= maxBytes && isPdf(bytes))

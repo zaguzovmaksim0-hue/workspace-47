@@ -98,6 +98,11 @@ class GeneralSigningInstrumentedTest {
             val fields = mapOf("id" to "BrowserBatch123", "stservlet" to "https://storage.synthetic.example/put", "dat" to b64(batch), "jsonbatch" to "true",
                 "batchpresignerurl" to "https://signer.synthetic.example/pre", "batchpostsignerurl" to "https://signer.synthetic.example/post")
             offer(scenario, view, "batch", fields)
+            rule.onNodeWithText(strings.getString(R.string.native_multiphase_service, "signer.synthetic.example")).performScrollTo().assertIsDisplayed()
+            rule.onNodeWithTag("native-afirma-details").assertDoesNotExist()
+            rule.onNodeWithText("https://signer.synthetic.example/pre", substring = true).assertDoesNotExist()
+            rule.onNodeWithText("https://signer.synthetic.example/post", substring = true).assertDoesNotExist()
+            rule.onNodeWithTag("native-afirma-details-toggle").performScrollTo().performClick()
             rule.onNodeWithText(strings.getString(R.string.native_multiphase_service, "https://signer.synthetic.example/pre")).performScrollTo().assertIsDisplayed()
             rule.onNodeWithText(strings.getString(R.string.native_multiphase_service, "https://signer.synthetic.example/post")).performScrollTo().assertIsDisplayed()
             rule.onNodeWithText(strings.getString(R.string.native_multiphase_count, 2)).performScrollTo().assertIsDisplayed()
@@ -110,6 +115,10 @@ class GeneralSigningInstrumentedTest {
     @Test fun unprofiledTriphaseCountersignRemainsAnExplicitDelegatedOperation() {
         withBrowser { scenario, view, strings ->
             offer(scenario, view, "countersign", base("XAdEStri", "service-document-reference".toByteArray()) + ("serverurl" to "https://signer.synthetic.example/tri"))
+            rule.onNodeWithText(strings.getString(R.string.native_multiphase_service, "signer.synthetic.example")).performScrollTo().assertIsDisplayed()
+            rule.onNodeWithTag("native-afirma-details").assertDoesNotExist()
+            rule.onNodeWithText("https://signer.synthetic.example/tri", substring = true).assertDoesNotExist()
+            rule.onNodeWithTag("native-afirma-details-toggle").performScrollTo().performClick()
             rule.onNodeWithText(strings.getString(R.string.native_multiphase_service, "https://signer.synthetic.example/tri")).performScrollTo().assertIsDisplayed()
             rule.onNodeWithText(strings.getString(R.string.native_multiphase_countersign)).performScrollTo().assertIsDisplayed()
             rule.onNodeWithTag("native-afirma-confirm").assertDoesNotExist()

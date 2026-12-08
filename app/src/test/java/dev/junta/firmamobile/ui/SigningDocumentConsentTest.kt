@@ -3,6 +3,8 @@ package dev.junta.firmamobile.ui
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -65,6 +67,9 @@ class SigningDocumentConsentTest {
         }
         rule.onNodeWithTag("signing-document-name")
             .assertTextEquals("Nombre del documento: no disponible")
+        rule.onNodeWithTag("signing-document-bytes").assertDoesNotExist()
+        rule.onNodeWithTag("signing-document-sha256").assertDoesNotExist()
+        openDetailsWithPausedClock()
         rule.onNodeWithTag("signing-document-bytes")
             .assertTextEquals("Tamaño del documento recibido: ${PDF.size} bytes")
         rule.onNodeWithTag("signing-document-sha256")
@@ -106,10 +111,12 @@ class SigningDocumentConsentTest {
         rule.setContent {
             JuntaFirmaTheme { SigningConfirmationDialog(confirmation, onConfirm = {}, onCancel = {}) }
         }
-        rule.onNodeWithTag("signing-document-sha256").assertExists()
+        rule.onNodeWithTag("signing-document-sha256").assertDoesNotExist()
         rule.onNodeWithText("Firmar").assertIsNotEnabled()
         advanceThroughArmingFrames()
         rule.onNodeWithText("Firmar").assertIsEnabled()
+        openDetailsWithPausedClock()
+        rule.onNodeWithTag("signing-document-sha256").assertExists()
         rule.runOnIdle {
             originalEvidence.close()
             confirmation = state().copy(requestId = UUID.fromString("123e4567-e89b-42d3-a456-426614174001"))
@@ -180,6 +187,14 @@ class SigningDocumentConsentTest {
         rule.runOnIdle { assertEquals(emptyList<String>(), events) }
         rule.onNodeWithText("Cancelar").performClick()
         rule.runOnIdle { assertEquals(listOf("cancel"), events) }
+    }
+
+    private fun openDetailsWithPausedClock() {
+        rule.onNodeWithTag("signing-technical-details-toggle")
+            .performSemanticsAction(SemanticsActions.OnClick)
+        rule.mainClock.advanceTimeByFrame()
+        rule.mainClock.advanceTimeByFrame()
+        rule.waitForIdle()
     }
 
     private fun advanceThroughArmingFrames() {

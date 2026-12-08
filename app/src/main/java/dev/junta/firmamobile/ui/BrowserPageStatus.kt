@@ -14,6 +14,7 @@ internal fun BrowserPageStatus(
     onRecoverClientCertPreferences: () -> Unit,
     onRetryBrowserError: () -> Unit,
     onRetrySlowLoad: () -> Unit = onRetryBrowserError,
+    diagnosticUrl: String? = null,
 ) {
     val notice = browserNotice(
         compatibilityError = state.compatibilityError,
@@ -53,6 +54,7 @@ internal fun BrowserPageStatus(
             },
         )
     }
+    BrowserPageConnectivityAction(state, showSlow, diagnosticUrl)
     BrowserLoadingIndicator(
         visible = browserLoadingVisible(
             clientCertPreferenceState = state.clientCertPreferenceState,
@@ -60,4 +62,18 @@ internal fun BrowserPageStatus(
             pageLoading = state.pageLoading && !state.hasTerminalLoadNotice,
         ),
     )
+}
+
+
+@Composable
+private fun BrowserPageConnectivityAction(
+    state: BrowserPageStatusState,
+    showSlow: Boolean,
+    diagnosticUrl: String?,
+) {
+    val showNetworkError = state.browserError == BrowserErrorCode.NETWORK_ERROR &&
+        !state.compatibilityError && state.clientCertPreferenceState == ClientCertPreferenceBarrierState.IDLE
+    if (diagnosticUrl != null && (showSlow || showNetworkError)) {
+        BrowserConnectivityDiagnosticsAction(diagnosticUrl)
+    }
 }
