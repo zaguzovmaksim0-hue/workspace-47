@@ -1,5 +1,7 @@
 package dev.junta.firmamobile.network
 
+import android.net.http.X509TrustManagerExtensions
+import androidx.annotation.Keep
 import java.security.KeyStore
 import java.security.cert.CertificateException
 import java.security.cert.X509Certificate
@@ -11,6 +13,10 @@ import java.net.Socket
 import javax.net.ssl.TrustManagerFactory
 import javax.net.ssl.X509ExtendedTrustManager
 
+internal fun interface HostChainTrust {
+    fun check(chain: Array<X509Certificate>, authType: String, host: String): List<X509Certificate>
+}
+
 /** Completes a server chain with narrowly matched bundled intermediates.
  * Trust is still established exclusively by [delegate]; hostname checking
  * remains with OkHttp.
@@ -19,42 +25,40 @@ internal class ChainCompletingTrustManager(
     private val delegate: X509ExtendedTrustManager = defaultTrustManager(),
     bundledIntermediates: List<X509Certificate> = BundledIntermediates.certificates,
     clock: Clock = Clock.systemUTC(),
+    hostTrust: HostChainTrust? = null,
 ) : X509ExtendedTrustManager() {
     private val completion = CertificateChainCompletion(bundledIntermediates, clock)
+    private val hostChecker by lazy { hostTrust ?: platformHostTrust(delegate) }
 
+    // Android discovers this host-aware overload by its signature, including in a minified release.
+    @Keep
     fun checkServerTrusted(chain: Array<X509Certificate>, authType: String, host: String): List<X509Certificate> {
-        // OkHttp owns hostname verification; this only rejects an absent caller-supplied host.
         require(host.isNotBlank())
-        return checkedServerChain(chain, authType, null, null).toList()
+        // Network Security Config may select different trust anchors for each host.
+        val verifier = hostChecker
+        return checkWithCompletion(chain) { candidate -> verifier.check(candidate, authType, host) }
     }
 
     override fun checkServerTrusted(chain: Array<X509Certificate>, authType: String) {
-        checkedServerChain(chain, authType, null, null)
+        checkWithCompletion(chain) { candidate -> delegate.checkServerTrusted(candidate, authType) }
     }
 
     override fun checkServerTrusted(chain: Array<X509Certificate>, authType: String, socket: Socket?) {
-        checkedServerChain(chain, authType, socket, null)
+        checkWithCompletion(chain) { candidate -> delegateServerCheck(candidate, authType, socket, null) }
     }
 
     override fun checkServerTrusted(chain: Array<X509Certificate>, authType: String, engine: SSLEngine?) {
-        checkedServerChain(chain, authType, null, engine)
+        checkWithCompletion(chain) { candidate -> delegateServerCheck(candidate, authType, null, engine) }
     }
 
-    private fun checkedServerChain(
-        chain: Array<X509Certificate>,
-        authType: String,
-        socket: Socket?,
-        engine: SSLEngine?,
-    ): Array<X509Certificate> {
+    private fun <T : Any> checkWithCompletion(chain: Array<X509Certificate>, verify: (Array<X509Certificate>) -> T): T =
         try {
-            delegateServerCheck(chain, authType, socket, engine)
-            return chain
+            verify(chain)
         } catch (original: CertificateException) {
-            return completion.find(chain) { candidate ->
-                delegateServerCheck(candidate, authType, socket, engine)
-            } ?: throw original
+            var accepted: T? = null
+            completion.find(chain) { candidate -> accepted = verify(candidate) }
+            accepted ?: throw original
         }
-    }
 
     private fun delegateServerCheck(
         chain: Array<X509Certificate>,
@@ -84,6 +88,15 @@ internal class ChainCompletingTrustManager(
     override fun getAcceptedIssuers(): Array<X509Certificate> = delegate.acceptedIssuers
 
     private companion object {
+        fun platformHostTrust(delegate: X509ExtendedTrustManager): HostChainTrust {
+            val extensions = try {
+                X509TrustManagerExtensions(delegate)
+            } catch (unsupported: IllegalArgumentException) {
+                throw CertificateException("Host-aware certificate validation is unavailable", unsupported)
+            }
+            return HostChainTrust { chain, authType, host -> extensions.checkServerTrusted(chain, authType, host) }
+        }
+
         fun defaultTrustManager(): X509ExtendedTrustManager {
             val factory = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm())
             factory.init(null as KeyStore?)

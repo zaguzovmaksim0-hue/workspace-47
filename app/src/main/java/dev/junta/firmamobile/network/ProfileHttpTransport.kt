@@ -263,7 +263,9 @@ class HttpsProfileHttpTransport internal constructor(
         if (!cancellation.beginAttempt(tracker)) {
             return ProfileHttpResult.Failure(cancellation.snapshotFailure(ProfileHttpFailure.NETWORK_ERROR))
         }
-        val addresses = resolveWithDeadline(request.url.uri.host, cancellation)
+        // Use the canonical authority admitted by the policy for DNS, TLS and the HTTP request.
+        val endpoint = validated.url.uri
+        val addresses = resolveWithDeadline(endpoint.host, cancellation)
         if (addresses == null) {
             return ProfileHttpResult.Failure(tracker.dnsFailure(ProfileHttpFailure.NETWORK_ERROR))
         }
@@ -278,8 +280,7 @@ class HttpsProfileHttpTransport internal constructor(
             return ProfileHttpResult.Failure(tracker.failure(ProfileHttpFailure.NETWORK_ERROR))
         }
         val executionUrl = try {
-            request.encodedQuery?.let { query -> URI(request.url.uri.toASCIIString() + "?" + query) }
-                ?: request.url.uri
+            request.encodedQuery?.let { query -> URI(endpoint.toASCIIString() + "?" + query) } ?: endpoint
         } catch (_: Exception) {
             bodyCopy.fill(0)
             return ProfileHttpResult.Failure(tracker.failure(ProfileHttpFailure.INVALID_ENDPOINT))
