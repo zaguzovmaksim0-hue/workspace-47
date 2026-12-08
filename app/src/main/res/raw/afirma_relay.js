@@ -18,6 +18,40 @@
   const REPLY_TIMEOUT = 15000;
   let nextRid = 0;
 
+  const SESSION_ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
+
+  function decodeFormToken(raw) {
+    try {
+      return decodeURIComponent(raw);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function parseFormBody(body) {
+    if (!body) {
+      return null;
+    }
+    const fields = Object.create(null);
+    const parts = body.split('&');
+    if (parts.length > 8) {
+      return null;
+    }
+    for (let i = 0; i < parts.length; i++) {
+      const part = parts[i];
+      const sep = part.indexOf('=');
+      if (sep <= 0) {
+        return null;
+      }
+      const key = decodeFormToken(part.slice(0, sep));
+      if (key === null || Object.prototype.hasOwnProperty.call(fields, key)) {
+        return null;
+      }
+      fields[key] = part.slice(sep + 1);
+    }
+    return fields;
+  }
+
   function matchRequest(method, url, body) {
     let target;
     try {
@@ -37,13 +71,28 @@
       return null;
     }
 
-    const get = /^op=get&v=1_0&id=([A-Za-z0-9_-]{1,64})&it=[0-9]+$/.exec(body);
-    if (get) {
-      return { op: 'get', servlet: target.origin, id: get[1] };
+    const fields = parseFormBody(body);
+    if (!fields || fields.v !== '1_0') {
+      return null;
     }
-    const put = /^op=put&v=1_0&id=([A-Za-z0-9_-]{1,64})&dat=([\s\S]*)$/.exec(body);
-    if (put && put[2].length <= MAX_DATA_LENGTH) {
-      return { op: 'put', servlet: target.origin, id: put[1], dat: put[2] };
+    const keys = Object.keys(fields);
+    if (fields.op === 'get') {
+      const id = decodeFormToken(fields.id || '');
+      const allowedKeys = keys.every(k => k === 'op' || k === 'v' || k === 'id' || k === 'it');
+      const validIt = fields.it === undefined || /^[0-9]+$/.test(fields.it);
+      if (allowedKeys && validIt && id !== null && SESSION_ID_PATTERN.test(id)) {
+        return { op: 'get', servlet: target.origin, id };
+      }
+      return null;
+    }
+    if (fields.op === 'put') {
+      const id = decodeFormToken(fields.id || '');
+      const allowedKeys = keys.every(k => k === 'op' || k === 'v' || k === 'id' || k === 'dat');
+      if (allowedKeys && id !== null && SESSION_ID_PATTERN.test(id) &&
+          typeof fields.dat === 'string' && fields.dat.length <= MAX_DATA_LENGTH) {
+        return { op: 'put', servlet: target.origin, id, dat: fields.dat };
+      }
+      return null;
     }
     return null;
   }

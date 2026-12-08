@@ -14,6 +14,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import dev.junta.firmamobile.browser.BrowserErrorCode
 import dev.junta.firmamobile.browser.ClientCertPreferenceBarrierState
+import dev.junta.firmamobile.browser.ClientCertPreferenceClearResult
 import dev.junta.firmamobile.browser.SiteClearResult
 import dev.junta.firmamobile.testing.createComposeRule
 import dev.junta.firmamobile.ui.theme.JuntaFirmaTheme
@@ -59,9 +60,14 @@ class BrowserPageStatusTest {
             state.value = BrowserPageStatusState(browserError = BrowserErrorCode.NETWORK_ERROR)
         }
 
-        rule.onNodeWithText("No se pudo cargar el portal de forma segura.").assertIsDisplayed()
+        rule.onNodeWithText("No se pudo conectar con el portal. Comprueba tu conexión e inténtalo de nuevo.")
+            .assertIsDisplayed()
         rule.onNodeWithContentDescription("Reintentar").performClick()
-        rule.runOnIdle { assertEquals(listOf("recover", "recover", "reload"), events) }
+        rule.runOnIdle {
+            assertEquals(listOf("recover", "recover", "reload"), events)
+            state.value = BrowserPageStatusState(browserError = BrowserErrorCode.SSL_ERROR)
+        }
+        rule.onNodeWithText("No se pudo cargar el portal de forma segura.").assertIsDisplayed()
     }
 
     @Test
@@ -129,6 +135,157 @@ class BrowserPageStatusTest {
         assertLiveRegion(LiveRegionMode.Assertive)
         rule.onNodeWithContentDescription("Reintentar").assertDoesNotExist()
         rule.runOnIdle { assertEquals(emptyList<String>(), events) }
+    }
+
+    @Test
+    fun automaticSessionClearNoticeNeverShowsUnpromptedLimitedWarningOrErasesManualNotice() {
+        assertEquals(
+            null,
+            mergeAutomaticSessionClearNotice(null, SiteClearResult.WEB_STORAGE_CLEARED_COOKIE_CLEAR_UNAVAILABLE),
+        )
+        assertEquals(
+            SiteClearResult.WEB_STORAGE_CLEARED_COOKIE_CLEAR_UNAVAILABLE,
+            mergeAutomaticSessionClearNotice(
+                SiteClearResult.WEB_STORAGE_CLEARED_COOKIE_CLEAR_UNAVAILABLE,
+                SiteClearResult.WEB_STORAGE_CLEARED_COOKIE_CLEAR_UNAVAILABLE,
+            ),
+        )
+        assertEquals(
+            SiteClearResult.FAILED,
+            mergeAutomaticSessionClearNotice(null, SiteClearResult.FAILED),
+        )
+        assertEquals(
+            SiteClearResult.WEB_STORAGE_CLEARED_COOKIE_CLEAR_UNAVAILABLE,
+            mergeAutomaticSessionClearNotice(
+                SiteClearResult.WEB_STORAGE_CLEARED_COOKIE_CLEAR_UNAVAILABLE,
+                SiteClearResult.FAILED,
+            ),
+        )
+        for (result in ClientCertPreferenceClearResult.entries) {
+            for (state in ClientCertPreferenceBarrierState.entries) {
+                val expected = result != ClientCertPreferenceClearResult.SUPERSEDED ||
+                    state != ClientCertPreferenceBarrierState.CLEARING
+                assertEquals(expected, shouldReleasePreservedWebViewAfterClear(result, state))
+            }
+        }
+    }
+
+    @Test
+    fun manualClearNoticesSurviveSameOriginCanonicalRedirectAndDismissOnOnwardNavigation() {
+        val entry = "https://www.sevilla.org/ovweb/ov-web-certificado/index.xhtml?modo=Contribuyente"
+        val redirectedEntry = "https://www.sevilla.org:443/ovweb/ov-web-certificado/login/login.xhtml"
+        val onward = "https://pasarela.clave.gob.es/Proxy2/ServiceProvider"
+
+        assertEquals(
+            SiteClearResult.WEB_STORAGE_CLEARED_COOKIE_CLEAR_UNAVAILABLE,
+            retainSiteClearNoticeOnNavigation(
+                SiteClearResult.WEB_STORAGE_CLEARED_COOKIE_CLEAR_UNAVAILABLE,
+                redirectedEntry,
+                entry,
+                suppressEntryAfterFailedSiteClear = false,
+                retainingClearReload = true,
+            ),
+        )
+        assertEquals(
+            null,
+            retainSiteClearNoticeOnNavigation(
+                SiteClearResult.WEB_STORAGE_CLEARED_COOKIE_CLEAR_UNAVAILABLE,
+                redirectedEntry,
+                entry,
+                suppressEntryAfterFailedSiteClear = false,
+                retainingClearReload = false,
+            ),
+        )
+        assertEquals(
+            null,
+            retainSiteClearNoticeOnNavigation(
+                SiteClearResult.WEB_STORAGE_CLEARED_COOKIE_CLEAR_UNAVAILABLE,
+                onward,
+                entry,
+                suppressEntryAfterFailedSiteClear = false,
+                retainingClearReload = true,
+            ),
+        )
+        assertEquals(
+            SiteClearResult.FAILED,
+            retainSiteClearNoticeOnNavigation(
+                SiteClearResult.FAILED,
+                onward,
+                entry,
+                suppressEntryAfterFailedSiteClear = true,
+                retainingClearReload = false,
+            ),
+        )
+        assertEquals(
+            true,
+            retainGlobalClearNoticeOnNavigation(true, redirectedEntry, entry, retainingClearReload = true),
+        )
+        assertEquals(
+            null,
+            retainGlobalClearNoticeOnNavigation(true, onward, entry, retainingClearReload = true),
+        )
+        assertEquals(
+            null,
+            retainGlobalClearNoticeOnNavigation(true, redirectedEntry, entry, retainingClearReload = false),
+        )
+    }
+
+
+    @Test
+    fun clearReloadRetentionSurvivesIntermediateFinishesButDoesNotRearmAfterLeavingOrigin() {
+        val entry = "https://sede.example/index"
+        val first = "https://sede.example/login"
+        val second = "https://SEDE.example:443/landing"
+        val away = "https://other.example/landing"
+        var retaining = true
+        for (url in listOf(entry, first, first, second, second)) {
+            retaining = retainClearReloadOnNavigation(retaining, url, entry)
+            assertEquals(true, retaining)
+            assertEquals(true, retainGlobalClearNoticeOnNavigation(true, url, entry, retaining))
+        }
+        retaining = retainClearReloadOnNavigation(retaining, away, entry)
+        assertEquals(false, retaining)
+        assertEquals(false, retainClearReloadOnNavigation(retaining, second, entry))
+    }
+
+    @Test
+    fun seededNoticeAndInPlaceClientAuthTransitionInvariantsHoldAcrossCombinations() {
+        val random = kotlin.random.Random(202612082)
+        val origins = listOf(
+            "https://ws104.juntadeandalucia.es",
+            "https://www.sevilla.org",
+            "https://sede.toledo.es:843",
+            "https://pasarela.clave.gob.es",
+        )
+        repeat(64) {
+            val entryOrigin = origins[random.nextInt(origins.size)]
+            val nextOrigin = origins[random.nextInt(origins.size)]
+            val entryUrl = "$entryOrigin/entry?s=${random.nextInt(99)}"
+            val nextUrl = "$nextOrigin/next/${random.nextInt(99)}"
+            val retaining = random.nextBoolean()
+            val suppressed = random.nextBoolean()
+            val notice = listOf(
+                null,
+                SiteClearResult.WEB_STORAGE_CLEARED_COOKIE_CLEAR_UNAVAILABLE,
+                SiteClearResult.FAILED,
+            )[random.nextInt(3)]
+            val retained = retainSiteClearNoticeOnNavigation(notice, nextUrl, entryUrl, suppressed, retaining)
+            if (notice == null) assertEquals(null, retained)
+            if (notice != null && suppressed) assertEquals(notice, retained)
+            if (notice != null && !suppressed && nextOrigin != entryOrigin) assertEquals(null, retained)
+
+            val hasHandler = random.nextBoolean()
+            val hasProceeded = random.nextBoolean()
+            val isAuthFlowUrl = random.nextBoolean()
+            val action = inPlaceClientAuthNavigationAction(hasHandler, hasProceeded, isAuthFlowUrl)
+            val expected = when {
+                !hasHandler -> InPlaceClientAuthNavigationAction.NONE
+                hasProceeded && isAuthFlowUrl -> InPlaceClientAuthNavigationAction.CONTINUE_AUTH_FLOW
+                hasProceeded -> InPlaceClientAuthNavigationAction.RETIRE_PRESERVING_WEBVIEW
+                else -> InPlaceClientAuthNavigationAction.ABANDON
+            }
+            assertEquals(expected, action)
+        }
     }
 
     private fun showStatus(state: State<BrowserPageStatusState>, events: MutableList<String>) {

@@ -13,6 +13,7 @@ import org.junit.Test
 
 class AfirmaRelayTransportsTest {
     private val endpoint = URI("https://servlet.example:8443/storage")
+    private val servletOrigin = "https://servlet.example:8443"
     private val scope = AfirmaRelayStore.Scope(1L, "https://page.example")
 
     private class RecordingResultTransport(
@@ -39,7 +40,8 @@ class AfirmaRelayTransportsTest {
     fun unblockedEndpointUsesFallbackImmediately() = runBlocking {
         val store = AfirmaRelayStore()
         val fallback = RecordingResultTransport(AfirmaDeliveryResult.REJECTED)
-        val transport = RelayResultTransport(store, scope, fallback)
+        val lease = checkNotNull(store.expectResult(scope, "session-1", servletOrigin))
+        val transport = RelayResultTransport(store, lease, fallback)
         assertEquals(AfirmaDeliveryResult.REJECTED, transport.store(endpoint, "session-1", "result"))
         assertEquals(1, fallback.calls)
     }
@@ -48,15 +50,15 @@ class AfirmaRelayTransportsTest {
     fun consumedRelayResultAcknowledgesWithoutFallback() = runBlocking {
         val store = AfirmaRelayStore()
         val fallback = RecordingResultTransport(AfirmaDeliveryResult.REJECTED)
-        val transport = RelayResultTransport(store, scope, fallback)
-        assertTrue(store.markBlocked(scope, "https://servlet.example:8443"))
-        assertTrue(store.expectResult(scope, "session-1"))
+        val lease = checkNotNull(store.expectResult(scope, "session-1", servletOrigin))
+        assertTrue(store.markBlocked(scope, servletOrigin))
+        val transport = RelayResultTransport(store, lease, fallback)
         val delivery = async { transport.store(endpoint, "session-1", "result") }
         withTimeout(5_000) {
-            var polled = store.poll(scope, "session-1")
+            var polled = store.poll(scope, "session-1", servletOrigin)
             while (polled == AfirmaRelayStore.PollResult.Wait) {
                 delay(1)
-                polled = store.poll(scope, "session-1")
+                polled = store.poll(scope, "session-1", servletOrigin)
             }
             assertEquals(AfirmaRelayStore.PollResult.Ready("result"), polled)
         }
@@ -68,15 +70,15 @@ class AfirmaRelayTransportsTest {
     fun resultConsumedImmediatelyAfterOfferAcknowledgesWithoutFallback() = runBlocking {
         val store = AfirmaRelayStore()
         val fallback = RecordingResultTransport(AfirmaDeliveryResult.REJECTED)
-        val transport = RelayResultTransport(store, scope, fallback)
-        assertTrue(store.markBlocked(scope, "https://servlet.example:8443"))
-        assertTrue(store.expectResult(scope, "session-1"))
+        val lease = checkNotNull(store.expectResult(scope, "session-1", servletOrigin))
+        assertTrue(store.markBlocked(scope, servletOrigin))
+        val transport = RelayResultTransport(store, lease, fallback)
         val delivery = async { transport.store(endpoint, "session-1", "result") }
         withTimeout(5_000) {
-            var polled = store.poll(scope, "session-1")
+            var polled = store.poll(scope, "session-1", servletOrigin)
             while (polled == AfirmaRelayStore.PollResult.Wait) {
                 delay(1)
-                polled = store.poll(scope, "session-1")
+                polled = store.poll(scope, "session-1", servletOrigin)
             }
             assertEquals(AfirmaRelayStore.PollResult.Ready("result"), polled)
         }
@@ -88,27 +90,27 @@ class AfirmaRelayTransportsTest {
     fun unconsumedRelayResultFallsBackAfterTimeout() = runBlocking {
         val store = AfirmaRelayStore()
         val fallback = RecordingResultTransport(AfirmaDeliveryResult.UNCERTAIN)
-        val transport = RelayResultTransport(store, scope, fallback, consumeTimeoutMillis = 20)
-        assertTrue(store.markBlocked(scope, "https://servlet.example:8443"))
-        assertTrue(store.expectResult(scope, "session-1"))
+        val lease = checkNotNull(store.expectResult(scope, "session-1", servletOrigin))
+        assertTrue(store.markBlocked(scope, servletOrigin))
+        val transport = RelayResultTransport(store, lease, fallback, consumeTimeoutMillis = 20)
         assertEquals(AfirmaDeliveryResult.UNCERTAIN, transport.store(endpoint, "session-1", "result"))
         assertEquals(1, fallback.calls)
-        assertEquals(AfirmaRelayStore.PollResult.Pass, store.poll(scope, "session-1"))
+        assertEquals(AfirmaRelayStore.PollResult.Pass, store.poll(scope, "session-1", servletOrigin))
     }
 
     @Test
     fun cancelResultIsDeliveredThroughRelay() = runBlocking {
         val store = AfirmaRelayStore()
         val fallback = RecordingResultTransport(AfirmaDeliveryResult.REJECTED)
-        val transport = RelayResultTransport(store, scope, fallback)
-        assertTrue(store.markBlocked(scope, "https://servlet.example:8443"))
-        assertTrue(store.expectResult(scope, "session-1"))
+        val lease = checkNotNull(store.expectResult(scope, "session-1", servletOrigin))
+        assertTrue(store.markBlocked(scope, servletOrigin))
+        val transport = RelayResultTransport(store, lease, fallback)
         val delivery = async { transport.store(endpoint, "session-1", "CANCEL") }
         withTimeout(5_000) {
-            var polled = store.poll(scope, "session-1")
+            var polled = store.poll(scope, "session-1", servletOrigin)
             while (polled == AfirmaRelayStore.PollResult.Wait) {
                 delay(1)
-                polled = store.poll(scope, "session-1")
+                polled = store.poll(scope, "session-1", servletOrigin)
             }
             assertEquals(AfirmaRelayStore.PollResult.Ready("CANCEL"), polled)
         }

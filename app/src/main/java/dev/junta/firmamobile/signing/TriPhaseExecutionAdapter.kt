@@ -9,6 +9,7 @@ import java.io.Closeable
 import java.net.URI
 import java.security.cert.X509Certificate
 import java.util.concurrent.Executor
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.asExecutor
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -77,13 +78,7 @@ internal class AutoFirmaTriPhaseExecutionAdapter(
         if (!request.matches(contract)) {
             return ProtocolPrepareResult.Failure(SigningErrorCode.UNSUPPORTED_PROTOCOL)
         }
-        val decoded = try {
-            codec.decodeRequest(request, certificateChain)
-        } catch (error: TriPhaseCodecException) {
-            return ProtocolPrepareResult.Failure(error.toSigningError())
-        } catch (_: RuntimeException) {
-            return ProtocolPrepareResult.Failure(SigningErrorCode.PROTOCOL_FAILED)
-        }
+        val decoded = decodeOrNull(request, certificateChain) { failure -> return failure }
         var transferred = false
         return try {
             val preRequest = codec.buildPreRequest(decoded).use { generatedRequest ->
@@ -103,6 +98,8 @@ internal class AutoFirmaTriPhaseExecutionAdapter(
                     }
                 }
             }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (error: TriPhaseCodecException) {
             ProtocolPrepareResult.Failure(error.toSigningError())
         } catch (_: RuntimeException) {
@@ -110,6 +107,20 @@ internal class AutoFirmaTriPhaseExecutionAdapter(
         } finally {
             if (!transferred) decoded.close()
         }
+    }
+
+    private inline fun decodeOrNull(
+        request: NormalizedSignRequest,
+        certificateChain: List<X509Certificate>,
+        onFailure: (ProtocolPrepareResult.Failure) -> Nothing,
+    ): TriPhaseDecodedRequest = try {
+        codec.decodeRequest(request, certificateChain)
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (error: TriPhaseCodecException) {
+        onFailure(ProtocolPrepareResult.Failure(error.toSigningError()))
+    } catch (_: RuntimeException) {
+        onFailure(ProtocolPrepareResult.Failure(SigningErrorCode.PROTOCOL_FAILED))
     }
 
     override suspend fun complete(
@@ -148,6 +159,8 @@ internal class AutoFirmaTriPhaseExecutionAdapter(
                     }
                 }
             }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (error: TriPhaseCodecException) {
             ProtocolCompletionResult.Failure(error.toSigningError())
         } catch (_: RuntimeException) {

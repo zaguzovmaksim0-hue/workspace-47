@@ -1,6 +1,7 @@
 package dev.junta.firmamobile.afirma.servlet
 
 import java.net.URI
+import java.util.Locale
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.withTimeoutOrNull
@@ -15,6 +16,14 @@ internal class AfirmaRelayStore(
 
         internal fun normalized(): Scope = copy(pageOrigin = requireHttpsOrigin(pageOrigin))
     }
+
+    // Identity equality is deliberate: a replacement with the same scope/id/origin
+    // must not be writable or withdrawable by the previous producer.
+    class ReservationLease internal constructor(
+        val scope: Scope,
+        val sessionId: String,
+        val servletOrigin: String,
+    )
 
     sealed interface PollResult {
         data class Ready(val text: String) : PollResult
@@ -46,27 +55,41 @@ internal class AfirmaRelayStore(
             blockedOrigins[scope.normalized()]?.contains(requireHttpsOrigin(servletOrigin)) == true
     }
 
-    fun expectResult(scope: Scope, sessionId: String): Boolean =
-        synchronized(mutex) {
-            if (closed || scope.epoch <= retiredEpoch) false else sessionRegistry.expect(scope.normalized(), sessionId)
-        }
+    fun expectResult(
+        scope: Scope,
+        sessionId: String,
+        servletOrigin: String?,
+    ): ReservationLease? = synchronized(mutex) {
+        if (closed || scope.epoch <= retiredEpoch || servletOrigin == null) null
+        else sessionRegistry.expect(scope.normalized(), sessionId, requireHttpsOrigin(servletOrigin))
+    }
 
-    fun offerResult(scope: Scope, sessionId: String, text: String): Deferred<Boolean>? =
-        synchronized(mutex) {
-            if (closed || scope.epoch <= retiredEpoch) null
-            else sessionRegistry.offer(scope.normalized(), sessionId, text)
-        }
+    fun offerResult(
+        lease: ReservationLease,
+        text: String,
+        servletOrigin: String?,
+    ): Deferred<Boolean>? = synchronized(mutex) {
+        if (closed || lease.scope.epoch <= retiredEpoch || servletOrigin == null) null
+        else sessionRegistry.offer(lease, text, requireHttpsOrigin(servletOrigin))
+    }
 
-    fun poll(scope: Scope, sessionId: String): PollResult =
-        synchronized(mutex) {
-            if (closed || scope.epoch <= retiredEpoch) PollResult.Pass
-            else sessionRegistry.poll(scope.normalized(), sessionId)
+    fun poll(
+        scope: Scope,
+        sessionId: String,
+        servletOrigin: String?,
+    ): PollResult = synchronized(mutex) {
+        if (closed || scope.epoch <= retiredEpoch || servletOrigin == null) return@synchronized PollResult.Pass
+        val normalizedScope = scope.normalized()
+        val requestedOrigin = requireHttpsOrigin(servletOrigin)
+        sessionRegistry.poll(normalizedScope, sessionId, requestedOrigin) { boundOrigin ->
+            blockedOrigins[normalizedScope]?.contains(boundOrigin) == true
         }
+    }
 
-    fun withdraw(scope: Scope, sessionId: String): Boolean =
+    fun withdraw(lease: ReservationLease): Boolean =
         synchronized(mutex) {
-            if (closed || scope.epoch <= retiredEpoch) false
-            else sessionRegistry.withdraw(scope.normalized(), sessionId)
+            if (closed || lease.scope.epoch <= retiredEpoch) false
+            else sessionRegistry.withdraw(lease)
         }
 
     fun putUpload(scope: Scope, fileId: String, data: String): Boolean =
@@ -103,7 +126,10 @@ internal class AfirmaRelayStore(
         }
     }
 
-    private class Session(val createdAtNanos: Long) {
+    private class Session(
+        val createdAtNanos: Long,
+        val lease: ReservationLease,
+    ) {
         var text: String? = null
         // Local poll consumption only; it is not a server receipt or submission confirmation.
         val consumed = CompletableDeferred<Boolean>()
@@ -113,23 +139,26 @@ internal class AfirmaRelayStore(
         private val mutex = Any()
         private val sessions = HashMap<Scope, HashMap<String, Session>>()
 
-        fun expect(scope: Scope, sessionId: String): Boolean = synchronized(mutex) {
-            if (!isValidId(sessionId)) return@synchronized false
-            val bySession = sessions.getOrPut(scope) { HashMap() }
-            if (bySession.containsKey(sessionId)) {
-                false
-            } else {
-                bySession[sessionId] = Session(clock())
-                true
+        fun expect(scope: Scope, sessionId: String, servletOrigin: String): ReservationLease? =
+            synchronized(mutex) {
+                if (!isValidId(sessionId)) return@synchronized null
+                val existing = sessions[scope]?.get(sessionId)
+                if (existing != null && !isExpired(existing)) return@synchronized null
+                if (existing != null) remove(scope, sessionId, consumed = false)
+                val lease = ReservationLease(scope, sessionId, servletOrigin)
+                sessions.getOrPut(scope) { HashMap() }[sessionId] = Session(clock(), lease)
+                lease
             }
-        }
 
-        fun offer(scope: Scope, sessionId: String, text: String): Deferred<Boolean>? = synchronized(mutex) {
-            if (!isValidId(sessionId) || text.isEmpty() || text.length > AFIRMA_MAX_RESULT_CHARS) {
-                return@synchronized null
-            }
-            val session = sessions[scope]?.get(sessionId)
-            if (session == null || session.text != null) {
+        fun offer(
+            lease: ReservationLease,
+            text: String,
+            servletOrigin: String,
+        ): Deferred<Boolean>? = synchronized(mutex) {
+            if (text.isEmpty() || text.length > AFIRMA_MAX_RESULT_CHARS) return@synchronized null
+            val session = sessions[lease.scope]?.get(lease.sessionId) ?: return@synchronized null
+            val ownsSession = session.lease === lease && lease.servletOrigin == servletOrigin
+            if (!ownsSession || session.text != null || isExpired(session)) {
                 null
             } else {
                 session.text = text
@@ -137,25 +166,38 @@ internal class AfirmaRelayStore(
             }
         }
 
-        fun poll(scope: Scope, sessionId: String): PollResult = synchronized(mutex) {
+        fun poll(
+            scope: Scope,
+            sessionId: String,
+            requestedServletOrigin: String,
+            isOriginBlocked: (String) -> Boolean,
+        ): PollResult = synchronized(mutex) {
             val session = sessions[scope]?.get(sessionId) ?: return@synchronized PollResult.Pass
+            val boundOrigin = session.lease.servletOrigin
+            if (requestedServletOrigin != boundOrigin || !isOriginBlocked(boundOrigin)) {
+                return@synchronized PollResult.Pass
+            }
             val text = session.text
             when {
+                isExpired(session) -> {
+                    remove(scope, sessionId, consumed = false)
+                    PollResult.Pass
+                }
                 text != null -> {
                     remove(scope, sessionId, consumed = true)
                     PollResult.Ready(text)
                 }
-                clock() - session.createdAtNanos < RESULT_TTL_NANOS -> PollResult.Wait
-                else -> {
-                    remove(scope, sessionId, consumed = false)
-                    PollResult.Pass
-                }
+                else -> PollResult.Wait
             }
         }
 
-        fun withdraw(scope: Scope, sessionId: String): Boolean = synchronized(mutex) {
-            remove(scope, sessionId, consumed = false)
+        fun withdraw(lease: ReservationLease): Boolean = synchronized(mutex) {
+            sessions[lease.scope]?.get(lease.sessionId)?.lease === lease &&
+                remove(lease.scope, lease.sessionId, consumed = false)
         }
+
+        private fun isExpired(session: Session): Boolean =
+            session.text == null && clock() - session.createdAtNanos >= RESULT_TTL_NANOS
 
         fun invalidate(): Unit = synchronized(mutex) {
             val abandoned = sessions.values.flatMap { it.values }
@@ -236,7 +278,7 @@ private fun isValidId(value: String): Boolean = AfirmaServletInvocationParser.SE
 private fun requireHttpsOrigin(value: String): String {
     val uri = runCatching { URI(value) }.getOrNull()
         ?: throw IllegalArgumentException("Invalid HTTPS origin")
-    val host = uri.host ?: throw IllegalArgumentException("Invalid HTTPS origin")
+    val host = uri.host?.lowercase(Locale.ROOT) ?: throw IllegalArgumentException("Invalid HTTPS origin")
     require(uri.scheme.equals("https", ignoreCase = true)) { "Only HTTPS origins are accepted" }
     require(!uri.isOpaque) { "Invalid HTTPS origin" }
     require(uri.rawUserInfo == null && uri.rawQuery == null && uri.rawFragment == null) {

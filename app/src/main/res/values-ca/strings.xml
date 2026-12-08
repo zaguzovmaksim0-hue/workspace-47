@@ -79,6 +79,7 @@
     <string name="browser_retry">Torna-ho a provar</string>
     <string name="browser_compatibility_error">El navegador del sistema d’aquest telèfon no permet signar de manera segura. Actualitza Android System WebView des de Google Play per poder signar.</string>
     <string name="browser_blank_document_error">La pàgina s’ha carregat, però no ha mostrat cap contingut visible. Torna-ho a provar o obre-la en un navegador extern.</string>
+    <string name="browser_network_error">No s’ha pogut connectar amb el portal. Comprova la connexió i torna-ho a provar.</string>
     <string name="browser_load_error">No s’ha pogut carregar el portal de manera segura.</string>
     <string name="browser_client_cert_preferences_error">No s’ha pogut preparar una sessió nova de certificat. Torna a iniciar l’accés.</string>
     <string name="browser_client_cert_preferences_clearing">Preparant una sessió nova de certificat…</string>

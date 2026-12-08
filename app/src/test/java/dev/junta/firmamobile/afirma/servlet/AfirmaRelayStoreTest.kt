@@ -10,6 +10,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AfirmaRelayStoreTest {
+    private val servletOrigin = "https://servlet.example"
     private var nowNanos = 1_000_000_000L
     private val store = AfirmaRelayStore(clock = { nowNanos })
 
@@ -37,18 +38,19 @@ class AfirmaRelayStoreTest {
     @Test
     fun terminalCloseRejectsAllLateAccessAndReleasesReceipt() = runBlocking {
         val scope = AfirmaRelayStore.Scope(1L, "https://page.example")
-        assertTrue(store.expectResult(scope, "session"))
-        val receipt = checkNotNull(store.offerResult(scope, "session", "result"))
+        assertTrue(store.markBlocked(scope, servletOrigin))
+        val lease = checkNotNull(store.expectResult(scope, "session", servletOrigin))
+        val receipt = checkNotNull(store.offerResult(lease, "result", servletOrigin))
         assertTrue(store.putUpload(scope, "file", "data"))
         store.close()
         val next = scope.copy(epoch = 2L)
         assertFalse(store.awaitReceipt(receipt, 100))
         assertFalse(store.markBlocked(next, scope.pageOrigin))
         assertFalse(store.isBlocked(scope, scope.pageOrigin))
-        assertFalse(store.expectResult(next, "session"))
-        assertNull(store.offerResult(next, "session", "result"))
-        assertEquals(AfirmaRelayStore.PollResult.Pass, store.poll(scope, "session"))
-        assertFalse(store.withdraw(scope, "session"))
+        assertNull(store.expectResult(next, "session", servletOrigin))
+        assertNull(store.offerResult(lease, "result", servletOrigin))
+        assertEquals(AfirmaRelayStore.PollResult.Pass, store.poll(scope, "session", servletOrigin))
+        assertFalse(store.withdraw(lease))
         assertFalse(store.putUpload(next, "file", "data"))
         assertNull(store.takeUpload(scope, "file"))
         store.invalidate()
@@ -72,11 +74,12 @@ class AfirmaRelayStoreTest {
         val first = AfirmaRelayStore.Scope(1L, "https://page.example")
         val otherEpoch = AfirmaRelayStore.Scope(2L, "https://page.example")
         val otherOrigin = AfirmaRelayStore.Scope(1L, "https://other.example")
-        assertTrue(store.expectResult(first, "session-1"))
-        assertNotNull(store.offerResult(first, "session-1", "result"))
-        assertEquals(AfirmaRelayStore.PollResult.Pass, store.poll(otherEpoch, "session-1"))
-        assertEquals(AfirmaRelayStore.PollResult.Pass, store.poll(otherOrigin, "session-1"))
-        assertEquals(AfirmaRelayStore.PollResult.Ready("result"), store.poll(first, "session-1"))
+        assertTrue(store.markBlocked(first, servletOrigin))
+        val lease = checkNotNull(store.expectResult(first, "session-1", servletOrigin))
+        assertNotNull(store.offerResult(lease, "result", servletOrigin))
+        assertEquals(AfirmaRelayStore.PollResult.Pass, store.poll(otherEpoch, "session-1", servletOrigin))
+        assertEquals(AfirmaRelayStore.PollResult.Pass, store.poll(otherOrigin, "session-1", servletOrigin))
+        assertEquals(AfirmaRelayStore.PollResult.Ready("result"), store.poll(first, "session-1", servletOrigin))
         assertTrue(store.putUpload(first, "file-1", "upload"))
         assertNull(store.takeUpload(otherEpoch, "file-1"))
         assertNull(store.takeUpload(otherOrigin, "file-1"))
@@ -88,70 +91,76 @@ class AfirmaRelayStoreTest {
         val standard = AfirmaRelayStore.Scope(1L, "https://page.example")
         val alternate = AfirmaRelayStore.Scope(1L, "https://page.example:8443")
         val another = AfirmaRelayStore.Scope(1L, "https://page.example:4443")
-        assertTrue(store.expectResult(alternate, "session-port"))
-        assertNotNull(store.offerResult(alternate, "session-port", "result"))
-        assertEquals(AfirmaRelayStore.PollResult.Pass, store.poll(standard, "session-port"))
-        assertEquals(AfirmaRelayStore.PollResult.Pass, store.poll(another, "session-port"))
+        assertTrue(store.markBlocked(alternate, servletOrigin))
+        val lease = checkNotNull(store.expectResult(alternate, "session-port", servletOrigin))
+        assertNotNull(store.offerResult(lease, "result", servletOrigin))
+        assertEquals(AfirmaRelayStore.PollResult.Pass, store.poll(standard, "session-port", servletOrigin))
+        assertEquals(AfirmaRelayStore.PollResult.Pass, store.poll(another, "session-port", servletOrigin))
         assertTrue(store.putUpload(alternate, "file-port", "upload"))
         assertNull(store.takeUpload(standard, "file-port"))
         assertNull(store.takeUpload(another, "file-port"))
         assertEquals("upload", store.takeUpload(alternate, "file-port"))
-        assertEquals(AfirmaRelayStore.PollResult.Ready("result"), store.poll(alternate, "session-port"))
+        assertEquals(AfirmaRelayStore.PollResult.Ready("result"), store.poll(alternate, "session-port", servletOrigin))
     }
 
     @Test
     fun resultIsReadExactlyOnce() = runBlocking {
         val scope = AfirmaRelayStore.Scope(1L, "https://page.example")
-        assertTrue(store.expectResult(scope, "session-1"))
-        assertNotNull(store.offerResult(scope, "session-1", "result"))
-        assertEquals(AfirmaRelayStore.PollResult.Ready("result"), store.poll(scope, "session-1"))
-        assertEquals(AfirmaRelayStore.PollResult.Pass, store.poll(scope, "session-1"))
+        assertTrue(store.markBlocked(scope, servletOrigin))
+        val lease = checkNotNull(store.expectResult(scope, "session-1", servletOrigin))
+        assertNotNull(store.offerResult(lease, "result", servletOrigin))
+        assertEquals(AfirmaRelayStore.PollResult.Ready("result"), store.poll(scope, "session-1", servletOrigin))
+        assertEquals(AfirmaRelayStore.PollResult.Pass, store.poll(scope, "session-1", servletOrigin))
     }
 
     @Test
     fun offerReceiptCompletesWhenPollConsumesResult() = runBlocking {
         val scope = AfirmaRelayStore.Scope(1L, "https://page.example")
-        assertTrue(store.expectResult(scope, "session-1"))
-        val receipt = store.offerResult(scope, "session-1", "result")
+        assertTrue(store.markBlocked(scope, servletOrigin))
+        val lease = checkNotNull(store.expectResult(scope, "session-1", servletOrigin))
+        val receipt = store.offerResult(lease, "result", servletOrigin)
         assertNotNull(receipt)
-        assertEquals(AfirmaRelayStore.PollResult.Ready("result"), store.poll(scope, "session-1"))
+        assertEquals(AfirmaRelayStore.PollResult.Ready("result"), store.poll(scope, "session-1", servletOrigin))
         assertTrue(receipt!!.isCompleted)
         assertTrue(receipt.getCompleted())
-        assertEquals(AfirmaRelayStore.PollResult.Pass, store.poll(scope, "session-1"))
+        assertEquals(AfirmaRelayStore.PollResult.Pass, store.poll(scope, "session-1", servletOrigin))
     }
 
     @Test
     fun invalidationCompletesReceiptAsNotConsumed() = runBlocking {
         val scope = AfirmaRelayStore.Scope(1L, "https://page.example")
-        assertTrue(store.expectResult(scope, "session-1"))
-        val receipt = store.offerResult(scope, "session-1", "result")
+        assertTrue(store.markBlocked(scope, servletOrigin))
+        val lease = checkNotNull(store.expectResult(scope, "session-1", servletOrigin))
+        val receipt = store.offerResult(lease, "result", servletOrigin)
         assertNotNull(receipt)
         store.invalidate()
         assertFalse(receipt!!.getCompleted())
-        assertEquals(AfirmaRelayStore.PollResult.Pass, store.poll(scope, "session-1"))
+        assertEquals(AfirmaRelayStore.PollResult.Pass, store.poll(scope, "session-1", servletOrigin))
     }
 
     @Test
     fun withdrawalCompletesReceiptAsNotConsumed() = runBlocking {
         val scope = AfirmaRelayStore.Scope(1L, "https://page.example")
-        assertTrue(store.expectResult(scope, "session-1"))
-        val receipt = store.offerResult(scope, "session-1", "result")
+        assertTrue(store.markBlocked(scope, servletOrigin))
+        val lease = checkNotNull(store.expectResult(scope, "session-1", servletOrigin))
+        val receipt = store.offerResult(lease, "result", servletOrigin)
         assertNotNull(receipt)
-        assertTrue(store.withdraw(scope, "session-1"))
+        assertTrue(store.withdraw(lease))
         assertFalse(receipt!!.getCompleted())
-        assertEquals(AfirmaRelayStore.PollResult.Pass, store.poll(scope, "session-1"))
+        assertEquals(AfirmaRelayStore.PollResult.Pass, store.poll(scope, "session-1", servletOrigin))
     }
 
     @Test
     fun pendingResultWaitsUntilTenMinutesThenPasses() = runBlocking {
         val scope = AfirmaRelayStore.Scope(1L, "https://page.example")
-        assertTrue(store.expectResult(scope, "session-1"))
+        assertTrue(store.markBlocked(scope, servletOrigin))
+        assertNotNull(store.expectResult(scope, "session-1", servletOrigin))
         nowNanos += 9L * 60L * 1_000_000_000L
-        assertEquals(AfirmaRelayStore.PollResult.Wait, store.poll(scope, "session-1"))
+        assertEquals(AfirmaRelayStore.PollResult.Wait, store.poll(scope, "session-1", servletOrigin))
         nowNanos += 59L * 1_000_000_000L
-        assertEquals(AfirmaRelayStore.PollResult.Wait, store.poll(scope, "session-1"))
+        assertEquals(AfirmaRelayStore.PollResult.Wait, store.poll(scope, "session-1", servletOrigin))
         nowNanos += 2L * 1_000_000_000L
-        assertEquals(AfirmaRelayStore.PollResult.Pass, store.poll(scope, "session-1"))
+        assertEquals(AfirmaRelayStore.PollResult.Pass, store.poll(scope, "session-1", servletOrigin))
     }
 
     @Test
@@ -179,23 +188,24 @@ class AfirmaRelayStoreTest {
     @Test
     fun invalidIdsAndOversizedResultsAreRejected() = runBlocking {
         val scope = AfirmaRelayStore.Scope(1L, "https://page.example")
-        assertFalse(store.expectResult(scope, "bad/id"))
-        assertNull(store.offerResult(scope, "bad/id", "result"))
+        assertNull(store.expectResult(scope, "bad/id", servletOrigin))
         assertFalse(store.putUpload(scope, "bad/id", "upload"))
-        assertTrue(store.expectResult(scope, "session-1"))
-        assertNull(store.offerResult(scope, "session-1", "a".repeat(AFIRMA_MAX_RESULT_CHARS + 1)))
+        assertTrue(store.markBlocked(scope, servletOrigin))
+        val lease = checkNotNull(store.expectResult(scope, "session-1", servletOrigin))
+        assertNull(store.offerResult(lease, "a".repeat(AFIRMA_MAX_RESULT_CHARS + 1), servletOrigin))
     }
 
     @Test
     fun invalidationClearsStateAndReleasesWaiters() = runBlocking {
         val scope = AfirmaRelayStore.Scope(1L, "https://page.example")
-        assertTrue(store.expectResult(scope, "session-1"))
-        val receipt = store.offerResult(scope, "session-1", "result")
+        assertTrue(store.markBlocked(scope, servletOrigin))
+        val lease = checkNotNull(store.expectResult(scope, "session-1", servletOrigin))
+        val receipt = store.offerResult(lease, "result", servletOrigin)
         assertNotNull(receipt)
         val waiter = async { store.awaitReceipt(receipt!!, timeoutMillis = 1_000) }
         store.invalidate()
         assertFalse(waiter.await())
-        assertEquals(AfirmaRelayStore.PollResult.Pass, store.poll(scope, "session-1"))
+        assertEquals(AfirmaRelayStore.PollResult.Pass, store.poll(scope, "session-1", servletOrigin))
     }
 
     @Test
@@ -218,5 +228,55 @@ class AfirmaRelayStoreTest {
         } catch (_: IllegalArgumentException) {
         }
         assertFalse(store.isBlocked(scope, "http://servlet.example"))
+    }
+
+    @Test
+    fun consumedReservationCannotWithdrawOrOverwriteReplacement() {
+        val scope = AfirmaRelayStore.Scope(1L, "https://page.example")
+        assertTrue(store.markBlocked(scope, servletOrigin))
+        val first = checkNotNull(store.expectResult(scope, "same", servletOrigin))
+        assertNotNull(store.offerResult(first, "old", servletOrigin))
+        assertEquals(AfirmaRelayStore.PollResult.Ready("old"), store.poll(scope, "same", servletOrigin))
+        val replacement = checkNotNull(store.expectResult(scope, "same", servletOrigin))
+        assertFalse(store.withdraw(first))
+        assertNull(store.offerResult(first, "stale", servletOrigin))
+        assertNull(store.offerResult(replacement, "unbound", null))
+        assertNull(store.offerResult(replacement, "foreign", "https://foreign.example"))
+        assertEquals(AfirmaRelayStore.PollResult.Pass, store.poll(scope, "same", null))
+        assertNotNull(store.offerResult(replacement, "new", servletOrigin))
+        assertEquals(AfirmaRelayStore.PollResult.Ready("new"), store.poll(scope, "same", servletOrigin))
+    }
+
+    @Test
+    fun seededLeaseReplacementRejectsExpiredAndConsumedOwnersAndForeignOrigins() {
+        val random = kotlin.random.Random(202612086)
+        repeat(64) { index ->
+            val scope = AfirmaRelayStore.Scope(index.toLong() + 1, "https://page.example")
+            val id = "session-$index"
+            val origin = "https://servlet-$index.example"
+            val foreign = "https://foreign-$index.example"
+            assertTrue(store.markBlocked(scope, origin))
+            assertTrue(store.markBlocked(scope, foreign))
+            assertNull(store.expectResult(scope, id, null))
+            val old = checkNotNull(store.expectResult(scope, id, origin))
+            if (random.nextBoolean()) {
+                nowNanos += 600_000_000_000L
+                if (random.nextBoolean()) assertEquals(AfirmaRelayStore.PollResult.Pass, store.poll(scope, id, origin))
+            } else {
+                assertNotNull(store.offerResult(old, "old", origin))
+                assertEquals(AfirmaRelayStore.PollResult.Ready("old"), store.poll(scope, id, origin))
+            }
+            val live = checkNotNull(store.expectResult(scope, id, origin))
+            assertFalse(store.withdraw(old))
+            assertNull(store.offerResult(old, "stale", origin))
+            for (invalid in listOf(null, foreign)) {
+                assertNull(store.offerResult(live, "stale", invalid))
+                assertEquals(AfirmaRelayStore.PollResult.Pass, store.poll(scope, id, invalid))
+            }
+            assertEquals(AfirmaRelayStore.PollResult.Wait, store.poll(scope, id, origin))
+            assertNotNull(store.offerResult(live, "live", origin))
+            assertEquals(AfirmaRelayStore.PollResult.Pass, store.poll(scope, id, foreign))
+            assertEquals(AfirmaRelayStore.PollResult.Ready("live"), store.poll(scope, id, origin))
+        }
     }
 }

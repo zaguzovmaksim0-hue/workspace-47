@@ -31,6 +31,7 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertArrayEquals
@@ -115,6 +116,91 @@ class TriPhaseExecutionAdapterTest {
             assertTrue(transport.bodies.isEmpty())
             request.close()
         }
+    }
+
+    @Test
+    fun coroutineCancellationPropagatesOutOfPrepareAndCompleteWhileReleasingResources() = runBlocking {
+        val allowedEndpoint = when (
+            val validation = SafeNetworkUrlPolicy().validateEndpoint(SafeNetworkUrlPolicy.JUNTA_TRIPHASE_ENDPOINT)
+        ) {
+            is NetworkUrlValidation.Allowed -> validation.url
+            else -> error("Expected allowed Junta TriPhase endpoint")
+        }
+
+        fun runStage(failStage: String) {
+            var lastDecoded: Decoded? = null
+            lateinit var owner: NormalizedSignRequest
+            val cancellingCodec = object : TriPhaseProtocolCodec {
+                override fun decodeRequest(
+                    request: NormalizedSignRequest,
+                    certificateChain: List<X509Certificate>,
+                ): TriPhaseDecodedRequest {
+                    if (failStage == "decodeRequest") throw CancellationException("decode cancelled")
+                    owner = request
+                    return Decoded().also { lastDecoded = it }
+                }
+
+                override fun buildPreRequest(data: TriPhaseDecodedRequest): ProfileHttpRequest {
+                    if (failStage == "buildPreRequest") throw CancellationException("pre cancelled")
+                    return ProfileHttpRequest(allowedEndpoint, "pre-wire".encodeToByteArray())
+                }
+
+                override fun parsePreResponse(data: TriPhaseDecodedRequest, response: ByteArray): PreSignResult {
+                    if (failStage == "parsePreResponse") throw CancellationException("parsePre cancelled")
+                    return PreSignResult(owner, "bytes-to-sign".encodeToByteArray(), State(data as Decoded))
+                }
+
+                override fun buildPostRequest(
+                    state: PreSignState,
+                    localSignature: LocalSignature,
+                ): ProfileHttpRequest {
+                    if (failStage == "buildPostRequest") throw CancellationException("post cancelled")
+                    return ProfileHttpRequest(allowedEndpoint, "post-wire".encodeToByteArray())
+                }
+
+                override fun parsePostResponse(response: ByteArray): LocalSignature {
+                    if (failStage == "parsePostResponse") throw CancellationException("parsePost cancelled")
+                    return LocalSignature("final-signature".encodeToByteArray())
+                }
+            }
+            val adapter = AutoFirmaTriPhaseExecutionAdapter(
+                contract = contract(),
+                transport = RecordingTransport("pre-response", "post-response"),
+                codec = cancellingCodec,
+                callTimeoutMillis = 1_000,
+                executor = Executor { it.run() },
+            )
+            val signRequest = request()
+            try {
+                var cancelled = false
+                if (failStage in setOf("decodeRequest", "buildPreRequest", "parsePreResponse")) {
+                    try {
+                        runBlocking { adapter.prepare(signRequest, emptyList()) }
+                    } catch (_: CancellationException) {
+                        cancelled = true
+                    }
+                    assertTrue("Expected CancellationException for $failStage", cancelled)
+                    if (failStage != "decodeRequest") assertEquals(1, lastDecoded?.closeCount)
+                } else {
+                    val prepared = runBlocking { adapter.prepare(signRequest, emptyList()) }
+                        as ProtocolPrepareResult.Success
+                    try {
+                        runBlocking {
+                            adapter.complete(signRequest, prepared.preSign, LocalSignature("sig".encodeToByteArray()))
+                        }
+                    } catch (_: CancellationException) {
+                        cancelled = true
+                    }
+                    assertTrue("Expected CancellationException for $failStage", cancelled)
+                    assertEquals(1, lastDecoded?.closeCount)
+                }
+            } finally {
+                signRequest.close()
+            }
+        }
+
+        listOf("decodeRequest", "buildPreRequest", "parsePreResponse", "buildPostRequest", "parsePostResponse")
+            .forEach(::runStage)
     }
 
     @Test

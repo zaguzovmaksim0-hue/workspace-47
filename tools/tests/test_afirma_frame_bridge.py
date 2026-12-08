@@ -320,6 +320,39 @@ for (const options of [{subframe:true}, {insecure:true}, {noBridge:true},
         assert.equal(e.messages.length, 1, op);
     }
 }
+// A2-04: Parent-owned AutoFirma intent:// envelopes enter the exact same verified bridge,
+// while foreign intent:// packages/schemes pass through untouched.
+{
+    const e = environment(), frame = new e.Frame(), foreign = new e.Frame();
+    const intentRequest = "intent://sign?op=sign&format=XAdES&algorithm=SHA1withRSA&dat=YWJj#Intent;scheme=afirma;package=es.gob.afirma;end";
+    const foreignIntent = "intent://open?x=1#Intent;scheme=https;package=com.evil.app;end";
+    frame.src = intentRequest;
+    assert.equal(e.messages.length, 1);
+    assert.equal(e.messages[0].split("\n")[2], intentRequest);
+    e.ack(true);
+    assert.equal(frame.originalSrc, undefined);
+    foreign.src = foreignIntent;
+    assert.equal(e.messages.length, 1);
+    assert.equal(foreign.originalSrc, foreignIntent);
+}
+// A2-16: Document nonce is still published even when HTMLIFrameElement.prototype.src is non-configurable.
+{
+    const proto = {};
+    Object.defineProperty(proto, "src", { configurable: false, writable: false, value: "" });
+    const window = {
+        HTMLIFrameElement: { prototype: proto },
+        crypto: { getRandomValues(array) { array.fill(42); return array; } },
+        FirmaMobileFrameAfirma: { postMessage() {} },
+    };
+    window.top = window;
+    const context = vm.createContext({
+        window, document: {}, location: { protocol: "https:" }, Uint8Array
+    });
+    vm.runInContext("(" + source + ")(1048576)", context);
+    assert.match(window.FirmaMobileFrameDocumentId, /^[0-9a-f]{32}$/);
+    assert.equal(Object.getOwnPropertyDescriptor(window, "FirmaMobileFrameDocumentId").writable, false);
+    assert.equal(Object.getOwnPropertyDescriptor(window, "FirmaMobileFrameDocumentId").configurable, false);
+}
 process.stdout.write("document/frame scenarios passed\n");
 """
 

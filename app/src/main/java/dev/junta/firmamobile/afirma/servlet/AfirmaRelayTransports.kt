@@ -4,7 +4,7 @@ import java.net.URI
 
 internal class RelayResultTransport(
     private val store: AfirmaRelayStore,
-    private val scope: AfirmaRelayStore.Scope,
+    private val lease: AfirmaRelayStore.ReservationLease,
     private val fallback: AfirmaResultTransport,
     private val consumeTimeoutMillis: Long = 15_000,
 ) : AfirmaResultTransport {
@@ -19,13 +19,14 @@ internal class RelayResultTransport(
         sessionId: String,
         result: String,
     ): AfirmaDeliveryResult? {
-        val blocked = store.isBlocked(scope, endpointOrigin(endpoint))
-        val receipt = if (blocked) store.offerResult(scope, sessionId, result) else null
+        val origin = relayServletOrigin(endpoint) ?: return null
+        val blocked = sessionId == lease.sessionId && store.isBlocked(lease.scope, origin)
+        val receipt = if (blocked) store.offerResult(lease, result, origin) else null
         return when {
             receipt == null -> null
             store.awaitReceipt(receipt, consumeTimeoutMillis) -> AfirmaDeliveryResult.HANDED_TO_PAGE
             else -> {
-                val withdrawn = store.withdraw(scope, sessionId)
+                val withdrawn = store.withdraw(lease)
                 if (!withdrawn && receipt.isCompleted && receipt.getCompleted()) {
                     AfirmaDeliveryResult.HANDED_TO_PAGE
                 } else {
@@ -47,14 +48,3 @@ internal class RelayRequestTransport(
             ?: fallback.retrieve(endpoint, fileId)
     }
 }
-
-private fun endpointOrigin(endpoint: URI): String {
-    val host = checkNotNull(endpoint.host) { "Endpoint has no host" }
-    val port = endpoint.port
-    return when {
-        port == -1 || port == DEFAULT_HTTPS_PORT -> "https://$host"
-        else -> "https://$host:$port"
-    }
-}
-
-private const val DEFAULT_HTTPS_PORT = 443

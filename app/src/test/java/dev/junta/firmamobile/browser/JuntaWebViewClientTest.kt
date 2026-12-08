@@ -9,6 +9,7 @@ import android.webkit.SafeBrowsingResponse
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.ClientCertRequest
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.TestWebResourceError
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -1272,6 +1273,420 @@ class JuntaWebViewClientTest {
     }
 
     @Test
+    fun mainFrameNetworkErrorSuppressesSubsequentBlankDocumentError() {
+        val failedUrl = "https://ws235.juntadeandalucia.es/authenticationFacade?action=validateCert"
+        val recordingWebView = RecordingJavascriptWebView(context, result = "\"blank\"", displayedUrl = failedUrl)
+        val errorCallbacks = RecordingBrowserCallbacks()
+        val errorClient = JuntaWebViewClient(
+            callbacks = errorCallbacks,
+            logger = logger,
+            navigationPolicy = JuntaNavigationPolicy(ProfileId("junta-andalucia")),
+        )
+
+        errorClient.onPageStarted(recordingWebView, failedUrl, null)
+        errorClient.onReceivedError(
+            recordingWebView,
+            request(failedUrl),
+            TestWebResourceError(WebViewClient.ERROR_TIMEOUT, "net::ERR_CONNECTION_TIMED_OUT"),
+        )
+        errorClient.onPageFinished(recordingWebView, failedUrl)
+        settleBlankDocumentProbe()
+
+        assertTrue(errorCallbacks.events.contains("error:NETWORK_ERROR"))
+        assertTrue(errorCallbacks.events.none { it == "error:BLANK_DOCUMENT" })
+        assertTrue(recordingWebView.evaluatedScripts.none { it.contains("'blank'") })
+    }
+
+    @Test
+    fun staleFinishAndDelayedErrorFromSupersededNavigationNeverOverwriteVisiblePortal() {
+        val ws235 = "https://ws235.juntadeandalucia.es/authenticationFacade?action=validateCert"
+        val ws104 = CARNE_JOVEN_INDEX
+        val recordingWebView = RecordingJavascriptWebView(context, result = "\"blank\"", displayedUrl = ws235)
+        val staleCallbacks = RecordingBrowserCallbacks()
+        val staleClient = JuntaWebViewClient(
+            callbacks = staleCallbacks,
+            logger = logger,
+            navigationPolicy = JuntaNavigationPolicy(ProfileId("junta-andalucia")),
+        )
+
+        staleClient.onPageStarted(recordingWebView, ws235, null)
+        staleClient.onPageStarted(recordingWebView, ws104, null)
+        staleCallbacks.events.clear()
+
+        for (shown in listOf(ws235, null, ws104)) {
+            recordingWebView.displayedUrl = shown
+            staleClient.onReceivedError(
+                recordingWebView,
+                request(ws235),
+                TestWebResourceError(WebViewClient.ERROR_TIMEOUT, "net::ERR_CONNECTION_TIMED_OUT"),
+            )
+            staleClient.onPageFinished(recordingWebView, ws235)
+            staleClient.onReceivedHttpError(
+                recordingWebView, request(ws235),
+                WebResourceResponse("text/html", "utf-8", 502, "Bad Gateway", emptyMap(), null),
+            )
+            val response = RecordingSafeBrowsingResponse()
+            staleClient.onSafeBrowsingHit(recordingWebView, request(ws235), 0, response)
+            assertTrue(response.backToSafetyCalled)
+            settleBlankDocumentProbe()
+        }
+
+        assertTrue(staleCallbacks.events.isEmpty())
+        assertTrue(recordingWebView.evaluatedScripts.none { it.contains("'blank'") })
+    }
+
+
+    @Test
+    fun delayedSourceErrorWithLaggingOrNullDisplayPreservesClaimedTargetReservation() {
+        for (shown in listOf(veaSourceUrl(), null)) {
+            assertStaleSourceCallbacksPreserveClaim(shown, listOf(0, 1, 2, 3))
+        }
+    }
+
+    @Test
+    fun seededRetiredCallbacksNeverRetireClaimedGrantOrFailCurrentAttempt() {
+        val random = Random(202612087)
+        repeat(12) {
+            val shown = if (random.nextBoolean()) veaSourceUrl() else null
+            assertStaleSourceCallbacksPreserveClaim(shown, (0..3).shuffled(random))
+        }
+    }
+
+    @Test
+    fun redirectAliasLateCallbacksCannotRetireNewClaimWithLaggingOrNullDisplay() {
+        val alias = "https://veaja.cloud.juntadeandalucia.es/redirect?ticketId=synthetic"
+        for (shown in listOf(alias, null)) {
+            assertStaleSourceCallbacksPreserveClaim(shown, listOf(0, 1, 2, 3), alias)
+        }
+    }
+
+    @Test
+    fun seededRedirectAliasesCannotRetireNewClaim() {
+        val random = Random(0xDEC08)
+        repeat(12) {
+            val alias = "https://veaja.cloud.juntadeandalucia.es/redirect?ticketId=${random.nextLong()}"
+            assertStaleSourceCallbacksPreserveClaim(
+                if (random.nextBoolean()) alias else null, (0..3).shuffled(random), alias,
+            )
+        }
+    }
+
+    private fun assertStaleSourceCallbacksPreserveClaim(
+        shown: String?,
+        staleCallbacks: List<Int>,
+        redirectAlias: String? = null,
+    ) {
+        val profile = ProfileId("junta-andalucia-vea-peg")
+        val source = veaSourceUrl()
+        val target = veaTargetUrl()
+        val retired = redirectAlias ?: source
+        val epoch = 40L
+        var inject = false
+        var injected = false
+        var challenges = 0
+        val events = RecordingBrowserCallbacks()
+        val view = RecordingJavascriptWebView(context, result = "\"blank\"", displayedUrl = shown)
+        lateinit var live: JuntaWebViewClient
+        live = JuntaWebViewClient(
+            callbacks = events,
+            logger = logger,
+            navigationPolicy = JuntaNavigationPolicy(profile, BuiltInSiteProfiles.qaRegistry),
+            activeProfileId = {
+                // In-place grant has already been moved from pending into Dispatch.
+                // A stale network callback must not clear that one-shot reservation.
+                if (inject && !live.hasPendingClientAuth()) {
+                    inject = false
+                    injected = true
+                    for (event in staleCallbacks) {
+                        when (event) {
+                            0 -> live.onReceivedError(
+                                view, request(retired), TestWebResourceError(WebViewClient.ERROR_TIMEOUT, "timeout"),
+                            )
+                            1 -> live.onPageFinished(view, retired)
+                            2 -> live.onReceivedHttpError(
+                                view, request(retired),
+                                WebResourceResponse("text/html", "utf-8", 502, "Bad Gateway", emptyMap(), null),
+                            )
+                            else -> {
+                                val response = RecordingSafeBrowsingResponse()
+                                live.onSafeBrowsingHit(view, request(retired), 0, response)
+                                assertTrue(response.backToSafetyCalled)
+                            }
+                        }
+                    }
+                    assertTrue(events.events.isEmpty())
+                }
+                profile
+            },
+            currentNavigationEpoch = { epoch },
+            clientAuthAuthorizer = ClientAuthNavigationAuthorizer(BuiltInSiteProfiles.qaRegistry),
+            onInPlaceClientAuthChallenge = { _, _, _, _ -> challenges++ },
+        )
+        assertTrue(live.armConfirmedInPlaceClientAuth(confirmedVeaTarget(epoch), epoch, FIXTURE_CERTIFICATE_FINGERPRINT))
+        live.onPageStarted(view, source, null)
+        if (redirectAlias != null) {
+            view.displayedUrl = redirectAlias
+            live.onPageFinished(view, redirectAlias)
+            view.displayedUrl = shown
+        }
+        live.shouldInterceptRequest(view, request(source))
+        assertFalse(live.shouldOverrideUrlLoading(view, request(target)))
+        live.onPageStarted(view, target, null)
+        assertTrue(live.hasPendingClientAuth())
+        events.events.clear()
+        inject = true
+        val certificate = RecordingClientCertRequest(java.net.URI(target).host)
+        live.onReceivedClientCertRequest(view, certificate)
+        assertTrue(injected)
+        assertEquals(1, challenges)
+        assertEquals(0, certificate.ignores)
+        settleBlankDocumentProbe()
+        assertTrue(view.evaluatedScripts.isEmpty())
+        view.displayedUrl = target
+        live.onPageCommitVisible(view, target)
+        assertEquals(target, events.committedUrl)
+        live.onPageFinished(view, target)
+        settleBlankDocumentProbe()
+        assertEquals(1, events.events.count { it == "error:BLANK_DOCUMENT" })
+    }
+
+    @Test
+    fun finishBeforeStartAndRetiredPassiveInterceptDoNotPublishStaleErrors() {
+        assertFinishAndInterceptOwnership(false, false)
+        assertFinishAndInterceptOwnership(true, false)
+    }
+
+    @Test
+    fun seededFinishAndRetiredInterceptOwnershipAndExplicitRevisit() {
+        val random = Random(0xDEC081)
+        repeat(16) {
+            assertFinishAndInterceptOwnership(random.nextBoolean(), random.nextBoolean())
+        }
+    }
+
+    private fun assertFinishAndInterceptOwnership(aliasFirst: Boolean, revisit: Boolean) {
+        val a = CARNE_JOVEN_INDEX
+        val b = CARNE_JOVEN_SOURCE
+        val c = "$a?synthetic=alias"
+        var epoch = 1L
+        val view = RecordingJavascriptWebView(context, displayedUrl = a)
+        val callbacks = RecordingBrowserCallbacks()
+        val client = JuntaWebViewClient(
+            callbacks = callbacks,
+            logger = logger,
+            navigationPolicy = JuntaNavigationPolicy(ProfileId("junta-andalucia")),
+            currentNavigationEpoch = { epoch },
+        )
+        client.onPageStarted(view, a, null)
+        if (aliasFirst) {
+            view.displayedUrl = c
+            client.onPageFinished(view, c)
+            epoch++
+            client.onPageStarted(view, b, null)
+            client.shouldInterceptRequest(view, request(c))
+        } else {
+            client.shouldInterceptRequest(view, request(b))
+            view.displayedUrl = b
+            client.onPageFinished(view, b)
+        }
+        val retired = if (aliasFirst) c else a
+        view.displayedUrl = b
+        callbacks.events.clear()
+        client.onReceivedError(view, request(retired), TestWebResourceError(WebViewClient.ERROR_TIMEOUT, "timeout"))
+        client.onPageFinished(view, retired)
+        assertTrue(callbacks.events.isEmpty())
+        if (revisit) {
+            client.admitExplicitNavigation(view, retired)
+            client.onReceivedError(view, request(retired), TestWebResourceError(WebViewClient.ERROR_TIMEOUT, "timeout"))
+            assertTrue(callbacks.events.contains("error:NETWORK_ERROR"))
+        }
+    }
+
+    @Test
+    fun interveningMalagaSourceStartPreservesTargetPostErrorWithAndWithoutGrant() {
+        for (grant in listOf(false, true)) {
+            for (transfer in listOf(false, true)) {
+                assertMalagaSuccessorFailure(grant, transfer)
+            }
+        }
+    }
+
+    @Test
+    fun seededInterveningSourceStartPreservesLatestAdmittedTargetFailure() {
+        val random = Random(0xDEC082)
+        repeat(16) {
+            assertMalagaSuccessorFailure(random.nextBoolean(), random.nextBoolean())
+        }
+    }
+
+    private fun assertMalagaSuccessorFailure(grant: Boolean, transfer: Boolean) {
+        val profile = ProfileId("diputacion-malaga-instancia-general")
+        val a = MALAGA_CLAVE_SERVICE_PROVIDER_URL
+        val b = MALAGA_CLAVE_SERVICE_REDIRECT
+        val c = MALAGA_CLAVE_CERT_TARGET
+        var epoch = 1L
+        val view = RecordingJavascriptWebView(context, displayedUrl = a)
+        val events = RecordingBrowserCallbacks()
+        val callbacks = object : BrowserNavigationCallbacks by events {
+            override fun onTopLevelNavigationStarted(url: String) {
+                events.onTopLevelNavigationStarted(url)
+                if (transfer) epoch++
+            }
+        }
+        val client = JuntaWebViewClient(
+            callbacks = callbacks,
+            logger = logger,
+            navigationPolicy = JuntaNavigationPolicy(profile, BuiltInSiteProfiles.qaRegistry),
+            activeProfileId = { profile },
+            currentNavigationEpoch = { epoch },
+            clientAuthAuthorizer = if (grant) ClientAuthNavigationAuthorizer(BuiltInSiteProfiles.qaRegistry) else null,
+        )
+        client.onPageStarted(view, a, null)
+        client.shouldInterceptRequest(view, request(b, "POST"))
+        client.shouldInterceptRequest(view, request(c, "POST"))
+        if (grant) assertTrue(client.hasPendingClientAuth())
+        view.displayedUrl = b
+        client.onPageStarted(view, b, null)
+        events.events.clear()
+        client.onReceivedError(view, request(a), TestWebResourceError(WebViewClient.ERROR_TIMEOUT, "timeout"))
+        assertTrue(events.events.isEmpty())
+        client.onReceivedError(view, request(c, "POST"), TestWebResourceError(WebViewClient.ERROR_TIMEOUT, "timeout"))
+        assertTrue(events.events.contains("error:NETWORK_ERROR"))
+    }
+
+    @Test
+    fun duplicatePageFinishEvaluatesBlankProbeAtMostOnce() {
+        val url = "https://sedeelectronica.ifef.es/portalCiudadano/sede/buscador.do"
+        val recordingWebView = RecordingJavascriptWebView(context, result = "\"blank\"", displayedUrl = url)
+        val dupCallbacks = RecordingBrowserCallbacks()
+        val dupClient = JuntaWebViewClient(
+            callbacks = dupCallbacks,
+            logger = logger,
+            navigationPolicy = JuntaNavigationPolicy(ProfileId("junta-andalucia")),
+        )
+
+        dupClient.onPageStarted(recordingWebView, url, null)
+        dupClient.onPageFinished(recordingWebView, url)
+        dupClient.onPageFinished(recordingWebView, url)
+        settleBlankDocumentProbe()
+
+        dupClient.onPageFinished(recordingWebView, url)
+        settleBlankDocumentProbe()
+
+        assertEquals(1, recordingWebView.evaluatedScripts.count { it.contains("'blank'") })
+        assertEquals(1, dupCallbacks.events.count { it == "error:BLANK_DOCUMENT" })
+    }
+
+    @Test
+    fun inFlightBlankProbeIsInvalidatedWhenDuplicateFinishReschedulesProbe() {
+        val url = "https://sedeelectronica.ifef.es/portalCiudadano/sede/buscador.do"
+        val recordingWebView = RecordingJavascriptWebView(
+            context, result = "\"blank\"", autoDeliverResult = false, displayedUrl = url,
+        )
+        val callbacksList = mutableListOf<ValueCallback<String>?>()
+        val captureView = object : WebView(context) {
+            override fun getUrl(): String = url
+            override fun evaluateJavascript(script: String, resultCallback: ValueCallback<String>?) {
+                callbacksList += resultCallback
+            }
+        }
+        val dupCallbacks = RecordingBrowserCallbacks()
+        val dupClient = JuntaWebViewClient(
+            callbacks = dupCallbacks,
+            logger = logger,
+            navigationPolicy = JuntaNavigationPolicy(ProfileId("junta-andalucia")),
+        )
+
+        dupClient.onPageStarted(captureView, url, null)
+        dupClient.onPageFinished(captureView, url)
+        settleBlankDocumentProbe()
+        assertEquals(1, callbacksList.size)
+
+        // Second finish arrives while first JS evaluation is still in flight.
+        dupClient.onPageFinished(captureView, url)
+        callbacksList[0]?.onReceiveValue("\"blank\"")
+        assertEquals(0, dupCallbacks.events.count { it == "error:BLANK_DOCUMENT" })
+
+        settleBlankDocumentProbe()
+        assertEquals(2, callbacksList.size)
+        callbacksList[1]?.onReceiveValue("\"blank\"")
+        callbacksList[1]?.onReceiveValue("\"blank\"")
+        assertEquals(1, dupCallbacks.events.count { it == "error:BLANK_DOCUMENT" })
+        assertEquals(0, recordingWebView.evaluatedScripts.size)
+    }
+
+    @Test
+    fun seededBlankProbePropertyOnlyFiresForCleanCurrentUnfailedNavigations() {
+        val random = kotlin.random.Random(202612081)
+        val urls = listOf(
+            CARNE_JOVEN_INDEX,
+            "https://ws235.juntadeandalucia.es/authenticationFacade",
+            "https://www.sevilla.org/ovweb/ov-web-certificado/index.xhtml",
+        )
+        repeat(36) { idx ->
+            val targetUrl = urls[random.nextInt(urls.size)]
+            val otherUrl = urls[(urls.indexOf(targetUrl) + 1) % urls.size]
+            val mode = idx % 6
+            val displayed = if (mode == 4) otherUrl else targetUrl
+            val recordingWebView = RecordingJavascriptWebView(context, result = "\"blank\"", displayedUrl = displayed)
+            val propCallbacks = RecordingBrowserCallbacks()
+            val propClient = JuntaWebViewClient(
+                callbacks = propCallbacks,
+                logger = logger,
+                navigationPolicy = JuntaNavigationPolicy(ProfileId("junta-andalucia")),
+            )
+
+            propClient.onPageStarted(recordingWebView, targetUrl, null)
+            when (mode) {
+                0 -> propClient.onPageFinished(recordingWebView, targetUrl)
+                1 -> {
+                    propClient.onReceivedError(
+                        recordingWebView,
+                        request(targetUrl),
+                        TestWebResourceError(WebViewClient.ERROR_TIMEOUT, "net::ERR_CONNECTION_TIMED_OUT"),
+                    )
+                    propClient.onPageFinished(recordingWebView, targetUrl)
+                }
+                2 -> {
+                    propClient.onReceivedHttpError(
+                        recordingWebView,
+                        request(targetUrl),
+                        WebResourceResponse("text/html", "utf-8", 502, "Bad Gateway", emptyMap(), null),
+                    )
+                    propClient.onPageFinished(recordingWebView, targetUrl)
+                }
+                3 -> {
+                    propClient.onPageFinished(recordingWebView, targetUrl)
+                    shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(1_000L))
+                    propClient.onReceivedError(
+                        recordingWebView,
+                        request(targetUrl),
+                        TestWebResourceError(WebViewClient.ERROR_TIMEOUT, "net::ERR_CONNECTION_TIMED_OUT"),
+                    )
+                }
+                4 -> propClient.onPageFinished(recordingWebView, targetUrl)
+                else -> {
+                    propClient.onSafeBrowsingHit(
+                        recordingWebView,
+                        request(targetUrl),
+                        0,
+                        RecordingSafeBrowsingResponse(),
+                    )
+                    propClient.onPageFinished(recordingWebView, targetUrl)
+                }
+            }
+            settleBlankDocumentProbe()
+
+            repeat(random.nextInt(1, 4)) {
+                propClient.onPageFinished(recordingWebView, targetUrl)
+                settleBlankDocumentProbe()
+            }
+            val reportedBlank = propCallbacks.events.count { it == "error:BLANK_DOCUMENT" }
+            assertEquals(if (mode == 0) 1 else 0, reportedBlank)
+        }
+    }
+
+    @Test
     fun ofvirtualPageFinishInjectsMenuCompatibilityWithoutTouchingPortalData() {
         val recordingWebView = RecordingJavascriptWebView(context)
         val ofvirtualClient = JuntaWebViewClient(
@@ -1661,8 +2076,19 @@ class JuntaWebViewClientTest {
 
     @Test
     fun carneJovenPreTlsTimeoutRetriesConfirmedFlowWithoutRetainingOldGrant() {
+        assertCarneJovenPreTlsTimeout(beforeStart = false, retryHandled = true)
+    }
+
+    @Test
+    fun carneJovenPreStartTimeoutRetriesDespiteLaggingPreviousDisplay() {
+        assertCarneJovenPreTlsTimeout(beforeStart = true, retryHandled = true)
+        assertCarneJovenPreTlsTimeout(beforeStart = true, retryHandled = false)
+    }
+
+    private fun assertCarneJovenPreTlsTimeout(beforeStart: Boolean, retryHandled: Boolean) {
         val profileId = ProfileId("carne-joven-andalucia")
         val source = CARNE_JOVEN_SOURCE
+        val view = RecordingJavascriptWebView(context, displayedUrl = source)
         val confirmed = confirmedCarneJovenTarget(70L)
         val callbacks = RecordingBrowserCallbacks()
         var retryTarget: AuthorizedClientAuthTarget? = null
@@ -1678,33 +2104,36 @@ class JuntaWebViewClientTest {
                 assertEquals(FIXTURE_CERTIFICATE_FINGERPRINT, fingerprint)
                 retryTarget = authorized
                 retryCount++
-                true
+                retryHandled
             },
         )
         assertTrue(inPlaceClient.armConfirmedInPlaceClientAuth(confirmed, 70L, FIXTURE_CERTIFICATE_FINGERPRINT))
-        inPlaceClient.shouldInterceptRequest(webView, request(source))
-        inPlaceClient.onPageStarted(webView, source, null)
+        inPlaceClient.shouldInterceptRequest(view, request(source))
+        inPlaceClient.onPageStarted(view, source, null)
         val refreshedTarget = carneJovenTargetUrl(
             ticket = "synthetic-ticket-retry",
             session = "synthetic-session-retry",
         )
-        assertFalse(inPlaceClient.shouldOverrideUrlLoading(webView, request(refreshedTarget)))
-        inPlaceClient.onPageStarted(webView, refreshedTarget, null)
+        assertFalse(inPlaceClient.shouldOverrideUrlLoading(view, request(refreshedTarget)))
+        if (!beforeStart) {
+            view.displayedUrl = refreshedTarget
+            inPlaceClient.onPageStarted(view, refreshedTarget, null)
+        }
 
         inPlaceClient.onReceivedError(
-            webView,
+            view,
             request(refreshedTarget),
             TestWebResourceError(WebViewClient.ERROR_TIMEOUT, "synthetic connect timeout"),
         )
 
         assertEquals(1, retryCount)
         assertEquals(refreshedTarget, retryTarget?.target?.toASCIIString())
-        assertFalse(callbacks.events.contains("error:NETWORK_ERROR"))
-        assertTrue(logger.exportText().contains("client-auth-pre-tls-timeout-retry"))
+        assertEquals(!retryHandled, callbacks.events.contains("error:NETWORK_ERROR"))
+        if (retryHandled) assertTrue(logger.exportText().contains("client-auth-pre-tls-timeout-retry"))
 
         // The failed target was consumed before retry; a late challenge cannot reuse it.
         val lateRequest = RecordingClientCertRequest()
-        inPlaceClient.onReceivedClientCertRequest(webView, lateRequest)
+        inPlaceClient.onReceivedClientCertRequest(view, lateRequest)
         assertEquals(1, lateRequest.ignores)
     }
 
@@ -2833,19 +3262,89 @@ class JuntaWebViewClientTest {
         }
     }
 
-    private fun assertClaimedDelivery(get: Boolean, observations: List<Int>, retirement: Int) {
+    @Test
+    fun preStartTargetFailureRetiresClaimWithPreviousPageStillDisplayed() {
+        assertClaimedDelivery(false, listOf(0), 7, laggingDisplay = true)
+        assertClaimedDelivery(true, listOf(0), 7, laggingDisplay = true)
+        assertClaimedDelivery(true, listOf(0), 7, laggingDisplay = true, advanceBeforeAdmission = true)
+    }
+
+    @Test
+    fun preStartHttpAndSafeBrowsingFailuresRetireClaimWithLaggingDisplay() {
+        for (error in listOf(BrowserErrorCode.HTTP_ERROR, BrowserErrorCode.SAFE_BROWSING)) {
+            assertClaimedDelivery(true, listOf(0), 7, laggingDisplay = true, failureCode = error)
+        }
+    }
+
+    @Test
+    fun previouslyRetiredUrlCanBeReadmittedAndFailBeforePageStart() {
+        val profile = ProfileId("carne-joven-andalucia")
+        val events = RecordingBrowserCallbacks()
+        val a = CARNE_JOVEN_SOURCE
+        val b = carneJovenTargetUrl()
+        val view = RecordingJavascriptWebView(context, displayedUrl = b)
+        val live = JuntaWebViewClient(
+            callbacks = events,
+            logger = logger,
+            navigationPolicy = JuntaNavigationPolicy(profile, BuiltInSiteProfiles.qaRegistry),
+            activeProfileId = { profile },
+        )
+        live.onPageStarted(view, a, null)
+        live.onPageStarted(view, b, null)
+        events.events.clear()
+        live.shouldInterceptRequest(view, request(a))
+        live.onReceivedError(view, request(a), TestWebResourceError(WebViewClient.ERROR_CONNECT, "failure"))
+        assertFalse(events.events.contains("error:NETWORK_ERROR"))
+
+        live.admitExplicitNavigation(view, a)
+        live.onReceivedError(view, request(a), TestWebResourceError(WebViewClient.ERROR_CONNECT, "failure"))
+        assertTrue(events.events.contains("error:NETWORK_ERROR"))
+    }
+
+    @Test
+    fun admittedProvisionalTargetFailsAcrossExplicitEpochAdvanceBeforePageStart() {
+        val profile = ProfileId("carne-joven-andalucia")
+        val epoch = DedicatedOwnerEpoch()
+        val events = RecordingBrowserCallbacks()
+        val source = CARNE_JOVEN_SOURCE
+        val target = carneJovenTargetUrl()
+        val view = RecordingJavascriptWebView(context, displayedUrl = source)
+        val live = JuntaWebViewClient(
+            callbacks = events,
+            logger = logger,
+            navigationPolicy = JuntaNavigationPolicy(profile, BuiltInSiteProfiles.qaRegistry),
+            currentNavigationEpoch = epoch,
+            activeProfileId = { profile },
+        )
+        live.onPageStarted(view, source, null)
+        epoch.advance { }
+        live.shouldInterceptRequest(view, request(target))
+        live.onReceivedError(view, request(target), TestWebResourceError(WebViewClient.ERROR_CONNECT, "failure"))
+        assertTrue(events.events.contains("error:NETWORK_ERROR"))
+    }
+
+    private fun assertClaimedDelivery(
+        get: Boolean,
+        observations: List<Int>,
+        retirement: Int,
+        laggingDisplay: Boolean = false,
+        advanceBeforeAdmission: Boolean = false,
+        failureCode: BrowserErrorCode = BrowserErrorCode.NETWORK_ERROR,
+    ) {
         val epoch = DedicatedOwnerEpoch()
         val profile = ProfileId(if (get) "junta-andalucia-vea-peg" else "diputacion-malaga-instancia-general")
         val source = if (get) veaSourceUrl() else MALAGA_CLAVE_SERVICE_REDIRECT
         val target = if (get) veaTargetUrl() else MALAGA_CLAVE_CERT_TARGET
         val method = if (get) "GET" else "POST"
+        val events = RecordingBrowserCallbacks()
+        val view = if (laggingDisplay) RecordingJavascriptWebView(context, displayedUrl = source) else webView
         var inject = false
         var active = true
         var challenges = 0
         var injected = false
         lateinit var client: JuntaWebViewClient
         client = JuntaWebViewClient(
-            callbacks = RecordingBrowserCallbacks(),
+            callbacks = events,
             logger = logger,
             navigationPolicy = JuntaNavigationPolicy(profile),
             clientAuthAuthorizer = ClientAuthNavigationAuthorizer(BuiltInSiteProfiles.qaRegistry),
@@ -2858,18 +3357,29 @@ class JuntaWebViewClientTest {
                     assertFalse(Thread.holdsLock(epoch))
                     for (event in observations) {
                         val duplicate = if (event == 0) request(target, method) else request(source)
-                        client.shouldInterceptRequest(webView, duplicate)
+                        client.shouldInterceptRequest(view, duplicate)
                     }
                     when (retirement) {
-                        1 -> client.shouldInterceptRequest(webView, request(target, "POST"))
+                        1 -> client.shouldInterceptRequest(view, request(target, "POST"))
                         2 -> epoch.advance { }
                         3 -> client.clearPendingClientAuth()
-                        4 -> client.onPageStarted(webView, target, null)
+                        4 -> client.onPageStarted(view, target, null)
                         5 -> active = false
-                        6 -> client.shouldOverrideUrlLoading(webView, request(source))
-                        7 -> client.onReceivedError(
-                            webView, request(target), TestWebResourceError(WebViewClient.ERROR_CONNECT, "failure"),
-                        )
+                        6 -> client.shouldOverrideUrlLoading(view, request(source))
+                        7 -> when (failureCode) {
+                            BrowserErrorCode.HTTP_ERROR -> client.onReceivedHttpError(
+                                view, request(target),
+                                WebResourceResponse("text/html", "utf-8", 502, "Bad Gateway", emptyMap(), null),
+                            )
+                            BrowserErrorCode.SAFE_BROWSING -> {
+                                val response = RecordingSafeBrowsingResponse()
+                                client.onSafeBrowsingHit(view, request(target), 0, response)
+                                assertTrue(response.backToSafetyCalled)
+                            }
+                            else -> client.onReceivedError(
+                                view, request(target), TestWebResourceError(WebViewClient.ERROR_CONNECT, "failure"),
+                            )
+                        }
                     }
                 }
                 profile
@@ -2883,20 +3393,23 @@ class JuntaWebViewClientTest {
             },
         )
         if (get) {
+            if (laggingDisplay) client.onPageStarted(view, source, null)
+            if (advanceBeforeAdmission) epoch.advance { }
             assertTrue(client.armConfirmedInPlaceClientAuth(confirmedVeaTarget(epoch()), epoch(), FIXTURE_CERTIFICATE_FINGERPRINT))
-            client.shouldInterceptRequest(webView, request(source))
-            assertFalse(client.shouldOverrideUrlLoading(webView, request(target)))
+            client.shouldInterceptRequest(view, request(source))
+            assertFalse(client.shouldOverrideUrlLoading(view, request(target)))
         } else {
-            client.onPageStarted(webView, source, null)
-            client.shouldInterceptRequest(webView, request(target, method))
+            client.onPageStarted(view, source, null)
+            client.shouldInterceptRequest(view, request(target, method))
         }
         assertTrue(client.hasPendingClientAuth())
         inject = true
         val cert = RecordingClientCertRequest(java.net.URI(target).host)
-        client.onReceivedClientCertRequest(webView, cert)
+        client.onReceivedClientCertRequest(view, cert)
         assertTrue("Interleaving must execute after claim", injected)
         assertEquals(if (retirement == 0) 1 else 0, challenges)
         assertEquals(if (retirement == 0) 0 else 1, cert.ignores)
+        if (retirement == 7) assertTrue(events.events.contains("error:${failureCode.name}"))
     }
 
     @Test
@@ -3331,9 +3844,12 @@ class JuntaWebViewClientTest {
         context: Context,
         private val result: String = "null",
         private val autoDeliverResult: Boolean = true,
+        var displayedUrl: String? = null,
     ) : WebView(context) {
         val evaluatedScripts = mutableListOf<String>()
         private var pendingResultCallback: ValueCallback<String>? = null
+
+        override fun getUrl(): String? = displayedUrl
 
         override fun evaluateJavascript(script: String, resultCallback: ValueCallback<String>?) {
             evaluatedScripts += script
@@ -3364,6 +3880,11 @@ class JuntaWebViewClientTest {
     private class RecordingBrowserCallbacks : BrowserNavigationCallbacks {
         val events = mutableListOf<String>()
         var rendererView: WebView? = null
+        var committedUrl: String? = null
+
+        override fun onTopLevelPageCommitted(view: WebView, url: String) {
+            committedUrl = url
+        }
 
         override fun openExternal(uri: Uri) {
             events += "external:${uri.host}"

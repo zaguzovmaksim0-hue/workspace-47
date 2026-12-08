@@ -92,6 +92,7 @@ import dev.junta.firmamobile.browser.MiniAppletBridgeRequest
 import dev.junta.firmamobile.browser.MelillaBatchBridgeRequest
 import dev.junta.firmamobile.browser.MelillaBatchReplyChannel
 import dev.junta.firmamobile.browser.NavigationBlockReason
+import dev.junta.firmamobile.browser.PublicBrowserAddress
 import dev.junta.firmamobile.browser.SensitiveFlowInvalidator
 import dev.junta.firmamobile.browser.SiteClearResult
 import dev.junta.firmamobile.browser.SiteDataCleaner
@@ -142,6 +143,8 @@ internal fun browserNotice(
         stringResource(R.string.browser_client_cert_preferences_error)
     browserError == BrowserErrorCode.BLANK_DOCUMENT ->
         stringResource(R.string.browser_blank_document_error)
+    browserError == BrowserErrorCode.NETWORK_ERROR ->
+        stringResource(R.string.browser_network_error)
     browserError != null -> stringResource(R.string.browser_load_error)
     blockedReason == NavigationBlockReason.PLAY_STORE_FALLBACK ->
         stringResource(R.string.browser_play_store_blocked)
@@ -183,13 +186,16 @@ internal fun browserDataNotice(
     else -> null
 }
 
+private const val MAX_DISPLAY_PORT = 65_535
+
 internal fun safeBrowserDisplayUrl(rawUrl: String): String = runCatching {
-    val uri = Uri.parse(rawUrl)
+    val parsed = PublicBrowserAddress.parseNavigation(rawUrl) ?: return "https://"
+    val uri = Uri.parse(parsed.toASCIIString())
     require(
         uri.scheme.equals("https", ignoreCase = true) &&
             !uri.host.isNullOrBlank() &&
             uri.encodedUserInfo == null &&
-            uri.port in setOf(-1, 443),
+            (uri.port == -1 || uri.port in 1..MAX_DISPLAY_PORT),
     )
     uri.buildUpon().clearQuery().fragment(null).build().toString()
 }.getOrDefault("https://")
