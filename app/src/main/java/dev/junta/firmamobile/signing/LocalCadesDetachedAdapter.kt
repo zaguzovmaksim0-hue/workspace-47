@@ -14,6 +14,7 @@ import java.time.Clock
 import java.util.Date
 import java.util.Base64
 import java.util.Hashtable
+import org.bouncycastle.asn1.ASN1Encoding
 import org.bouncycastle.asn1.ASN1EncodableVector
 import org.bouncycastle.asn1.ASN1ObjectIdentifier
 import org.bouncycastle.asn1.ASN1Sequence
@@ -168,7 +169,9 @@ internal object CadesDetachedCodec {
                 addSignerInfoGenerator(signerInfo)
                 addCertificates(JcaCertStore(certificateChain.distinct()))
             }
-            val cms = generator.generate(CMSProcessableByteArray(contentCopy), false).encoded
+            // Keep both envelopes canonical DER, including the certificate set.
+            val cms = generator.generate(CMSProcessableByteArray(contentCopy), false)
+                .toASN1Structure().getEncoded(ASN1Encoding.DER)
             require(cms.isNotEmpty() && cms.size <= MAX_CMS_BYTES)
             val signedAttributes = contentSigner.signedBytes()
             require(signedAttributes.isNotEmpty() && signedAttributes.size <= MAX_SIGNED_ATTRIBUTES_BYTES)
@@ -225,7 +228,7 @@ internal object CadesDetachedCodec {
                 signedData.crLs,
                 DERSet(replacement),
             ),
-        ).encoded
+        ).getEncoded(ASN1Encoding.DER)
         require(result.size <= MAX_CMS_BYTES)
         require(
             validate(
@@ -301,6 +304,8 @@ internal object CadesDetachedCodec {
         digest: String,
     ) {
         val oid = PKCSObjectIdentifiers.id_aa_signingCertificateV2
+        // Our codec emits ESSCertIDv2 only, even for legacy SHA-1 portal signatures.
+        require(attributes.getAll(PKCSObjectIdentifiers.id_aa_signingCertificate).size() == 0)
         require(attributes.getAll(oid).size() == 1)
         val values = attributes[oid].attrValues
         require(values.size() == 1)

@@ -607,7 +607,6 @@ private class StaBatchProtocolAdapter(
         private const val MAX_CERTIFICATES = 16
         private const val MAX_CERTIFICATE_BYTES = 128 * 1024
         private const val MAX_CERTS_PARAMETER_BYTES = 2 * 1024 * 1024
-        private const val MAX_WIRE_RESPONSE_BYTES = 2 * 1024 * 1024
         private const val MAX_PRE_SIGN_BYTES = 1024 * 1024
         private const val MAX_PRE_BASE64_CHARS = ((MAX_PRE_SIGN_BYTES + 2) / 3) * 4
     }
@@ -636,37 +635,79 @@ private class StaBatchOutcomes(
     }
 
     fun postReceipt(bytes: ByteArray): BatchProtocolCompletionResult {
-        // Preserve the existing opaque response contract for legacy portals. A partial
-        // PRE, however, must return a receipt binding every ID and its prior failure.
-        val rows = runCatching { JSONObject(bytes.decodeToString()).optJSONArray("signs") }.getOrNull()
-        val statuses = rows?.takeIf { it.length() <= approved.size }?.let { array ->
-            (0 until array.length()).mapNotNull { resultEntry(array.optJSONObject(it)) }.toMap()
-        }.orEmpty()
-        val completeIds = rows?.length() == approved.size && statuses.keys == approved.toSet()
-        val consistent = !hasPreErrors || completeIds && matchesPreFailures(statuses)
-        return if (consistent) {
-            val incomplete = hasPreErrors || statuses.values.any(INCOMPLETE::contains) || (rows != null && !completeIds)
-            BatchProtocolCompletionResult.Success(BatchProtocolResponse(bytes.copyOf(), incomplete))
-        } else {
+        // Delivery is not proof of completion: only a complete, unambiguous structured
+        // receipt with a positive NativeBatchProtocol outcome for every approved ID is positive.
+        val root = runCatching { JSONObject(bytes.decodeToString()) }.getOrNull()
+            ?.takeIf { it.keyNames() == setOf("signs") }
+        val rows = root?.optJSONArray("signs")
+        val outcomes = rows?.let { parseReceipt(it) }
+        if (root == null || rows == null || outcomes == null) {
+            // Legacy opaque replies and incomplete reports remain deliverable when PRE
+            // succeeded for every document, but cannot drive the completed UI state.
+            return unverifiedReceipt(bytes)
+        }
+        return if (failures.any { (id, failure) -> outcomes[id]?.status != failure.status }) {
             BatchProtocolCompletionResult.Failure(SigningErrorCode.NETWORK_RESULT_UNCERTAIN)
+        } else {
+            val receipt = retainPreDescriptions(root, rows) ?: bytes.copyOf()
+            val incomplete = NativeBatchProtocol.summary(outcomes.values.toList()).positive != approved.size
+            boundedReceipt(receipt, incomplete)
         }
     }
 
-    private fun resultEntry(row: JSONObject?): Pair<String, String>? {
-        val id = row?.opt("id")
-        val status = row?.opt("result")
-        return if (id is String && status is String) id to status else null
-    }
+    private fun boundedReceipt(bytes: ByteArray, incomplete: Boolean): BatchProtocolCompletionResult =
+        if (bytes.size > MAX_WIRE_RESPONSE_BYTES) {
+            bytes.fill(0)
+            BatchProtocolCompletionResult.Failure(SigningErrorCode.NETWORK_RESULT_UNCERTAIN)
+        } else {
+            BatchProtocolCompletionResult.Success(BatchProtocolResponse(bytes, incomplete))
+        }
 
-    private fun matchesPreFailures(statuses: Map<String, String>): Boolean =
-        failures.all { (id, failure) -> statuses[id] == failure.status }
+    private fun unverifiedReceipt(bytes: ByteArray): BatchProtocolCompletionResult =
+        if (hasPreErrors) BatchProtocolCompletionResult.Failure(SigningErrorCode.NETWORK_RESULT_UNCERTAIN)
+        else BatchProtocolCompletionResult.Success(BatchProtocolResponse(bytes.copyOf(), hasIncompleteDocuments = true))
+
+    private fun parseReceipt(rows: JSONArray): Map<String, NativeBatchProtocol.Outcome>? = runCatching {
+        require(rows.length() == approved.size)
+        val entries = (0 until rows.length()).map { parseReceiptEntry(rows.getJSONObject(it)) }
+        val byId = entries.associateBy { it.id }
+        require(byId.keys == approved.toSet() && byId.size == entries.size)
+        byId
+    }.getOrNull()
+
+    private fun retainPreDescriptions(root: JSONObject, rows: JSONArray): ByteArray? {
+        var changed = false
+        for (index in 0 until rows.length()) {
+            val row = rows.getJSONObject(index)
+            val previous = failures[row.getString("id")]?.description
+            if (previous != null && !row.has("description")) {
+                row.put("description", previous)
+                changed = true
+            }
+        }
+        return if (changed) root.toString().encodeToByteArray() else null
+    }
 
     companion object {
         private val PRE_FAILURES = setOf("ERROR_PRE", "SKIPPED", "NOT_STARTED")
         private val PRE_FIELDS = setOf("id", "result", "description")
         private const val MAX_DESCRIPTION = 4096
-        private val INCOMPLETE = PRE_FAILURES + setOf("ERROR_POST", "DONE_BUT_ERROR_SAVING", "DONE_BUT_SAVED_SKIPPED",
-            "SAVE_ROLLBACKED", "KO", "NP")
+        private val RECEIPT_FIELDS = PRE_FIELDS + "signature"
+        private val RECEIPT_STATUSES = PRE_FAILURES + setOf(
+            "DONE_AND_SAVED", "OK", "DONE_BUT_NOT_SAVED_YET", "ERROR_POST",
+            "DONE_BUT_ERROR_SAVING", "DONE_BUT_SAVED_SKIPPED", "SAVE_ROLLBACKED", "KO", "NP",
+        )
+
+        private fun parseReceiptEntry(row: JSONObject): NativeBatchProtocol.Outcome {
+            require(row.keyNames().all(RECEIPT_FIELDS::contains))
+            val id = row.get("id")
+            val status = row.get("result")
+            val description = row.opt("description")
+            require(id is String && status is String && status in RECEIPT_STATUSES)
+            require(description == null || description is String && description.length <= MAX_DESCRIPTION)
+            require(!row.has("signature") || row.opt("signature") is String)
+            return NativeBatchProtocol.Outcome(id, status, description as? String)
+        }
 
         fun from(root: JSONObject, approved: List<String>): StaBatchOutcomes? = try {
             val rows = if (root.has("results")) root.getJSONArray("results") else JSONArray()
@@ -787,3 +828,4 @@ private fun MutableList<ByteArray>.clearAndZero() {
 }
 
 private const val MAX_BATCH_JSON_DEPTH = 24
+private const val MAX_WIRE_RESPONSE_BYTES = 2 * 1024 * 1024

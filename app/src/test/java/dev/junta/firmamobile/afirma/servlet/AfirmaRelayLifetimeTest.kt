@@ -43,6 +43,32 @@ class AfirmaRelayLifetimeTest {
         assertFalse(store.withdraw(first))
     }
 
+    @Test fun completionCallbackCanReenterAndReplaceTheDetachedOwnerAtCapacity() = runBlocking {
+        assertTrue(store.markBlocked(scope, origin))
+        val original = checkNotNull(store.expectResult(scope, "reentrant", origin))
+        val other = checkNotNull(store.expectResult(scope, "other-result", origin))
+        val full = "a".repeat(AFIRMA_MAX_RESULT_CHARS)
+        val firstReceipt = checkNotNull(store.offerResult(original, full, origin))
+        assertNotNull(store.offerResult(other, full, origin))
+        repeat(126) { checkNotNull(store.expectResult(scope, "pending-$it", origin)) }
+        assertNull(store.expectResult(scope, "overflow", origin))
+        var replacement: AfirmaRelayStore.ReservationLease? = null
+        var nextReceipt: kotlinx.coroutines.Deferred<Boolean>? = null
+        firstReceipt.invokeOnCompletion {
+            replacement = store.expectResult(scope, "reentrant", origin)
+            nextReceipt = replacement?.let { store.offerResult(it, full, origin) }
+        }
+        assertEquals(AfirmaRelayStore.PollResult.Ready(full), store.poll(scope, "reentrant", origin))
+        assertTrue(firstReceipt.await())
+        assertNotNull(replacement)
+        assertNotNull(nextReceipt)
+        assertFalse(store.withdraw(original))
+        assertNull(store.expectResult(scope, "overflow", origin))
+        assertEquals(AfirmaRelayStore.PollResult.Ready(full), store.poll(scope, "reentrant", origin))
+        assertTrue(checkNotNull(nextReceipt).await())
+        assertNotNull(store.expectResult(scope, "released", origin))
+    }
+
     @Test fun uploadMayCrossTheMonotonicCounterBoundaryButExpiresAtItsAge() {
         now = Long.MAX_VALUE - 5
         assertTrue(store.putUpload(scope, "on-time", "recibo"))

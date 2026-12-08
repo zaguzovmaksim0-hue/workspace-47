@@ -266,6 +266,7 @@ class MelillaBatchProtocolAdapterTest {
                         docs.forEachIndexed { i, doc ->
                             assertEquals(doc.id, signs.getJSONObject(i).getString("id"))
                             assertEquals(finalRows.getJSONObject(i).getString("result"), signs.getJSONObject(i).getString("result"))
+                            if (doc.id in failures) assertEquals("No disponible", signs.getJSONObject(i).getString("description"))
                         }
                     }
                     assertEquals(if (ready.isEmpty()) 1 else 2, transport.calls.size)
@@ -299,6 +300,93 @@ class MelillaBatchProtocolAdapterTest {
                 }
             }
             assertEquals(2, transport.calls.size)
+        }
+    }
+
+    @Test
+    fun onlyCompletePositiveStructuredReceiptsCanCompleteTheUi() {
+        val chain = syntheticIdentity().chain
+        val cases = listOf(
+            receipt("doc-1" to "DONE_AND_SAVED", "doc-2" to "OK") to false,
+            receipt("doc-1" to "DONE_BUT_NOT_SAVED_YET", "doc-2" to "OK") to true,
+            receipt("doc-1" to "UNRECOGNIZED", "doc-2" to "OK") to true,
+            receipt("doc-1" to "OK") to true,
+            receipt("doc-1" to "OK", "foreign" to "OK") to true,
+            receipt("doc-1" to "OK", "doc-1" to "OK") to true,
+            """{"result":"DONE_AND_SAVED"}""" to true,
+            """{"signs":null}""" to true,
+        )
+        cases.forEach { (body, incomplete) -> assertDeliveredReceipt(chain, body, incomplete) }
+    }
+
+    @Test
+    fun seededReceiptClassificationRequiresExactIdsAndPositiveStatuses() {
+        val rng = kotlin.random.Random(739412)
+        val chain = syntheticIdentity().chain
+        val statuses = listOf("DONE_AND_SAVED", "OK", "DONE_BUT_NOT_SAVED_YET", "ERROR_POST", "UNKNOWN")
+        repeat(80) {
+            val entries = listOf("doc-1", "doc-2").map { it to statuses.random(rng) }.toMutableList()
+            when (rng.nextInt(4)) {
+                1 -> entries.removeAt(rng.nextInt(entries.size))
+                2 -> entries.add("foreign" to "OK")
+                3 -> entries[1] = entries[0]
+            }
+            entries.shuffle(rng)
+            val verified = entries.size == 2 && entries.map { it.first }.toSet() == setOf("doc-1", "doc-2") &&
+                entries.all { it.second in setOf("DONE_AND_SAVED", "OK") }
+            assertDeliveredReceipt(chain, receipt(*entries.toTypedArray()), !verified)
+        }
+    }
+
+    @Test
+    fun preDescriptionSurvivesOmittedPostDescriptionButExplicitPostDescriptionIsRetained() {
+        val chain = syntheticIdentity().chain
+        for (description in listOf(null, "Server detail")) {
+            val first = JSONObject().put("id", "doc-1").put("result", "ERROR_PRE")
+            description?.let { first.put("description", it) }
+            val rows = JSONArray().put(first).put(JSONObject().put("id", "doc-2").put("result", "OK"))
+            val transport = RecordingTransport(
+                partialPre(defaultDocuments(), setOf("doc-1")),
+                JSONObject().put("signs", rows).toString().encodeToByteArray(),
+            )
+            val adapter = MelillaBatchProtocolAdapter(transport)
+            batchRequest().use { request ->
+                val prepared = (adapter.prepare(request, chain) as BatchProtocolPrepareResult.Success).preSign
+                prepared.use {
+                    val result = adapter.complete(request, prepared, listOf(LocalSignature(byteArrayOf(1))))
+                    (result as BatchProtocolCompletionResult.Success).response.use { response ->
+                        assertTrue(response.hasIncompleteDocuments)
+                        response.withBytes {
+                            val delivered = JSONObject(it.decodeToString()).getJSONArray("signs")
+                            assertEquals(description ?: "No disponible", delivered.getJSONObject(0).getString("description"))
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun receipt(vararg entries: Pair<String, String>): String =
+        JSONObject().put("signs", JSONArray().apply {
+            entries.forEach { (id, status) -> put(JSONObject().put("id", id).put("result", status)) }
+        }).toString()
+
+    private fun assertDeliveredReceipt(
+        chain: List<java.security.cert.X509Certificate>,
+        body: String,
+        incomplete: Boolean,
+    ) {
+        val transport = RecordingTransport(partialPre(defaultDocuments(), emptySet()), body.encodeToByteArray())
+        val adapter = MelillaBatchProtocolAdapter(transport)
+        batchRequest().use { request ->
+            val prepared = (adapter.prepare(request, chain) as BatchProtocolPrepareResult.Success).preSign
+            prepared.use {
+                val completed = adapter.complete(request, prepared, List(2) { LocalSignature(byteArrayOf(1)) })
+                (completed as BatchProtocolCompletionResult.Success).response.use { response ->
+                    assertEquals(incomplete, response.hasIncompleteDocuments)
+                    response.withBytes { assertEquals(body, it.decodeToString()) }
+                }
+            }
         }
     }
 
