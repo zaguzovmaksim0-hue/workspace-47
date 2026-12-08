@@ -28,6 +28,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.core.view.doOnAttach
@@ -330,23 +331,25 @@ private fun viewportToolbar(
     onCertificateInfo: () -> Unit,
     controls: @Composable (Modifier) -> Unit,
 ) {
-    Row(
+    BoxWithConstraints(
         modifier = Modifier.fillMaxWidth().testTag(BROWSER_TOOLBAR_TAG)
             .background(JuntaPaperElevated)
             .windowInsetsPadding(insets.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)),
-        verticalAlignment = Alignment.CenterVertically,
     ) {
-        controls(Modifier.weight(1f))
-        if (compact) {
-            IconButton(
-                onClick = onCertificateInfo,
-                modifier = Modifier.size(48.dp).testTag("browser-certificate-site-information"),
-            ) {
-                Icon(
-                    painter = painterResource(R.drawable.ic_ui_shield),
-                    contentDescription = stringResource(R.string.browser_site_information),
-                    tint = JuntaTealDark,
-                )
+        val showSiteInfo = BrowserViewportPolicy.showCompactSiteInfoButton(compact, maxWidth)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            controls(Modifier.weight(1f))
+            if (showSiteInfo) {
+                IconButton(
+                    onClick = onCertificateInfo,
+                    modifier = Modifier.size(48.dp).testTag("browser-certificate-site-information"),
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_ui_shield),
+                        contentDescription = stringResource(R.string.browser_site_information),
+                        tint = JuntaTealDark,
+                    )
+                }
             }
         }
     }

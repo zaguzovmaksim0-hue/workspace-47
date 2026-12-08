@@ -19,6 +19,9 @@ import dev.junta.firmamobile.certificate.CertificateSummary
 import dev.junta.firmamobile.certificate.CertificateValidityStatus
 import dev.junta.firmamobile.certificate.StoredCertificateEntry
 import dev.junta.firmamobile.certificate.StoredCertificateReference
+import dev.junta.firmamobile.certificate.StoredKeystoreLevel
+import dev.junta.firmamobile.certificate.StoredSigningKeyReference
+import dev.junta.firmamobile.certificate.KeystoreSigningKeyImporter
 import dev.junta.firmamobile.testing.createComposeRule
 import dev.junta.firmamobile.ui.theme.JuntaFirmaTheme
 import java.time.Instant
@@ -109,6 +112,56 @@ class SavedCertificateRowPresentationTest {
     }
 
     @Test
+    fun metadataHintDependsOnSourceAndDetailsNotSelection() {
+        val key = keyEntry("hardware", StoredKeystoreLevel.STRONGBOX)
+        val file = entry("file", null)
+        val entries = listOf(key, file)
+        val states = listOf(
+            CertificateUiState.NoCertificate() to key,
+            CertificateUiState.Locked(requireNotNull(file.reference), null, null) to file,
+            CertificateUiState.Unlocked(requireNotNull(file.reference), summary) to file,
+        )
+        for ((state, active) in states) {
+            val rows = savedCertificateRows(state, SavedCertificatesUiState(entries, activeKey = key))
+            assertEquals(active, rows.single { it.selected }.entry)
+            assertEquals(R.string.wave11_saved_cert_unavailable_details, rows.single { it.entry == key }.missingDetailsRes)
+            assertEquals(
+                if (state is CertificateUiState.Unlocked) null else R.string.wave11_saved_cert_unlock_details,
+                rows.single { it.entry == file }.missingDetailsRes,
+            )
+        }
+    }
+
+    @Test
+    fun seededMetadataHintsPreserveKeyAndFileDistinction() {
+        val random = Random(0xB11C)
+        repeat(300) { turn ->
+            val key = keyEntry("key-$turn", StoredKeystoreLevel.entries.random(random))
+            val file = entry("file-$turn", null)
+            val known = entry("known-$turn", summary)
+            val entries = listOf(key, file, known).shuffled(random)
+            val active = entries.random(random)
+            val state = when (active) {
+                key -> CertificateUiState.NoCertificate()
+                file -> if (random.nextBoolean()) {
+                    CertificateUiState.Unlocked(requireNotNull(file.reference), summary)
+                } else CertificateUiState.Locked(requireNotNull(file.reference), null, null)
+                else -> CertificateUiState.Unlocked(requireNotNull(known.reference), summary)
+            }
+            val rows = savedCertificateRows(state, SavedCertificatesUiState(entries, activeKey = key))
+            assertEquals(active, rows.single { it.selected }.entry)
+            for (row in rows) {
+                val expected = when {
+                    row.entry == key -> R.string.wave11_saved_cert_unavailable_details
+                    row.entry == known || (row.entry == active && state is CertificateUiState.Unlocked) -> null
+                    else -> R.string.wave11_saved_cert_unlock_details
+                }
+                assertEquals(expected, row.missingDetailsRes)
+            }
+        }
+    }
+
+    @Test
     fun lockedFileAtDoubleTextScaleHasHonestDetailsAndNoSwitchOrInactiveDeletion() {
         val file = entry("current", null)
         val other = entry("another", summary)
@@ -138,6 +191,12 @@ class SavedCertificateRowPresentationTest {
             .assertDoesNotExist()
         compose.runOnIdle { assertTrue(calls.isEmpty()) }
     }
+
+    private fun keyEntry(id: String, level: StoredKeystoreLevel) = StoredCertificateEntry(
+        id, 1, null,
+        StoredSigningKeyReference(1, KeystoreSigningKeyImporter.ALIAS_PREFIX + "a".repeat(32),
+            level, "b".repeat(64), "$id.p12"),
+    )
 
     private fun entry(id: String, details: CertificateSummary?) = StoredCertificateEntry(
         id, 1,

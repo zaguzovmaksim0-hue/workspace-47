@@ -3,4 +3,5 @@
     <string name="wave11_saved_cert_unlock_details">Les dades apareixeran quan desbloquegis el certificat.</string>
     <string name="wave11_saved_cert_unknown_issuer">No consta qui l’ha emès.</string>
     <string name="wave11_saved_cert_unknown_date">No consta la data de caducitat.</string>
+    <string name="wave11_saved_cert_unavailable_details">No consten l’emissor ni les dates de validesa.</string>
 </resources>

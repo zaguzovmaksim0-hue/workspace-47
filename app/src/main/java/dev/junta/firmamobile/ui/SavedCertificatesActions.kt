@@ -167,7 +167,7 @@ private fun savedCertificateIdentity(
 private fun savedCertificateDetails(row: SavedCertificateRowPresentation, clock: CertificateClockSnapshot) {
     val summary = row.summary
     if (summary == null) {
-        savedDetail(stringResource(R.string.wave11_saved_cert_unlock_details))
+        row.missingDetailsRes?.let { savedDetail(stringResource(it)) }
         return
     }
     val issuer = summary.issuerName.takeIf(String::isNotBlank)

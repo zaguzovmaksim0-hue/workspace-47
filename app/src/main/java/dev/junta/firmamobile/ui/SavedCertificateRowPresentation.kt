@@ -1,5 +1,6 @@
 package dev.junta.firmamobile.ui
 
+import dev.junta.firmamobile.R
 import dev.junta.firmamobile.certificate.CertificateSummary
 import dev.junta.firmamobile.certificate.CertificateValidityStatus
 import dev.junta.firmamobile.certificate.StoredCertificateEntry
@@ -20,6 +21,12 @@ internal data class SavedCertificateRowPresentation(
 
     // Removing the active file must go through the main certificate's Forget action, not removeInactive.
     val removableHere: Boolean get() = !selected || entry.signingKey != null
+
+    val missingDetailsRes: Int? get() = when {
+        summary != null -> null
+        entry.reference != null -> R.string.wave11_saved_cert_unlock_details
+        else -> R.string.wave11_saved_cert_unavailable_details
+    }
 
     fun validity(clock: CertificateClockSnapshot): CertificateValidityStatus? =
         summary?.let { clock.validity(it).status }
