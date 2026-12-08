@@ -17,6 +17,10 @@ import androidx.core.view.doOnAttach
 import dev.junta.firmamobile.browser.BrowserPopupTransport
 import dev.junta.firmamobile.browser.BrowserPopupStack
 import dev.junta.firmamobile.browser.PopupBackAction
+import dev.junta.firmamobile.browser.PopupBlockReason
+import dev.junta.firmamobile.browser.PopupWindowDecision
+import dev.junta.firmamobile.browser.PopupWindowRequest
+import dev.junta.firmamobile.browser.UploadChooserFeedback
 import dev.junta.firmamobile.browser.PopupOwnerLease
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -59,7 +63,6 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import dev.junta.firmamobile.R
@@ -376,6 +379,14 @@ fun BrowserScreen(
     var globalClearResult by remember { mutableStateOf<Boolean?>(null) }
     var clearReloadState by remember { mutableStateOf(ClearReloadRetentionState.IDLE) }
     var loadFeedback by remember { mutableStateOf(BrowserLoadFeedbackState()) }
+    var interactionNotice by remember { mutableStateOf<String?>(null) }
+    val displayedNotice = interactionNotice
+    LaunchedEffect(displayedNotice) {
+        if (displayedNotice != null) {
+            delay(SLOW_LOAD_HINT_DELAY_MS)
+            interactionNotice = null
+        }
+    }
     val feedbackToken = loadFeedback.token
     val feedbackPending = loadFeedback.pending
     LaunchedEffect(feedbackToken, feedbackPending) {
@@ -869,6 +880,7 @@ fun BrowserScreen(
     }
 
     fun advanceNavigationEpoch(nextUrl: String? = null) {
+        interactionNotice = null
         if (nextUrl == null) settleLoadFeedback()
         nativeDocumentGate.invalidate()
         closePopup()
@@ -1335,7 +1347,17 @@ fun BrowserScreen(
 
             override fun onBrowserError(error: BrowserErrorCode) = onBrowserError(error, null)
 
-            override fun onBrowserError(error: BrowserErrorCode, retryGetUrl: String?) {
+            override fun onBrowserError(error: BrowserErrorCode, retryGetUrl: String?) =
+                onBrowserError(error, retryGetUrl, null, null)
+
+            override fun onBrowserError(
+                error: BrowserErrorCode,
+                retryGetUrl: String?,
+                statusCode: Int?,
+                requestMethod: String?,
+                timedOut: Boolean,
+            ) {
+                val observed = loadFeedback
                 nativeDocumentGate.invalidate()
                 cancelNativePreparation()
                 nativeRetrieval.invalidate()
@@ -1346,9 +1368,21 @@ fun BrowserScreen(
                 if (error == BrowserErrorCode.SSL_ERROR || error == BrowserErrorCode.SAFE_BROWSING) {
                     interactiveClientAuth.revokeCachedChoice()
                 }
+                if (loadFeedback.observationRevision != observed.observationRevision) return
                 browserError = error
-                loadFeedback = loadFeedback.copy(ownerEpoch = navigationEpoch.longValue)
-                    .fail(failedRetryUrl = retryGetUrl)
+                val epoch = navigationEpoch.longValue
+                val failed = loadFeedback.copy(ownerEpoch = epoch).fail(
+                    expected = observed.token, failedRetryUrl = retryGetUrl,
+                    expectedRevision = observed.observationRevision,
+                )
+                val network = when {
+                    error != BrowserErrorCode.NETWORK_ERROR -> PortalNetworkCondition.NONE
+                    timedOut -> PortalNetworkCondition.TIMEOUT
+                    else -> PortalNetworkCondition.FAILED
+                }
+                loadFeedback = failed.copy(recovery = failed.recoveryFor(
+                    observed.observationRevision, epoch, requestMethod, statusCode, network,
+                ))
                 pageLoading = false
             }
 
@@ -1393,6 +1427,7 @@ fun BrowserScreen(
             }
 
             override fun onTopLevelLoadAdmitted(retryUrl: String?, redirect: Boolean) {
+                interactionNotice = null
                 loadFeedback = (if (redirect) loadFeedback.redirect(retryUrl) else loadFeedback.begin(retryUrl))
                     .copy(ownerEpoch = navigationEpoch.longValue)
                 pageLoading = false
@@ -1403,6 +1438,7 @@ fun BrowserScreen(
             override fun onTopLevelLoadStarted() = onTopLevelLoadStarted(null)
 
             override fun onTopLevelLoadStarted(retryGetUrl: String?) {
+                interactionNotice = null
                 loadFeedback = loadFeedback.started(retryGetUrl).copy(ownerEpoch = navigationEpoch.longValue)
                 pageLoading = false
             }
@@ -1882,8 +1918,16 @@ fun BrowserScreen(
             if (retryTarget != null) view?.loadUrl(retryTarget) else view?.reload()
         }
     }
+    fun activeRecovery(): PortalRecoveryFeedback? {
+        val epoch = navigationEpoch.longValue
+        return loadFeedback.recovery.takeIf { loadFeedback.ownerEpoch == epoch }
+            ?: loadFeedback.recoveryFor(
+                loadFeedback.observationRevision, epoch,
+                "GET".takeIf { loadFeedback.retryTarget(epoch) != null },
+            )
+    }
     fun retryBrowser() {
-        explicitRetryUrl = loadFeedback.retryTarget(navigationEpoch.longValue)
+        explicitRetryUrl = activeRecovery()?.retryGetUrl ?: return
         reloadBrowser()
     }
     Box(Modifier.fillMaxSize()) {
@@ -1975,6 +2019,8 @@ fun BrowserScreen(
         onDeleteAllBrowserData = popupFrame?.deleteAllBrowserData ?: ::deleteAllBrowserData,
     ) { modifier ->
         Column(modifier = modifier) {
+            val recovery = activeRecovery()
+            val displayedRevision = loadFeedback.observationRevision
             BrowserPageStatus(
                 state = BrowserPageStatusState(
                     compatibilityError = compatibilityError,
@@ -1986,11 +2032,19 @@ fun BrowserScreen(
                     clientAuthPreparing = clientAuthPreparing,
                     pageLoading = pageLoading || loadFeedback.pending,
                     slowLoad = loadFeedback.slow,
+                    recovery = recovery,
+                    retryAllowed = recovery?.retryGetUrl != null,
+                    interactionNotice = displayedNotice,
                 ),
                 onRecoverClientCertPreferences = { beginClientCertPreferenceRecovery() },
-                onRetrySlowLoad = ::retryBrowser,
+                onRetrySlowLoad = {
+                    if (loadFeedback.observationRevision == displayedRevision) retryBrowser()
+                },
                 diagnosticUrl = loadFeedback.retryTarget(navigationEpoch.longValue) ?: currentUrl,
-                onRetryBrowserError = {
+                onRetryBrowserError = retry@{
+                    if (loadFeedback.observationRevision != displayedRevision ||
+                        activeRecovery()?.retryGetUrl == null
+                    ) return@retry
                     dismissClearNoticesForExplicitNavigation()
                     onCancelSigning(SigningCancelReason.RELOAD, null)
                     browserError = null
@@ -2024,10 +2078,27 @@ fun BrowserScreen(
                         webViewRef.set(webView)
                         if (popupFrame?.bind(webView) { releaseWebView(webView) } == false) return@also
                         dedicatedOwnerEpoch.bind(webView)
+                        webView.uploadChooserOutcomeListener = { outcome ->
+                            if (isTopOwner(webView)) {
+                                UploadChooserFeedback.from(outcome)?.let { feedback ->
+                                    interactionNotice = feedback.maxFiles?.let { max ->
+                                        context.getString(feedback.messageRes, max)
+                                    } ?: context.getString(feedback.messageRes)
+                                }
+                            }
+                        }
+                        webView.popupBlockListener = { owner, reason ->
+                            if (isTopOwner(owner)) {
+                                interactionNotice = context.getString(R.string.wave13_popup_title) + "\n" +
+                                    context.getString(popupBlockNextStep(reason))
+                            }
+                        }
                         onShowFileChooser?.let { chooser ->
                             webView.setFileChooserListener { owner, callback, params ->
-                                popupStack.isTop(popupFrame?.token) &&
-                                    webViewRef.get() === owner && chooser(owner, callback, params)
+                                if (isTopOwner(owner)) {
+                                    interactionNotice = null
+                                    chooser(owner, callback, params)
+                                } else false
                             }
                         }
                         webView.setDocumentDownloadLauncher(
@@ -2052,18 +2123,22 @@ fun BrowserScreen(
                             }
                         }
                         webView.setPopupListeners(
-                            create = popupRequest@{ owner, _, userGesture, message ->
+                            create = PopupWindowRequest popupRequest@{ owner, _, userGesture, message ->
                                 val isForegroundOwner = owner === webViewRef.get() &&
                                     owner.hasWindowFocus() && owner.isShown &&
                                     lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
-                                if (!popupStack.canPush(popupFrame?.token) || !isForegroundOwner ||
-                                    operationState(nativeRetrieval.hasPending).blocks(BrowserAdmission.POPUP_REQUEST)
-                                ) return@popupRequest false
+                                val block = popupStack.blockReason(
+                                    popupFrame?.token, isForegroundOwner,
+                                    operationState(nativeRetrieval.hasPending).blocks(BrowserAdmission.POPUP_REQUEST),
+                                )
+                                if (block != null) return@popupRequest PopupWindowDecision.Blocked(block)
                                 val page = dev.junta.firmamobile.browser.PublicBrowserAddress.parseNavigation(owner.url ?: "")
-                                    ?: return@popupRequest false
+                                    ?: return@popupRequest PopupWindowDecision.Blocked(
+                                        PopupBlockReason.MISSING_VALID_OWNER_URL,
+                                    )
                                 val token = popupLease.reserve(
                                     owner, navigationEpoch.longValue, requiresConfirmation = !userGesture,
-                                ) ?: return@popupRequest false
+                                ) ?: return@popupRequest PopupWindowDecision.Blocked(PopupBlockReason.LEASE_UNAVAILABLE)
                                 val transfer = BrowserPopupTransport.create(
                                     owner,
                                     message,
@@ -2075,7 +2150,10 @@ fun BrowserScreen(
                                             .blocks(BrowserAdmission.POPUP_CONFIRMATION) &&
                                         lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
                                 }
-                                if (transfer == null) { popupLease.release(token); return@popupRequest false }
+                                if (transfer == null) {
+                                    popupLease.release(token)
+                                    return@popupRequest PopupWindowDecision.Blocked(PopupBlockReason.LEASE_UNAVAILABLE)
+                                }
                                 val frame = BrowserPopupFrame(
                                     popupStack, token, popupClearLease,
                                     popupFrame?.resetSession ?: ::clearSession,
@@ -2088,7 +2166,7 @@ fun BrowserScreen(
                                     popupLease.release(token)
                                     transfer.cancel()
                                     // The null handoff has already completed Chromium's message.
-                                    return@popupRequest true
+                                    return@popupRequest PopupWindowDecision.Handled
                                 }
                                 transfer.prepareDownloads(navigationEpoch.longValue) {
                                     navigationEpoch.longValue.takeIf {
@@ -2100,7 +2178,7 @@ fun BrowserScreen(
                                     requiresConfirmation = !userGesture,
                                 )
                                 popupFrame?.hasVisibleChild = userGesture
-                                true
+                                PopupWindowDecision.Handled
                             },
                             close = { window -> if (popupTransport != null && webViewRef.get() === window) onPopupWindowClose() },
                             allowScriptedWindows = true,

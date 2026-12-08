@@ -13,6 +13,7 @@ import dev.junta.firmamobile.browser.download.PopupDownloadProvenance
 class TrustedJuntaWebView(context: Context) : WebView(context) {
     private val defaultUserAgent = settings.userAgentString.orEmpty()
     private val chrome = JuntaWebChromeClient()
+    internal var uploadChooserOutcomeListener: (UploadChooserOutcome) -> Unit = {}
     private val downloads = dev.junta.firmamobile.browser.download.BrowserDownloadCapture(this)
     private var httpAuthClient: HttpAuthWebViewClient? = null
     internal var webAuthnEngineState: WebAuthnEngineState = WebAuthnEngineState.UNSUPPORTED
@@ -50,6 +51,8 @@ class TrustedJuntaWebView(context: Context) : WebView(context) {
         httpAuthClient = null
         chrome.createWindow = null
         chrome.closeWindow = null
+        chrome.onPopupBlocked = { _, _ -> }
+        uploadChooserOutcomeListener = {}
         try {
             runPopupCleanup({ downloads.close() }, { auth?.close() })
         } finally {
@@ -86,6 +89,10 @@ class TrustedJuntaWebView(context: Context) : WebView(context) {
         // The caller must supply a native confirmation gate for non-gesture requests.
         settings.javaScriptCanOpenWindowsAutomatically = create != null && allowScriptedWindows
     }
+
+    internal var popupBlockListener: (WebView, PopupBlockReason?) -> Unit
+        get() = chrome.onPopupBlocked
+        set(value) { chrome.onPopupBlocked = value }
 
     fun setDocumentDownloadLauncher(canRespond: () -> Boolean, launch: ((WebView, android.content.Intent) -> Boolean)?) {
         downloads.configure(canRespond, launch)

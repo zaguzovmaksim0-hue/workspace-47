@@ -67,6 +67,14 @@ interface BrowserLoadFeedbackCallbacks {
 
     fun onBrowserError(error: BrowserErrorCode, retryGetUrl: String?) = onBrowserError(error)
 
+    fun onBrowserError(
+        error: BrowserErrorCode,
+        retryGetUrl: String?,
+        statusCode: Int?,
+        requestMethod: String?,
+        timedOut: Boolean = false,
+    ) = onBrowserError(error, retryGetUrl)
+
     fun onTopLevelLoadAdmitted(retryUrl: String?, redirect: Boolean = false) = Unit
 
     fun onTopLevelLoadStarted() = Unit
@@ -673,9 +681,7 @@ class JuntaWebViewClient @Suppress("LongParameterList") constructor(
         if (!handlePreTlsTimeoutRetry(view, request, error, observation, pending)) {
             failureRecorder.retirePending(observation, failedUrl, pending)
             logger.recordBrowserEvent(DiagnosticEventCode.NETWORK_ERROR)
-            callbacks.onBrowserError(
-                BrowserErrorCode.NETWORK_ERROR, failure.retryGetUrl.takeIf { request.method == GET_METHOD },
-            )
+            callbacks.reportNetworkFailure(failure, request, error)
         }
     }
 
@@ -686,7 +692,9 @@ class JuntaWebViewClient @Suppress("LongParameterList") constructor(
         observation: ClientAuthObservationGuard.Snapshot,
         pending: PendingInPlaceClientAuth?,
     ): Boolean {
-        val claimed = pending != null && isRetryablePreTlsTimeout(request, error, pending) &&
+        val retryable = pending != null &&
+            isRetryablePreTlsTimeout(request, error, pending, currentNavigationEpoch, activeProfileId)
+        val claimed = retryable &&
             authObservation.ifCurrent(observation) { pendingInPlaceClientAuth.compareAndSet(pending, null) } == true
         val handled = claimed && isCurrentWebView(view) && authObservation.isCurrent(observation) && runCatching {
             onPreconfirmedClientAuthNetworkTimeout(
@@ -700,19 +708,6 @@ class JuntaWebViewClient @Suppress("LongParameterList") constructor(
         return handled
     }
 
-    // Retrying restarts a GET flow; never replay a failed non-GET request.
-    private fun isRetryablePreTlsTimeout(
-        request: WebResourceRequest,
-        error: WebResourceError,
-        pending: PendingInPlaceClientAuth?,
-    ): Boolean = request.method.equals(GET_METHOD, ignoreCase = true) &&
-        (error.errorCode == ERROR_TIMEOUT ||
-            error.description.toString() == CHROMIUM_CONNECTION_TIMED_OUT) &&
-        pending?.wasPreconfirmedByUser == true &&
-        pending.navigationEpoch == currentNavigationEpoch() &&
-        pending.authorized.profileId == activeProfileId() &&
-        strictClientAuthHttpsUri(request.url.toString()) == pending.authorized.target
-
     override fun onReceivedHttpError(
         view: WebView,
         request: WebResourceRequest,
@@ -720,7 +715,9 @@ class JuntaWebViewClient @Suppress("LongParameterList") constructor(
     ) {
         val mainFrameHttpError = request.isForMainFrame && errorResponse.statusCode >= HTTP_ERROR_START
         if (mainFrameHttpError && isCurrentWebView(view)) {
-            failureRecorder.reportNonRetryable(view, request, BrowserErrorCode.HTTP_ERROR, callbacks)
+            failureRecorder.reportNonRetryable(
+                view, request, BrowserErrorCode.HTTP_ERROR, callbacks, errorResponse.statusCode,
+            )
         }
     }
 
@@ -740,7 +737,6 @@ class JuntaWebViewClient @Suppress("LongParameterList") constructor(
 
     private companion object {
         const val HTTP_ERROR_START = 400
-        const val CHROMIUM_CONNECTION_TIMED_OUT = "net::ERR_CONNECTION_TIMED_OUT"
         const val UNKNOWN_METHOD = "UNKNOWN"
         const val GET_METHOD = "GET"
         val CONFIRMED_IN_PLACE_TRANSITIONS = setOf(
@@ -1095,12 +1091,13 @@ private class MainFrameFailureRecorder(
         request: WebResourceRequest,
         error: BrowserErrorCode,
         callbacks: BrowserNavigationCallbacks,
+        statusCode: Int? = null,
     ) {
         val failure = recordNonRetryable(view, request.url.toString()) ?: return
         val retryGetUrl = failure.retryGetUrl.takeIf {
             request.method == "GET" && error != BrowserErrorCode.SAFE_BROWSING
         }
-        callbacks.onBrowserError(error, retryGetUrl)
+        callbacks.onBrowserError(error, retryGetUrl, statusCode, request.method)
     }
 
     private fun recordNonRetryable(view: WebView, url: String): NavigationAttemptTracker.Failure? {
@@ -1131,3 +1128,32 @@ private class MainFrameFailureRecorder(
 
 private fun NavigationAttemptTracker.isKnownTlsFailure(url: String, observed: String?, epoch: Long): Boolean =
     url == observed || !isStaleError(url, url, epoch, requireKnownTarget = true)
+
+private const val CHROMIUM_CONNECTION_TIMED_OUT = "net::ERR_CONNECTION_TIMED_OUT"
+
+// Retrying restarts a GET flow; never replay a failed non-GET request.
+private fun isRetryablePreTlsTimeout(
+    request: WebResourceRequest,
+    error: WebResourceError,
+    pending: PendingInPlaceClientAuth?,
+    currentNavigationEpoch: () -> Long,
+    activeProfileId: () -> ProfileId?,
+): Boolean = request.method.equals("GET", ignoreCase = true) &&
+    isNetworkTimeout(error) &&
+    pending?.wasPreconfirmedByUser == true &&
+    pending.navigationEpoch == currentNavigationEpoch() &&
+    pending.authorized.profileId == activeProfileId() &&
+    strictClientAuthHttpsUri(request.url.toString()) == pending.authorized.target
+
+private fun isNetworkTimeout(error: WebResourceError): Boolean =
+    error.errorCode == WebViewClient.ERROR_TIMEOUT || error.description?.toString() == CHROMIUM_CONNECTION_TIMED_OUT
+
+private fun BrowserNavigationCallbacks.reportNetworkFailure(
+    failure: NavigationAttemptTracker.Failure,
+    request: WebResourceRequest,
+    error: WebResourceError,
+) = onBrowserError(
+    BrowserErrorCode.NETWORK_ERROR, failure.retryGetUrl.takeIf { request.method == "GET" },
+    statusCode = null, requestMethod = request.method,
+    timedOut = isNetworkTimeout(error),
+)

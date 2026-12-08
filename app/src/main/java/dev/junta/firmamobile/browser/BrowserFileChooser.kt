@@ -20,6 +20,9 @@ class BrowserFileChooser(
         val multiple: Boolean,
         val reply: ValueCallback<Array<Uri>>,
     )
+    internal var onOutcome: (WebView, UploadChooserOutcome) -> Unit = { owner, outcome ->
+        (owner as? TrustedJuntaWebView)?.uploadChooserOutcomeListener?.invoke(outcome)
+    }
     private var pending: Pending? = null
     private var pickerOutstanding = false
     private val pickerBusy: Boolean get() = pickerOutstanding || pending != null
@@ -33,12 +36,14 @@ class BrowserFileChooser(
         // be delivered to the callback of a newer document/request.
         val epoch = navigationEpoch()
         if (pickerBusy || epoch !in 0L until Long.MAX_VALUE || !isCurrentView(view)) {
+            if (isCurrentView(view)) onOutcome(view, UploadChooserOutcome.Busy)
             callback.onReceiveValue(null)
             return true
         }
         if (params.mode != WebChromeClient.FileChooserParams.MODE_OPEN &&
             params.mode != WebChromeClient.FileChooserParams.MODE_OPEN_MULTIPLE
         ) {
+            onOutcome(view, UploadChooserOutcome.UnsupportedMode)
             callback.onReceiveValue(null)
             return true
         }
@@ -54,6 +59,9 @@ class BrowserFileChooser(
         pickerOutstanding = true
         if (!dispatchBrowserFilePicker { launch(intent) }) {
             pickerOutstanding = false
+            if (isCurrentView(view) && navigationEpoch() == epoch) {
+                onOutcome(view, UploadChooserOutcome.PickerUnavailable)
+            }
             cancel()
         }
         return true
@@ -63,43 +71,54 @@ class BrowserFileChooser(
         if (!pickerOutstanding) return
         pickerOutstanding = false
         val request = pending ?: return
-        val selected = try {
+        val selection = try {
             if (resultCode == Activity.RESULT_OK && owns(request)) {
-                readableSelection(data, request.multiple)?.takeIf { owns(request) }
-            } else null
+                readableSelection(data, request.multiple)
+            } else Selection(outcome = UploadChooserOutcome.Cancelled)
         } catch (_: RuntimeException) {
             // A stale provider or unparcelable Activity result must settle the callback.
-            null
+            Selection(outcome = UploadChooserOutcome.UnreadableProviderFile)
         }
+        val stillOwned = owns(request)
         // cancel() may already have answered during validation (and opened a new picker).
         if (pending === request) {
             pending = null
-            request.reply.onReceiveValue(selected)
+            if (stillOwned) selection.outcome?.takeUnless { it == UploadChooserOutcome.Cancelled }?.let {
+                onOutcome(request.owner, it)
+            }
+            request.reply.onReceiveValue(selection.uris.takeIf { stillOwned })
         }
     }
 
     private fun owns(request: Pending): Boolean =
         isCurrentView(request.owner) && navigationEpoch() == request.epoch && pending === request
 
-    private fun readableSelection(data: Intent?, multiple: Boolean): Array<Uri>? {
+    private class Selection(val uris: Array<Uri>? = null, val outcome: UploadChooserOutcome? = null)
+
+    private fun readableSelection(data: Intent?, multiple: Boolean): Selection {
         var invalidSelection = false
+        var exceedsLimit = false
         val uris = buildList {
             data?.data?.let(::add)
             data?.clipData?.let { clip ->
-                if (clip.itemCount > MAX_FILES) invalidSelection = true
+                if (clip.itemCount > MAX_FILES) exceedsLimit = true
                 for (index in 0 until minOf(clip.itemCount, MAX_FILES)) {
                     val uri = clip.getItemAt(index).uri
                     if (uri == null) invalidSelection = true else add(uri)
                 }
             }
         }.distinct()
-        val valid = !invalidSelection && uris.isNotEmpty() && uris.size <= MAX_FILES &&
-            (multiple || uris.size == 1) && uris.all { uri ->
-                uri.scheme == "content" && !uri.authority.isNullOrBlank() &&
-                    uri.userInfo == null && canRead(uri)
-            }
-        return if (valid) uris.toTypedArray() else null
+        val limit = if (multiple) MAX_FILES else 1
+        return when {
+            exceedsLimit || uris.size > limit -> Selection(outcome = UploadChooserOutcome.TooManyFiles(limit))
+            invalidSelection || uris.isEmpty() || !uris.all(::readableUri) ->
+                Selection(outcome = UploadChooserOutcome.UnreadableProviderFile)
+            else -> Selection(uris = uris.toTypedArray())
+        }
     }
+
+    private fun readableUri(uri: Uri): Boolean =
+        uri.scheme == "content" && !uri.authority.isNullOrBlank() && uri.userInfo == null && canRead(uri)
 
     fun cancel() {
         val request = pending
