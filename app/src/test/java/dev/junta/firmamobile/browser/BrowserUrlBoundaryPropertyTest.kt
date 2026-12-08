@@ -19,7 +19,7 @@ class BrowserUrlBoundaryPropertyTest {
             "https://user@public.example/", "https://public.example@other.example/",
             "https://public.example:/", "https://public.example:0443/", "https://public.example:0/",
             "https://public.example:65536/", "https://public.example%2fother.example/",
-            "https://public.example%5cother.example/", "https://públic.example/",
+            "https://public.example%5cother.example/", "https://-bad.example/",
             "https://public.example/\\x", "https://public.example/\t", "http://public.example/",
         )
         repeat(24) {
@@ -31,6 +31,17 @@ class BrowserUrlBoundaryPropertyTest {
                 assertNull(result.site)
                 assertNull(result.uri)
             }
+        }
+    }
+
+    @Test
+    fun validUnicodeHostNormalizesToCanonicalAsciiBrowseOnly() {
+        val raw = "https://públic.example/form"
+        for (selected in listOf(null, known)) {
+            val result = BrowserUrlPolicy(registry, selected).resolve(raw, known)
+            assertEquals(TrustMode.BROWSE_ONLY, result.trustMode)
+            assertNull(result.site)
+            assertEquals("https://xn--pblic-kva.example/form", result.uri?.toASCIIString())
         }
     }
 
