@@ -168,12 +168,16 @@ class MainActivityRootNavigationTest {
     @Test fun favoriteFilterOpensTheSameBrowserWithOneTap() {
         val id = "age-pag-reg"
         findPortal("Punto de Acceso General", id)
+        val context = ApplicationProvider.getApplicationContext<JuntaFirmaApplication>()
+        val portalName = "Punto de Acceso General / Registro Electrónico General"
+        val addDescription = context.getString(R.string.catalog_favorite_add_description, portalName)
+        val removeDescription = context.getString(R.string.catalog_favorite_remove_description, portalName)
         val star = rule.onNodeWithTag("catalog-favorite-$id")
-        if (star.fetchSemanticsNode().config[SemanticsProperties.ContentDescription].contains("Favorito")) {
+        if (star.fetchSemanticsNode().config[SemanticsProperties.ContentDescription].contains(addDescription)) {
             star.performClick()
         }
         rule.waitUntil(20_000) {
-            star.fetchSemanticsNode().config[SemanticsProperties.ContentDescription].contains("Guardado")
+            star.fetchSemanticsNode().config[SemanticsProperties.ContentDescription].contains(removeDescription)
         }
         openFromFilter("FAVORITES", id)
         assertLoadedUrl("https://reg.redsara.es/es/")
