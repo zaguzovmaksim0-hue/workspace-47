@@ -149,6 +149,7 @@ import java.security.cert.X509Certificate
 import java.time.Instant
 import java.util.Base64
 import java.util.Date
+import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 
 @Composable
@@ -247,6 +248,8 @@ fun BrowserScreen(
     val pendingNormalUrl = remember { AtomicReference<String?>() }
     val pendingClientAuthPostBody = remember { AtomicReference<ByteArray?>() }
     val navigationEpoch = remember { mutableLongStateOf(0L) }
+    // Chromium IO callbacks must not read Compose navigation state.
+    val dedicatedOwnerEpoch = remember { AtomicLong(0L) }
     var activePopup by remember(selectedServiceId, entryUrl) { mutableStateOf<BrowserPopupState?>(null) }
     val popupLease = remember(selectedServiceId, entryUrl) {
         PopupOwnerLease<WebView>({ owner, epoch -> webViewRef.get() === owner && navigationEpoch.longValue == epoch })
@@ -805,6 +808,7 @@ fun BrowserScreen(
         nativeRetrievalSource.set(null)
         val retiredEpoch = navigationEpoch.longValue
         afirmaRelayStore.invalidate(retiredEpoch)
+        dedicatedOwnerEpoch.set(navigationEpoch.longValue + 1)
         navigationEpoch.longValue++
         publishNavigationEpoch(navigationEpoch.longValue)
     }
@@ -2140,7 +2144,7 @@ fun BrowserScreen(
                             val handler = ClientAuthRequestHandler(
                                 grant = tlsGrant,
                                 identityProvider = clientCertificateIdentityProvider,
-                                currentNavigationEpoch = { navigationEpoch.longValue },
+                                currentNavigationEpoch = dedicatedOwnerEpoch::get,
                                 clearClientCertPreferences = {
                                     mainHandler.post {
                                         requestPopupAwarePreferenceClear()

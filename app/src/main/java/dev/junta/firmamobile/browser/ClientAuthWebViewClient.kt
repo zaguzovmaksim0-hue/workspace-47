@@ -2,10 +2,13 @@ package dev.junta.firmamobile.browser
 
 import android.graphics.Bitmap
 import android.net.http.SslError
+import android.os.Handler
+import android.os.Looper
 import android.webkit.ClientCertRequest
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.SslErrorHandler
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import dev.junta.firmamobile.certificate.UnlockedIdentity
@@ -14,9 +17,11 @@ import dev.junta.firmamobile.profile.matchesRequestContinuationUrl
 import dev.junta.firmamobile.profile.matchesReturnUrl
 import dev.junta.firmamobile.profile.strictClientAuthHttpsUri
 import dev.junta.firmamobile.security.MonotonicSecurityTime
+import java.io.ByteArrayInputStream
 import java.net.URI
 import java.time.Clock
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 
 internal data class ClientAuthGrant(
     val authorized: AuthorizedClientAuthTarget,
@@ -98,6 +103,9 @@ internal class ClientAuthRequestHandler(
 
     fun hasProceeded(): Boolean = proceeded.get()
 
+    // Dedicated clients supply an IO-safe epoch reader through the existing constructor.
+    internal fun navigationEpoch(): Long = currentNavigationEpoch()
+
     fun isAuthFlowUrl(rawUrl: String): Boolean {
         if (!hasProceeded()) return false
         val uri = runCatching { URI(rawUrl) }.getOrNull() ?: return false
@@ -162,6 +170,12 @@ internal class ClientAuthRequestHandler(
     }
 }
 
+/** One admitted main-frame return may advance the UI epoch while IO callbacks are running. */
+private data class ClientAuthOwnerEpoch(val epoch: Long, val advancing: Boolean = false) {
+    fun accepts(current: Long): Boolean =
+        current == epoch || (advancing && epoch < Long.MAX_VALUE && current == epoch + 1)
+}
+
 /** A bridge-free, non-restored WebView client used only for one approved TLS flow. */
 internal class ClientAuthWebViewClient(
     private val grant: ClientAuthGrant,
@@ -172,6 +186,9 @@ internal class ClientAuthWebViewClient(
     private val onTerminalReturnUrl: (String) -> Unit = {},
 ) : WebViewClient() {
     private val initialTargetStarted = AtomicBoolean(false)
+    private val ownerEpoch = AtomicReference(ClientAuthOwnerEpoch(grant.navigationEpoch))
+    private val retired = AtomicBoolean(false)
+    private val blockNotificationScheduled = AtomicBoolean(false)
 
     override fun onReceivedClientCertRequest(view: WebView, request: ClientCertRequest) {
         if (!isCurrentWebView(view)) {
@@ -188,7 +205,7 @@ internal class ClientAuthWebViewClient(
             return true
         }
         if (isAllowed(request.url.toString())) return false
-        blockNavigation(notifyApplication = request.isForMainFrame)
+        blockNavigation(view, notifyApplication = request.isForMainFrame)
         return true
     }
 
@@ -199,13 +216,35 @@ internal class ClientAuthWebViewClient(
             return true
         }
         if (isAllowed(url)) return false
-        blockNavigation(notifyApplication = false)
+        blockNavigation(view, notifyApplication = false)
         return true
+    }
+
+    // Chromium does not guarantee interception of subsequent redirect hops.
+    // onPageStarted is the best-effort fallback, not a network-level no-egress boundary.
+    override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
+        // Never apply document admission to CSS, scripts, images or other subresources.
+        if (!request.isForMainFrame) return null
+        val epoch = currentOwnedEpoch(view)
+        return when {
+            epoch == null -> blockedResponse()
+            !isAllowed(request.url.toString()) -> {
+                blockNavigation(view, notifyApplication = true, blockedEpoch = epoch)
+                blockedResponse()
+            }
+            isCurrentWebView(view) -> null
+            else -> blockedResponse()
+        }
     }
 
     override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
         if (!isCurrentWebView(view)) {
             requestHandler.abandon()
+            return
+        }
+        if (!isAllowed(url)) {
+            runCatching { view.stopLoading() }
+            blockNavigation(view, notifyApplication = true)
             return
         }
         val isInitialTarget = url == grant.authorized.target.toASCIIString() &&
@@ -221,9 +260,9 @@ internal class ClientAuthWebViewClient(
                 return
             }
             requestHandler.abandon()
-            callbacks.onTopLevelNavigationStarted(url)
+            startOwnedNavigation(url)
         }
-        callbacks.onTopLevelUrlChanged(url)
+        if (isCurrentWebView(view)) callbacks.onTopLevelUrlChanged(url)
     }
 
     override fun onPageFinished(view: WebView, url: String) {
@@ -231,36 +270,91 @@ internal class ClientAuthWebViewClient(
             requestHandler.abandon()
             return
         }
-        callbacks.onTopLevelUrlChanged(url)
+        if (isAllowed(url)) callbacks.onTopLevelUrlChanged(url)
     }
 
     override fun onReceivedSslError(view: WebView, handler: SslErrorHandler, error: SslError) {
         handler.cancel()
-        requestHandler.abandon()
+        abandon()
     }
 
     override fun onRenderProcessGone(
         view: WebView,
         detail: RenderProcessGoneDetail,
     ): Boolean {
-        requestHandler.abandon()
-        if (isCurrentWebView(view)) callbacks.onRenderProcessGone(view)
+        val wasCurrent = isCurrentWebView(view)
+        abandon()
+        if (wasCurrent) callbacks.onRenderProcessGone(view)
         return true
     }
 
-    fun abandon() = requestHandler.abandon()
-
-    private fun isCurrentWebView(view: WebView): Boolean = try {
-        isActiveWebView(view)
-    } catch (_: Exception) {
-        false
+    fun abandon() {
+        retired.set(true)
+        requestHandler.abandon()
     }
 
-    private fun blockNavigation(notifyApplication: Boolean) {
+    private fun startOwnedNavigation(url: String) {
+        // Only the admitted legacy return may carry ownership to its immediate successor.
+        // Publish the window before invoking UI code, which advances the epoch synchronously.
+        val window = ownerEpoch.get().copy(advancing = true)
+        ownerEpoch.set(window)
+        try {
+            callbacks.onTopLevelNavigationStarted(url)
+        } finally {
+            val current = requestHandler.navigationEpoch()
+            ownerEpoch.set(ClientAuthOwnerEpoch(if (window.accepts(current)) current else window.epoch))
+        }
+    }
+
+    private fun currentOwnedEpoch(view: WebView): Long? = try {
+        // Retry once if the admitted epoch changes during the snapshot read.
+        readOwnedEpoch(view) ?: readOwnedEpoch(view)
+    } catch (_: Exception) {
+        null
+    }
+
+    private fun readOwnedEpoch(view: WebView): Long? {
+        val epoch = requestHandler.navigationEpoch()
+        return epoch.takeIf {
+            ownerEpoch.get().accepts(it) && isActiveWebView(view) &&
+                requestHandler.navigationEpoch() == it && !retired.get()
+        }
+    }
+
+    private fun isCurrentWebView(view: WebView): Boolean = currentOwnedEpoch(view) != null
+
+    private fun blockNavigation(
+        view: WebView,
+        notifyApplication: Boolean,
+        blockedEpoch: Long? = currentOwnedEpoch(view),
+    ) {
+        if (blockedEpoch == null || currentOwnedEpoch(view) != blockedEpoch) return
         requestHandler.abandon()
-        if (notifyApplication) {
+        if (!notifyApplication || !blockNotificationScheduled.compareAndSet(false, true)) return
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            notifyBlockedIfCurrent(view, blockedEpoch)
+        } else {
+            Handler(Looper.getMainLooper()).post { notifyBlockedIfCurrent(view, blockedEpoch) }
+        }
+    }
+
+    private fun notifyBlockedIfCurrent(view: WebView, blockedEpoch: Long) {
+        if (currentOwnedEpoch(view) == blockedEpoch) {
             callbacks.onNavigationBlocked(NavigationBlockReason.INVALID_URL)
         }
+    }
+
+    private fun blockedResponse(): WebResourceResponse = WebResourceResponse(
+        "text/plain",
+        "utf-8",
+        BLOCKED_HTTP_STATUS,
+        "Forbidden",
+        emptyMap(),
+        ByteArrayInputStream(ByteArray(0)),
+    )
+
+    private companion object {
+        const val BLOCKED_HTTP_STATUS = 403
     }
 
     private fun isAllowed(rawUrl: String): Boolean {
