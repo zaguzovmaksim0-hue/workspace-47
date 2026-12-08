@@ -1,6 +1,9 @@
 package dev.junta.firmamobile.afirma.servlet
 
 import dev.junta.firmamobile.certificate.UnlockedIdentity
+import dev.junta.firmamobile.signing.SigningAlgorithm
+import dev.junta.firmamobile.signing.jcaName
+import dev.junta.firmamobile.signing.syntheticEcIdentity
 import java.net.URI
 import java.net.URLEncoder
 import java.security.MessageDigest
@@ -81,6 +84,59 @@ class ExternalAfirmaRetrievalTest {
             assertTrue(wire.all { it == 0.toByte() })
         }
         key.fill(0); iv.fill(0)
+    }
+
+    @Test fun retrievedCadesResolvesAndSignsWithAllSupportedEcCurves() = runBlocking<Unit> {
+        val curves = listOf("secp256r1", "secp384r1", "secp521r1")
+        val digests = listOf("SHA256", "SHA384", "SHA512")
+        for ((curve, digest) in curves.zip(digests)) {
+            val identity = syntheticEcIdentity(curve)
+            val algorithm = SigningAlgorithm.valueOf(digest + "_WITH_ECDSA")
+            val clock = generalClockFor(identity)
+            for (wireAlgorithm in listOf(digest, digest + "withRSA", algorithm.jcaName())) {
+                val payload = "retrieved-$curve-$wireAlgorithm".toByteArray()
+                val request = deferred("ec-$curve-$wireAlgorithm")
+                val wire = xml(payload, mapOf("algorithm" to wireAlgorithm,
+                    "properties" to b64("mode=explicit".toByteArray()))).toByteArray()
+                var uploads = 0
+                var approved = false
+                val resolver = AfirmaDeferredResolver(
+                    AfirmaRequestTransport { endpoint, id ->
+                        assertEquals(URI(RETRIEVE), endpoint)
+                        assertEquals(request.fileId, id)
+                        AfirmaRetrievedBytes(wire)
+                    },
+                    operationFactory = { invocation ->
+                        NativeAfirmaOperation(invocation, AfirmaResultTransport { endpoint, id, result ->
+                            assertTrue(approved)
+                            assertEquals(URI(STORAGE), endpoint)
+                            assertEquals("Response", id)
+                            val parts = result.split('|')
+                            assertEquals(2, parts.size)
+                            assertArrayEquals(identity.certificate.encoded,
+                                AfirmaIntermediateCipher.decode(parts[0], "87654321"))
+                            val cms = AfirmaIntermediateCipher.decode(parts[1], "87654321")
+                            assertTrue(NativeCadesEngine(clock = clock).verify(
+                                cms, payload, identity.certificate, algorithm, true))
+                            uploads++
+                            AfirmaDeliveryResult.ACKNOWLEDGED
+                        }, clock)
+                    },
+                    parsingDispatcher = Dispatchers.Unconfined,
+                )
+                resolver.resolve(request).use { operation ->
+                    assertSame(request.externalContext, operation.details.externalContext)
+                    assertEquals(0, uploads)
+                    assertTrue(operation.certificateCompatible(identity))
+                    assertEquals(algorithm.jcaName(), operation.detailsForIdentity(identity).algorithm)
+                    assertEquals(AfirmaDeliveryResult.ACKNOWLEDGED, operation.execute(identity) {
+                        approved = true
+                    })
+                    assertEquals(1, uploads)
+                }
+                assertTrue(wire.all { it == 0.toByte() })
+            }
+        }
     }
 
     @Test fun invalidEndpointsAndKeysAreRefusedBeforeTransport() {
