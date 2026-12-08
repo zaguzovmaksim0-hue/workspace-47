@@ -94,10 +94,6 @@ private val citizenTerms = mapOf(
         "informe de vida laboral cotizaciones", "informe de vida laboral cotitzacions",
         "work history contribution record", "lan bizitza lan-bizitza kotizazioak", "vida laboral cotizacións",
     ),
-    "age-instituto-de-mayores-y-servicios-sociales-imserso" to listOf(
-        "pensiones no contributivas", "pensions no contributives", "non-contributory pensions",
-        "kotizazio gabeko pentsioak", "pensións non contributivas",
-    ),
     "age-centro-para-el-desarrollo-tecnologico-industrial-cdti" to listOf(
         "validar certificado digital", "validar certificat digital", "check digital certificate",
         "ziurtagiri digitala egiaztatu", "comprobar certificado dixital",
