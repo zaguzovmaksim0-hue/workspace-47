@@ -63,6 +63,7 @@ class ConsentFontScaleTest {
             SigningConfirmationDialog(state, { events += "sign" }, { events += "cancel" })
         }
         checkReview("signing-confirmation-confirm", "signing-confirmation-cancel", listOf(
+            text(R.string.signing_confirmation_title),
             text(R.string.signing_site, state.siteHost),
             text(R.string.signing_operation, state.safeDescription),
             text(R.string.signing_certificate, OWNER),
@@ -154,25 +155,31 @@ class ConsentFontScaleTest {
     ) {
         val confirm = rule.onNodeWithTag(confirmTag).assertIsDisplayed().assertIsEnabled().assertHasClickAction()
         val cancel = rule.onNodeWithTag(cancelTag).assertIsDisplayed().assertIsEnabled().assertHasClickAction()
-        val confirmBounds = confirm.getUnclippedBoundsInRoot()
-        val cancelBounds = cancel.getUnclippedBoundsInRoot()
-        assertTrue(confirmBounds.bottom - confirmBounds.top >= 48.dp && confirmBounds.right - confirmBounds.left >= 48.dp)
-        assertTrue(cancelBounds.bottom - cancelBounds.top >= 48.dp && cancelBounds.right - cancelBounds.left >= 48.dp)
-        assertTrue(confirmBounds.bottom <= cancelBounds.top)
-        fun checkText(reviewText: String) {
-            val node = rule.onNodeWithText(reviewText, substring = substring)
-            node.performScrollTo().assertIsDisplayed()
-            val bounds = node.getUnclippedBoundsInRoot()
-            assertTrue(bounds.right - bounds.left <= 320.dp)
-            confirm.assertIsDisplayed()
-            cancel.assertIsDisplayed()
-            assertEquals(confirmBounds, confirm.getUnclippedBoundsInRoot())
-            assertEquals(cancelBounds, cancel.getUnclippedBoundsInRoot())
+        fun checkTexts(texts: List<String>) {
+            // Expanding details may resize/recenter the dialog. Within each layout,
+            // scrolling must never move or hide the action footer.
+            confirm.assertIsDisplayed().assertIsEnabled()
+            cancel.assertIsDisplayed().assertIsEnabled()
+            val confirmBounds = confirm.getUnclippedBoundsInRoot()
+            val cancelBounds = cancel.getUnclippedBoundsInRoot()
+            assertTrue(confirmBounds.bottom - confirmBounds.top >= 48.dp && confirmBounds.right - confirmBounds.left >= 48.dp)
+            assertTrue(cancelBounds.bottom - cancelBounds.top >= 48.dp && cancelBounds.right - cancelBounds.left >= 48.dp)
+            assertTrue(confirmBounds.bottom <= cancelBounds.top)
+            for (reviewText in texts) {
+                val node = rule.onNodeWithText(reviewText, substring = substring)
+                node.performScrollTo().assertIsDisplayed()
+                val bounds = node.getUnclippedBoundsInRoot()
+                assertTrue(bounds.right - bounds.left <= 320.dp)
+                confirm.assertIsDisplayed()
+                cancel.assertIsDisplayed()
+                assertEquals(confirmBounds, confirm.getUnclippedBoundsInRoot())
+                assertEquals(cancelBounds, cancel.getUnclippedBoundsInRoot())
+            }
         }
-        reviewTexts.forEach(::checkText)
+        checkTexts(reviewTexts)
         if (detailsToggle != null) {
-            rule.onNodeWithTag(detailsToggle).performScrollTo().performClick()
-            detailTexts.forEach(::checkText)
+            rule.onNodeWithTag(detailsToggle).performScrollTo().assertIsDisplayed().performClick()
+            checkTexts(detailTexts)
         }
         rule.runOnIdle { assertTrue(events.isEmpty()) }
         confirm.performClick()

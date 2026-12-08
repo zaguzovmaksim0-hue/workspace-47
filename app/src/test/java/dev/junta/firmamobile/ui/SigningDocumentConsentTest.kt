@@ -115,8 +115,14 @@ class SigningDocumentConsentTest {
         rule.onNodeWithText("Firmar").assertIsNotEnabled()
         advanceThroughArmingFrames()
         rule.onNodeWithText("Firmar").assertIsEnabled()
-        openDetailsWithPausedClock()
-        rule.onNodeWithTag("signing-document-sha256").assertExists()
+        // The old request is already armed; use the real scroll/click path and let
+        // Compose settle the expanded review before pausing for the next request.
+        rule.mainClock.autoAdvance = true
+        rule.onNodeWithTag("signing-technical-details-toggle").performScrollTo().performClick()
+        rule.onNodeWithTag("signing-document-sha256")
+            .assertTextEquals("SHA-256 del documento recibido: $EXPECTED_PDF_SHA256")
+        rule.onNodeWithTag("signing-technical-details").assertExists()
+        rule.mainClock.autoAdvance = false
         rule.runOnIdle {
             originalEvidence.close()
             confirmation = state().copy(requestId = UUID.fromString("123e4567-e89b-42d3-a456-426614174001"))
@@ -129,6 +135,7 @@ class SigningDocumentConsentTest {
         }
         rule.waitForIdle()
         rule.onNodeWithTag("signing-document-unavailable").assertExists()
+        rule.onNodeWithTag("signing-technical-details").assertDoesNotExist()
         rule.onNodeWithTag("signing-document-sha256").assertDoesNotExist()
         rule.onNodeWithText(EXPECTED_PDF_SHA256, substring = true).assertDoesNotExist()
         rule.onNodeWithText("Firmar").assertIsNotEnabled()

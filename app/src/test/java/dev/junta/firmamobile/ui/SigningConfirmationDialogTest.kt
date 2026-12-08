@@ -10,6 +10,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -52,7 +53,10 @@ class SigningConfirmationDialogTest {
             }
         }
 
-        rule.onNodeWithText("Solicitud de firma").assertIsDisplayed()
+        // The heading is part of the scrolling review on compact displays.
+        val title = rule.onNodeWithText("Solicitud de firma")
+        if (!title.isDisplayed()) title.performScrollTo()
+        title.assertIsDisplayed()
         rule.onNodeWithTag("signing-confirmation").assertIsDisplayed()
         rule.onNodeWithTag("signing-confirmation-confirm").assertTextEquals("Firmar")
         rule.onNodeWithText("Sitio: www.juntadeandalucia.es").performScrollTo().assertIsDisplayed()
