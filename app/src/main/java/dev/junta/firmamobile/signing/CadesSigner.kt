@@ -61,7 +61,7 @@ class BouncyCastleCadesSigner internal constructor(
         var certificateHash: ByteArray? = null
         var encodedSignature: ByteArray? = null
         return try {
-            certificateBytes = identity.certificate.encoded
+            certificateBytes = identity.certificate.encoded.copyOf()
             certificateHash = MessageDigest.getInstance(SHA_256).digest(certificateBytes)
 
             val signingCertificate = SigningCertificateV2(
@@ -98,7 +98,7 @@ class BouncyCastleCadesSigner internal constructor(
                 addSignerInfoGenerator(signerInfo)
                 addCertificates(
                     JcaCertStore(
-                        identity.chain.ifEmpty { listOf(identity.certificate) },
+                        (listOf(identity.certificate) + identity.chain).distinct(),
                     ),
                 )
             }
