@@ -351,6 +351,36 @@ class SiteDataCleanerTest {
     }
 
     @Test
+    fun exactStorageClearNormalizesDefaultPortAndPreservesNonDefaultPorts() {
+        val cookies = FakeCookieStore(cookieInfo = listOf("AUTH=secret; Path=/"))
+        val storage = FakeSiteWebStorage()
+        val cleaner = testCleaner(cookies, storage)
+        val host = "sede.example"
+        for (port in listOf("", ":443", ":8443", ":4443", ":1", ":65535")) {
+            assertEquals(SiteClearResult.WEB_STORAGE_CLEARED_COOKIE_CLEAR_UNAVAILABLE,
+                cleaner.clearOrigin(URI("https://$host$port/private?ticket=redacted#fragment"), capabilities(true)))
+        }
+        assertEquals(listOf("https://$host", "https://$host", "https://$host:8443",
+            "https://$host:4443", "https://$host:1", "https://$host:65535"), storage.deletedOrigins)
+        for (port in listOf(":", ":0", ":-1", ":65536", ":999999999999", ":abc")) {
+            assertEquals(SiteClearResult.FAILED, cleaner.clearOrigin(URI("https://$host$port/x"), capabilities(true)))
+        }
+        assertEquals(6, storage.deletedOrigins.size)
+        assertEquals(SiteClearResult.FAILED, cleaner.clearSessionOrigin(URI("https://$host:8443/x"), capabilities(true)))
+        assertEquals(6, storage.deletedOrigins.size)
+        assertEquals(SiteClearResult.FAILED,
+            testCleaner(cookies, FakeSiteWebStorage(failDeleteOrigin = true))
+                .clearOrigin(URI("https://$host:8443/x"), capabilities(true)))
+        assertTrue(cookies.infoUrls.isEmpty())
+        assertTrue(cookies.writes.isEmpty())
+        assertEquals(0, cookies.flushCalls)
+        assertEquals(0, cookies.removeSessionCalls)
+        assertEquals(0, cookies.removeAllCalls)
+        assertEquals(0, storage.modernSignals)
+        assertEquals(0, storage.deleteAllCalls)
+    }
+
+    @Test
     fun seededExactOriginClearNeverTouchesSiblingDomainsPortsOrGlobalData() {
         val random = Random(20261207)
         repeat(24) {
@@ -361,8 +391,13 @@ class SiteDataCleanerTest {
             val result = cleaner.clearOrigin(URI("https://$host:443/x?token=omit"), capabilities(random.nextBoolean()))
             assertEquals(SiteClearResult.WEB_STORAGE_CLEARED_COOKIE_CLEAR_UNAVAILABLE, result)
             assertEquals(listOf("https://$host"), storage.deletedOrigins)
-            assertEquals(SiteClearResult.FAILED, cleaner.clearOrigin(URI("https://$host:8443/x"), capabilities(true)))
-            assertEquals(listOf("https://$host"), storage.deletedOrigins)
+            val port = random.nextInt(1, 65536).let { if (it == 443) 8443 else it }
+            assertEquals(SiteClearResult.WEB_STORAGE_CLEARED_COOKIE_CLEAR_UNAVAILABLE,
+                cleaner.clearOrigin(URI("https://$host:$port/x?token=omit"), capabilities(random.nextBoolean())))
+            val invalidPort = if (random.nextBoolean()) 0 else random.nextInt(65536, 1000000)
+            assertEquals(SiteClearResult.FAILED,
+                cleaner.clearOrigin(URI("https://$host:$invalidPort/x"), capabilities(true)))
+            assertEquals(listOf("https://$host", "https://$host:$port"), storage.deletedOrigins)
             assertEquals(0, storage.modernSignals)
             assertEquals(0, storage.deleteAllCalls)
             assertTrue(cookies.infoUrls.isEmpty())
