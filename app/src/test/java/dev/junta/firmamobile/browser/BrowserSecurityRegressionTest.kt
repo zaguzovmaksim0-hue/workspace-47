@@ -754,6 +754,27 @@ class BrowserSecurityRegressionTest {
     }
 
     @Test
+    fun terminalTlsReturnDispatchChecksLiveOwnerBeforeUiHandoff() {
+        val client = projectSource(
+            "app/src/main/java/dev/junta/firmamobile/browser/ClientAuthWebViewClient.kt",
+        )
+        val screen = projectSource(
+            "app/src/main/java/dev/junta/firmamobile/ui/BrowserScreen.kt",
+        )
+        val dispatch = client.substringAfter("private fun postTerminalReturn(")
+            .substringBefore("private fun startOwnedNavigation(")
+        assertTrue("Handler(Looper.getMainLooper()).post {" in dispatch)
+        assertTrue("if (currentOwnedBinding(view) == binding) onTerminalReturnUrl(url)" in dispatch)
+        val handoff = screen.substringAfter("onTerminalReturnUrl = terminalReturn@{")
+            .substringBefore("dedicatedClientRef.set(client)")
+        assertTrue("clientAuthGrant != tlsGrant" in handoff)
+        assertTrue("tlsGrant.navigationEpoch != navigationEpoch.longValue" in handoff)
+        assertTrue("!isTopOwner(webView)" in handoff)
+        assertTrue("pendingNormalUrl.set(rawUrl)" in handoff)
+        assertFalse("mainHandler.post" in handoff)
+    }
+
+    @Test
     fun trustedWebViewExplicitlyDisablesGeolocation() {
         val source = projectSource(
             "app/src/main/java/dev/junta/firmamobile/browser/TrustedJuntaWebView.kt",

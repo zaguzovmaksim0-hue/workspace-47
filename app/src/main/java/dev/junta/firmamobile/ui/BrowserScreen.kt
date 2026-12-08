@@ -103,6 +103,7 @@ import dev.junta.firmamobile.browser.ClientCertPreferenceBarrierState
 import dev.junta.firmamobile.browser.ClientAuthNavigationAuthorizer
 import dev.junta.firmamobile.browser.ClientAuthRequestHandler
 import dev.junta.firmamobile.browser.ClientAuthWebViewClient
+import dev.junta.firmamobile.browser.DedicatedOwnerEpoch
 import dev.junta.firmamobile.browser.EuskadiClientAuthPostBridgeAdapter
 import dev.junta.firmamobile.browser.JuntaNavigationPolicy
 import dev.junta.firmamobile.browser.JuntaWebViewClient
@@ -247,6 +248,8 @@ fun BrowserScreen(
     val pendingNormalUrl = remember { AtomicReference<String?>() }
     val pendingClientAuthPostBody = remember { AtomicReference<ByteArray?>() }
     val navigationEpoch = remember { mutableLongStateOf(0L) }
+    // Chromium IO callbacks must not read Compose navigation state.
+    val dedicatedOwnerEpoch = remember { DedicatedOwnerEpoch() }
     var activePopup by remember(selectedServiceId, entryUrl) { mutableStateOf<BrowserPopupState?>(null) }
     val popupLease = remember(selectedServiceId, entryUrl) {
         PopupOwnerLease<WebView>({ owner, epoch -> webViewRef.get() === owner && navigationEpoch.longValue == epoch })
@@ -787,6 +790,12 @@ fun BrowserScreen(
         }
     }
 
+    // Every generation change mirrors the authoritative IO epoch into Compose on the UI thread.
+    fun incrementNavigationEpoch(publish: Boolean = true) {
+        navigationEpoch.longValue = dedicatedOwnerEpoch.advance()
+        if (publish) publishNavigationEpoch(navigationEpoch.longValue)
+    }
+
     fun advanceNavigationEpoch(nextUrl: String? = null) {
         nativeDocumentGate.invalidate()
         closePopup()
@@ -805,8 +814,7 @@ fun BrowserScreen(
         nativeRetrievalSource.set(null)
         val retiredEpoch = navigationEpoch.longValue
         afirmaRelayStore.invalidate(retiredEpoch)
-        navigationEpoch.longValue++
-        publishNavigationEpoch(navigationEpoch.longValue)
+        incrementNavigationEpoch()
     }
 
     fun cancelPendingCertificateSelection(code: dev.junta.firmamobile.signing.SigningErrorCode) {
@@ -1389,14 +1397,14 @@ fun BrowserScreen(
     }
 
     fun retireOwnedWebView(webView: TrustedJuntaWebView, replacing: Boolean, final: Boolean) {
+        // UI-thread retirement: revoke IO ownership before clearing the UI owner.
+        if (webViewRef.get() !== webView) return
+        dedicatedOwnerEpoch.bind(null)
         if (!webViewRef.compareAndSet(webView, null)) return
         val retiredEpoch = navigationEpoch.longValue
         val retiringFrame = final || (popupFrame != null && !replacing)
         val handoff = !retiringFrame && (clientAuthGrant != null || pendingNormalUrl.get() != null)
-        if (!handoff) {
-            check(retiredEpoch != Long.MAX_VALUE)
-            navigationEpoch.longValue++
-        }
+        if (!handoff) incrementNavigationEpoch(publish = false)
         normalClientRef.set(null)
         val inPlaceHandler = inPlaceClientAuthHandlerRef.getAndSet(null)
         val dedicatedClient = if (dedicatedWebViewRef.compareAndSet(webView, null)) {
@@ -1733,6 +1741,7 @@ fun BrowserScreen(
                         (webViewRef.get() as? TrustedJuntaWebView)?.let { releaseWebView(it) }
                         webViewRef.set(webView)
                         if (popupFrame?.bind(webView) { releaseWebView(webView) } == false) return@also
+                        dedicatedOwnerEpoch.bind(webView)
                         onShowFileChooser?.let { chooser ->
                             webView.setFileChooserListener { owner, callback, params ->
                                 popupStack.isTop(popupFrame?.token) &&
@@ -2140,7 +2149,10 @@ fun BrowserScreen(
                             val handler = ClientAuthRequestHandler(
                                 grant = tlsGrant,
                                 identityProvider = clientCertificateIdentityProvider,
-                                currentNavigationEpoch = { navigationEpoch.longValue },
+                                currentNavigationEpoch = {
+                                    dedicatedOwnerEpoch.current(webView) { popupStack.isTop(popupFrame?.token) }
+                                        ?.epoch ?: -1L
+                                },
                                 clearClientCertPreferences = {
                                     mainHandler.post {
                                         requestPopupAwarePreferenceClear()
@@ -2157,7 +2169,11 @@ fun BrowserScreen(
                                 grant = tlsGrant,
                                 requestHandler = handler,
                                 callbacks = callbacks,
-                                isActiveWebView = { candidate -> isTopOwner(candidate) },
+                                ownerBinding = { candidate ->
+                                    if (candidate === webView) {
+                                        dedicatedOwnerEpoch.current(candidate) { popupStack.isTop(popupFrame?.token) }
+                                    } else null
+                                },
                                 isTerminalReturnUrl = { rawUrl ->
                                     val uri = runCatching { URI(rawUrl) }.getOrNull()
                                     val origin = uri?.host?.let { host ->
@@ -2171,19 +2187,20 @@ fun BrowserScreen(
                                         origin in BuiltInSiteProfiles.runtimeRegistry
                                             .profile(tlsGrant.authorized.profileId)?.initiatorOrigins.orEmpty()
                                 },
-                                onTerminalReturnUrl = { rawUrl ->
-                                    mainHandler.post {
-                                        if (!isTopOwner(webView) || clientAuthGrant != tlsGrant ||
-                                            tlsGrant.navigationEpoch != navigationEpoch.longValue) {
-                                            return@post
-                                        }
-                                        if (popupFrame != null && !popupFrame.allowReplacement(webView)) return@post
-                                        pendingNormalUrl.set(rawUrl)
-                                        clientAuthGrant = null
-                                        pageLoading = true
-                                        advanceNavigationEpoch()
-                                        onCancelSigning(SigningCancelReason.NAVIGATION, null)
+                                onTerminalReturnUrl = terminalReturn@{ rawUrl ->
+                                    // The client dispatches this on main only while its TLS binding is live.
+                                    if (!isTopOwner(webView) || clientAuthGrant != tlsGrant ||
+                                        tlsGrant.navigationEpoch != navigationEpoch.longValue) {
+                                        return@terminalReturn
                                     }
+                                    if (popupFrame != null && !popupFrame.allowReplacement(webView)) {
+                                        return@terminalReturn
+                                    }
+                                    pendingNormalUrl.set(rawUrl)
+                                    clientAuthGrant = null
+                                    pageLoading = true
+                                    advanceNavigationEpoch()
+                                    onCancelSigning(SigningCancelReason.NAVIGATION, null)
                                 },
                             )
                             dedicatedClientRef.set(client)

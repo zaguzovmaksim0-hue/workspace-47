@@ -3,10 +3,12 @@ package dev.junta.firmamobile.browser
 import android.content.Context
 import android.net.Uri
 import android.net.http.SslError
+import android.os.Looper
 import android.webkit.ClientCertRequest
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.SslErrorHandler
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import androidx.test.core.app.ApplicationProvider
 import dev.junta.firmamobile.afirma.AfirmaRequest
@@ -18,7 +20,13 @@ import java.security.PrivateKey
 import java.security.cert.X509Certificate
 import java.time.Clock
 import java.time.ZoneOffset
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
+import kotlin.random.Random
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -28,6 +36,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.ConscryptMode
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.LooperMode
 import org.robolectric.annotation.SQLiteMode
 import org.robolectric.shadow.api.Shadow
 
@@ -35,6 +44,7 @@ import org.robolectric.shadow.api.Shadow
 @ConscryptMode(ConscryptMode.Mode.OFF)
 @GraphicsMode(GraphicsMode.Mode.LEGACY)
 @SQLiteMode(SQLiteMode.Mode.LEGACY)
+@LooperMode(LooperMode.Mode.PAUSED)
 class ClientAuthWebViewClientTest {
     private val context = ApplicationProvider.getApplicationContext<Context>()
     private val webView = WebView(context)
@@ -146,14 +156,19 @@ class ClientAuthWebViewClientTest {
         )
 
         client.onPageStarted(webView, VEA_TARGET, null)
+        assertEquals(null, client.shouldInterceptRequest(webView, navigationRequest("$VEA_API_RETURN?resCode=1", true)))
         client.onPageStarted(webView, "$VEA_API_RETURN?resCode=1", null)
+        assertEquals(null, client.shouldInterceptRequest(webView, navigationRequest(VEA_API_END, true)))
         client.onPageStarted(webView, VEA_API_END, null)
 
         assertTrue(terminal.isEmpty())
         assertFalse(callbacks.events.contains("start"))
 
         val finalUrl = "$VEA_AUTH_FACADE?token=synthetic-token&redirectUrl=synthetic"
+        assertEquals(null, client.shouldInterceptRequest(webView, navigationRequest(finalUrl, true)))
         client.onPageStarted(webView, finalUrl, null)
+        assertTrue(terminal.isEmpty())
+        shadowOf(Looper.getMainLooper()).idle()
 
         assertEquals(listOf(finalUrl), terminal)
         assertFalse(callbacks.events.contains("start"))
@@ -246,6 +261,218 @@ class ClientAuthWebViewClientTest {
     }
 
     @Test
+    fun sslRevokedOwnerStopsLateDisallowedPageStartWithoutCallbacks() {
+        val view = StoppingWebView(context)
+        val callbacks = RecordingCallbacks {}
+        val client = client(AtomicInteger(20), callbacks, owner = view)
+        cancelSsl(client, view)
+
+        client.onPageStarted(view, "https://example.org/blocked", null)
+        shadowOf(Looper.getMainLooper()).idle()
+
+        assertEquals(1, view.stops)
+        assertTrue(callbacks.events.isEmpty())
+        view.destroy()
+    }
+
+    @Test
+    fun sslRevokedOwnerStopsPreviouslyAllowedTerminalReturnWithoutHandoff() {
+        val view = StoppingWebView(context)
+        val callbacks = RecordingCallbacks {}
+        val terminal = mutableListOf<String>()
+        val client = veaClient(
+            AtomicInteger(20), callbacks,
+            isTerminalReturnUrl = { it.startsWith(VEA_AUTH_FACADE) },
+            onTerminalReturnUrl = terminal::add,
+            owner = view,
+        )
+        val url = "$VEA_AUTH_FACADE?token=synthetic-token&redirectUrl=synthetic"
+        assertEquals(null, client.shouldInterceptRequest(view, navigationRequest(url, true)))
+        cancelSsl(client, view)
+
+        client.onPageStarted(view, url, null)
+        shadowOf(Looper.getMainLooper()).idle()
+
+        assertEquals(1, view.stops)
+        assertTrue(callbacks.events.isEmpty())
+        assertTrue(terminal.isEmpty())
+        view.destroy()
+    }
+
+    @Test
+    fun replacedSslRevokedOwnerDoesNotStopLatePageStart() {
+        val view = StoppingWebView(context)
+        val replacement = WebView(context)
+        val ownership = DedicatedOwnerEpoch()
+        ownership.bind(view)
+        val epoch = ownership.advance()
+        val callbacks = RecordingCallbacks {}
+        val client = ownedClient(ownership, view, epoch, callbacks)
+        cancelSsl(client, view)
+        ownership.bind(replacement)
+
+        client.onPageStarted(view, "https://example.org/blocked", null)
+        client.onPageStarted(view, TARGET, null)
+        shadowOf(Looper.getMainLooper()).idle()
+
+        assertEquals(0, view.stops)
+        assertTrue(callbacks.events.isEmpty())
+        view.destroy()
+        replacement.destroy()
+    }
+
+    @Test
+    fun seededRevokedPageStartsStopOnlyPhysicallyCurrentOwner() {
+        val random = Random(0xB094)
+        val view = StoppingWebView(context)
+        val replacement = WebView(context)
+        val cases = (0..3).flatMap { state ->
+            listOf(TARGET, RETURN, "https://example.org/blocked").map { state to it }
+        }
+        repeat(3) {
+            cases.shuffled(random).forEach { (state, url) ->
+                val ownership = DedicatedOwnerEpoch()
+                ownership.bind(view)
+                val epoch = ownership.advance()
+                val callbacks = RecordingCallbacks {}
+                val client = ownedClient(ownership, view, epoch, callbacks)
+                cancelSsl(client, view)
+                when (state) {
+                    1 -> ownership.advance()
+                    2 -> ownership.bind(null)
+                    3 -> ownership.bind(replacement)
+                }
+                val before = view.stops
+                val count = random.nextInt(1, 4)
+                repeat(count) { client.onPageStarted(view, url, null) }
+
+                assertEquals(if (state < 2) count else 0, view.stops - before)
+                assertTrue(callbacks.events.isEmpty())
+            }
+        }
+        shadowOf(Looper.getMainLooper()).idle()
+        view.destroy()
+        replacement.destroy()
+    }
+
+    @Test
+    fun queuedTerminalReturnCannotHandOffAfterSslCancellation() {
+        val callbacks = RecordingCallbacks {}
+        val terminal = mutableListOf<String>()
+        val client = veaClient(
+            AtomicInteger(20), callbacks,
+            isTerminalReturnUrl = { it.startsWith(VEA_AUTH_FACADE) },
+            onTerminalReturnUrl = terminal::add,
+        )
+        val url = "$VEA_AUTH_FACADE?token=synthetic-token&redirectUrl=synthetic"
+        client.onPageStarted(webView, url, null)
+        assertTrue(terminal.isEmpty())
+        cancelSsl(client, webView)
+        shadowOf(Looper.getMainLooper()).idle()
+
+        assertTrue(terminal.isEmpty())
+        assertTrue(callbacks.events.isEmpty())
+    }
+
+    @Test
+    fun seededQueuedReturnRequiresLiveUnchangedOwnerAndEpochAtDispatch() {
+        val random = Random(0xB095)
+        repeat(4) {
+            (0..4).shuffled(random).forEach { state ->
+                val epoch = AtomicInteger(random.nextInt(20, 100))
+                var active = true
+                val callbacks = RecordingCallbacks {}
+                val terminal = mutableListOf<String>()
+                val client = veaClient(
+                    epoch, callbacks,
+                    isTerminalReturnUrl = { it.startsWith(VEA_AUTH_FACADE) },
+                    onTerminalReturnUrl = terminal::add,
+                    isActiveWebView = { active },
+                )
+                val url = "$VEA_AUTH_FACADE?token=synthetic-token&redirectUrl=synthetic"
+                client.onPageStarted(webView, url, null)
+                assertTrue(terminal.isEmpty())
+                when (state) {
+                    1 -> cancelSsl(client, webView)
+                    2 -> client.abandon()
+                    3 -> epoch.incrementAndGet()
+                    4 -> active = false
+                }
+                shadowOf(Looper.getMainLooper()).idle()
+
+                assertEquals(if (state == 0) listOf(url) else emptyList<String>(), terminal)
+                assertTrue(callbacks.events.isEmpty())
+            }
+        }
+    }
+
+    private fun cancelSsl(client: ClientAuthWebViewClient, view: WebView) {
+        val handler = Shadow.newInstanceOf(SslErrorHandler::class.java)
+        client.onReceivedSslError(view, handler, Shadow.newInstanceOf(SslError::class.java))
+        assertTrue(shadowOf(handler).wasCancelCalled())
+    }
+
+    @Test
+    fun sslAbandonedOwnedRendererStillRecoversExactlyOnceWithoutReauthorizing() {
+        val clears = AtomicInteger()
+        val callbacks = RecordingCallbacks {}
+        val client = client(AtomicInteger(20), callbacks, clears)
+        val sslHandler = Shadow.newInstanceOf(SslErrorHandler::class.java)
+        client.onReceivedSslError(webView, sslHandler, Shadow.newInstanceOf(SslError::class.java))
+
+        assertTrue(shadowOf(sslHandler).wasCancelCalled())
+        assertEquals(403, client.shouldInterceptRequest(webView, navigationRequest(TARGET, true))?.statusCode)
+        assertTrue(client.onRenderProcessGone(webView, RecordingRenderProcessGoneDetail()))
+        assertTrue(client.onRenderProcessGone(webView, RecordingRenderProcessGoneDetail()))
+        assertEquals(listOf("renderer"), callbacks.events)
+        val certificate = RecordingRequest()
+        client.onReceivedClientCertRequest(webView, certificate)
+        assertEquals(0, certificate.proceeds)
+        assertEquals(1, certificate.ignores)
+        assertEquals(1, clears.get())
+    }
+
+    @Test
+    fun seededRendererRecoveryUsesPhysicalOwnerIndependentlyOfRevokedEpoch() {
+        val random = Random(0xB093)
+        val replacement = WebView(context)
+        // Every combination runs, with randomized order and optional epoch advancement.
+        val cases = (0..3).flatMap { state -> listOf(false, true).map { ssl -> state to ssl } }
+        repeat(4) {
+            cases.shuffled(random).forEach { (state, ssl) ->
+                val ownership = DedicatedOwnerEpoch()
+                ownership.bind(webView)
+                val epoch = ownership.advance()
+                val callbacks = RecordingCallbacks {}
+                val client = ownedClient(ownership, webView, epoch, callbacks)
+                if (ssl) {
+                    client.onReceivedSslError(
+                        webView,
+                        Shadow.newInstanceOf(SslErrorHandler::class.java),
+                        Shadow.newInstanceOf(SslError::class.java),
+                    )
+                }
+                when (state) {
+                    1 -> ownership.advance() // Stale authorization, same physical owner.
+                    2 -> ownership.bind(null) // Retired owner.
+                    3 -> ownership.bind(replacement) // Replaced owner, possibly same epoch.
+                }
+                if (random.nextBoolean()) ownership.advance()
+
+                assertTrue(client.onRenderProcessGone(webView, RecordingRenderProcessGoneDetail()))
+                assertTrue(client.onRenderProcessGone(webView, RecordingRenderProcessGoneDetail()))
+                assertEquals(if (state < 2) listOf("renderer") else emptyList<String>(), callbacks.events)
+                assertEquals(403, client.shouldInterceptRequest(webView, navigationRequest(TARGET, true))?.statusCode)
+                val certificate = RecordingRequest()
+                client.onReceivedClientCertRequest(webView, certificate)
+                assertEquals(0, certificate.proceeds)
+                assertEquals(1, certificate.ignores)
+            }
+        }
+        replacement.destroy()
+    }
+
+    @Test
     fun rendererDeathAbandonsTheOneShotClientTlsGrant() {
         val epoch = AtomicInteger(20)
         val clears = AtomicInteger()
@@ -265,6 +492,7 @@ class ClientAuthWebViewClientTest {
         client.onReceivedClientCertRequest(webView, request)
         assertEquals(1, request.ignores)
         assertTrue(callbacks.events.contains("renderer"))
+        assertEquals(403, client.shouldInterceptRequest(webView, navigationRequest(TARGET, true))?.statusCode)
         assertEquals(1, clears.get())
     }
 
@@ -348,13 +576,409 @@ class ClientAuthWebViewClientTest {
         assertFalse(callbacks.events.contains("blocked:INVALID_URL"))
     }
 
-    private fun navigationRequest(rawUrl: String, isMainFrame: Boolean) =
+    @Test
+    fun mainFramePostAndRedirectAreBlockedSynchronouslyAndNotifyOnceOnMain() {
+        val epoch = AtomicInteger(21)
+        val clears = AtomicInteger()
+        val callbacks = RecordingCallbacks {}
+        val client = client(epoch, callbacks, clears)
+        val blockedPost = navigationRequest("https://example.org/blocked", true, "POST")
+        val redirect = navigationRequest("https://example.org/redirect", true, "GET", isRedirect = true)
+
+        assertEquals(403, interceptOnWorker(client, blockedPost)?.statusCode)
+        assertEquals(403, interceptOnWorker(client, redirect)?.statusCode)
+        assertTrue(callbacks.events.isEmpty())
+        assertEquals(1, clears.get())
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(listOf("blocked:INVALID_URL"), callbacks.events)
+        assertEquals(Looper.getMainLooper(), callbacks.blockedOnLooper)
+        client.onPageStarted(webView, "https://example.org/redirect", null)
+        client.onPageFinished(webView, "https://example.org/redirect")
+        assertEquals(listOf("blocked:INVALID_URL"), callbacks.events)
+    }
+
+    @Test
+    fun unexpectedPageStartStopsLoadWithoutPublishingUrlOrReusingCertificateGrant() {
+        val callbacks = RecordingCallbacks {}
+        val clears = AtomicInteger()
+        val blockedUrl = "https://example.org/unexpected"
+        var stops = 0
+        val stoppingView = object : WebView(context) {
+            override fun stopLoading() {
+                stops++
+            }
+        }
+        val client = client(AtomicInteger(21), callbacks, clears, owner = stoppingView)
+        client.onPageStarted(stoppingView, blockedUrl, null)
+        client.onPageFinished(stoppingView, blockedUrl)
+        assertEquals(1, stops)
+        assertEquals(listOf("blocked:INVALID_URL"), callbacks.events)
+        assertEquals(Looper.getMainLooper(), callbacks.blockedOnLooper)
+        assertEquals(1, clears.get())
+        val cert = RecordingRequest()
+        client.onReceivedClientCertRequest(stoppingView, cert)
+        assertEquals(0, cert.proceeds)
+        assertEquals(1, cert.ignores)
+    }
+
+    @Test
+    fun staleOwnerEpochAndExplicitRetirementSuppressQueuedNotification() {
+        repeat(3) { revokeKind ->
+            val epoch = AtomicInteger(21)
+            val active = AtomicBoolean(true)
+            val callbacks = RecordingCallbacks {}
+            val client = client(epoch, callbacks, isActiveWebView = { active.get() })
+            val denied = navigationRequest("https://example.org/blocked", true, "POST")
+            assertEquals(403, interceptOnWorker(client, denied)?.statusCode)
+            when (revokeKind) {
+                0 -> active.set(false)
+                1 -> epoch.incrementAndGet()
+                else -> client.abandon()
+            }
+            shadowOf(Looper.getMainLooper()).idle()
+            assertTrue(callbacks.events.isEmpty())
+            assertEquals(403, interceptOnWorker(client, denied)?.statusCode)
+            assertEquals(403, interceptOnWorker(client, navigationRequest(TARGET, true))?.statusCode)
+            assertEquals(null, interceptOnWorker(client, navigationRequest(TARGET, false)))
+            shadowOf(Looper.getMainLooper()).idle()
+            assertTrue(callbacks.events.isEmpty())
+        }
+    }
+
+    @Test
+    fun seededMainFrameAdmissionDoesNotConfineSubresources() {
+        val random = Random(0xB09)
+        val epoch = AtomicInteger(21)
+        val callbacks = RecordingCallbacks {}
+        val client = client(epoch, callbacks)
+        repeat(64) {
+            val mainFrame = random.nextBoolean()
+            val allowed = random.nextBoolean()
+            val method = if (random.nextBoolean()) "POST" else "GET"
+            val url = if (allowed) RETURN else when (random.nextInt(5)) {
+                0 -> "https://outside-${random.nextInt(10_000)}.example/path"
+                1 -> RETURN.replace("https:", "http:")
+                2 -> RETURN.replace("https://", "https://user@")
+                3 -> RETURN.replace(".es/", ".es:8443/")
+                else -> RETURN.replace(".es/", ".es.example/")
+            }
+            val response = client.shouldInterceptRequest(
+                webView, navigationRequest(url, mainFrame, method, random.nextBoolean()),
+            )
+            assertEquals(if (mainFrame && !allowed) 403 else null, response?.statusCode)
+        }
+        assertEquals(listOf("blocked:INVALID_URL"), callbacks.events)
+    }
+
+    @Test
+    fun profiledReturnRemainsAdmittedAfterOwnedNavigationEpochAdvance() {
+        val epoch = AtomicInteger(21)
+        lateinit var client: ClientAuthWebViewClient
+        val callbacks = RecordingCallbacks {
+            epoch.incrementAndGet()
+            // The UI callback has advanced the epoch but has not returned yet.
+            assertEquals(null, interceptOnWorker(client, navigationRequest(RETURN, true, "GET", true)))
+        }
+        client = client(epoch, callbacks)
+        client.onPageStarted(webView, TARGET, null)
+        assertEquals(null, interceptOnWorker(client, navigationRequest(RETURN, true, "POST", true)))
+        client.onPageStarted(webView, RETURN, null)
+        assertEquals(22, epoch.get())
+        assertEquals(null, interceptOnWorker(client, navigationRequest(RETURN, true, "GET", true)))
+        client.onPageFinished(webView, RETURN)
+        assertEquals(listOf("url", "start", "url", "url"), callbacks.events)
+    }
+
+    @Test
+    fun explicitReturnContractAlsoRejectsSessionMismatchAndWrongPathAtInterception() {
+        val callbacks = RecordingCallbacks {}
+        val client = veaClient(AtomicInteger(21), callbacks)
+        val valid = "$VEA_API_RETURN?appId=CHIE.VEA&resCode=ok" +
+            "&ticketId=synthetic-ticket&webSessionId=synthetic-session"
+        assertEquals(null, interceptOnWorker(client, navigationRequest(valid, true, "GET", true)))
+        listOf(
+            valid.replace("synthetic-ticket", "different-ticket"),
+            valid.replace("synthetic-session", "different-session"),
+            valid.replace("/returnLogin", "/other"),
+        ).forEach { url ->
+            assertEquals(403, interceptOnWorker(client, navigationRequest(url, true, "GET", true))?.statusCode)
+        }
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(listOf("blocked:INVALID_URL"), callbacks.events)
+    }
+
+    @Test
+    fun exactEuskadiBridgePostAndClaveAuthorizedPostRemainAdmitted() {
+        val profile = ProfileId(EuskadiClientAuthPostBridgeAdapter.PROFILE_ID)
+        val adapter = EuskadiClientAuthPostBridgeAdapter(
+            profileRegistry = BuiltInSiteProfiles.qaRegistry,
+            activeProfileId = { profile },
+        )
+        val target = EuskadiClientAuthPostBridgeAdapter.TARGET_URL
+        val source = EuskadiClientAuthPostBridgeAdapter.SOURCE_PAGE
+        val raw = JSONObject()
+            .put("type", "EUSKADI_CLIENT_AUTH_POST")
+            .put("profileId", profile.value)
+            .put("requestId", "9736cbef-2cf7-4d72-ae4e-c5efabc2a120")
+            .put("method", "POST")
+            .put("contentType", EuskadiClientAuthPostBridgeAdapter.FORM_CONTENT_TYPE)
+            .put("targetUrl", target)
+            .put("request", "synthetic.opaque.request")
+            .put("x_correlation_id", "5df82aa2-af47-4f78-b67d-bd958e41ee81")
+            .toString()
+        val accepted = adapter.route(
+            raw, Uri.parse(EuskadiClientAuthPostBridgeAdapter.IZENPE_ORIGIN), true, 21, source,
+        ) as EuskadiClientAuthPostBridgeRouteResult.Accepted
+        try {
+            val callbacks = RecordingCallbacks {}
+            val client = client(AtomicInteger(21), callbacks, authorized = accepted.request.authorized)
+            assertEquals(null, interceptOnWorker(client, navigationRequest(target, true, "POST")))
+            assertEquals(null, interceptOnWorker(client, navigationRequest(source, true, "GET", true)))
+            assertTrue(callbacks.events.isEmpty())
+        } finally {
+            accepted.request.postBody.fill(0)
+        }
+
+        val claveSource = "https://pasarela.clave.gob.es/Proxy2/ServiceRedirect"
+        val claveTarget = "https://pasarela-ident.clave.gob.es/IdP2/AuthenticateCitizen"
+        val authorized = checkNotNull(
+            ClientAuthNavigationAuthorizer(BuiltInSiteProfiles.qaRegistry).observeTopLevelResourceRequest(
+                ProfileId("dgoj-public-navigation"), claveSource, claveTarget, "POST", 21, true,
+            ),
+        )
+        val callbacks = RecordingCallbacks {}
+        val client = client(AtomicInteger(21), callbacks, authorized = authorized)
+        assertEquals(null, interceptOnWorker(client, navigationRequest(claveTarget, true, "POST")))
+        assertTrue(callbacks.events.isEmpty())
+    }
+
+    @Test
+    fun veaInPlaceContinuationStillRequiresProceededSessionAndExactLinkedParameters() {
+        val authorized = veaAuthorized()
+        val handler = ClientAuthRequestHandler(
+            grant = ClientAuthGrant(authorized, 21),
+            identityProvider = { synthetic.identity },
+            currentNavigationEpoch = { 21 },
+            clearClientCertPreferences = {},
+            clock = clock,
+        )
+        val continuation = VEA_TARGET.replace(
+            "ws235.juntadeandalucia.es/authenticationFacade",
+            "ws235-4.juntadeandalucia.es/authenticationFacade/5",
+        )
+        assertEquals(null, handler.resolveRequestContinuation(continuation))
+        val request = RecordingRequest()
+        handler.handle(request)
+        assertEquals(1, request.proceeds)
+        assertEquals(continuation, handler.resolveRequestContinuation(continuation)?.target?.toASCIIString())
+        assertEquals(null, handler.resolveRequestContinuation(continuation.replace("synthetic-ticket", "other-ticket")))
+    }
+
+    @Test
+    fun nonHandoffRetirementAdvancesGrantAndRejectsPriorView() {
+        val ownership = DedicatedOwnerEpoch()
+        ownership.bind(webView)
+        val oldEpoch = ownership.advance()
+        val oldClient = ownedClient(ownership, webView, oldEpoch)
+        ownership.bind(null)
+        val newEpoch = ownership.advance()
+        val newView = WebView(context)
+        ownership.bind(newView)
+        val newClient = ownedClient(ownership, newView, newEpoch)
+
+        assertEquals(oldEpoch + 1, newEpoch)
+        for (method in listOf("GET", "POST")) {
+            val request = navigationRequest(TARGET, true, method)
+            assertEquals(403, interceptOnWorker(oldClient, request)?.statusCode)
+            assertEquals(403, interceptOnWorker(newClient, request)?.statusCode)
+            assertEquals(null, interceptOnWorker(newClient, request, newView))
+        }
+        val certificate = RecordingRequest()
+        newClient.onReceivedClientCertRequest(newView, certificate)
+        assertEquals(1, certificate.proceeds)
+        assertEquals(0, certificate.ignores)
+    }
+
+    @Test
+    fun seededInFlightAdmissionCannotCrossOwnerOrEpochTransition() {
+        val random = Random(0xB091)
+        val replacement = WebView(context)
+        repeat(24) {
+            val ownership = DedicatedOwnerEpoch()
+            ownership.bind(webView)
+            val epoch = ownership.advance()
+            val client = ownedClient(ownership, webView, epoch)
+            val entered = CountDownLatch(1)
+            val resume = CountDownLatch(1)
+            val method = if (random.nextBoolean()) "GET" else "POST"
+            val request = navigationRequest(TARGET, true, method, beforeUrl = {
+                entered.countDown()
+                check(resume.await(5, TimeUnit.SECONDS))
+            })
+            val result = AtomicReference<Result<WebResourceResponse?>>()
+            val worker = Thread {
+                result.set(runCatching { client.shouldInterceptRequest(webView, request) })
+            }
+            worker.start()
+            try {
+                assertTrue(entered.await(5, TimeUnit.SECONDS))
+                when (it % 4) {
+                    0 -> ownership.bind(replacement) // handoff, same epoch
+                    1 -> ownership.advance() // same view, new epoch
+                    2 -> {
+                        ownership.bind(null)
+                        ownership.advance()
+                        ownership.bind(replacement)
+                    }
+                    else -> {
+                        ownership.advance()
+                        ownership.bind(replacement)
+                    }
+                }
+            } finally {
+                resume.countDown()
+                worker.join(5_000)
+            }
+            assertFalse(worker.isAlive)
+            assertEquals(403, checkNotNull(result.get()).getOrThrow()?.statusCode)
+            assertEquals(403, interceptOnWorker(client, navigationRequest(TARGET, true, method))?.statusCode)
+            val currentView = if (it % 4 == 1) webView else replacement
+            val current = checkNotNull(ownership.current(currentView) { true })
+            val currentClient = ownedClient(ownership, currentView, current.epoch)
+            assertEquals(null, interceptOnWorker(currentClient, navigationRequest(TARGET, true, method), currentView))
+        }
+    }
+
+    @Test
+    fun admittedReturnDoesNotReauthorizeRequestFromPreviousEpoch() {
+        val ownership = DedicatedOwnerEpoch()
+        ownership.bind(webView)
+        val epoch = ownership.advance()
+        val callbacks = RecordingCallbacks { ownership.advance() }
+        val client = ownedClient(ownership, webView, epoch, callbacks)
+        client.onPageStarted(webView, TARGET, null)
+        val entered = CountDownLatch(1)
+        val resume = CountDownLatch(1)
+        val request = navigationRequest(RETURN, true, "POST", beforeUrl = {
+            entered.countDown()
+            check(resume.await(5, TimeUnit.SECONDS))
+        })
+        val result = AtomicReference<Result<WebResourceResponse?>>()
+        val worker = Thread {
+            result.set(runCatching { client.shouldInterceptRequest(webView, request) })
+        }
+        worker.start()
+        try {
+            assertTrue(entered.await(5, TimeUnit.SECONDS))
+            client.onPageStarted(webView, RETURN, null)
+            assertEquals(epoch + 1, ownership.current(webView) { true }?.epoch)
+            // A fresh request in the admitted successor epoch must still work.
+            assertEquals(null, interceptOnWorker(client, navigationRequest(RETURN, true, "GET")))
+        } finally {
+            resume.countDown()
+            worker.join(5_000)
+        }
+        assertFalse(worker.isAlive)
+        assertEquals(403, checkNotNull(result.get()).getOrThrow()?.statusCode)
+        assertEquals(null, interceptOnWorker(client, navigationRequest(RETURN, true, "POST")))
+        assertFalse(callbacks.events.contains("blocked:INVALID_URL"))
+    }
+
+    @Test
+    fun queuedOldBlockCannotSuppressNewGenerationBlock() {
+        val ownership = DedicatedOwnerEpoch()
+        ownership.bind(webView)
+        val epoch = ownership.advance()
+        val callbacks = RecordingCallbacks { ownership.advance() }
+        val client = ownedClient(ownership, webView, epoch, callbacks)
+        val blocked = navigationRequest("https://example.org/blocked", true, "POST")
+        client.onPageStarted(webView, TARGET, null)
+        assertEquals(403, interceptOnWorker(client, blocked)?.statusCode)
+
+        // The first IO notification remains queued while an admitted return advances the epoch.
+        client.onPageStarted(webView, RETURN, null)
+        assertEquals(403, interceptOnWorker(client, blocked)?.statusCode)
+        assertEquals(403, interceptOnWorker(client, blocked)?.statusCode)
+        assertFalse(callbacks.events.contains("blocked:INVALID_URL"))
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(1, callbacks.events.count { it == "blocked:INVALID_URL" })
+    }
+
+    @Test
+    fun seededBlockedNotificationsRemainGenerationScoped() {
+        val random = Random(0xB092)
+        val ownership = DedicatedOwnerEpoch()
+        ownership.bind(webView)
+        val epoch = ownership.advance()
+        val callbacks = RecordingCallbacks { ownership.advance() }
+        val client = ownedClient(ownership, webView, epoch, callbacks)
+        client.onPageStarted(webView, TARGET, null)
+        var notifications = 0
+        repeat(12) {
+            repeat(random.nextInt(1, 5)) {
+                val method = if (random.nextBoolean()) "GET" else "POST"
+                val request = navigationRequest("https://example.org/blocked", true, method)
+                assertEquals(403, interceptOnWorker(client, request)?.statusCode)
+            }
+            if (random.nextBoolean() || it == 11) {
+                shadowOf(Looper.getMainLooper()).idle()
+                notifications++
+                assertEquals(notifications, callbacks.events.count { it == "blocked:INVALID_URL" })
+            }
+            client.onPageStarted(webView, RETURN, null)
+        }
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(notifications, callbacks.events.count { it == "blocked:INVALID_URL" })
+    }
+
+    private fun ownedClient(
+        ownership: DedicatedOwnerEpoch,
+        owner: WebView,
+        epoch: Long,
+        callbacks: BrowserNavigationCallbacks = RecordingCallbacks {},
+    ): ClientAuthWebViewClient {
+        val grant = ClientAuthGrant(authorized(), epoch)
+        val handler = ClientAuthRequestHandler(
+            grant = grant,
+            identityProvider = { synthetic.identity },
+            currentNavigationEpoch = { ownership.current(owner) { true }?.epoch ?: -1L },
+            clearClientCertPreferences = {},
+            clock = clock,
+        )
+        return ClientAuthWebViewClient(grant, handler, callbacks, { candidate ->
+            if (candidate === owner) ownership.current(candidate) { true } else null
+        })
+    }
+
+    private fun interceptOnWorker(
+        client: ClientAuthWebViewClient,
+        request: WebResourceRequest,
+        view: WebView = webView,
+    ): WebResourceResponse? {
+        val result = AtomicReference<Result<WebResourceResponse?>>()
+        val worker = Thread { result.set(runCatching { client.shouldInterceptRequest(view, request) }) }
+        worker.start()
+        worker.join(5_000)
+        assertFalse("interception must return without waiting for UI", worker.isAlive)
+        return checkNotNull(result.get()).getOrThrow()
+    }
+
+    private fun navigationRequest(
+        rawUrl: String,
+        isMainFrame: Boolean,
+        method: String = "GET",
+        isRedirect: Boolean = false,
+        beforeUrl: () -> Unit = {},
+    ) =
         object : WebResourceRequest {
-            override fun getUrl(): Uri = Uri.parse(rawUrl)
+            override fun getUrl(): Uri {
+                beforeUrl()
+                return Uri.parse(rawUrl)
+            }
             override fun isForMainFrame(): Boolean = isMainFrame
-            override fun isRedirect(): Boolean = false
+            override fun isRedirect(): Boolean = isRedirect
             override fun hasGesture(): Boolean = true
-            override fun getMethod(): String = "GET"
+            override fun getMethod(): String = method
             override fun getRequestHeaders(): Map<String, String> = emptyMap()
         }
 
@@ -364,16 +988,10 @@ class ClientAuthWebViewClientTest {
         clears: AtomicInteger = AtomicInteger(),
         isTerminalReturnUrl: (String) -> Boolean = { false },
         onTerminalReturnUrl: (String) -> Unit = {},
+        owner: WebView = webView,
+        isActiveWebView: (WebView) -> Boolean = { true },
     ): ClientAuthWebViewClient {
-        val authorizer = ClientAuthNavigationAuthorizer(BuiltInSiteProfiles.qaRegistry)
-        authorizer.observeTopLevelNavigation(
-            VEA_PROFILE, VEA_AUTH_FACADE, VEA_API_LOGIN, 4, true,
-        )
-        val authorized = checkNotNull(
-            authorizer.observeTopLevelNavigation(
-                VEA_PROFILE, VEA_AUTH_FACADE, VEA_TARGET, 4, true,
-            ),
-        )
+        val authorized = veaAuthorized()
         val grant = ClientAuthGrant(authorized, epoch.get().toLong())
         val handler = ClientAuthRequestHandler(
             grant = grant,
@@ -386,8 +1004,21 @@ class ClientAuthWebViewClientTest {
             grant = grant,
             requestHandler = handler,
             callbacks = callbacks,
+            ownerBinding = { candidate ->
+                if (candidate === owner && isActiveWebView(candidate)) {
+                    DedicatedOwnerBinding(owner, epoch.get().toLong())
+                } else null
+            },
             isTerminalReturnUrl = isTerminalReturnUrl,
             onTerminalReturnUrl = onTerminalReturnUrl,
+        )
+    }
+
+    private fun veaAuthorized(): AuthorizedClientAuthTarget {
+        val authorizer = ClientAuthNavigationAuthorizer(BuiltInSiteProfiles.qaRegistry)
+        authorizer.observeTopLevelNavigation(VEA_PROFILE, VEA_AUTH_FACADE, VEA_API_LOGIN, 4, true)
+        return checkNotNull(
+            authorizer.observeTopLevelNavigation(VEA_PROFILE, VEA_AUTH_FACADE, VEA_TARGET, 4, true),
         )
     }
 
@@ -414,7 +1045,9 @@ class ClientAuthWebViewClientTest {
             clearClientCertPreferences = { clears.incrementAndGet() },
             clock = clock,
         )
-        return ClientAuthWebViewClient(grant, handler, callbacks)
+        return ClientAuthWebViewClient(grant, handler, callbacks, { candidate ->
+            if (candidate === webView) DedicatedOwnerBinding(webView, epoch.get().toLong()) else null
+        })
     }
 
     private fun client(
@@ -422,8 +1055,9 @@ class ClientAuthWebViewClientTest {
         callbacks: BrowserNavigationCallbacks,
         clears: AtomicInteger = AtomicInteger(),
         isActiveWebView: (WebView) -> Boolean = { true },
+        authorized: AuthorizedClientAuthTarget = authorized(),
+        owner: WebView = webView,
     ): ClientAuthWebViewClient {
-        val authorized = authorized()
         val grant = ClientAuthGrant(authorized, epoch.get().toLong())
         val handler = ClientAuthRequestHandler(
             grant = grant,
@@ -436,7 +1070,11 @@ class ClientAuthWebViewClientTest {
             grant = grant,
             requestHandler = handler,
             callbacks = callbacks,
-            isActiveWebView = isActiveWebView,
+            ownerBinding = { candidate ->
+                if (candidate === owner && isActiveWebView(candidate)) {
+                    DedicatedOwnerBinding(owner, epoch.get().toLong())
+                } else null
+            },
         )
     }
 
@@ -449,10 +1087,12 @@ class ClientAuthWebViewClientTest {
 
     private class RecordingCallbacks(private val onStart: () -> Unit) : BrowserNavigationCallbacks {
         val events = mutableListOf<String>()
+        var blockedOnLooper: Looper? = null
         override fun openExternal(uri: Uri) = Unit
         override fun openOfficialAutoFirma(uri: Uri) = Unit
         override fun onAfirmaRequest(request: AfirmaRequest) = Unit
         override fun onNavigationBlocked(reason: NavigationBlockReason) {
+            blockedOnLooper = Looper.myLooper()
             events += "blocked:${reason.name}"
         }
         override fun onBrowserError(error: BrowserErrorCode) {
@@ -467,6 +1107,13 @@ class ClientAuthWebViewClientTest {
         }
         override fun onTopLevelUrlChanged(url: String) {
             events += "url"
+        }
+    }
+
+    private class StoppingWebView(context: Context) : WebView(context) {
+        var stops = 0
+        override fun stopLoading() {
+            stops++
         }
     }
 
