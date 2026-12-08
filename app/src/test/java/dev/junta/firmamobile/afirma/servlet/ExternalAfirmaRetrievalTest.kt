@@ -298,6 +298,63 @@ class ExternalAfirmaRetrievalTest {
         }
     }
 
+    @Test fun retrievedCounterSignPreservesReviewedTargetAndRejectsUnsupportedScopes() = runBlocking {
+        val fixtures = NativeCadesCoSignFixtures
+        for (detached in listOf(false, true)) for (format in listOf("AUTO", "CAdES")) {
+            for ((target, expected) in listOf(
+                "leafs" to NativeCounterSignTarget.LEAFS, "TrEe" to NativeCounterSignTarget.TREE,
+                "signers" to null, "unknown" to null,
+            )) {
+                val payload = fixtures.signed(detached)
+                val wire = xml(payload, mapOf("format" to format, "properties" to b64("target=$target".toByteArray())))
+                    .replace("<sign>", "<countersign>").replace("</sign>", "</countersign>").toByteArray()
+                val request = (AfirmaServletInvocationParser.parseExternal(
+                    raw("counter").replace("afirma://sign", "afirma://countersign"),
+                ) as AfirmaServletParseResult.Deferred).invocation
+                var prepared = 0
+                var uploads = 0
+                var approved = false
+                val resolver = AfirmaDeferredResolver(
+                    AfirmaRequestTransport { _, _ -> AfirmaRetrievedBytes(wire) },
+                    operationFactory = { invocation ->
+                        prepared++
+                        assertEquals(expected, invocation.counterSignTarget)
+                        assertEquals(detached, invocation.detached)
+                        nativeOperation(invocation, AfirmaResultTransport { _, _, result ->
+                            assertTrue(approved)
+                            val signed = decodeLastResultPiece(result.substringAfter('|'))
+                            try {
+                                val cms = org.bouncycastle.cms.CMSSignedData(signed)
+                                assertEquals(detached, cms.signedContent == null)
+                                assertEquals(1, cms.signerInfos.size())
+                                assertEquals(1, cms.signerInfos.signers.single().counterSignatures.size())
+                            } finally { signed.fill(0) }
+                            uploads++
+                            AfirmaDeliveryResult.ACKNOWLEDGED
+                        }, fixtures.clock)
+                    }, parsingDispatcher = Dispatchers.Unconfined,
+                )
+                if (expected == null) {
+                    expectProblem(AfirmaRetrievalProblem.UNSUPPORTED) { resolver.resolve(request) }
+                    assertEquals(0, prepared)
+                    assertEquals(0, uploads)
+                } else {
+                    resolver.resolve(request).use {
+                        assertEquals("countersign", it.details.operation)
+                        assertEquals(NativeCounterSignScope(expected, 1), it.details.counterSignScope)
+                        assertEquals(0, uploads)
+                        assertEquals(AfirmaDeliveryResult.ACKNOWLEDGED,
+                            it.execute(fixtures.second.identity) { approved = true })
+                        assertEquals(1, uploads)
+                    }
+                    assertEquals(1, prepared)
+                }
+                assertTrue(wire.all { it == 0.toByte() })
+                payload.fill(0)
+            }
+        }
+    }
+
     @Test fun invalidEndpointsAndKeysAreRefusedBeforeTransport() {
         for (endpoint in listOf("http://retrieve.example/get", "https://127.0.0.1/get", "https://[::1]/get",
             "https://192.168.1.1/get", "https://a.local/get", "https://a.localhost/get",

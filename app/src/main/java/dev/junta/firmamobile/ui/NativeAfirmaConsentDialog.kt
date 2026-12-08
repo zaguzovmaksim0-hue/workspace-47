@@ -163,7 +163,9 @@ private fun ConsentResults(prompt: AfirmaConsentPrompt, review: Boolean, finishe
         Text(stringResource(R.string.native_multiphase_count, it), Modifier.testTag("native-batch-count"))
     }
     if (review) NativeCounterSignScopes(prompt)
-    if (review) prompt.details.batchReview?.let { nativeBatchDocuments(it, prompt.token, prompt.details.delegatedSigning) }
+    if (review) prompt.details.batchReview?.let {
+        nativeBatchDocuments(it, prompt.token, prompt.details.delegatedSigning)
+    }
     if (prompt.details.delegatedSigning) Text(stringResource(R.string.native_multiphase_delegated))
     prompt.resultSummary?.let { summary ->
         val text = when (summary) {
