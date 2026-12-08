@@ -672,7 +672,14 @@ class BrowserSecurityRegressionTest {
         assertTrue("nativeSave.onBackground(expectedReturn)" in observer)
         assertTrue("if (!returnStillValid) nativeSave.invalidate()" in observer)
         assertTrue("clientAuthGrant != null" in observer)
-        assertTrue("if (hadClientAuthState && !expectedReturn && !preserveInteractiveWebViewDuringClear)" in observer)
+        assertTrue("popupStack.externalReturn.onStop(currentMayRetainExternalReturn)" in observer)
+        assertTrue("popupStack.externalReturn.onStart(currentConsumeExternalReturn)" in observer)
+        assertTrue("val preservingClear = preserveInteractiveWebViewDuringClear || popupClearLease.preserving" in observer)
+        assertTrue("val revokeLegacy = hadClientAuthState && !expectedReturn" in observer)
+        assertTrue("if (revokeLegacy && !preservingClear && popupStack.isTop(popupFrame?.token))" in observer)
+        val save = screen.substringAfter("val nativeSave = remember(").substringBefore("val nativeAdmission =")
+        assertTrue("popupStack.isTop(popupFrame?.token) && activePopup == null" in save)
+        assertTrue("nativeDocumentCurrent(token.owner, token.epoch, page)" in screen)
         assertTrue("retainedLegacyState && (!returnStillValid || !sameIdentity || !grantLive)" in observer)
     }
 

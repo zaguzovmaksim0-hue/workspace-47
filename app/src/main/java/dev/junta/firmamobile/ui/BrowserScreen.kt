@@ -498,7 +498,8 @@ fun BrowserScreen(
             awaitForeground = {
                 lifecycleOwner.lifecycle.currentStateFlow.first { it.isAtLeast(Lifecycle.State.RESUMED) }
             }) {
-            !externalAfirmaActive() && activePopup == null &&
+            popupStack.isTop(popupFrame?.token) && activePopup == null &&
+                !externalAfirmaActive() &&
                 lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
         }
     }
