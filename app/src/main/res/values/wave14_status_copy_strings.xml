@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave14_status_checked">Revisado; falta probarlo en el portal</string>
+    <string name="wave14_status_trial">En pruebas</string>
+    <string name="wave14_status_browse">Para consultas; firma no comprobada</string>
+    <string name="wave14_status_sign_fuerteventura">Firmar una solicitud en el Cabildo de Fuerteventura</string>
+    <string name="wave14_status_sign_gran_canaria">Firmar una solicitud en el Cabildo de Gran Canaria</string>
+    <string name="wave14_status_sign_mineco">Firmar una solicitud general ante el Ministerio de Economía, Comercio y Empresa</string>
+    <string name="wave14_status_sign_transparencia">Firmar con certificado en el Portal de la Transparencia</string>
+    <string name="wave14_status_sign_xunta">Firmar una solicitud general ante la Xunta de Galicia</string>
+    <string name="wave14_status_unspecified">El portal no indica qué solicita. Revisa el trámite antes de firmar.</string>
+    <string name="wave14_status_cancelled">Solicitud cancelada</string>
+    <string name="wave14_status_review">No se ha podido comprobar la solicitud. Revisa en el portal qué vas a firmar.</string>
+    <string name="wave14_status_too_large">Esta solicitud es demasiado grande para la aplicación. Consulta las opciones de firma del portal.</string>
+    <string name="wave14_status_unavailable">Esta solicitud no se puede firmar aquí. Consulta las opciones de firma del portal.</string>
+    <string name="wave14_status_session">La página o la sesión ha cambiado. Comprueba en el portal en qué estado está tu trámite.</string>
+    <string name="wave14_status_locked">Desbloquea el certificado y revisa tu trámite en el portal.</string>
+    <string name="wave14_status_key">No se puede usar este certificado para esta firma. Consulta qué certificados admite el portal.</string>
+    <string name="wave14_status_return">Puedes volver al portal para consultar tu trámite.</string>
+</resources>

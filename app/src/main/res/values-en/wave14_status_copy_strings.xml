@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave14_status_checked">Reviewed; not yet tested on the portal</string>
+    <string name="wave14_status_trial">Still being tested</string>
+    <string name="wave14_status_browse">For browsing; signing has not been checked</string>
+    <string name="wave14_status_sign_fuerteventura">Sign an application with the Fuerteventura Island Council</string>
+    <string name="wave14_status_sign_gran_canaria">Sign an application with the Gran Canaria Island Council</string>
+    <string name="wave14_status_sign_mineco">Sign a general application to the Ministry of Economy, Trade and Business</string>
+    <string name="wave14_status_sign_transparencia">Sign with a certificate on the Transparency Portal</string>
+    <string name="wave14_status_sign_xunta">Sign a general application to the Xunta de Galicia</string>
+    <string name="wave14_status_unspecified">The portal has not described this request. Review it before signing.</string>
+    <string name="wave14_status_cancelled">Request cancelled</string>
+    <string name="wave14_status_review">The request could not be checked. Review what you are signing on the portal.</string>
+    <string name="wave14_status_too_large">This request is too large for the app. Check the signing options on the portal.</string>
+    <string name="wave14_status_unavailable">This request cannot be signed here. Check the signing options on the portal.</string>
+    <string name="wave14_status_session">The page or session has changed. Check the status of your application on the portal.</string>
+    <string name="wave14_status_locked">Unlock your certificate, then review your application on the portal.</string>
+    <string name="wave14_status_key">This certificate cannot be used for this signature. Check which certificates the portal accepts.</string>
+    <string name="wave14_status_return">You can return to the portal to check your application.</string>
+</resources>

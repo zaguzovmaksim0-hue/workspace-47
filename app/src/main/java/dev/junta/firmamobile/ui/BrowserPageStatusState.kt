@@ -18,5 +18,6 @@ internal data class BrowserPageStatusState(
     val slowLoad: Boolean = false,
 ) {
     val hasTerminalLoadNotice: Boolean
-        get() = compatibilityError || blockedReason != null || browserError != null
+        get() = compatibilityError || blockedReason != null || browserError != null ||
+            clientCertPreferenceState == ClientCertPreferenceBarrierState.FAILED
 }
