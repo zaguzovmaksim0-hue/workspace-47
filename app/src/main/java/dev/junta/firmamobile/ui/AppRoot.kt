@@ -276,6 +276,8 @@ private fun CertificateReader(state: CertificateUiState, snapshot: CertificateCl
             CertificateUiState.LoadingReference -> FirmaGhostCard(text = null)
             is CertificateUiState.NoCertificate -> if (selectedKey != null) {
                 ProtectedCard(copy = stringResource(R.string.saved_keystore_locked))
+            } else if (state.error == null) {
+                HomeImportGuide()
             } else {
                 FirmaGhostCard(text = stringResource(R.string.certificate_copy))
             }
@@ -770,14 +772,20 @@ private fun CertificateError(error: CertificateUiError) {
     ) {
         FirmaLed(FirmaLedState.ALERT, modifier = Modifier.padding(top = 6.dp))
         Spacer(modifier = Modifier.width(12.dp))
-        Text(
-            text = error.message(),
-            color = MaterialTheme.colorScheme.error,
-            style = MaterialTheme.typography.bodyMedium,
-            modifier = Modifier
-                .weight(1f)
-                .semantics { liveRegion = LiveRegionMode.Assertive },
-        )
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = error.message(),
+                color = MaterialTheme.colorScheme.error,
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Assertive },
+            )
+            Text(
+                text = stringResource(error.homeRecoveryStep()),
+                modifier = Modifier.padding(top = 4.dp),
+                color = JuntaInk,
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        }
     }
     Spacer(modifier = Modifier.height(14.dp))
 }
