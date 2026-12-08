@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave15_desktop_reload_title">Change desktop mode?</string>
+    <string name="wave15_desktop_reload_message">The page will reload. Unsaved form data may be lost.</string>
+    <string name="wave15_afirma_prepare_title">Could not prepare the signature</string>
+    <string name="wave15_afirma_prepare_retry">Return to the procedure on the portal and try again.</string>
+</resources>

@@ -30,7 +30,11 @@ internal fun NativeAfirmaFallbackDialog(
     AlertDialog(
         onDismissRequest = onClose,
         title = {
-            val title = if (prompt.invalid) R.string.wave13_afirma_check_request else R.string.wave13_afirma_other_app
+            val title = when {
+                prompt.reason == "native_operation_unavailable" -> R.string.wave15_afirma_prepare_title
+                prompt.invalid -> R.string.wave13_afirma_check_request
+                else -> R.string.wave13_afirma_other_app
+            }
             Text(stringResource(title))
         },
         text = {
@@ -41,12 +45,7 @@ internal fun NativeAfirmaFallbackDialog(
                     messageResource == R.string.external_afirma_websocket_unsupported ||
                         it == "signandsave_not_implemented"
                 }?.let { reason ->
-                    if (afirmaFallbackExplanation(reason) == null) {
-                        // The existing invalid/unknown-reason contract exposes its support code immediately.
-                        FallbackSupportCode(reason)
-                    } else {
-                        AfirmaTechnicalDetails(prompt.token) { FallbackSupportCode(reason) }
-                    }
+                    AfirmaTechnicalDetails(prompt.token) { FallbackSupportCode(reason) }
                 }
             }
         },
@@ -81,6 +80,7 @@ internal fun afirmaFallbackExplanation(reason: String?): Int? = when (reason) {
 
 /** Parser codes are exact closed identifiers; unknown codes retain their generic diagnostic. */
 internal fun nativeAfirmaFallbackMessageResource(prompt: AfirmaFallbackPrompt): Int = when {
+    prompt.reason == "native_operation_unavailable" -> R.string.wave15_afirma_prepare_retry
     prompt.invalid -> R.string.native_afirma_invalid
     prompt.reason == "desktop_websocket_not_implemented" -> R.string.external_afirma_websocket_unsupported
     prompt.reason == "signandsave_not_implemented" -> R.string.external_afirma_signandsave_unsupported

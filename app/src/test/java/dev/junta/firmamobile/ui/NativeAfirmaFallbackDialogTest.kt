@@ -39,6 +39,8 @@ class NativeAfirmaFallbackDialogTest {
         prompt = AfirmaFallbackPrompt(UUID.randomUUID(), invalid = true, reason = "missing_storage_url")
         show()
         rule.onNodeWithText(text(R.string.native_afirma_invalid)).assertIsDisplayed()
+        rule.onAllNodesWithText(text(R.string.native_afirma_reason, "missing_storage_url")).assertCountEquals(0)
+        rule.onNodeWithText(text(R.string.wave13_afirma_show_details)).performClick()
         rule.onNodeWithText(text(R.string.native_afirma_reason, "missing_storage_url")).assertIsDisplayed()
         rule.onAllNodesWithText(text(R.string.native_afirma_official)).assertCountEquals(0)
         rule.onNodeWithText(text(R.string.native_afirma_close)).performClick()
@@ -85,6 +87,8 @@ class NativeAfirmaFallbackDialogTest {
         prompt = AfirmaFallbackPrompt(UUID.randomUUID(), invalid = false, reason = "desktop_websocket_not_implemented_extra")
         show()
         rule.onNodeWithText(text(R.string.native_afirma_unsupported)).assertIsDisplayed()
+        rule.onAllNodesWithText(text(R.string.native_afirma_reason, prompt.reason!!)).assertCountEquals(0)
+        rule.onNodeWithText(text(R.string.wave13_afirma_show_details)).performClick()
         rule.onNodeWithText(text(R.string.native_afirma_reason, prompt.reason!!)).assertIsDisplayed()
         rule.onAllNodesWithText(text(R.string.external_afirma_websocket_unsupported)).assertCountEquals(0)
     }
@@ -105,6 +109,42 @@ class NativeAfirmaFallbackDialogTest {
         rule.onAllNodesWithText(text(R.string.native_afirma_reason, prompt.reason!!)).assertCountEquals(0)
         assertEquals(dev.junta.firmamobile.afirma.servlet.ExternalAfirmaReceiveResult.SIGN_AND_SAVE_UNSUPPORTED,
             dev.junta.firmamobile.afirma.servlet.ExternalAfirmaReceiveResult.unsupported(prompt.reason!!))
+    }
+
+    @Test
+    fun preparationFailureTakesPriorityAndNeverOffersOfficialAppForInvalidRequest() {
+        prompt = AfirmaFallbackPrompt(UUID.randomUUID(), invalid = true, reason = "native_operation_unavailable")
+        show()
+        rule.onNodeWithText(text(R.string.wave15_afirma_prepare_title)).assertIsDisplayed()
+        rule.onNodeWithText(text(R.string.wave15_afirma_prepare_retry)).assertIsDisplayed()
+        rule.onAllNodesWithText(text(R.string.native_afirma_invalid)).assertCountEquals(0)
+        rule.onAllNodesWithText(text(R.string.native_afirma_official)).assertCountEquals(0)
+        rule.onAllNodesWithText(text(R.string.native_afirma_reason, prompt.reason!!)).assertCountEquals(0)
+    }
+
+    @Test
+    fun tableDrivenReasonAndValidityMatrix() {
+        val cases = listOf(
+            Triple(null, R.string.native_afirma_unsupported, R.string.native_afirma_invalid),
+            Triple("unknown_reason", R.string.native_afirma_unsupported, R.string.native_afirma_invalid),
+            Triple("desktop_websocket_not_implemented", R.string.external_afirma_websocket_unsupported, R.string.native_afirma_invalid),
+            Triple("signandsave_not_implemented", R.string.external_afirma_signandsave_unsupported, R.string.native_afirma_invalid),
+            Triple("native_operation_unavailable", R.string.wave15_afirma_prepare_retry, R.string.wave15_afirma_prepare_retry),
+        )
+        show()
+        for (invalid in listOf(false, true)) {
+            for ((reason, supportedMessage, invalidMessage) in cases) {
+                val next = AfirmaFallbackPrompt(UUID.randomUUID(), invalid = invalid, reason = reason)
+                val expected = if (invalid) invalidMessage else supportedMessage
+                assertEquals(expected, nativeAfirmaFallbackMessageResource(next))
+                rule.runOnIdle { prompt = next }
+                rule.onNodeWithText(text(expected)).assertIsDisplayed()
+                rule.onAllNodesWithText(text(R.string.native_afirma_official)).assertCountEquals(if (invalid) 0 else 1)
+                reason?.let {
+                    rule.onAllNodesWithText(text(R.string.native_afirma_reason, it)).assertCountEquals(0)
+                }
+            }
+        }
     }
 
     private fun show() {

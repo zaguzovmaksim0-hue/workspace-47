@@ -85,6 +85,7 @@ import dev.junta.firmamobile.afirma.servlet.AfirmaRelayStore
 import dev.junta.firmamobile.afirma.servlet.AfirmaServletTransport
 import dev.junta.firmamobile.afirma.servlet.RelayRequestTransport
 import dev.junta.firmamobile.afirma.servlet.relayScopeFor
+import dev.junta.firmamobile.browser.DesktopSitePreferences
 import dev.junta.firmamobile.browser.BrowserErrorCode
 import dev.junta.firmamobile.browser.BrowserSessionStatePolicy
 import dev.junta.firmamobile.browser.BrowserNavigationCallbacks
@@ -234,8 +235,12 @@ fun BrowserScreen(
             trustController.navigate(validatedEntryUrl).activeProfileId,
         )
     }
+    val desktopPreferences = remember(context) { DesktopSitePreferences(context) }
     var desktopSite by remember(selectedServiceId, entryUrl, popupTransport) {
-        mutableStateOf(popupTransport?.initialDesktopSite == true)
+        mutableStateOf(desktopPreferences.initialMode(selectedServiceId, popupTransport?.initialDesktopSite))
+    }
+    var desktopReloadOwner by remember(selectedServiceId, entryUrl, popupTransport) {
+        mutableStateOf<Pair<WebView, Long>?>(null)
     }
     val webViewRef = remember { AtomicReference<WebView?>() }
     val crashedViewRef = remember { AtomicReference<WebView?>() }
@@ -1924,6 +1929,11 @@ fun BrowserScreen(
             if (retryTarget != null) view?.loadUrl(retryTarget) else view?.reload()
         }
     }
+    fun applyDesktopToggle() {
+        desktopSite = !desktopSite
+        desktopPreferences.rememberMode(selectedServiceId, desktopSite, isPopup = popupTransport != null)
+        if (webViewRef.get() != null) reloadBrowser()
+    }
     fun activeRecovery(): PortalRecoveryFeedback? {
         val epoch = navigationEpoch.longValue
         return loadFeedback.recovery.takeIf { loadFeedback.ownerEpoch == epoch }
@@ -1962,8 +1972,9 @@ fun BrowserScreen(
         onReload = ::reloadBrowser,
         desktopSite = desktopSite,
         onToggleDesktopSite = {
-            desktopSite = !desktopSite
-            reloadBrowser()
+            val owner = webViewRef.get()
+            if (owner == null) applyDesktopToggle()
+            else desktopReloadOwner = owner to navigationEpoch.longValue
         },
         onChangeCertificate = {
             val hiddenOrPreparing = normalClientRef.get()?.hasPendingClientAuth() == true || clientAuthPreparing
@@ -2700,6 +2711,16 @@ fun BrowserScreen(
                 )
             }
         }
+    }
+
+    desktopReloadOwner?.let { (owner, epoch) ->
+        DesktopSiteReloadDialog(
+            onCancel = { desktopReloadOwner = null },
+            onConfirm = {
+                desktopReloadOwner = null
+                if (isTopOwner(owner) && navigationEpoch.longValue == epoch) applyDesktopToggle()
+            },
+        )
     }
 
     pendingRequest?.let { request ->
