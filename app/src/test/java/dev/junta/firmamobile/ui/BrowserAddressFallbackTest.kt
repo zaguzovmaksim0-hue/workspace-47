@@ -75,5 +75,15 @@ class BrowserAddressFallbackTest {
 
         rule.runOnIdle { currentUrl.value = "https://example.test/again" }
         rule.onNodeWithTag(BROWSER_ADDRESS_LABEL_TAG).assertIsDisplayed().assertTextEquals("example.test")
+
+        rule.runOnIdle { currentUrl.value = "https://reg.redsara.es/es/" }
+        rule.onNodeWithTag(BROWSER_ADDRESS_LABEL_TAG).assertTextEquals("redsara.es · reg.redsara.es")
+        rule.onNodeWithContentDescription(context.getString(R.string.browser_action_more)).performClick()
+        rule.onNodeWithText(context.getString(R.string.browser_site_information)).performClick()
+        rule.onNodeWithTag(BROWSER_PROFILE_TITLE_TAG).assertTextEquals("reg.redsara.es")
+        rule.onNodeWithTag(BROWSER_PROFILE_STATUS_TAG).assertTextEquals(
+            context.getString(R.string.browser_host_and_trust, "reg.redsara.es", trustLabel),
+        )
+        rule.onNodeWithTag("browser-site-information-close").performClick()
     }
 }

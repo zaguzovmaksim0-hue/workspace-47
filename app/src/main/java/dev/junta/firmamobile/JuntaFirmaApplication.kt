@@ -17,20 +17,35 @@ import dev.junta.firmamobile.security.SanitizedLogger
 
 class JuntaFirmaApplication : Application() {
     private val catalogLoader = dev.junta.firmamobile.catalog.CatalogRepositoryLoader {
+        loadBundledCatalog(dev.junta.firmamobile.profile.BuiltInSiteProfiles.runtimeRegistry)
+    }
+
+    /** Test-only strict subset of the same bundled catalogue; no arbitrary metadata or profile injection. */
+    @Volatile
+    @androidx.annotation.VisibleForTesting
+    internal var useStrictCatalogForTest: Boolean = false
+        set(value) {
+            check(!value || (BuildConfig.DEBUG && BuildConfig.ALLOW_QA_PROFILES))
+            field = value
+        }
+
+    internal suspend fun loadCatalogRepository() =
+        if (useStrictCatalogForTest) {
+            loadBundledCatalog(dev.junta.firmamobile.profile.BuiltInSiteProfiles.releaseRegistry)
+        } else catalogLoader.get()
+
+    private suspend fun loadBundledCatalog(registry: dev.junta.firmamobile.profile.SiteProfileRegistry) =
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
             val publicCatalog = resources.openRawResource(R.raw.public_portal_catalog_v1)
                 .bufferedReader().use {
                     dev.junta.firmamobile.catalog.PublicPortalCatalogParser.parse(it.readText())
                 }
             dev.junta.firmamobile.catalog.PortalCatalogRepository(
-                registry = dev.junta.firmamobile.profile.BuiltInSiteProfiles.runtimeRegistry,
+                registry = registry,
                 profileCatalog = dev.junta.firmamobile.profile.BuiltInSiteProfiles.catalog,
                 publicCatalog = publicCatalog,
             ).also { it.portals() } // Warm the search index off the UI thread as well.
         }
-    }
-
-    internal suspend fun loadCatalogRepository() = catalogLoader.get()
 
     lateinit var certificateGateway: CertificateGateway
         internal set

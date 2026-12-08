@@ -61,7 +61,12 @@ class SpainBrowserContactAndChooserInstrumentedTest {
             val decoded = certificate.encoded.inputStream().use { factory.generateCertificate(it) as X509Certificate }
             assertArrayEquals(certificate.encoded, decoded.encoded)
             assertTrue(decoded.basicConstraints >= 0)
+            assertTrue(decoded.keyUsage?.getOrNull(5) == true)
             assertTrue(decoded.notAfter.after(decoded.notBefore))
+            val pem = "-----BEGIN CERTIFICATE-----\n" +
+                java.util.Base64.getEncoder().encodeToString(decoded.encoded) + "\n-----END CERTIFICATE-----"
+            assertEquals(decoded, BundledIntermediates.parsePinnedCertificate("\n\r\t$pem\n "))
+            assertNull(BundledIntermediates.parsePinnedCertificate("$pem\n$pem"))
         }
     }
 

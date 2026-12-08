@@ -27,6 +27,20 @@ class BrowserAddressPresentationTest {
     }
 
     @Test
+    fun exactHostIsIndependentOfTheToolbarPublicSuffixPresentation() {
+        assertEquals("redsara.es · reg.redsara.es", BrowserAddressPresentation.hostOf("https://reg.redsara.es/", "n/d"))
+        assertEquals("reg.redsara.es", BrowserAddressPresentation.exactHostOf("https://reg.redsara.es/"))
+        val random = kotlin.random.Random(20261208)
+        repeat(32) {
+            val host = "s${random.nextInt(100000)}.redsara.es"
+            val url = "https://$host/secret?token=synthetic"
+            assertEquals(host, BrowserAddressPresentation.exactHostOf(url))
+            assertEquals(host, ConsentDisplayText.host(BrowserAddressPresentation.exactHostOf(url)))
+            assertEquals(null, BrowserAddressPresentation.exactHostOf("https://user@$host/"))
+        }
+    }
+
+    @Test
     fun internationalHostKeepsTheExistingAsciiPresentation() {
         assertEquals(
             "xn--bcher-kva.example",

@@ -122,6 +122,38 @@ class Pkcs12LoaderTest {
     }
 
     @Test
+    fun bundledProviderOnlyDiagnosesAnAuthenticatedUnsupportedKey() {
+        val error = CertificateErrorCode.INVALID_PASSWORD_OR_FILE
+        val password = TestCertificateFactory.password()
+        val unsupported = TestCertificateFactory.ecIdentity("secp256k1")
+        val allowed = listOf(TestCertificateFactory.validRsa()) +
+            listOf("secp256r1", "secp384r1", "secp521r1").map(TestCertificateFactory::ecIdentity)
+        try {
+            assertTrue(provesUnsupportedKey(unsupported, password, error))
+            allowed.forEach { assertTrue(!provesUnsupportedKey(it, password, error)) }
+            val random = kotlin.random.Random(20261208)
+            repeat(8) {
+                val wrong = "incorrect-${random.nextInt()}".toCharArray()
+                val corrupt = unsupported.copyOf().apply {
+                    // Invalidate the DER envelope, not an unauthenticated provider message.
+                    this[0] = 0
+                }
+                try {
+                    assertTrue(!provesUnsupportedKey(unsupported, wrong, error))
+                    assertTrue(!provesUnsupportedKey(corrupt, password, error))
+                } finally {
+                    wrong.fill('\u0000')
+                    corrupt.fill(0)
+                }
+            }
+        } finally {
+            password.fill('\u0000')
+            unsupported.fill(0)
+            allowed.forEach { it.fill(0) }
+        }
+    }
+
+    @Test
     fun rejectsExpiredCertificate() = runTest {
         assertFailure(
             CertificateErrorCode.CERTIFICATE_EXPIRED,

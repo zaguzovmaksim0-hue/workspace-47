@@ -206,10 +206,7 @@ internal fun BrowserLayout(
     if (showSiteInformation) {
         BrowserSiteInformationDialog(
             profileName = profileName,
-            host = BrowserAddressPresentation.hostOf(
-                currentUrl,
-                unavailableAddress = stringResource(R.string.browser_address_unavailable),
-            ),
+            host = BrowserAddressPresentation.exactHostOf(currentUrl).orEmpty(),
             trustLabel = trustLabel,
             onDismiss = { showSiteInformation = false },
         )

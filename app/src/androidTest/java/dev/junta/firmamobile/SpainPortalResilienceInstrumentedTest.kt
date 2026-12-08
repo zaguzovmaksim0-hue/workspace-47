@@ -38,7 +38,7 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class SpainPortalResilienceInstrumentedTest {
     @get:Rule
-    val temp = TemporaryFolder(InstrumentationRegistry.getInstrumentation().context.cacheDir)
+    val temp = TemporaryFolder(InstrumentationRegistry.getInstrumentation().targetContext.cacheDir.apply { mkdirs() })
 
     @Test
     fun packagedProfilesRoundTripOnAndroidAndUnknownOriginsStayUnknown() {
