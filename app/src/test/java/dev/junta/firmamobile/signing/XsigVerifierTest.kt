@@ -109,6 +109,38 @@ class XsigVerifierTest {
         assertNull(result.packaging)
     }
 
+    @Test
+    fun invalidLeafEnvelopeDoesNotAskTheCitizenToPickTheOriginal() {
+        val fixture = signed(NativeXadesPackaging.EXTERNALLY_DETACHED)
+        val document = NativeSigningXml.parse(fixture.bytes)
+        val node = document.getElementsByTagNameNS(NativeSigningXml.DS, "X509Certificate").item(0)
+        node.textContent = java.util.Base64.getEncoder().encodeToString(fixture.identity.certificate.encoded + byteArrayOf(0))
+        val result = XsigVerifier.verify(NativeSigningXml.serialize(document), null)
+        assertEquals(XsigCryptographicStatus.UNSUPPORTED, result.cryptographicStatus)
+        assertNull(result.signerDisplay)
+    }
+
+    @Test
+    fun seededNonmatchingLeafAlgorithmsOrInvalidChainCountsNeverRequestAnOriginal() {
+        val fixture = signed(NativeXadesPackaging.EXTERNALLY_DETACHED)
+        val random = kotlin.random.Random(10_034)
+        repeat(48) {
+            val doc = NativeSigningXml.parse(fixture.bytes)
+            val ds = NativeSigningXml.DS
+            if (random.nextBoolean()) {
+                val bits = listOf(256, 384, 512).random(random)
+                val method = doc.getElementsByTagNameNS(ds, "SignatureMethod").item(0) as Element
+                method.setAttribute("Algorithm", "http://www.w3.org/2001/04/xmldsig-more#ecdsa-sha$bits")
+            } else {
+                val cert = doc.getElementsByTagNameNS(ds, "X509Certificate").item(0)
+                repeat(8 + random.nextInt(4)) { cert.parentNode.appendChild(cert.cloneNode(true)) }
+            }
+            assertEquals(XsigCryptographicStatus.UNSUPPORTED,
+                XsigVerifier.verify(NativeSigningXml.serialize(doc), null).cryptographicStatus)
+        }
+        assertEquals(XsigCryptographicStatus.ORIGINAL_REQUIRED, XsigVerifier.verify(fixture.bytes, null).cryptographicStatus)
+    }
+
     private fun signed(packaging: NativeXadesPackaging): SyntheticXsig {
         val enveloped = packaging == NativeXadesPackaging.ENVELOPED
         return XsigSyntheticFixtures.sign(
