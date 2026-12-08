@@ -659,6 +659,24 @@ class BrowserSecurityRegressionTest {
     }
 
     @Test
+    fun nativeSaveUsesTheSameOwnerScopedReturnBoundaryAsOtherSafPickers() {
+        val activity = projectSource("app/src/main/java/dev/junta/firmamobile/MainActivity.kt")
+        val picker = activity.substringAfter("private val nativeSavePicker =")
+            .substringBefore("override fun onCreate")
+        assertTrue("nativeSaveReturnToken?.let(browserExternalReturn::finish)" in picker)
+        assertTrue(picker.indexOf("browserExternalReturn::finish") < picker.indexOf("nativeSaveLedger.deliver(uri)"))
+        assertTrue("withBrowserExternalReturn(onToken = { nativeSaveReturnToken = it })" in picker)
+        val screen = projectSource("app/src/main/java/dev/junta/firmamobile/ui/BrowserScreen.kt")
+        val observer = screen.substringAfter("var wasBackgrounded = false")
+            .substringBefore("lifecycleOwner.lifecycle.addObserver(observer)")
+        assertTrue("nativeSave.onBackground(expectedReturn)" in observer)
+        assertTrue("if (!returnStillValid) nativeSave.invalidate()" in observer)
+        assertTrue("clientAuthGrant != null" in observer)
+        assertTrue("if (hadClientAuthState && !expectedReturn && !preserveInteractiveWebViewDuringClear)" in observer)
+        assertTrue("retainedLegacyState && (!returnStillValid || !sameIdentity || !grantLive)" in observer)
+    }
+
+    @Test
     fun clientCertPreferenceFailureIsProcessScopedAndBlocksWebViewCreation() {
         val appSource = projectSource(
             "app/src/main/java/dev/junta/firmamobile/JuntaFirmaApplication.kt",

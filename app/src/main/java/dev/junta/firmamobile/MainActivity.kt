@@ -103,6 +103,7 @@ class MainActivity : ComponentActivity() {
         documentDownloadReturnToken = null
     }
     // The browser is intentionally discarded on recreation; the SAF result is not.
+    private var nativeSaveReturnToken: UUID? = null
     private val nativeSaveMarker = mutableStateOf<String?>(null)
     private val nativeSaveLedger = SavePickerLedger(nativeSaveMarker)
     private var certificateReturnToken: UUID? = null
@@ -194,8 +195,21 @@ class MainActivity : ComponentActivity() {
     }
 
     // Append to existing registrations to keep their saved registry keys stable.
-    private val nativeSavePicker = registerForActivityResult(AfirmaSaveDocumentContract(), nativeSaveLedger::deliver)
-    private val nativeSaveHost = AfirmaSavePickerHost(nativeSaveLedger) { nativeSavePicker.launch(it) }
+    private val nativeSavePicker = registerForActivityResult(AfirmaSaveDocumentContract()) { uri ->
+        nativeSaveReturnToken?.let(browserExternalReturn::finish)
+        nativeSaveReturnToken = null
+        nativeSaveLedger.deliver(uri)
+    }
+    private val nativeSaveHost = AfirmaSavePickerHost(nativeSaveLedger) { input ->
+        try {
+            withBrowserExternalReturn(onToken = { nativeSaveReturnToken = it }) {
+                nativeSavePicker.launch(input)
+            }
+        } catch (error: Exception) {
+            nativeSaveReturnToken = null
+            throw error
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         BrowserSessionStatePolicy.discardLegacyWebViewState(savedInstanceState)

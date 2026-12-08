@@ -38,7 +38,7 @@ class NativeAfirmaSaveFlowTest {
         null, null, byteArrayOf(42), AfirmaSaveProtocol.LEGACY)
 
     private fun TestScope.flow(ledger: SavePickerLedger, await: suspend () -> Unit = {}) =
-        NativeAfirmaSaveFlow(this, context.contentResolver, ledger, await, { time }) { true }
+        NativeAfirmaSaveFlow(this, ContentResolverSaveDestination(context.contentResolver), ledger, await, SaveExecution(now = { time })) { true }
 
     private fun NativeAfirmaSaveFlow.offer(request: AfirmaSaveInvocation) =
         offer(request, { true }) { error("No relay expected") }
@@ -94,7 +94,7 @@ class NativeAfirmaSaveFlowTest {
             val save = request()
             assertTrue(flow.offer(save))
             assertNotNull(flow.beginPicker(flow.pending!!))
-            flow.onBackground()
+            flow.onBackground(expectedReturn = true)
             assertEquals(SavePhase.PICKING, flow.pending!!.phase)
             if (expire) { time = 300_001; flow.tick() } else flow.invalidate()
             assertTrue(runCatching { save.takePayload() }.isFailure)
@@ -118,7 +118,7 @@ class NativeAfirmaSaveFlowTest {
         ledger.deliver(Uri.parse("content://fixture/receipt"))
         runCurrent()
         assertEquals(SavePhase.WORKING, flow.pending!!.phase)
-        flow.onBackground()
+        flow.onBackground(expectedReturn = true)
         assertTrue(ledger.interrupted)
         assertTrue(runCatching { save.takePayload() }.isFailure)
         val restored = SavePickerLedger(mutableStateOf<String?>(null))

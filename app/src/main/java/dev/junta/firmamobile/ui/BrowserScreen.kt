@@ -493,7 +493,8 @@ fun BrowserScreen(
     val activitySaveHost = LocalAfirmaSavePickerHost.current
     val nativeSaveHost = activitySaveHost ?: rememberLocalAfirmaSavePickerHost()
     val nativeSave = remember(context, lifecycleOwner, nativeSaveHost) {
-        NativeAfirmaSaveFlow(nativeAfirmaScope, context.contentResolver, nativeSaveHost.ledger,
+        NativeAfirmaSaveFlow(
+            nativeAfirmaScope, ContentResolverSaveDestination(context.contentResolver), nativeSaveHost.ledger,
             awaitForeground = {
                 lifecycleOwner.lifecycle.currentStateFlow.first { it.isAtLeast(Lifecycle.State.RESUMED) }
             }) {
@@ -1532,7 +1533,7 @@ fun BrowserScreen(
                 val expectedReturn = popupStack.externalReturn.onStop(currentMayRetainExternalReturn)
                 if (!expectedReturn) closePopup()
                 cancelNativePreparation()
-                nativeSave.onBackground()
+                nativeSave.onBackground(expectedReturn)
                 nativeRetrieval.onBackground()
                 nativeAfirma.onBackground(expectedReturn)
                 interactiveClientAuth.onBackground(expectedReturn)
@@ -1556,6 +1557,7 @@ fun BrowserScreen(
                 // The tree return boundary consumes once; every observer sees
                 // the same decision regardless of lifecycle callback order.
                 val returnStillValid = popupStack.externalReturn.onStart(currentConsumeExternalReturn)
+                if (!returnStillValid) nativeSave.invalidate()
                 nativeRetrieval.onForeground()
                 nativeAfirma.onForeground(returnStillValid)
                 interactiveClientAuth.onForeground(returnStillValid)
