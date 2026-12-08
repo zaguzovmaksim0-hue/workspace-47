@@ -140,6 +140,7 @@ import dev.junta.firmamobile.profile.ClientAuthTransitionMode
 import dev.junta.firmamobile.profile.HttpMethod
 import dev.junta.firmamobile.profile.ExactOrigin
 import dev.junta.firmamobile.profile.matchesReturnUrl
+import dev.junta.firmamobile.profile.strictClientAuthHttpsUri
 import dev.junta.firmamobile.profile.ProfileId
 import dev.junta.firmamobile.profile.SiteProfile
 import dev.junta.firmamobile.security.SanitizedLogger
@@ -2497,14 +2498,14 @@ fun BrowserScreen(
                                     } else null
                                 },
                                 isTerminalReturnUrl = { rawUrl ->
-                                    val uri = runCatching { URI(rawUrl) }.getOrNull()
+                                    val uri = strictClientAuthHttpsUri(rawUrl)
                                     val origin = uri?.host?.let { host ->
                                         runCatching { ExactOrigin.parse("https://$host") }.getOrNull()
                                     }
                                     uri != null && origin != null &&
                                         tlsGrant.authorized.policy.matchesReturnUrl(
                                             uri,
-                                            tlsGrant.authorized.target,
+                                            tlsGrant.authorized.originalRequestUri,
                                         ) &&
                                         origin in BuiltInSiteProfiles.runtimeRegistry
                                             .profile(tlsGrant.authorized.profileId)?.initiatorOrigins.orEmpty()

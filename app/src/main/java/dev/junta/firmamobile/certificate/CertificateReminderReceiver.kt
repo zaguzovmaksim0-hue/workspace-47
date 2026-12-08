@@ -38,14 +38,7 @@ class CertificateReminderReceiver : BroadcastReceiver() {
         }
 
         internal suspend fun refreshIfEnabled(context: Context, deliver: Boolean) {
-            val reminders = CertificateExpiryReminders(context.applicationContext)
-            try {
-                if (reminders.isEnabled()) reminders.refresh(deliver)
-            } catch (_: ClassCastException) {
-                // Unexpected preference type: never deliver from unreadable metadata.
-            } catch (_: IllegalArgumentException) {
-                // The catalogue codec rejected the stored reference. Do not repair or unlock it here.
-            }
+            CertificateExpiryReminders(context.applicationContext).refresh(deliver)
         }
 
         private val SYSTEM_ACTIONS = setOf(

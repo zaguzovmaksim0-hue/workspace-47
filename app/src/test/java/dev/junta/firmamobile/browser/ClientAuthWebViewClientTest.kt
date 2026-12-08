@@ -952,8 +952,50 @@ class ClientAuthWebViewClientTest {
         val request = RecordingRequest()
         handler.handle(request)
         assertEquals(1, request.proceeds)
-        assertEquals(continuation, handler.resolveRequestContinuation(continuation)?.target?.toASCIIString())
+        val continued = checkNotNull(handler.resolveRequestContinuation(continuation))
+        assertEquals(continuation, continued.target.toASCIIString())
+        assertEquals(authorized.target, continued.originalRequestUri)
         assertEquals(null, handler.resolveRequestContinuation(continuation.replace("synthetic-ticket", "other-ticket")))
+
+        val terminal = mutableListOf<String>()
+        val client = veaClient(
+            epoch = AtomicInteger(21),
+            callbacks = RecordingCallbacks {},
+            isTerminalReturnUrl = { it.startsWith(VEA_AUTH_FACADE) },
+            onTerminalReturnUrl = terminal::add,
+            authorized = continued,
+        )
+        client.onPageStarted(webView, continuation, null)
+        val finalUrl = "$VEA_AUTH_FACADE?token=synthetic-token&redirectUrl=synthetic"
+        assertEquals(null, client.shouldInterceptRequest(webView, navigationRequest(finalUrl, true)))
+        client.onPageStarted(webView, finalUrl, null)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(listOf(finalUrl), terminal)
+    }
+
+    @Test
+    fun unicodeInitialTargetIsNotMistakenForPostHandshakeNavigation() {
+        val initial = veaAuthorized()
+        val host = "xn--bcher-kva.example"
+        val origin = dev.junta.firmamobile.profile.ExactOrigin.parse("https://$host")
+        val target = URI("https://$host/request?ticket=ok")
+        val policy = initial.policy.copy(
+            requestOrigins = setOf(origin), requestPath = "/request",
+            fixedQueryParameters = emptyMap(), requiredEphemeralQueryParameters = setOf("ticket"),
+            returnUrlConstraints = setOf(dev.junta.firmamobile.profile.ClientAuthUrlConstraint(
+                origin, "/return", requiredEphemeralQueryParameters = setOf("ticket"),
+            )),
+        )
+        val authorized = initial.copy(target = target, originalRequestUri = target, policy = policy)
+        val client = client(AtomicInteger(21), RecordingCallbacks {}, authorized = authorized)
+        client.onPageStarted(webView, "https://bücher.example/request?ticket=ok", null)
+        val request = RecordingRequest(host)
+        client.onReceivedClientCertRequest(webView, request)
+        assertEquals(1, request.proceeds)
+        assertEquals(0, request.ignores)
+        assertEquals(null, client.shouldInterceptRequest(webView, navigationRequest(
+            "https://bücher.example/return?ticket=ok", true,
+        )))
     }
 
     @Test
@@ -1173,8 +1215,8 @@ class ClientAuthWebViewClientTest {
         owner: WebView = webView,
         isActiveWebView: (WebView) -> Boolean = { true },
         identityProvider: () -> UnlockedIdentity? = { synthetic.identity },
+        authorized: AuthorizedClientAuthTarget = veaAuthorized(),
     ): ClientAuthWebViewClient {
-        val authorized = veaAuthorized()
         val grant = ClientAuthGrant(authorized, epoch.get().toLong(), checkNotNull(certificateSelectionFingerprint(synthetic.identity)))
         val handler = ClientAuthRequestHandler(
             grant = grant,
@@ -1325,10 +1367,10 @@ class ClientAuthWebViewClientTest {
         override fun rendererPriorityAtExit(): Int = 0
     }
 
-    private class RecordingRequest : ClientCertRequest() {
+    private class RecordingRequest(private val host: String = "ws235.juntadeandalucia.es") : ClientCertRequest() {
         var proceeds = 0
         var ignores = 0
-        override fun getHost(): String = "ws235.juntadeandalucia.es"
+        override fun getHost(): String = host
         override fun getPort(): Int = 443
         override fun getKeyTypes(): Array<String> = arrayOf("RSA")
         override fun getPrincipals(): Array<Principal> = emptyArray()

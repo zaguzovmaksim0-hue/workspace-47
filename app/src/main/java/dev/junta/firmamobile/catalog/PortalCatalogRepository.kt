@@ -34,7 +34,7 @@ class PortalCatalogRepository(
             val fields = listOfNotNull(
                 names[item.portalId], item.profileId?.let(profileNames::get), item.displayName,
                 item.organization, item.territory, item.purpose,
-            ) + catalogSearchAliases(item.portalId)
+            ) + catalogSearchAliases(item.portalId) + PortalRegionResolver.searchNames(item.regionCode)
             CatalogSearchIndex.Row(item.portalId.value, item.regionCode.ordinal, item.displayName, fields, item)
         })
     }

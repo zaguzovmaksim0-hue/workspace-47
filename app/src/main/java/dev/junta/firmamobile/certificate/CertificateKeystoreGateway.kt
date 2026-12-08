@@ -2,6 +2,7 @@ package dev.junta.firmamobile.certificate
 
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.withLock
 
 /** Key catalogue management is separate from file selection and password unlocking. */
 interface CertificateKeystoreGateway {
@@ -27,7 +28,9 @@ internal class RepositoryKeystoreCertificates(
     }
 
     override suspend fun activateKey(entry: StoredCertificateEntry): Boolean = withContext(ioDispatcher) {
-        keys != null && entry.signingKey != null && store?.selectKeyEntry(entry) == true
+        certificateGrantOwnership.withLock {
+            keys != null && entry.signingKey != null && store?.selectKeyEntry(entry) == true
+        }
     }
 
     override suspend fun hasPendingKeyDeletion(): Boolean = withContext(ioDispatcher) {

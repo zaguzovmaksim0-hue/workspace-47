@@ -10,6 +10,8 @@ import java.time.Clock
 import java.time.ZoneOffset
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import kotlin.random.Random
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -486,6 +488,144 @@ class CertificateRepositoryTest {
         assertEquals(listOf(uri), access.released)
     }
 
+    @Test
+    fun cancelledAfterCommitReleasesFormerGrantForBothReplacementAndForget() = runTest {
+        checkInterruptedGrantChange(0, forget = false, committed = true)
+        checkInterruptedGrantChange(1, forget = true, committed = true)
+    }
+
+    @Test
+    fun seededCancelledMutationsKeepExactlyTheDurablyReferencedGrant() = runTest {
+        val random = Random(0x534146)
+        repeat(40) {
+            checkInterruptedGrantChange(random.nextInt(), random.nextBoolean(), random.nextBoolean())
+        }
+    }
+
+    private suspend fun checkInterruptedGrantChange(id: Int, forget: Boolean, committed: Boolean) {
+        val old = Uri.parse("content://documents/old/$id")
+        val next = Uri.parse("content://documents/new/$id")
+        val access = validAccess()
+        val store = FakeReferenceStore().apply {
+            reference = StoredCertificateReference(old, "old.p12", "application/pkcs12", 10L, null)
+            cancelAfterCommit = committed
+        }
+        val repo = repository(access, store)
+        val failure = runCatching { if (forget) repo.forget() else repo.select(next) }.exceptionOrNull()
+        assertTrue(failure is CancellationException)
+        val expected = when {
+            !committed -> old
+            forget -> null
+            else -> next
+        }
+        assertEquals(expected, store.reference?.uri)
+        val allGrants = setOf(old) + access.persisted
+        assertEquals(setOfNotNull(expected), allGrants - access.released.toSet())
+    }
+
+    @Test
+    fun concurrentReplacementWaitsForCancelledCommittedSelectionAndReconcilesActualOwner() = runTest {
+        checkConcurrentSelection(1, true)
+        checkConcurrentSelection(2, false)
+    }
+
+    @Test
+    fun seededOverlappingSelectionsPreserveExactlyTheCommittedGrant() = runTest {
+        val random = Random(906)
+        repeat(24) { checkConcurrentSelection(random.nextInt(), random.nextBoolean()) }
+    }
+
+    private suspend fun kotlinx.coroutines.test.TestScope.checkConcurrentSelection(id: Int, commitFirst: Boolean) {
+        val old = Uri.parse("content://documents/old/$id")
+        val first = Uri.parse("content://documents/first/$id")
+        val next = Uri.parse("content://documents/next/$id")
+        val original = StoredCertificateReference(old, "old.p12", "application/pkcs12", 100, null)
+        val store = OverlappingReferenceStore(original, commitFirst)
+        val access = validAccess()
+        val repo = CertificateRepository(access, store, Pkcs12Loader(), UnconfinedTestDispatcher(testScheduler))
+        val selection = async { repo.select(first) }
+        store.firstWrite.await()
+        val replacement = async(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { repo.select(next) }
+        // A competing operation cannot acquire a grant before the first transition reconciles.
+        assertEquals(listOf(first), access.persisted)
+        assertFalse(replacement.isCompleted)
+        selection.cancelAndJoin()
+        assertTrue(replacement.await() is CertificateSelectionResult.Success)
+        assertEquals(next, store.read()?.uri)
+        assertEquals(setOf(next), (setOf(old) + access.persisted) - access.released.toSet())
+    }
+
+    @Test
+    fun cancelledCatalogueReplacementAndConcurrentInactiveSaveKeepEveryReferencedGrant() = runBlocking {
+        checkCatalogueOverlap(true, 0)
+        checkCatalogueOverlap(false, 1)
+    }
+
+    @Test
+    fun seededCatalogueOwnershipIncludesInactiveEntriesDuringCancellation() = runBlocking {
+        val random = Random(907)
+        repeat(12) { checkCatalogueOverlap(random.nextBoolean(), it + 2) }
+    }
+
+    private suspend fun kotlinx.coroutines.CoroutineScope.checkCatalogueOverlap(commit: Boolean, id: Int) {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO).also { scopes += it }
+        val catalog = PreferencesCertificateReferenceStore(PreferenceDataStoreFactory.create(scope = scope) {
+            File(temporaryFolder.root, "ownership-$id.preferences_pb")
+        })
+        val old = Uri.parse("content://documents/old/$id")
+        val next = Uri.parse("content://documents/next/$id")
+        val inactive = Uri.parse("content://documents/inactive/$id")
+        val original = StoredCertificateReference(old, "old.p12", "application/pkcs12", 100, null)
+        catalog.write(original)
+        catalog.add(original.copy(uri = inactive))
+        val started = CompletableDeferred<Unit>()
+        val store = object : CertificateReferenceCatalogStore by catalog {
+            override suspend fun write(reference: StoredCertificateReference) {
+                if (commit) catalog.write(reference)
+                started.complete(Unit)
+                kotlinx.coroutines.awaitCancellation()
+            }
+        }
+        val events = mutableListOf<String>()
+        val access = validAccess(events)
+        val repo = CertificateRepository(access, store, Pkcs12Loader(), Dispatchers.Unconfined)
+        val selection = async { repo.select(next) }
+        started.await()
+        val save = async(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { repo.saveInactive(old) }
+        assertEquals(listOf(next), access.persisted)
+        selection.cancelAndJoin()
+        val result = save.await()
+        if (commit) assertTrue(result is CertificateSelectionResult.Success)
+        else assertSelectionFailure(CertificateSelectionErrorCode.ALREADY_SAVED, result)
+        val grants = mutableSetOf(old.toString(), inactive.toString())
+        events.forEach { event ->
+            if (event.startsWith("persist:")) grants += event.removePrefix("persist:")
+            if (event.startsWith("release:")) grants -= event.removePrefix("release:")
+        }
+        assertEquals(catalog.readCatalog().entries.mapNotNull { it.reference?.uri?.toString() }.toSet(), grants)
+        assertEquals(if (commit) next else old, catalog.read()?.uri)
+        assertFalse(inactive in access.released)
+    }
+
+    private class OverlappingReferenceStore(
+        private var current: StoredCertificateReference?,
+        private val commitFirst: Boolean,
+    ) : CertificateReferenceStore {
+        val firstWrite = CompletableDeferred<Unit>()
+        override suspend fun read() = current
+
+        override suspend fun write(reference: StoredCertificateReference) {
+            if (!firstWrite.isCompleted) {
+                if (commitFirst) current = reference
+                firstWrite.complete(Unit)
+                kotlinx.coroutines.awaitCancellation()
+            }
+            current = reference
+        }
+
+        override suspend fun clear() { current = null }
+    }
+
     private fun repository(
         access: FakeDocumentAccess,
         store: FakeReferenceStore = FakeReferenceStore(),
@@ -634,17 +774,24 @@ class CertificateRepositoryTest {
     ) : CertificateReferenceStore {
         var reference: StoredCertificateReference? = null
         var writeFailure = false
+        var cancelAfterCommit: Boolean? = null
 
         override suspend fun read(): StoredCertificateReference? = reference
 
         override suspend fun write(reference: StoredCertificateReference) {
             if (writeFailure) throw IllegalStateException("store canary")
-            this.reference = reference
-            events += "store:${reference.uri}"
+            interruptibleUpdate {
+                this.reference = reference
+                events += "store:${reference.uri}"
+            }
         }
 
-        override suspend fun clear() {
-            reference = null
+        override suspend fun clear() = interruptibleUpdate { reference = null }
+
+        private fun interruptibleUpdate(change: () -> Unit) {
+            if (cancelAfterCommit == false) throw CancellationException("before commit")
+            change()
+            if (cancelAfterCommit == true) throw CancellationException("after commit")
         }
     }
 }

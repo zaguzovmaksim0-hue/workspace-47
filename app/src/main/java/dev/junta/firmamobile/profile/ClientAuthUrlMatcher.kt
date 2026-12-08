@@ -1,12 +1,16 @@
 package dev.junta.firmamobile.profile
 
+import dev.junta.firmamobile.browser.PublicBrowserAddress
 import java.net.URI
 import java.net.URLDecoder
 import java.nio.charset.StandardCharsets
 
 internal fun strictClientAuthHttpsUri(raw: String): URI? = runCatching {
     require(raw.length <= CLIENT_AUTH_MAX_URL_CHARS && raw.none(Char::isISOControl))
-    val uri = URI(raw)
+    val parsed = URI(raw)
+    // WebView and browser callbacks can differ only in the spelling of an IDN.
+    // Reuse the browser's round-trip-checked IDNA conversion; do not decode or normalize paths.
+    val uri = if (parsed.host == null) requireNotNull(PublicBrowserAddress.parseNavigation(raw)) else parsed
     require(uri.pinnedHttpsHost() != null)
     require(uri.port == -1 || uri.port in 1..65_535)
     uri
@@ -124,7 +128,8 @@ internal fun ClientAuthPolicy.matchesReturnUrl(uri: URI): Boolean =
     }
 
 internal fun ClientAuthPolicy.matchesReturnUrl(uri: URI, requestUri: URI): Boolean {
-    val requestParameters = parseClientAuthQuery(requestUri.rawQuery ?: return false) ?: return false
+    if (!matchesRequestUrl(requestUri)) return false
+    val requestParameters = requestUri.rawQuery?.let(::parseClientAuthQuery).orEmpty()
     val requestNames = fixedQueryParameters.keys + requiredEphemeralQueryParameters
     return returnUrlConstraints.any { constraint ->
         if (!uri.matchesClientAuthConstraint(constraint)) return@any false

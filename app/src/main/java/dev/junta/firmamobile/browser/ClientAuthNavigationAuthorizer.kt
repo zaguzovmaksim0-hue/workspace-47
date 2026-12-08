@@ -25,6 +25,8 @@ data class AuthorizedClientAuthTarget internal constructor(
     internal val certificateRules: dev.junta.firmamobile.profile.CertificateFilterRules,
     internal val observedAtMonotonicNanos: Long,
     internal val lifetimeNanos: Long,
+    // Continuation changes the destination, never the initial correlation authority.
+    internal val originalRequestUri: URI = target,
 ) {
     internal fun isExpiredOrInvalid(
         nowNanos: Long = MonotonicSecurityTime.nowNanos(),

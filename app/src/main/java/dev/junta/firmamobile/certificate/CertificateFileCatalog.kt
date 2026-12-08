@@ -5,6 +5,7 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.withLock
 
 /** File entries of the catalogue, beside [CertificateRepository] and [KeystoreSigningKeyCatalog]. Selecting an
  * entry stays behind the view model's revocation gate, key-backed entries belong to the keystore catalogue and
@@ -24,8 +25,10 @@ internal class CertificateFileCatalog(
         if (inspected.reference.size == 0L) {
             return@withContext CertificateSelectionResult.Failure(CertificateSelectionErrorCode.DOCUMENT_UNAVAILABLE)
         }
-        val failure = documentAccess.grantAndPersist(uri, store) { store.add(inspected.reference) }
-        if (failure == null) inspected else CertificateSelectionResult.Failure(failure)
+        certificateGrantOwnership.withLock {
+            val failure = documentAccess.grantAndPersist(uri, store) { store.add(inspected.reference) }
+            if (failure == null) inspected else CertificateSelectionResult.Failure(failure)
+        }
     }
 
     /** Removes an inactive file entry, then releases its grant unless another entry still needs it. */
@@ -33,8 +36,13 @@ internal class CertificateFileCatalog(
         check(expected.signingKey == null) { "Key-backed entries belong to the keystore catalogue" }
         // The grant is released only after the removal is durable.
         withContext(ioDispatcher + NonCancellable) {
-            store.remove(expected, onlyIfInactive = true)
-            expected.reference?.let { documentAccess.releaseUnlessReferenced(it.uri, store) }
+            certificateGrantOwnership.withLock {
+                try {
+                    store.remove(expected, onlyIfInactive = true)
+                } finally {
+                    expected.reference?.let { documentAccess.releaseUnlessReferenced(it.uri, store) }
+                }
+            }
         }
     }
 }
