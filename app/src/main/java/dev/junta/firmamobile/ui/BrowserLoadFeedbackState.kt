@@ -50,3 +50,18 @@ internal data class BrowserLoadFeedbackState(
     fun settle(expected: Long = token): BrowserLoadFeedbackState =
         if (expected == token) BrowserLoadFeedbackState(token = token) else this
 }
+
+/** A delayed observation must not offer advice for a replacement page, even inside the same certificate epoch. */
+internal fun BrowserLoadFeedbackState.recoveryFor(
+    expectedToken: Long,
+    epoch: Long,
+    requestMethod: String?,
+    status: Int? = null,
+    network: PortalNetworkCondition = PortalNetworkCondition.NONE,
+): PortalRecoveryFeedback? {
+    if (expectedToken != token || ownerEpoch != epoch) return null
+    val condition = if (network == PortalNetworkCondition.NONE && pending && slow) {
+        PortalNetworkCondition.SLOW
+    } else network
+    return PortalErrorRecoveryPolicy.resolve(status, condition, requestMethod, retryTarget(epoch))
+}
