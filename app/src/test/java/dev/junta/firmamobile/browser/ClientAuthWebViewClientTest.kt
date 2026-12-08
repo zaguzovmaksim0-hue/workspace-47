@@ -8,6 +8,7 @@ import android.net.http.SslError
 import android.os.Looper
 import android.webkit.ClientCertRequest
 import android.webkit.RenderProcessGoneDetail
+import android.webkit.SafeBrowsingResponse
 import android.webkit.SslErrorHandler
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -56,6 +57,65 @@ class ClientAuthWebViewClientTest {
     private val webView = WebView(context)
     private val synthetic = nonExportableSyntheticIdentity()
     private val clock = Clock.fixed(synthetic.identity.summary.validFrom.plusSeconds(60), ZoneOffset.UTC)
+
+    @Test
+    fun safeBrowsingAlwaysRejectsEvenStaleOwnerAndSubframe() {
+        val random = Random(0x5AFE01)
+        repeat(32) {
+            val epoch = AtomicInteger(9)
+            var active = true
+            val client = client(epoch, RecordingCallbacks {}, isActiveWebView = { active })
+            val mainFrame = random.nextBoolean()
+            val stale = random.nextBoolean()
+            if (stale) active = false
+            val response = RecordingSafeBrowsingResponse()
+            client.onSafeBrowsingHit(webView, navigationRequest(TARGET, mainFrame), 1, response)
+            assertEquals(listOf(true), response.backToSafetyReports)
+            assertEquals(0, response.proceeds)
+            assertEquals(0, response.interstitials)
+        }
+    }
+
+    @Test
+    fun sslRevocationSettlesActiveLoadWithoutFabricatingMainFrameError() {
+        val random = Random(0x55103)
+        repeat(24) { index ->
+            val callbacks = RecordingCallbacks {}
+            val client = client(AtomicInteger(9), callbacks)
+            client.admitLoad(webView, TARGET)
+            val staleView = random.nextBoolean()
+            val mainFrame = random.nextBoolean()
+            val failedView = if (staleView) WebView(context) else webView
+            val handler = Shadow.newInstanceOf(SslErrorHandler::class.java)
+            val cert = android.net.http.SslCertificate("CN=synthetic.invalid", "CN=synthetic.invalid", "", "")
+            val url = if (mainFrame) TARGET else "https://example.org/asset/$index"
+            client.onReceivedSslError(failedView, handler, SslError(SslError.SSL_UNTRUSTED, cert, url))
+            assertTrue(shadowOf(handler).wasCancelCalled())
+            assertFalse(shadowOf(handler).wasProceedCalled())
+            val expected = if (mainFrame && !staleView) "failed:SSL_ERROR" else "settled"
+            assertEquals(listOf("admitted:null", expected), callbacks.feedbackEvents)
+            val request = RecordingRequest()
+            client.onReceivedClientCertRequest(webView, request)
+            assertEquals(0, request.proceeds)
+            assertEquals(1, request.ignores)
+            if (staleView) failedView.destroy()
+        }
+    }
+
+    @Test
+    fun interceptedDedicatedPostIsPresentedWithoutRetryAndCannotSurviveRevocation() {
+        val callbacks = RecordingCallbacks {}
+        val client = client(AtomicInteger(9), callbacks)
+        assertEquals(null, interceptOnWorker(client, navigationRequest(TARGET, true, "POST")))
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(listOf("admitted:null"), callbacks.feedbackEvents)
+        callbacks.feedbackEvents.clear()
+        assertEquals(null, interceptOnWorker(client, navigationRequest(RETURN, true, "POST")))
+        client.abandon()
+        shadowOf(Looper.getMainLooper()).idle()
+        assertTrue(callbacks.feedbackEvents.isEmpty())
+    }
+
 
     @Test
     fun initialAuthorizedPageStartDoesNotInvalidateGrantBeforeClientCertificateRequest() {
@@ -1210,6 +1270,16 @@ class ClientAuthWebViewClientTest {
 
     private class RecordingCallbacks(private val onStart: () -> Unit) : BrowserNavigationCallbacks {
         val events = mutableListOf<String>()
+        val feedbackEvents = mutableListOf<String>()
+        override fun onTopLevelLoadAdmitted(retryUrl: String?, redirect: Boolean) {
+            feedbackEvents += "admitted:$retryUrl"
+        }
+        override fun onTopLevelLoadSettled() {
+            feedbackEvents += "settled"
+        }
+        override fun onTopLevelLoadFailed(error: BrowserErrorCode) {
+            feedbackEvents += "failed:${error.name}"
+        }
         var blockedOnLooper: Looper? = null
         override fun openExternal(uri: Uri) = Unit
         override fun openOfficialAutoFirma(uri: Uri) = Unit
@@ -1238,6 +1308,15 @@ class ClientAuthWebViewClientTest {
         override fun stopLoading() {
             stops++
         }
+    }
+
+    private class RecordingSafeBrowsingResponse : SafeBrowsingResponse() {
+        val backToSafetyReports = mutableListOf<Boolean>()
+        var proceeds = 0
+        var interstitials = 0
+        override fun backToSafety(report: Boolean) { backToSafetyReports += report }
+        override fun proceed(report: Boolean) { proceeds++ }
+        override fun showInterstitial(allowReporting: Boolean) { interstitials++ }
     }
 
     private class RecordingRenderProcessGoneDetail : RenderProcessGoneDetail() {

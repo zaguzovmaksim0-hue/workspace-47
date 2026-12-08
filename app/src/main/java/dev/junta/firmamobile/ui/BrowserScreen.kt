@@ -331,7 +331,12 @@ fun BrowserScreen(
     val ifefWarmupController = remember {
         IfefSessionWarmupController(
             scheduleTimeout = { action -> mainHandler.postDelayed(action, WARMUP_TIMEOUT_MS) },
-            loadTarget = { target -> webViewRef.get()?.loadUrl(target) },
+            loadTarget = { target ->
+                webViewRef.get()?.let { view ->
+                    normalClientRef.get()?.admitExplicitNavigation(view, target)
+                    view.loadUrl(target)
+                }
+            },
         )
     }
     val navigationPolicy = remember(selectedServiceId) {
@@ -369,16 +374,40 @@ fun BrowserScreen(
     var suppressEntryAfterFailedSiteClear by remember { mutableStateOf(false) }
     var globalClearResult by remember { mutableStateOf<Boolean?>(null) }
     var clearReloadState by remember { mutableStateOf(ClearReloadRetentionState.IDLE) }
-    fun reserveKnownNavigation(view: WebView?, target: String?) {
+    var loadFeedback by remember { mutableStateOf(BrowserLoadFeedbackState()) }
+    val feedbackToken = loadFeedback.token
+    val feedbackPending = loadFeedback.pending
+    LaunchedEffect(feedbackToken, feedbackPending) {
+        if (feedbackPending) {
+            delay(SLOW_LOAD_HINT_DELAY_MS)
+            loadFeedback = loadFeedback.timeout(feedbackToken)
+        }
+    }
+    fun settleLoadFeedback() {
+        loadFeedback = loadFeedback.retire()
+    }
+
+    // External handoffs can intentionally retain the certificate epoch for their return.
+    // The presentation retry ticket is not part of that authority.
+    fun retireExternalLoadFeedback() {
+        settleLoadFeedback()
+        synchronized(dedicatedOwnerEpoch) {
+            normalClientRef.get()?.retireLoadFeedback()
+        }
+    }
+
+    fun reserveKnownNavigation(view: WebView?, target: String?, retryAsGet: Boolean = true) {
         if (view != null && target != null) {
-            normalClientRef.get()?.admitExplicitNavigation(view, target)
+            val client = normalClientRef.get()
+            if (client != null) client.admitExplicitNavigation(view, target, retryAsGet)
+            else loadFeedback = loadFeedback.begin()
         }
     }
 
     fun reserveBackNavigation(view: WebView?) {
         val history = view?.copyBackForwardList() ?: return
         if (history.currentIndex > 0) {
-            reserveKnownNavigation(view, history.getItemAtIndex(history.currentIndex - 1)?.url)
+            reserveKnownNavigation(view, history.getItemAtIndex(history.currentIndex - 1)?.url, retryAsGet = false)
         }
     }
 
@@ -480,6 +509,8 @@ fun BrowserScreen(
                         }
                         if (result == ClientCertPreferenceClearResult.FAILED) {
                             browserError = BrowserErrorCode.CLIENT_CERT_PREFERENCES
+                            settleLoadFeedback()
+                            pageLoading = false
                         }
                     }
                 }
@@ -837,6 +868,7 @@ fun BrowserScreen(
     }
 
     fun advanceNavigationEpoch(nextUrl: String? = null) {
+        if (nextUrl == null) settleLoadFeedback()
         nativeDocumentGate.invalidate()
         closePopup()
         nativeRetrieval.invalidate()
@@ -857,6 +889,10 @@ fun BrowserScreen(
         synchronized(dedicatedOwnerEpoch) {
             incrementNavigationEpoch(publish = false)
             if (nextUrl == null) clearHiddenClientAuth()
+            if (nextUrl == null) normalClientRef.get()?.retireLoadFeedback()
+        }
+        if (nextUrl != null && loadFeedback.pending) {
+            loadFeedback = loadFeedback.copy(ownerEpoch = navigationEpoch.longValue)
         }
         publishNavigationEpoch(navigationEpoch.longValue)
     }
@@ -957,6 +993,7 @@ fun BrowserScreen(
         advanceNavigationEpoch()
         onCancelSigning(SigningCancelReason.NAVIGATION, null)
         browserError = BrowserErrorCode.CLIENT_CERT_PREFERENCES
+        settleLoadFeedback()
         pageLoading = false
         webViewRecreationEpoch++
     }
@@ -990,6 +1027,7 @@ fun BrowserScreen(
                 if (!isTopOwner(owner) || epoch != navigationEpoch.longValue) return@post
                 if (result == ClientCertPreferenceClearResult.FAILED) {
                     browserError = BrowserErrorCode.CLIENT_CERT_PREFERENCES
+                    settleLoadFeedback()
                     pageLoading = false
                 }
             }
@@ -1037,6 +1075,7 @@ fun BrowserScreen(
                     }
                     if (result == ClientCertPreferenceClearResult.FAILED) {
                         browserError = BrowserErrorCode.CLIENT_CERT_PREFERENCES
+                        settleLoadFeedback()
                         pageLoading = false
                     }
                 }
@@ -1163,6 +1202,7 @@ fun BrowserScreen(
 
                     ClientCertPreferenceClearResult.FAILED -> {
                         browserError = BrowserErrorCode.CLIENT_CERT_PREFERENCES
+                        settleLoadFeedback()
                         pageLoading = false
                     }
 
@@ -1216,6 +1256,7 @@ fun BrowserScreen(
                 ) popupClearLease.complete(preparationGeneration)
                 clientAuthPreparing = false
                 browserError = BrowserErrorCode.CLIENT_CERT_PREFERENCES
+                settleLoadFeedback()
                 pageLoading = false
             },
         )
@@ -1287,9 +1328,13 @@ fun BrowserScreen(
 
             override fun onNavigationBlocked(reason: NavigationBlockReason) {
                 blockedReason = reason
+                settleLoadFeedback()
+                pageLoading = false
             }
 
-            override fun onBrowserError(error: BrowserErrorCode) {
+            override fun onBrowserError(error: BrowserErrorCode) = onBrowserError(error, null)
+
+            override fun onBrowserError(error: BrowserErrorCode, retryGetUrl: String?) {
                 nativeDocumentGate.invalidate()
                 cancelNativePreparation()
                 nativeRetrieval.invalidate()
@@ -1301,6 +1346,8 @@ fun BrowserScreen(
                     interactiveClientAuth.revokeCachedChoice()
                 }
                 browserError = error
+                loadFeedback = loadFeedback.copy(ownerEpoch = navigationEpoch.longValue)
+                    .fail(failedRetryUrl = retryGetUrl)
                 pageLoading = false
             }
 
@@ -1323,6 +1370,7 @@ fun BrowserScreen(
                 advanceNavigationEpoch()
                 onCancelSigning(SigningCancelReason.NAVIGATION, null)
                 browserError = BrowserErrorCode.RENDER_PROCESS_GONE
+                settleLoadFeedback()
                 pageLoading = false
                 webViewRecreationEpoch++
             }
@@ -1343,6 +1391,32 @@ fun BrowserScreen(
                 clearReloadState = clearReloadState.onAdmittedRedirect(url, validatedEntryUrl)
             }
 
+            override fun onTopLevelLoadAdmitted(retryUrl: String?, redirect: Boolean) {
+                loadFeedback = (if (redirect) loadFeedback.redirect(retryUrl) else loadFeedback.begin(retryUrl))
+                    .copy(ownerEpoch = navigationEpoch.longValue)
+                pageLoading = false
+                browserError = null
+                blockedReason = null
+            }
+
+            override fun onTopLevelLoadStarted() = onTopLevelLoadStarted(null)
+
+            override fun onTopLevelLoadStarted(retryGetUrl: String?) {
+                loadFeedback = loadFeedback.started(retryGetUrl).copy(ownerEpoch = navigationEpoch.longValue)
+                pageLoading = false
+            }
+
+            override fun onTopLevelLoadFailed(error: BrowserErrorCode) {
+                browserError = error
+                settleLoadFeedback()
+                pageLoading = false
+            }
+
+            override fun onTopLevelLoadSettled() {
+                settleLoadFeedback()
+                pageLoading = false
+            }
+
             override fun onTopLevelNavigationStarted(url: String) {
                 nativeDocumentGate.invalidate()
                 activePopup?.transport?.invalidateDownloads()
@@ -1358,7 +1432,7 @@ fun BrowserScreen(
                     interactiveClientAuth.onNavigation(
                         webViewRef.get(), navigationEpoch.longValue, navigationEpoch.longValue, url,
                     )
-                    pageLoading = true
+                    pageLoading = false
                     browserError = null
                     blockedReason = null
                     updateClearNoticesOnNavigation(url)
@@ -1370,7 +1444,7 @@ fun BrowserScreen(
                     inPlaceClientAuthHandlerRef.getAndSet(null)?.abandon()
                 }
                 cancelPendingInPlaceClientAuth()
-                pageLoading = true
+                pageLoading = false
                 browserError = null
                 blockedReason = null
                 updateClearNoticesOnNavigation(url)
@@ -1436,6 +1510,7 @@ fun BrowserScreen(
         clientCertPreferenceCoordinator.requestClear { _, result ->
             mainHandler.post {
                 if (!sessionDataClearLease.consume(clearRequest)) return@post
+                settleLoadFeedback()
                 pageLoading = false
                 completeUnboundSessionClear(
                     originCleared,
@@ -1483,6 +1558,7 @@ fun BrowserScreen(
                     if (sessionCleared == SiteClearResult.FAILED) {
                         clientAuthPreparing = false
                         browserError = BrowserErrorCode.CLIENT_CERT_PREFERENCES
+                        settleLoadFeedback()
                         pageLoading = false
                         return@post
                     }
@@ -1499,6 +1575,7 @@ fun BrowserScreen(
                                 onExitBrowser()
                             } else {
                                 browserError = BrowserErrorCode.CLIENT_CERT_PREFERENCES
+                                settleLoadFeedback()
                                 pageLoading = false
                             }
                         }
@@ -1554,10 +1631,15 @@ fun BrowserScreen(
             val epoch = dedicatedOwnerEpoch()
             if (!handoff) incrementNavigationEpoch(publish = false)
             val retiredNormalClient = normalClientRef.getAndSet(null)
-            if (retiredNormalClient != null) retiredNormalClient.clearPendingClientAuth()
+            if (retiredNormalClient != null) {
+                retiredNormalClient.retireLoadFeedback()
+                retiredNormalClient.clearPendingClientAuth()
+            }
             else clientAuthAuthorizer.invalidate()
             epoch
         }
+        settleLoadFeedback()
+        pageLoading = false
         val inPlaceHandler = inPlaceClientAuthHandlerRef.getAndSet(null)
         val dedicatedClient = if (dedicatedWebViewRef.compareAndSet(webView, null)) {
             dedicatedClientRef.getAndSet(null)
@@ -1764,9 +1846,14 @@ fun BrowserScreen(
         resolvedProfileId != null &&
             effectiveTopLevelProfileId != null &&
             resolvedProfileId == effectiveTopLevelProfileId
+    // Synchronous one-shot argument, set only by an explicit Retry click.
+    var explicitRetryUrl: String? = null
     fun reloadBrowser() {
+        val pendingGet = explicitRetryUrl
+        explicitRetryUrl = null
         dismissClearNoticesForExplicitNavigation()
         val retryFailedClear = suppressEntryAfterFailedSiteClear
+        loadFeedback = loadFeedback.retire()
         suppressEntryAfterFailedSiteClear = false
         val leavingClientAuth = clientAuthGrant != null
         if (leavingClientAuth) {
@@ -1782,9 +1869,21 @@ fun BrowserScreen(
         if (!leavingClientAuth) {
             val view = webViewRef.get()
             (view as? TrustedJuntaWebView)?.setDesktopSite(desktopSite)
-            reserveKnownNavigation(view, if (retryFailedClear) validatedEntryUrl else view?.url)
-            if (retryFailedClear) view?.loadUrl(validatedEntryUrl) else view?.reload()
+            val target = view?.url
+            // Reloading a still-displayed previous page is not a retry of a stalled GET.
+            val retryTarget = when {
+                retryFailedClear -> validatedEntryUrl
+                pendingGet != null -> pendingGet
+                target.isNullOrBlank() && popupTransport == null -> validatedEntryUrl
+                else -> null
+            }
+            reserveKnownNavigation(view, retryTarget ?: target, retryAsGet = retryTarget != null)
+            if (retryTarget != null) view?.loadUrl(retryTarget) else view?.reload()
         }
+    }
+    fun retryBrowser() {
+        explicitRetryUrl = loadFeedback.retryTarget(navigationEpoch.longValue)
+        reloadBrowser()
     }
     Box(Modifier.fillMaxSize()) {
     Box(Modifier.fillMaxSize().then(
@@ -1798,7 +1897,7 @@ fun BrowserScreen(
         }?.profile?.displayName,
         certificateOwner = certificateState?.summary?.ownerName ?: stringResource(R.string.browser_no_unlocked_certificate),
         certificateAvailable = certificateState != null,
-        onOpenInBrowser = { webViewRef.get()?.url?.let { onOpenExternal(Uri.parse(it)) } },
+        onOpenInBrowser = { webViewRef.get()?.url?.let { callbacks.openExternal(Uri.parse(it)) } },
         onBack = ::goBack,
         onHome = {
             dismissClearNoticesForExplicitNavigation()
@@ -1868,7 +1967,7 @@ fun BrowserScreen(
                     reserveKnownNavigation(webView, validatedEntryUrl)
                     webView?.loadUrl(validatedEntryUrl)
                 },
-                onFailure = { pageLoading = false },
+                onFailure = { settleLoadFeedback(); pageLoading = false },
             )
         },
         onClearSession = popupFrame?.resetSession ?: ::clearSession,
@@ -1884,14 +1983,15 @@ fun BrowserScreen(
                     siteClearResult = siteClearResult,
                     globalClearResult = globalClearResult,
                     clientAuthPreparing = clientAuthPreparing,
-                    pageLoading = pageLoading,
+                    pageLoading = pageLoading || loadFeedback.pending,
+                    slowLoad = loadFeedback.slow,
                 ),
                 onRecoverClientCertPreferences = { beginClientCertPreferenceRecovery() },
+                onRetrySlowLoad = ::retryBrowser,
                 onRetryBrowserError = {
                     dismissClearNoticesForExplicitNavigation()
                     onCancelSigning(SigningCancelReason.RELOAD, null)
                     browserError = null
-                    pageLoading = true
                     if (clientAuthGrant != null) {
                         val activeStartUrl = selectedServiceId?.let(BuiltInSiteProfiles.runtimeRegistry::profile)
                             ?.startUrl
@@ -1901,12 +2001,8 @@ fun BrowserScreen(
                         clientAuthGrant = null
                         abandonClientAuth()
                         advanceNavigationEpoch()
-                    } else if (suppressEntryAfterFailedSiteClear) {
-                        reloadBrowser()
                     } else {
-                        val view = webViewRef.get()
-                        reserveKnownNavigation(view, view?.url)
-                        view?.reload()
+                        retryBrowser()
                     }
                 },
             )
@@ -2007,11 +2103,8 @@ fun BrowserScreen(
                             close = { window -> if (popupTransport != null && webViewRef.get() === window) onPopupWindowClose() },
                             allowScriptedWindows = true,
                         )
-                        webView.setPageProgressListener { progress ->
-                            webView.post {
-                                if (isTopOwner(webView)) pageLoading = browserPageLoading(progress)
-                            }
-                        }
+                        // WebChromeClient progress carries no navigation identity.
+                        // Only admitted navigation and accepted main-frame callbacks own feedback.
                         val tlsGrant = clientAuthGrant
                         if (tlsGrant == null) {
                             publishWebView(browserWebViewForSigning(webView, dedicated = false))
@@ -2026,9 +2119,11 @@ fun BrowserScreen(
                                 onExternalAppRequest = { owner, target ->
                                     val busy = operationState(nativeRetrieval.hasPending)
                                         .blocks(BrowserAdmission.EXTERNAL_APP)
-                                    !busy && isTopOwner(owner) &&
+                                    val handled = !busy && isTopOwner(owner) &&
                                         lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
                                         currentExternalAppRequest?.invoke(owner, target) == true
+                                    if (handled) retireExternalLoadFeedback()
+                                    handled
                                 },
                                 onNativeAfirmaInvocation = { owner, rawUri, page ->
                                     offerNativeAfirma(owner, rawUri, page) != NativeAfirmaOutcome.Rejected
@@ -2463,11 +2558,13 @@ fun BrowserScreen(
                                         if (isTopOwner(webView)) compatibilityError = true
                                     }
                                 } else {
+                                    client.admitLoad(webView, targetUrl)
                                     webView.loadUrl(targetUrl)
                                 }
                             } else {
                                 try {
                                     if (isEuskadiPostTarget) {
+                                        client.admitLoad(webView, targetUrl)
                                         webView.postUrl(targetUrl, postBody)
                                     } else {
                                         webView.post {
@@ -2484,6 +2581,7 @@ fun BrowserScreen(
                             // contents, preserving POST/opener state. Never load
                             // an inferred URL in place of the real popup.
                             webView.doOnAttach {
+                                if (isTopOwner(webView)) loadFeedback = loadFeedback.begin()
                                 if (!isTopOwner(webView) || !popupTransport.attach(webView)) {
                                     popupTransport.cancel()
                                     mainHandler.post { if (isTopOwner(webView)) onPopupWindowClose() }
@@ -2496,6 +2594,7 @@ fun BrowserScreen(
                                 return@also
                             }
                             val entryTarget = requestedUrl ?: validatedEntryUrl
+                            reserveKnownNavigation(webView, entryTarget)
                             val warmedByIfef = ifefWarmupController
                                 .startIfEligible(entryTarget, navigationEpoch.longValue)
                             if (!warmedByIfef) {
@@ -2518,7 +2617,11 @@ fun BrowserScreen(
             request = request,
             certificateOwner = certificateState?.summary?.ownerName ?: stringResource(R.string.browser_no_unlocked_certificate),
             onDismiss = { pendingRequest = null },
-            onOpenOfficial = { pendingRequest = null; onOpenOfficialAutoFirma(Uri.parse(request.rawUri)) },
+            onOpenOfficial = {
+                pendingRequest = null
+                retireExternalLoadFeedback()
+                onOpenOfficialAutoFirma(Uri.parse(request.rawUri))
+            },
         )
     }
 
@@ -2591,7 +2694,10 @@ fun BrowserScreen(
                 prompt = fallback,
                 onClose = { nativeFallback.dismiss(fallback.token) },
                 onOpenOfficial = {
-                    nativeFallback.consume(fallback.token)?.let { onOpenOfficialAutoFirma(Uri.parse(it)) }
+                    nativeFallback.consume(fallback.token)?.let {
+                        retireExternalLoadFeedback()
+                        onOpenOfficialAutoFirma(Uri.parse(it))
+                    }
                 },
             )
         }

@@ -67,6 +67,7 @@ internal class JuntaNavigationDispatcher(
         } else {
             val upgradedUrl = uri.toString()
             logAllowed(upgradedUrl, "GET")
+            (view.webViewClient as? JuntaWebViewClient)?.admitExplicitNavigation(view, upgradedUrl)
             view.loadUrl(upgradedUrl)
         }
         return true

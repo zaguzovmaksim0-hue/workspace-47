@@ -80,6 +80,7 @@
     <string name="browser_compatibility_error">This phone\'s system browser cannot sign securely. Update Android System WebView from Google Play to enable signing.</string>
     <string name="browser_blank_document_error">The page loaded, but no visible content appeared. Try again or open it in an external browser.</string>
     <string name="browser_network_error">Could not connect to the portal. Check your connection and try again.</string>
+    <string name="browser_slow_load">The portal is taking longer than expected to respond. Check your connection; if you use a VPN, try a server in Spain or turn it off.</string>
     <string name="browser_load_error">Could not load the portal securely.</string>
     <string name="browser_client_cert_preferences_error">Could not prepare a new certificate session. Start the sign-in process again.</string>
     <string name="browser_client_cert_preferences_clearing">Preparing a new certificate session…</string>

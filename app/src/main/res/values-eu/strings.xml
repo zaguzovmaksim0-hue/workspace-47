@@ -80,6 +80,7 @@
     <string name="browser_compatibility_error">Telefono honetako sistemaren nabigatzaileak ezin du modu seguruan sinatu. Eguneratu Android System WebView Google Play-tik sinatu ahal izateko.</string>
     <string name="browser_blank_document_error">Orria kargatu da, baina ez du eduki ikusgarririk erakutsi. Saiatu berriro edo ireki kanpoko nabigatzaile batean.</string>
     <string name="browser_network_error">Ezin izan da atariarekin konektatu. Egiaztatu konexioa eta saiatu berriro.</string>
+    <string name="browser_slow_load">Ataria ohi baino gehiago ari da tardatzen erantzuten. Egiaztatu konexioa; VPN bat erabiltzen baduzu, saiatu Espainiako zerbitzari batekin edo desaktibatu VPN konexioa.</string>
     <string name="browser_load_error">Ezin izan da ataria modu seguruan kargatu.</string>
     <string name="browser_client_cert_preferences_error">Ezin izan da ziurtagiriaren saio berri bat prestatu. Hasi berriro sarbidea.</string>
     <string name="browser_client_cert_preferences_clearing">Ziurtagiriaren saio berri bat prestatzen…</string>

@@ -4,6 +4,8 @@ import android.graphics.Bitmap
 import android.net.Uri
 import android.net.http.SslError
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.SafeBrowsingResponse
 import android.webkit.ClientCertRequest
@@ -37,7 +39,7 @@ enum class BrowserErrorCode {
     BLANK_DOCUMENT,
 }
 
-interface BrowserNavigationCallbacks {
+interface BrowserNavigationCallbacks : BrowserLoadFeedbackCallbacks {
     fun openExternal(uri: Uri)
 
     fun openOfficialAutoFirma(uri: Uri)
@@ -45,8 +47,6 @@ interface BrowserNavigationCallbacks {
     fun onAfirmaRequest(request: AfirmaRequest)
 
     fun onNavigationBlocked(reason: NavigationBlockReason)
-
-    fun onBrowserError(error: BrowserErrorCode)
 
     fun onRenderProcessGone(view: WebView) {
         onBrowserError(BrowserErrorCode.RENDER_PROCESS_GONE)
@@ -59,6 +59,23 @@ interface BrowserNavigationCallbacks {
     fun onTopLevelPageFinished(url: String) = Unit
 
     fun onTopLevelPageCommitted(view: WebView, url: String) = Unit
+}
+
+/** Presentation-only lifecycle; never grants navigation or credential authority. */
+interface BrowserLoadFeedbackCallbacks {
+    fun onBrowserError(error: BrowserErrorCode)
+
+    fun onBrowserError(error: BrowserErrorCode, retryGetUrl: String?) = onBrowserError(error)
+
+    fun onTopLevelLoadAdmitted(retryUrl: String?, redirect: Boolean = false) = Unit
+
+    fun onTopLevelLoadStarted() = Unit
+
+    fun onTopLevelLoadStarted(retryGetUrl: String?) = onTopLevelLoadStarted()
+
+    fun onTopLevelLoadFailed(error: BrowserErrorCode) = Unit
+
+    fun onTopLevelLoadSettled() = Unit
 }
 
 // Existing WebView callback injection seam; the epoch-aware callbacks do not add parameters.
@@ -375,7 +392,8 @@ class JuntaWebViewClient @Suppress("LongParameterList") constructor(
     override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
         if (!isCurrentWebView(view)) return
         val (start, ownership) = authObservation.beginPageStart { epoch ->
-            navigationAttempts.onStart(url, epoch) to selectPageStartGrants(view, url, epoch)
+            val attempt = navigationAttempts.onStart(url, epoch, awaitingEpochRebind = true)
+            attempt to selectPageStartGrants(view, url, epoch)
         }
         val (attempt, grants) = ownership
         recordVeaAuthReturnDiagnostic(logger, url)
@@ -386,12 +404,19 @@ class JuntaWebViewClient @Suppress("LongParameterList") constructor(
             method = UNKNOWN_METHOD,
         )
         try {
+            callbacks.onTopLevelLoadStarted(attempt.retryGetUrl)
             callbacks.onTopLevelNavigationStarted(url)
             callbacks.onTopLevelUrlChanged(url)
         } finally {
+            // Profile changes revoke credential authority but preserve the displayed WebView.
+            // Transfer only this still-owned presentation start, never its revoked TLS grants.
+            if (isCurrentWebView(view)) {
+                synchronized(currentNavigationEpoch) {
+                    navigationAttempts.rebindStartedAttemptEpoch(attempt, currentNavigationEpoch())
+                }
+            }
             val profile = activeProfileId()
             authObservation.finishPageStart(start) { epoch ->
-                navigationAttempts.rebindEpoch(attempt.attemptId, epoch)
                 rebindPageStartGrants(grants, epoch, profile)
                 clientAuthAuthorizer?.onTopLevelPageStarted(url, epoch)
             }
@@ -450,12 +475,10 @@ class JuntaWebViewClient @Suppress("LongParameterList") constructor(
     }
 
     /** A native user navigation owns its known destination even before Chromium emits a start. */
-    internal fun admitExplicitNavigation(view: WebView, url: String) {
-        val entry = authObservation.capture()
-        authObservation.admission.ifCurrent(entry) {
-            if (isCurrentWebView(view)) navigationAttempts.onProvisionalNavigation(url, entry.epoch)
-        }
-    }
+    internal fun admitExplicitNavigation(view: WebView, url: String, retryAsGet: Boolean = true) =
+        navigationAdmission.admitExplicit(url, retryAsGet) { isCurrentWebView(view) }
+
+    internal fun retireLoadFeedback() = navigationAttempts.retireRetryTargets()
 
     internal fun hasPendingClientAuth(): Boolean =
         pendingInPlaceClientAuth.get() != null || preconfirmedInPlaceSource.get() != null
@@ -506,18 +529,18 @@ class JuntaWebViewClient @Suppress("LongParameterList") constructor(
     }
 
     override fun onPageCommitVisible(view: WebView, url: String) {
-        if (isCurrentWebView(view) && view.url == url && observedTopLevelUrl.get() == url) {
-            callbacks.onTopLevelPageCommitted(view, url)
-        }
+        if (isCurrentWebView(view) && view.url == url) navigationAdmission.commit(view, url)
     }
 
     override fun onPageFinished(view: WebView, url: String) {
         if (!isCurrentWebView(view)) return
         val displayedUrl = runCatching { view.url }.getOrNull()
-        val attempt = navigationAttempts.snapshotForFinish(url, currentNavigationEpoch(), displayedUrl) ?: return
+        val attempt = navigationAttempts.snapshotForFinish(url, currentNavigationEpoch(), displayedUrl)
+            ?.takeIf { it.navigationEpoch == currentNavigationEpoch() } ?: return
         observedTopLevelUrl.set(url)
         logger.recordNavigationEvent(DiagnosticEventCode.PAGE_FINISHED, url, null, true, UNKNOWN_METHOD)
         callbacks.onTopLevelUrlChanged(url)
+        if (!attempt.failed) callbacks.onTopLevelLoadSettled()
         callbacks.onTopLevelPageFinished(url)
         OfvirtualPageCompatibility.apply(view, url)
         navigationAttempts.cancelPendingBlankProbe()
@@ -559,8 +582,9 @@ class JuntaWebViewClient @Suppress("LongParameterList") constructor(
                 isMainFrame = true,
                 method = method,
             )
-            authObservation.ifCurrent(observation) {
-                navigationAttempts.onProvisionalNavigation(targetUrl, observation.epoch, explicit = false)
+            navigationAdmission.observeIntercept(entry, observation, targetUrl, method) {
+                isCurrentWebView(view) && navigationPolicy.decide(targetUrl, observedTopLevelUrl.get()) ==
+                    NavigationDecision.AllowInWebView
             }
             val profile = activeProfileId()
             authObservation.ifCurrent(observation) {
@@ -610,10 +634,12 @@ class JuntaWebViewClient @Suppress("LongParameterList") constructor(
             onInteractiveClientAuthSslError(view, failedUrl)
             // Only the observed main document owns the visible page error. A TLS
             // failure in an iframe, image or another resource must not replace it.
-            if (failedUrl != null && failedUrl == observedTopLevelUrl.get() &&
-                navigationAttempts.markFailed(failedUrl, epoch, shown)
-            ) {
-                callbacks.onBrowserError(BrowserErrorCode.SSL_ERROR)
+            val ownsFailedTarget = failedUrl != null &&
+                navigationAttempts.isKnownTlsFailure(failedUrl, observedTopLevelUrl.get(), epoch)
+            if (ownsFailedTarget) {
+                navigationAttempts.recordFailure(checkNotNull(failedUrl), epoch, shown)?.let { failure ->
+                    callbacks.onBrowserError(BrowserErrorCode.SSL_ERROR, failure.retryGetUrl)
+                }
             }
         }
     }
@@ -628,10 +654,8 @@ class JuntaWebViewClient @Suppress("LongParameterList") constructor(
         callback.backToSafety(true)
         if (isCurrentWebView(view)) {
             logger.recordBrowserEvent(DiagnosticEventCode.SAFE_BROWSING_BLOCKED)
-            if (request.isForMainFrame &&
-                failureRecorder.recordNonRetryable(view, request.url.toString())
-            ) {
-                callbacks.onBrowserError(BrowserErrorCode.SAFE_BROWSING)
+            if (request.isForMainFrame) {
+                failureRecorder.reportNonRetryable(view, request, BrowserErrorCode.SAFE_BROWSING, callbacks)
             }
         }
     }
@@ -641,12 +665,14 @@ class JuntaWebViewClient @Suppress("LongParameterList") constructor(
         val shown = runCatching { view.url }.getOrNull()
         if (!request.isForMainFrame || !isCurrentWebView(view)) return
         // Capture and check ownership before mutating either observation or dispatch authority.
-        val observation = failureRecorder.begin(view, failedUrl, shown) ?: return
+        val (observation, failure) = failureRecorder.begin(view, failedUrl, shown) ?: return
         val pending = pendingInPlaceClientAuth.get()
         if (!handlePreTlsTimeoutRetry(view, request, error, observation, pending)) {
             failureRecorder.retirePending(observation, failedUrl, pending)
             logger.recordBrowserEvent(DiagnosticEventCode.NETWORK_ERROR)
-            callbacks.onBrowserError(BrowserErrorCode.NETWORK_ERROR)
+            callbacks.onBrowserError(
+                BrowserErrorCode.NETWORK_ERROR, failure.retryGetUrl.takeIf { request.method == GET_METHOD },
+            )
         }
     }
 
@@ -690,10 +716,8 @@ class JuntaWebViewClient @Suppress("LongParameterList") constructor(
         errorResponse: WebResourceResponse,
     ) {
         val mainFrameHttpError = request.isForMainFrame && errorResponse.statusCode >= HTTP_ERROR_START
-        if (mainFrameHttpError && isCurrentWebView(view) &&
-            failureRecorder.recordNonRetryable(view, request.url.toString())
-        ) {
-            callbacks.onBrowserError(BrowserErrorCode.HTTP_ERROR)
+        if (mainFrameHttpError && isCurrentWebView(view)) {
+            failureRecorder.reportNonRetryable(view, request, BrowserErrorCode.HTTP_ERROR, callbacks)
         }
     }
 
@@ -937,6 +961,17 @@ private class TopLevelNavigationAdmission(
     private val lastRequest: AtomicReference<MainFrameRequest?>,
     private val observedUrl: AtomicReference<String?>,
 ) {
+    fun admitExplicit(url: String, retryAsGet: Boolean, isCurrentView: () -> Boolean) {
+        val entry = guard.capture()
+        guard.admission.ifCurrent(entry) {
+            if (isCurrentView()) {
+                val retryGetUrl = url.takeIf { retryAsGet }
+                attempts.onProvisionalNavigation(url, entry.epoch, retryGetUrl = retryGetUrl)
+                callbacks.onTopLevelLoadAdmitted(retryGetUrl)
+            }
+        }
+    }
+
     fun redirectingRequestUrl(request: NavigationRequest, epoch: Long): String? =
         lastRequest.get()?.takeIf {
             request.isModernMainFrame && request.isRedirect && it.navigationEpoch == epoch
@@ -965,10 +1000,47 @@ private class TopLevelNavigationAdmission(
         }
         if (!handled && admission != null) {
             val admitted = guard.admission.ifCurrent(admission) {
-                attempts.onProvisionalNavigation(request.targetUrl, admission.epoch)
+                attempts.onProvisionalNavigation(
+                    request.targetUrl, admission.epoch, retryGetUrl = request.targetUrl.takeIf { request.modernGet },
+                )
                 true
             } == true
-            if (admitted) notifyLifecycle(request, redirectFromDisplayedDocument)
+            if (admitted) {
+                callbacks.onTopLevelLoadAdmitted(request.targetUrl.takeIf { request.modernGet }, request.isRedirect)
+                notifyLifecycle(request, redirectFromDisplayedDocument)
+            }
+        }
+    }
+
+    fun commit(view: WebView, url: String) {
+        val epoch = guard.capture().epoch
+        val attempt = attempts.snapshotForFinish(url, epoch, view.url) ?: return
+        if (attempt.navigationEpoch != guard.capture().epoch) return
+        if (!attempt.failed) callbacks.onTopLevelLoadSettled()
+        if (observedUrl.get() == url) callbacks.onTopLevelPageCommitted(view, url)
+    }
+
+    // Presentation only. A delayed IO notification cannot reopen a settled load.
+    fun observeIntercept(
+        entry: ClientAuthObservationGuard.Entry,
+        observation: ClientAuthObservationGuard.Snapshot,
+        url: String,
+        method: String,
+        isAllowedCurrentView: () -> Boolean,
+    ) {
+        if (!isAllowedCurrentView()) return
+        val revision = guard.ifCurrent(observation) {
+            attempts.onProvisionalNavigation(
+                url, observation.epoch, explicit = false, isPost = method == "POST",
+                retryGetUrl = url.takeIf { method == "GET" },
+            )
+        } ?: return
+        Handler(Looper.getMainLooper()).post {
+            if (guard.admission.isCurrent(entry) && attempts.presentationRevisionSnapshot == revision &&
+                isAllowedCurrentView()
+            ) {
+                callbacks.onTopLevelLoadAdmitted(url.takeIf { method == "GET" }, redirect = true)
+            }
         }
     }
 
@@ -993,26 +1065,47 @@ private class MainFrameFailureRecorder(
     private val dispatch: ClientAuthObservationGuard.Dispatch<PendingInPlaceClientAuth>,
     private val pending: AtomicReference<PendingInPlaceClientAuth?>,
 ) {
-    fun begin(view: WebView, failedUrl: String, displayedUrl: String?): ClientAuthObservationGuard.Snapshot? =
+    fun begin(
+        view: WebView,
+        failedUrl: String,
+        displayedUrl: String?,
+    ): Pair<ClientAuthObservationGuard.Snapshot, NavigationAttemptTracker.Failure>? =
         synchronized(currentEpoch) {
             val entry = guard.capture()
-            if (ownsClientAuthFailure(view, failedUrl, entry.epoch)) {
+            val alreadyStarted = attempts.currentAttempt?.let {
+                it.hasStarted && it.startedUrl == failedUrl && it.navigationEpoch == entry.epoch
+            } == true
+            val needsIndependentAdmission = attempts.isStaleError(
+                failedUrl, failedUrl, entry.epoch, requireKnownTarget = true,
+            )
+            if (!alreadyStarted && needsIndependentAdmission && ownsClientAuthFailure(view, failedUrl, entry.epoch)) {
                 attempts.onProvisionalNavigation(failedUrl, entry.epoch)
             }
             val eligible = !attempts.isStaleError(failedUrl, displayedUrl, entry.epoch)
             val (snapshot, recorded) = guard.begin(entry, eligible) {
-                attempts.markFailed(failedUrl, entry.epoch, displayedUrl).also {
-                    if (it) dispatch.clear()
-                }
+                attempts.recordFailure(failedUrl, entry.epoch, displayedUrl)?.also { dispatch.clear() }
             }
-            snapshot.takeIf { recorded == true }
+            if (snapshot != null && recorded != null) snapshot to recorded else null
         }
 
-    fun recordNonRetryable(view: WebView, url: String): Boolean {
+    fun reportNonRetryable(
+        view: WebView,
+        request: WebResourceRequest,
+        error: BrowserErrorCode,
+        callbacks: BrowserNavigationCallbacks,
+    ) {
+        val failure = recordNonRetryable(view, request.url.toString()) ?: return
+        val retryGetUrl = failure.retryGetUrl.takeIf {
+            request.method == "GET" && error != BrowserErrorCode.SAFE_BROWSING
+        }
+        callbacks.onBrowserError(error, retryGetUrl)
+    }
+
+    private fun recordNonRetryable(view: WebView, url: String): NavigationAttemptTracker.Failure? {
         val shown = runCatching { view.url }.getOrNull()
-        val observation = begin(view, url, shown) ?: return false
+        val (observation, failure) = begin(view, url, shown) ?: return null
         retirePending(observation, url, pending.get())
-        return true
+        return failure
     }
 
     fun retirePending(
@@ -1033,3 +1126,6 @@ private class MainFrameFailureRecorder(
             sameTarget && !it.authorized.isExpiredOrInvalid()
         }
 }
+
+private fun NavigationAttemptTracker.isKnownTlsFailure(url: String, observed: String?, epoch: Long): Boolean =
+    url == observed || !isStaleError(url, url, epoch, requireKnownTarget = true)

@@ -10,6 +10,78 @@ import org.junit.Test
 
 class NavigationAttemptTrackerTest {
     @Test
+    fun crossProfileStartTransfersOnlyPresentationAfterCredentialInvalidation() {
+        val b = "https://portal.example/idp"
+        for (fail in listOf(false, true)) {
+            var epoch = 7L
+            val tracker = NavigationAttemptTracker()
+            val guard = ClientAuthObservationGuard { epoch }
+            tracker.onProvisionalNavigation(b, epoch, retryGetUrl = b)
+            val (start, attempt) = guard.beginPageStart {
+                tracker.onStart(b, it, awaitingEpochRebind = true)
+            }
+            guard.invalidate { }
+            epoch++
+            assertNull(tracker.onProvisionalNavigation(b, epoch, explicit = false, retryGetUrl = b))
+            tracker.rebindStartedAttemptEpoch(attempt, epoch)
+            guard.finishPageStart(start) { error("Invalidated credential start was restored") }
+            assertEquals(epoch, tracker.currentAttempt?.navigationEpoch)
+            assertNull(tracker.onProvisionalNavigation(b, epoch, explicit = false, retryGetUrl = b))
+            if (fail) {
+                assertEquals(b, tracker.recordFailure(b, epoch, b)?.retryGetUrl)
+            } else {
+                assertEquals(attempt.attemptId, tracker.snapshotForFinish(b, epoch, b)?.attemptId)
+                assertEquals(attempt.attemptId, tracker.snapshotForFinish(b, epoch, b)?.attemptId)
+            }
+        }
+    }
+
+    @Test
+    fun retiredOrReplacedStartCannotTransferEpoch() {
+        val b = "https://portal.example/idp"
+        val c = "https://portal.example/new"
+        for (replace in listOf(false, true)) {
+            val tracker = NavigationAttemptTracker()
+            val started = tracker.onStart(b, 7, awaitingEpochRebind = true)
+            if (replace) tracker.onStart(c, 8) else tracker.retireRetryTargets()
+            tracker.rebindStartedAttemptEpoch(started, 8)
+            assertEquals(if (replace) 8L else 7L, tracker.currentAttempt?.navigationEpoch)
+            assertNull(tracker.snapshotForFinish(b, 8, b))
+            assertNull(tracker.recordFailure(b, 8, b))
+        }
+    }
+
+    @Test
+    fun seededProfileTransfersNeverRestoreRetiredOrReplacedStart() {
+        val random = Random(0xDEC0805)
+        repeat(64) { index ->
+            var epoch = random.nextLong(1, 1000)
+            val tracker = NavigationAttemptTracker()
+            val guard = ClientAuthObservationGuard { epoch }
+            repeat(8) { step ->
+                val b = "https://portal.example/$index/$step"
+                val (start, attempt) = guard.beginPageStart {
+                    tracker.onStart(b, it, awaitingEpochRebind = true)
+                }
+                guard.invalidate { }
+                epoch += random.nextLong(1, 4)
+                val outcome = random.nextInt(3)
+                if (outcome == 1) tracker.retireRetryTargets()
+                if (outcome == 2) tracker.onStart("$b/replacement", epoch)
+                tracker.rebindStartedAttemptEpoch(attempt, epoch)
+                guard.finishPageStart(start) { error("Invalidated credential start was restored") }
+                if (outcome == 0) {
+                    assertNull(tracker.onProvisionalNavigation(b, epoch, explicit = false, retryGetUrl = b))
+                    assertEquals(attempt.attemptId, tracker.snapshotForFinish(b, epoch, b)?.attemptId)
+                } else {
+                    assertNull(tracker.snapshotForFinish(b, epoch, b))
+                    assertNull(tracker.recordFailure(b, epoch, b))
+                }
+            }
+        }
+    }
+
+    @Test
     fun delayedFinishAndErrorFromSupersededNavigationAreIgnoredWhenNewerPageIsDisplayed() {
         val tracker = NavigationAttemptTracker()
         val ws235 = "https://ws235.juntadeandalucia.es/authenticationFacade?action=validateCert"
@@ -72,7 +144,7 @@ class NavigationAttemptTrackerTest {
                 when (random.nextInt(5)) {
                     0 -> {
                         epoch++
-                        val attempt = tracker.onStart(url, epoch)
+                        val attempt = tracker.onStart(url, epoch, awaitingEpochRebind = true)
                         assertTrue(attempt.attemptId > previousAttemptId)
                         previousAttemptId = attempt.attemptId
                         startedUrl?.let(retired::add)
@@ -80,7 +152,7 @@ class NavigationAttemptTrackerTest {
                         startedUrl = url
                         attemptEpoch = epoch
                         failedCurrent = false
-                        tracker.rebindEpoch(attempt.attemptId, epoch)
+                        tracker.rebindStartedAttemptEpoch(attempt, epoch)
                     }
                     1 -> {
                         val displayed = startedUrl ?: url
@@ -232,6 +304,88 @@ class NavigationAttemptTrackerTest {
     }
 
     @Test
+    fun explicitSameUrlReloadRejectsLateCommitFinishAndErrorUntilFreshStart() {
+        val tracker = NavigationAttemptTracker()
+        val a = "https://portal.example/a"
+        val old = tracker.onStart(a, 1)
+        tracker.onProvisionalNavigation(a, 2)
+        assertNull(tracker.snapshotForFinish(a, 2, a))
+        assertTrue(tracker.isStaleFinish(a, a, 2))
+        assertFalse(tracker.markFailed(a, 2, a))
+        assertEquals(old, tracker.currentAttempt)
+        val fresh = tracker.onStart(a, 2)
+        assertTrue(fresh.attemptId > old.attemptId)
+        assertEquals(fresh, tracker.snapshotForFinish(a, 2, a))
+        assertFalse(tracker.isStaleFinish(a, a, 2))
+    }
+
+    @Test
+    fun seededSameUrlReloadWaitsForStartButDistinctProvisionalCanFinish() {
+        val random = Random(0xA694)
+        repeat(100) {
+            val a = "https://portal.example/${random.nextLong()}"
+            val b = "$a/next"
+            val tracker = NavigationAttemptTracker()
+            val old = tracker.onStart(a, 1)
+            val epoch = random.nextLong(1, 3)
+            tracker.onProvisionalNavigation(a, epoch)
+            repeat(random.nextInt(1, 7)) {
+                assertNull(tracker.snapshotForFinish(a, epoch, a))
+                assertFalse(tracker.markFailed(a, epoch, a))
+            }
+            assertEquals(old, tracker.currentAttempt)
+            val fresh = tracker.onStart(a, epoch)
+            assertEquals(fresh, tracker.snapshotForFinish(a, epoch, a))
+            tracker.onProvisionalNavigation(b, epoch)
+            assertEquals(b, tracker.snapshotForFinish(b, epoch, a)?.startedUrl)
+        }
+    }
+
+    @Test
+    fun passivePostAndRedirectTicketsAreRetiredByStartFailureOrNewAdmission() {
+        val tracker = NavigationAttemptTracker()
+        val a = "https://portal.example/a"
+        val b = "https://portal.example/b"
+        tracker.onStart(a, 1)
+        tracker.snapshotForFinish(a, 1, a)
+        val revision = checkNotNull(tracker.onProvisionalNavigation(a, 1, explicit = false, isPost = true))
+        assertNull(tracker.snapshotForFinish(a, 1, a))
+        assertEquals(revision, tracker.presentationRevisionSnapshot)
+        assertNull(tracker.onProvisionalNavigation(a, 1, explicit = false, isPost = true))
+        tracker.onStart(a, 1)
+        assertTrue(revision != tracker.presentationRevisionSnapshot)
+        val next = checkNotNull(tracker.onProvisionalNavigation(b, 1, explicit = false, isPost = false))
+        assertTrue(tracker.markFailed(b, 1, a))
+        assertTrue(next != tracker.presentationRevisionSnapshot)
+        assertNull(tracker.onProvisionalNavigation(a, 1, explicit = false, isPost = true))
+    }
+
+    @Test
+    fun seededPassiveTicketsCannotReviveAfterTerminalOrRetiredTarget() {
+        val random = Random(0xA69404)
+        repeat(120) {
+            val tracker = NavigationAttemptTracker()
+            val a = "https://portal.example/a/${random.nextLong()}"
+            val b = "$a/b"
+            val c = "$a/c"
+            tracker.onStart(a, 1)
+            val revision = checkNotNull(tracker.onProvisionalNavigation(b, 1, explicit = false, isPost = random.nextBoolean()))
+            assertEquals(revision, tracker.presentationRevisionSnapshot)
+            assertNull(tracker.onProvisionalNavigation(b, 1, explicit = false, isPost = random.nextBoolean()))
+            when (random.nextInt(4)) {
+                0 -> tracker.onStart(b, 1)
+                1 -> tracker.markFailed(b, 1, a)
+                2 -> tracker.snapshotForFinish(b, 1, b)
+                else -> tracker.onProvisionalNavigation(c, 1)
+            }
+            assertTrue(revision != tracker.presentationRevisionSnapshot)
+            tracker.onStart(c, 2)
+            assertNull(tracker.onProvisionalNavigation(a, 2, explicit = false, isPost = random.nextBoolean()))
+        }
+    }
+
+
+    @Test
     fun finishBeforeStartPromotesTargetAndRetiresSourceAndAliases() {
         val tracker = NavigationAttemptTracker()
         val a = "https://portal.example/a"
@@ -281,8 +435,8 @@ class NavigationAttemptTrackerTest {
                 tracker.onProvisionalNavigation(b, 1, explicit)
                 tracker.onProvisionalNavigation(c, 1, explicit)
                 assertTrue(tracker.isStaleError(b, b, 1))
-                val started = tracker.onStart(b, 1)
-                tracker.rebindEpoch(started.attemptId, nextEpoch)
+                val started = tracker.onStart(b, 1, awaitingEpochRebind = true)
+                tracker.rebindStartedAttemptEpoch(started, nextEpoch)
                 assertTrue(tracker.isStaleError(a, b, nextEpoch))
                 assertFalse(tracker.markFailed(a, nextEpoch, b))
                 assertFalse(tracker.isStaleError(c, b, nextEpoch))
@@ -316,9 +470,9 @@ class NavigationAttemptTrackerTest {
             assertNotNull(tracker.snapshotForFinish(alias, 1, alias))
             urls.forEach { tracker.onProvisionalNavigation(it, 1, random.nextBoolean()) }
             val startIndex = random.nextInt(urls.lastIndex)
-            val started = tracker.onStart(urls[startIndex], 1)
+            val started = tracker.onStart(urls[startIndex], 1, awaitingEpochRebind = true)
             val epoch = random.nextLong(1, 3)
-            tracker.rebindEpoch(started.attemptId, epoch)
+            tracker.rebindStartedAttemptEpoch(started, epoch)
             val target = urls.last()
             for (stale in (listOf(old, alias) + urls.take(startIndex)).shuffled(random)) {
                 tracker.onProvisionalNavigation(stale, epoch, explicit = false)
@@ -347,6 +501,81 @@ class NavigationAttemptTrackerTest {
         assertTrue(tracker.isStaleError(urls.first(), urls.last(), 1))
         assertTrue(tracker.markFailed(urls.last(), 1, null))
         assertTrue(tracker.retiredDigestSnapshot.all { it.matches(Regex("[0-9a-f]{64}")) })
+    }
+
+    @Test
+    fun consecutivePreStartFailuresAreNotActuallyStartedDocuments() {
+        for (retries in listOf(2, 3)) {
+            val tracker = NavigationAttemptTracker()
+            val a = "https://portal.example/a"
+            val b = "https://portal.example/b"
+            tracker.onStart(a, 1)
+            repeat(retries + 1) { index ->
+                val epoch = index + 2L
+                tracker.onProvisionalNavigation(b, epoch, retryGetUrl = b)
+                assertEquals(b, tracker.recordFailure(b, epoch, a)?.retryGetUrl)
+                assertFalse(checkNotNull(tracker.currentAttempt).hasStarted)
+                assertNull(tracker.currentAttempt?.retryGetUrl)
+                assertTrue(tracker.isStaleError(a, a, epoch))
+            }
+        }
+    }
+
+    @Test
+    fun seededRepeatedPreStartFailuresNeverBecomeFreshStartBarriers() {
+        val random = Random(0xB202601)
+        repeat(120) {
+            val a = "https://portal.example/a/${random.nextLong()}"
+            val b = "$a/b"
+            val tracker = NavigationAttemptTracker()
+            tracker.onStart(a, 1)
+            repeat(random.nextInt(2, 8)) { index ->
+                val epoch = index + 2L
+                val get = random.nextBoolean()
+                tracker.onProvisionalNavigation(b, epoch, retryGetUrl = b.takeIf { get })
+                val failure = checkNotNull(tracker.recordFailure(b, epoch, a))
+                assertEquals(b.takeIf { get }, failure.retryGetUrl)
+                assertFalse(checkNotNull(tracker.currentAttempt).hasStarted)
+            }
+            val fresh = tracker.onStart(b, 20)
+            assertTrue(fresh.hasStarted)
+            tracker.onProvisionalNavigation(b, 21, retryGetUrl = b)
+            assertNull(tracker.recordFailure(b, 21, b))
+            assertNull(tracker.snapshotForFinish(b, 21, b))
+        }
+    }
+
+    @Test
+    fun settledSameUrlPassiveGetAdmitsOnceWithoutRevivingRetiredTargets() {
+        val a = "https://portal.example/a"
+        val b = "https://portal.example/b"
+        val tracker = NavigationAttemptTracker()
+        tracker.onStart(b, 1)
+        tracker.onStart(a, 2)
+        assertNull(tracker.onProvisionalNavigation(a, 2, explicit = false, retryGetUrl = a))
+        tracker.snapshotForFinish(a, 2, a)
+        assertNull(tracker.onProvisionalNavigation(b, 2, explicit = false, retryGetUrl = b))
+        assertNotNull(tracker.onProvisionalNavigation(a, 2, explicit = false, retryGetUrl = a))
+        assertNull(tracker.onProvisionalNavigation(a, 2, explicit = false, retryGetUrl = a))
+        assertNull(tracker.recordFailure(a, 2, a))
+        assertEquals(a, tracker.onStart(a, 2).retryGetUrl)
+        tracker.snapshotForFinish(a, 2, a)
+        assertNull(tracker.currentAttempt?.retryGetUrl)
+    }
+
+    @Test
+    fun observedNonGetClearsPreviouslyAdmittedGetAndInvalidatesQueuedPresentation() {
+        val tracker = NavigationAttemptTracker()
+        val a = "https://portal.example/a"
+        val b = "https://portal.example/b"
+        tracker.onStart(a, 1)
+        val revision = tracker.onProvisionalNavigation(b, 1, explicit = false, retryGetUrl = b)
+        val post = tracker.onProvisionalNavigation(b, 1, explicit = false, isPost = true)
+        assertNotNull(post)
+        assertTrue(revision != post)
+        assertNull(tracker.onProvisionalNavigation(b, 1, explicit = false, retryGetUrl = b))
+        val failure = checkNotNull(tracker.recordFailure(b, 1, a))
+        assertNull(failure.retryGetUrl)
     }
 
 }
