@@ -43,7 +43,7 @@ internal object XsigSyntheticFixtures {
         )
     }
     /** Independent fixture writer: rehash the actual SignedProperties element and sign the new SignedInfo. */
-    fun resign(document: Document, fixture: SyntheticXsig): ByteArray {
+    fun resign(document: Document, fixture: SyntheticXsig, weakReference: Int? = null): ByteArray {
         val ds = NativeSigningXml.DS
         val properties = document.getElementsByTagNameNS(NativeSigningXml.XADES, "SignedProperties").item(0) as Element
         val info = document.getElementsByTagNameNS(ds, "SignedInfo").item(0)
@@ -51,6 +51,20 @@ internal object XsigSyntheticFixtures {
         val digestName = fixture.algorithm.jcaName().substringBefore("with").replace("SHA", "SHA-")
         val digest = MessageDigest.getInstance(digestName).digest(NativeSigningXml.canonical(properties))
         NativeSigningXml.one(ref, ds, "DigestValue").textContent = Base64.getEncoder().encodeToString(digest)
+        weakReference?.let { index ->
+            val refs = NativeSigningXml.children(info).filter { it.localName == "Reference" }
+            val weak = refs[index]
+            val covered = when (index) {
+                0 -> if (fixture.options.packaging == NativeXadesPackaging.ENVELOPED) {
+                    NativeSigningXml.canonical(NativeSigningXml.parse(fixture.payload))
+                } else fixture.payload
+                1 -> NativeSigningXml.canonical(properties)
+                else -> NativeSigningXml.canonical(document.getElementsByTagNameNS(ds, "KeyInfo").item(0))
+            }
+            NativeSigningXml.one(weak, ds, "DigestMethod").setAttribute("Algorithm", ds + "sha1")
+            NativeSigningXml.one(weak, ds, "DigestValue").textContent =
+                Base64.getEncoder().encodeToString(MessageDigest.getInstance("SHA-1").digest(covered))
+        }
         val raw = fixture.identity.withPrivateKey { key ->
             Signature.getInstance(fixture.algorithm.jcaName()).run {
                 initSign(key)

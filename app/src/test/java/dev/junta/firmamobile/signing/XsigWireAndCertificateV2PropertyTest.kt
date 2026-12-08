@@ -49,6 +49,44 @@ class XsigWireAndCertificateV2PropertyTest {
         }
     }
 
+    @Test fun independentlyResignedSha256WithSha1DataOrPropertiesIsInvalid() {
+        val fixture = XsigSyntheticFixtures.sign(NativeXadesPackaging.ENVELOPING, "original".toByteArray())
+        assertWeakReferencesRejected(fixture, listOf(0, 1, 2))
+    }
+
+    @Test fun seededMixedDigestPolicyAcrossKeyTypesAndPackaging() {
+        val random = Random(489012)
+        val rsa = freshSyntheticIdentity()
+        val cases = listOf(
+            SigningAlgorithm.SHA256_WITH_RSA to rsa,
+            SigningAlgorithm.SHA384_WITH_RSA to rsa,
+            SigningAlgorithm.SHA512_WITH_RSA to rsa,
+            SigningAlgorithm.SHA256_WITH_ECDSA to syntheticEcIdentity("secp256r1"),
+            SigningAlgorithm.SHA384_WITH_ECDSA to syntheticEcIdentity("secp384r1"),
+            SigningAlgorithm.SHA512_WITH_ECDSA to syntheticEcIdentity("secp521r1"),
+        )
+        for ((algorithm, identity) in cases.shuffled(random)) {
+            for (packaging in NativeXadesPackaging.values().toList().shuffled(random)) {
+                val data = "<informe>Peña ${random.nextInt()}</informe>".toByteArray()
+                val fixture = XsigSyntheticFixtures.sign(packaging, data, "application/xml", null, algorithm, identity)
+                assertWeakReferencesRejected(fixture, listOf(0, 1, 2).shuffled(random))
+            }
+        }
+    }
+
+    private fun assertWeakReferencesRejected(fixture: SyntheticXsig, indices: List<Int>) {
+        val original = fixture.payload.takeIf { fixture.options.packaging == NativeXadesPackaging.EXTERNALLY_DETACHED }
+        val document = NativeSigningXml.parse(fixture.bytes)
+        XsigSyntheticFixtures.useV2(document)
+        val valid = XsigSyntheticFixtures.resign(document, fixture)
+        assertEquals(XsigCryptographicStatus.VERIFIED, XsigVerifier.verify(valid, original).cryptographicStatus)
+        for (index in indices) {
+            val weak = XsigSyntheticFixtures.resign(NativeSigningXml.parse(valid), fixture, index)
+            assertEquals("${fixture.algorithm} ${fixture.options.packaging} ref=$index",
+                XsigCryptographicStatus.INVALID, XsigVerifier.verify(weak, original).cryptographicStatus)
+        }
+    }
+
     @Test fun resignedV2WithIncorrectCertificateBindingIsStillInvalid() {
         val fixture = XsigSyntheticFixtures.sign(NativeXadesPackaging.ENVELOPING, "original".toByteArray())
         val other = freshSyntheticIdentity()

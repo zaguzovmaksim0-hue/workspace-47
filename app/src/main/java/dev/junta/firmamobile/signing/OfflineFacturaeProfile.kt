@@ -204,6 +204,9 @@ internal object OfflineFacturaeProfile {
             require(refs.size == REFERENCE_COUNT && info == listOf(one(shape.signedInfo, DS, "CanonicalizationMethod"),
                 one(shape.signedInfo, DS, "SignatureMethod")) + refs)
             require(NativeSigningXml.children(one(shape.signedInfo, DS, "SignatureMethod")).isEmpty())
+            // Generic V2 must retain the exact V1 reference digest contract.
+            // Facturae policy fingerprints are independent of SignedInfo reference digests.
+            require(refs.all { algorithm(one(it, DS, "DigestMethod")) == referenceDigestUri(shape.algorithm) })
             val data = refs.first()
             val id = data.getAttribute("Id")
             val format = one(one(shape.properties, XA, "SignedDataObjectProperties"), XA, "DataObjectFormat")
@@ -214,6 +217,16 @@ internal object OfflineFacturaeProfile {
             verifyReference(props, shape.properties)
             verifyReference(key, shape.keyInfo)
             verifyV2Data(document, shape, data, payload, profile)
+        }
+
+        private fun referenceDigestUri(algorithm: SigningAlgorithm): String = when (algorithm) {
+            SigningAlgorithm.SHA1_WITH_RSA -> DS + "sha1"
+            SigningAlgorithm.SHA256_WITH_RSA, SigningAlgorithm.SHA256_WITH_ECDSA ->
+                "http://www.w3.org/2001/04/xmlenc#sha256"
+            SigningAlgorithm.SHA384_WITH_RSA, SigningAlgorithm.SHA384_WITH_ECDSA ->
+                "http://www.w3.org/2001/04/xmldsig-more#sha384"
+            SigningAlgorithm.SHA512_WITH_RSA, SigningAlgorithm.SHA512_WITH_ECDSA ->
+                "http://www.w3.org/2001/04/xmlenc#sha512"
         }
 
         private fun verifyV2Data(

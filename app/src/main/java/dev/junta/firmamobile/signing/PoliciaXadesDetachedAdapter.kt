@@ -6,6 +6,7 @@ import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
 import java.net.URI
+import java.nio.charset.CharacterCodingException
 import java.nio.charset.CodingErrorAction
 import java.security.MessageDigest
 import java.security.Signature
@@ -332,6 +333,9 @@ internal object PoliciaXadesDetachedCodec {
             keyInfoDigest = digest(canonicalize(keyInfo)),
         )
         signature.insertBefore(signedInfo, signatureValue)
+        // Application IDs may repeat, but no generated signature ID may alias any payload ID.
+        listOf(contentId, referenceId, signatureId, signedPropertiesId, keyInfoId,
+            "$signatureStem-SignatureValue", "$signatureStem-QualifyingProperties").forEach { output.findById(it) }
 
         val unsignedDocument = serialize(output)
         require(unsignedDocument.size <= MAX_OUTPUT_BYTES)
@@ -603,16 +607,7 @@ internal object PoliciaXadesDetachedCodec {
     }
 
     private fun Document.findById(id: String): Element =
-        documentElement.walk().single { it.getAttribute(ID) == id }
-
-    private fun Element.walk(): Sequence<Element> = sequence {
-        yield(this@walk)
-        val children = childNodes
-        for (index in 0 until children.length) {
-            val child = children.item(index)
-            if (child is Element) yieldAll(child.walk())
-        }
-    }
+        NativeSigningXml.findId(this, id).also { require(it.getAttribute(ID) == id) }
 
     private fun org.w3c.dom.NodeList.asElementList(): List<Element> =
         (0 until length).mapNotNull { item(it) as? Element }
@@ -626,21 +621,37 @@ internal object PoliciaXadesDetachedCodec {
             .onUnmappableCharacter(CodingErrorAction.REPORT)
             .decode(ByteBuffer.wrap(bytes))
             .toString()
-        require(!decoded.contains("<!DOCTYPE", ignoreCase = true))
+        require(!decoded.contains("<!DOCTYPE", ignoreCase = true) && !decoded.contains("<!ENTITY", ignoreCase = true))
         return secureDocumentBuilderFactory().newDocumentBuilder().parse(ByteArrayInputStream(bytes))
     }
 
     private fun tryParseXml(bytes: ByteArray): Document? {
-        val candidate = AutoFirmaXmlEncoding.decodeCandidate(bytes) ?: return null
+        // Only malformed, undeclared ASCII-compatible input can use the opaque fallback.
+        // Never catch the encoding resolver's explicit security rejections.
+        val candidate = (if (isMalformedUndeclaredPayload(bytes)) null else AutoFirmaXmlEncoding.decodeCandidate(bytes))
+            ?: return null
         // The portal also submits unclosed HTML as opaque bytes. Only XML syntax failure on a
         // non-declared document may select that path; budgets and forbidden declarations still fail.
         return try {
             XsigWireXml.withUtf8(bytes, MAX_INPUT_BYTES) {
-                NativeSigningXml.parse(it, MAX_INPUT_BYTES, preflight = true)
+                NativeSigningXml.parse(it, MAX_INPUT_BYTES, uniqueIds = false, preflight = true)
             }
         } catch (error: SAXParseException) {
             if (AutoFirmaXmlEncoding.hasDeclaration(candidate)) throw error
             null
+        }
+    }
+
+    private fun isMalformedUndeclaredPayload(bytes: ByteArray): Boolean {
+        val sniff = String(bytes, Charsets.ISO_8859_1)
+        require(!sniff.contains("<!DOCTYPE", true) && !sniff.contains("<!ENTITY", true))
+        if (!sniff.trimStart().startsWith('<') || '\u0000' in sniff ||
+            AutoFirmaXmlEncoding.hasDeclaration(sniff)) return false
+        return try {
+            Charsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes))
+            false
+        } catch (_: CharacterCodingException) {
+            true
         }
     }
 

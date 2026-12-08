@@ -151,7 +151,7 @@ internal object XadesDetachedCodec {
         val rsaPublicKey = signingCertificate.publicKey as? RSAPublicKey
             ?: error("RSA certificate required")
         val input = XsigWireXml.withUtf8(data, MAX_INPUT_BYTES) {
-            NativeSigningXml.parse(it, MAX_INPUT_BYTES, preflight = true)
+            NativeSigningXml.parse(it, MAX_INPUT_BYTES, uniqueIds = false, preflight = true)
         }
         val output = newDocument()
         val root = output.createElement(ROOT)
@@ -208,6 +208,9 @@ internal object XadesDetachedCodec {
             keyInfoDigest = digest(canonicalize(keyInfo)),
         )
         signature.insertBefore(signedInfo, signatureValue)
+        // Application IDs may repeat, but no generated signature ID may alias any payload ID.
+        listOf(contentId, referenceId, signatureId, signedPropertiesId, keyInfoId,
+            "$signatureStem-SignatureValue", "$signatureStem-QualifyingProperties").forEach { output.findById(it) }
 
         val unsignedDocument = serialize(output)
         require(unsignedDocument.size <= MAX_OUTPUT_BYTES)
@@ -469,12 +472,7 @@ internal object XadesDetachedCodec {
             .single { it.namespaceURI == DS_NS && it.localName == name }
 
     private fun Document.findById(id: String): Element =
-        documentElement.walkElements().single { it.getAttribute(ID) == id }
-
-    private fun Element.walkElements(): Sequence<Element> = sequence {
-        yield(this@walkElements)
-        childNodes.asSequence().filterIsInstance<Element>().forEach { yieldAll(it.walkElements()) }
-    }
+        NativeSigningXml.findId(this, id).also { require(it.getAttribute(ID) == id) }
 
     private fun org.w3c.dom.NodeList.asSequence(): Sequence<Node> =
         (0 until length).asSequence().map(::item)
