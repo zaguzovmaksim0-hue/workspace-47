@@ -365,7 +365,8 @@ internal class InteractiveClientAuthController<Owner : Any>(
         when {
             !runCatching { hasSupportedClientAuthKeyType(request) }.getOrDefault(false) ->
                 Presentation(null, null, InteractiveClientAuthProblem.UNSUPPORTED_SERVER_KEY_TYPE, currentGeneration())
-            identity == null -> Presentation(null, null, InteractiveClientAuthProblem.NO_CERTIFICATE, currentGeneration())
+            identity == null ->
+                Presentation(null, null, InteractiveClientAuthProblem.NO_CERTIFICATE, currentGeneration())
             else -> certificatePresentation(request, identity)
         }
 
