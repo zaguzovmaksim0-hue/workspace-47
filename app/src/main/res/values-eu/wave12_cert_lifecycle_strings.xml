@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <plurals name="wave12_cert_life_days">
+        <item quantity="one">Egun %1$d geratzen da.</item>
+        <item quantity="other">%1$d egun geratzen dira.</item>
+    </plurals>
+    <string name="wave12_cert_life_renewal">Iraungitze-data: %1$s. Aurretik, galdetu ziurtagiria eman zizun erakundeari nola berritu.</string>
+    <string name="wave12_cert_life_replacement">Iraungitze-data: %1$s. Galdetu ziurtagiria eman zizun erakundeari nola lortu berri bat.</string>
+    <string name="wave12_cert_life_retention">Aukeratu zenbat denboraz erabili nahi duzun ziurtagiria pasahitza berriro sartu gabe.</string>
+    <string name="wave12_cert_life_reminder_on">Abisuak aktibatuta</string>
+    <string name="wave12_cert_life_reminder_off">Abisuak desaktibatuta</string>
+    <string name="wave12_cert_life_reminder_blocked">Abisuak blokeatuta</string>
+    <string name="wave12_cert_life_reminder_schedule">Abisuak ziurtagiria iraungi baino 30 eta 7 egun lehenagorako programatzen dira. Baliteke geroago iristea.</string>
+</resources>

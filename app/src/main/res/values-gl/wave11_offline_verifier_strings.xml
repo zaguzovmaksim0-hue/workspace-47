@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave11_verdict_checked">Integridade comprobada</string>
+    <string name="wave11_verdict_invalid">Erro de integridade</string>
+    <string name="wave11_verdict_action">Precísase o ficheiro orixinal</string>
+    <string name="wave11_verdict_unavailable">Non se puido comprobar a sinatura</string>
+    <string name="wave11_verdict_choose_original">Escoller o ficheiro orixinal</string>
+    <string name="wave11_verdict_show_details">Amosar os detalles desta sinatura</string>
+    <string name="wave11_verdict_hide_details">Agochar os detalles desta sinatura</string>
+    <string name="wave11_verdict_offline_note">A comprobación faise neste dispositivo. Non se consulta se o certificado foi revogado.</string>
+</resources>

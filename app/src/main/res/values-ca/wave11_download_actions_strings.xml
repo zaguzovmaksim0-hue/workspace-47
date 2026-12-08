@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="saved_receipt_title">Document desat</string>
+    <string name="saved_receipt_open">Obre</string>
+    <string name="saved_receipt_share">Comparteix</string>
+    <string name="saved_receipt_return">Torna al portal</string>
+    <string name="saved_receipt_size">Mida: %1$s</string>
+    <string name="saved_receipt_suggested_name">Nom proposat: %1$s</string>
+    <string name="saved_receipt_open_failed">No s’ha pogut obrir el fitxer. Continua desat al lloc que has triat.</string>
+    <string name="saved_receipt_share_failed">No s’ha pogut obrir el menú per compartir. El fitxer continua desat.</string>
+</resources>

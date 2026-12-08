@@ -1,16 +1,17 @@
 package dev.junta.firmamobile.ui.history
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -18,6 +19,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -29,12 +31,12 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import dev.junta.firmamobile.R
 import dev.junta.firmamobile.history.LocalOutcome
-import dev.junta.firmamobile.history.OperationJournalEntry
 import dev.junta.firmamobile.ui.JuntaFieldShape
 import dev.junta.firmamobile.ui.theme.JuntaHairline
 import dev.junta.firmamobile.ui.theme.JuntaInk
@@ -44,39 +46,64 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 
+private const val SHORT_JOURNAL_ROWS = 3
+
 @Composable
 internal fun verificationJournalContent(state: VerificationJournalState, onExport: () -> Unit, onClear: () -> Boolean) {
     var filter by remember { mutableStateOf(VerificationJournalFilter.ALL) }
-    // Revoke consent on export changes even if a fast write is not observed by Compose.
-    var confirmingClear by remember(state.canClear, state.exportStatus) { mutableStateOf(false) }
-    val view = remember(state.snapshot, filter) { presentJournal(state.snapshot, filter) }
-    Column(
-        modifier = Modifier.fillMaxWidth().heightIn(max = 480.dp).verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+    val zone = ZoneId.systemDefault()
+    val list = remember(state.snapshot, filter, zone) { presentJournalList(state.snapshot, filter, zone) }
+    LazyColumn(
+        modifier = Modifier.fillMaxWidth().heightIn(max = 480.dp).testTag("verification-journal-list"),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        journalFilters(filter) { filter = it }
-        journalCount(view)
-        journalActions(state, onExport, onClearRequest = { if (state.canClear) confirmingClear = true })
-        if (confirmingClear && state.canClear) {
-            journalClearConfirmation(
-                onCancel = { confirmingClear = false },
-                onConfirm = {
-                    if (confirmingClear && state.canClear) {
-                        confirmingClear = false
-                        if (onClear()) filter = VerificationJournalFilter.ALL
-                    }
-                },
-            )
+        item(key = "controls", contentType = "controls") {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                journalFilters(filter, list.counts) { filter = it }
+                journalCount(list.view)
+                journalManagement(state, onExport) { if (onClear()) filter = VerificationJournalFilter.ALL }
+                journalScopeAndLimits()
+                if (list.rows.isEmpty()) {
+                    val message = if (list.view.isJournalEmpty) R.string.verification_journal_empty
+                        else R.string.verification_journal_filter_empty
+                    Text(stringResource(message), color = JuntaMutedInk, style = MaterialTheme.typography.bodyMedium)
+                }
+                // Keep a short summary together for accessibility traversal. Never eagerly compose a long journal.
+                if (list.rows.size <= SHORT_JOURNAL_ROWS) {
+                    list.rows.forEach { row -> key(row.entry.sequence) { journalRow(row) } }
+                }
+            }
         }
-        journalExportStatus(state.exportStatus)
-        Text(
-            stringResource(R.string.verification_journal_scope),
-            color = JuntaMutedInk,
-            style = MaterialTheme.typography.bodySmall,
-        )
-        journalEntries(view, onShowAll = { filter = VerificationJournalFilter.ALL })
-        journalLimits()
+        if (list.rows.size > SHORT_JOURNAL_ROWS) {
+            items(list.rows, key = { it.entry.sequence }, contentType = { "operation" }) { journalRow(it) }
+        }
     }
+}
+
+@Composable
+private fun journalManagement(state: VerificationJournalState, onExport: () -> Unit, onClear: () -> Unit) {
+    // A fast export can complete between frames: never carry an old clear confirmation across this change.
+    var confirmingClear by remember(state.canClear, state.exportStatus) { mutableStateOf(false) }
+    journalActions(state, onExport) { if (state.canClear) confirmingClear = true }
+    if (confirmingClear && state.canClear) {
+        journalClearConfirmation(
+            onCancel = { confirmingClear = false },
+            onConfirm = {
+                if (confirmingClear && state.canClear) {
+                    confirmingClear = false
+                    onClear()
+                }
+            },
+        )
+    }
+    journalExportStatus(state.exportStatus)
+}
+
+@Composable
+private fun journalScopeAndLimits() {
+    Text(stringResource(R.string.verification_journal_scope), color = JuntaMutedInk,
+        style = MaterialTheme.typography.bodySmall)
+    journalLimits()
 }
 
 @Composable
@@ -92,64 +119,44 @@ private fun journalExportStatus(status: JournalExportStatus) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun journalEntries(view: VerificationJournalView, onShowAll: () -> Unit) {
-    when {
-        view.isJournalEmpty -> journalEmptyMessage(R.string.verification_journal_empty)
-        view.isFilterEmpty -> {
-            journalEmptyMessage(R.string.verification_journal_filter_empty)
-            TextButton(
-                onClick = onShowAll,
-                modifier = Modifier.heightIn(min = 48.dp).testTag("verification-journal-show-all"),
-            ) { Text(stringResource(R.string.verification_journal_show_all)) }
-        }
-        else -> journalRows(view.rows)
-    }
-}
-
-@Composable
-private fun journalEmptyMessage(resource: Int) {
-    Text(stringResource(resource), color = JuntaMutedInk, style = MaterialTheme.typography.bodyMedium)
-}
-
-@Composable
-private fun journalRows(entries: List<OperationJournalEntry>) {
+private fun journalRow(row: JournalDatedRow) {
     val locale = LocalConfiguration.current.locales[0]
-    val formatter = remember(locale) {
-        DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT)
-            .withLocale(locale)
-            .withZone(ZoneId.systemDefault())
+    val date = remember(locale) { DateTimeFormatter.ofLocalizedDate(FormatStyle.LONG).withLocale(locale) }
+    val time = remember(locale) { DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).withLocale(locale) }
+    row.heading?.let {
+        Text(date.format(it), modifier = Modifier.padding(top = 8.dp).semantics { heading() },
+            color = JuntaInk, style = MaterialTheme.typography.titleSmall)
     }
-    Column(Modifier.fillMaxWidth().border(1.dp, JuntaHairline, JuntaFieldShape)) {
-        entries.forEachIndexed { index, entry ->
-            if (index > 0) HorizontalDivider(color = JuntaHairline)
-            journalRow(entry, formatter)
+    val stamp = when {
+        row.localTime == null -> stringResource(R.string.wave11_journal_unknown_time)
+        row.repeatDate -> stringResource(R.string.wave11_journal_date_time, date.format(row.localTime),
+            time.format(row.localTime))
+        else -> time.format(row.localTime)
+    }
+    Column(
+        modifier = Modifier.fillMaxWidth().testTag("verification-journal-row-${row.entry.sequence}"),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        HorizontalDivider(color = JuntaHairline)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            journalOutcomeIcon(row.entry.outcome)
+            Text(stringResource(R.string.wave11_journal_entry_title, row.entry.sequence),
+                color = JuntaInk, style = MaterialTheme.typography.titleSmall)
+        }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(stringResource(outcomeResource(row.entry.outcome)),
+                color = JuntaInk, style = MaterialTheme.typography.bodyMedium)
+            Text(stamp, color = JuntaMutedInk, style = MaterialTheme.typography.bodySmall)
         }
     }
 }
 
-@Composable
-private fun journalRow(entry: OperationJournalEntry, formatter: DateTimeFormatter) {
-    val outcome = when (entry.outcome) {
-        LocalOutcome.COMPLETED -> R.string.verification_journal_completed
-        LocalOutcome.CANCELLED -> R.string.verification_journal_cancelled
-        LocalOutcome.FAILED -> R.string.verification_journal_failed
-    }
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(12.dp).testTag("verification-journal-row-${entry.sequence}"),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        journalOutcomeIcon(entry.outcome)
-        Text(
-            stringResource(
-                R.string.verification_journal_row, entry.sequence, formatter.format(entry.occurredAt),
-                stringResource(R.string.verification_journal_kind_verify), stringResource(outcome),
-            ),
-            color = JuntaInk,
-            style = MaterialTheme.typography.bodySmall,
-        )
-    }
+private fun outcomeResource(outcome: LocalOutcome) = when (outcome) {
+    LocalOutcome.COMPLETED -> R.string.verification_journal_completed
+    LocalOutcome.CANCELLED -> R.string.verification_journal_cancelled
+    LocalOutcome.FAILED -> R.string.verification_journal_failed
 }
 
 @Composable

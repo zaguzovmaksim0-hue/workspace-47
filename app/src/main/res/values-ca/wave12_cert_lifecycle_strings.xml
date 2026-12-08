@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <plurals name="wave12_cert_life_days">
+        <item quantity="one">Queda %1$d dia natural.</item>
+        <item quantity="other">Queden %1$d dies naturals.</item>
+    </plurals>
+    <string name="wave12_cert_life_renewal">Caduca el %1$s. Abans que caduqui, pregunta a qui te’l va emetre com el pots renovar.</string>
+    <string name="wave12_cert_life_replacement">Va caducar el %1$s. Pregunta a qui te’l va emetre com en pots obtenir un de nou.</string>
+    <string name="wave12_cert_life_retention">Tria quant de temps podràs fer servir el certificat sense tornar a escriure la contrasenya.</string>
+    <string name="wave12_cert_life_reminder_on">Avisos activats</string>
+    <string name="wave12_cert_life_reminder_off">Avisos desactivats</string>
+    <string name="wave12_cert_life_reminder_blocked">Avisos bloquejats</string>
+    <string name="wave12_cert_life_reminder_schedule">Els avisos es programen 30 i 7 dies abans que caduqui el certificat i poden arribar més tard.</string>
+</resources>

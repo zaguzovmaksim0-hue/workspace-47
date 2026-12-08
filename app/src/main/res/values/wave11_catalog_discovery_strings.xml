@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="catalog_discovery_all_regions">Todas las regiones</string>
+    <string name="catalog_discovery_national_only">Solo portales estatales</string>
+    <string name="catalog_discovery_my_region">Mi región y España</string>
+    <string name="catalog_discovery_certificate">Acceso con certificado</string>
+    <string name="catalog_discovery_signature">Firma electrónica</string>
+    <string name="catalog_discovery_empty_hint">Prueba con otro nombre o amplía los filtros.</string>
+    <string name="catalog_discovery_clear_search">Borrar búsqueda</string>
+    <string name="catalog_discovery_clear_filters">Quitar filtros</string>
+</resources>

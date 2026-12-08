@@ -21,9 +21,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import dev.junta.firmamobile.R
-import dev.junta.firmamobile.certificate.CertificateExpirationWindow
 import dev.junta.firmamobile.certificate.CertificateSummary
-import dev.junta.firmamobile.certificate.CertificateValidityStatus
 import dev.junta.firmamobile.ui.theme.JuntaInk
 import dev.junta.firmamobile.ui.theme.JuntaMutedInk
 import java.time.format.DateTimeFormatter
@@ -37,26 +35,10 @@ internal fun CertificateExpirationNotice(
     snapshot: CertificateClockSnapshot,
     modifier: Modifier = Modifier,
 ) {
-    val validity = snapshot.validity(summary)
-    val warning = validity.warning
-    val notYetValid = validity.status == CertificateValidityStatus.NOT_YET_VALID
-    if (warning == null && !notYetValid) return
+    val notice = snapshot.validity(summary).lifecycleNotice() ?: return
     val formatter = DateTimeFormatter.ofPattern("dd/MM/uuuu HH:mm:ss XXX").withZone(snapshot.zone)
-    val timestamp = formatter.format(summary.validUntil)
-    val title = stringResource(when (warning?.window) {
-        CertificateExpirationWindow.WITHIN_THIRTY_DAYS -> R.string.certificate_expiration_soon_title
-        CertificateExpirationWindow.WITHIN_SEVEN_DAYS -> R.string.certificate_expiration_week_title
-        CertificateExpirationWindow.TODAY -> R.string.certificate_expiration_today_title
-        CertificateExpirationWindow.EXPIRED -> R.string.certificate_expiration_expired_title
-        null -> R.string.certificate_validity_not_yet_valid
-    })
-    val days = warning?.daysRemaining?.toInt() ?: 0
-    val copy = when {
-        notYetValid -> stringResource(R.string.certificate_validity_starts_at, formatter.format(summary.validFrom))
-        days > 0 -> pluralStringResource(R.plurals.certificate_expiration_days, days, days, timestamp)
-        else -> stringResource(R.string.certificate_expiration_timestamp_copy, timestamp)
-    }
-    val urgent = warning?.window != CertificateExpirationWindow.WITHIN_THIRTY_DAYS
+    val startsLater = notice == Wave12CertLifecyclePresentation.StartsLater
+    val timestamp = formatter.format(if (startsLater) summary.validFrom else summary.validUntil)
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -67,18 +49,45 @@ internal fun CertificateExpirationNotice(
         verticalAlignment = Alignment.Top,
     ) {
         FirmaLed(
-            state = if (urgent) FirmaLedState.ALERT else FirmaLedState.WARN,
+            state = when (notice) {
+                Wave12CertLifecyclePresentation.Expired -> FirmaLedState.ALERT
+                Wave12CertLifecyclePresentation.StartsLater -> FirmaLedState.OFF
+                else -> FirmaLedState.WARN
+            },
             modifier = Modifier.padding(top = 6.dp),
         )
         Spacer(modifier = Modifier.width(12.dp))
         Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(
-                title,
+                stringResource(notice.titleResource()),
                 modifier = Modifier.semantics { heading() },
                 color = JuntaInk,
                 style = MaterialTheme.typography.titleSmall,
             )
-            Text(copy, color = JuntaMutedInk, style = MaterialTheme.typography.bodySmall)
+            if (notice is Wave12CertLifecyclePresentation.Countdown) Text(
+                pluralStringResource(R.plurals.wave12_cert_life_days, notice.days, notice.days),
+                color = JuntaInk,
+                style = MaterialTheme.typography.titleMedium,
+            )
+            Text(
+                stringResource(notice.detailResource(), timestamp),
+                color = JuntaMutedInk,
+                style = MaterialTheme.typography.bodySmall,
+            )
         }
     }
+}
+
+private fun Wave12CertLifecyclePresentation.titleResource(): Int = when (this) {
+    Wave12CertLifecyclePresentation.StartsLater -> R.string.certificate_validity_not_yet_valid
+    Wave12CertLifecyclePresentation.Expired -> R.string.certificate_expiration_expired_title
+    Wave12CertLifecyclePresentation.Today -> R.string.certificate_expiration_today_title
+    is Wave12CertLifecyclePresentation.Countdown -> if (lastWeek) R.string.certificate_expiration_week_title
+        else R.string.certificate_expiration_soon_title
+}
+
+private fun Wave12CertLifecyclePresentation.detailResource(): Int = when (this) {
+    Wave12CertLifecyclePresentation.StartsLater -> R.string.certificate_validity_starts_at
+    Wave12CertLifecyclePresentation.Expired -> R.string.wave12_cert_life_replacement
+    else -> R.string.wave12_cert_life_renewal
 }

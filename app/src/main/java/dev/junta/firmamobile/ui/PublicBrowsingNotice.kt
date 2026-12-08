@@ -1,6 +1,7 @@
 package dev.junta.firmamobile.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -31,7 +32,8 @@ internal fun PublicBrowsingNotice() {
         modifier = Modifier
             .fillMaxWidth()
             .testTag("public-browsing-notice")
-            .background(MaterialTheme.colorScheme.surfaceVariant, PublicBrowsingNoticeShape)
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh, PublicBrowsingNoticeShape)
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, PublicBrowsingNoticeShape)
             .padding(horizontal = 14.dp, vertical = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.Top,
@@ -47,7 +49,7 @@ internal fun PublicBrowsingNotice() {
                 text = stringResource(R.string.browser_consent_title),
                 modifier = Modifier.semantics { heading() },
                 style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = MaterialTheme.colorScheme.onSurface,
             )
             Text(
                 text = stringResource(R.string.browser_consent_explanation),

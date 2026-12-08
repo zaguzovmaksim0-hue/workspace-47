@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="home_onboarding_export">Gako pribatua duen kopia esportatzean aukeratu zenuen pasahitza beharko duzu.</string>
+    <string name="home_onboarding_browse">Ziurtagiririk gabe, orri publikoak ikus ditzakezu, edo Cl@ve bidez sartu, egoitzak aukera hori ematen badu.</string>
+    <string name="home_recovery_password">Probatu fitxategia esportatzean aukeratu zenuen pasahitza, ez Cl@ve-rena.</string>
+    <string name="home_recovery_export">Ziurtagiria erabiltzen duzun gailuan, esportatu ziurtagiri hori bakarrik, bere gako pribatuarekin.</string>
+    <string name="home_recovery_encryption">Galdetu ziurtagiriaren jaulkitzaileari nola esportatu zure mugikorrean erabil dezakezun kopia.</string>
+    <string name="home_recovery_signing">Aukeratu sinatzeko beste ziurtagiri bat, edo galdetu jaulkitzaileari.</string>
+    <string name="home_recovery_renew">Eskatu ziurtagiria berritzeko jaulkitzaileari, edo aukeratu indarrean dagoen beste ziurtagiri bat.</string>
+    <string name="home_recovery_wait">Egiaztatu mugikorreko data. Zuzena bada, itxaron ziurtagiriaren balioaldia hasi arte.</string>
+    <string name="home_recovery_reselect_file">Aukeratu berriro fitxategia gorde zenuen karpetan.</string>
+    <string name="home_recovery_saved">Zerrendako ziurtagiri bat erabil dezakezu berriro gehitu gabe.</string>
+    <string name="home_recovery_storage">Begiratu mugikorrean tokirik badagoen eta saiatu berriro.</string>
+</resources>

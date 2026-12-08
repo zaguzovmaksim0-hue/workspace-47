@@ -16,8 +16,16 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import dev.junta.firmamobile.R
@@ -31,6 +39,10 @@ internal fun DocumentDownloadScreen(
     Surface(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            if (presentation.saved != null) {
+                SavedReceiptContent(presentation.saved, presentation.fileName, onClose)
+                return@Column
+            }
             Text(stringResource(R.string.document_download_title), style = MaterialTheme.typography.headlineSmall)
             if (plan != null) {
                 Text(presentation.fileName ?: plan.fileName, style = MaterialTheme.typography.titleMedium,
@@ -102,5 +114,37 @@ private fun DownloadActions(
     ) {
         Text(stringResource(if (state == DocumentDownloadState.SAVED) R.string.document_download_done
             else R.string.document_download_cancel))
+    }
+}
+
+@Composable
+private fun SavedReceiptContent(saved: SavedDownloadActions, suggestedName: String?, onClose: () -> Unit) {
+    val context = LocalContext.current
+    var failure by remember(saved) { mutableStateOf<SavedDownloadAction?>(null) }
+    val name = saved.displayName ?: suggestedName?.let { stringResource(R.string.saved_receipt_suggested_name, it) }
+    Text(stringResource(R.string.saved_receipt_title), style = MaterialTheme.typography.headlineSmall,
+        modifier = Modifier.testTag("download-status"))
+    if (name != null) Text(name, style = MaterialTheme.typography.titleMedium,
+        modifier = Modifier.testTag("download-file-name"))
+    val size = android.text.format.Formatter.formatShortFileSize(context, saved.bytes)
+    Text(stringResource(R.string.saved_receipt_size, size))
+    val action: (SavedDownloadAction) -> Unit = { kind ->
+        failure = kind.takeUnless { saved.launch(it, context::startActivity) }
+    }
+    Button(onClick = { action(SavedDownloadAction.OPEN) },
+        modifier = Modifier.fillMaxWidth().testTag("download-open")) {
+        Text(stringResource(R.string.saved_receipt_open))
+    }
+    OutlinedButton(onClick = { action(SavedDownloadAction.SHARE) },
+        modifier = Modifier.fillMaxWidth().testTag("download-share")) {
+        Text(stringResource(R.string.saved_receipt_share))
+    }
+    failure?.let {
+        val message = if (it == SavedDownloadAction.OPEN) R.string.saved_receipt_open_failed
+            else R.string.saved_receipt_share_failed
+        Text(stringResource(message), modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+    }
+    OutlinedButton(onClick = onClose, modifier = Modifier.fillMaxWidth().testTag("download-close")) {
+        Text(stringResource(R.string.saved_receipt_return))
     }
 }

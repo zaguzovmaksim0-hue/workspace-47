@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="saved_receipt_title">Document saved</string>
+    <string name="saved_receipt_open">Open</string>
+    <string name="saved_receipt_share">Share</string>
+    <string name="saved_receipt_return">Return to the portal</string>
+    <string name="saved_receipt_size">Size: %1$s</string>
+    <string name="saved_receipt_suggested_name">Suggested name: %1$s</string>
+    <string name="saved_receipt_open_failed">The file could not be opened. It is still saved where you put it.</string>
+    <string name="saved_receipt_share_failed">The share menu could not be opened. Your file is still saved.</string>
+</resources>

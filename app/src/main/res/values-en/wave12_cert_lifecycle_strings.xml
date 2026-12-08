@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <plurals name="wave12_cert_life_days">
+        <item quantity="one">%1$d day left.</item>
+        <item quantity="other">%1$d days left.</item>
+    </plurals>
+    <string name="wave12_cert_life_renewal">Expires on %1$s. Ask the issuer how to renew it before then.</string>
+    <string name="wave12_cert_life_replacement">Expired on %1$s. Ask the issuer how to get a new certificate.</string>
+    <string name="wave12_cert_life_retention">Choose how long you can use the certificate without entering its password again.</string>
+    <string name="wave12_cert_life_reminder_on">Reminders on</string>
+    <string name="wave12_cert_life_reminder_off">Reminders off</string>
+    <string name="wave12_cert_life_reminder_blocked">Reminders blocked</string>
+    <string name="wave12_cert_life_reminder_schedule">Reminders are scheduled 30 and 7 days before expiry. They may arrive later.</string>
+</resources>

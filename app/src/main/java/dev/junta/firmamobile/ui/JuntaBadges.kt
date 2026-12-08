@@ -100,22 +100,30 @@ internal fun juntaMonogramOf(name: String): String {
     return letters.uppercase().ifEmpty { "·" }
 }
 
+/** Status semantics are separate from the navigation glyph palette. */
+internal fun JuntaTone.statusLedState(): FirmaLedState = when (this) {
+    JuntaTone.MINT -> FirmaLedState.ON
+    JuntaTone.SKY -> FirmaLedState.BUSY
+    JuntaTone.CORAL -> FirmaLedState.ALERT
+    JuntaTone.SAFFRON -> FirmaLedState.WARN
+    JuntaTone.VIOLET, JuntaTone.ROSE -> FirmaLedState.OFF
+}
+
 /** Status line of the device: an LED and its printed label. */
 @Suppress("FunctionNaming")
 @Composable
-internal fun JuntaStatusPill(text: String, tone: JuntaTone, modifier: Modifier = Modifier) {
-    val led = when (tone) {
-        JuntaTone.MINT -> FirmaLedState.ON
-        JuntaTone.SKY -> FirmaLedState.BUSY
-        JuntaTone.CORAL -> FirmaLedState.ALERT
-        else -> FirmaLedState.OFF
-    }
+internal fun JuntaStatusPill(
+    text: String,
+    tone: JuntaTone,
+    modifier: Modifier = Modifier,
+    animate: Boolean = false,
+) {
     Row(
         modifier = modifier,
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(9.dp),
     ) {
-        FirmaLed(state = led)
+        FirmaLed(state = tone.statusLedState(), animate = animate)
         Text(text = text, color = JuntaMutedInk, style = MaterialTheme.typography.bodyMedium)
     }
 }

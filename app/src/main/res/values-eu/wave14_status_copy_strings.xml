@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave14_status_checked">Berrikusita, baina atarian probatu gabe</string>
+    <string name="wave14_status_trial">Probak egiten ari gara</string>
+    <string name="wave14_status_browse">Kontsultetarako; sinadura ez da egiaztatu</string>
+    <string name="wave14_status_sign_fuerteventura">Sinatu eskaera bat Fuerteventurako Kabildoan</string>
+    <string name="wave14_status_sign_gran_canaria">Sinatu eskaera bat Kanaria Handiko Kabildoan</string>
+    <string name="wave14_status_sign_mineco">Sinatu eskaera orokor bat Ekonomia, Merkataritza eta Enpresa Ministerioan</string>
+    <string name="wave14_status_sign_transparencia">Sinatu ziurtagiriarekin Gardentasun Atarian</string>
+    <string name="wave14_status_sign_xunta">Sinatu eskaera orokor bat Galiziako Xuntan</string>
+    <string name="wave14_status_unspecified">Atariak ez du eskaera azaldu. Berrikusi izapidea sinatu aurretik.</string>
+    <string name="wave14_status_cancelled">Eskaera bertan behera utzi da</string>
+    <string name="wave14_status_review">Ezin izan da eskaera egiaztatu. Berrikusi atarian zer sinatuko duzun.</string>
+    <string name="wave14_status_too_large">Eskaera hau handiegia da aplikaziorako. Begiratu atarian sinatzeko zer aukera dauden.</string>
+    <string name="wave14_status_unavailable">Eskaera hau ezin da hemen sinatu. Begiratu atarian sinatzeko zer aukera dauden.</string>
+    <string name="wave14_status_session">Orria edo saioa aldatu da. Begiratu atarian izapidea zertan den.</string>
+    <string name="wave14_status_locked">Desblokeatu ziurtagiria eta berrikusi izapidea atarian.</string>
+    <string name="wave14_status_key">Ezin da ziurtagiri hau erabili sinadura honetarako. Begiratu atariak zer ziurtagiri onartzen dituen.</string>
+    <string name="wave14_status_return">Atarira itzul zaitezke izapidea kontsultatzeko.</string>
+</resources>
