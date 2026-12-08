@@ -35,6 +35,9 @@ internal class NativeAfirmaOperation(
     override val details: AfirmaConsentDetails = run {
         val payload = invocation.payloadCopy()
         try {
+            val visible = invocation.padesOptions?.visiblePlacement?.let {
+                requireNotNull(NativePadesVisibleWidget.resolve(payload, it))
+            }
             AfirmaConsentDetails(
                 sourceOrigin = invocation.sourceOrigin,
                 externalContext = invocation.externalContext,
@@ -54,6 +57,10 @@ internal class NativeAfirmaOperation(
                     MessageDigest.getInstance("SHA-256").digest(payload).joinToString("") { "%02x".format(it) }
                 } else null,
                 requiresExactCertificate = invocation.requiresExactCertificate,
+                visibleSignaturePage = visible?.let { it.pageIndex + 1 },
+                visibleSignaturePosition = invocation.padesOptions?.visiblePlacement?.let {
+                    listOf(it.lowerLeftX, it.lowerLeftY, it.upperRightX, it.upperRightY).joinToString(", ")
+                },
                 providedDigestAlgorithm = invocation.precalculatedHash?.digestName,
                 signaturePolicySummary = (invocation.cadesPolicy ?: invocation.padesOptions?.policy
                     ?: invocation.xadesOptions?.policy)?.let {

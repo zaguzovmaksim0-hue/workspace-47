@@ -2,4 +2,6 @@
 <resources>
     <string name="native_afirma_pdf_cosign">Add a signature to the already signed PDF</string>
     <string name="native_afirma_pdf_prior_signatures">Supported previous signatures will be checked before the new one is added. Checking their integrity does not establish the identity or trust of their certificates. No signature is replaced.</string>
+    <string name="native_afirma_pdf_visible_page">Visible signature on PDF page %1$d.</string>
+    <string name="native_afirma_pdf_visible_position">White stamp with black text: rotated page coordinates in points (left, bottom, right, top): %1$s. It may cover PDF content.</string>
 </resources>

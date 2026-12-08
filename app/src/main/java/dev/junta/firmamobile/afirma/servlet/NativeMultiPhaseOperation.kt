@@ -264,6 +264,8 @@ internal class NativeMultiPhaseOperation(
         require(item.operation != "countersign")
         if (NativePadesOptions.acceptsFormat(item.format)) {
             val options = requireNotNull(NativePadesOptions.parseWithPolicy(item.extraProperties))
+            // Until per-document placement is surfaced in batch review, do not broaden batch consent.
+            require(options.visiblePlacement == null)
             return NativePadesEngine(clock).sign(bytes, identity, algorithm, options, item.operation == "cosign")
         }
         NativeXadesOptions.parse(item.format, item.extraProperties)?.let {

@@ -37,6 +37,8 @@ internal data class AfirmaConsentDetails(
     val batchReview: NativeBatchConsentReview? = null,
     val externalContext: ExternalAfirmaContext? = null,
     val multiPhaseFormat: NativeMultiPhaseFormat? = null,
+    val visibleSignaturePage: Int? = null,
+    val visibleSignaturePosition: String? = null,
 )
 
 internal sealed interface AfirmaResultSummary {

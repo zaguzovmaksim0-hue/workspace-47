@@ -169,6 +169,13 @@ internal fun NativeAfirmaConsentDialog(
                 if (!prompt.details.delegatedSigning && cadesCosign) {
                     Text(stringResource(R.string.native_cades_cosign_notice), Modifier.testTag("native-cades-cosign-notice"))
                 }
+                prompt.details.visibleSignaturePage?.let { page ->
+                    Text(stringResource(R.string.native_afirma_pdf_visible_page, page),
+                        Modifier.testTag("native-afirma-pdf-visible-page"))
+                }
+                prompt.details.visibleSignaturePosition?.let { position ->
+                    Text(stringResource(R.string.native_afirma_pdf_visible_position, position))
+                }
                 prompt.details.signaturePolicySummary?.let { policy ->
                     Text(stringResource(R.string.native_cades_policy_notice, policy), Modifier.testTag("native-cades-policy-notice"))
                 }
