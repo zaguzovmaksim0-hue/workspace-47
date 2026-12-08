@@ -100,8 +100,9 @@ internal class ExternalAfirmaController(
     fun cancel(token: UUID) = consent.cancel(token)
     fun dismiss(token: UUID) {
         if (prompt?.token != token) return
-        consent.dismiss(token)
+        // Publishing dismissal can synchronously admit the next external request.
         owner = null
+        consent.dismiss(token)
     }
     fun tick() { retrieval.tick(); consent.tick() }
     fun onBackground() { retrieval.invalidate(); consent.onBackground(expectedExternalReturn = false) }

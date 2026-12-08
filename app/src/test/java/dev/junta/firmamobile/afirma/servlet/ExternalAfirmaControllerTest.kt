@@ -297,6 +297,35 @@ class ExternalAfirmaControllerTest {
         assertEquals(ExternalAfirmaReceiveResult.UNAVAILABLE, f.controller.receiveResult(f.raw))
     }
 
+    @Test fun dismissalMayImmediatelyPublishANewExternalReviewWithoutLosingItsOwner() {
+        assertReplacementOwnsReview("regression", cancelBeforeDismiss = false)
+    }
+
+    @Test fun seededDismissedExternalTokensNeverOwnTheNextReview() {
+        val random = kotlin.random.Random(2026120904)
+        repeat(12) { index ->
+            assertReplacementOwnsReview("property-$index", cancelBeforeDismiss = random.nextBoolean())
+        }
+    }
+
+    private fun assertReplacementOwnsReview(id: String, cancelBeforeDismiss: Boolean) {
+        val f = Fixture(SELECT.replace("fixture", "$id-first"))
+        f.identity = identity()
+        assertEquals(OFFERED, f.controller.receiveResult(f.raw))
+        val old = checkNotNull(f.prompt).token
+        if (cancelBeforeDismiss) f.controller.cancel(old)
+        f.afterDismiss = { assertEquals(OFFERED, f.controller.receiveResult(SELECT.replace("fixture", "$id-next"))) }
+        f.controller.dismiss(old)
+        val next = checkNotNull(f.prompt).token
+        assertNotEquals(old, next)
+        assertFalse(f.controller.confirm(old))
+        assertEquals(0, f.effects)
+        assertTrue(f.controller.confirm(next))
+        assertFalse(f.controller.confirm(next))
+        assertEquals(1, f.effects)
+        f.controller.close()
+    }
+
     private class Fixture(
         val raw: String = SELECT.replace("fixture", UUID.randomUUID().toString()),
         lease: ExternalAfirmaOwnerLease? = null,
@@ -314,10 +343,14 @@ class ExternalAfirmaControllerTest {
         var serverCancellations = 0
         var beforeUpload: CompletableDeferred<Unit>? = null
         var prompt: AfirmaConsentPrompt? = null
+        var afterDismiss: (() -> Unit)? = null
         val controller = ExternalAfirmaController(
             scope = CoroutineScope(Dispatchers.Unconfined + Job()),
             canRespond = { foreground && !busy && (lease?.valid() ?: true) }, identityProvider = { identityReads++; identity },
-            onPrompt = { prompt = it }, fetchSupport = ExternalAfirmaFetchSupport(monotonicNanos = { now }),
+            onPrompt = {
+                prompt = it
+                if (it == null) afterDismiss.also { afterDismiss = null }?.invoke()
+            }, fetchSupport = ExternalAfirmaFetchSupport(monotonicNanos = { now }),
             prepare = { invocation ->
                 preparations++
                 object : PreparedAfirmaOperation {
