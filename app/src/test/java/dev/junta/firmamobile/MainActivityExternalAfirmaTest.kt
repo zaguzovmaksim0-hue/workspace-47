@@ -224,6 +224,7 @@ class MainActivityExternalAfirmaTest {
     // a bare Activity callback does not change View.hasWindowFocus().
     private fun setWindowFocus(decor: View, focused: Boolean) {
         val info = ReflectionHelpers.getField<Any>(decor, "mAttachInfo")
+        ReflectionHelpers.setField(info, "mWindowVisibility", View.VISIBLE)
         ReflectionHelpers.setField(info, "mHasWindowFocus", focused)
         assertEquals(focused, decor.hasWindowFocus())
         decor.dispatchWindowFocusChanged(focused)
