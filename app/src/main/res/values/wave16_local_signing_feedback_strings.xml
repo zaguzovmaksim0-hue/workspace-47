@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave16_local_picker_caption">firmar\n≤ 512 KiB</string>
+    <string name="wave16_local_limit">Tamaño máximo para la firma local: 512 KiB (524 288 bytes).</string>
+    <string name="wave16_local_too_large">El archivo supera 512 KiB. Elige un archivo más pequeño.</string>
+    <string name="wave16_local_read_failed">No se pudo leer el archivo. Comprueba que se puede abrir y vuelve a elegirlo.</string>
+    <string name="wave16_local_certificate_unavailable">El certificado ya no está disponible. Cierra este diálogo, desbloquea el certificado y vuelve a elegir el archivo.</string>
+    <string name="wave16_local_sign_failed">No se pudo generar o verificar la firma. Vuelve a elegir el archivo e inténtalo de nuevo.</string>
+    <string name="wave16_local_save_failed">No se pudo guardar la firma. Puede quedar un archivo incompleto; elige otra carpeta al volver a intentarlo.</string>
+    <string name="wave16_local_unexpected">No se pudo completar la operación. Cierra el diálogo e inténtalo de nuevo.</string>
+</resources>

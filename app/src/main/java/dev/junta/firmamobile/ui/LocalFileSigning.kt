@@ -30,6 +30,7 @@ import dev.junta.firmamobile.certificate.CertificateSession
 import dev.junta.firmamobile.signing.LocalFileSigningController
 import dev.junta.firmamobile.signing.LocalFileSigningState
 import dev.junta.firmamobile.signing.LocalSaveRetry
+import dev.junta.firmamobile.signing.LocalSigningFailure
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -47,6 +48,8 @@ private class LocalSigningInteraction(private val session: CertificateSession) {
     val controller get() = holder.value
     var ownerGeneration by mutableStateOf<Long?>(null)
         private set
+    var revoked by mutableStateOf(false)
+        private set
     var openToken by mutableStateOf<Long?>(null)
     var saveToken by mutableStateOf<Long?>(null)
     var writing by mutableStateOf(false)
@@ -55,6 +58,7 @@ private class LocalSigningInteraction(private val session: CertificateSession) {
 
     fun begin(): Long {
         val owner = session.currentGeneration()
+        revoked = false
         ownerGeneration = owner
         sourceUri = null
         return controller.begin(owner)
@@ -62,6 +66,14 @@ private class LocalSigningInteraction(private val session: CertificateSession) {
 
     fun close() {
         if (holder.isInitialized()) controller.close()
+        ownerGeneration = null
+        revoked = false
+        sourceUri = null
+    }
+
+    fun invalidateOwner() {
+        if (ownerGeneration == null) return
+        revoked = controller.certificateUnavailable()
         ownerGeneration = null
         sourceUri = null
     }
@@ -103,11 +115,11 @@ private fun localFileSigningAction(session: CertificateSession, unlocked: Boolea
         Unit
     }
     localFileSigningButton(unlocked, flow.pickerPending, choose)
-    if (unlocked && flow.ownerGeneration != null) {
+    if ((unlocked && flow.ownerGeneration != null) || flow.revoked) {
         val state by flow.controller.state.collectAsState()
         localFileSigningDialog(
             state = state,
-            pickerPending = flow.pickerPending,
+            pickerPending = flow.pickerPending || !unlocked,
             actions = LocalSigningDialogActions(
                 confirm = { displayed ->
                     if (!flow.pickerPending && flow.isCurrentOwner()) {
@@ -190,6 +202,7 @@ private fun localFileSigningDialog(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text(stringResource(R.string.local_signing_scope))
+                Text(stringResource(R.string.wave16_local_limit))
                 localFileSigningDetails(state)
                 if (shareFailed) Text(stringResource(R.string.ux_w11_02_share_failed))
                 if (!pickerPending) {
@@ -263,6 +276,7 @@ private fun localFileSigningDetails(state: LocalFileSigningState) {
             Text(stringResource(R.string.local_signing_saved))
             state.destination?.let { Text(stringResource(R.string.local_signing_name, it.name)) }
         }
+        is LocalFileSigningState.Failed -> Text(stringResource(state.reason.messageRes))
         else -> Text(stringResource(when (state) {
             LocalFileSigningState.Loading -> R.string.local_signing_loading
             LocalFileSigningState.Signing -> R.string.local_signing_signing
@@ -271,6 +285,16 @@ private fun localFileSigningDetails(state: LocalFileSigningState) {
         }))
     }
 }
+
+private val LocalSigningFailure.messageRes: Int
+    get() = when (this) {
+        LocalSigningFailure.FileTooLarge -> R.string.wave16_local_too_large
+        LocalSigningFailure.ReadFailed -> R.string.wave16_local_read_failed
+        LocalSigningFailure.CertificateUnavailable -> R.string.wave16_local_certificate_unavailable
+        LocalSigningFailure.SigningFailed -> R.string.wave16_local_sign_failed
+        LocalSigningFailure.SaveFailed -> R.string.wave16_local_save_failed
+        LocalSigningFailure.Unexpected -> R.string.wave16_local_unexpected
+    }
 
 @Composable
 private fun localFileSigningLifetime(
@@ -286,14 +310,14 @@ private fun localFileSigningLifetime(
             session.observeGeneration(generation) {
                 // Never take the controller monitor while the session monitor is held.
                 scope.launch(Dispatchers.Main) {
-                    if (flow.ownerGeneration == generation) flow.close()
+                    if (flow.ownerGeneration == generation) flow.invalidateOwner()
                 }
             }
         }
         onDispose { observer?.close() }
     }
     LaunchedEffect(unlocked) {
-        if (!unlocked) flow.close()
+        if (!unlocked) flow.invalidateOwner()
     }
 }
 
@@ -302,9 +326,11 @@ private fun localFileSigningButton(unlocked: Boolean, pickerPending: Boolean, on
     JuntaToolTile(
         iconRes = R.drawable.ic_ui_signature,
         title = stringResource(R.string.local_signing_title),
-        caption = stringResource(R.string.home_key_sign),
+        caption = stringResource(R.string.wave16_local_picker_caption),
         onClick = onOpen,
-        subtitle = if (unlocked) null else stringResource(R.string.local_signing_unlock),
+        subtitle = stringResource(
+            if (unlocked) R.string.wave16_local_limit else R.string.local_signing_unlock,
+        ),
         enabled = unlocked && !pickerPending,
     )
 }

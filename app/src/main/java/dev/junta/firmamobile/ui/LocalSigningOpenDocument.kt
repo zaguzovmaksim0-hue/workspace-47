@@ -37,11 +37,19 @@ internal fun loadLocalSigningFile(
     uri: Uri,
     fallback: String,
 ) {
-    controller.load(token, localSigningName(context, uri, fallback)) {
+    val size = localSigningSize(context, uri)
+    controller.load(token, localSigningName(context, uri, fallback), size) {
         require(uri.scheme == "content")
         checkNotNull(context.contentResolver.openInputStream(uri))
     }
 }
+
+private fun localSigningSize(context: Context, uri: Uri): Long? = runCatching {
+    require(uri.scheme == "content")
+    context.contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use {
+        if (it.moveToFirst() && !it.isNull(0)) it.getLong(0).takeIf { size -> size >= 0 } else null
+    }
+}.getOrNull()
 
 internal fun saveLocalSigningFile(
     controller: LocalFileSigningController,

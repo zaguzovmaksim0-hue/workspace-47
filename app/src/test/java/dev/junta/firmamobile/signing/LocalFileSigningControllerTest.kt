@@ -103,6 +103,7 @@ class LocalFileSigningControllerTest {
             if (replace) session.unlock(freshSyntheticIdentity()) else session.lock()
             controller.sign(token)
             assertTrue(controller.state.value is LocalFileSigningState.Failed)
+            assertFailure(LocalSigningFailure.CertificateUnavailable)
             controller.save(token) { error("Changed certificate offered for saving") }
         }
     }
@@ -119,6 +120,7 @@ class LocalFileSigningControllerTest {
         broken.load(token, "document") { byteArrayOf(42).inputStream() }
         broken.sign(token)
         assertTrue(broken.state.value is LocalFileSigningState.Failed)
+        assertEquals(LocalSigningFailure.SigningFailed, (broken.state.value as LocalFileSigningState.Failed).reason)
         broken.save(token) { error("Invalid CMS offered for saving") }
         assertTrue(invalidCms.all { it == 0.toByte() })
         assertTrue(checkNotNull(ownedInput).all { it == 0.toByte() })
@@ -169,6 +171,7 @@ class LocalFileSigningControllerTest {
         assertTrue(closed)
         assertEquals(1, discarded)
         assertTrue(controller.state.value is LocalFileSigningState.Failed)
+        assertFailure(LocalSigningFailure.SaveFailed)
         var opened = false
         controller.save(token, discardUnfinished = { discarded++ }) { opened = true; ByteArrayOutputStream() }
         assertFalse(opened)
@@ -329,6 +332,71 @@ class LocalFileSigningControllerTest {
             assertEquals(1, opens)
         }
         controller.close()
+    }
+
+    @Test
+    fun sizeHintAndActualStreamRespectExactBoundary() {
+        for (size in listOf(524_287, 524_288, 524_289)) {
+            for (hint in listOf(null, 0L, size.toLong())) {
+                val token = controller.begin()
+                var opens = 0
+                controller.load(token, "bounded", hint) {
+                    opens++
+                    ByteArray(size).inputStream()
+                }
+                if (size <= 524_288) {
+                    assertEquals(size, (controller.state.value as LocalFileSigningState.Review).document.byteCount)
+                } else {
+                    assertFailure(LocalSigningFailure.FileTooLarge)
+                }
+                assertEquals(if (hint == 524_289L) 0 else 1, opens)
+            }
+        }
+        controller.close()
+    }
+
+    @Test
+    fun staleSizeHintCannotInvalidateCurrentSelectionAndReadErrorIsTyped() {
+        val stale = controller.begin()
+        val current = controller.begin()
+        controller.load(stale, "stale", 524_289L) { error("Stale stream opened") }
+        assertTrue(controller.state.value is LocalFileSigningState.Loading)
+        controller.load(current, "unreadable", null) { throw IOException("provider") }
+        assertFailure(LocalSigningFailure.ReadFailed)
+        controller.close()
+        assertTrue(controller.state.value is LocalFileSigningState.Idle)
+    }
+
+    @Test
+    fun missingCertificateAtLoadAndRevocationAreTyped() {
+        val token = controller.begin()
+        session.lock()
+        controller.load(token, "document") { byteArrayOf(1).inputStream() }
+        assertFailure(LocalSigningFailure.CertificateUnavailable)
+        session.unlock(syntheticIdentity())
+        val next = controller.begin()
+        controller.load(next, "document") { byteArrayOf(2).inputStream() }
+        val review = controller.state.value as LocalFileSigningState.Review
+        assertTrue(controller.certificateUnavailable())
+        assertFailure(LocalSigningFailure.CertificateUnavailable)
+        assertNull(review.document.sha256ForDisplay())
+        controller.sign(next)
+        assertFailure(LocalSigningFailure.CertificateUnavailable)
+        controller.close()
+    }
+
+    @Test
+    fun unexpectedPickerFailureIsTypedAndCancellationClearsIt() {
+        val token = controller.begin()
+        controller.fail(token)
+        assertFailure(LocalSigningFailure.Unexpected)
+        controller.close()
+        controller.fail(token)
+        assertTrue(controller.state.value is LocalFileSigningState.Idle)
+    }
+
+    private fun assertFailure(reason: LocalSigningFailure) {
+        assertEquals(reason, (controller.state.value as LocalFileSigningState.Failed).reason)
     }
 
     private fun ecSession(curve: String): CertificateSession {

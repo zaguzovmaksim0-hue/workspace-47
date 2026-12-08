@@ -13,6 +13,10 @@ import java.util.concurrent.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
+internal enum class LocalSigningFailure {
+    FileTooLarge, ReadFailed, CertificateUnavailable, SigningFailed, SaveFailed, Unexpected,
+}
+
 internal enum class LocalSaveRetry { NONE, CANCELLED, FAILED }
 
 internal data class LocalSigningDestination(val uri: String, val name: String)
@@ -40,7 +44,7 @@ internal sealed interface LocalFileSigningState {
 
         fun revoke() { destination = null }
     }
-    data object Failed : LocalFileSigningState
+    data class Failed(val reason: LocalSigningFailure) : LocalFileSigningState
 }
 
 /** Owns one local selection; no portal request, network, or filesystem staging. */
@@ -68,24 +72,33 @@ internal class LocalFileSigningController(
         return generation
     }
 
-    fun load(token: Long, name: String, open: () -> InputStream) {
+    fun load(token: Long, name: String, sizeHint: Long? = null, open: () -> InputStream) {
         // Claim before I/O: duplicate/reentrant picker deliveries cannot replace their owner.
         synchronized(this) {
             if (token != generation || mutableState.value !is LocalFileSigningState.Loading || loadClaimed) return
             loadClaimed = true
         }
+        if (sizeHint != null && sizeHint > BouncyCastleCadesSigner.MAX_INPUT_BYTES) {
+            fail(token, LocalSigningFailure.FileTooLarge)
+            return
+        }
         val buffer = ByteArray(BouncyCastleCadesSigner.MAX_INPUT_BYTES + 1)
         var loaded: ByteArray? = null
+        var reason = LocalSigningFailure.ReadFailed
         try {
-            checkCurrent(token)
-            val size = open().use { input -> readBounded(input, buffer) { checkCurrent(token) } }
+            checkCurrent(token, currentToken)
+            val size = open().use { input -> readBounded(input, buffer) { checkCurrent(token, currentToken) } }
+            reason = LocalSigningFailure.FileTooLarge
+            require(size <= BouncyCastleCadesSigner.MAX_INPUT_BYTES)
             loaded = buffer.copyOf(size)
+            reason = LocalSigningFailure.CertificateUnavailable
             synchronized(this) {
-                checkCurrent(token)
+                checkCurrent(token, currentToken)
                 check(mutableState.value is LocalFileSigningState.Loading)
                 val snapshot = checkNotNull(session.signingSnapshot())
                 certificate = snapshot
                 check(snapshot.generation == selectionOwner)
+                reason = LocalSigningFailure.Unexpected
                 val bytes = checkNotNull(loaded)
                 val metadata = ActualDocumentMetadata(
                     size,
@@ -100,7 +113,7 @@ internal class LocalFileSigningController(
                 )
             }
         } catch (_: Exception) {
-            fail(token)
+            fail(token, reason)
         } finally {
             buffer.fill(0)
             loaded?.fill(0)
@@ -123,13 +136,13 @@ internal class LocalFileSigningController(
         var ownedSnapshot: CertificateSigningSnapshot? = snapshot
         var generated: LocalSignature? = null
         try {
-            checkCurrent(token)
+            checkCurrent(token, currentToken)
             val identity = checkNotNull(session.revocableIdentityForSigning(snapshot))
             generated = signLocalDetached(bytes, identity, signer, ecSigner)
-            checkCurrent(token)
+            checkCurrent(token, currentToken)
             check(generated.withBytes { OfflineCmsVerifier.verify(it, bytes).status } == OfflineCmsStatus.VERIFIED)
             synchronized(this) {
-                checkCurrent(token)
+                checkCurrent(token, currentToken)
                 checkNotNull(session.identityForSigning(snapshot))
                 signature = generated
                 generated = null
@@ -138,7 +151,7 @@ internal class LocalFileSigningController(
                 mutableState.value = LocalFileSigningState.Ready(token, name)
             }
         } catch (_: Exception) {
-            fail(token)
+            fail(token, session.certificateOr(snapshot, LocalSigningFailure.SigningFailed))
         } finally {
             bytes.fill(0)
             ownedSnapshot?.close()
@@ -185,18 +198,18 @@ internal class LocalFileSigningController(
         var retainSnapshot = false
         var retainSignature = false
         try {
-            checkCurrent(token)
+            checkCurrent(token, currentToken)
             checkNotNull(session.identityForSigning(pending.snapshot))
             open().use { output ->
                 attempted = true
                 writeSignatureChunks(pending.signature, output) {
-                    checkCurrent(token)
+                    checkCurrent(token, currentToken)
                     checkNotNull(session.identityForSigning(pending.snapshot))
                 }
             }
             val saved = destination()
             synchronized(this) {
-                checkCurrent(token)
+                checkCurrent(token, currentToken)
                 checkNotNull(session.identityForSigning(pending.snapshot))
                 val result = LocalFileSigningState.Saved(saved)
                 if (saved != null) {
@@ -222,7 +235,9 @@ internal class LocalFileSigningController(
                 canRetry
             }
             retainSnapshot = retainSignature
-            if (!retainSignature) fail(token)
+            if (!retainSignature) {
+                fail(token, session.certificateOr(pending.snapshot, LocalSigningFailure.SaveFailed))
+            }
         } finally {
             if (!retainSignature) pending.signature.close()
             if (!retainSnapshot) pending.snapshot.close()
@@ -234,7 +249,7 @@ internal class LocalFileSigningController(
         val ready = mutableState.value as? LocalFileSigningState.Ready ?: return
         if (token != generation || ready.token != token) return
         if (session.identityForSigning(checkNotNull(readyCertificate)) == null) {
-            fail(token)
+            fail(token, LocalSigningFailure.CertificateUnavailable)
         } else {
             mutableState.value = LocalFileSigningState.Ready(token, ready.name, retry)
         }
@@ -267,18 +282,34 @@ internal class LocalFileSigningController(
         mutableState.value = LocalFileSigningState.Idle
     }
 
+    private val currentToken: Long
+        get() = synchronized(this) { generation }
+
     @Synchronized
-    private fun checkCurrent(token: Long) {
-        if (token != generation) throw CancellationException()
+    fun certificateUnavailable(): Boolean {
+        val active = mutableState.value !is LocalFileSigningState.Idle &&
+            mutableState.value !is LocalFileSigningState.Saved
+        if (active) fail(generation, LocalSigningFailure.CertificateUnavailable) else close()
+        return active
     }
 
     @Synchronized
-    fun fail(token: Long) {
+    fun fail(token: Long, reason: LocalSigningFailure = LocalSigningFailure.Unexpected) {
         if (token != generation) return
         close()
-        mutableState.value = LocalFileSigningState.Failed
+        mutableState.value = LocalFileSigningState.Failed(reason)
     }
 }
+
+private fun checkCurrent(token: Long, currentToken: Long) {
+    if (token != currentToken) throw CancellationException()
+}
+
+private fun CertificateSession.certificateOr(
+    snapshot: CertificateSigningSnapshot,
+    fallback: LocalSigningFailure,
+): LocalSigningFailure =
+    if (identityForSigning(snapshot) == null) LocalSigningFailure.CertificateUnavailable else fallback
 
 private class LocalSigningCapabilities(private val session: CertificateSession) {
     private var observer: AutoCloseable? = null
@@ -338,7 +369,6 @@ private fun readBounded(input: InputStream, buffer: ByteArray, authorize: () -> 
         check(count > 0)
         size += count
     }
-    require(size <= BouncyCastleCadesSigner.MAX_INPUT_BYTES)
     return size
 }
 
