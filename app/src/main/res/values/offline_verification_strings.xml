@@ -5,7 +5,7 @@
     <string name="offline_verification_scope">Comprobación criptográfica local de CMS/CAdES, PDF/PAdES y algunos formatos XML/XAdES. Se comprueba la integridad y la correspondencia con el certificado incluido, no la identidad ni la confianza o vigencia del certificado. Revocación no comprobada (sin OCSP/CRL). Las fechas declaradas y los sellos de tiempo no se acreditan. No se comprueba la validez jurídica ni todos los perfiles XAdES o PAdES-LTA.</string>
     <string name="offline_verification_limits">Solo archivos locales: PDF hasta 10 MiB, CMS hasta 10 MiB, XML hasta 2 MiB, original hasta 8 MiB. Añade el original si la firma lo necesita; elimínalo para PDF. Hasta 8 firmas PDF. Los perfiles no compatibles no se pueden comprobar por completo.</string>
     <string name="offline_verification_original_hint">Algunas firmas necesitan el archivo original correspondiente. Selecciónalo si se solicita; para PDF, quítalo. Un archivo vacío seleccionado cuenta como contenido. Si el CMS incluye el contenido, no añadas un original.</string>
-    <string name="offline_verification_pick_cms">Seleccionar firma CMS, PDF o XML</string>
+    <string name="offline_verification_pick_cms">Seleccionar firma CMS, PDF o XML (.xsig)</string>
     <string name="offline_verification_cms_selected">Archivo seleccionado</string>
     <string name="offline_verification_cms_missing">Ningún archivo seleccionado</string>
     <string name="offline_verification_pick_original">Seleccionar original opcional</string>

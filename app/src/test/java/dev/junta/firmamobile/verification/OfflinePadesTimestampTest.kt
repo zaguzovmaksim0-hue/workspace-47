@@ -41,6 +41,7 @@ class OfflinePadesTimestampTest {
         assertEquals(OfflineCmsStatus.VERIFIED, result.status)
         assertEquals(1, result.verifiedSigners)
         assertTrue(result.document!!.signatures.single().verified)
+        assertEquals("Synthetic PDF signer", result.document.signatures.single().signer)
         assertFalse(result.document.unsignedChanges)
         assertTrue(result.document.verifiedTrailingTimestampCoverage)
         assertTrue(result.document.signatures.single().laterChanges)
@@ -63,7 +64,7 @@ class OfflinePadesTimestampTest {
             OfflinePadesVerifierTest.signedPdf(signingKey = key, signatureAlgorithm = "SHA256withECDSA"),
             tsa("secp256r1", "SHA256withECDSA"),
         )
-        for (pdf in listOf(rsa, ec)) {
+        for ((pdf, expectedName) in listOf(rsa to "Synthetic PDF signer", ec to "Synthetic PDF EC signer")) {
             val state = workerState(pdf)
             assertEquals(OfflineVerificationOutcome.VERIFIED, state.outcome)
             assertEquals(1, state.verifiedSigners)
@@ -73,6 +74,8 @@ class OfflinePadesTimestampTest {
             val presentation = checkNotNull(OfflineVerificationPresentation.from(state))
             assertEquals(OfflineVerificationOutcome.VERIFIED, presentation.nextStep)
             assertTrue(presentation.positive)
+            assertEquals(expectedName, presentation.document!!.signatures.single().signer)
+            assertTrue(presentation.cmsSigners.isEmpty())
         }
     }
 

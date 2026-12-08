@@ -3,7 +3,7 @@
     <string name="signature_verification_title">Egiaztatu sinadurak konexiorik gabe</string>
     <string name="signature_verification_scope">CMS/CAdES, PDF/PAdES eta XML/XAdES formatu batzuen tokiko egiaztapen kriptografikoa. Osotasuna eta sartutako ziurtagiriarekin bat datorren egiaztatzen da, ez nortasuna, ziurtagiriaren fidagarritasuna edo indarraldia. Ezeztapena ez da egiaztatu (OCSP/CRL gabe). Adierazitako datak eta denbora-zigiluak ez dira egiaztatzen. Ez da balio juridikoa egiaztatzen, ezta XAdES edo PAdES-LTA profil guztiak ere.</string>
     <string name="signature_verification_limits">Tokiko fitxategiak soilik: PDF gehienez 10 MiB, CMS 10 MiB, XML 2 MiB, jatorrizkoa 8 MiB. Gehitu jatorrizkoa sinadurak behar badu; kendu PDFrako. Gehienez 8 PDF sinadura. Onartu gabeko profilak ezin dira osorik egiaztatu.</string>
-    <string name="signature_verification_pick">Hautatu CMS, PDF edo XML sinadura</string>
+    <string name="signature_verification_pick">Hautatu CMS, PDF edo XML (.xsig) sinadura</string>
     <string name="signature_verification_limit_exceeded">Muga gainditu da: PDF 10 MiB, CMS 10 MiB, XML 2 MiB, jatorrizkoa 8 MiB. Osotasuna ez da egiaztatu.</string>
     <string name="signature_verification_unsupported">Formatua edo profila ez da onartzen. Osotasuna ez da egiaztatu.</string>
     <string name="signature_verification_invalid">Osotasuna ez da egiaztatu: sinadura baliogabea, aldatutako edukia edo jatorrizko okerra. PDFrako edo edukia duen CMSrako, kendu aukerako jatorrizkoa.</string>

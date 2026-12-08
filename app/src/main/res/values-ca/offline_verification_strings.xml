@@ -5,7 +5,7 @@
     <string name="offline_verification_scope">Comprovació criptogràfica local de CMS/CAdES, PDF/PAdES i alguns formats XML/XAdES. Es comproven la integritat i la correspondència amb el certificat inclòs, no la identitat ni la confiança o vigència del certificat. Revocació no comprovada (sense OCSP/CRL). No s’acrediten les dates declarades ni els segells de temps. No es comprova la validesa jurídica ni tots els perfils XAdES o PAdES-LTA.</string>
     <string name="offline_verification_limits">Només fitxers locals: PDF fins a 10 MiB, CMS fins a 10 MiB, XML fins a 2 MiB, original fins a 8 MiB. Afegeix l’original si la signatura el necessita; elimina’l per a PDF. Fins a 8 signatures PDF. Els perfils no compatibles no es poden comprovar completament.</string>
     <string name="offline_verification_original_hint">Algunes signatures necessiten el fitxer original corresponent. Selecciona’l si es demana; elimina’l per a PDF. Un fitxer buit seleccionat compta com a contingut. Si el CMS inclou el contingut, no afegeixis un original.</string>
-    <string name="offline_verification_pick_cms">Seleccionar signatura CMS, PDF o XML</string>
+    <string name="offline_verification_pick_cms">Seleccionar signatura CMS, PDF o XML (.xsig)</string>
     <string name="offline_verification_cms_selected">Fitxer seleccionat</string>
     <string name="offline_verification_cms_missing">Cap fitxer seleccionat</string>
     <string name="offline_verification_pick_original">Seleccionar original opcional</string>

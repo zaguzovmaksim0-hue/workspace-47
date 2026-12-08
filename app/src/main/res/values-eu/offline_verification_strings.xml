@@ -5,7 +5,7 @@
     <string name="offline_verification_scope">CMS/CAdES, PDF/PAdES eta XML/XAdES formatu batzuen tokiko egiaztapen kriptografikoa. Osotasuna eta sartutako ziurtagiriarekin bat datorren egiaztatzen da, ez nortasuna, ziurtagiriaren fidagarritasuna edo indarraldia. Ezeztapena ez da egiaztatu (OCSP/CRL gabe). Adierazitako datak eta denbora-zigiluak ez dira egiaztatzen. Ez da balio juridikoa egiaztatzen, ezta XAdES edo PAdES-LTA profil guztiak ere.</string>
     <string name="offline_verification_limits">Tokiko fitxategiak soilik: PDF gehienez 10 MiB, CMS 10 MiB, XML 2 MiB, jatorrizkoa 8 MiB. Gehitu jatorrizkoa sinadurak behar badu; kendu PDFrako. Gehienez 8 PDF sinadura. Onartu gabeko profilak ezin dira osorik egiaztatu.</string>
     <string name="offline_verification_original_hint">Sinadura batzuek dagokien jatorrizko fitxategia behar dute. Hautatu eskatzen denean; kendu PDFrako. Hautatutako fitxategi hutsak eduki gisa balio du. CMSak edukia badu, ez gehitu jatorrizkorik.</string>
-    <string name="offline_verification_pick_cms">Hautatu CMS, PDF edo XML sinadura</string>
+    <string name="offline_verification_pick_cms">Hautatu CMS, PDF edo XML (.xsig) sinadura</string>
     <string name="offline_verification_cms_selected">Fitxategia hautatuta</string>
     <string name="offline_verification_cms_missing">Ez da fitxategirik hautatu</string>
     <string name="offline_verification_pick_original">Aukerako jatorrizkoa hautatu</string>

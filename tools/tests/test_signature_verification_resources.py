@@ -42,6 +42,38 @@ class SignatureVerificationResourcesTest(unittest.TestCase):
                 self.assertIn("XML", strings["signature_verification_pick"])
                 self.assertIn("XML", strings["signature_verification_limits"])
 
+    def test_offline_resources_preserve_format_limits_and_placeholders(self):
+        for filename, picker in (
+            ("offline_verification_strings.xml", "offline_verification_pick_cms"),
+            ("signature_verification_strings.xml", "signature_verification_pick"),
+            ("ui_refresh_strings.xml", "offline_verification_intro"),
+            ("pdf_cosign_strings.xml", None),
+        ):
+            reference = None
+            for locale in LOCALES:
+                with self.subTest(filename=filename, locale=locale):
+                    nodes = list(ET.parse(RES / locale / filename).getroot())
+                    strings = {node.get("name"): node.text for node in nodes}
+                    self.assertEqual(len(nodes), len(strings))
+                    self.assertTrue(all(value and value.strip() for value in strings.values()))
+                    args = {key: sorted(re.findall(r"%\d+\$[ds]", value))
+                            for key, value in strings.items()}
+                    if reference is None:
+                        reference = args
+                    self.assertEqual(reference, args)
+                    if picker:
+                        for token in ("CMS", "PDF", "XML", ".xsig"):
+                            self.assertIn(token, strings[picker])
+                    if filename in ("offline_verification_strings.xml", "signature_verification_strings.xml"):
+                        prefix = filename.removesuffix("_strings.xml")
+                        for suffix in ("limits", "limit_exceeded"):
+                            text = strings[f"{prefix}_{suffix}"]
+                            self.assertEqual(2, text.count("10 MiB"))
+                            self.assertIn("2 MiB", text)
+                            self.assertIn("8 MiB", text)
+                        for token in ("XML/XAdES", "OCSP/CRL", "PAdES-LTA"):
+                            self.assertIn(token, strings[f"{prefix}_scope"])
+
     def test_english_explains_revision_and_trust_boundaries(self):
         strings = {node.get("name"): node.text.lower() for node in ET.parse(
             RES / "values-en/signature_verification_strings.xml").getroot()}

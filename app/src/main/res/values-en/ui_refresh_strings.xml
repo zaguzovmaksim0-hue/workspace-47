@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="legal_version_value">Version %1$s</string>
-    <string name="offline_verification_intro">Check the integrity of a supported CMS, PDF or XML signature on this device without a connection.</string>
+    <string name="offline_verification_intro">Check the integrity of a supported CMS, PDF or XML (.xsig) signature on this device without a connection.</string>
     <string name="more_information_show">More information</string>
     <string name="more_information_hide">Hide information</string>
 </resources>

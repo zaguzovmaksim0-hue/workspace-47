@@ -3,7 +3,7 @@
     <string name="signature_verification_title">Comprovar signatures sense connexió</string>
     <string name="signature_verification_scope">Comprovació criptogràfica local de CMS/CAdES, PDF/PAdES i alguns formats XML/XAdES. Es comproven la integritat i la correspondència amb el certificat inclòs, no la identitat ni la confiança o vigència del certificat. Revocació no comprovada (sense OCSP/CRL). No s’acrediten les dates declarades ni els segells de temps. No es comprova la validesa jurídica ni tots els perfils XAdES o PAdES-LTA.</string>
     <string name="signature_verification_limits">Només fitxers locals: PDF fins a 10 MiB, CMS fins a 10 MiB, XML fins a 2 MiB, original fins a 8 MiB. Afegeix l’original si la signatura el necessita; elimina’l per a PDF. Fins a 8 signatures PDF. Els perfils no compatibles no es poden comprovar completament.</string>
-    <string name="signature_verification_pick">Seleccionar signatura CMS, PDF o XML</string>
+    <string name="signature_verification_pick">Seleccionar signatura CMS, PDF o XML (.xsig)</string>
     <string name="signature_verification_limit_exceeded">Límit superat: PDF 10 MiB, CMS 10 MiB, XML 2 MiB, original 8 MiB. Integritat no comprovada.</string>
     <string name="signature_verification_unsupported">Format o perfil no compatible. Integritat no comprovada.</string>
     <string name="signature_verification_invalid">Integritat no comprovada: signatura invàlida, contingut modificat o original incorrecte. Per a PDF o CMS amb contingut inclòs, elimina l’original opcional.</string>
