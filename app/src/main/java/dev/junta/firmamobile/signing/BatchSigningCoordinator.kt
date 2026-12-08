@@ -31,7 +31,6 @@ internal class BatchSigningCoordinator(
     private val compatibilityStatus: CompatibilityStatus,
     private val profileRegistry: SiteProfileRegistry? = null,
     private val phaseExecutor: BatchPhaseExecutor = BatchPhaseExecutor(),
-    private val maxUsedRequestIds: Int = MAX_USED_REQUEST_IDS,
 ) : AutoCloseable {
     private val mutableState = MutableStateFlow<SigningUiState>(SigningUiState.Idle)
     val state: StateFlow<SigningUiState> = mutableState.asStateFlow()
@@ -41,10 +40,17 @@ internal class BatchSigningCoordinator(
     // A UUID identifies one consent for the entire coordinator lifetime. Never evict
     // a used ID: an arbitrarily late UI callback could otherwise target another operation.
     private val usedRequestIds = mutableSetOf<UUID>()
+    private var maxUsedRequestIds: Int = MAX_USED_REQUEST_IDS
 
     init {
         require(profileDisplayName.isNotBlank())
-        require(maxUsedRequestIds in 1..MAX_USED_REQUEST_IDS)
+    }
+
+    @Synchronized
+    internal fun withMaxUsedRequestIdsForTesting(limit: Int): BatchSigningCoordinator {
+        require(limit in 1..MAX_USED_REQUEST_IDS)
+        maxUsedRequestIds = limit
+        return this
     }
 
     @Synchronized

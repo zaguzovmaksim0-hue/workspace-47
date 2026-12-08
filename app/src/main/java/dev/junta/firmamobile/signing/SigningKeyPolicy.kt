@@ -47,13 +47,15 @@ internal fun SigningAlgorithm.acceptsPrivateKey(key: PrivateKey): Boolean = runC
     }
 }.getOrDefault(false)
 
-/** Only identifiable software RSA/EC keys use bundled BC; opaque handles use delayed JCA selection. */
+/** Software RSAPrivateKey (including non-exportable wrappers exposing modulus/exponent) and
+ * software EC keys use bundled BC without reading key.encoded; opaque hardware handles
+ * (!is RSAPrivateKey, or EC without software format) use delayed JCA provider selection. */
 internal fun signingSignature(
     key: PrivateKey,
     algorithm: String,
     softwareProvider: Provider = BundledBouncyCastle.provider,
 ): Signature =
-    if ((key is RSAPrivateKey || key is ECPrivateKey) && key.format != null) {
+    if (key is RSAPrivateKey || (key is ECPrivateKey && key.format != null)) {
         Signature.getInstance(algorithm, softwareProvider)
     } else Signature.getInstance(algorithm)
 

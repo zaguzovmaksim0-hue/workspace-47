@@ -384,8 +384,7 @@ class BatchSigningCoordinatorTest {
             session, adapter, localSignatureEngine = engine, currentOrigin = { MELILLA_ORIGIN },
             currentNavigationEpoch = { NAVIGATION_EPOCH }, expiryScheduler = expiryScheduler,
             profileDisplayName = "Melilla", compatibilityStatus = CompatibilityStatus.VERIFIED_CONTRACT,
-            maxUsedRequestIds = 1,
-        ).use { bounded ->
+        ).withMaxUsedRequestIdsForTesting(1).use { bounded ->
             val first = RecordingBatchReply(REQUEST_ID, timeline)
             assertEquals(SigningPreparationResult.Ready(REQUEST_ID), bounded.prepare(request(), first))
             assertTrue(bounded.cancel(SigningCancelReason.USER, REQUEST_ID))

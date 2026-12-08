@@ -4,15 +4,17 @@ import java.security.Signature
 import java.security.interfaces.RSAPrivateKey
 import kotlin.random.Random
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SigningKeyPolicyTest {
     @Test
-    fun opaqueRsaInterfaceUsesItsProviderWithoutKeyExport() = OpaqueRsaFixture.useFacade { fixture ->
+    fun opaqueRsaHandleUsesItsProviderWithoutKeyExport() = OpaqueRsaFixture.use { fixture ->
         fixture.identity.withPrivateKey { key ->
-            assertTrue(key is RSAPrivateKey)
+            assertFalse(key is RSAPrivateKey)
             val signature = signingSignature(key, "SHA256withRSA")
             signature.initSign(key)
             assertTrue(signature.provider.name.startsWith("FirmaOpaqueTest-"))
@@ -30,10 +32,33 @@ class SigningKeyPolicyTest {
     }
 
     @Test
+    fun nonExportableSoftwareRsaKeySignsWithBundledBcWithoutReadingEncoded() {
+        val nonExportable = nonExportableSyntheticIdentity()
+        val algorithms = listOf("SHA256withRSA", "SHA384withRSA", "SHA512withRSA")
+        nonExportable.identity.withPrivateKey { key ->
+            assertTrue(key is RSAPrivateKey)
+            assertNull(key.format)
+            for (algorithm in algorithms) {
+                val signature = signingSignature(key, algorithm)
+                assertSame(BundledBouncyCastle.provider, signature.provider)
+                signature.initSign(key)
+                signature.update(byteArrayOf(4, 5, 6))
+                val signed = signature.sign()
+                assertTrue(Signature.getInstance(algorithm).run {
+                    initVerify(nonExportable.identity.certificate.publicKey)
+                    update(byteArrayOf(4, 5, 6))
+                    verify(signed)
+                })
+            }
+        }
+        assertEquals(0, nonExportable.encodedReads.get())
+    }
+
+    @Test
     fun generatedRsaInputsDispatchToOpaqueProviderAndSoftwareKeysStayWithBundledBc() {
         val random = Random(741_112)
         val algorithms = listOf("SHA256withRSA", "SHA384withRSA", "SHA512withRSA")
-        OpaqueRsaFixture.useFacade { fixture ->
+        OpaqueRsaFixture.use { fixture ->
             fixture.identity.withPrivateKey { key ->
                 repeat(24) {
                     val algorithm = algorithms.random(random)
