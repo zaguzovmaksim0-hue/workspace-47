@@ -30,6 +30,7 @@ import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
+import dev.junta.firmamobile.R
 import dev.junta.firmamobile.profile.BuiltInSiteProfiles
 import dev.junta.firmamobile.ui.theme.JuntaFirmaTheme
 import java.net.URI
@@ -111,6 +112,56 @@ class CatalogAddressScreenTest {
         rule.onNodeWithTag("public-web-open-confirm").assertDoesNotExist()
         rule.onNodeWithTag("catalog-address-clear").performClick()
         rule.onNodeWithTag("catalog-address-error", useUnmergedTree = true).assertDoesNotExist()
+        rule.runOnIdle { assertTrue(opened.isEmpty()) }
+    }
+
+    @Test fun liveSearchShowsExampleFriendlyErrorAndClearRestoresSearch() {
+        showCatalog()
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val example = context.getString(R.string.wave12_catalog_address_example, CatalogAddressInput.EXAMPLE_HOST)
+        val clear = rule.onNodeWithTag("catalog-address-clear")
+        rule.onNodeWithText(context.getString(R.string.catalog_search_or_address), useUnmergedTree = true)
+            .assertIsDisplayed()
+        rule.onNodeWithText(example, useUnmergedTree = true).assertIsDisplayed()
+        clear.assertDoesNotExist()
+
+        rule.onNodeWithTag("public-web-address").performTextReplacement("http://portal.example")
+        rule.onNodeWithTag("public-web-open-confirm").performClick()
+        rule.onNodeWithText(context.getString(R.string.wave12_catalog_address_invalid), useUnmergedTree = true)
+            .assertIsDisplayed()
+        clear.assertIsDisplayed().performClick()
+        rule.onNodeWithTag("catalog-address-error", useUnmergedTree = true).assertDoesNotExist()
+        rule.onNodeWithText(example, useUnmergedTree = true).assertIsDisplayed()
+        clear.assertDoesNotExist()
+        rule.onNodeWithTag("catalog-address-paste").assertIsDisplayed()
+        rule.onNodeWithTag("public-web-open-confirm").assertDoesNotExist()
+
+        rule.onNodeWithTag("public-web-address").performTextReplacement("valencia")
+        rule.runOnIdle { assertEquals("valencia", ui.value.searchText) }
+        clear.performClick()
+        rule.runOnIdle {
+            assertEquals("", ui.value.searchText)
+            assertTrue(opened.isEmpty())
+        }
+    }
+
+    @Test fun liveEmptyDraftWithPasteErrorCanBeClearedOrRetried() {
+        showCatalog()
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val example = context.getString(R.string.wave12_catalog_address_example, CatalogAddressInput.EXAMPLE_HOST)
+        val paste = rule.onNodeWithTag("catalog-address-paste")
+        val clear = rule.onNodeWithTag("catalog-address-clear")
+        clipboard().setPrimaryClip(ClipData.newPlainText("synthetic", "https://portal.example/" + "a".repeat(9000)))
+        paste.performClick()
+        rule.onNodeWithText(context.getString(R.string.wave12_catalog_address_too_long), useUnmergedTree = true)
+            .assertIsDisplayed()
+        paste.assertIsDisplayed()
+        clear.assertIsDisplayed().performClick()
+        rule.onNodeWithTag("catalog-address-error", useUnmergedTree = true).assertDoesNotExist()
+        rule.onNodeWithText(example, useUnmergedTree = true).assertIsDisplayed()
+        clear.assertDoesNotExist()
+        rule.onNodeWithTag("public-web-open-confirm").assertDoesNotExist()
+        paste.assertIsDisplayed()
         rule.runOnIdle { assertTrue(opened.isEmpty()) }
     }
 

@@ -816,11 +816,17 @@ private fun CatalogSearchTextField(
                 interactionSource = interaction,
                 isError = isError,
                 placeholder = {
-                    Text(
-                        stringResource(R.string.catalog_search_or_address),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    Column {
+                        Text(
+                            stringResource(R.string.catalog_search_or_address),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            stringResource(R.string.wave12_catalog_address_example, CatalogAddressInput.EXAMPLE_HOST),
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
                 },
                 leadingIcon = {
                     Icon(
@@ -850,7 +856,7 @@ private fun CatalogSearchTextField(
     )
 }
 
-/** Paste is a small graphite key inside the recess; once there is text it gives way to clear. */
+/** Keep paste available for an empty draft, even when an error also needs a clear action. */
 @Suppress("FunctionNaming")
 @Composable
 private fun CatalogSearchFieldActions(
@@ -896,11 +902,11 @@ private fun CatalogSearchFieldActions(
 }
 
 @get:StringRes
-private val CatalogAddressInput.Error.messageRes: Int
+internal val CatalogAddressInput.Error.messageRes: Int
     get() = when (this) {
         CatalogAddressInput.Error.EMPTY -> R.string.catalog_address_required
-        CatalogAddressInput.Error.INVALID -> R.string.catalog_address_invalid
-        CatalogAddressInput.Error.TOO_LONG -> R.string.catalog_address_too_long
+        CatalogAddressInput.Error.INVALID -> R.string.wave12_catalog_address_invalid
+        CatalogAddressInput.Error.TOO_LONG -> R.string.wave12_catalog_address_too_long
         CatalogAddressInput.Error.CLIPBOARD_EMPTY -> R.string.catalog_address_clipboard_empty
     }
 

@@ -102,14 +102,7 @@ private fun AddressGuidance(state: CatalogAddressInput) {
     val host = state.hostPreview
     when {
         error != null -> Text(
-            stringResource(
-                when (error) {
-                    CatalogAddressInput.Error.EMPTY -> R.string.catalog_address_required
-                    CatalogAddressInput.Error.INVALID -> R.string.wave12_catalog_address_invalid
-                    CatalogAddressInput.Error.TOO_LONG -> R.string.wave12_catalog_address_too_long
-                    CatalogAddressInput.Error.CLIPBOARD_EMPTY -> R.string.catalog_address_clipboard_empty
-                },
-            ),
+            stringResource(error.messageRes),
             modifier = Modifier.testTag("catalog-address-error"),
         )
         host != null -> Text(
