@@ -15,6 +15,7 @@ FULL_JOBS = frozenset({
     "Android instrumentation shard 1",
     "Android instrumentation shard 2",
 })
+UNEXPANDED_SHARD = "Android instrumentation shard ${{ matrix.shard }}"
 MAX_AGE = timedelta(hours=48)
 
 
@@ -31,7 +32,7 @@ def index_required_jobs(job_rows):
     matched = {}
     for job in job_rows:
         name = job.get("name")
-        if name in FULL_JOBS:
+        if name in FULL_JOBS or name == UNEXPANDED_SHARD:
             if name in matched:
                 raise ValueError(f"Duplicate required CI job in evidence: {name}")
             matched[name] = job
@@ -58,7 +59,10 @@ def require_evidence(ci, security, sha, jobs_for, now):
         jobs = index_required_jobs(jobs_for(run))
         # A cancelled/failed run can also have skipped jobs. It is not proof that
         # the maintainer opted out; never fall back past such a newer attempt.
-        if (run["event"] == "workflow_dispatch" and green(run) and AGGREGATE_JOBS <= jobs.keys()
+        # GitHub can omit an unexpanded matrix or return its literal placeholder.
+        # A partial expanded matrix is not evidence of an intentional opt-out.
+        opt_out_shapes = (AGGREGATE_JOBS, AGGREGATE_JOBS | {UNEXPANDED_SHARD}, FULL_JOBS)
+        if (run["event"] == "workflow_dispatch" and green(run) and jobs.keys() in opt_out_shapes
                 and all(j["status"] == "completed" and j["conclusion"] == "skipped" for j in jobs.values())):
             continue
         if not green(run) or jobs.keys() != FULL_JOBS or not all(green(j) for j in jobs.values()):

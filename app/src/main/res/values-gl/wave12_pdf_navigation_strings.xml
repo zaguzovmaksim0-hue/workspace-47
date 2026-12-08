@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pdf_preview_page_indicator">%1$d / %2$d</string>
+    <string name="pdf_preview_page_description">Vista previa da páxina %1$d do PDF</string>
+    <string name="pdf_preview_previous">Páxina anterior</string>
+    <string name="pdf_preview_next">Páxina seguinte</string>
+    <string name="pdf_preview_first">Primeira páxina</string>
+    <string name="pdf_preview_last">Última páxina</string>
+    <string name="pdf_preview_retry">Volver tentar a vista previa</string>
+    <string name="pdf_preview_visual_only">A vista previa só permite revisar visualmente o documento. Non valida as sinaturas.</string>
+</resources>

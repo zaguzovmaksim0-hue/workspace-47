@@ -10,6 +10,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -52,17 +53,28 @@ class SigningConfirmationDialogTest {
             }
         }
 
-        rule.onNodeWithText("Solicitud de firma").assertIsDisplayed()
+        // The heading is part of the scrolling review on compact displays.
+        val title = rule.onNodeWithText("Solicitud de firma")
+        if (!title.isDisplayed()) title.performScrollTo()
+        title.assertIsDisplayed()
         rule.onNodeWithTag("signing-confirmation").assertIsDisplayed()
         rule.onNodeWithTag("signing-confirmation-confirm").assertTextEquals("Firmar")
-        rule.onNodeWithText("Sitio: www.juntadeandalucia.es").assertIsDisplayed()
-        rule.onNodeWithText("Sede: Junta de Andalucía").assertIsDisplayed()
-        rule.onNodeWithText("Nivel de soporte: Verificada en escenario real").assertIsDisplayed()
-        rule.onNodeWithText("Operación: Autenticación con certificado").assertIsDisplayed()
-        rule.onNodeWithText("Certificado: Persona de Prueba").assertIsDisplayed()
+        rule.onNodeWithText("Sitio: www.juntadeandalucia.es").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("Operación: Autenticación con certificado").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("Certificado: Persona de Prueba").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("SHA-1", substring = true).performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("Sede: Junta de Andalucía").assertDoesNotExist()
+        rule.onNodeWithText("Nivel de soporte: Verificada en escenario real").assertDoesNotExist()
+        rule.onNodeWithText("Formato: CAdES").assertDoesNotExist()
+        rule.onNodeWithText("Algoritmo: SHA1withRSA").assertDoesNotExist()
+        val technical = rule.onNodeWithTag("signing-technical-details-toggle").performScrollTo()
+        technical.assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Contraído"))
+        technical.performClick()
+        technical.assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Expandido"))
+        rule.onNodeWithText("Sede: Junta de Andalucía").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("Nivel de soporte: Verificada en escenario real").performScrollTo().assertIsDisplayed()
         rule.onNodeWithText("Formato: CAdES").performScrollTo().assertIsDisplayed()
         rule.onNodeWithText("Algoritmo: SHA1withRSA").performScrollTo().assertIsDisplayed()
-        rule.onNodeWithText("SHA-1", substring = true).performScrollTo().assertIsDisplayed()
         rule.onNodeWithText(RAW_PAYLOAD).assertDoesNotExist()
         rule.onNodeWithTag("signing-batch-documents-toggle").assertDoesNotExist()
         rule.onNodeWithTag("signing-batch-documents-count").assertDoesNotExist()

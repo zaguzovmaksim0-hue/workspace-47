@@ -38,6 +38,7 @@ internal class LocalFileSigningController(
     private val mutableState = MutableStateFlow<LocalFileSigningState>(LocalFileSigningState.Idle)
     val state = mutableState.asStateFlow()
     private var generation = 0L
+    private var loadClaimed = false
     private var document: ByteArray? = null
     private var certificate: CertificateSigningSnapshot? = null
     private var readyCertificate: CertificateSigningSnapshot? = null
@@ -51,6 +52,11 @@ internal class LocalFileSigningController(
     }
 
     fun load(token: Long, name: String, open: () -> InputStream) {
+        // Claim before I/O: duplicate/reentrant picker deliveries cannot replace their owner.
+        synchronized(this) {
+            if (token != generation || mutableState.value !is LocalFileSigningState.Loading || loadClaimed) return
+            loadClaimed = true
+        }
         val buffer = ByteArray(BouncyCastleCadesSigner.MAX_INPUT_BYTES + 1)
         var loaded: ByteArray? = null
         try {
@@ -174,6 +180,7 @@ internal class LocalFileSigningController(
     @Synchronized
     override fun close() {
         generation++
+        loadClaimed = false
         (mutableState.value as? LocalFileSigningState.Review)?.document?.close()
         document?.fill(0)
         document = null
@@ -186,7 +193,7 @@ internal class LocalFileSigningController(
         mutableState.value = LocalFileSigningState.Idle
     }
 
-    /** RSA keeps the existing signer; only in-memory P-256/P-384 keys reach the software EC engine. */
+    /** RSA keeps the existing signer; only supported in-memory EC keys reach the software EC engine. */
     private fun signDetached(bytes: ByteArray, identity: UnlockedIdentity): LocalSignature {
         val ecAlgorithm = SoftwareEcSignatureAlgorithm.entries.firstOrNull {
             SoftwareEcCurvePolicy.publicSpec(identity.certificate, SoftwareEcCurvePolicy.parameters(it)) != null

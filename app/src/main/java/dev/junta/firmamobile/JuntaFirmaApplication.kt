@@ -1,6 +1,7 @@
 package dev.junta.firmamobile
 
 import android.app.Application
+import android.os.Trace
 import android.util.Log
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import dev.junta.firmamobile.browser.ClientCertPreferenceCoordinator
@@ -22,6 +23,16 @@ class JuntaFirmaApplication : Application() {
     private val catalogLoader = dev.junta.firmamobile.catalog.CatalogRepositoryLoader {
         loadBundledCatalog(dev.junta.firmamobile.profile.BuiltInSiteProfiles.runtimeRegistry)
     }
+
+    private val signingWarmup = StartupWarmup {
+        startupTrace("JuntaFirma.startupWarmup") {
+            dev.junta.firmamobile.signing.BundledBouncyCastle.provider
+        }
+    }
+
+    internal suspend fun warmSigningProvider() = signingWarmup.get()
+
+    internal fun warmedSigningProvider() = signingWarmup.requireWarmed()
 
     /** Test-only strict subset of the same bundled catalogue; no arbitrary metadata or profile injection. */
     @Volatile
@@ -83,7 +94,7 @@ class JuntaFirmaApplication : Application() {
     internal lateinit var secureTunnelRuntime: SecureTunnelRuntime
         private set
 
-    override fun onCreate() {
+    override fun onCreate() = startupTrace("JuntaFirma.appOnCreate") {
         super.onCreate()
         RuntimeProfileScope.configure(false)
         // Legacy disk state is not consulted by the runtime; the safe default is already set.
@@ -112,5 +123,14 @@ class JuntaFirmaApplication : Application() {
     private companion object {
         const val QA_DIAGNOSTIC_TAG = "JFM_QA"
         const val EXTERNAL_AFIRMA_INBOX_TTL_SECONDS = 30L
+    }
+}
+
+internal inline fun <T> startupTrace(section: String, action: () -> T): T {
+    Trace.beginSection(section)
+    return try {
+        action()
+    } finally {
+        Trace.endSection()
     }
 }

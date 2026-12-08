@@ -11,6 +11,7 @@ import dev.junta.firmamobile.profile.CompatibilityStatus
 import dev.junta.firmamobile.profile.ProfileId
 import dev.junta.firmamobile.profile.SiteProfileRegistry
 import java.net.URI
+import java.security.Provider
 import kotlinx.coroutines.CoroutineScope
 
 internal class SigningModule(
@@ -26,16 +27,37 @@ internal class SigningModule(
         currentNavigationEpoch: () -> Long,
         currentPageUrl: () -> String?,
     ): SigningCoordinator = ordinary(
-        directJuntaTransport = HttpsProfileHttpTransport(),
-        ofvirtualTransport = tunnelRuntime.transportFor(
-            profileId = ProfileId("junta-ofvirtual"),
-            endpoint = URI(JuntaOfvirtualTriPhaseAdapter.ENDPOINT),
-            observer = routeObserver,
-        ),
+        tunnelRuntime = tunnelRuntime,
+        routeObserver = routeObserver,
         currentOrigin = currentOrigin,
         currentNavigationEpoch = currentNavigationEpoch,
         currentPageUrl = currentPageUrl,
+        warmedProvider = null,
     )
+
+    @Suppress("LongParameterList") // Optional provider handoff preserves the existing transport and callback API.
+    fun ordinary(
+        tunnelRuntime: SecureTunnelRuntime,
+        routeObserver: TunnelRouteObserver,
+        currentOrigin: () -> TrustedOrigin?,
+        currentNavigationEpoch: () -> Long,
+        currentPageUrl: () -> String?,
+        warmedProvider: Provider? = null,
+    ): SigningCoordinator {
+        // Runtime adapters use the isolated singleton; never substitute a global provider.
+        if (warmedProvider != null) check(warmedProvider === BundledBouncyCastle.provider)
+        return ordinary(
+            directJuntaTransport = HttpsProfileHttpTransport(),
+            ofvirtualTransport = tunnelRuntime.transportFor(
+                profileId = ProfileId("junta-ofvirtual"),
+                endpoint = URI(JuntaOfvirtualTriPhaseAdapter.ENDPOINT),
+                observer = routeObserver,
+            ),
+            currentOrigin = currentOrigin,
+            currentNavigationEpoch = currentNavigationEpoch,
+            currentPageUrl = currentPageUrl,
+        )
+    }
 
     fun ordinary(
         directJuntaTransport: HttpsProfileHttpTransport,

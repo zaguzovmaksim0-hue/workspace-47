@@ -385,7 +385,7 @@ def _validated_target_parts(
         host = inventory._canonical_host(raw_host)
     except (inventory.InventoryError, ValueError) as exc:
         raise PagLocalDirectoryError(f"{label}: target authority is invalid") from exc
-    if port is not None and not 1 <= port <= 65535:
+    if parts.netloc.endswith(":") or (port is not None and not 1 <= port <= 65535):
         raise PagLocalDirectoryError(f"{label}: target port is invalid")
     if (scheme, port) in {("https", 443), ("http", 80)}:
         port = None

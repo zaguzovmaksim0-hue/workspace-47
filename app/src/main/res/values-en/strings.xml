@@ -356,4 +356,20 @@
     <string name="catalog_favorite_add_description">Add %1$s to favourites</string>
     <string name="catalog_favorite_remove_description">Remove %1$s from favourites</string>
     <string name="browser_desktop_site">Desktop site</string>
+    <string name="connectivity_diagnose">Check connection</string>
+    <string name="connectivity_port">Port %1$d</string>
+    <string name="connectivity_checking">Checking DNS, TCP and TLS…</string>
+    <string name="connectivity_pass">✓ Passed · %1$d ms</string>
+    <string name="connectivity_fail">✗ Failed · %1$d ms</string>
+    <string name="connectivity_pending">— Pending</string>
+    <string name="connectivity_invalid">This address is not a valid HTTPS destination for this check.</string>
+    <string name="connectivity_dns_failed">The portal name could not be resolved to a public address. Check your connection and DNS.</string>
+    <string name="connectivity_tcp_timeout">The server did not respond in time on this port. Routing, firewall or VPN region may be involved. Try a VPN server in Spain or turn off the VPN.</string>
+    <string name="connectivity_tcp_failed">The TCP connection could not be established. Check your network and firewall or try another connection.</string>
+    <string name="connectivity_tls_failed">The TLS handshake did not complete securely. The server certificate may be at fault, or the portal may require a client certificate.</string>
+    <string name="connectivity_reachable">The server responded at DNS, TCP and TLS level. The issue may be with the portal or session. Return to the browser and try loading the page again.</string>
+    <string name="connectivity_cancelled">Check cancelled.</string>
+    <string name="connectivity_again">Run again</string>
+    <string name="connectivity_close">Close</string>
+    <string name="connectivity_scope">Direct test of one public address, without web requests or app client certificates. It may use a different route from the browser.</string>
 </resources>

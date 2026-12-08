@@ -205,6 +205,50 @@ class PendingSignRequestStoreTest {
         assertNull(store.peek())
     }
 
+    @Test
+    fun staleConfirmationCannotConsumeOrCancelTheNewConsent() {
+        val first = request(UUID(0, 1))
+        val replacement = request(UUID(0, 2))
+        store.put(first)
+        store.put(replacement)
+        assertTrue(store.consume(validation(first)) is PendingConsumeResult.Rejected)
+        val accepted = store.consume(validation(replacement)) as PendingConsumeResult.Accepted
+        accepted.request.close()
+    }
+
+    @Test
+    fun seededRejectedUnrelatedOperationsPreservePendingUntilItsOwnDeadline() {
+        val random = kotlin.random.Random(10_032)
+        repeat(64) { iteration ->
+            val now = monotonic.nowNanos()
+            val local = PendingSignRequestStore(clock, Duration.ofMinutes(2),
+                monotonicNanos = monotonic::nowNanos, maxReplayEntries = 2)
+            val retired = UUID(iteration.toLong(), 1)
+            val live = request(UUID(iteration.toLong(), 2))
+            local.put(request(retired))
+            val current = local.put(live)
+            repeat(1 + random.nextInt(8)) { index ->
+                val unknown = UUID(iteration.toLong(), index.toLong() + 3)
+                when (random.nextInt(4)) {
+                    0 -> assertThrows(IllegalArgumentException::class.java) { local.put(request(retired)) }
+                    1 -> assertThrows(IllegalArgumentException::class.java) {
+                        local.put(request(unknown, observedAtMonotonicNanos = now - Duration.ofMinutes(2).toNanos()))
+                    }
+                    2 -> assertThrows(IllegalStateException::class.java) { local.put(request(unknown)) }
+                    else -> assertTrue(local.consume(validation(live).copy(requestId = retired)) is PendingConsumeResult.Rejected)
+                }
+                assertEquals(current, local.peek())
+            }
+            if (random.nextBoolean()) {
+                monotonic.advance(Duration.ofMinutes(2))
+                assertNull(local.peek())
+            } else {
+                val accepted = local.consume(validation(live)) as PendingConsumeResult.Accepted
+                accepted.request.close()
+            }
+        }
+    }
+
     private fun request(
         requestId: UUID = REQUEST_ID,
         payload: ByteArray = PAYLOAD.copyOf(),

@@ -2,6 +2,7 @@ package dev.junta.firmamobile.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.material3.Button
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -32,18 +33,7 @@ internal fun InteractiveClientAuthDialog(
             Column(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Text(stringResource(R.string.interactive_tls_server, prompt.server))
-                Text(stringResource(R.string.interactive_tls_page, prompt.pageOrigin))
-                Text(stringResource(R.string.interactive_tls_operation))
-                Text(stringResource(R.string.interactive_tls_rsa_boundary))
-                Text(stringResource(R.string.compatibility_operation_notice))
-                prompt.certificateOwner?.let {
-                    Text(stringResource(
-                        R.string.interactive_tls_certificate, certificateDisplayNameText(it),
-                    ))
-                }
-                ClientAuthProblemNotice(prompt.problem)
-                Text(stringResource(R.string.interactive_tls_cache_notice))
+                ClientAuthSummary(prompt)
                 if (prompt.canConfirm) {
                     TextButton(
                         onClick = onUnlock,
@@ -52,10 +42,20 @@ internal fun InteractiveClientAuthDialog(
                         Text(stringResource(R.string.interactive_tls_change))
                     }
                 }
+                SigningTechnicalDetails(
+                    prompt.token,
+                    "interactive-client-auth-details-toggle",
+                    "interactive-client-auth-details",
+                ) {
+                    Text(stringResource(R.string.interactive_tls_server, prompt.server))
+                    Text(stringResource(R.string.interactive_tls_page, prompt.pageOrigin))
+                    Text(stringResource(R.string.interactive_tls_rsa_boundary))
+                    Text(stringResource(R.string.compatibility_operation_notice))
+                }
             }
         },
         confirmButton = {
-            TextButton(
+            Button(
                 enabled = prompt.canChooseCertificate,
                 onClick = if (prompt.canConfirm) onConfirm else onUnlock,
                 modifier = consentActionModifier(Modifier.testTag(
@@ -74,6 +74,24 @@ internal fun InteractiveClientAuthDialog(
             }
         },
     )
+}
+
+@Composable
+private fun ClientAuthSummary(prompt: InteractiveClientAuthPrompt) {
+    SigningSummaryCard {
+        Text(stringResource(R.string.interactive_tls_server, prompt.server))
+        val page = consentEndpointSummary(prompt.pageOrigin)
+        if (page != prompt.server) Text(stringResource(R.string.interactive_tls_page, page))
+        prompt.certificateOwner?.let {
+            Text(stringResource(
+                R.string.interactive_tls_certificate, certificateDisplayNameText(it),
+            ))
+        }
+    }
+    Text(stringResource(R.string.interactive_tls_operation))
+    Text(stringResource(R.string.signing_clean_compatibility_notice))
+    ClientAuthProblemNotice(prompt.problem)
+    Text(stringResource(R.string.interactive_tls_cache_notice))
 }
 
 @Composable

@@ -3,6 +3,8 @@ package dev.junta.firmamobile.ui
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -65,6 +67,9 @@ class SigningDocumentConsentTest {
         }
         rule.onNodeWithTag("signing-document-name")
             .assertTextEquals("Nombre del documento: no disponible")
+        rule.onNodeWithTag("signing-document-bytes").assertDoesNotExist()
+        rule.onNodeWithTag("signing-document-sha256").assertDoesNotExist()
+        openDetailsWithPausedClock()
         rule.onNodeWithTag("signing-document-bytes")
             .assertTextEquals("Tamaño del documento recibido: ${PDF.size} bytes")
         rule.onNodeWithTag("signing-document-sha256")
@@ -106,10 +111,18 @@ class SigningDocumentConsentTest {
         rule.setContent {
             JuntaFirmaTheme { SigningConfirmationDialog(confirmation, onConfirm = {}, onCancel = {}) }
         }
-        rule.onNodeWithTag("signing-document-sha256").assertExists()
+        rule.onNodeWithTag("signing-document-sha256").assertDoesNotExist()
         rule.onNodeWithText("Firmar").assertIsNotEnabled()
         advanceThroughArmingFrames()
         rule.onNodeWithText("Firmar").assertIsEnabled()
+        // The old request is already armed; use the real scroll/click path and let
+        // Compose settle the expanded review before pausing for the next request.
+        rule.mainClock.autoAdvance = true
+        rule.onNodeWithTag("signing-technical-details-toggle").performScrollTo().performClick()
+        rule.onNodeWithTag("signing-document-sha256")
+            .assertTextEquals("SHA-256 del documento recibido: $EXPECTED_PDF_SHA256")
+        rule.onNodeWithTag("signing-technical-details").assertExists()
+        rule.mainClock.autoAdvance = false
         rule.runOnIdle {
             originalEvidence.close()
             confirmation = state().copy(requestId = UUID.fromString("123e4567-e89b-42d3-a456-426614174001"))
@@ -122,6 +135,7 @@ class SigningDocumentConsentTest {
         }
         rule.waitForIdle()
         rule.onNodeWithTag("signing-document-unavailable").assertExists()
+        rule.onNodeWithTag("signing-technical-details").assertDoesNotExist()
         rule.onNodeWithTag("signing-document-sha256").assertDoesNotExist()
         rule.onNodeWithText(EXPECTED_PDF_SHA256, substring = true).assertDoesNotExist()
         rule.onNodeWithText("Firmar").assertIsNotEnabled()
@@ -180,6 +194,14 @@ class SigningDocumentConsentTest {
         rule.runOnIdle { assertEquals(emptyList<String>(), events) }
         rule.onNodeWithText("Cancelar").performClick()
         rule.runOnIdle { assertEquals(listOf("cancel"), events) }
+    }
+
+    private fun openDetailsWithPausedClock() {
+        rule.onNodeWithTag("signing-technical-details-toggle")
+            .performSemanticsAction(SemanticsActions.OnClick)
+        rule.mainClock.advanceTimeByFrame()
+        rule.mainClock.advanceTimeByFrame()
+        rule.waitForIdle()
     }
 
     private fun advanceThroughArmingFrames() {

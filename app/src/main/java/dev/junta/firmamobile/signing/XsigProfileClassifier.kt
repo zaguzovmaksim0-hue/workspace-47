@@ -27,6 +27,7 @@ internal data class XsigProfile(
 internal object XsigProfileClassifier {
     private const val SHA256_URN_PREFIX = "urn:sha256:"
     private const val SHA256_URN_LENGTH = 75
+    private const val MAX_CERTIFICATES = 8
     private const val ENVELOPED_TRANSFORM = NativeSigningXml.DS + "enveloped-signature"
     private const val BASE64_TRANSFORM = NativeSigningXml.DS + "base64"
 
@@ -47,6 +48,7 @@ internal object XsigProfileClassifier {
 
         val certificate = embeddedCertificate(signature) ?: return@runCatching null
         val algorithm = signatureAlgorithm(signedInfo) ?: return@runCatching null
+        if (!algorithm.acceptsCertificate(certificate)) return@runCatching null
         val certificateV2 = hasCertificateV2(signature)
         val dataReference = references.first()
         val transforms = transforms(dataReference) ?: return@runCatching null
@@ -189,10 +191,13 @@ internal object XsigProfileClassifier {
         val keyInfo = NativeSigningXml.children(signature)
             .single { it.namespaceURI == NativeSigningXml.DS && it.localName == "KeyInfo" }
         val certificates = keyInfo.getElementsByTagNameNS(NativeSigningXml.DS, "X509Certificate")
-        if (certificates.length == 0) return@runCatching null
+        if (certificates.length !in 1..MAX_CERTIFICATES) return@runCatching null
         val encoded = AfirmaServletInvocationParser.payloadBase64(certificates.item(0).textContent, 65_536)
         try {
-            CertificateFactory.getInstance("X.509").generateCertificate(encoded.inputStream()) as X509Certificate
+            val certificate = CertificateFactory.getInstance("X.509")
+                .generateCertificate(encoded.inputStream()) as X509Certificate
+            // The provider can stop after one certificate. A KeyInfo element is exactly one DER certificate.
+            certificate.takeIf { encoded.contentEquals(it.encoded) }
         } finally { encoded.fill(0) }
     }.getOrNull()
 

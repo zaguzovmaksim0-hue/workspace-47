@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="signing_clean_compatibility_notice">Eragiketa batzuk ez dira benetako egoeretan egiaztatu. Egiaztatu beti emaitza atarian.</string>
+    <string name="signing_clean_policy_notice">Sinadurak egiaztatu gabeko politika baten identifikatzailea eta aztarna jasoko ditu. Kontsultatu xehetasunak berretsi aurretik; horrek ez du arauak betetzen direnik frogatzen.</string>
+    <string name="signing_clean_hash_notice">Atariak aztarna bat bidali du, ez jatorrizko dokumentua. Berriz kalkulatu gabe sinatuko da; ezin dugu egiaztatu zein dokumentu adierazten duen. Berrikusi izapidea berretsi aurretik.</string>
+</resources>

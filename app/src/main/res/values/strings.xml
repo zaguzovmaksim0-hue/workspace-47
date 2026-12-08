@@ -356,4 +356,20 @@
     <string name="catalog_favorite_add_description">Añadir %1$s a preferidos</string>
     <string name="catalog_favorite_remove_description">Quitar %1$s de preferidos</string>
     <string name="browser_desktop_site">Vista de escritorio</string>
+    <string name="connectivity_diagnose">Diagnosticar conexión</string>
+    <string name="connectivity_port">Puerto %1$d</string>
+    <string name="connectivity_checking">Comprobando DNS, TCP y TLS…</string>
+    <string name="connectivity_pass">✓ Correcto · %1$d ms</string>
+    <string name="connectivity_fail">✗ Fallo · %1$d ms</string>
+    <string name="connectivity_pending">— Pendiente</string>
+    <string name="connectivity_invalid">La dirección no es un destino HTTPS válido para esta comprobación.</string>
+    <string name="connectivity_dns_failed">No se pudo resolver el nombre del portal en una dirección pública. Comprueba la conexión y el DNS.</string>
+    <string name="connectivity_tcp_timeout">El servidor no respondió a tiempo en el puerto indicado. Puede ser un problema de ruta, cortafuegos o región de la VPN. Prueba con un servidor VPN en España o sin VPN.</string>
+    <string name="connectivity_tcp_failed">No se pudo establecer la conexión TCP. Comprueba la red y el cortafuegos o prueba otra conexión.</string>
+    <string name="connectivity_tls_failed">La negociación TLS no se completó de forma segura. Puede deberse al certificado del servidor o a que el portal exige un certificado de cliente.</string>
+    <string name="connectivity_reachable">El servidor respondió a DNS, TCP y TLS. El problema podría estar en el portal o la sesión. Vuelve al navegador e intenta cargar la página de nuevo.</string>
+    <string name="connectivity_cancelled">Comprobación cancelada.</string>
+    <string name="connectivity_again">Volver a comprobar</string>
+    <string name="connectivity_close">Cerrar</string>
+    <string name="connectivity_scope">Prueba directa de una dirección pública, sin peticiones web ni certificados de cliente de la aplicación. Puede usar una ruta distinta a la del navegador.</string>
 </resources>

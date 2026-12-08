@@ -65,6 +65,8 @@ internal object OfflineCmsAttributePolicy {
                 requireSupported(contentType == CMSObjectIdentifiers.data)
             }
             CMSAttributes.messageDigest -> ASN1OctetString.getInstance(singleValue(attribute))
+            PKCSObjectIdentifiers.id_aa_signingCertificate ->
+                OfflineCmsLegacyCertificatePolicy.validate(singleValue(attribute), certificate)
             PKCSObjectIdentifiers.id_aa_signingCertificateV2 -> OfflineCmsSigningCertificatePolicy.validate(
                 singleValue(attribute),
                 certificate,

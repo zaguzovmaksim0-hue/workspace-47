@@ -76,6 +76,7 @@ import dev.junta.firmamobile.ui.theme.JuntaFirmaTheme
 import java.util.UUID
 import java.net.URI
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -228,19 +229,26 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun beginCatalogStartup() {
-        if (startupJob?.isActive == true) return
+        if (startupJob?.isActive == true || signing != null) return
+        if (isFinishing || isDestroyed) return
         showCatalogStartup(failed = false)
         startupJob = lifecycleScope.launch {
+            val app = application as JuntaFirmaApplication
             val repository = try {
-                (application as JuntaFirmaApplication).loadCatalogRepository()
+                loadStartup(app::loadCatalogRepository, app::warmSigningProvider).first
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                showCatalogStartup(failed = true)
+                ensureActive()
+                if (!isFinishing && !isDestroyed) showCatalogStartup(failed = true)
                 return@launch
             }
+            ensureActive()
             if (isFinishing || isDestroyed) return@launch
-            initializeReadyContent(repository)
+            startupTrace("JuntaFirma.initReadyContent") {
+                initializeReadyContent(repository)
+            }
+            window.decorView.post(::drainExternalAfirma)
             if (lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) {
                 catalogSmokeHook.start()
             }
@@ -294,6 +302,7 @@ class MainActivity : ComponentActivity() {
             },
             currentNavigationEpoch = { currentNavigationEpoch },
             currentPageUrl = { currentWebView?.url },
+            warmedProvider = app.warmedSigningProvider(),
         )
         val melillaProfile = checkNotNull(
             BuiltInSiteProfiles.catalog.profiles.singleOrNull {
@@ -358,7 +367,6 @@ class MainActivity : ComponentActivity() {
                 if (it == null && externalAfirmaPrompt == null) releaseExternalOwner()
             }),
         )
-        window.decorView.post(::drainExternalAfirma)
         enableEdgeToEdge(
             navigationBarStyle = SystemBarStyle.auto(
                 lightScrim = getColor(R.color.jfm_paper_light),

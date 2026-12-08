@@ -70,6 +70,7 @@ internal class DocumentDownloadTransport(
     /** Every hop must be an address the browser could have opened: public HTTPS. */
     private val admit: (HttpUrl) -> Boolean = { PublicBrowserAddress.parseNavigation(it.toString()) != null },
 ) {
+    private class ReceiptDestination(val file: File, val progress: (Long) -> Unit)
     private class HopTag { val sent = AtomicBoolean(false) }
     private sealed interface Outcome {
         class Done(val staged: StagedDocument) : Outcome
@@ -118,7 +119,8 @@ internal class DocumentDownloadTransport(
     private suspend fun followRedirects(
         client: OkHttpClient, plan: DocumentDownloadPlan, start: HttpUrl, file: File, progress: (Long) -> Unit,
     ): StagedDocument {
-        val received = ResponseCookies()
+        val received = ReceiptCookieOverlay()
+        val destination = ReceiptDestination(file, progress)
         var url = start
         var post = plan.form != null
         var sameSiteChain = plan.sendsSession
@@ -135,7 +137,7 @@ internal class DocumentDownloadTransport(
             val sendIdentity = sameOriginChain && (hop == 0 || plan.clientIdentity?.transfer == null)
             val hopClient = if (sendIdentity) clientFor(client, plan, url) else client
             val outcome = try {
-                exchange(hopClient, request, plan, file, received, progress)
+                exchange(hopClient, request, plan, destination, received)
             } finally {
                 plan.clientIdentity?.transfer?.clearCancellation()
             }
@@ -189,7 +191,7 @@ internal class DocumentDownloadTransport(
         url: HttpUrl,
         post: Boolean,
         allowBrowserCookies: Boolean,
-        received: ResponseCookies,
+        received: ReceiptCookieOverlay,
     ): Request {
         val page = plan.referrer
         val pagePort = if (page.port < 0) DOWNLOAD_HTTPS_PORT else page.port
@@ -200,7 +202,7 @@ internal class DocumentDownloadTransport(
             .header("Referer", if (sameOrigin) page.toASCIIString() else "${plan.sourceOrigin}/")
         val browser = plan.cookies?.takeIf { allowBrowserCookies }
             ?.let { runCatching { it.cookieFor(url.toString()) }.getOrNull() }
-        cookieHeader(browser, received.forUrl(url))?.let { builder.header("Cookie", it) }
+        received.header(url, browser)?.let { builder.header("Cookie", it) }
         val form = plan.form
         if (post && form != null) {
             builder.header("Origin", plan.sourceOrigin)
@@ -209,9 +211,10 @@ internal class DocumentDownloadTransport(
         return builder.build()
     }
 
-    private suspend fun exchange(client: OkHttpClient, request: Request, plan: DocumentDownloadPlan, file: File,
-        received: ResponseCookies, progress: (Long) -> Unit): Outcome =
+    private suspend fun exchange(client: OkHttpClient, request: Request, plan: DocumentDownloadPlan,
+        destination: ReceiptDestination, received: ReceiptCookieOverlay): Outcome =
         suspendCancellableCoroutine { continuation ->
+            val file = destination.file
             val call = client.newCall(request)
             continuation.invokeOnCancellation { call.cancel() }
             plan.clientIdentity?.transfer?.watchCancellation { call.cancel() }
@@ -252,7 +255,7 @@ internal class DocumentDownloadTransport(
                                     active = {
                                         continuation.isActive && !call.isCanceled() &&
                                             plan.clientIdentity?.isAuthorized() != false
-                                    }, progress = progress)
+                                    }, progress = destination.progress)
                             } }
                             if (!continuation.isActive) throw DocumentDownloadException(DocumentDownloadProblem.CANCELLED)
                             val name = DownloadFileName.fromContentDisposition(
@@ -279,30 +282,6 @@ internal class DocumentDownloadTransport(
             })
         }
 
-    /** Cookies set by servers within this one download chain; never written back to the browser. */
-    private class ResponseCookies {
-        private val cookies = mutableListOf<Cookie>()
-        private var origin = ""
-
-        // Domain cookies are valid for subdomains in a general cookie jar. A receipt
-        // transfer is narrower: leaving the issuing origin permanently drops its jar.
-        private fun moveTo(url: HttpUrl) {
-            val next = "${url.scheme}://${url.host}:${url.port}"
-            if (next != origin) { cookies.clear(); origin = next }
-        }
-        @Synchronized fun save(url: HttpUrl, headers: List<String>) {
-            moveTo(url)
-            for (cookie in headers.take(64).mapNotNull { Cookie.parse(url, it) }) {
-                cookies.removeAll { it.name == cookie.name && it.domain == cookie.domain && it.path == cookie.path }
-                if (cookie.expiresAt > System.currentTimeMillis() && cookies.size < 64) cookies.add(cookie)
-            }
-        }
-        @Synchronized fun forUrl(url: HttpUrl): List<Cookie> {
-            moveTo(url)
-            return cookies.filter { it.matches(url) && it.expiresAt > System.currentTimeMillis() }
-        }
-    }
-
     companion object {
         private const val MAX_REDIRECTS = 10
         private val METHOD_PRESERVING_REDIRECTS = setOf(307, 308)
@@ -319,8 +298,10 @@ internal class DocumentDownloadTransport(
 
         /** Browser cookies in their order, including same-named cookies for different paths;
          * a cookie the chain's server just set replaces the browser's cookies of that name. */
-        internal fun cookieHeader(browser: String?, received: List<Cookie>): String? {
-            val replaced = received.map { it.name }.toSet()
+        internal fun cookieHeader(
+            browser: String?, received: List<Cookie>, shadowed: Set<String> = emptySet(),
+        ): String? {
+            val replaced = shadowed + received.map { it.name }
             val pairs = browser?.split(';')?.map { it.trim() }
                 ?.filter { it.isNotEmpty() && it.substringBefore('=') !in replaced }.orEmpty() +
                 received.map { it.name + "=" + it.value }

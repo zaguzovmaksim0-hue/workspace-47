@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pdf_preview_page_indicator">%1$d / %2$d</string>
+    <string name="pdf_preview_page_description">PDF preview of page %1$d</string>
+    <string name="pdf_preview_previous">Previous page</string>
+    <string name="pdf_preview_next">Next page</string>
+    <string name="pdf_preview_first">First page</string>
+    <string name="pdf_preview_last">Last page</string>
+    <string name="pdf_preview_retry">Retry preview</string>
+    <string name="pdf_preview_visual_only">The preview is for visual inspection only. It does not validate signatures.</string>
+</resources>

@@ -2,6 +2,7 @@ package dev.junta.firmamobile.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -37,38 +38,10 @@ internal fun SigningConfirmationDialog(
         title = { Text(stringResource(R.string.signing_confirmation_title)) },
         text = {
             FilterObscuredTouches()
-            Column(
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Text(stringResource(R.string.signing_site, state.siteHost))
-                Text(stringResource(R.string.signing_service, state.profileName))
-                Text(
-                    stringResource(
-                        R.string.signing_support_level,
-                        stringResource(compatibilityStatusLabelRes(state.compatibilityStatus)),
-                    ),
-                )
-                if (state.compatibilityStatus != CompatibilityStatus.VERIFIED_E2E) {
-                    Text(stringResource(R.string.compatibility_unverified_operation))
-                }
-                Text(stringResource(R.string.signing_operation, signingOperationText(state.operationDescription)))
-                Text(stringResource(R.string.signing_certificate, certificateDisplayNameText(state.certificateOwner)))
-                Text(stringResource(R.string.signing_format, state.format))
-                Text(stringResource(R.string.signing_algorithm, state.algorithm))
-                if (state.requiresLegacySha1Warning) {
-                    Text(
-                        text = stringResource(R.string.signing_sha1_warning),
-                        color = MaterialTheme.colorScheme.error,
-                    )
-                }
-                if (state.batchDocumentReview == null) {
-                    SigningDocumentConsent(state.documentConsent, showPdfPreview = state.format == "PAdES")
-                }
-                BatchSigningDocuments(state)
-            }
+            SigningReviewBody(state)
         },
         confirmButton = {
-            TextButton(
+            Button(
                 onClick = onConfirm,
                 enabled = confirmArmed,
                 modifier = consentActionModifier(Modifier.testTag("signing-confirmation-confirm")),
@@ -85,6 +58,56 @@ internal fun SigningConfirmationDialog(
             }
         },
     )
+}
+
+@Composable
+private fun SigningReviewBody(state: SigningUiState.AwaitingConfirmation) {
+    Column(
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        SigningSummaryCard {
+            Text(stringResource(R.string.signing_site, state.siteHost))
+            Text(stringResource(
+                R.string.signing_operation, signingOperationText(state.operationDescription),
+            ))
+            Text(stringResource(
+                R.string.signing_certificate, certificateDisplayNameText(state.certificateOwner),
+            ))
+        }
+        if (state.compatibilityStatus != CompatibilityStatus.VERIFIED_E2E) {
+            Text(stringResource(R.string.compatibility_unverified_operation))
+        }
+        if (state.requiresLegacySha1Warning) {
+            Text(
+                text = stringResource(R.string.signing_sha1_warning),
+                color = MaterialTheme.colorScheme.error,
+            )
+        }
+        if (state.batchDocumentReview == null) {
+            SigningDocumentConsent(
+                state.documentConsent,
+                showPdfPreview = state.format == "PAdES" || state.documentConsent.pdfPreview != null,
+            )
+        }
+        BatchSigningDocuments(state)
+        SigningTechnicalDetails(
+            state.requestId, "signing-technical-details-toggle", "signing-technical-details",
+        ) {
+            SigningRequestDetails(state)
+        }
+    }
+}
+
+@Composable
+private fun SigningRequestDetails(state: SigningUiState.AwaitingConfirmation) {
+    Text(stringResource(R.string.signing_service, state.profileName))
+    Text(stringResource(
+        R.string.signing_support_level,
+        stringResource(compatibilityStatusLabelRes(state.compatibilityStatus)),
+    ))
+    Text(stringResource(R.string.signing_format, state.format))
+    Text(stringResource(R.string.signing_algorithm, state.algorithm))
+    if (state.batchDocumentReview == null) SigningDocumentTechnicalDetails(state.documentConsent)
 }
 
 @Suppress("FunctionNaming") // Compose UI naming convention, as in other UI components.

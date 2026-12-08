@@ -312,9 +312,11 @@ def _validate_decoded_component(raw: str, context: str) -> str:
 def _validated_https_parts(url: str):
     if not isinstance(url, str) or not url:
         raise InventoryError("URL must be a non-empty string")
-    if any(ord(char) < 0x20 or ord(char) == 0x7F for char in url):
-        raise InventoryError("URL contains a control character")
+    if any(char.isspace() or ord(char) < 0x20 or 0x7F <= ord(char) <= 0x9F for char in url):
+        raise InventoryError("URL contains whitespace or a control character")
     parts = urlsplit(url)
+    if parts.netloc.endswith(":"):
+        raise InventoryError("URL port is empty")
     if parts.scheme.lower() != "https":
         raise InventoryError("only HTTPS URLs are allowed")
     if parts.username is not None or parts.password is not None:

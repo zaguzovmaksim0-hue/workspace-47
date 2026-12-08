@@ -7,6 +7,7 @@ import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import dev.junta.firmamobile.browser.InteractiveClientAuthProblem
@@ -55,7 +56,11 @@ val strings = checkNotNull(activityContext).resources
                 }
             }
             rule.onNodeWithText(strings.getString(R.string.interactive_tls_server, "auth.synthetic.example")).assertIsDisplayed()
-            rule.onNodeWithText(strings.getString(R.string.interactive_tls_page, "https://portal.synthetic.example")).assertIsDisplayed()
+            rule.onNodeWithText(strings.getString(R.string.interactive_tls_page, "portal.synthetic.example")).performScrollTo().assertIsDisplayed()
+            val fullPage = strings.getString(R.string.interactive_tls_page, "https://portal.synthetic.example")
+            rule.onNodeWithText(fullPage).assertDoesNotExist()
+            rule.onNodeWithTag("interactive-client-auth-details-toggle").performScrollTo().performClick()
+            rule.onNodeWithText(fullPage).performScrollTo().assertIsDisplayed()
             rule.onNodeWithTag("interactive-client-auth-confirm").assertIsDisplayed().performClick()
             rule.runOnIdle { assertEquals(1, confirmed); assertEquals(0, unlocked) }
         }

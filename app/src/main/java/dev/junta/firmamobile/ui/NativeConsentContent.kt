@@ -1,6 +1,5 @@
 package dev.junta.firmamobile.ui
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -12,7 +11,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import dev.junta.firmamobile.ui.theme.JuntaHairline
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.Text
@@ -53,43 +51,49 @@ internal fun ConsentExternalWarning(prompt: AfirmaConsentPrompt, external: Boole
         }
         if (prompt.details.operation == "selectcert") {
             Text(stringResource(R.string.external_afirma_certificate_only))
-        } else {
-            Text(stringResource(R.string.native_afirma_size, prompt.details.payloadBytes))
-            prompt.details.payloadSha256?.let { Text(stringResource(R.string.native_afirma_digest, it)) }
         }
     }
 }
 
 @Composable
 internal fun ConsentIdentity(prompt: AfirmaConsentPrompt, external: Boolean) {
-    Surface(
-        shape = JuntaPanelShape,
-        color = MaterialTheme.colorScheme.primaryContainer,
-        border = BorderStroke(1.dp, JuntaHairline),
-    ) {
-        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            if (external) ConsentIdentityField(stringResource(R.string.external_afirma_caller_label),
-                stringResource(R.string.external_afirma_caller_unknown))
-            else prompt.details.sourceOrigin?.let {
-                ConsentIdentityField(stringResource(R.string.native_consent_page_label), it)
-            }
-            prompt.details.externalContext?.retrievalDisplay?.let {
-                ConsentIdentityField(stringResource(R.string.external_afirma_retrieval_label), it)
-            }
-            ConsentIdentityField(
-                stringResource(R.string.native_consent_recipient_label),
-                prompt.details.destination,
-            )
-            prompt.certificateOwner?.let {
-                ConsentIdentityField(
-                    stringResource(R.string.native_consent_certificate_label),
-                    certificateDisplayNameText(it),
-                )
-            }
-            if (external) prompt.certificateEvidence?.let {
-                Text(stringResource(R.string.external_afirma_certificate_evidence, it.bytes, it.sha256))
-            }
+    SigningSummaryCard {
+        ConsentOperation(prompt)
+        if (external) ConsentIdentityField(stringResource(R.string.external_afirma_caller_label),
+            stringResource(R.string.external_afirma_caller_unknown))
+        val recipient = consentEndpointSummary(prompt.details.destination)
+        val source = if (external) null else prompt.details.sourceOrigin?.let(::consentEndpointSummary)
+        val retrieval = prompt.details.externalContext?.retrievalDisplay?.let(::consentEndpointSummary)
+        if (source != null && source != recipient) {
+            ConsentIdentityField(stringResource(R.string.native_consent_page_label), source)
         }
+        if (retrieval != null && retrieval != recipient && retrieval != source) {
+            ConsentIdentityField(stringResource(R.string.external_afirma_retrieval_label), retrieval)
+        }
+        ConsentIdentityField(stringResource(R.string.native_consent_recipient_label), recipient)
+        prompt.certificateOwner?.let {
+            ConsentIdentityField(
+                stringResource(R.string.native_consent_certificate_label),
+                certificateDisplayNameText(it),
+            )
+        }
+    }
+}
+
+@Composable
+internal fun ConsentEndpointDetails(prompt: AfirmaConsentPrompt) {
+    if (prompt.details.externalContext == null) prompt.details.sourceOrigin?.let {
+        ConsentIdentityField(stringResource(R.string.native_consent_page_label), it)
+    }
+    prompt.details.externalContext?.retrievalDisplay?.let {
+        ConsentIdentityField(stringResource(R.string.external_afirma_retrieval_label), it)
+    }
+    ConsentIdentityField(stringResource(R.string.native_consent_recipient_label), prompt.details.destination)
+    prompt.details.serviceDestinations.forEach { endpoint ->
+        Text(stringResource(R.string.native_multiphase_service, endpoint))
+    }
+    if (prompt.details.externalContext != null) prompt.certificateEvidence?.let {
+        Text(stringResource(R.string.external_afirma_certificate_evidence, it.bytes, it.sha256))
     }
 }
 
@@ -134,13 +138,26 @@ internal fun nativeBatchDocuments(review: NativeBatchConsentReview, token: java.
                 if (evidence == null) {
                     Text(stringResource(R.string.native_batch_evidence_unavailable),
                         Modifier.testTag("native-batch-document-unavailable-$index"))
-                } else {
-                    Text(stringResource(R.string.native_batch_document_bytes, evidence.bytes),
-                        Modifier.testTag("native-batch-document-bytes-$index"))
-                    Text(stringResource(R.string.native_batch_document_sha256, evidence.sha256),
-                        Modifier.testTag("native-batch-document-sha256-$index"))
                 }
             }
+        }
+    }
+}
+
+@Composable
+internal fun NativeBatchEvidenceDetails(review: NativeBatchConsentReview) {
+    Text(stringResource(R.string.native_batch_evidence_notice))
+    review.documents.forEachIndexed { index, document ->
+        Text(stringResource(if (document.identifier.isEmpty()) R.string.signing_batch_document_number
+            else R.string.signing_batch_document_identifier, index + 1, document.identifier))
+        val evidence = document.evidence
+        if (evidence == null) {
+            Text(stringResource(R.string.native_batch_evidence_unavailable))
+        } else {
+            Text(stringResource(R.string.native_batch_document_bytes, evidence.bytes),
+                Modifier.testTag("native-batch-document-bytes-$index"))
+            Text(stringResource(R.string.native_batch_document_sha256, evidence.sha256),
+                Modifier.testTag("native-batch-document-sha256-$index"))
         }
     }
 }

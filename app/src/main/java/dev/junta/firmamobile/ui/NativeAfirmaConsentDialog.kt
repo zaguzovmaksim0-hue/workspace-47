@@ -55,10 +55,9 @@ internal fun NativeAfirmaConsentDialog(
             FilterObscuredTouches()
             Column(Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                ConsentOperation(prompt)
                 ConsentExternalWarning(prompt, external)
-                Text(stringResource(R.string.compatibility_operation_notice))
                 ConsentIdentity(prompt, external)
+                Text(stringResource(R.string.signing_clean_compatibility_notice))
                 ConsentResults(prompt, review, finished)
                 ConsentPdfPreview(prompt, review)
                 ConsentSignaturePolicy(prompt)
@@ -74,16 +73,12 @@ internal fun NativeAfirmaConsentDialog(
 
 @Composable
 private fun ConsentTitle(prompt: AfirmaConsentPrompt, finished: Boolean, review: Boolean) {
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(stringResource(R.string.native_afirma_title),
-            style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(stringResource(when {
-            finished -> R.string.native_consent_result_title
-            !review -> R.string.native_consent_progress_title
-            prompt.details.operation == "selectcert" -> R.string.native_afirma_send_certificate
-            else -> R.string.native_consent_review_title
-        }), style = MaterialTheme.typography.headlineMedium, color = JuntaTeal)
-    }
+    Text(stringResource(when {
+        finished -> R.string.native_consent_result_title
+        !review -> R.string.native_consent_progress_title
+        prompt.details.operation == "selectcert" -> R.string.native_afirma_send_certificate
+        else -> R.string.native_consent_review_title
+    }), style = MaterialTheme.typography.headlineSmall, color = JuntaTeal)
 }
 
 @Composable
@@ -156,7 +151,7 @@ private fun ConsentResults(prompt: AfirmaConsentPrompt, review: Boolean, finishe
         Text(stringResource(R.string.native_afirma_exact_certificate),
             Modifier.testTag("native-afirma-exact-certificate"))
     }
-    prompt.details.serviceDestinations.forEach { endpoint ->
+    prompt.details.serviceDestinations.map(::consentEndpointSummary).distinct().forEach { endpoint ->
         Text(stringResource(R.string.native_multiphase_service, endpoint))
     }
     prompt.details.batchItems?.let {

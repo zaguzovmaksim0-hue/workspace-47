@@ -88,9 +88,10 @@ class PendingSignRequestStore internal constructor(
 
     @Synchronized
     fun put(request: NormalizedSignRequest): PendingSignSummary {
-        if (replayLedger.contains(request.requestId)) {
+        val isCurrentId = pending?.summary?.requestId == request.requestId
+        if (isCurrentId || replayLedger.contains(request.requestId)) {
             request.close()
-            clearPending(ConsumeError.ALREADY_CONSUMED)
+            if (isCurrentId) clearPending(ConsumeError.ALREADY_CONSUMED)
             throw IllegalArgumentException("Duplicate signing request ID")
         }
         if (MonotonicSecurityTime.isExpiredOrInvalid(
@@ -100,7 +101,6 @@ class PendingSignRequestStore internal constructor(
             )
         ) {
             request.close()
-            clearPending(ConsumeError.REQUEST_EXPIRED)
             throw IllegalArgumentException("Signing request is already expired")
         }
         if (request.payloadSize > MAX_PAYLOAD_BYTES ||
@@ -110,7 +110,6 @@ class PendingSignRequestStore internal constructor(
             throw IllegalArgumentException("Signing request exceeds a closed bound")
         }
 
-        clearPending(ConsumeError.CANCELLED)
         if (!replayLedger.recordNew(request.requestId)) {
             request.close()
             throw IllegalStateException("Signing request replay window is full")
@@ -136,6 +135,8 @@ class PendingSignRequestStore internal constructor(
             observedAtMonotonicNanos = request.observedAtMonotonicNanos,
             lifetimeNanos = lifetimeNanos,
         )
+        // Only a fully admitted replacement owns the right to cancel the previous consent.
+        clearPending(ConsumeError.CANCELLED)
         pending = StoredRequest(
             protocolId = request.protocolId,
             documentConsentOwner = request.documentConsentOwner,
@@ -169,7 +170,7 @@ class PendingSignRequestStore internal constructor(
             return rejectAndClear(ConsumeError.REQUEST_EXPIRED)
         }
         if (expected.requestId != current.summary.requestId) {
-            return rejectAndClear(ConsumeError.NOT_FOUND)
+            return PendingConsumeResult.Rejected(ConsumeError.NOT_FOUND)
         }
         if (expected.profileId != current.summary.context.profileId ||
             expected.profileVersion != current.summary.context.profileVersion

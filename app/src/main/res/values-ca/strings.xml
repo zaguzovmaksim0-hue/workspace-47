@@ -356,4 +356,20 @@
     <string name="catalog_favorite_add_description">Afegeix %1$s a preferits</string>
     <string name="catalog_favorite_remove_description">Treu %1$s dels preferits</string>
     <string name="browser_desktop_site">Versió d’escriptori</string>
+    <string name="connectivity_diagnose">Diagnostica la connexió</string>
+    <string name="connectivity_port">Port %1$d</string>
+    <string name="connectivity_checking">S’estan comprovant DNS, TCP i TLS…</string>
+    <string name="connectivity_pass">✓ Correcte · %1$d ms</string>
+    <string name="connectivity_fail">✗ Error · %1$d ms</string>
+    <string name="connectivity_pending">— Pendent</string>
+    <string name="connectivity_invalid">L’adreça no és una destinació HTTPS vàlida per a aquesta comprovació.</string>
+    <string name="connectivity_dns_failed">No s’ha pogut resoldre el nom del portal en una adreça pública. Comprova la connexió i el DNS.</string>
+    <string name="connectivity_tcp_timeout">El servidor no ha respost a temps en aquest port. Pot ser un problema d’encaminament, del tallafoc o de la regió de la VPN. Prova amb un servidor VPN a Espanya o desactiva-la.</string>
+    <string name="connectivity_tcp_failed">No s’ha pogut establir la connexió TCP. Comprova la xarxa i el tallafoc o prova una altra connexió.</string>
+    <string name="connectivity_tls_failed">La negociació TLS no s’ha completat de manera segura. Pot ser un problema del certificat del servidor o que el portal exigeixi un certificat de client.</string>
+    <string name="connectivity_reachable">El servidor ha respost a DNS, TCP i TLS. El problema pot ser del portal o de la sessió. Torna al navegador i prova de carregar la pàgina de nou.</string>
+    <string name="connectivity_cancelled">Comprovació cancel·lada.</string>
+    <string name="connectivity_again">Torna a comprovar</string>
+    <string name="connectivity_close">Tanca</string>
+    <string name="connectivity_scope">Prova directa d’una adreça pública, sense peticions web ni certificats de client de l’aplicació. Pot seguir una ruta diferent de la del navegador.</string>
 </resources>

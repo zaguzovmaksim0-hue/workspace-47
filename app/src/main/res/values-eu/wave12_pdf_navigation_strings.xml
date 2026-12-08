@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pdf_preview_page_indicator">%1$d / %2$d</string>
+    <string name="pdf_preview_page_description">PDFaren %1$d. orriaren aurrebista</string>
+    <string name="pdf_preview_previous">Aurreko orria</string>
+    <string name="pdf_preview_next">Hurrengo orria</string>
+    <string name="pdf_preview_first">Lehen orria</string>
+    <string name="pdf_preview_last">Azken orria</string>
+    <string name="pdf_preview_retry">Saiatu berriro aurrebista kargatzen</string>
+    <string name="pdf_preview_visual_only">Aurrebista dokumentua begiz aztertzeko baino ez da. Ez ditu sinadurak baliozkotzen.</string>
+</resources>

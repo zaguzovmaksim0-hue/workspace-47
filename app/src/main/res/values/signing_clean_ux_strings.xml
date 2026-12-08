@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="signing_clean_compatibility_notice">Algunas operaciones no se han verificado en escenarios reales. Comprueba siempre el resultado en el portal.</string>
+    <string name="signing_clean_policy_notice">La firma incluirá el identificador y la huella de una política no verificada. Consulta los detalles antes de confirmar; esto no acredita el cumplimiento de sus reglas.</string>
+    <string name="signing_clean_hash_notice">La sede ha enviado una huella, no el documento original. Se firmará sin recalcularla; no podemos comprobar qué documento representa. Revisa el trámite antes de confirmar.</string>
+</resources>

@@ -128,7 +128,7 @@ def _one_attribute(
         if required:
             raise CcaaDirectoryError(f"blank {name!r} attribute")
         return None
-    return value.strip()
+    return value if name == "href" else value.strip()
 
 
 class _CcaaAnchorParser(HTMLParser):
@@ -245,8 +245,8 @@ def _validate_target_parts(
     territory: str,
     href: str,
 ) -> tuple[str, str, int | None, str, tuple[tuple[str, str], ...]]:
-    if any(ord(character) < 0x20 or ord(character) == 0x7F for character in href):
-        raise CcaaDirectoryError(f"{territory}: target contains a control character")
+    if any(character.isspace() or ord(character) < 0x20 or 0x7F <= ord(character) <= 0x9F for character in href):
+        raise CcaaDirectoryError(f"{territory}: target contains whitespace or a control character")
     try:
         parts = urlsplit(href)
         scheme = parts.scheme.casefold()
@@ -266,7 +266,7 @@ def _validate_target_parts(
         host = inventory._canonical_host(raw_host)
     except (inventory.InventoryError, ValueError) as exc:
         raise CcaaDirectoryError(f"{territory}: target authority is invalid") from exc
-    if port is not None and not 1 <= port <= 65535:
+    if parts.netloc.endswith(":") or (port is not None and not 1 <= port <= 65535):
         raise CcaaDirectoryError(f"{territory}: target port is invalid")
     if scheme == "https" and port == 443:
         port = None

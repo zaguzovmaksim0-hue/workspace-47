@@ -12,7 +12,12 @@ import dev.junta.firmamobile.signing.acceptsCertificate
 import dev.junta.firmamobile.signing.ecAlgorithm
 import dev.junta.firmamobile.afirma.servlet.NativePdfSignerAlgorithms
 import dev.junta.firmamobile.afirma.servlet.NativeAfirmaLimits
+import org.bouncycastle.asn1.ASN1Encodable
 import org.bouncycastle.asn1.ASN1InputStream
+import org.bouncycastle.asn1.ASN1ObjectIdentifier
+import org.bouncycastle.asn1.cms.Attribute
+import org.bouncycastle.asn1.cms.CMSAttributes
+import org.bouncycastle.asn1.cms.CMSObjectIdentifiers
 import org.bouncycastle.asn1.pkcs.PKCSObjectIdentifiers
 import org.bouncycastle.cert.X509CertificateHolder
 import org.bouncycastle.cert.jcajce.JcaX509CertificateConverter
@@ -55,6 +60,9 @@ internal object OfflinePadesVerifier {
 
     fun isPdf(bytes: ByteArray): Boolean = PdfPreviewSource.hasPdfHeaderInPrefix(bytes) &&
         !OfflineCmsPrefix.isSignedData(bytes)
+
+    // Detached PDF byte ranges are octets (id-data), not another typed CMS object.
+    fun acceptsSignedContentType(oid: String): Boolean = oid == CMSObjectIdentifiers.data.id
 
     fun verify(pdf: ByteArray): OfflinePadesResult {
         val rejection = preflight(pdf)
@@ -118,7 +126,11 @@ internal object OfflinePadesVerifier {
                 val cms = CMSSignedData(CMSProcessableByteArray(content), der)
                 val signer = cms.signerInfos.signers.single()
                 val certificate = cms.certificates.getMatches(null).filter(signer.sid::match).single()
-                val status = verifySigner(signer, certificate)
+                val status = if (acceptsSignedContentType(cms.signedContentTypeOID)) {
+                    verifySigner(signer, certificate)
+                } else {
+                    OfflineCmsStatus.UNSUPPORTED
+                }
                 OfflineDocumentSignature(
                     offlineDisplayText(certificate.subject.toString()),
                     entry.claimedTime?.let(::offlineDisplayText), status == OfflineCmsStatus.VERIFIED,
@@ -161,21 +173,24 @@ internal object OfflinePadesVerifier {
     }
 
     private fun validateAttributes(signer: SignerInformation, certificate: X509CertificateHolder) {
-        val bindings = signer.signedAttributes?.getAll(PKCSObjectIdentifiers.id_aa_signingCertificateV2)
-        require(bindings == null || bindings.size() <= 1)
-        if (bindings != null && bindings.size() == 1) {
-            val attribute = org.bouncycastle.asn1.cms.Attribute.getInstance(bindings.get(0))
-            require(attribute.attrValues.size() == 1)
-            OfflineCmsSigningCertificatePolicy.validate(
-                attribute.attrValues.getObjectAt(0), certificate, setOf(signer.digestAlgOID),
-            )
+        // Validate each binding independently when v1 and v2 occur together (RFC 5035).
+        optionalAttribute(signer, PKCSObjectIdentifiers.id_aa_signingCertificate)?.let {
+            OfflineCmsLegacyCertificatePolicy.validate(it, certificate)
         }
-        val policies = signer.signedAttributes?.getAll(PKCSObjectIdentifiers.id_aa_ets_sigPolicyId)
-        require(policies == null || policies.size() <= 1)
-        if (policies != null && policies.size() == 1) {
-            val attribute = org.bouncycastle.asn1.cms.Attribute.getInstance(policies.get(0))
-            require(attribute.attrValues.size() == 1)
-            OfflineCmsSignaturePolicy.validate(attribute.attrValues.getObjectAt(0))
+        optionalAttribute(signer, PKCSObjectIdentifiers.id_aa_signingCertificateV2)?.let {
+            OfflineCmsSigningCertificatePolicy.validate(it, certificate, setOf(signer.digestAlgOID))
         }
+        optionalAttribute(signer, PKCSObjectIdentifiers.id_aa_ets_sigPolicyId)?.let(OfflineCmsSignaturePolicy::validate)
+        optionalAttribute(signer, CMSAttributes.signingTime)?.let(OfflineCmsSigningTimePolicy::validate)
     }
+
+    private fun optionalAttribute(signer: SignerInformation, oid: ASN1ObjectIdentifier): ASN1Encodable? =
+        signer.signedAttributes?.getAll(oid)?.let { entries ->
+            require(entries.size() <= 1) { "Duplicate signed attribute" }
+            if (entries.size() == 0) null else {
+                val values = Attribute.getInstance(entries.get(0)).attrValues
+                require(values.size() == 1) { "Invalid signed attribute values" }
+                values.getObjectAt(0)
+            }
+        }
 }

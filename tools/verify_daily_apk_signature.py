@@ -10,6 +10,8 @@ def validate_report(report: str, expected: str) -> None:
     if re.fullmatch(r"[0-9a-f]{64}", expected) is None:
         raise ValueError("Expected certificate must be one canonical SHA-256 digest")
     lines = report.splitlines()
+    if any(line.strip() == "DOES NOT VERIFY" for line in lines):
+        raise ValueError("apksigner explicitly reported verification failure")
     if [line for line in lines if line.lstrip().startswith("Number of signers:")] != ["Number of signers: 1"]:
         raise ValueError("Daily APK must have exactly one signer")
     v2 = [line for line in lines if line.lstrip().startswith("Verified using v2 scheme")]
