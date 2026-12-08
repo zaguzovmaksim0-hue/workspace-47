@@ -283,7 +283,44 @@ for (const options of [{subframe:true}, {insecure:true}, {noBridge:true},
     e.event("pagehide"); e.event("pageshow");
     assert.equal(e.messages.length, 1);
 }
-process.stdout.write("26 document/frame scenarios passed\n");
+// The frame hook transports opaque AutoScript requests; interpretation belongs
+// to the native layer. Never decode/re-encode properties, data or batch XML here.
+{
+    const operations = ["sign", "cosign", "countersign", "save", "batch"];
+    let seed = 0xAF172608;
+    const random = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0);
+    for (let i = 0; i < 80; i++) {
+        const op = operations[i % operations.length], e = environment(), frame = new e.Frame();
+        const sample = op === "batch"
+            ? "<signbatch algorithm=\"SHA256withRSA\"><singlesign Id=\"trámite-" + i + "\"/></signbatch>"
+            : "máñana de firma " + i;
+        const params = [
+            "format=AUTO",
+            "dat=" + encodeURIComponent(Buffer.from(sample).toString("base64")),
+            "properties=" + encodeURIComponent("modo=á+ ñ/=& número " + random())
+        ];
+        // Rotate the parameters: their spelling, escaping and order are opaque.
+        const n = random() % params.length;
+        const uri = "afirma://" + op + "?" + params.slice(n).concat(params.slice(0, n)).join("&");
+        const observed = (i % 2) === 0;
+        if (observed) {
+            frame.attributes.src = uri;
+            e.mutate([{type:"childList", addedNodes:[frame]}]);
+            e.mutate([{type:"attributes", target:frame}]);
+        } else {
+            frame.src = uri;
+        }
+        assert.equal(e.messages.length, 1, op);
+        assert.equal(e.messages[0].split("\n")[2], uri, op);
+        const accepted = ((i >> 1) & 1) === 0;
+        e.ack(accepted);
+        e.ack(!accepted); // a late contradictory reply cannot change the first outcome
+        assert.equal(observed ? frame.getAttribute("src") : frame.originalSrc,
+                     observed || !accepted ? uri : undefined, op);
+        assert.equal(e.messages.length, 1, op);
+    }
+}
+process.stdout.write("document/frame scenarios passed\n");
 """
 
 

@@ -348,6 +348,37 @@ class Pkcs12AliasSelectionTest {
         }
     }
 
+    @Test
+    fun currentDigitalSignatureOrContentCommitmentAlwaysLeadsThePreview() = runBlocking {
+        val fixtures = listOf(
+            TestCertificateFactory.expired(), TestCertificateFactory.withoutDigitalSignatureUsage(),
+            TestCertificateFactory.notYetValid(), TestCertificateFactory.nonRepudiationOnly(), TestCertificateFactory.validRsa(),
+        )
+        val random = kotlin.random.Random(20261208)
+        try {
+            var order: List<String>? = null
+            repeat(7) { index ->
+                val permutation = if (index == 0) fixtures else fixtures.shuffled(random)
+                val bytes = bundle(permutation.map { it.copyOf() })
+                try {
+                    inspect(bytes).use { selection ->
+                        val choices = selection.candidates
+                        assertEquals((1..5).toList(), choices.map { it.number })
+                        assertEquals(setOf("Commitment only synthetic", "Persona de Prueba"),
+                            choices.take(2).map { it.summary.ownerName }.toSet())
+                        val fingerprints = choices.map { it.certificateSha256 }
+                        order?.let { assertEquals(it, fingerprints) }
+                        order = fingerprints
+                    }
+                } finally {
+                    bytes.fill(0)
+                }
+            }
+        } finally {
+            fixtures.forEach { it.fill(0) }
+        }
+    }
+
     private suspend fun preview(bytes: ByteArray, password: CharArray = TestCertificateFactory.password()) =
         loader.inspect(ByteArrayInputStream(bytes), bytes.size.toLong(), password)
 

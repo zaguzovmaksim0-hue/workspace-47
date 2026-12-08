@@ -153,16 +153,17 @@ class SanitizedLogger(
         val parsed = rawUrl.takeIf { it.length <= MAX_DIAGNOSTIC_PATH_LENGTH }?.let {
             runCatching { URI(it) }.getOrNull()
         }
-        val rawPath = parsed?.rawPath ?: ""
+        val host = DiagnosticFields.host(parsed?.host.orEmpty())
+        val rawPath = DiagnosticFields.diagnosticPath(host, parsed?.rawPath)
         val fields = mutableListOf(
             "timestamp=${clock.instant()}",
             "event=${code.name}",
             "scheme=${DiagnosticFields.token("scheme", parsed?.scheme?.lowercase(Locale.ROOT))}",
-            "host=${DiagnosticFields.host(parsed?.host.orEmpty())}",
+            "host=$host",
             "method=${DiagnosticFields.method(method)}",
             "main_frame=$isMainFrame",
-            "path_length=${rawPath.length.coerceAtMost(MAX_DIAGNOSTIC_PATH_LENGTH)}",
-            "path_sha256_8=${sha256Prefix(rawPath)}",
+            "path_length=${rawPath?.length ?: 0}",
+            "path_sha256_8=${rawPath?.let(::sha256Prefix) ?: "omitted"}",
         )
         if (reason != null) fields += "reason=${DiagnosticFields.token("reason", reason)}"
         append(fields.joinToString(separator = " "))
@@ -329,6 +330,26 @@ internal object DiagnosticFields {
             host in catalogHosts -> host
             else -> OTHER_HOST
         }
+    }
+
+    // Only fingerprint routes printed in the bundled public profile catalog.
+    // An arbitrary path, even on a known host, can contain a citizen ID or session token.
+    fun diagnosticPath(safeHost: String, rawPath: String?): String? = rawPath?.takeIf {
+        (safeHost to it) in catalogRoutes
+    }
+
+    private val catalogRoutes by lazy {
+        runCatching {
+            buildSet {
+                for (profile in BuiltInSiteProfiles.catalog.profiles) {
+                    add(profile.startUrl.host to profile.startUrl.rawPath)
+                    profile.endpoints.values.mapTo(this) { it.url.host to it.url.rawPath }
+                    val auth = profile.clientAuthPolicy ?: continue
+                    auth.sourceUrls.mapTo(this) { it.host to it.rawPath }
+                    auth.requestOrigins.mapTo(this) { it.host to auth.requestPath }
+                }
+            }
+        }.getOrDefault(emptySet())
     }
 
     fun method(raw: String): String =

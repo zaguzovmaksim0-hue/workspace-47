@@ -56,22 +56,8 @@ class Pkcs12Loader internal constructor(
         if (aliases.isEmpty()) {
             return@withInput Pkcs12InspectionResult.Failure(CertificateErrorCode.PRIVATE_KEY_MISSING)
         }
-        val entries = aliases.mapIndexed { index, alias ->
-            val certificate = keyStore.getCertificate(alias) as? X509Certificate
-                ?: return@withInput Pkcs12InspectionResult.Failure(CertificateErrorCode.CERTIFICATE_NOT_X509)
-            val summary = certificateSummary(certificate).let {
-                it.copy(
-                    ownerName = CertificateDisplayNamePolicy.sanitize(it.ownerName),
-                    issuerName = CertificateDisplayNamePolicy.sanitize(it.issuerName),
-                )
-            }
-            alias to Pkcs12Candidate(
-                number = index + 1,
-                summary = summary,
-                certificateSha256 = MessageDigest.getInstance("SHA-256")
-                    .digest(certificate.encoded).joinToString("") { "%02x".format(it) },
-            )
-        }
+        val entries = orderedPkcs12Candidates(keyStore, aliases, clock.instant())
+            ?: return@withInput Pkcs12InspectionResult.Failure(CertificateErrorCode.CERTIFICATE_NOT_X509)
         Pkcs12InspectionResult.Success(Pkcs12AliasSelection(
             inputFingerprint = MessageDigest.getInstance("SHA-256").digest(bytes),
             entries = entries,
@@ -202,10 +188,8 @@ class Pkcs12Loader internal constructor(
             CertificateErrorCode.CERTIFICATE_NOT_YET_VALID
         }
         return validityError ?: run {
-            val keyUsage = certificate.keyUsage
             when {
-                keyUsage != null && !keyUsage.getOrElse(0) { false } &&
-                    !keyUsage.getOrElse(1) { false } -> CertificateErrorCode.KEY_USAGE_NOT_PERMITTED
+                !certificate.permitsDocumentSigning() -> CertificateErrorCode.KEY_USAGE_NOT_PERMITTED
                 !privateKeyMatchesCertificate(privateKey, certificate, matchAlgorithm) ->
                     CertificateErrorCode.KEY_CERTIFICATE_MISMATCH
                 else -> null
@@ -316,25 +300,6 @@ private fun readPkcs12KeyStore(bytes: ByteArray, password: CharArray): KeyStore 
     pkcs12Operation(bytes) {
         KeyStore.getInstance("PKCS12").apply { load(ByteArrayInputStream(bytes), password) }
     }
-
-private fun readBounded(input: InputStream): ByteArray? {
-    val output = BoundedClearingAccumulator(Pkcs12Loader.MAX_INPUT_BYTES)
-    val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
-    return try {
-        var total = 0
-        while (true) {
-            val read = input.read(buffer)
-            if (read == -1) break
-            total += read
-            if (total > Pkcs12Loader.MAX_INPUT_BYTES) return null
-            output.write(buffer, 0, read)
-        }
-        output.toByteArray()
-    } finally {
-        buffer.fill(0)
-        output.clear()
-    }
-}
 
 /** Bounded byte accumulator that zeroes every superseded backing array on growth. */
 internal class BoundedClearingAccumulator(

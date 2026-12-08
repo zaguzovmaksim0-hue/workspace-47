@@ -57,6 +57,7 @@ internal object SecureTunnelProtocol {
     const val FIXED_AUTHORITY = "ws024.juntadeandalucia.es:443"
     const val VERSION = "1"
     const val MAX_RESPONSE_HEADER_BYTES = 8192
+    private const val MAX_CONNECT_HEADER_BYTES = 8192 // ws024-relay maximumHeaderBytes, including framing.
 
     private val connectPrefix = (
         "CONNECT $FIXED_AUTHORITY HTTP/1.1\r\n" +
@@ -81,7 +82,8 @@ internal object SecureTunnelProtocol {
     fun encodeConnect(request: SecureTunnelConnectRequest): ByteArray {
         require(request.authority == FIXED_AUTHORITY) { "Unexpected CONNECT authority" }
         require(request.protocolVersion == VERSION) { "Unexpected tunnel protocol version" }
-        require(request.authorization.isNotEmpty()) { "Missing tunnel credential" }
+        val maxCredentialBytes = MAX_CONNECT_HEADER_BYTES - connectPrefix.size - connectSuffix.size
+        require(request.authorization.size in 1..maxCredentialBytes) { "Invalid tunnel credential length" }
 
         val credentialBytes = ByteArray(request.authorization.size)
         try {

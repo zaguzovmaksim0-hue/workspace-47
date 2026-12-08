@@ -115,11 +115,15 @@ internal class KeystoreSigningKeyImporter(
         }
         return when {
             failure == null -> SigningKeyImportResult.Imported(alias, level)
-            // A StrongBox key that cannot do every algorithm is unsuitable, not a hard failure.
-            placement == KeystorePlacement.STRONGBOX && failure == SigningKeyImportFailure.CHALLENGE_FAILED -> null
+            placement == KeystorePlacement.STRONGBOX && eligibleForConsentedRetry(failure, level) -> null
             else -> SigningKeyImportResult.Failed(failure)
         }
     }
+
+    /** Neither exportable nor software-only keys may trigger a retry. */
+    private fun eligibleForConsentedRetry(failure: SigningKeyImportFailure, level: KeystoreSecurityLevel) =
+        failure == SigningKeyImportFailure.CHALLENGE_FAILED ||
+            (failure == SigningKeyImportFailure.NOT_HARDWARE_BACKED && level != KeystoreSecurityLevel.SOFTWARE)
 
     private fun isExportable(key: PrivateKey): Boolean {
         val encoded = key.encoded ?: return false
@@ -129,15 +133,24 @@ internal class KeystoreSigningKeyImporter(
 
     private fun signsEveryAlgorithm(key: PrivateKey, certificate: X509Certificate, placement: KeystorePlacement) =
         SigningAlgorithm.entries.filter { it.ecAlgorithm() == null }.all { algorithm ->
-            val challenge = ByteArray(CHALLENGE_BYTES).also(random::nextBytes)
-            runCatching {
-                val signature = KeystoreRsaSigning.sign(key, algorithm, challenge, placement)
+            val challenge = ByteArray(CHALLENGE_BYTES)
+            var signature: ByteArray? = null
+            try {
+                random.nextBytes(challenge)
+                val response = KeystoreRsaSigning.sign(key, algorithm, challenge, placement).also { signature = it }
                 Signature.getInstance(algorithm.jcaName()).run {
                     initVerify(certificate.publicKey)
                     update(challenge)
-                    verify(signature)
+                    verify(response)
                 }
-            }.getOrDefault(false)
+            } catch (_: java.security.GeneralSecurityException) {
+                false
+            } catch (_: ProviderException) {
+                false
+            } finally {
+                challenge.fill(0)
+                signature?.fill(0)
+            }
         }
 
     private fun newAlias(): String {
@@ -146,9 +159,9 @@ internal class KeystoreSigningKeyImporter(
     }
 
     private fun KeystoreSecurityLevel.acceptableFor(placement: KeystorePlacement) = when (placement) {
-        KeystorePlacement.STRONGBOX -> this == KeystoreSecurityLevel.STRONGBOX ||
-            this == KeystoreSecurityLevel.SECURE_HARDWARE_UNSPECIFIED
-        KeystorePlacement.DEFAULT -> this != KeystoreSecurityLevel.SOFTWARE
+        KeystorePlacement.STRONGBOX -> this == KeystoreSecurityLevel.STRONGBOX
+        KeystorePlacement.DEFAULT -> this == KeystoreSecurityLevel.TRUSTED_ENVIRONMENT ||
+            this == KeystoreSecurityLevel.STRONGBOX
     }
 
     private fun UnlockedIdentity.chainOrLeaf() = chain.ifEmpty { listOf(certificate) }
@@ -179,15 +192,24 @@ internal object KeystoreRsaSigning {
         } else {
             Signature.getInstance("NONEwithRSA").run {
                 initSign(key)
-                update(digestInfo(algorithm, data))
-                sign()
+                val encodedDigest = digestInfo(algorithm, data)
+                try {
+                    update(encodedDigest)
+                    sign()
+                } finally {
+                    encodedDigest.fill(0)
+                }
             }
         }
 
     fun digestInfo(algorithm: SigningAlgorithm, data: ByteArray): ByteArray {
         val (oid, name) = digestOf(algorithm)
         val hash = MessageDigest.getInstance(name).digest(data)
-        return DigestInfo(AlgorithmIdentifier(oid, DERNull.INSTANCE), hash).getEncoded(ASN1Encoding.DER)
+        return try {
+            DigestInfo(AlgorithmIdentifier(oid, DERNull.INSTANCE), hash).getEncoded(ASN1Encoding.DER)
+        } finally {
+            hash.fill(0)
+        }
     }
 
     private fun digestOf(algorithm: SigningAlgorithm): Pair<ASN1ObjectIdentifier, String> = when (algorithm) {

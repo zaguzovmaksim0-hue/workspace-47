@@ -92,12 +92,15 @@ func (d *fixedUpstreamDialer) DialContext(ctx context.Context) (net.Conn, netip.
 
 	conn, err := d.dialer.DialContext(ctx, "tcp", net.JoinHostPort(chosen.String(), "443"))
 	if err != nil {
+		if !nilInterface(conn) {
+			_ = conn.Close()
+		}
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return nil, netip.Addr{}, ctxErr
 		}
 		return nil, netip.Addr{}, errUpstreamDial
 	}
-	if conn == nil {
+	if nilInterface(conn) {
 		return nil, netip.Addr{}, errUpstreamDial
 	}
 	if err := ctx.Err(); err != nil {

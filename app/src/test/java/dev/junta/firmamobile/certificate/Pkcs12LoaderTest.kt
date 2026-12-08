@@ -47,6 +47,38 @@ class Pkcs12LoaderTest {
     }
 
     @Test
+    fun shortAndZeroLengthBulkReadsMakeProgressWithoutLosingBytes() = runTest {
+        val bytes = TestCertificateFactory.validRsa()
+        val random = kotlin.random.Random(12895)
+        try {
+            for (chunk in listOf(1, 23, 257) + List(5) { random.nextInt(1, 129) }) {
+                val input = object : ByteArrayInputStream(bytes) {
+                    var waitingForSingle = false
+                    var zeroNext = true
+                    override fun read(dst: ByteArray, off: Int, len: Int): Int {
+                        check(!waitingForSingle) { "Bulk reader did not make progress" }
+                        if (zeroNext) {
+                            waitingForSingle = true
+                            zeroNext = false
+                            return 0
+                        }
+                        zeroNext = true
+                        return super.read(dst, off, minOf(chunk, len))
+                    }
+                    override fun read(): Int {
+                        waitingForSingle = false
+                        return super.read()
+                    }
+                }
+                val result = Pkcs12Loader(clock).load(input, null, TestCertificateFactory.password())
+                assertEquals("Persona de Prueba", (result as CertificateLoadResult.Success).identity.summary.ownerName)
+            }
+        } finally {
+            bytes.fill(0)
+        }
+    }
+
+    @Test
     fun rejectsWrongPasswordWithoutLeakingAThrowableMessage() = runTest {
         val result = load(TestCertificateFactory.validRsa(), "incorrecta".toCharArray())
 
