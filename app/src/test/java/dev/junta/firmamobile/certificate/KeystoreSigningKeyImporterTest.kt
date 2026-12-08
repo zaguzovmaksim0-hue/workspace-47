@@ -168,6 +168,59 @@ class KeystoreSigningKeyImporterTest {
         assertTrue(retainedEncoding.all { it == 0.toByte() })
     }
 
+    @Test fun nonSpecificStrongBoxPlacementNeverBecomesAnImportedRecord() {
+        val possible = listOf(KeystoreSecurityLevel.TRUSTED_ENVIRONMENT, KeystoreSecurityLevel.SECURE_HARDWARE_UNSPECIFIED)
+        val cases = possible.flatMap { level -> listOf(false, true).map { consent -> level to consent } }
+        for ((reported, consent) in cases.shuffled(kotlin.random.Random(8232026))) {
+            val fake = FakeSigningKeyStoreBackend(strongBoxAvailable = true)
+            val backend = object : SigningKeyStoreBackend by fake {
+                override fun securityLevel(alias: String) = if (fake.placements.last() == KeystorePlacement.STRONGBOX) {
+                    reported
+                } else {
+                    fake.securityLevel(alias)
+                }
+            }
+            val result = KeystoreSigningKeyImporter(backend).importIdentity(identity, allowTrustedEnvironment = consent)
+            if (consent) {
+                val imported = result as SigningKeyImportResult.Imported
+                assertEquals(KeystoreSecurityLevel.TRUSTED_ENVIRONMENT, imported.securityLevel)
+                assertEquals(listOf(KeystorePlacement.STRONGBOX, KeystorePlacement.DEFAULT), fake.placements)
+                assertEquals(setOf(imported.alias), fake.keys.keys)
+            } else {
+                assertEquals(SigningKeyImportResult.StrongBoxUnsuitable, result)
+                assertEquals(listOf(KeystorePlacement.STRONGBOX), fake.placements)
+                assertTrue(fake.keys.isEmpty())
+            }
+            assertEquals(1, fake.deleted.size)
+        }
+    }
+
+    @Test fun unspecifiedDefaultHardwareNeverCreatesAnUnpersistableRecord() {
+        val fake = FakeSigningKeyStoreBackend(false, defaultLevel = KeystoreSecurityLevel.SECURE_HARDWARE_UNSPECIFIED)
+        assertEquals(SigningKeyImportResult.Failed(SigningKeyImportFailure.NOT_HARDWARE_BACKED),
+            KeystoreSigningKeyImporter(fake).importIdentity(identity, allowTrustedEnvironment = true))
+        assertTrue(fake.keys.isEmpty())
+    }
+
+    @Test fun retainsNoChallengeBytesAfterSuccessfulOrRejectedImport() {
+        for (supported in listOf(true, false)) {
+            val fake = FakeSigningKeyStoreBackend(true,
+                strongBoxAlgorithms = if (supported) setOf("SHA256withRSA", "NONEwithRSA") else emptySet())
+            val generated = mutableListOf<ByteArray>()
+            val entropy = kotlin.random.Random(52731)
+            val random = object : java.security.SecureRandom() {
+                override fun nextBytes(bytes: ByteArray) {
+                    entropy.nextBytes(bytes)
+                    if (bytes.size == 32) generated += bytes
+                }
+            }
+            val result = KeystoreSigningKeyImporter(fake, random).importIdentity(identity, false)
+            assertEquals(supported, result is SigningKeyImportResult.Imported)
+            assertTrue(generated.isNotEmpty())
+            assertTrue(generated.all { bytes -> bytes.all { it == 0.toByte() } })
+        }
+    }
+
     private fun selfSigned(keyPair: KeyPair): X509Certificate {
         val name = X500Name("CN=EC sintetico")
         val holder = JcaX509v3CertificateBuilder(
