@@ -108,11 +108,22 @@ internal class BrowserDownloadCapture(private val view: WebView) {
 
     private fun offerDownload(url: String?, userAgent: String?, disposition: String?, mimeType: String?, length: Long): Boolean {
         if (launcher == null || closed || !view.isAttachedToWindow) return false
-        // A dialog over the page (site information, a system prompt) takes window focus.
-        if (!view.isShown || !view.hasWindowFocus() || pending != null || !runCatching(canRespond).getOrDefault(false)) {
-            notice(R.string.document_download_busy); return false
+        return when {
+            isDownloadBusy() -> { notice(R.string.document_download_busy); false }
+            url == null -> false
+            else -> offerFromPage(url, userAgent, disposition, mimeType, length)
         }
-        val raw = url ?: return false
+    }
+
+    // A dialog over the page (site information, a system prompt) takes window focus.
+    private fun isDownloadBusy(): Boolean =
+        !hasDownloadFocus() || pending != null || !runCatching(canRespond).getOrDefault(false)
+
+    private fun hasDownloadFocus(): Boolean = view.isShown && view.hasWindowFocus()
+
+    private fun offerFromPage(
+        raw: String, userAgent: String?, disposition: String?, mimeType: String?, length: Long,
+    ): Boolean {
         val pageUrl = view.url
         if (pageUrl != null && pageUrl.substringBefore('#') != "about:blank") invalidatePopup()
         val source = resolveBrowserDownloadSource(pageUrl, evidence.methodOf(raw)) { consumePopup(raw) }
