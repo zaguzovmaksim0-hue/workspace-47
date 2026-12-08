@@ -12,7 +12,9 @@ BASELINE = ROOT / "config/detekt/baseline.xml"
 # Byte contracts were pinned to accepted main 54bf22e51225622ba4b9252cd781f8168958b8b3 and re-pinned
 # for the 0.2.18 visual refresh and session desktop mode toolbar slot.
 PREFIX_SHA256 = "9142f120641ff4c526a8b7aa30ef8feb3e57d01e05eb86ac3d68f20b26e00535"
-SUFFIX_SHA256 = "c0b7c1cd4d2093e626bc76827f914b630e858ffea1b57d649254cd59e596bf3a"
+# PR #695 intentionally adds the informational slow-load style to BrowserNoticeBanner;
+# the remaining suffix is byte-identical to the previous pin.
+SUFFIX_SHA256 = "996312e94840958008f5d4e003a6603ef31b1548ca83cb719c4971ca6d61e996"
 TOOLBAR_BASELINE_IDS_SHA256 = "9ca0193c52e0b4cf91c6d0be793d7f0df36f816a068a0abcb6c00261f6a0d06a"
 OWNER = "IndustrialBrowserTopBar"
 HELPERS = ("browserToolbarSurface", "browserToolbarControls")
