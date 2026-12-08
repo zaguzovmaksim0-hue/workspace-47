@@ -13,7 +13,8 @@ import com.tom_roush.pdfbox.pdmodel.common.PDRectangle
 internal data class NativePadesRect(val left: Float, val bottom: Float, val right: Float, val top: Float) {
     val width get() = right - left
     val height get() = top - bottom
-    fun valid() = listOf(left, bottom, right, top).all { it.isFinite() } && width > 0 && height > 0
+    fun valid() = listOf(left, bottom, right, top).all { it.isFinite() } &&
+        width.isFinite() && height.isFinite() && width > 0 && height > 0
     fun inside(box: NativePadesRect) = left >= box.left && bottom >= box.bottom &&
         right <= box.right && top <= box.top
     fun intersects(other: NativePadesRect) = left < other.right && right > other.left &&
@@ -27,6 +28,10 @@ internal data class NativePadesRect(val left: Float, val bottom: Float, val righ
 }
 
 internal data class NativePadesGeometry(val pageIndex: Int, val rotation: Int, val rect: NativePadesRect) {
+    private val sideways get() = rotation == QUARTER || rotation == THREE_QUARTERS
+    val displayWidth get() = if (sideways) rect.height else rect.width
+    val displayHeight get() = if (sideways) rect.width else rect.height
+
     fun matrix(width: Float, height: Float): List<Float> = when (rotation) {
         QUARTER -> listOf(0f, 1f, -1f, 0f, height, 0f)
         HALF -> listOf(-1f, 0f, 0f, -1f, width, height)
@@ -70,7 +75,7 @@ internal data class NativePadesGeometry(val pageIndex: Int, val rotation: Int, v
             for (key in listOf(COSName.MEDIA_BOX, COSName.CROP_BOX)) {
                 val raw = PDPageTree.getInheritableAttribute(page.cosObject, key) ?: continue
                 require(raw is COSArray && raw.size() == RECT_COORDINATES)
-                val values = (0 until raw.size()).map { (raw.getObject(it) as COSNumber).floatValue() }
+                val values = (0 until raw.size()).map { requireNotNull(raw.getObject(it) as? COSNumber).floatValue() }
                 require(values.all { it.isFinite() && it >= 0f })
                 require(NativePadesRect(values[0], values[1], values[2], values[TOP_INDEX]).valid())
             }
