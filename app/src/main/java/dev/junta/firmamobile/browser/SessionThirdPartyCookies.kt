@@ -429,7 +429,7 @@ internal class SessionThirdPartyCookies(
             context: Context,
             completed: (Boolean) -> Unit,
             forceCookiePurge: Boolean = false,
-            work: ((Boolean) -> Unit) -> Unit,
+            work: ((Boolean) -> Unit) -> Unit = { it(true) },
         ) = CompatibilityCookieJar.transaction(context.applicationContext, completed, forceCookiePurge, work)
 
         fun admitsNetwork(): Boolean = CompatibilityCookieJar.admission.isAllowed
