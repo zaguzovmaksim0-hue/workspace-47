@@ -235,6 +235,9 @@ class MainActivityExternalAfirmaTest {
         scenario.onActivity { activity ->
             setWindowFocus(activity.window.decorView, true)
             assertTrue(activity.hasWindowFocus())
+            assertTrue(activity.window.decorView.isShown)
+            assertEquals(View.VISIBLE, activity.window.decorView.windowVisibility)
+            activity.onWindowFocusChanged(true)
         }
         shadowOf(Looper.getMainLooper()).idle()
         rule.waitForIdle()
@@ -244,10 +247,13 @@ class MainActivityExternalAfirmaTest {
         scenario.onActivity { activity ->
             setWindowFocus(activity.window.decorView, false)
             assertFalse(activity.hasWindowFocus())
+            activity.onWindowFocusChanged(false)
             val dialog = checkNotNull(ShadowDialog.getLatestDialog())
             assertTrue(dialog.isShowing)
             setWindowFocus(checkNotNull(dialog.window).decorView, true)
+            dialog.onWindowFocusChanged(true)
         }
+        shadowOf(Looper.getMainLooper()).idle()
         rule.waitForIdle()
     }
 
