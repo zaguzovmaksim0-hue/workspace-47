@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave13_dialogs_password_file">Comprova la contrasenya d’exportació. Si el fitxer encara no s’obre, prova-ho amb una altra còpia .p12 o .pfx.</string>
+    <string name="wave13_dialogs_password">Fes servir la contrasenya que vas triar en exportar el certificat, no la del portal.</string>
+    <string name="wave13_dialogs_file">Tria una altra còpia .p12 o .pfx o torna a exportar el certificat.</string>
+    <string name="wave13_dialogs_encryption">Torna a exportar el certificat amb un mètode de xifratge actual.</string>
+    <string name="wave13_dialogs_single">Exporta només la identitat que vols fer servir en aquest tràmit.</string>
+    <string name="wave13_dialogs_private_key">Exporta una còpia que inclogui la clau privada o tria un altre certificat.</string>
+    <string name="wave13_dialogs_signing">Tria un certificat que permeti signar documents.</string>
+    <string name="wave13_dialogs_expired">Tria un certificat vigent o demana’n un de nou a l’entitat que el va emetre.</string>
+    <string name="wave13_dialogs_early">Comprova la data del telèfon. Si és correcta, espera que comenci la validesa o tria un altre certificat.</string>
+    <string name="wave13_dialogs_match">Torna a exportar el certificat juntament amb la seva clau privada.</string>
+    <string name="wave13_dialogs_access">Desa una còpia al telèfon i torna-la a triar al selector de fitxers.</string>
+    <string name="wave13_dialogs_full">Treu de la llista un certificat que ja no facis servir i torna a afegir-hi aquest.</string>
+    <string name="wave13_dialogs_saved">Tria’l als certificats desats; no cal que el tornis a afegir.</string>
+    <string name="wave13_dialogs_storage">Torna a obrir l’aplicació i comprova la llista de certificats abans de tornar-ho a provar.</string>
+    <string name="wave13_dialogs_select">Tria un certificat desat o un fitxer .p12 o .pfx.</string>
+    <string name="wave13_dialogs_desktop_on">Vista d’ordinador activa</string>
+    <string name="wave13_dialogs_desktop_off">Vista de mòbil activa</string>
+    <string name="wave13_dialogs_other">Prova-ho amb un altre certificat que puguis fer servir en aquest tràmit.</string>
+    <string name="wave13_dialogs_external_title">Vols obrir AutoFirma?</string>
+    <string name="wave13_dialogs_external_review">Revisaràs la sol·licitud a l’aplicació oficial. Obrir-la no signa el document.</string>
+    <string name="wave13_dialogs_help_title">Ajuda amb el certificat</string>
+    <string name="wave13_dialogs_diagnosis_ambiguous">No s’ha pogut obrir el fitxer amb aquesta contrasenya.</string>
+    <string name="wave13_dialogs_diagnosis_file">No es pot llegir el fitxer del certificat.</string>
+    <string name="wave13_dialogs_diagnosis_protection">Aquest telèfon no admet el sistema de protecció del fitxer.</string>
+    <string name="wave13_dialogs_diagnosis_type">No es reconeix el format del certificat.</string>
+    <string name="wave13_dialogs_diagnosis_key">L’aplicació no admet aquest tipus de clau.</string>
+</resources>
