@@ -73,23 +73,25 @@ class CaibBatchProtocolAdapter internal constructor(
             localSignatures.forEach(LocalSignature::close)
             return BatchProtocolCompletionResult.Failure(SigningErrorCode.PROTOCOL_FAILED)
         }
-        val state = preSign.consumeState(request, 1) as? CaibPreSignState
-        if (state == null) {
+        val state = preSign.consumeState(request, 1)
+        if (state !is CaibPreSignState) {
+            state?.close()
             localSignatures.forEach(LocalSignature::close)
             return BatchProtocolCompletionResult.Failure(SigningErrorCode.PROTOCOL_FAILED)
-        }
-        val query = try {
-            state.postQuery(localSignatures.single())
-        } catch (_: Exception) {
-            state.close()
-            localSignatures.forEach(LocalSignature::close)
-            return BatchProtocolCompletionResult.Failure(SigningErrorCode.PROTOCOL_FAILED)
-        } finally {
-            localSignatures.forEach(LocalSignature::close)
         }
         val expectedDocumentId = state.expectedDocumentId
-        val result = post(state.postUrl, query, request.cancellation)
-        state.close()
+        val result = try {
+            val query = try {
+                state.postQuery(localSignatures.single())
+            } finally {
+                localSignatures.forEach(LocalSignature::close)
+            }
+            post(state.postUrl, query, request.cancellation)
+        } catch (_: Exception) {
+            return BatchProtocolCompletionResult.Failure(SigningErrorCode.PROTOCOL_FAILED)
+        } finally {
+            state.close()
+        }
         return when (result) {
             is ProfileHttpResult.Failure -> BatchProtocolCompletionResult.Failure(result.toSigningError())
             is ProfileHttpResult.Success -> result.response.use { response ->
@@ -137,13 +139,13 @@ class CaibBatchProtocolAdapter internal constructor(
     }.getOrNull()
 
     private fun post(endpoint: URI, query: String, cancellation: ProfileHttpCancellation): ProfileHttpResult {
-        val transport = transportFactory(endpoint)
         return try {
+            val transport = transportFactory(endpoint)
             ProfileHttpRequest(ValidatedNetworkUrl(endpoint), ByteArray(0), encodedQuery = query).use {
                 transport.post(it, cancellation)
             }
         } catch (_: Exception) {
-            ProfileHttpResult.Failure(ProfileHttpFailure.NETWORK_ERROR)
+            ProfileHttpResult.Failure(cancellation.snapshotFailure(ProfileHttpFailure.NETWORK_ERROR))
         }
     }
 

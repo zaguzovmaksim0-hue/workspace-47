@@ -218,6 +218,217 @@ class MelillaBatchProtocolAdapterTest {
         request.close()
     }
 
+    @Test
+    fun partialPreNeverPromotesARejectedDocumentAndDoesNotRepeatPost() {
+        val docs = defaultDocuments()
+        val rows = partialPre(docs, setOf("doc-1"))
+        val transport = RecordingTransport(rows, FINAL_RESPONSE.encodeToByteArray())
+        val adapter = MelillaBatchProtocolAdapter(transport)
+        batchRequest().use { request ->
+            val prepared = (adapter.prepare(request, syntheticIdentity().chain) as BatchProtocolPrepareResult.Success).preSign
+            prepared.use {
+                assertEquals(1, prepared.inputCount)
+                val result = adapter.complete(request, prepared, listOf(LocalSignature(byteArrayOf(7))))
+                assertEquals(SigningErrorCode.NETWORK_RESULT_UNCERTAIN, (result as BatchProtocolCompletionResult.Failure).code)
+                assertTrue(adapter.complete(request, prepared, emptyList()) is BatchProtocolCompletionResult.Failure)
+                assertEquals(2, transport.calls.size)
+            }
+        }
+    }
+
+    @Test
+    fun seededPartitionsSignExactlyTheReadyDocumentsAndKeepEveryPreOutcome() {
+        val rng = kotlin.random.Random(847235)
+        val chain = syntheticIdentity().chain
+        repeat(36) { sample ->
+            val docs = (1..rng.nextInt(2, 17)).map { n ->
+                NormalizedBatchSigningDocument("doc-" + n, DATA_URL_1.substringBeforeLast('/') + "/doc-" + n, BatchSigningFormat.CADES)
+            }
+            val failures = docs.map { it.id }.filter { sample == 0 || sample != 1 && rng.nextBoolean() }.toSet()
+            val ready = docs.filter { it.id !in failures }
+            val finalRows = JSONArray()
+            docs.forEach { d ->
+                finalRows.put(JSONObject().put("id", d.id).put("result", if (d.id in failures) "ERROR_PRE" else "DONE_AND_SAVED"))
+            }
+            val final = JSONObject().put("signs", finalRows).toString().encodeToByteArray()
+            val transport = RecordingTransport(partialPre(docs, failures), final)
+            val adapter = MelillaBatchProtocolAdapter(transport)
+            batchRequest(documents = docs).use { request ->
+                val prepared = (adapter.prepare(request, chain) as BatchProtocolPrepareResult.Success).preSign
+                prepared.use {
+                    assertEquals(ready.size, prepared.inputCount)
+                    ready.forEachIndexed { i, d -> prepared.withInput(i) { assertEquals(d.id, it.decodeToString()) } }
+                    val completed = adapter.complete(request, prepared, ready.map { LocalSignature(it.id.encodeToByteArray()) })
+                    (completed as BatchProtocolCompletionResult.Success).response.use { receipt ->
+                        assertEquals(failures.isNotEmpty(), receipt.hasIncompleteDocuments)
+                        val signs = receipt.withBytes { JSONObject(it.decodeToString()).getJSONArray("signs") }
+                        assertEquals(docs.size, signs.length())
+                        docs.forEachIndexed { i, doc ->
+                            assertEquals(doc.id, signs.getJSONObject(i).getString("id"))
+                            assertEquals(finalRows.getJSONObject(i).getString("result"), signs.getJSONObject(i).getString("result"))
+                            if (doc.id in failures) assertEquals("No disponible", signs.getJSONObject(i).getString("description"))
+                        }
+                    }
+                    assertEquals(if (ready.isEmpty()) 1 else 2, transport.calls.size)
+                    if (ready.isNotEmpty()) assertPartialPost(transport.calls.last().body, docs, failures)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun incompleteFinalReportWithoutPreFailuresIsDeliveredWithoutBlanketSuccess() {
+        val chain = syntheticIdentity().chain
+        val random = kotlin.random.Random(431912)
+        val docs = defaultDocuments()
+        val pre = partialPre(docs, emptySet())
+        val counts = listOf(1) + List(10) { random.nextInt(3, 9) }
+        counts.forEach { count ->
+            val rows = JSONArray()
+            repeat(count) { i -> rows.put(JSONObject().put("id", "doc-" + (i + 1)).put("result", "DONE_AND_SAVED")) }
+            val final = JSONObject().put("signs", rows).toString().encodeToByteArray()
+            val transport = RecordingTransport(pre, final)
+            val adapter = MelillaBatchProtocolAdapter(transport)
+            batchRequest().use { req ->
+                val prepared = (adapter.prepare(req, chain) as BatchProtocolPrepareResult.Success).preSign
+                prepared.use {
+                    val result = adapter.complete(req, prepared, docs.map { LocalSignature(byteArrayOf(1)) })
+                    (result as BatchProtocolCompletionResult.Success).response.use { receipt ->
+                        assertTrue(receipt.hasIncompleteDocuments)
+                        receipt.withBytes { assertArrayEquals(final, it) }
+                    }
+                }
+            }
+            assertEquals(2, transport.calls.size)
+        }
+    }
+
+    @Test
+    fun onlyCompletePositiveStructuredReceiptsCanCompleteTheUi() {
+        val chain = syntheticIdentity().chain
+        val cases = listOf(
+            receipt("doc-1" to "DONE_AND_SAVED", "doc-2" to "OK") to false,
+            receipt("doc-1" to "DONE_BUT_NOT_SAVED_YET", "doc-2" to "OK") to true,
+            receipt("doc-1" to "UNRECOGNIZED", "doc-2" to "OK") to true,
+            receipt("doc-1" to "OK") to true,
+            receipt("doc-1" to "OK", "foreign" to "OK") to true,
+            receipt("doc-1" to "OK", "doc-1" to "OK") to true,
+            """{"result":"DONE_AND_SAVED"}""" to true,
+            """{"signs":null}""" to true,
+        )
+        cases.forEach { (body, incomplete) -> assertDeliveredReceipt(chain, body, incomplete) }
+    }
+
+    @Test
+    fun seededReceiptClassificationRequiresExactIdsAndPositiveStatuses() {
+        val rng = kotlin.random.Random(739412)
+        val chain = syntheticIdentity().chain
+        val statuses = listOf("DONE_AND_SAVED", "OK", "DONE_BUT_NOT_SAVED_YET", "ERROR_POST", "UNKNOWN")
+        repeat(80) {
+            val entries = listOf("doc-1", "doc-2").map { it to statuses.random(rng) }.toMutableList()
+            when (rng.nextInt(4)) {
+                1 -> entries.removeAt(rng.nextInt(entries.size))
+                2 -> entries.add("foreign" to "OK")
+                3 -> entries[1] = entries[0]
+            }
+            entries.shuffle(rng)
+            val verified = entries.size == 2 && entries.map { it.first }.toSet() == setOf("doc-1", "doc-2") &&
+                entries.all { it.second in setOf("DONE_AND_SAVED", "OK") }
+            assertDeliveredReceipt(chain, receipt(*entries.toTypedArray()), !verified)
+        }
+    }
+
+    @Test
+    fun preDescriptionSurvivesOmittedPostDescriptionButExplicitPostDescriptionIsRetained() {
+        val chain = syntheticIdentity().chain
+        for (description in listOf(null, "Server detail")) {
+            val first = JSONObject().put("id", "doc-1").put("result", "ERROR_PRE")
+            description?.let { first.put("description", it) }
+            val rows = JSONArray().put(first).put(JSONObject().put("id", "doc-2").put("result", "OK"))
+            val transport = RecordingTransport(
+                partialPre(defaultDocuments(), setOf("doc-1")),
+                JSONObject().put("signs", rows).toString().encodeToByteArray(),
+            )
+            val adapter = MelillaBatchProtocolAdapter(transport)
+            batchRequest().use { request ->
+                val prepared = (adapter.prepare(request, chain) as BatchProtocolPrepareResult.Success).preSign
+                prepared.use {
+                    val result = adapter.complete(request, prepared, listOf(LocalSignature(byteArrayOf(1))))
+                    (result as BatchProtocolCompletionResult.Success).response.use { response ->
+                        assertTrue(response.hasIncompleteDocuments)
+                        response.withBytes {
+                            val delivered = JSONObject(it.decodeToString()).getJSONArray("signs")
+                            assertEquals(description ?: "No disponible", delivered.getJSONObject(0).getString("description"))
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun receipt(vararg entries: Pair<String, String>): String =
+        JSONObject().put("signs", JSONArray().apply {
+            entries.forEach { (id, status) -> put(JSONObject().put("id", id).put("result", status)) }
+        }).toString()
+
+    private fun assertDeliveredReceipt(
+        chain: List<java.security.cert.X509Certificate>,
+        body: String,
+        incomplete: Boolean,
+    ) {
+        val transport = RecordingTransport(partialPre(defaultDocuments(), emptySet()), body.encodeToByteArray())
+        val adapter = MelillaBatchProtocolAdapter(transport)
+        batchRequest().use { request ->
+            val prepared = (adapter.prepare(request, chain) as BatchProtocolPrepareResult.Success).preSign
+            prepared.use {
+                val completed = adapter.complete(request, prepared, List(2) { LocalSignature(byteArrayOf(1)) })
+                (completed as BatchProtocolCompletionResult.Success).response.use { response ->
+                    assertEquals(incomplete, response.hasIncompleteDocuments)
+                    response.withBytes { assertEquals(body, it.decodeToString()) }
+                }
+            }
+        }
+    }
+
+    private fun partialPre(docs: List<NormalizedBatchSigningDocument>, failures: Set<String>): ByteArray {
+        val results = JSONArray()
+        val signs = JSONArray()
+        docs.forEach { doc ->
+            if (doc.id in failures) {
+                results.put(JSONObject().put("id", doc.id).put("result", "ERROR_PRE").put("description", "No disponible"))
+            } else {
+                val pre = Base64.getEncoder().encodeToString(doc.id.encodeToByteArray())
+                signs.put(JSONObject().put("id", doc.id).put("params", JSONObject().put("PRE", pre)))
+            }
+        }
+        return JSONObject().put("results", results).apply {
+            if (signs.length() != 0) put("td", JSONObject().put("signinfo", signs))
+        }.toString().encodeToByteArray()
+    }
+
+    private fun assertPartialPost(body: ByteArray, docs: List<NormalizedBatchSigningDocument>, failures: Set<String>) {
+        val fields = formFields(body)
+        val rows = JSONObject(decodeUrlBase64Utf8(fields.getValue("json"))).getJSONArray("singlesigns")
+        docs.forEachIndexed { i, doc ->
+            val row = rows.getJSONObject(i)
+            assertEquals(doc.id, row.getString("id"))
+            if (doc.id in failures) {
+                assertEquals(setOf("id", "result", "description"), row.keySet())
+                assertEquals("ERROR_PRE", row.getString("result"))
+                assertEquals("No disponible", row.getString("description"))
+            } else assertEquals(doc.dataReference, row.getString("datareference"))
+        }
+        val tri = JSONObject(decodeUrlBase64Utf8(fields.getValue("tridata"))).getJSONArray("signinfo")
+        val ready = docs.filterNot { it.id in failures }
+        assertEquals(ready.size, tri.length())
+        ready.forEachIndexed { i, doc ->
+            val item = tri.getJSONObject(i)
+            assertEquals(doc.id, item.getString("id"))
+            val pk1 = item.getJSONObject("params").getString("PK1")
+            assertEquals(doc.id, Base64.getDecoder().decode(pk1).decodeToString())
+        }
+    }
+
     private fun batchRequest(
         preSignerUrl: String = PRE_URL,
         documents: List<NormalizedBatchSigningDocument> = defaultDocuments(),

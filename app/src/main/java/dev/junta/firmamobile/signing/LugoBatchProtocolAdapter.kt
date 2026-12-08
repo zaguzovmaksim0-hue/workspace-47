@@ -129,11 +129,11 @@ class LugoBatchProtocolAdapter internal constructor(
             algorithm == SigningAlgorithm.SHA256_WITH_RSA && format == BatchSigningFormat.CADES &&
             suboperation == "sign" && stopOnError && documents.size == 1 &&
             documents.single().format == BatchSigningFormat.CADES &&
-            documents.single().suboperation in setOf(null, "sign") && isSha256Base64(documents.single().dataReference)
+            documents.single().suboperation in setOf(null, "sign") && SAFE_ID.matches(documents.single().id) &&
+            isSha256Base64(documents.single().dataReference)
 
     private fun buildBatchXml(request: NormalizedBatchSigningRequest): String {
         val d = request.documents.single()
-        require(SAFE_ID.matches(d.id))
         val extra = Base64.getEncoder().encodeToString(LugoBatchBridgeAdapter.EXTRA_PROPERTIES.encodeToByteArray())
         return "<signbatch stoponerror=\"true\" algorithm=\"SHA256withRSA\"><singlesign Id=\"${xmlEscape(d.id)}\"><datasource>${d.dataReference}</datasource><format>CAdES</format><suboperation>sign</suboperation><extraparams>$extra</extraparams><signsaver><class>$SIGN_SAVER</class><config></config></signsaver></singlesign></signbatch>"
     }

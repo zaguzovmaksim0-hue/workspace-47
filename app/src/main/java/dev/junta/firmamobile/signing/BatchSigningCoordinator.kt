@@ -250,7 +250,9 @@ internal class BatchSigningCoordinator(
             }
             synchronized(this) {
                 if (active === operation) {
-                    mutableState.value = SigningUiState.Completed(requestId)
+                    // The portal receives its itemized receipt, not a second callback or a blanket success.
+                    mutableState.value = if (response.hasIncompleteDocuments) SigningUiState.Idle
+                    else SigningUiState.Completed(requestId)
                 }
             }
             return SigningExecutionResult.Delivered(requestId)

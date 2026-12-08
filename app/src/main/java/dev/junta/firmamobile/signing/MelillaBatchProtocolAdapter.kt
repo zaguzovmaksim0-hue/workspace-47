@@ -2,6 +2,7 @@ package dev.junta.firmamobile.signing
 
 import android.util.JsonReader
 import android.util.JsonToken
+import dev.junta.firmamobile.afirma.servlet.NativeBatchProtocol
 import dev.junta.firmamobile.network.BurgosBatchUrlPolicy
 import dev.junta.firmamobile.network.ExtremaduraBatchUrlPolicy
 import dev.junta.firmamobile.network.HuescaBatchUrlPolicy
@@ -308,14 +309,16 @@ private class StaBatchProtocolAdapter(
                         certsParameter.fill(0)
                         BatchProtocolPrepareResult.Failure(SigningErrorCode.PROTOCOL_FAILED)
                     } else {
+                        val postJson = if (parsed.outcomes.hasPreErrors) {
+                            jsonParameter.fill(0)
+                            val rewritten = buildBatchJson(request, parsed.outcomes)
+                            try { encodeUrlBase64(rewritten) } finally { rewritten.fill(0) }
+                        } else jsonParameter
                         val state = StaBatchPreSignState(
-                            postUrl = urls.postUrl,
-                            jsonParameter = jsonParameter,
-                            certsParameter = certsParameter,
-                            triData = parsed.triData,
+                            urls.postUrl, postJson, certsParameter, parsed.triData, parsed.outcomes,
                         )
                         val result = BatchPreSignResult(request, parsed.inputs, state)
-                        parsed.inputs.forEach { it.fill(0) }
+                        parsed.inputs.clearAndZero()
                         BatchProtocolPrepareResult.Success(result)
                     }
                 }
@@ -332,45 +335,46 @@ private class StaBatchProtocolAdapter(
             localSignatures.forEach(LocalSignature::close)
             return BatchProtocolCompletionResult.Failure(SigningErrorCode.PROTOCOL_FAILED)
         }
-        val state = preSign.consumeState(request, localSignatures.size) as? StaBatchPreSignState
-        if (state == null) {
+        val owned = preSign.consumeState(request, localSignatures.size)
+        if (owned !is StaBatchPreSignState) {
+            owned?.close()
             localSignatures.forEach(LocalSignature::close)
             return BatchProtocolCompletionResult.Failure(SigningErrorCode.PROTOCOL_FAILED)
         }
-
-        val postBody = try {
-            state.buildPostBody(localSignatures)
+        return try {
+            owned.use { completeOwned(request.cancellation, it, localSignatures) }
         } catch (_: Exception) {
-            localSignatures.forEach(LocalSignature::close)
-            state.close()
-            return BatchProtocolCompletionResult.Failure(SigningErrorCode.PROTOCOL_FAILED)
+            BatchProtocolCompletionResult.Failure(SigningErrorCode.PROTOCOL_FAILED)
         } finally {
             localSignatures.forEach(LocalSignature::close)
         }
+    }
 
-        val networkResult = try {
-            ProfileHttpRequest(ValidatedNetworkUrl(state.postUrl), postBody).use { httpRequest ->
-                post(httpRequest, request.cancellation)
-            }
-        } catch (_: Exception) {
-            postBody.fill(0)
-            state.close()
-            return BatchProtocolCompletionResult.Failure(SigningErrorCode.PROTOCOL_FAILED)
+    private fun completeOwned(
+        cancellation: ProfileHttpCancellation,
+        state: StaBatchPreSignState,
+        signatures: List<LocalSignature>,
+    ): BatchProtocolCompletionResult {
+        if (signatures.isEmpty()) return state.outcomes.allErrorsReceipt()
+        val body = state.buildPostBody(signatures)
+        return try {
+            val result = ProfileHttpRequest(ValidatedNetworkUrl(state.postUrl), body).use { post(it, cancellation) }
+            completion(result, state.outcomes)
+        } finally {
+            body.fill(0)
         }
-        postBody.fill(0)
-        state.close()
+    }
 
-        return when (networkResult) {
-            is ProfileHttpResult.Failure ->
-                BatchProtocolCompletionResult.Failure(networkResult.toSigningError())
-            is ProfileHttpResult.Success -> networkResult.response.use { response ->
-                response.withBody { body ->
-                    if (body.isEmpty() || body.size > MAX_WIRE_RESPONSE_BYTES || !isStrictJson(body)) {
-                        BatchProtocolCompletionResult.Failure(SigningErrorCode.PROTOCOL_FAILED)
-                    } else {
-                        BatchProtocolCompletionResult.Success(BatchProtocolResponse(body.copyOf()))
-                    }
-                }
+    private fun completion(
+        networkResult: ProfileHttpResult,
+        outcomes: StaBatchOutcomes,
+    ): BatchProtocolCompletionResult = when (networkResult) {
+        is ProfileHttpResult.Failure -> BatchProtocolCompletionResult.Failure(networkResult.toSigningError())
+        is ProfileHttpResult.Success -> networkResult.response.use { response ->
+            response.withBody { body ->
+                if (body.isEmpty() || body.size > MAX_WIRE_RESPONSE_BYTES || !isStrictJson(body)) {
+                    BatchProtocolCompletionResult.Failure(SigningErrorCode.PROTOCOL_FAILED)
+                } else outcomes.postReceipt(body)
             }
         }
     }
@@ -416,9 +420,10 @@ private class StaBatchProtocolAdapter(
         return ValidatedUrls(pre.url, post.url)
     }
 
-    private fun buildBatchJson(request: NormalizedBatchSigningRequest): ByteArray {
+    private fun buildBatchJson(request: NormalizedBatchSigningRequest, outcomes: StaBatchOutcomes? = null): ByteArray {
         val signs = JSONArray()
         request.documents.forEach { document ->
+            outcomes?.failureRow(document.id)?.let { signs.put(it); return@forEach }
             val sign = JSONObject()
                 .put("id", document.id)
                 .put("datareference", document.dataReference)
@@ -478,63 +483,31 @@ private class StaBatchProtocolAdapter(
         } catch (_: Exception) {
             return null
         }
-        if (root.keyNames() != ROOT_KEYS) return null
-        val triData = root.optJSONObject("td") ?: return null
+        if (root.keyNames().any { it !in ROOT_KEYS }) return null
+        val outcomes = StaBatchOutcomes.from(root, request.documents.map { it.id }) ?: return null
+        val triData = when {
+            root.has("td") -> root.optJSONObject("td") ?: return null
+            outcomes.readyIds.isEmpty() -> JSONObject().put("signinfo", JSONArray())
+            else -> return null
+        }
         if (triData.keyNames() != TRI_DATA_KEYS) return null
         val signInfo = triData.optJSONArray("signinfo") ?: return null
-        if (signInfo.length() != request.documents.size) return null
+        if (signInfo.length() != outcomes.readyIds.size) return null
 
-        val inputs = ArrayList<ByteArray>(request.documents.size)
-        try {
-            request.documents.forEachIndexed { index, expectedDocument ->
-                val item = signInfo.optJSONObject(index) ?: run {
-                    inputs.clearAndZero()
-                    return null
-                }
-                if (item.keyNames() != SIGN_INFO_KEYS || item.opt("id") !is String ||
-                    item.optString("id") != expectedDocument.id
-                ) {
-                    inputs.clearAndZero()
-                    return null
-                }
-                val params = item.optJSONObject("params") ?: run {
-                    inputs.clearAndZero()
-                    return null
-                }
-                val preValue = params.opt("PRE") as? String ?: run {
-                    inputs.clearAndZero()
-                    return null
-                }
-                val needPre = params.opt("NEED_PRE")
-                if (needPre != null && needPre !is String ||
-                    needPre is String && needPre != "true" && needPre != "false"
-                ) {
-                    inputs.clearAndZero()
-                    return null
-                }
-                val decoded = try {
-                    Base64.getDecoder().decode(preValue)
-                } catch (_: IllegalArgumentException) {
-                    inputs.clearAndZero()
-                    return null
-                }
-                if (decoded.isEmpty() || decoded.size > MAX_PRE_SIGN_BYTES) {
-                    decoded.fill(0)
-                    inputs.clearAndZero()
-                    return null
-                }
-                inputs += decoded
+        val inputs = ArrayList<ByteArray>(signInfo.length())
+        return try {
+            outcomes.readyIds.forEachIndexed { index, id ->
+                inputs += decodePre(signInfo.optJSONObject(index), id)
             }
-            val triDataBytes = triData.toString().encodeToByteArray()
-            if (triDataBytes.size > MAX_WIRE_RESPONSE_BYTES) {
-                triDataBytes.fill(0)
-                inputs.clearAndZero()
-                return null
+            val triBytes = triData.toString().encodeToByteArray()
+            if (triBytes.size > MAX_WIRE_RESPONSE_BYTES) {
+                triBytes.fill(0)
+                error("Invalid triphase length")
             }
-            return ParsedPreResponse(inputs, triDataBytes)
-        } catch (_: RuntimeException) {
+            ParsedPreResponse(inputs, triBytes, outcomes)
+        } catch (_: Exception) {
             inputs.clearAndZero()
-            return null
+            null
         }
     }
 
@@ -553,6 +526,7 @@ private class StaBatchProtocolAdapter(
     private data class ParsedPreResponse(
         val inputs: MutableList<ByteArray>,
         val triData: ByteArray,
+        val outcomes: StaBatchOutcomes,
     )
 
     private class StaBatchPreSignState(
@@ -560,6 +534,7 @@ private class StaBatchProtocolAdapter(
         jsonParameter: ByteArray,
         certsParameter: ByteArray,
         triData: ByteArray,
+        val outcomes: StaBatchOutcomes,
     ) : BatchPreSignState {
         private var jsonParameter: ByteArray? = jsonParameter
         private var certsParameter: ByteArray? = certsParameter
@@ -611,15 +586,148 @@ private class StaBatchProtocolAdapter(
     }
 
     private companion object {
+        private fun decodePre(item: JSONObject?, expectedId: String): ByteArray {
+            require(item != null && item.keyNames() == SIGN_INFO_KEYS && item.opt("id") == expectedId)
+            val params = item.getJSONObject("params")
+            val pre = params.opt("PRE")
+            require(pre is String && pre.length <= MAX_PRE_BASE64_CHARS)
+            require(!params.has("NEED_PRE") || params.opt("NEED_PRE") in setOf("true", "false"))
+            val decoded = Base64.getDecoder().decode(pre)
+            if (decoded.isEmpty() || decoded.size > MAX_PRE_SIGN_BYTES) {
+                decoded.fill(0)
+                error("Invalid pre-sign length")
+            }
+            return decoded
+        }
+
         const val SUBOPERATION_SIGN = "sign"
-        private val ROOT_KEYS = setOf("td")
+        private val ROOT_KEYS = setOf("td", "results")
         private val TRI_DATA_KEYS = setOf("signinfo")
         private val SIGN_INFO_KEYS = setOf("id", "params")
         private const val MAX_CERTIFICATES = 16
         private const val MAX_CERTIFICATE_BYTES = 128 * 1024
         private const val MAX_CERTS_PARAMETER_BYTES = 2 * 1024 * 1024
-        private const val MAX_WIRE_RESPONSE_BYTES = 2 * 1024 * 1024
         private const val MAX_PRE_SIGN_BYTES = 1024 * 1024
+        private const val MAX_PRE_BASE64_CHARS = ((MAX_PRE_SIGN_BYTES + 2) / 3) * 4
+    }
+}
+
+/** PRE partitions the approved IDs: failed rows are reported, never signed or resubmitted. */
+private class StaBatchOutcomes(
+    private val approved: List<String>,
+    private val failures: Map<String, NativeBatchProtocol.Outcome>,
+) {
+    val hasPreErrors = failures.isNotEmpty()
+    val readyIds = approved.filterNot(failures::containsKey)
+
+    fun failureRow(id: String): JSONObject? = failures[id]?.let { item ->
+        JSONObject().put("id", id).put("result", item.status).apply {
+            item.description?.let { put("description", it) }
+        }
+    }
+
+    fun allErrorsReceipt(): BatchProtocolCompletionResult {
+        check(readyIds.isEmpty())
+        val rows = JSONArray()
+        approved.forEach { rows.put(checkNotNull(failureRow(it))) }
+        val bytes = JSONObject().put("signs", rows).toString().encodeToByteArray()
+        return BatchProtocolCompletionResult.Success(BatchProtocolResponse(bytes, hasIncompleteDocuments = true))
+    }
+
+    fun postReceipt(bytes: ByteArray): BatchProtocolCompletionResult {
+        // Delivery is not proof of completion: only a complete, unambiguous structured
+        // receipt with a positive NativeBatchProtocol outcome for every approved ID is positive.
+        val root = runCatching { JSONObject(bytes.decodeToString()) }.getOrNull()
+            ?.takeIf { it.keyNames() == setOf("signs") }
+        val rows = root?.optJSONArray("signs")
+        val outcomes = rows?.let { parseReceipt(it) }
+        if (root == null || rows == null || outcomes == null) {
+            // Legacy opaque replies and incomplete reports remain deliverable when PRE
+            // succeeded for every document, but cannot drive the completed UI state.
+            return unverifiedReceipt(bytes)
+        }
+        return if (failures.any { (id, failure) -> outcomes[id]?.status != failure.status }) {
+            BatchProtocolCompletionResult.Failure(SigningErrorCode.NETWORK_RESULT_UNCERTAIN)
+        } else {
+            val receipt = retainPreDescriptions(root, rows) ?: bytes.copyOf()
+            val incomplete = NativeBatchProtocol.summary(outcomes.values.toList()).positive != approved.size
+            boundedReceipt(receipt, incomplete)
+        }
+    }
+
+    private fun boundedReceipt(bytes: ByteArray, incomplete: Boolean): BatchProtocolCompletionResult =
+        if (bytes.size > MAX_WIRE_RESPONSE_BYTES) {
+            bytes.fill(0)
+            BatchProtocolCompletionResult.Failure(SigningErrorCode.NETWORK_RESULT_UNCERTAIN)
+        } else {
+            BatchProtocolCompletionResult.Success(BatchProtocolResponse(bytes, incomplete))
+        }
+
+    private fun unverifiedReceipt(bytes: ByteArray): BatchProtocolCompletionResult =
+        if (hasPreErrors) BatchProtocolCompletionResult.Failure(SigningErrorCode.NETWORK_RESULT_UNCERTAIN)
+        else BatchProtocolCompletionResult.Success(BatchProtocolResponse(bytes.copyOf(), hasIncompleteDocuments = true))
+
+    private fun parseReceipt(rows: JSONArray): Map<String, NativeBatchProtocol.Outcome>? = runCatching {
+        require(rows.length() == approved.size)
+        val entries = (0 until rows.length()).map { parseReceiptEntry(rows.getJSONObject(it)) }
+        val byId = entries.associateBy { it.id }
+        require(byId.keys == approved.toSet() && byId.size == entries.size)
+        byId
+    }.getOrNull()
+
+    private fun retainPreDescriptions(root: JSONObject, rows: JSONArray): ByteArray? {
+        var changed = false
+        for (index in 0 until rows.length()) {
+            val row = rows.getJSONObject(index)
+            val previous = failures[row.getString("id")]?.description
+            if (previous != null && !row.has("description")) {
+                row.put("description", previous)
+                changed = true
+            }
+        }
+        return if (changed) root.toString().encodeToByteArray() else null
+    }
+
+    companion object {
+        private val PRE_FAILURES = setOf("ERROR_PRE", "SKIPPED", "NOT_STARTED")
+        private val PRE_FIELDS = setOf("id", "result", "description")
+        private const val MAX_DESCRIPTION = 4096
+        private val RECEIPT_FIELDS = PRE_FIELDS + "signature"
+        private val RECEIPT_STATUSES = PRE_FAILURES + setOf(
+            "DONE_AND_SAVED", "OK", "DONE_BUT_NOT_SAVED_YET", "ERROR_POST",
+            "DONE_BUT_ERROR_SAVING", "DONE_BUT_SAVED_SKIPPED", "SAVE_ROLLBACKED", "KO", "NP",
+        )
+
+        private fun parseReceiptEntry(row: JSONObject): NativeBatchProtocol.Outcome {
+            require(row.keyNames().all(RECEIPT_FIELDS::contains))
+            val id = row.get("id")
+            val status = row.get("result")
+            val description = row.opt("description")
+            require(id is String && status is String && status in RECEIPT_STATUSES)
+            require(description == null || description is String && description.length <= MAX_DESCRIPTION)
+            require(!row.has("signature") || row.opt("signature") is String)
+            return NativeBatchProtocol.Outcome(id, status, description as? String)
+        }
+
+        fun from(root: JSONObject, approved: List<String>): StaBatchOutcomes? = try {
+            val rows = if (root.has("results")) root.getJSONArray("results") else JSONArray()
+            require(rows.length() <= approved.size)
+            val failures = (0 until rows.length()).map { parseFailure(rows.getJSONObject(it)) }.associateBy { it.id }
+            require(rows.length() == failures.size && approved.containsAll(failures.keys))
+            StaBatchOutcomes(approved, failures)
+        } catch (_: Exception) {
+            null
+        }
+
+        private fun parseFailure(row: JSONObject): NativeBatchProtocol.Outcome {
+            require(row.keyNames().all(PRE_FIELDS::contains))
+            val id = row.get("id")
+            val status = row.get("result")
+            require(id is String && status is String && status in PRE_FAILURES)
+            val note = row.opt("description")
+            require(note == null || note is String && note.length <= MAX_DESCRIPTION)
+            return NativeBatchProtocol.Outcome(id, status, note as? String)
+        }
     }
 }
 
@@ -720,3 +828,4 @@ private fun MutableList<ByteArray>.clearAndZero() {
 }
 
 private const val MAX_BATCH_JSON_DEPTH = 24
+private const val MAX_WIRE_RESPONSE_BYTES = 2 * 1024 * 1024
