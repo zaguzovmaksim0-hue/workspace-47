@@ -8,6 +8,7 @@ internal class ExternalAfirmaOwnerLease(
     private val activityFocused: () -> Boolean,
 ) {
     private val dialogs = mutableMapOf<Any, () -> Boolean>()
+    private var identityRefreshPending = false
     private var sequence = 0L
     private var transitionSequence = 0L
     var transition: Long? = null
@@ -62,12 +63,20 @@ internal class ExternalAfirmaOwnerLease(
     fun valid(): Boolean = generation != null && eligible() &&
         (activityFocused() || dialogs.values.any { it() })
 
-    fun revokeIfUnowned(expected: Long): Boolean =
-        if (generation == expected && !valid()) revoke() else false
+    /** Coalesce review refreshes until actual ownership returns; never queue consent or transport. */
+    fun refreshIdentityWhenOwned(requested: Boolean = false, refresh: () -> Unit) {
+        if (generation == null) return
+        if (requested) identityRefreshPending = true
+        if (identityRefreshPending && valid()) {
+            identityRefreshPending = false
+            refresh()
+        }
+    }
 
     fun revoke(): Boolean {
         if (generation == null) return false
         generation = null
+        identityRefreshPending = false
         dialogs.clear()
         transition = null
         targetWindow = null

@@ -81,6 +81,54 @@ class ExternalAfirmaControllerTest {
         f.controller.close()
     }
 
+    @Test fun certificatePanelFocusGapsDeferIdentityRefreshWithoutGrantingConsent() {
+        var activity = true
+        var focused: Any? = null
+        val review = Any()
+        val panel = Any()
+        val lease = ExternalAfirmaOwnerLease({ true }, { activity })
+        assertTrue(lease.acquire())
+        val f = Fixture(lease = lease)
+        assertEquals(OFFERED, f.controller.receiveResult(f.raw))
+        val lockedToken = f.prompt!!.token
+        val generation = lease.generation!!
+        lease.expectDialog()
+        lease.register(generation, review) { focused === review }
+        focused = review
+        activity = false
+        lease.windowChanged(generation, review)
+
+        fun switch(from: Any, to: Any, changeIdentity: () -> Unit) {
+            val transition = lease.expectDialog()!!
+            focused = null
+            lease.unregister(generation, from)
+            lease.register(generation, to) { focused === to }
+            changeIdentity()
+            val reads = f.identityReads
+            lease.refreshIdentityWhenOwned(requested = true, refresh = f.controller::refreshIdentity)
+            lease.refreshIdentityWhenOwned(refresh = f.controller::refreshIdentity)
+            assertFalse(lease.valid())
+            assertFalse(lease.ownsFocusedDialog(generation, to))
+            assertEquals(reads, f.identityReads)
+            assertEquals(AfirmaConsentPhase.REVIEW, f.prompt!!.phase)
+            assertEquals(0, f.effects)
+            focused = to
+            lease.windowChanged(generation, to)
+            lease.refreshIdentityWhenOwned(refresh = f.controller::refreshIdentity)
+            assertEquals(reads + 1, f.identityReads)
+            assertFalse(lease.endTransition(transition))
+        }
+
+        switch(review, panel) { f.identity = identity() }
+        assertTrue(f.prompt!!.canConfirm)
+        assertNotEquals(lockedToken, f.prompt!!.token)
+        switch(panel, review) { f.identity = null }
+        assertEquals(AfirmaConsentProblem.LOCKED, f.prompt!!.problem)
+        assertEquals(0, f.executions)
+        assertEquals(0, f.effects)
+        f.controller.close()
+    }
+
     @Test fun oneConfirmationConsumesAuthorityAndProcessLocalReplayIsRejected() {
         val f = Fixture(); f.identity = identity()
         assertEquals(OFFERED, f.controller.receiveResult(f.raw)); val token = f.prompt!!.token
@@ -249,7 +297,10 @@ class ExternalAfirmaControllerTest {
         assertEquals(ExternalAfirmaReceiveResult.UNAVAILABLE, f.controller.receiveResult(f.raw))
     }
 
-    private class Fixture(val raw: String = SELECT.replace("fixture", UUID.randomUUID().toString())) {
+    private class Fixture(
+        val raw: String = SELECT.replace("fixture", UUID.randomUUID().toString()),
+        lease: ExternalAfirmaOwnerLease? = null,
+    ) {
 
         var identity: UnlockedIdentity? = null
         var now = 1L
@@ -265,7 +316,7 @@ class ExternalAfirmaControllerTest {
         var prompt: AfirmaConsentPrompt? = null
         val controller = ExternalAfirmaController(
             scope = CoroutineScope(Dispatchers.Unconfined + Job()),
-            canRespond = { foreground && !busy }, identityProvider = { identityReads++; identity },
+            canRespond = { foreground && !busy && (lease?.valid() ?: true) }, identityProvider = { identityReads++; identity },
             onPrompt = { prompt = it }, fetchSupport = ExternalAfirmaFetchSupport(monotonicNanos = { now }),
             prepare = { invocation ->
                 preparations++

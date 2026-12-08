@@ -116,7 +116,7 @@ class ExternalAfirmaRetrievalTest {
                             assertEquals(2, parts.size)
                             assertArrayEquals(identity.certificate.encoded,
                                 AfirmaIntermediateCipher.decode(parts[0], "87654321"))
-                            val cms = AfirmaIntermediateCipher.decode(parts[1], "87654321")
+                            val cms = decodeLastResultPiece(parts[1])
                             assertTrue(NativeCadesEngine(clock = clock).verify(
                                 cms, payload, identity.certificate, algorithm, true))
                             uploads++
@@ -179,7 +179,7 @@ class ExternalAfirmaRetrievalTest {
                             assertEquals(2, parts.size)
                             assertArrayEquals(identity.certificate.encoded,
                                 AfirmaIntermediateCipher.decode(parts[0], "87654321"))
-                            val signed = AfirmaIntermediateCipher.decode(parts[1], "87654321")
+                            val signed = decodeLastResultPiece(parts[1])
                             try {
                                 val verified = when (format) {
                                     "PAdES" -> NativePadesEngine(clock).verify(signed, payload, identity.certificate,
@@ -258,7 +258,7 @@ class ExternalAfirmaRetrievalTest {
                         assertTrue(approved)
                         assertEquals(URI(STORAGE), endpoint)
                         assertEquals("Response", id)
-                        val signed = AfirmaIntermediateCipher.decode(result.substringAfter('|'), "87654321")
+                        val signed = decodeLastResultPiece(result.substringAfter('|'))
                         val content = fixtures.data
                         try {
                             val original = org.bouncycastle.cms.CMSSignedData(signed)
@@ -487,6 +487,17 @@ class ExternalAfirmaRetrievalTest {
         "id" to "Response", "stservlet" to STORAGE, "key" to "87654321", "format" to "CAdES",
         "algorithm" to "SHA256withRSA", "dat" to b64(payload),
     ) + extra).entries.joinToString("") { "<e k='${it.key}' v='${form(it.value)}'/>" } + "</sign>"
+
+    // The pinned AutoScript consumer removes one extra DES block from the final
+    // result piece, not from the retrieved descriptor or the certificate piece.
+    private fun decodeLastResultPiece(wire: String): ByteArray {
+        val decoded = AfirmaIntermediateCipher.decode(wire, "87654321")
+        try {
+            assertTrue(decoded.size >= 8)
+            assertTrue(decoded.takeLast(8).all { it == 0.toByte() })
+            return decoded.copyOf(decoded.size - 8)
+        } finally { decoded.fill(0) }
+    }
 
     private fun b64(value: ByteArray) = Base64.getUrlEncoder().encodeToString(value)
     private fun form(value: String) = URLEncoder.encode(value, "UTF-8")

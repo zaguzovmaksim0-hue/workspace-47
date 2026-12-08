@@ -655,7 +655,9 @@ class MainActivity : ComponentActivity() {
                         )
                     }
                 }
-                LaunchedEffect(certificateState.value, certificatePanelVisible) { externalAfirma?.refreshIdentity() }
+                LaunchedEffect(certificateState.value, certificatePanelVisible) {
+                    externalOwnerLease.refreshIdentityWhenOwned(requested = true) { externalAfirma?.refreshIdentity() }
+                }
                 pendingExternalHandoff?.let { request ->
                     androidx.compose.material3.AlertDialog(
                         onDismissRequest = { pendingExternalHandoff = null },
@@ -740,7 +742,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        drainExternalAfirma()
+        // The lifecycle reaches RESUMED after the Activity callback returns.
+        window.decorView.post(::drainExternalAfirma)
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -783,7 +786,9 @@ class MainActivity : ComponentActivity() {
     private fun reconcileExternalOwner() {
         if (!externalWindowEligible()) {
             revokeExternalOwner()
-        } else if (!externalOwnerLease.valid()) {
+        } else if (externalOwnerLease.valid()) {
+            externalOwnerLease.refreshIdentityWhenOwned { externalAfirma?.refreshIdentity() }
+        } else {
             val transition = externalOwnerLease.transition
             if (transition == null) {
                 revokeExternalOwner()

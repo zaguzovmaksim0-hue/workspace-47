@@ -1,5 +1,6 @@
 package dev.junta.firmamobile.afirma.servlet
 
+import kotlin.random.Random
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -23,7 +24,7 @@ class ExternalAfirmaOwnerLeaseTest {
         assertFalse(lease.endTransition(transition))
         dialog = false
         assertFalse(lease.valid())
-        assertTrue(lease.revokeIfUnowned(lease.generation!!))
+        assertTrue(lease.revoke())
         dialog = true
         assertFalse(lease.valid())
     }
@@ -38,7 +39,7 @@ class ExternalAfirmaOwnerLeaseTest {
         lease.register(lease.generation!!, owner) { true }
         unlocked = false
         assertFalse(lease.valid())
-        assertTrue(lease.revokeIfUnowned(oldGeneration))
+        assertTrue(lease.revoke())
         unlocked = true
         assertFalse(lease.valid())
         assertTrue(lease.acquire())
@@ -47,8 +48,43 @@ class ExternalAfirmaOwnerLeaseTest {
         assertFalse(lease.ownsFocusedDialog(oldGeneration, owner))
         assertFalse(lease.ownsFocusedDialog(lease.generation!!, owner))
         assertFalse(lease.endTransition(oldTransition))
-        assertFalse(lease.revokeIfUnowned(oldGeneration))
         assertTrue(lease.valid())
+    }
+
+    @Test fun queuedRefreshIsCoalescedAndCannotSurviveRevocation() {
+        val random = Random(0xAFF1)
+        repeat(128) {
+            var activity = true
+            var eligible = true
+            var refreshes = 0
+            val lease = ExternalAfirmaOwnerLease({ eligible }, { activity })
+            assertTrue(lease.acquire())
+            val transition = lease.expectDialog()!!
+            activity = false
+            repeat(random.nextInt(1, 10)) { lease.refreshIdentityWhenOwned(requested = true) { refreshes++ } }
+            assertEquals(0, refreshes)
+            assertFalse(lease.valid())
+            when (random.nextInt(3)) {
+                0 -> {
+                    activity = true
+                    lease.refreshIdentityWhenOwned { refreshes++ }
+                    lease.refreshIdentityWhenOwned { refreshes++ }
+                    assertEquals(1, refreshes)
+                }
+                1 -> assertTrue(lease.endTransition(transition))
+                else -> {
+                    eligible = false
+                    assertTrue(lease.revoke())
+                }
+            }
+            lease.revoke()
+            eligible = true
+            activity = true
+            assertTrue(lease.acquire())
+            val before = refreshes
+            lease.refreshIdentityWhenOwned { refreshes++ }
+            assertEquals(before, refreshes)
+        }
     }
 
     @Test fun switchingBetweenOwnDialogsDoesNotAuthorizeDuringFocusGap() {
