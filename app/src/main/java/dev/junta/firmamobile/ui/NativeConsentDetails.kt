@@ -125,11 +125,23 @@ private fun ConsentProblemMessage(problem: AfirmaConsentProblem) {
         AfirmaConsentProblem.CANCELLED -> Text(stringResource(R.string.native_afirma_cancelled))
         AfirmaConsentProblem.EXPIRED -> Text(stringResource(R.string.native_afirma_expired))
         AfirmaConsentProblem.FAILED -> Text(stringResource(R.string.native_afirma_failed))
+        AfirmaConsentProblem.CANCEL_ACKNOWLEDGED,
+        AfirmaConsentProblem.CANCEL_HANDED_TO_PAGE,
+        AfirmaConsentProblem.CANCEL_NOT_SENT,
+        AfirmaConsentProblem.CANCEL_REJECTED,
+        AfirmaConsentProblem.CANCEL_UNCERTAIN -> ConsentCancellationProblem(problem)
+    }
+}
+
+@Composable
+private fun ConsentCancellationProblem(problem: AfirmaConsentProblem) {
+    when (problem) {
         AfirmaConsentProblem.CANCEL_ACKNOWLEDGED -> Text(stringResource(R.string.native_afirma_cancel_acknowledged))
         AfirmaConsentProblem.CANCEL_HANDED_TO_PAGE -> Text(stringResource(R.string.native_afirma_cancel_handed_to_page))
         AfirmaConsentProblem.CANCEL_NOT_SENT -> Text(stringResource(R.string.native_afirma_cancel_not_sent))
         AfirmaConsentProblem.CANCEL_REJECTED -> Text(stringResource(R.string.native_afirma_cancel_rejected))
         AfirmaConsentProblem.CANCEL_UNCERTAIN -> Text(stringResource(R.string.native_afirma_cancel_uncertain))
+        else -> error("Expected cancellation delivery problem")
     }
 }
 

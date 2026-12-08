@@ -382,7 +382,8 @@ internal object AfirmaServletInvocationParser {
         val bytes = decodeSignatureData()
         payload = bytes
         val concrete = try {
-            AutoFirmaFormatResolver.resolve(bytes)
+            // External retrieved XML candidates must not silently become binary CAdES.
+            AutoFirmaFormatResolver.resolve(bytes, rejectMalformedXml = external != null && !allowIndirect)
         } catch (error: AutoFirmaFormatResolver.Rejected) {
             when (error.failure) {
                 AutoFirmaFormatResolver.Failure.EMPTY -> invalid("empty_auto_payload")

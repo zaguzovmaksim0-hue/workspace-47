@@ -2,6 +2,7 @@ package dev.junta.firmamobile.afirma.servlet
 
 import dev.junta.firmamobile.certificate.UnlockedIdentity
 import dev.junta.firmamobile.signing.SigningAlgorithm
+import dev.junta.firmamobile.signing.freshSyntheticIdentity
 import dev.junta.firmamobile.signing.jcaName
 import dev.junta.firmamobile.signing.syntheticEcIdentity
 import java.net.URI
@@ -136,6 +137,164 @@ class ExternalAfirmaRetrievalTest {
                 }
                 assertTrue(wire.all { it == 0.toByte() })
             }
+        }
+    }
+
+    @Test fun retrievedAutoAndExplicitFormatsSignAndVerifyWithRsaAndEachEcCurve() = runBlocking<Unit> {
+        val identities = listOf(
+            freshSyntheticIdentity() to SigningAlgorithm.SHA256_WITH_RSA,
+            syntheticEcIdentity("secp256r1") to SigningAlgorithm.SHA256_WITH_ECDSA,
+            syntheticEcIdentity("secp384r1") to SigningAlgorithm.SHA384_WITH_ECDSA,
+            syntheticEcIdentity("secp521r1") to SigningAlgorithm.SHA512_WITH_ECDSA,
+        )
+        val fixtures = listOf(
+            nativePadesFixture(ByteArray(1019) { 'x'.code.toByte() }) to "PAdES",
+            "<root>España + %2B</root>".toByteArray() to "XAdES",
+            byteArrayOf(0, 1, 2, -1) to "CAdES",
+        )
+        for ((identity, algorithm) in identities) for ((payload, format) in fixtures) {
+            val clock = generalClockFor(identity)
+            var autoDetails: AfirmaConsentDetails? = null
+            for (requested in listOf("AUTO", format)) {
+                val request = deferred("auto", "&key=12345678")
+                val descriptor = xml(payload, mapOf("format" to requested, "algorithm" to algorithm.jcaName()))
+                val wire = AfirmaIntermediateCipher.encode(descriptor.toByteArray(), "12345678").toByteArray()
+                var fetches = 0
+                var uploads = 0
+                var approved = false
+                val resolver = AfirmaDeferredResolver(
+                    AfirmaRequestTransport { endpoint, id ->
+                        assertEquals(URI(RETRIEVE), endpoint)
+                        assertEquals(request.fileId, id)
+                        fetches++
+                        AfirmaRetrievedBytes(wire)
+                    },
+                    operationFactory = { invocation ->
+                        assertArrayEquals(payload, invocation.payloadCopy())
+                        NativeAfirmaOperation(invocation, AfirmaResultTransport { endpoint, id, result ->
+                            assertTrue(approved)
+                            assertEquals(URI(STORAGE), endpoint)
+                            assertEquals("Response", id)
+                            val parts = result.split('|')
+                            assertEquals(2, parts.size)
+                            assertArrayEquals(identity.certificate.encoded,
+                                AfirmaIntermediateCipher.decode(parts[0], "87654321"))
+                            val signed = AfirmaIntermediateCipher.decode(parts[1], "87654321")
+                            try {
+                                val verified = when (format) {
+                                    "PAdES" -> NativePadesEngine(clock).verify(signed, payload, identity.certificate,
+                                        algorithm, checkNotNull(invocation.padesOptions))
+                                    "XAdES" -> NativeXadesEngine(clock).verify(signed, payload, identity.certificate,
+                                        algorithm, checkNotNull(invocation.xadesOptions))
+                                    else -> NativeCadesEngine(clock = clock).verify(signed, payload, identity.certificate,
+                                        algorithm, invocation.detached)
+                                }
+                                assertTrue("$requested / $format / $algorithm", verified)
+                            } finally { signed.fill(0) }
+                            uploads++
+                            AfirmaDeliveryResult.ACKNOWLEDGED
+                        }, clock)
+                    },
+                    parsingDispatcher = Dispatchers.Unconfined,
+                )
+                resolver.resolve(request).use { operation ->
+                    assertEquals(1, fetches)
+                    assertEquals(0, uploads)
+                    assertTrue(wire.all { it == 0.toByte() })
+                    assertSame(request.externalContext, operation.details.externalContext)
+                    assertTrue(checkNotNull(operation.details.format).contains(format))
+                    assertTrue(operation.certificateCompatible(identity))
+                    val details = operation.detailsForIdentity(identity)
+                    assertEquals(algorithm.jcaName(), details.algorithm)
+                    if (requested == "AUTO") autoDetails = details
+                    else assertEquals(autoDetails!!.copy(externalContext = details.externalContext), details)
+                    assertEquals(AfirmaDeliveryResult.ACKNOWLEDGED, operation.execute(identity) { approved = true })
+                    assertEquals(1, uploads)
+                }
+            }
+        }
+    }
+
+    @Test fun retrievedAutoRejectsMalformedUnsafeAndUnsupportedXmlBeforePreparation() = runBlocking {
+        val candidates = listOf(
+            "<root>", "<a/><b/>", "<root>&missing;</root>",
+            "<!DOCTYPE a SYSTEM 'https://never.example/xxe'><a/>",
+            "<?xml version='1.0' encoding='UTF-32'?><root/>",
+            "<Facturae/>",
+        )
+        val random = Random(0x4155544F)
+        val generated = List(64) { "<root id='${random.nextInt()}'><child>" }
+        for (text in candidates + generated) {
+            val wire = xml(text.toByteArray(), mapOf("format" to "AUTO")).toByteArray()
+            val resolver = AfirmaDeferredResolver(AfirmaRequestTransport { _, _ -> AfirmaRetrievedBytes(wire) },
+                operationFactory = { error("Malformed XML must not be prepared") },
+                parsingDispatcher = Dispatchers.Unconfined)
+            expectProblem(AfirmaRetrievalProblem.UNSUPPORTED) { resolver.resolve(deferred("unsafe")) }
+            assertTrue(wire.all { it == 0.toByte() })
+        }
+        val wire = "<sign><e k='format' v='AUTO'/>".toByteArray()
+        val resolver = AfirmaDeferredResolver(AfirmaRequestTransport { _, _ -> AfirmaRetrievedBytes(wire) },
+            operationFactory = { error("Malformed descriptor must not be prepared") },
+            parsingDispatcher = Dispatchers.Unconfined)
+        expectProblem(AfirmaRetrievalProblem.INVALID) { resolver.resolve(deferred("invalid")) }
+        assertTrue(wire.all { it == 0.toByte() })
+    }
+
+    @Test fun retrievedAutoCosignPreservesCmsPackagingAndRejectsUnsignedBinaryAndXml() = runBlocking {
+        for (detached in listOf(false, true)) for (format in listOf("AUTO", "CAdES")) {
+            val fixtures = NativeCadesCoSignFixtures
+            val payload = fixtures.signed(detached)
+            val wire = xml(payload, mapOf("format" to format)).replace("<sign>", "<cosign>")
+                .replace("</sign>", "</cosign>").toByteArray()
+            val request = (AfirmaServletInvocationParser.parseExternal(raw("cosign").replace("afirma://sign", "afirma://cosign"))
+                as AfirmaServletParseResult.Deferred).invocation
+            var approved = false
+            var uploads = 0
+            val resolver = AfirmaDeferredResolver(AfirmaRequestTransport { _, _ -> AfirmaRetrievedBytes(wire) },
+                operationFactory = { invocation ->
+                    assertTrue(invocation.cadesCoSign)
+                    assertEquals(detached, invocation.detached)
+                    nativeOperation(invocation, AfirmaResultTransport { endpoint, id, result ->
+                        assertTrue(approved)
+                        assertEquals(URI(STORAGE), endpoint)
+                        assertEquals("Response", id)
+                        val signed = AfirmaIntermediateCipher.decode(result.substringAfter('|'), "87654321")
+                        val content = fixtures.data
+                        try {
+                            val original = org.bouncycastle.cms.CMSSignedData(signed)
+                            assertEquals(detached, original.signedContent == null)
+                            val cms = if (detached) org.bouncycastle.cms.CMSSignedData(
+                                org.bouncycastle.cms.CMSProcessableByteArray(content), signed) else original
+                            assertEquals(2, cms.signerInfos.size())
+                            for (signer in cms.signerInfos.signers) {
+                                val cert = cms.certificates.getMatches(null).filter(signer.sid::match).single()
+                                assertTrue(signer.verify(org.bouncycastle.cms.jcajce.JcaSimpleSignerInfoVerifierBuilder().build(cert)))
+                            }
+                            uploads++
+                            AfirmaDeliveryResult.ACKNOWLEDGED
+                        } finally { signed.fill(0); content.fill(0) }
+                    }, fixtures.clock)
+                }, parsingDispatcher = Dispatchers.Unconfined)
+            resolver.resolve(request).use {
+                assertTrue(checkNotNull(it.details.format).contains("co-sign"))
+                assertEquals(0, uploads)
+                assertEquals(AfirmaDeliveryResult.ACKNOWLEDGED, it.execute(fixtures.second.identity) { approved = true })
+                assertEquals(1, uploads)
+            }
+            assertTrue(wire.all { it == 0.toByte() })
+        }
+        for ((payload, expected) in listOf(
+            byteArrayOf(1, 2, 3) to AfirmaRetrievalProblem.INVALID,
+            "<root/>".toByteArray() to AfirmaRetrievalProblem.UNSUPPORTED,
+        )) {
+            val wire = xml(payload, mapOf("format" to "AUTO")).replace("<sign>", "<cosign>")
+                .replace("</sign>", "</cosign>").toByteArray()
+            val request = (AfirmaServletInvocationParser.parseExternal(raw("cosign").replace("afirma://sign", "afirma://cosign"))
+                as AfirmaServletParseResult.Deferred).invocation
+            val resolver = AfirmaDeferredResolver(AfirmaRequestTransport { _, _ -> AfirmaRetrievedBytes(wire) },
+                operationFactory = { error("Unsupported co-sign must not be prepared") }, parsingDispatcher = Dispatchers.Unconfined)
+            expectProblem(expected) { resolver.resolve(request) }
+            assertTrue(wire.all { it == 0.toByte() })
         }
     }
 
