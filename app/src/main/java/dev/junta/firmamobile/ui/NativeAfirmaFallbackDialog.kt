@@ -2,11 +2,14 @@ package dev.junta.firmamobile.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import dev.junta.firmamobile.R
@@ -26,20 +29,24 @@ internal fun NativeAfirmaFallbackDialog(
     }
     AlertDialog(
         onDismissRequest = onClose,
-        title = { Text(stringResource(R.string.native_afirma_title)) },
+        title = {
+            val title = if (prompt.invalid) R.string.wave13_afirma_check_request else R.string.wave13_afirma_other_app
+            Text(stringResource(title))
+        },
         text = {
             FilterObscuredTouches()
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(stringResource(messageResource))
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(stringResource(afirmaFallbackExplanation(prompt.reason) ?: messageResource))
                 prompt.reason?.takeUnless {
                     messageResource == R.string.external_afirma_websocket_unsupported ||
                         it == "signandsave_not_implemented"
                 }?.let { reason ->
-                    Text(
-                        stringResource(R.string.native_afirma_reason, reason),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                    if (afirmaFallbackExplanation(reason) == null) {
+                        // The existing invalid/unknown-reason contract exposes its support code immediately.
+                        FallbackSupportCode(reason)
+                    } else {
+                        AfirmaTechnicalDetails(prompt.token) { FallbackSupportCode(reason) }
+                    }
                 }
             }
         },
@@ -50,6 +57,26 @@ internal fun NativeAfirmaFallbackDialog(
             }
         },
     )
+}
+
+@Composable
+private fun FallbackSupportCode(reason: String) {
+    Text(
+        stringResource(R.string.native_afirma_reason, reason),
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+}
+
+/** Only exact parser outcomes with a known explanation get new wording; preserve unknown diagnostics. */
+internal fun afirmaFallbackExplanation(reason: String?): Int? = when (reason) {
+    "empty_auto_payload", "pdf_data_expected", "cades_signature_expected", "invalid_base64" ->
+        R.string.wave13_afirma_check_document
+    "signature_format", "signature_mode", "signature_policy_not_supported", "xades_constraint_not_implemented" ->
+        R.string.wave13_afirma_other_format
+    "missing_batch", "missing_batch_pre", "missing_batch_post", "invalid_batch_descriptor" ->
+        R.string.wave13_afirma_batch_request
+    else -> null
 }
 
 /** Parser codes are exact closed identifiers; unknown codes retain their generic diagnostic. */
