@@ -234,3 +234,35 @@ func (r *fragmentReader) Read(p []byte) (int, error) {
 	}
 	return n, nil
 }
+
+func TestOwnedConnectWipesPrefixAndPreservesTunnelBytesAcrossEverySplit(t *testing.T) {
+	payload := []byte{0x16, 0x03, 0x03, 0x00, 0xff, 0x0d, 0x0a}
+	for split := 0; split <= len(validConnect); split++ {
+		input := io.MultiReader(strings.NewReader(validConnect[:split]),
+			bytes.NewReader(append([]byte(validConnect[split:]), payload...)))
+		buffer := make([]byte, maximumHeaderBytes)
+		request, reader, err := readOwnedCONNECT(input, buffer)
+		if err != nil {
+			t.Fatalf("split %d: %v", split, err)
+		}
+		if string(request.Credential) != "credential-123" {
+			t.Fatalf("split %d: invalid credential", split)
+		}
+		if !bytes.Equal(buffer[:len(validConnect)], make([]byte, len(validConnect))) {
+			t.Fatalf("split %d: header prefix retained", split)
+		}
+		got, err := io.ReadAll(reader)
+		if err != nil || !bytes.Equal(got, payload) {
+			t.Fatalf("split %d: tunnel bytes lost: %x, %v", split, got, err)
+		}
+		clear(request.Credential)
+	}
+}
+
+func TestOwnedConnectWipesRejectedHeader(t *testing.T) {
+	buffer := bytes.Repeat([]byte{0xa5}, maximumHeaderBytes)
+	_, reader, err := readOwnedCONNECT(strings.NewReader("CONNECT rejected\r\n\r\n"), buffer)
+	if err == nil || reader != nil || !bytes.Equal(buffer, make([]byte, len(buffer))) {
+		t.Fatal("rejected header did not fail closed and wipe owned buffer")
+	}
+}

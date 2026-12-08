@@ -35,7 +35,7 @@ const (
 	defaultConnectHeaderTimeout   = 10 * time.Second
 	defaultUpstreamConnectTimeout = 10 * time.Second
 	defaultIdleTimeout            = 30 * time.Second
-	defaultMaxSessionDuration     = 90 * time.Second
+	defaultMaxSessionDuration     = relay.MaxSessionDuration
 	defaultMaxBytesPerDirection   = int64(4 * 1024 * 1024)
 	defaultMaxPerCredential       = 2
 	defaultMaxPerPeer             = 4
@@ -73,7 +73,7 @@ type application struct {
 }
 
 type connectionServer interface {
-	ServeConn(context.Context, net.Conn) error
+	ServeConnWithRelease(context.Context, net.Conn, func()) error
 }
 
 type credentialFileDocument struct {
@@ -334,8 +334,8 @@ func buildApplication(config cliConfig, auditWriter io.Writer) (*application, er
 	return &application{listen: config.listen, server: server}, nil
 }
 
-func serve(ctx context.Context, listener net.Listener, server connectionServer) (retErr error) {
-	if ctx == nil || listener == nil || server == nil {
+func serve(ctx context.Context, listener net.Listener, server connectionServer, sessionDuration time.Duration) (retErr error) {
+	if ctx == nil || listener == nil || server == nil || sessionDuration <= 0 || sessionDuration > relay.MaxSessionDuration {
 		return errServe
 	}
 	sessionsCtx, cancel := context.WithCancelCause(ctx)
@@ -357,17 +357,28 @@ func serve(ctx context.Context, listener net.Listener, server connectionServer) 
 		return nil
 	}
 	slots := make(chan struct{}, maxActiveConnections)
+	// A separate cap bounds workers still finalizing audit after releasing
+	// their active connection slot. Audit cannot create an unbounded queue.
+	workers := make(chan struct{}, 2*maxActiveConnections)
 
 	for {
 		select {
+		case workers <- struct{}{}:
+		case <-sessionsCtx.Done():
+			return stopped()
+		}
+		select {
 		case slots <- struct{}{}:
 		case <-sessionsCtx.Done():
+			<-workers
 			return stopped()
 		}
 
 		connection, err := listener.Accept()
+		acceptedAt := time.Now()
 		if err != nil {
 			<-slots
+			<-workers
 			if sessionsCtx.Err() != nil {
 				return stopped()
 			}
@@ -376,13 +387,24 @@ func serve(ctx context.Context, listener net.Listener, server connectionServer) 
 		if sessionsCtx.Err() != nil {
 			_ = connection.Close()
 			<-slots
+			<-workers
 			return stopped()
 		}
+		connectionCtx, cancelConnection := context.WithDeadline(sessionsCtx, acceptedAt.Add(sessionDuration))
 		sessions.Add(1)
 		go func() {
 			defer sessions.Done()
-			defer func() { <-slots }()
-			if err := server.ServeConn(sessionsCtx, connection); errors.Is(err, relay.ErrServerAudit) {
+			defer cancelConnection()
+			defer func() { <-workers }()
+			var once sync.Once
+			release := func() {
+				once.Do(func() {
+					cancelConnection()
+					<-slots
+				})
+			}
+			defer release()
+			if err := server.ServeConnWithRelease(connectionCtx, connection, release); errors.Is(err, relay.ErrServerAudit) {
 				auditFailed.Store(true)
 				cancel(relay.ErrServerAudit)
 				_ = listener.Close()
@@ -404,7 +426,7 @@ func run(ctx context.Context, args []string, auditWriter io.Writer) error {
 	if err != nil {
 		return errServe
 	}
-	return serve(ctx, listener, application.server)
+	return serve(ctx, listener, application.server, config.maxSessionDuration)
 }
 
 func main() {

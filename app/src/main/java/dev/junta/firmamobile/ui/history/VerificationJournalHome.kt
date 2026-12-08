@@ -11,7 +11,7 @@ import dev.junta.firmamobile.ui.offlineverification.OfflineVerificationDialog
 import dev.junta.firmamobile.ui.offlineverification.OfflineVerificationEntry
 import java.time.Instant
 
-/** Independent home actions; AppRoot supplies its single ordinary-remember session journal. */
+/** Independent home actions; The Activity supplies its in-memory session journal. */
 @Composable
 internal fun verificationJournalHome(journal: InMemoryOperationJournal) {
     var verificationVisible by remember { mutableStateOf(false) }

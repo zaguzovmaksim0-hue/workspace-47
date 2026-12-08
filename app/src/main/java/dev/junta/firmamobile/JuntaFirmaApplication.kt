@@ -14,6 +14,9 @@ import dev.junta.firmamobile.profile.RuntimeProfileScope
 import dev.junta.firmamobile.security.ApplicationSanitizedLoggerFactory
 import dev.junta.firmamobile.security.SanitizedLogSink
 import dev.junta.firmamobile.security.SanitizedLogger
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 
 class JuntaFirmaApplication : Application() {
     private val catalogLoader = dev.junta.firmamobile.catalog.CatalogRepositoryLoader {
@@ -82,8 +85,12 @@ class JuntaFirmaApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
-        ProfileScopePreferences(this).resetVerifiedOnly()
         RuntimeProfileScope.configure(false)
+        // Legacy disk state is not consulted by the runtime; the safe default is already set.
+        CoroutineScope(Dispatchers.IO).launch {
+            runCatching { ProfileScopePreferences(this@JuntaFirmaApplication).resetVerifiedOnly() }
+                .onFailure { Log.w(QA_DIAGNOSTIC_TAG, "Legacy profile scope migration failed") }
+        }
         okhttp3.OkHttp.initialize(this)
         PDFBoxResourceLoader.init(this)
         sanitizedLogger = ApplicationSanitizedLoggerFactory.create(

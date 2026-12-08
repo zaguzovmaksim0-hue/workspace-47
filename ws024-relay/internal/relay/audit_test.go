@@ -5,9 +5,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"net"
 	"reflect"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -403,4 +406,166 @@ func (w *recoveringPartialAuditWriter) Write(p []byte) (int, error) {
 		return n, errors.New("synthetic partial writer failure")
 	}
 	return w.Buffer.Write(p)
+}
+
+type blockedAuditSink struct {
+	entered chan struct{}
+	release chan struct{}
+	calls   atomic.Int32
+}
+
+func (sink *blockedAuditSink) Write(data []byte) (int, error) {
+	if sink.calls.Add(1) == 1 {
+		close(sink.entered)
+	}
+	<-sink.release
+	return len(data), nil
+}
+
+func TestSafeAuditBlockedSinkFailsClosedAndUnblocksConcurrentCallers(t *testing.T) {
+	sink := &blockedAuditSink{entered: make(chan struct{}), release: make(chan struct{})}
+	defer close(sink.release)
+	audit, err := NewSafeAudit(sink)
+	if err != nil {
+		t.Fatal(err)
+	}
+	audit.timeout = 100 * time.Millisecond
+	record, err := NewAuditRecord(AuditResultSuccess, 0, PumpResult{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	results := make(chan error, 9)
+	go func() { results <- audit.Record(record) }()
+	select {
+	case <-sink.entered:
+	case <-time.After(time.Second):
+		t.Fatal("writer never entered")
+	}
+	for i := 0; i < 8; i++ {
+		go func() { results <- audit.Record(record) }()
+	}
+	timeout := time.After(2 * time.Second)
+	for i := 0; i < 9; i++ {
+		select {
+		case err := <-results:
+			if !errors.Is(err, errAuditWrite) {
+				t.Fatalf("blocked audit failure not reported: %v", err)
+			}
+		case <-timeout:
+			t.Fatal("blocked sink stalled relay callers")
+		}
+	}
+	for i := 0; i < 100; i++ {
+		if err := audit.Record(record); !errors.Is(err, errAuditWrite) {
+			t.Fatalf("poisoned sink accepted another record: %v", err)
+		}
+	}
+	if sink.calls.Load() != 1 {
+		t.Fatalf("hung sink received multiple writes: %d", sink.calls.Load())
+	}
+}
+
+type observedAuditSink struct {
+	writer  io.Writer
+	entered chan struct{}
+	exited  chan struct{}
+	calls   atomic.Int32
+}
+
+func (sink *observedAuditSink) Write(data []byte) (int, error) {
+	if sink.calls.Add(1) == 1 {
+		close(sink.entered)
+		defer close(sink.exited)
+	}
+	return sink.writer.Write(data)
+}
+
+type deadlineAuditSink struct {
+	*observedAuditSink
+	conn net.Conn
+}
+
+func (sink *deadlineAuditSink) SetWriteDeadline(deadline time.Time) error {
+	return sink.conn.SetWriteDeadline(deadline)
+}
+
+type closableAuditSink struct {
+	*observedAuditSink
+	closer io.Closer
+}
+
+func (sink *closableAuditSink) Close() error { return sink.closer.Close() }
+
+type unsupportedDeadlineAuditSink struct {
+	*closableAuditSink
+}
+
+func (sink *unsupportedDeadlineAuditSink) SetWriteDeadline(time.Time) error {
+	return errors.ErrUnsupported
+}
+
+func TestSafeAuditInterruptsStalledCancellableSink(t *testing.T) {
+	for _, mode := range []string{"deadline", "close", "unsupported-deadline"} {
+		t.Run(mode, func(t *testing.T) {
+			var sink io.Writer
+			observed := &observedAuditSink{entered: make(chan struct{}), exited: make(chan struct{})}
+			switch mode {
+			case "deadline":
+				writer, peer := net.Pipe()
+				defer writer.Close()
+				defer peer.Close()
+				observed.writer = writer
+				sink = &deadlineAuditSink{observed, writer}
+			case "close", "unsupported-deadline":
+				reader, writer := io.Pipe()
+				defer reader.Close()
+				defer writer.Close()
+				observed.writer = writer
+				closable := &closableAuditSink{observed, writer}
+				sink = closable
+				if mode == "unsupported-deadline" {
+					sink = &unsupportedDeadlineAuditSink{closable}
+				}
+			}
+			audit, err := NewSafeAudit(sink)
+			if err != nil {
+				t.Fatal(err)
+			}
+			audit.timeout = 100 * time.Millisecond
+			record, err := NewAuditRecord(AuditResultSuccess, 0, PumpResult{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			done := make(chan error, 1)
+			go func() { done <- audit.Record(record) }()
+			select {
+			case <-observed.entered:
+			case <-time.After(time.Second):
+				t.Fatal("writer never entered")
+			}
+			select {
+			case err := <-done:
+				if !errors.Is(err, errAuditWrite) {
+					t.Fatalf("timeout was not fail-closed: %v", err)
+				}
+			case <-time.After(time.Second):
+				t.Fatal("audit caller stranded")
+			}
+			select {
+			case <-observed.exited:
+				// Worker has no further blocking operation: its completion
+				// is delivered on a buffered channel even after caller exit.
+			case <-time.After(time.Second):
+				t.Fatal("cancellable write remained blocked")
+			}
+			for i := 0; i < 10; i++ {
+				if err := audit.Record(record); !errors.Is(err, errAuditWrite) {
+					t.Fatal("failed sink reopened")
+				}
+			}
+			if observed.calls.Load() != 1 {
+				t.Fatal("failed sink received another write")
+			}
+		})
+	}
 }

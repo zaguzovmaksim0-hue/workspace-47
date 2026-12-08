@@ -104,7 +104,11 @@ class CatalogSimplicityTest {
         rule.onNodeWithTag("catalog-list").performScrollToNode(hasTestTag(tag))
         rule.onNodeWithTag(tag)
             .assertIsDisplayed()
-            .assertContentDescriptionEquals(text(dev.junta.firmamobile.R.string.catalog_favorite_add))
+            .assertContentDescriptionEquals(
+                org.robolectric.RuntimeEnvironment.getApplication().getString(
+                    dev.junta.firmamobile.R.string.catalog_favorite_add_description, portal.displayName,
+                ),
+            )
             .assertWidthIsAtLeast(48.dp)
             .assertHeightIsAtLeast(48.dp)
             .performTouchInput { click() }
@@ -112,6 +116,21 @@ class CatalogSimplicityTest {
             assertTrue(opened.isEmpty())
             assertEquals(listOf(portal.portalId), favorites)
         }
+    }
+
+    @Test fun savedFavoriteStarAnnouncesPortalAndRemoveAction() {
+        rule.setContent {
+            JuntaFirmaTheme {
+                CatalogPortalCard(portal, true, {}, { favorites += it.portalId })
+            }
+        }
+        val label = org.robolectric.RuntimeEnvironment.getApplication().getString(
+            dev.junta.firmamobile.R.string.catalog_favorite_remove_description, portal.displayName,
+        )
+        rule.onNodeWithTag("catalog-favorite-${portal.portalId.value}")
+            .assertContentDescriptionEquals(label)
+            .performClick()
+        rule.runOnIdle { assertEquals(listOf(portal.portalId), favorites) }
     }
 
     @Test fun releaseFallbackCardOpensCanonicalAddressWithoutBinding() {

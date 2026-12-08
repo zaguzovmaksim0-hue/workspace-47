@@ -4,6 +4,7 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import dev.junta.firmamobile.testing.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -200,6 +201,23 @@ class AppRootTest {
         rule.runOnIdle { check(locked) }
         rule.onNodeWithText("Bloquear certificado").assertDoesNotExist()
         rule.onNodeWithText("Olvidar certificado").assertDoesNotExist()
+    }
+
+    @Test
+    fun ejectKeyExposesAccessibleClickAction() {
+        var selected = false
+        rule.setContent {
+            JuntaFirmaTheme {
+                AppRoot(
+                    state = CertificateUiState.Locked(reference(), null, null),
+                    onSelectCertificate = { selected = true },
+                )
+            }
+        }
+        val label = org.robolectric.RuntimeEnvironment.getApplication()
+            .getString(dev.junta.firmamobile.R.string.home_eject_description)
+        rule.onNodeWithContentDescription(label).performScrollTo().assertHasClickAction().performClick()
+        rule.runOnIdle { check(selected) }
     }
 
     @Test

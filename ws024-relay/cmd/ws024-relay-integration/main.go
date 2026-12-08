@@ -21,6 +21,8 @@ import (
 	"github.com/zaguzovmaksim0-hue/workspace-47/ws024-relay/internal/relay"
 )
 
+const integrationSessionDuration = 20 * time.Second
+
 var errIntegrationConfiguration = errors.New("invalid integration configuration")
 
 type integrationConfig struct {
@@ -163,7 +165,7 @@ func buildServer(config integrationConfig, auditWriter io.Writer) (*relay.Server
 		AuditRecorder:       audit,
 		PumpLimits: relay.PumpLimits{
 			IdleTimeout:          5 * time.Second,
-			MaxSessionDuration:   20 * time.Second,
+			MaxSessionDuration:   integrationSessionDuration,
 			MaxBytesPerDirection: 4 * 1024 * 1024,
 		},
 		HandshakeTimeout:       5 * time.Second,
@@ -192,16 +194,19 @@ func serve(
 	defer sessions.Wait()
 	for {
 		connection, err := listener.Accept()
+		acceptedAt := time.Now()
 		if err != nil {
 			if ctx.Err() != nil {
 				return nil
 			}
 			return errIntegrationConfiguration
 		}
+		connectionCtx, cancelConnection := context.WithDeadline(ctx, acceptedAt.Add(integrationSessionDuration))
 		sessions.Add(1)
 		go func() {
 			defer sessions.Done()
-			stage := relay.IntegrationStageForError(server.ServeConn(ctx, connection))
+			defer cancelConnection()
+			stage := relay.IntegrationStageForError(server.ServeConn(connectionCtx, connection))
 			stageMu.Lock()
 			_, _ = fmt.Fprintln(stageWriter, stage)
 			stageMu.Unlock()

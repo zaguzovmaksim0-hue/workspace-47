@@ -113,10 +113,11 @@ func TestServerSuccessfulSessionDoesNotWaitForTLSCloseNotify(t *testing.T) {
 	}
 }
 
-func TestServerClearsConnectHeaderDeadlineBeforeCredentialVerification(t *testing.T) {
+func TestServerReplacesHeaderDeadlineWithAbsoluteSessionDeadline(t *testing.T) {
 	fixture := newServerFixture(t)
+	fixture.server.pumpLimits.MaxSessionDuration = 5 * time.Second
 	fixture.verifier.onVerify = func() {
-		fixture.verifier.deadlineCleared = fixture.raw != nil && fixture.raw.lastDeadline().IsZero()
+		fixture.verifier.deadlineMatches = fixture.raw != nil && fixture.raw.lastDeadline().Equal(fixture.verifier.deadline)
 	}
 	client, serverDone := fixture.start(t)
 	tlsClient := fixture.handshake(t, client)
@@ -129,8 +130,8 @@ func TestServerClearsConnectHeaderDeadlineBeforeCredentialVerification(t *testin
 	if err := <-serverDone; err != nil {
 		t.Fatalf("ServeConn() error = %v", err)
 	}
-	if !fixture.verifier.deadlineCleared {
-		t.Fatal("CONNECT header deadline was still active during credential verification")
+	if !fixture.verifier.deadlineMatches || fixture.verifier.deadline.IsZero() {
+		t.Fatal("CONNECT header deadline was not replaced by the absolute session deadline")
 	}
 }
 
@@ -169,7 +170,7 @@ func TestServerSuccessfulSessionUsesStrictOrderAndBufferedBytes(t *testing.T) {
 		t.Fatalf("ServeConn() error = %v", err)
 	}
 
-	wantOrder := []string{"verify", "admit", "dial", "pump", "audit", "release"}
+	wantOrder := []string{"verify", "admit", "dial", "pump", "release", "audit"}
 	if got := fixture.sequence.snapshot(); !equalStrings(got, wantOrder) {
 		t.Fatalf("order = %v, want %v", got, wantOrder)
 	}
@@ -862,6 +863,11 @@ func newServerFixture(t *testing.T) *serverFixture {
 
 func (fixture *serverFixture) start(t *testing.T) (net.Conn, <-chan error) {
 	t.Helper()
+	return fixture.startWithContext(t, context.Background())
+}
+
+func (fixture *serverFixture) startWithContext(t *testing.T, ctx context.Context) (net.Conn, <-chan error) {
+	t.Helper()
 	client, rawServer := net.Pipe()
 	serverConn := &remoteAddrConn{
 		Conn:   rawServer,
@@ -870,7 +876,7 @@ func (fixture *serverFixture) start(t *testing.T) (net.Conn, <-chan error) {
 	fixture.raw = serverConn
 	done := make(chan error, 1)
 	go func() {
-		done <- fixture.server.ServeConn(context.Background(), serverConn)
+		done <- fixture.server.ServeConn(ctx, serverConn)
 	}()
 	return client, done
 }
@@ -923,10 +929,12 @@ type recordingVerifier struct {
 	lastRaw         []byte
 	lastPeer        netip.Addr
 	onVerify        func()
-	deadlineCleared bool
+	deadlineMatches bool
+	deadline        time.Time
 }
 
-func (v *recordingVerifier) Verify(_ context.Context, raw []byte, peer netip.Addr) (CredentialGrant, error) {
+func (v *recordingVerifier) Verify(ctx context.Context, raw []byte, peer netip.Addr) (CredentialGrant, error) {
+	v.deadline, _ = ctx.Deadline()
 	v.calls++
 	v.sequence.add("verify")
 	v.lastRaw = raw
@@ -1153,4 +1161,99 @@ func equalStrings(a, b []string) bool {
 		}
 	}
 	return true
+}
+
+func TestServerPreservesAcceptDeadlineThroughHandshakeHeaderAndPump(t *testing.T) {
+	fixture := newServerFixture(t)
+	fixture.server.pumpLimits.MaxSessionDuration = 5 * time.Second
+	acceptedDeadline := time.Now().Add(2 * time.Second)
+	ctx, cancel := context.WithDeadline(context.Background(), acceptedDeadline)
+	defer cancel()
+	fixture.pump = func(ctx context.Context, downstream net.Conn, reader io.Reader, upstream net.Conn, limits PumpLimits) (PumpResult, error) {
+		deadline, ok := ctx.Deadline()
+		if !ok || !deadline.Equal(acceptedDeadline) {
+			return PumpResult{}, errors.New("session deadline restarted before pump")
+		}
+		return PumpResult{}, nil
+	}
+	client, done := fixture.startWithContext(t, ctx)
+	tlsClient := fixture.handshake(t, client)
+	if _, err := io.WriteString(tlsClient, validConnectWithCredential("qa-secret")); err != nil {
+		t.Fatal(err)
+	}
+	if got := readHeader(t, tlsClient); got != successConnectResponse {
+		t.Fatalf("response = %q", got)
+	}
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if !fixture.verifier.deadline.Equal(acceptedDeadline) || !fixture.raw.lastDeadline().Equal(acceptedDeadline) {
+		t.Fatal("credential verification or downstream socket extended the accepted deadline")
+	}
+}
+
+// A stalled audit must not retain either session socket, admission ticket or
+// the caller's active-connection slot after the CONNECT response deadline.
+func TestServerResponseDeadlineReleasesResourcesBeforeAudit(t *testing.T) {
+	for _, duration := range []time.Duration{100 * time.Millisecond, 250 * time.Millisecond} {
+		t.Run(duration.String(), func(t *testing.T) {
+			fixture := newServerFixture(t)
+			fixture.server.pumpLimits.MaxSessionDuration = duration
+			controller := newTestAdmission(t, AdmissionLimits{MaxPerCredential: 1, MaxPerPeer: 1, MaxGlobal: 1}).(*admissionController)
+			fixture.server.admissionController = controller
+			sink := &blockedAuditSink{entered: make(chan struct{}), release: make(chan struct{})}
+			defer close(sink.release)
+			audit, err := NewSafeAudit(sink)
+			if err != nil {
+				t.Fatal(err)
+			}
+			audit.timeout = 750 * time.Millisecond
+			fixture.server.auditRecorder = audit
+			clientRaw, serverRaw := net.Pipe()
+			defer clientRaw.Close()
+			defer serverRaw.Close()
+			raw := &remoteAddrConn{Conn: serverRaw, remote: &net.TCPAddr{IP: net.ParseIP("198.51.100.20"), Port: 43123}}
+			slot := make(chan struct{}, 1)
+			slot <- struct{}{}
+			done := make(chan error, 1)
+			go func() {
+				done <- fixture.server.ServeConnWithRelease(context.Background(), raw, func() { <-slot })
+			}()
+			client := fixture.handshake(t, clientRaw)
+			// net.Pipe cannot complete the response write without a reader.
+			if _, err := io.WriteString(client, validConnectWithCredential("synthetic-token")); err != nil {
+				t.Fatal(err)
+			}
+			select {
+			case <-sink.entered:
+			case <-time.After(2 * time.Second):
+				t.Fatal("audit never entered")
+			}
+			// The audit writer is still blocked. Channel synchronization makes
+			// all checks independent of the audit timeout's exact scheduling.
+			if fixture.upstream.closedCount() != 1 || controller.snapshot() != (admissionSnapshot{}) || len(slot) != 0 {
+				t.Fatal("session resources retained by the audit gate")
+			}
+			_ = clientRaw.SetReadDeadline(time.Now().Add(time.Second))
+			if _, err := clientRaw.Read(make([]byte, 1)); !errors.Is(err, io.EOF) {
+				t.Fatalf("downstream was not closed: %v", err)
+			}
+			release, err := controller.Admit(context.Background(), "qa-id", netip.MustParseAddr("198.51.100.20"))
+			if err != nil {
+				t.Fatal("admission slot not reusable")
+			}
+			release()
+			select {
+			case err := <-done:
+				if !errors.Is(err, errServerResponse) || !errors.Is(err, ErrServerAudit) {
+					t.Fatalf("response/audit error lost: %v", err)
+				}
+			case <-time.After(2 * time.Second):
+				t.Fatal("audit timeout did not release caller")
+			}
+			if fixture.upstream.closedCount() != 1 || len(slot) != 0 {
+				t.Fatal("session resources released more than once")
+			}
+		})
+	}
 }

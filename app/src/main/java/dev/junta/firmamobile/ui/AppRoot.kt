@@ -89,6 +89,7 @@ private const val ISSUER_WEIGHT = 1.2f
 private const val EXPIRY_WEIGHT = 0.8f
 private val HomeGutter = 20.dp
 
+@Suppress("LongParameterList") // The home surface takes independent UI actions and an explicit session owner.
 @Composable
 fun AppRoot(
     state: CertificateUiState = CertificateUiState.NoCertificate(),
@@ -98,10 +99,10 @@ fun AppRoot(
     onLock: () -> Unit = {},
     onForget: () -> Unit = {},
     onContinue: () -> Unit = {},
+    verificationJournal: InMemoryOperationJournal = remember { InMemoryOperationJournal() },
 ) {
     var legalInformationVisible by remember { mutableStateOf(false) }
     if (legalInformationVisible) LegalInformationDialog(onDismiss = { legalInformationVisible = false })
-    val verificationJournal = remember { InMemoryOperationJournal() }
     val options = CertificateOptions(onLock = onLock, onSelectCertificate = onSelectCertificate, onForget = onForget)
     Box(
         modifier = Modifier
@@ -390,13 +391,10 @@ private fun EjectKey(onClick: () -> Unit) {
         style = FirmaKeyStyle.LIGHT,
         shape = CircleShape,
         faceModifier = Modifier.height(34.dp),
-        modifier = Modifier.clearAndSetSemantics {
-            contentDescription = description
-            role = Role.Button
-        },
+        modifier = Modifier.semantics { contentDescription = description },
     ) {
         Row(
-            modifier = Modifier.padding(start = 12.dp, end = 15.dp),
+            modifier = Modifier.padding(start = 12.dp, end = 15.dp).clearAndSetSemantics {},
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(

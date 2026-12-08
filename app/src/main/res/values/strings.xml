@@ -350,7 +350,7 @@
     </plurals>
     <string name="catalog_search_or_address">Servicio o dirección</string>
     <string name="catalog_region_change">Cambiar</string>
-    <string name="catalog_favorite_add_description">Añadir a preferidos</string>
-    <string name="catalog_favorite_remove_description">Quitar de preferidos</string>
+    <string name="catalog_favorite_add_description">Añadir %1$s a preferidos</string>
+    <string name="catalog_favorite_remove_description">Quitar %1$s de preferidos</string>
     <string name="browser_desktop_site">Vista de escritorio</string>
 </resources>

@@ -58,7 +58,7 @@ import org.robolectric.annotation.GraphicsMode
 import org.robolectric.annotation.SQLiteMode
 import org.robolectric.shadows.ShadowContentResolver
 
-/** Production AppRoot, Verify controller/verifier, remembered journal, CreateDocument and resolver writer. */
+/** Production AppRoot, Verify controller/verifier, session-owned journal, CreateDocument and resolver writer. */
 @RunWith(RobolectricTestRunner::class)
 @ConscryptMode(ConscryptMode.Mode.OFF)
 @GraphicsMode(GraphicsMode.Mode.LEGACY)
@@ -72,9 +72,10 @@ class VerificationJournalSafTest {
 
     private fun verifyAndExport(fixture: Fixture) {
         val composition = mutableIntStateOf(0)
+        val sessionJournal = mutableStateOf(InMemoryOperationJournal())
         rule.setContent {
             CompositionLocalProvider(LocalActivityResultRegistryOwner provides fixture.registry.owner) {
-                JuntaFirmaTheme { key(composition.intValue) { AppRoot() } }
+                JuntaFirmaTheme { key(composition.intValue) { AppRoot(verificationJournal = sessionJournal.value) } }
             }
         }
         // A no-start dismissal is not an operation, and the entry works without a certificate.
@@ -113,10 +114,17 @@ class VerificationJournalSafTest {
         scrollClick("open-verification-journal")
         rule.onNodeWithTag("verification-journal-row-1").performScrollTo().assertExists()
         click("verification-journal-close")
-        rule.runOnIdle { composition.intValue++ } // A fresh AppRoot composition owns a new, empty journal.
+        rule.runOnIdle { composition.intValue++ } // Navigation can recreate AppRoot within the same Activity.
         scrollClick("open-verification-journal")
-        rule.onNodeWithText(fixture.context.getString(R.string.verification_journal_empty))
-            .performScrollTo().assertExists()
+        rule.onNodeWithTag("verification-journal-row-1").performScrollTo().assertExists()
+        click("verification-journal-close")
+        rule.runOnIdle {
+            sessionJournal.value.clear()
+            sessionJournal.value = InMemoryOperationJournal()
+            composition.intValue++
+        } // A new Activity session starts empty.
+        scrollClick("open-verification-journal")
+        rule.onNodeWithText(fixture.context.getString(R.string.verification_journal_empty)).performScrollTo().assertExists()
         assertEquals(exportedText, fixture.output.readText()) // Prior external copies are not revoked.
     }
 

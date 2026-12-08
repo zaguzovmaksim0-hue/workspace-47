@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"errors"
+	"io"
 )
 
 var (
@@ -55,6 +56,33 @@ func parseFixedCONNECTWithBuffer(r *bufio.Reader, header []byte) (ConnectRequest
 	}
 
 	return parseConnectHeader(header[:n])
+}
+
+// readOwnedCONNECT reads into caller-owned storage rather than bufio.Reader's
+// inaccessible backing array. The parsed prefix is wiped before returning;
+// any bytes past the terminator remain available to the opaque tunnel.
+func readOwnedCONNECT(r io.Reader, buffer []byte) (ConnectRequest, io.Reader, error) {
+	n := 0
+	for n < len(buffer) {
+		previous := n
+		count, readErr := r.Read(buffer[n:])
+		n += count
+		if end := bytes.Index(buffer[max(0, previous-3):n], crlfCRLFBytes); end >= 0 {
+			end += max(0, previous-3) + len(crlfCRLFBytes)
+			request, err := parseConnectHeader(buffer[:end])
+			clear(buffer[:end])
+			if err != nil {
+				clear(buffer)
+				return ConnectRequest{}, nil, err
+			}
+			return request, io.MultiReader(bytes.NewReader(buffer[end:n]), r), nil
+		}
+		if readErr != nil || count == 0 {
+			break
+		}
+	}
+	clear(buffer)
+	return ConnectRequest{}, nil, errInvalidConnect
 }
 
 func parseConnectHeader(header []byte) (ConnectRequest, error) {

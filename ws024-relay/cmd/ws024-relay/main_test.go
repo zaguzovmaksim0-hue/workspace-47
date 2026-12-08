@@ -298,7 +298,7 @@ func TestServeBoundsPreAuthenticationConnections(t *testing.T) {
 	server := &blockingConnectionServer{}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
-	go func() { done <- serve(ctx, listener, server) }()
+	go func() { done <- serve(ctx, listener, server, defaultMaxSessionDuration) }()
 
 	deadline := time.Now().Add(time.Second)
 	for time.Now().Before(deadline) && server.active.Load() < int32(maxActiveConnections) {
@@ -329,7 +329,10 @@ func TestServeBoundsPreAuthenticationConnections(t *testing.T) {
 
 type serveConnectionFunc func(context.Context, net.Conn) error
 
-func (f serveConnectionFunc) ServeConn(ctx context.Context, conn net.Conn) error { return f(ctx, conn) }
+func (f serveConnectionFunc) ServeConnWithRelease(ctx context.Context, conn net.Conn, release func()) error {
+	defer release()
+	return f(ctx, conn)
+}
 
 func TestAuditFailureStopsAcceptingAndJoinsActiveSessions(t *testing.T) {
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
@@ -357,7 +360,7 @@ func TestAuditFailureStopsAcceptingAndJoinsActiveSessions(t *testing.T) {
 		}
 	})
 	done := make(chan error, 1)
-	go func() { done <- serve(ctx, listener, server) }()
+	go func() { done <- serve(ctx, listener, server, defaultMaxSessionDuration) }()
 	for i := 0; i < 3; i++ {
 		conn, err := net.DialTimeout("tcp", listener.Addr().String(), time.Second)
 		if err != nil {
@@ -403,7 +406,7 @@ func TestAuditFailureSurvivesCompetingParentCancellation(t *testing.T) {
 		return errors.Join(ctx.Err(), relay.ErrServerAudit)
 	})
 	done := make(chan error, 1)
-	go func() { done <- serve(parentCtx, listener, server) }()
+	go func() { done <- serve(parentCtx, listener, server, defaultMaxSessionDuration) }()
 
 	conn, err := net.DialTimeout("tcp", listener.Addr().String(), time.Second)
 	if err != nil {
@@ -459,7 +462,7 @@ func TestServeStopsCleanlyWhenContextIsCancelled(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
-	go func() { done <- serve(ctx, listener, application.server) }()
+	go func() { done <- serve(ctx, listener, application.server, defaultMaxSessionDuration) }()
 	cancel()
 	select {
 	case err := <-done:
@@ -491,7 +494,8 @@ type blockingConnectionServer struct {
 	maxActive atomic.Int32
 }
 
-func (server *blockingConnectionServer) ServeConn(ctx context.Context, conn net.Conn) error {
+func (server *blockingConnectionServer) ServeConnWithRelease(ctx context.Context, conn net.Conn, release func()) error {
+	defer release()
 	active := server.active.Add(1)
 	for {
 		maximum := server.maxActive.Load()
@@ -597,4 +601,55 @@ func writeTestTLSFiles(t *testing.T, dir string) (string, string) {
 	writePrivateFile(t, certPath, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}))
 	writePrivateFile(t, keyPath, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: keyDER}))
 	return certPath, keyPath
+}
+
+// Releasing the active slot before audit allows subsequent connections, but
+// the separate worker cap must still bound the number awaiting audit.
+type stalledAuditConnectionServer struct {
+	entered atomic.Int32
+	unblock chan struct{}
+}
+
+func (server *stalledAuditConnectionServer) ServeConnWithRelease(ctx context.Context, conn net.Conn, release func()) error {
+	_ = conn.Close()
+	release()
+	server.entered.Add(1)
+	<-server.unblock
+	return nil
+}
+
+func TestServeReleasesActiveSlotsButBoundsAuditWorkers(t *testing.T) {
+	listener := &countingListener{}
+	server := &stalledAuditConnectionServer{unblock: make(chan struct{})}
+	defer func() {
+		select {
+		case <-server.unblock:
+		default:
+			close(server.unblock)
+		}
+	}()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- serve(ctx, listener, server, defaultMaxSessionDuration) }()
+	deadline := time.Now().Add(2 * time.Second)
+	for server.entered.Load() < int32(2*maxActiveConnections) && time.Now().Before(deadline) {
+		time.Sleep(time.Millisecond)
+	}
+	if got := server.entered.Load(); got != int32(2*maxActiveConnections) {
+		t.Fatalf("audit workers = %d, want %d", got, 2*maxActiveConnections)
+	}
+	if got := listener.accepts.Load(); got != int32(2*maxActiveConnections) {
+		t.Fatalf("accepted connections = %d, want bounded at %d", got, 2*maxActiveConnections)
+	}
+	cancel()
+	close(server.unblock)
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("serve() error = %v", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("serve() did not join audit workers")
+	}
 }

@@ -616,7 +616,7 @@ class PortalCatalogScreenTest {
         setCatalogContent(state = state, onToggleFavorite = { favorites += it })
 
         val label = org.robolectric.RuntimeEnvironment.getApplication()
-            .getString(dev.junta.firmamobile.R.string.catalog_favorite_add)
+            .getString(dev.junta.firmamobile.R.string.catalog_favorite_add_description, portal.displayName)
         rule.onAllNodesWithTag("catalog-favorite-${portal.portalId.value}").assertCountEquals(1)
         val verifiedCount = if (portal.supportStatus == PortalSupportStatus.VERIFIED_E2E &&
             portal.lastVerifiedOn != null) 1 else 0

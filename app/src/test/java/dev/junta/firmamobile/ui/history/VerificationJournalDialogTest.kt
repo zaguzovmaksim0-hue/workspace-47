@@ -3,6 +3,8 @@ package dev.junta.firmamobile.ui.history
 import android.content.Context
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.assertHasClickAction
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -67,6 +69,18 @@ class VerificationJournalDialogTest {
         rule.onNodeWithTag("verification-journal-row-1").assertDoesNotExist()
         assertTrue(journal.snapshot().entries.isEmpty())
         assertEquals(3, snapshot.entries.size)
+    }
+
+    @Test
+    fun clearIsDisabledOnlyWhileExportWrites() {
+        val journal = InMemoryOperationJournal()
+        val state = mutableStateOf(VerificationJournalState(journal.snapshot(), JournalExportStatus.WRITING))
+        rule.setContent {
+            JuntaFirmaTheme { verificationJournalContent(state.value, onExport = {}, onClear = {}) }
+        }
+        rule.onNodeWithTag("verification-journal-clear").performScrollTo().assertIsNotEnabled()
+        rule.runOnIdle { state.value = state.value.copy(exportStatus = JournalExportStatus.EXPORTED) }
+        rule.onNodeWithTag("verification-journal-clear").assertIsEnabled()
     }
 
     @Test
