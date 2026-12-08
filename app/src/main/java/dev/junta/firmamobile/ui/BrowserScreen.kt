@@ -366,6 +366,7 @@ fun BrowserScreen(
     var browserError by remember { mutableStateOf<BrowserErrorCode?>(null) }
     var compatibilityError by remember { mutableStateOf(false) }
     var siteClearResult by remember { mutableStateOf<SiteClearResult?>(null) }
+    var suppressEntryAfterFailedSiteClear by remember { mutableStateOf(false) }
     var globalClearResult by remember { mutableStateOf<Boolean?>(null) }
     var currentUrl by remember(profileId, entryUrl) {
         mutableStateOf(validatedEntryUrl)
@@ -790,9 +791,24 @@ fun BrowserScreen(
         }
     }
 
-    // Every generation change mirrors the authoritative IO epoch into Compose on the UI thread.
+    fun clearHiddenClientAuth() {
+        synchronized(dedicatedOwnerEpoch) {
+            preconfirmedInPlaceClientAuthRef.set(null)
+            val client = normalClientRef.get()
+            if (client != null) client.clearPendingClientAuth() else clientAuthAuthorizer.invalidate()
+        }
+    }
+
+    val lastClientAuthCertificate = remember { AtomicReference(certificateState?.reference) }
+    LaunchedEffect(certificateState?.reference) {
+        if (lastClientAuthCertificate.getAndSet(certificateState?.reference) != certificateState?.reference) {
+            clearHiddenClientAuth()
+        }
+    }
+
+    // Mirror state under the shared IO monitor; publish only after leaving it.
     fun incrementNavigationEpoch(publish: Boolean = true) {
-        navigationEpoch.longValue = dedicatedOwnerEpoch.advance()
+        dedicatedOwnerEpoch.advance { navigationEpoch.longValue = it }
         if (publish) publishNavigationEpoch(navigationEpoch.longValue)
     }
 
@@ -814,7 +830,11 @@ fun BrowserScreen(
         nativeRetrievalSource.set(null)
         val retiredEpoch = navigationEpoch.longValue
         afirmaRelayStore.invalidate(retiredEpoch)
-        incrementNavigationEpoch()
+        synchronized(dedicatedOwnerEpoch) {
+            incrementNavigationEpoch(publish = false)
+            if (nextUrl == null) clearHiddenClientAuth()
+        }
+        publishNavigationEpoch(navigationEpoch.longValue)
     }
 
     fun cancelPendingCertificateSelection(code: dev.junta.firmamobile.signing.SigningErrorCode) {
@@ -877,7 +897,6 @@ fun BrowserScreen(
         carneJovenPreTlsRetryController.reset()
         cancelClientAuthClearCallback()
         preserveWebViewDuringClientAuthClear = false
-        preconfirmedInPlaceClientAuthRef.set(null)
         pendingClientAuthPostBody.getAndSet(null)?.fill(0)
         pendingClientAuthTarget = null
         cancelPendingInPlaceClientAuth()
@@ -885,7 +904,7 @@ fun BrowserScreen(
         inPlaceClientAuthHandlerRef.getAndSet(null)?.abandon()
         val dedicatedClient = dedicatedClientRef.getAndSet(null)
         dedicatedWebViewRef.set(null)
-        clientAuthAuthorizer.invalidate()
+        clearHiddenClientAuth()
         if (dedicatedClient != null) {
             dedicatedClient.abandon()
         } else {
@@ -901,7 +920,7 @@ fun BrowserScreen(
         clientAuthGrant = null
         val dedicatedClient = dedicatedClientRef.getAndSet(null)
         dedicatedWebViewRef.set(null)
-        clientAuthAuthorizer.invalidate()
+        clearHiddenClientAuth()
         if (dedicatedClient != null) {
             dedicatedClient.abandon()
         } else if (requestAnotherClear) {
@@ -1068,6 +1087,7 @@ fun BrowserScreen(
     }
 
     fun beginClientCertPreferenceRecovery() {
+        clearHiddenClientAuth()
         carneJovenPreTlsRetryController.reset()
         cancelClientAuthClearCallback()
         pendingClientAuthPostBody.getAndSet(null)?.fill(0)
@@ -1235,6 +1255,9 @@ fun BrowserScreen(
                 }
                 inPlaceClientAuthHandlerRef.getAndSet(null)?.abandon()
                 cancelPendingInPlaceClientAuth()
+                if (normalClientRef.get()?.hasPendingClientAuth() != true) {
+                    preconfirmedInPlaceClientAuthRef.set(null)
+                }
                 pageLoading = true
                 browserError = null
                 blockedReason = null
@@ -1367,6 +1390,7 @@ fun BrowserScreen(
     }
 
     fun deleteAllBrowserData() {
+        suppressEntryAfterFailedSiteClear = false
         clientAuthGrant = null
         abandonClientAuth()
         advanceNavigationEpoch()
@@ -1399,15 +1423,19 @@ fun BrowserScreen(
     }
 
     fun retireOwnedWebView(webView: TrustedJuntaWebView, replacing: Boolean, final: Boolean) {
-        // UI-thread retirement: revoke IO ownership before clearing the UI owner.
-        if (webViewRef.get() !== webView) return
-        dedicatedOwnerEpoch.bind(null)
-        if (!webViewRef.compareAndSet(webView, null)) return
-        val retiredEpoch = navigationEpoch.longValue
         val retiringFrame = final || (popupFrame != null && !replacing)
         val handoff = !retiringFrame && (clientAuthGrant != null || pendingNormalUrl.get() != null)
-        if (!handoff) incrementNavigationEpoch(publish = false)
-        normalClientRef.set(null)
+        val retiredEpoch = synchronized(dedicatedOwnerEpoch) {
+            if (!webViewRef.compareAndSet(webView, null)) return
+            dedicatedOwnerEpoch.bind(null)
+            val epoch = dedicatedOwnerEpoch()
+            if (!handoff) incrementNavigationEpoch(publish = false)
+            val retiredNormalClient = normalClientRef.getAndSet(null)
+            preconfirmedInPlaceClientAuthRef.set(null)
+            if (retiredNormalClient != null) retiredNormalClient.clearPendingClientAuth()
+            else clientAuthAuthorizer.invalidate()
+            epoch
+        }
         val inPlaceHandler = inPlaceClientAuthHandlerRef.getAndSet(null)
         val dedicatedClient = if (dedicatedWebViewRef.compareAndSet(webView, null)) {
             dedicatedClientRef.getAndSet(null)
@@ -1428,7 +1456,6 @@ fun BrowserScreen(
             { if (retiringFrame) cancelClientAuthClearCallback() },
             { if (retiringFrame) sessionDataClearLease.invalidate() },
             { if (retiringFrame) globalDataClearLease.invalidate() },
-            { clientAuthAuthorizer.invalidate() },
             { carneJovenPreTlsRetryController.reset() },
             { pendingChallenge?.request?.ignore() },
             { pendingSelection?.reply?.failure(dev.junta.firmamobile.signing.SigningErrorCode.PROTOCOL_FAILED) },
@@ -1557,6 +1584,7 @@ fun BrowserScreen(
                     inPlaceClientAuthHandlerRef.get() != null ||
                     clientAuthGrant != null ||
                     clientAuthPreparing ||
+                    normalClientRef.get()?.hasPendingClientAuth() == true ||
                     currentClientCertPreferenceState != ClientCertPreferenceBarrierState.IDLE
                 retainedLegacyState = hadClientAuthState && expectedReturn
                 retainedFingerprint = if (retainedLegacyState) {
@@ -1564,6 +1592,7 @@ fun BrowserScreen(
                 } else null
                 val preservingClear = preserveInteractiveWebViewDuringClear || popupClearLease.preserving
                 val revokeLegacy = hadClientAuthState && !expectedReturn
+                if (!expectedReturn) clearHiddenClientAuth()
                 if (revokeLegacy && !preservingClear && popupStack.isTop(popupFrame?.token)) {
                     revokeLegacyBackgroundFlow()
                 }
@@ -1613,6 +1642,8 @@ fun BrowserScreen(
             effectiveTopLevelProfileId != null &&
             resolvedProfileId == effectiveTopLevelProfileId
     fun reloadBrowser() {
+        val retryFailedClear = suppressEntryAfterFailedSiteClear
+        suppressEntryAfterFailedSiteClear = false
         val leavingClientAuth = clientAuthGrant != null
         if (leavingClientAuth) {
             pendingNormalUrl.set(validatedEntryUrl)
@@ -1627,7 +1658,7 @@ fun BrowserScreen(
         if (!leavingClientAuth) {
             val view = webViewRef.get()
             (view as? TrustedJuntaWebView)?.setDesktopSite(desktopSite)
-            view?.reload()
+            if (retryFailedClear) view?.loadUrl(validatedEntryUrl) else view?.reload()
         }
     }
     Box(Modifier.fillMaxSize()) {
@@ -1659,14 +1690,16 @@ fun BrowserScreen(
             reloadBrowser()
         },
         onChangeCertificate = {
+            val hiddenOrPreparing = normalClientRef.get()?.hasPendingClientAuth() == true || clientAuthPreparing
+            clearHiddenClientAuth()
             interactiveClientAuth.cancelPending()
             interactiveClientAuth.revokeCachedChoice()
             cancelPendingCertificateSelection(
                 dev.junta.firmamobile.signing.SigningErrorCode.CERTIFICATE_LOCKED,
             )
-            if (clientAuthGrant != null || inPlaceClientAuthHandlerRef.get() != null ||
+            val hasVisibleGrant = clientAuthGrant != null || inPlaceClientAuthHandlerRef.get() != null ||
                 pendingClientAuthTarget != null || pendingInPlaceClientAuth != null
-            ) {
+            if (hasVisibleGrant || hiddenOrPreparing) {
                 clientAuthGrant = null
                 abandonClientAuth()
             }
@@ -1696,10 +1729,15 @@ fun BrowserScreen(
                 clearFormData()
             }
             val exactUrl = webView?.url ?: currentUrl
-            siteClearResult = runCatching {
-                siteDataCleaner.clearOrigin(URI(exactUrl), webViewCapabilities)
-            }.getOrDefault(SiteClearResult.FAILED)
-            webView?.loadUrl(validatedEntryUrl)
+            completeCurrentSiteClear(
+                clear = { siteDataCleaner.clearOrigin(URI(exactUrl), webViewCapabilities) },
+                publish = {
+                    siteClearResult = it
+                    suppressEntryAfterFailedSiteClear = it == SiteClearResult.FAILED
+                },
+                reload = { webView?.loadUrl(validatedEntryUrl) },
+                onFailure = { pageLoading = false },
+            )
         },
         onClearSession = popupFrame?.resetSession ?: ::clearSession,
         onDeleteAllBrowserData = popupFrame?.deleteAllBrowserData ?: ::deleteAllBrowserData,
@@ -1730,6 +1768,8 @@ fun BrowserScreen(
                         clientAuthGrant = null
                         abandonClientAuth()
                         advanceNavigationEpoch()
+                    } else if (suppressEntryAfterFailedSiteClear) {
+                        reloadBrowser()
                     } else {
                         webViewRef.get()?.reload()
                     }
@@ -1846,7 +1886,7 @@ fun BrowserScreen(
                                 navigationPolicy = navigationPolicy,
                                 clientAuthAuthorizer = clientAuthAuthorizer,
                                 activeProfileId = { effectiveTopLevelProfileId.takeIf { isTopOwner(webView) } },
-                                currentNavigationEpoch = { navigationEpoch.longValue },
+                                currentNavigationEpoch = dedicatedOwnerEpoch,
                                 isActiveWebView = { candidate -> webViewRef.get() === candidate },
                                 onExternalAppRequest = { owner, target ->
                                     val busy = operationState(nativeRetrieval.hasPending)
@@ -1871,24 +1911,28 @@ fun BrowserScreen(
                                         )
                                     }
                                 },
-                                onClientAuthTarget = { authorized ->
+                                onClientAuthTarget = { authorized, expectedEpoch ->
                                     val profileMatches = authorized.profileId == effectiveTopLevelProfileId
                                     val nativeReady = nativeBarrierClear() && !nativeAdmission.isPreparing
-                                    if (profileMatches && isTopOwner(webView) && nativeReady) {
+                                    val ownerMatches = isTopOwner(webView) &&
+                                        dedicatedOwnerEpoch() == expectedEpoch
+                                    if (profileMatches && ownerMatches && nativeReady) {
                                         pendingClientAuthPostBody.getAndSet(null)?.fill(0)
-                                        pendingClientAuthTargetEpoch = navigationEpoch.longValue
+                                        pendingClientAuthTargetEpoch = expectedEpoch
                                         pendingClientAuthTarget = authorized
-                                    } else {
+                                    } else if (ownerMatches) {
                                         logger.recordPortalCallback(
                                             "client-auth-target-dropped-profile",
                                             authorized.target.host.orEmpty(),
                                         )
                                         carneJovenPreTlsRetryController.reset()
-                                        clientAuthAuthorizer.invalidate()
+                                        clearHiddenClientAuth()
                                     }
                                 },
-                                onPreconfirmedClientAuthNetworkTimeout = retry@{ authorized ->
-                                    if (nativeAdmission.isPreparing) return@retry false
+                                onPreconfirmedClientAuthNetworkTimeout = retry@{ authorized, expectedEpoch ->
+                                    if (nativeAdmission.isPreparing || dedicatedOwnerEpoch() != expectedEpoch) {
+                                        return@retry false
+                                    }
                                     val retrySource = carneJovenPreTlsRetryController.nextSource(authorized)
                                         ?: return@retry false
                                     val liveWebView = webViewRef.get()
@@ -1903,7 +1947,7 @@ fun BrowserScreen(
                                     val refreshed = authorized.refreshedAfterUserConfirmation()
                                     if (!liveClient.armConfirmedInPlaceClientAuth(
                                             refreshed,
-                                            navigationEpoch.longValue,
+                                            expectedEpoch,
                                         )
                                     ) {
                                         carneJovenPreTlsRetryController.reset()
@@ -1913,6 +1957,9 @@ fun BrowserScreen(
                                     browserError = null
                                     pageLoading = true
                                     webView.stopLoading()
+                                    if (dedicatedOwnerEpoch() != expectedEpoch || !isTopOwner(webView)) {
+                                        return@retry false
+                                    }
                                     webView.loadUrl(retrySource.toASCIIString())
                                     true
                                 },
@@ -1922,8 +1969,11 @@ fun BrowserScreen(
                                 resolveConfirmedClientAuthContinuationUrl = { rawUrl ->
                                     inPlaceClientAuthHandlerRef.get()?.resolveRequestContinuation(rawUrl)
                                 },
-                                onInPlaceClientAuthChallenge = onInPlaceChallenge@{ authorized, request ->
-                                    if (!isTopOwner(webView) || nativeSlotBusy()) {
+                                onInPlaceClientAuthChallenge = onInPlaceChallenge@{
+                                        authorized, request, expectedEpoch ->
+                                    if (!isTopOwner(webView) || nativeSlotBusy() ||
+                                        dedicatedOwnerEpoch() != expectedEpoch
+                                    ) {
                                         request.ignore()
                                         return@onInPlaceChallenge
                                     }
@@ -1940,10 +1990,10 @@ fun BrowserScreen(
                                         val nextHandler = ClientAuthRequestHandler(
                                             grant = ClientAuthGrant(
                                                 authorized = authorized,
-                                                navigationEpoch = navigationEpoch.longValue,
+                                                navigationEpoch = expectedEpoch,
                                             ),
                                             identityProvider = clientCertificateIdentityProvider,
-                                            currentNavigationEpoch = { navigationEpoch.longValue },
+                                            currentNavigationEpoch = dedicatedOwnerEpoch,
                                             clearClientCertPreferences = {
                                                 mainHandler.post {
                                                     requestPopupAwarePreferenceClear()
@@ -1960,7 +2010,13 @@ fun BrowserScreen(
                                             currentHandler.delegatePreferenceCleanup()
                                         ) {
                                             currentHandler.abandon()
-                                            nextHandler.handle(request)
+                                            if (isTopOwner(webView) && dedicatedOwnerEpoch() == expectedEpoch) {
+                                                nextHandler.handle(request)
+                                            } else {
+                                                inPlaceClientAuthHandlerRef.compareAndSet(nextHandler, null)
+                                                nextHandler.abandon()
+                                                request.ignore()
+                                            }
                                             return@onInPlaceChallenge
                                         }
                                         inPlaceClientAuthHandlerRef.compareAndSet(nextHandler, null)
@@ -1978,10 +2034,10 @@ fun BrowserScreen(
                                         val handler = ClientAuthRequestHandler(
                                             grant = ClientAuthGrant(
                                                 authorized = authorized,
-                                                navigationEpoch = navigationEpoch.longValue,
+                                                navigationEpoch = expectedEpoch,
                                             ),
                                             identityProvider = clientCertificateIdentityProvider,
-                                            currentNavigationEpoch = { navigationEpoch.longValue },
+                                            currentNavigationEpoch = dedicatedOwnerEpoch,
                                             clearClientCertPreferences = {
                                                 mainHandler.post {
                                                     requestPopupAwarePreferenceClear()
@@ -1995,7 +2051,13 @@ fun BrowserScreen(
                                             },
                                         )
                                         inPlaceClientAuthHandlerRef.getAndSet(handler)?.abandon()
-                                        handler.handle(request)
+                                        if (isTopOwner(webView) && dedicatedOwnerEpoch() == expectedEpoch) {
+                                            handler.handle(request)
+                                        } else {
+                                            inPlaceClientAuthHandlerRef.compareAndSet(handler, null)
+                                            handler.abandon()
+                                            request.ignore()
+                                        }
                                     } else if (authorized.profileId == effectiveTopLevelProfileId &&
                                         !authorized.isExpiredOrInvalid() &&
                                         pendingInPlaceClientAuth == null
@@ -2003,16 +2065,18 @@ fun BrowserScreen(
                                         pendingInPlaceClientAuth = PendingInPlaceClientAuthChallenge(
                                             authorized = authorized,
                                             request = request,
-                                            navigationEpoch = navigationEpoch.longValue,
+                                            navigationEpoch = expectedEpoch,
                                         )
                                     } else {
                                         request.ignore()
-                                        clientAuthAuthorizer.invalidate()
+                                        clearHiddenClientAuth()
                                     }
                                 },
                             )
                             client.requireUnifiedNativeAdmission = true
-                            normalClientRef.set(client)
+                            synchronized(dedicatedOwnerEpoch) {
+                                normalClientRef.getAndSet(client)?.clearPendingClientAuth()
+                            }
                             webView.webViewClient = client
                             relayBridgeAttachmentLease.close()
                             val nativeTransport = attachNormalNativeTransport(
@@ -2020,7 +2084,7 @@ fun BrowserScreen(
                                     UniversalAfirmaRelayBridge(
                                         scope = nativeAfirmaScope,
                                         store = afirmaRelayStore,
-                                        currentEpoch = { navigationEpoch.longValue },
+                                        currentEpoch = dedicatedOwnerEpoch,
                                         documentGate = nativeDocumentGate,
                                         isCurrent = { owner ->
                                             isTopOwner(owner) && normalClientRef.get() === client
@@ -2029,7 +2093,7 @@ fun BrowserScreen(
                                 },
                                 attachFrame = {
                                     dev.junta.firmamobile.browser.VerifiedAfirmaFrameBridge(
-                                        currentEpoch = { navigationEpoch.longValue },
+                                        currentEpoch = dedicatedOwnerEpoch,
                                         isCurrent = { owner ->
                                             isTopOwner(owner) &&
                                                 nativeDocumentGate.isReady(owner, navigationEpoch.longValue)
@@ -2112,7 +2176,7 @@ fun BrowserScreen(
                                         effectiveTopLevelProfileId.takeIf { isTopOwner(webView) }
                                     },
                                     miniAppletMode = MiniAppletBridgeMode.FUNCTIONAL,
-                                    currentNavigationEpoch = { navigationEpoch.longValue },
+                                    currentNavigationEpoch = dedicatedOwnerEpoch,
                                     currentOrigin = {
                                         webView.url?.takeIf { isTopOwner(webView) }?.let { url ->
                                             runCatching {
@@ -2160,7 +2224,9 @@ fun BrowserScreen(
                         } else {
                             bridgeAttachmentLease.close()
                             relayBridgeAttachmentLease.close()
-                            normalClientRef.set(null)
+                            synchronized(dedicatedOwnerEpoch) {
+                                normalClientRef.getAndSet(null)?.clearPendingClientAuth()
+                            }
                             publishWebView(browserWebViewForSigning(webView, dedicated = true))
                             val handler = ClientAuthRequestHandler(
                                 grant = tlsGrant,
@@ -2277,7 +2343,7 @@ fun BrowserScreen(
                                     mainHandler.post { if (isTopOwner(webView)) onPopupWindowClose() }
                                 }
                             }
-                        } else if (tlsGrant == null) {
+                        } else if (tlsGrant == null && !suppressEntryAfterFailedSiteClear) {
                             val requestedUrl = pendingNormalUrl.getAndSet(null)
                             if (popupTransport != null && requestedUrl == null) {
                                 mainHandler.post { if (isTopOwner(webView)) onPopupWindowClose() }
@@ -2418,7 +2484,7 @@ fun BrowserScreen(
                 ) {
                     pending.request.ignore()
                     pendingInPlaceClientAuth = null
-                    clientAuthAuthorizer.invalidate()
+                    clearHiddenClientAuth()
                 } else {
                     pendingInPlaceClientAuth = null
                     val handler = ClientAuthRequestHandler(
@@ -2427,7 +2493,7 @@ fun BrowserScreen(
                             navigationEpoch = pending.navigationEpoch,
                         ),
                         identityProvider = clientCertificateIdentityProvider,
-                        currentNavigationEpoch = { navigationEpoch.longValue },
+                        currentNavigationEpoch = dedicatedOwnerEpoch,
                         clearClientCertPreferences = {
                             mainHandler.post { requestPopupAwarePreferenceClear() }
                         },
@@ -2447,7 +2513,7 @@ fun BrowserScreen(
                     pending.request.ignore()
                     pendingInPlaceClientAuth = null
                 }
-                clientAuthAuthorizer.invalidate()
+                clearHiddenClientAuth()
                 onCancelSigning(SigningCancelReason.USER, null)
             },
         )
