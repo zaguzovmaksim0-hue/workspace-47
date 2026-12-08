@@ -161,6 +161,7 @@ class MainActivityExternalAfirmaTest {
             "afirma://sign?fileid=fixture&rtservlet=http%3A%2F%2Fretrieve.example%2Fget" to
                 R.string.external_afirma_invalid_request,
             "afirma://websocket?ports=12345&idsession=fixture" to R.string.external_afirma_websocket_unsupported,
+            "afirma://signandsave?dat=YQ" to R.string.external_afirma_signandsave_unsupported,
             "afirma://sign?dat=%GG" to R.string.external_afirma_invalid_request,
         )
         for ((uri, message) in requests) {

@@ -577,7 +577,7 @@ class BrowserSecurityRegressionTest {
         val stateCollector = source.substringAfter("fun operationState(", missingDelimiterValue = "")
             .substringBefore("var nativeRetrievalPrompt")
         val pendingOperations = listOf(
-            BrowserOperation.NATIVE_AFIRMA to "nativeAfirma.hasPending",
+            BrowserOperation.NATIVE_AFIRMA to "nativeAfirma.hasPending || nativeSave.hasPending",
             BrowserOperation.NATIVE_FALLBACK to "nativeFallback.hasPending",
             BrowserOperation.RETRIEVAL to "retrievalPending",
         )
@@ -656,6 +656,31 @@ class BrowserSecurityRegressionTest {
             "remember(selectedServiceId)" in screenSource &&
                 "AtomicReference<ClientCertPreferenceClearRequest?>" in screenSource,
         )
+    }
+
+    @Test
+    fun nativeSaveUsesTheSameOwnerScopedReturnBoundaryAsOtherSafPickers() {
+        val activity = projectSource("app/src/main/java/dev/junta/firmamobile/MainActivity.kt")
+        val picker = activity.substringAfter("private val nativeSavePicker =")
+            .substringBefore("override fun onCreate")
+        assertTrue("nativeSaveReturnToken?.let(browserExternalReturn::finish)" in picker)
+        assertTrue(picker.indexOf("browserExternalReturn::finish") < picker.indexOf("nativeSaveLedger.deliver(uri)"))
+        assertTrue("withBrowserExternalReturn(onToken = { nativeSaveReturnToken = it })" in picker)
+        val screen = projectSource("app/src/main/java/dev/junta/firmamobile/ui/BrowserScreen.kt")
+        val observer = screen.substringAfter("var wasBackgrounded = false")
+            .substringBefore("lifecycleOwner.lifecycle.addObserver(observer)")
+        assertTrue("nativeSave.onBackground(expectedReturn)" in observer)
+        assertTrue("if (!returnStillValid) nativeSave.invalidate()" in observer)
+        assertTrue("clientAuthGrant != null" in observer)
+        assertTrue("popupStack.externalReturn.onStop(currentMayRetainExternalReturn)" in observer)
+        assertTrue("popupStack.externalReturn.onStart(currentConsumeExternalReturn)" in observer)
+        assertTrue("val preservingClear = preserveInteractiveWebViewDuringClear || popupClearLease.preserving" in observer)
+        assertTrue("val revokeLegacy = hadClientAuthState && !expectedReturn" in observer)
+        assertTrue("if (revokeLegacy && !preservingClear && popupStack.isTop(popupFrame?.token))" in observer)
+        val save = screen.substringAfter("val nativeSave = remember(").substringBefore("val nativeAdmission =")
+        assertTrue("popupStack.isTop(popupFrame?.token) && activePopup == null" in save)
+        assertTrue("nativeDocumentCurrent(token.owner, token.epoch, page)" in screen)
+        assertTrue("retainedLegacyState && (!returnStillValid || !sameIdentity || !grantLive)" in observer)
     }
 
     @Test

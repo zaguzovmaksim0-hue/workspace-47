@@ -52,7 +52,7 @@ internal object NativeAfirmaNavigation {
         uri.rawPath == null || uri.rawPath in setOf("", "/")
 
     private val RECOGNIZED_AFIRMA_OPERATIONS = setOf(
-        "sign", "cosign", "countersign", "batch", "selectcert",
+        "sign", "cosign", "countersign", "batch", "selectcert", "save", "signandsave",
         // The native parser refuses this desktop-only protocol before creating an operation.
         "websocket",
     )

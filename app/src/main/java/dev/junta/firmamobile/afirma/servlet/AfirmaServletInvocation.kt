@@ -79,6 +79,7 @@ internal class AfirmaServletInvocation(
 }
 
 internal sealed interface AfirmaServletParseResult {
+    class Save(val invocation: AfirmaSaveInvocation) : AfirmaServletParseResult
     class Accepted(val invocation: AfirmaServletInvocation) : AfirmaServletParseResult
     class Deferred(val invocation: AfirmaDeferredInvocation) : AfirmaServletParseResult
     data class Invalid(val reason: String) : AfirmaServletParseResult

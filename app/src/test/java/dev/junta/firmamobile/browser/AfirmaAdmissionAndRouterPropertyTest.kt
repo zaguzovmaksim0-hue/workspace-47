@@ -112,11 +112,11 @@ class AfirmaAdmissionAndRouterPropertyTest {
     @Test fun nativeRecognitionIsNotAuthorizationForUnsupportedFileOperations() {
         val router = WebMessageRouter(profile)
         val random = Random(470542)
-        listOf("sign", "cosign", "countersign", "batch", "selectcert").shuffled(random).forEach {
+        listOf("sign", "cosign", "countersign", "batch", "selectcert", "save", "signandsave").shuffled(random).forEach {
             val message = envelope("aFiRmA://${it.uppercase()}/?id=A1")
             assertTrue(router.route(message, source, true, true) is WebMessageRouteResult.NativeAccepted)
         }
-        listOf("load", "save").forEach {
+        listOf("load", "loaddata").forEach {
             val refusal = router.route(envelope("afirma://$it?id=A1"), source, true, true)
             assertTrue(refusal is WebMessageRouteResult.Rejected)
         }

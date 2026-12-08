@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="afirma_save_review">The file will be saved only to the location you choose. No certificate or private key will be used. If a reply server is specified, it will receive only the operation status.</string>
+    <string name="afirma_save_cancelled">Save cancelled. The document was not written.</string>
+    <string name="afirma_save_failed">Saving could not be completed. The selected location may contain an empty or incomplete file. No files have been deleted. No automatic retry will occur.</string>
+    <string name="afirma_save_interrupted">Saving was interrupted or expired. If you chose a location, an empty or incomplete file may remain. No files have been deleted.</string>
+    <string name="afirma_save_selected_name">Selected file: %1$s</string>
+    <string name="afirma_save_handed_to_page">The portal page requested the save status. This is not a server confirmation.</string>
+    <string name="afirma_save_suggested_name">Suggested file name: %1$s</string>
+    <string name="afirma_save_selected_name_unavailable">If you selected a file, its name could not be verified. Check the document you selected.</string>
+</resources>

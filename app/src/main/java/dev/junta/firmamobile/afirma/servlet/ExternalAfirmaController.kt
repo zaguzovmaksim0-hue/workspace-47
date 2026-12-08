@@ -60,6 +60,10 @@ internal class ExternalAfirmaController(
             } else ExternalAfirmaReceiveResult.REVIEW_FAILED
             is AfirmaServletParseResult.Invalid -> ExternalAfirmaReceiveResult.INVALID_REQUEST
             is AfirmaServletParseResult.Unsupported -> ExternalAfirmaReceiveResult.unsupported(parsed.reason)
+            is AfirmaServletParseResult.Save -> {
+                parsed.invocation.close()
+                ExternalAfirmaReceiveResult.unsupported("external_save_not_implemented")
+            }
             is AfirmaServletParseResult.Deferred -> if (retrieval.offer(parsed.invocation)) {
                 ExternalAfirmaReceiveResult.OFFERED
             } else ExternalAfirmaReceiveResult.REVIEW_FAILED

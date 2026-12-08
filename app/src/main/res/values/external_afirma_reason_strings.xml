@@ -8,4 +8,5 @@
     <string name="external_afirma_confirmation_required">La petición intenta omitir la confirmación de la firma. Firma Mobile requiere confirmación explícita para cada operación.</string>
     <string name="external_afirma_unavailable">La petición no se puede revisar en este momento. Desbloquea el dispositivo y vuelve a iniciarla.</string>
     <string name="external_afirma_review_failed">No se han podido preparar o verificar los datos de la petición. No se ha firmado ni enviado nada.</string>
+    <string name="external_afirma_signandsave_unsupported">Esta aplicación no admite firmar y guardar en una sola operación. No se ha firmado ni guardado ningún documento.</string>
 </resources>

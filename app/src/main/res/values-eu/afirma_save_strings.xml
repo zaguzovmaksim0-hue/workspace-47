@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="afirma_save_review">Fitxategia zuk aukeratutako kokalekuan soilik gordeko da. Ez da ziurtagiririk edo gako pribaturik erabiliko. Erantzun-zerbitzaririk badago, eragiketaren egoera baino ez du jasoko.</string>
+    <string name="afirma_save_cancelled">Gordetzea bertan behera utzi da. Dokumentua ez da idatzi.</string>
+    <string name="afirma_save_failed">Ezin izan da gordetzea osatu. Aukeratutako kokalekuan fitxategi hutsa edo osatugabea egon daiteke. Ez da fitxategirik ezabatu. Ez da automatikoki berriro saiatuko.</string>
+    <string name="afirma_save_interrupted">Gordetzea eten egin da edo iraungi da. Kokaleku bat aukeratu baduzu, fitxategi hutsa edo osatugabea gera daiteke. Ez da fitxategirik ezabatu.</string>
+    <string name="afirma_save_selected_name">Hautatutako fitxategia: %1$s</string>
+    <string name="afirma_save_handed_to_page">Atariko orriak gordetzearen egoera eskatu du. Ez da zerbitzariaren baieztapena.</string>
+    <string name="afirma_save_suggested_name">Proposatutako izena: %1$s</string>
+    <string name="afirma_save_selected_name_unavailable">Fitxategi bat aukeratu baduzu, ezin izan da haren izena egiaztatu. Egiaztatu aukeratutako dokumentua.</string>
+</resources>

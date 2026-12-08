@@ -36,7 +36,10 @@ internal object AfirmaServletInvocationParser {
     private fun parseUri(rawUri: String, source: String?, external: ExternalAfirmaContext?): AfirmaServletParseResult {
             val uri = URI(rawUri)
             if (!hasProtocolAuthority(uri) || !hasProtocolPath(uri)) invalid("invalid_protocol_uri")
-            val op = when (uri.host?.lowercase(Locale.ROOT)) {
+            val host = uri.host?.lowercase(Locale.ROOT)
+            if (host == "save") return parseSaveUri(rawUri, uri, source)
+            val op = when (host) {
+                "signandsave" -> unsupported("signandsave_not_implemented")
                 "sign" -> AfirmaServletOperation.SIGN
                 "cosign" -> AfirmaServletOperation.COSIGN
                 "countersign" -> AfirmaServletOperation.COUNTERSIGN
@@ -47,6 +50,12 @@ internal object AfirmaServletInvocationParser {
             }
             val values = parameters(uri.rawQuery ?: invalid("missing_parameters"))
             return build(op, source, values, allowIndirect = true, external = external)
+    }
+
+    private fun parseSaveUri(rawUri: String, uri: URI, source: String?): AfirmaServletParseResult {
+        if (source == null) unsupported("external_save_not_implemented")
+        if (rawUri.length > AfirmaSaveInvocation.MAX_URI_CHARS) invalid("save_uri_size")
+        return AfirmaSaveParser.parse(source, parameters(uri.rawQuery ?: invalid("missing_parameters"), save = true))
     }
 
     private fun hasProtocolAuthority(uri: URI): Boolean =
@@ -187,7 +196,7 @@ internal object AfirmaServletInvocationParser {
         }
     }
 
-    private fun validateCipher(fields: Map<String, String>, key: String?) {
+    internal fun validateCipher(fields: Map<String, String>, key: String?) {
         if (fields.keys.any { it !in setOf("algo", "key", "iv", "legDes", "legacydes") })
             unsupported("cipher_parameter")
         if (!fields["algo"].equals("AES", true)) unsupported("cipher_algorithm")
@@ -200,12 +209,12 @@ internal object AfirmaServletInvocationParser {
         }
     }
 
-    private fun cipherFields(config: String): Map<String, String> {
+    internal fun cipherFields(config: String): Map<String, String> {
         val bytes = strictBase64(config, MAX_CIPHER_CONFIG_BYTES)
         return try { AfirmaCipherJson.parse(decodeUtf8(bytes)) } finally { bytes.fill(0) }
     }
 
-    private fun cipherParameters(fields: Map<String, String>): AfirmaAesParameters {
+    internal fun cipherParameters(fields: Map<String, String>): AfirmaAesParameters {
         val aesKey = strictBase64(fields["key"] ?: invalid("missing_cipher_key"), MAX_AES_KEY_BYTES)
         return try {
             val iv = strictBase64(fields["iv"] ?: invalid("missing_cipher_iv"), AES_IV_BYTES)
@@ -553,7 +562,7 @@ internal object AfirmaServletInvocationParser {
         AfirmaServletParseResult.Invalid("malformed_input")
     }
 
-    private fun checkedEndpoint(raw: String): URI {
+    internal fun checkedEndpoint(raw: String): URI {
         val endpoint = URI(raw)
         if (!AfirmaEndpointPolicy.accepts(endpoint)) invalid("invalid_intermediate_url")
         endpoint.rawQuery?.let { query ->
@@ -563,7 +572,7 @@ internal object AfirmaServletInvocationParser {
         return endpoint
     }
 
-    private fun parameters(query: String): Map<String, String> {
+    private fun parameters(query: String, save: Boolean = false): Map<String, String> {
         val values = linkedMapOf<String, String>()
         var position = 0
         while (position <= query.length) {
@@ -573,7 +582,8 @@ internal object AfirmaServletInvocationParser {
             val separator = query.indexOf('=', position).takeIf { it in position until end } ?: end
             val key = decodeComponent(query.substring(position, separator))
             if (!NAME.matches(key)) invalid("invalid_parameter_name")
-            val value = if (separator == end) "" else decodeComponent(query.substring(separator + 1, end), key)
+            val value = if (separator == end) "" else
+                decodeComponent(query.substring(separator + 1, end), key, save && key == "filename")
             if (values.put(key, value) != null) invalid("duplicate_parameter")
             position = end + 1
         }
@@ -597,12 +607,12 @@ internal object AfirmaServletInvocationParser {
     internal fun hasParameterControl(name: String, value: String): Boolean =
         value.any { it.isISOControl() && !(name in PAYLOAD_FIELDS && it in "\r\n") }
 
-    private fun decodeComponent(value: String, name: String = ""): String {
+    private fun decodeComponent(value: String, name: String = "", allowControls: Boolean = false): String {
         if (value.none { it == '%' || it.code !in 0x20..0x7e }) return value
         val content = percentDecodedBytes(value)
         return try {
             val decoded = decodeUtf8(content)
-            if (hasParameterControl(name, decoded)) invalid("parameter_control")
+            if (!allowControls && hasParameterControl(name, decoded)) invalid("parameter_control")
             decoded
         } finally { content.fill(0) }
     }
@@ -652,7 +662,7 @@ internal object AfirmaServletInvocationParser {
 
     private class InvalidInput(val code: String) : RuntimeException()
     private class UnsupportedInput(val code: String) : RuntimeException()
-    private fun invalid(code: String): Nothing = throw InvalidInput(code)
+    internal fun invalid(code: String): Nothing = throw InvalidInput(code)
     private fun unsupported(code: String): Nothing = throw UnsupportedInput(code)
     private const val MAX_CIPHER_CONFIG_BYTES = 4096
     private const val MAX_AES_KEY_BYTES = 32
