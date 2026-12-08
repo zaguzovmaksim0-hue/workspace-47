@@ -15,4 +15,8 @@ internal data class BrowserPageStatusState(
     val globalClearResult: Boolean? = null,
     val clientAuthPreparing: Boolean = false,
     val pageLoading: Boolean = false,
-)
+    val slowLoad: Boolean = false,
+) {
+    val hasTerminalLoadNotice: Boolean
+        get() = compatibilityError || blockedReason != null || browserError != null
+}

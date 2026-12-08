@@ -20,6 +20,7 @@ import dev.junta.firmamobile.profile.BuiltInSiteProfiles
 import dev.junta.firmamobile.profile.ProfileId
 import dev.junta.firmamobile.security.MonotonicSecurityTime
 import dev.junta.firmamobile.security.SanitizedLogger
+import dev.junta.firmamobile.ui.BrowserLoadFeedbackState
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
@@ -67,6 +68,271 @@ class JuntaWebViewClientTest {
         navigationPolicy = JuntaNavigationPolicy(ProfileId("junta-andalucia")),
         currentPageUrl = { TRUSTED_PAGE },
     )
+
+    @Test
+    fun crossProfilePageStartSettlesOrFailsWithoutRestoringClientAuth() {
+        for (fail in listOf(false, true)) {
+            var epoch = 70L
+            var profile: ProfileId? = ProfileId("junta-andalucia-vea-peg")
+            val source = veaSourceUrl()
+            val target = veaTargetUrl()
+            val view = RecordingJavascriptWebView(context, displayedUrl = source)
+            val receiver = RecordingBrowserCallbacks()
+            var challenges = 0
+            lateinit var live: JuntaWebViewClient
+            val advancing = object : BrowserNavigationCallbacks by receiver {
+                override fun onTopLevelNavigationStarted(url: String) {
+                    receiver.onTopLevelNavigationStarted(url)
+                    if (url == target) {
+                        profile = null
+                        live.clearPendingClientAuth()
+                    }
+                    epoch++
+                }
+            }
+            live = JuntaWebViewClient(
+                callbacks = advancing, logger = logger,
+                navigationPolicy = JuntaNavigationPolicy(profile, BuiltInSiteProfiles.qaRegistry),
+                currentNavigationEpoch = { epoch }, activeProfileId = { profile },
+                clientAuthAuthorizer = ClientAuthNavigationAuthorizer(BuiltInSiteProfiles.qaRegistry),
+                onInPlaceClientAuthChallenge = { _, _, _, _ -> challenges++ },
+            )
+            assertTrue(live.armConfirmedInPlaceClientAuth(confirmedVeaTarget(epoch), epoch, FIXTURE_CERTIFICATE_FINGERPRINT))
+            live.shouldInterceptRequest(view, request(source))
+            live.onPageStarted(view, source, null)
+            assertFalse(live.shouldOverrideUrlLoading(view, request(target)))
+            assertTrue(live.hasPendingClientAuth())
+            view.displayedUrl = target
+            live.onPageStarted(view, target, null)
+            assertFalse(live.hasPendingClientAuth())
+            val challenge = RecordingClientCertRequest()
+            live.onReceivedClientCertRequest(view, challenge)
+            assertEquals(0, challenges)
+            assertEquals(1, challenge.ignores)
+            receiver.feedbackEvents.clear()
+            live.shouldInterceptRequest(view, request(target))
+            shadowOf(Looper.getMainLooper()).idle()
+            assertTrue(receiver.feedbackEvents.isEmpty())
+            if (fail) {
+                live.onReceivedError(view, request(target), TestWebResourceError(-2, "synthetic"))
+                assertTrue("error:NETWORK_ERROR" in receiver.events)
+            } else {
+                live.onPageCommitVisible(view, target)
+                live.onPageFinished(view, target)
+                assertEquals(target, receiver.committedUrl)
+                assertEquals(listOf("settled", "settled"), receiver.feedbackEvents)
+            }
+            assertFalse(receiver.feedback.pending)
+            assertFalse(live.hasPendingClientAuth())
+        }
+    }
+
+    @Test
+    fun retirementOrReplacementInsidePageStartRejectsOldCallbacks() {
+        val b = "https://portal.example/idp"
+        val c = "https://portal.example/replacement"
+        for (replace in listOf(false, true)) {
+            var epoch = 7L
+            var owned = true
+            val view = RecordingJavascriptWebView(context, displayedUrl = b)
+            val receiver = RecordingBrowserCallbacks()
+            lateinit var live: JuntaWebViewClient
+            val advancing = object : BrowserNavigationCallbacks by receiver {
+                override fun onTopLevelNavigationStarted(url: String) {
+                    receiver.onTopLevelNavigationStarted(url)
+                    if (url == b) {
+                        live.clearPendingClientAuth()
+                        epoch++
+                        if (replace) {
+                            view.displayedUrl = c
+                            live.onPageStarted(view, c, null)
+                        } else {
+                            owned = false
+                            live.retireLoadFeedback()
+                        }
+                    }
+                }
+            }
+            live = JuntaWebViewClient(
+                callbacks = advancing, logger = logger, navigationPolicy = JuntaNavigationPolicy(null),
+                currentNavigationEpoch = { epoch }, isActiveWebView = { owned && it === view },
+            )
+            live.onPageStarted(view, b, null)
+            receiver.feedbackEvents.clear()
+            view.displayedUrl = b
+            live.onPageCommitVisible(view, b)
+            live.onPageFinished(view, b)
+            live.onReceivedError(view, request(b), TestWebResourceError(-2, "synthetic"))
+            assertTrue(receiver.feedbackEvents.isEmpty())
+            assertFalse("error:NETWORK_ERROR" in receiver.events)
+            assertNull(receiver.committedUrl)
+            if (replace) {
+                view.displayedUrl = c
+                live.onPageCommitVisible(view, c)
+                live.onPageFinished(view, c)
+                assertEquals(c, receiver.committedUrl)
+                assertEquals(listOf("settled", "settled"), receiver.feedbackEvents)
+            }
+        }
+    }
+
+    @Test
+    fun sameUrlReloadRejectsOldCommitFinishAndErrorBeforeNewStart() {
+        val target = "https://portal.example/reload"
+        val view = RecordingJavascriptWebView(context, displayedUrl = target)
+        var epoch = 1L
+        val live = JuntaWebViewClient(
+            callbacks, logger, JuntaNavigationPolicy(null),
+            currentNavigationEpoch = { epoch },
+        )
+        live.onPageStarted(view, target, null)
+        epoch++
+        live.admitExplicitNavigation(view, target)
+        callbacks.feedbackEvents.clear()
+        live.onPageCommitVisible(view, target)
+        live.onPageFinished(view, target)
+        live.onReceivedError(view, request(target), TestWebResourceError(-2, "synthetic"))
+        assertTrue(callbacks.feedbackEvents.isEmpty())
+        assertFalse(callbacks.events.any { it == "error:NETWORK_ERROR" })
+        assertNull(callbacks.committedUrl)
+        live.onPageStarted(view, target, null)
+        live.onPageCommitVisible(view, target)
+        live.onPageFinished(view, target)
+        assertEquals(listOf("started", "settled", "settled"), callbacks.feedbackEvents)
+        assertEquals(target, callbacks.committedUrl)
+        assertFalse(callbacks.events.any { it == "error:NETWORK_ERROR" })
+        live.onReceivedError(view, request(target), TestWebResourceError(-2, "synthetic"))
+        assertEquals(1, callbacks.events.count { it == "error:NETWORK_ERROR" })
+    }
+
+    @Test
+    fun passiveMainFramePostAndGetArePresentedOnlyWhileCurrent() {
+        val a = "https://portal.example/a"
+        val b = "https://portal.example/b"
+        val c = "https://portal.example/c"
+        val view = RecordingJavascriptWebView(context, displayedUrl = a)
+        val live = JuntaWebViewClient(callbacks, logger, JuntaNavigationPolicy(null))
+        live.onPageStarted(view, a, null)
+        live.onPageFinished(view, a)
+        callbacks.feedbackEvents.clear()
+        live.shouldInterceptRequest(view, subframeRequest(b))
+        live.shouldInterceptRequest(view, request(b, "POST"))
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(listOf("admitted:null"), callbacks.feedbackEvents)
+        callbacks.feedbackEvents.clear()
+        live.shouldInterceptRequest(view, request(c))
+        live.onPageStarted(view, c, null)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(listOf("started"), callbacks.feedbackEvents)
+    }
+
+
+    @Test
+    fun consecutiveExplicitGetRetriesPublishEveryPreStartNetworkError() {
+        val a = "https://portal.example/a"
+        val b = "https://portal.example/b"
+        val view = RecordingJavascriptWebView(context, displayedUrl = a)
+        var epoch = 1L
+        val live = JuntaWebViewClient(
+            callbacks, logger, JuntaNavigationPolicy(null),
+            currentNavigationEpoch = { epoch },
+        )
+        live.onPageStarted(view, a, null)
+        repeat(4) { index ->
+            epoch++
+            live.admitExplicitNavigation(view, b)
+            live.onReceivedError(view, request(b), TestWebResourceError(-2, "synthetic"))
+            assertEquals(index + 1, callbacks.events.count { it == "error:NETWORK_ERROR" })
+            assertEquals(b, callbacks.feedback.failedRetryUrl)
+            assertFalse(callbacks.feedback.pending)
+        }
+    }
+
+    @Test
+    fun passiveFailureBeforePostedAdmissionCarriesGetButNeverPostRetryTarget() {
+        for (method in listOf("GET", "POST", "PUT")) {
+            val a = "https://portal.example/a"
+            val b = "https://portal.example/b?ticket=private"
+            val view = RecordingJavascriptWebView(context, displayedUrl = a)
+            val receiver = RecordingBrowserCallbacks()
+            val live = JuntaWebViewClient(receiver, logger, JuntaNavigationPolicy(null))
+            live.onPageStarted(view, a, null)
+            live.onPageFinished(view, a)
+            receiver.feedbackEvents.clear()
+            live.shouldInterceptRequest(view, request(b, method))
+            live.onReceivedError(view, request(b, method), TestWebResourceError(-2, "synthetic"))
+            assertEquals(listOf("error:NETWORK_ERROR"), receiver.events.filter { it.startsWith("error:") })
+            assertEquals(b.takeIf { method == "GET" }, receiver.feedback.failedRetryUrl)
+            assertFalse(receiver.feedback.pending)
+            shadowOf(Looper.getMainLooper()).idle()
+            assertTrue(receiver.feedbackEvents.isEmpty())
+            assertEquals(b.takeIf { method == "GET" }, receiver.feedback.failedRetryUrl)
+            val explicitRetry = receiver.feedback.retryTarget(0L)
+            assertEquals(b.takeIf { method == "GET" }, explicitRetry)
+            assertNull(receiver.feedback.retryTarget(1L))
+            receiver.feedback = receiver.feedback.retire()
+            assertNull(receiver.feedback.retryTarget(0L))
+            // The actual Retry handler loads the confirmed target, not the displayed A.
+            explicitRetry?.let { target ->
+                live.admitExplicitNavigation(view, target)
+                assertEquals(b, receiver.feedback.retryUrl)
+            }
+        }
+    }
+
+    @Test
+    fun passiveStartBeforePostedAdmissionCarriesGetButNeverPostRetryTarget() {
+        for (method in listOf("GET", "POST")) {
+            val a = "https://portal.example/a"
+            val b = "https://portal.example/b"
+            val view = RecordingJavascriptWebView(context, displayedUrl = a)
+            val receiver = RecordingBrowserCallbacks()
+            val live = JuntaWebViewClient(receiver, logger, JuntaNavigationPolicy(null))
+            live.onPageStarted(view, a, null)
+            live.onPageFinished(view, a)
+            receiver.feedbackEvents.clear()
+            live.shouldInterceptRequest(view, request(b, method))
+            live.onPageStarted(view, b, null)
+            shadowOf(Looper.getMainLooper()).idle()
+            assertEquals(listOf("started"), receiver.feedbackEvents)
+            assertEquals(b.takeIf { method == "GET" }, receiver.feedback.retryUrl)
+            live.onReceivedError(view, request(b, method), TestWebResourceError(-2, "synthetic"))
+            assertEquals(b.takeIf { method == "GET" }, receiver.feedback.failedRetryUrl)
+            assertFalse(receiver.feedback.pending)
+        }
+    }
+
+    @Test
+    fun settledSameUrlPassiveGetShowsFeedbackWithoutCredentialGrant() {
+        val a = TRUSTED_PAGE
+        val view = RecordingJavascriptWebView(context, displayedUrl = a)
+        var grants = 0
+        val live = JuntaWebViewClient(
+            callbacks, logger, JuntaNavigationPolicy(ProfileId("junta-andalucia")),
+            clientAuthAuthorizer = ClientAuthNavigationAuthorizer(BuiltInSiteProfiles.qaRegistry),
+            activeProfileId = { ProfileId("junta-andalucia") },
+            onClientAuthTarget = { _, _ -> grants++ },
+        )
+        live.onPageStarted(view, a, null)
+        callbacks.feedbackEvents.clear()
+        live.shouldInterceptRequest(view, request(a))
+        live.shouldInterceptRequest(view, subframeRequest(a))
+        shadowOf(Looper.getMainLooper()).idle()
+        assertTrue(callbacks.feedbackEvents.isEmpty())
+        live.onPageCommitVisible(view, a)
+        callbacks.feedbackEvents.clear()
+        live.shouldInterceptRequest(view, subframeRequest(a))
+        live.shouldInterceptRequest(view, request(a))
+        live.shouldInterceptRequest(view, request(a))
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(listOf("admitted:$a"), callbacks.feedbackEvents)
+        assertTrue(callbacks.feedback.pending)
+        assertFalse(live.hasPendingClientAuth())
+        assertEquals(0, grants)
+        live.onPageStarted(view, a, null)
+        live.onPageFinished(view, a)
+        assertFalse(callbacks.feedback.pending)
+    }
 
     @Test
     fun profilelessMainFramePostCannotFallBackToProfileSigning() {
@@ -3881,6 +4147,26 @@ class JuntaWebViewClientTest {
         val events = mutableListOf<String>()
         var rendererView: WebView? = null
         var committedUrl: String? = null
+        val feedbackEvents = mutableListOf<String>()
+        var feedback = BrowserLoadFeedbackState()
+
+        override fun onTopLevelLoadAdmitted(retryUrl: String?, redirect: Boolean) {
+            feedbackEvents += "admitted:$retryUrl"
+            feedback = (if (redirect) feedback.redirect(retryUrl) else feedback.begin(retryUrl))
+                .copy(ownerEpoch = 0L)
+        }
+
+        override fun onTopLevelLoadStarted() = onTopLevelLoadStarted(null)
+
+        override fun onTopLevelLoadStarted(retryGetUrl: String?) {
+            feedbackEvents += "started"
+            feedback = feedback.started(retryGetUrl).copy(ownerEpoch = 0L)
+        }
+
+        override fun onTopLevelLoadSettled() {
+            feedbackEvents += "settled"
+            feedback = feedback.retire()
+        }
 
         override fun onTopLevelPageCommitted(view: WebView, url: String) {
             committedUrl = url
@@ -3902,8 +4188,11 @@ class JuntaWebViewClientTest {
             events += "blocked:${reason.name}"
         }
 
-        override fun onBrowserError(error: BrowserErrorCode) {
+        override fun onBrowserError(error: BrowserErrorCode) = onBrowserError(error, null)
+
+        override fun onBrowserError(error: BrowserErrorCode, retryGetUrl: String?) {
             events += "error:${error.name}"
+            feedback = feedback.copy(ownerEpoch = 0L).fail(failedRetryUrl = retryGetUrl)
         }
 
         override fun onRenderProcessGone(view: WebView) {

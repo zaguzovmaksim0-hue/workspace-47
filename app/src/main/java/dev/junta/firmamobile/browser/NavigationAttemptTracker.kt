@@ -20,7 +20,13 @@ internal class NavigationAttemptTracker {
         val failed: Boolean = false,
         val failedUrl: String? = null,
         val blankReported: Boolean = false,
-    )
+        val hasStarted: Boolean = false,
+        val retryGetUrl: String? = null,
+    ) {
+        val hasSettledDocumentIdentity: Boolean get() = hasStarted && !failed
+    }
+
+    data class Failure(val retryGetUrl: String?)
 
     data class BlankProbeExpectation(
         val attemptId: Long,
@@ -36,50 +42,103 @@ internal class NavigationAttemptTracker {
     private val ownership = NavigationCallbackOwnership()
     private val mainHandler by lazy { Handler(Looper.getMainLooper()) }
     private val pendingBlankProbe = AtomicReference<Runnable?>(null)
+    // Main-thread presentation dispatch must not outlive a newer admission/start/terminal callback.
+    private var presentationRevision = 0L
+    private var presentationSettled = false
+    private var pendingEpochRebindId: Long? = null
 
+    /** Passive IO observations cannot revive tombstones or duplicate an admitted request. */
     @Synchronized
-    fun onProvisionalNavigation(url: String, epoch: Long, explicit: Boolean = true) {
+    fun onProvisionalNavigation(
+        url: String,
+        epoch: Long,
+        explicit: Boolean = true,
+        isPost: Boolean = false,
+        retryGetUrl: String? = null,
+    ): Long? {
         val existing = current.get()
-        if (!ownership.admit(url, epoch, existing?.startedUrl, explicit)) return
-        if (existing?.startedUrl != url || existing.navigationEpoch != epoch) {
+        val known = ownership.provisionalFor(url, epoch) != null
+        val sameDocument = ownership.ownsCurrent(url, existing?.startedUrl)
+        val settledDocument = presentationSettled && existing?.hasSettledDocumentIdentity == true
+        val newSameDocument = settledDocument || existing.hasDifferentEpochOutsideStart(epoch, pendingEpochRebindId)
+        val distinctObservation = !known && (!sameDocument || newSameDocument)
+        val admitted = (explicit || distinctObservation) &&
+            ownership.admit(
+                NavigationCallbackOwnership.Provisional(
+                    urlDigest(url), epoch, explicit,
+                    awaitsFreshStart = sameDocument && existing?.hasStarted == true,
+                    retryGetUrl = retryGetUrl.takeIf { !isPost && it == url },
+                ),
+                sameDocument,
+            )
+        if (admitted) {
+            current.updateAndGet { it?.copy(retryGetUrl = null) }
             cancelPendingBlankProbe()
+            presentationSettled = false
+            return ++presentationRevision
         }
+        // A non-GET observation invalidates a previously queued GET presentation.
+        val observedNonGet = !explicit && retryGetUrl == null
+        return if (known && observedNonGet && ownership.clearRetryTargets(url, epoch)) {
+            ++presentationRevision
+        } else null
     }
 
+    val presentationRevisionSnapshot: Long
+        @Synchronized get() = presentationRevision
+
     @Synchronized
-    fun onStart(url: String, epoch: Long): Attempt {
+    fun onStart(url: String, epoch: Long, awaitingEpochRebind: Boolean = false): Attempt {
         cancelPendingBlankProbe()
+        presentationRevision++
+        presentationSettled = false
+        val retryGetUrl = ownership.provisionalFor(url, epoch)?.retryGetUrl
         ownership.replace(current.get()?.startedUrl, url, epoch)
-        val attempt = Attempt(sequence.incrementAndGet(), url, epoch)
+        val attempt = Attempt(sequence.incrementAndGet(), url, epoch, hasStarted = true, retryGetUrl = retryGetUrl)
         current.set(attempt)
+        pendingEpochRebindId = attempt.attemptId.takeIf { awaitingEpochRebind }
         return attempt
     }
 
     val retiredDigestSnapshot: Set<String>
-        @Synchronized get() = ownership.retiredSnapshot()
+        @Synchronized get() = ownership.retiredSnapshot
 
     @Synchronized
-    fun rebindEpoch(attemptId: Long, epoch: Long) {
-        current.updateAndGet { existing ->
-            if (existing?.attemptId == attemptId) {
-                ownership.rebindEpoch(existing.navigationEpoch, epoch)
-                existing.copy(navigationEpoch = epoch)
-            } else existing
+    fun rebindStartedAttemptEpoch(started: Attempt, epoch: Long) {
+        if (pendingEpochRebindId != started.attemptId) return
+        pendingEpochRebindId = null
+        val existing = current.get() ?: return
+        val sameStart = existing.attemptId == started.attemptId && existing.navigationEpoch == started.navigationEpoch
+        if (sameStart && existing.hasStarted && epoch >= started.navigationEpoch) {
+            ownership.rebindEpoch(existing.navigationEpoch, epoch)
+            current.set(existing.copy(navigationEpoch = epoch))
         }
     }
 
     @Synchronized
-    fun isStaleError(failedUrl: String, displayedUrl: String?, epoch: Long): Boolean =
-        ownership.isStale(current.get(), failedUrl, displayedUrl, epoch)
+    fun isStaleError(
+        failedUrl: String,
+        displayedUrl: String?,
+        epoch: Long,
+        requireKnownTarget: Boolean = false,
+    ): Boolean {
+        val existing = current.get()
+        val known = (ownership.provisionalFor(failedUrl, epoch) != null) ||
+            existing?.let { it.navigationEpoch == epoch && it.startedUrl == failedUrl } == true
+        return (requireKnownTarget && !known) || ownership.isStale(existing, failedUrl, displayedUrl, epoch)
+    }
 
+    // The terminal callback consumes retry capability under the same monitor as admission.
     @Synchronized
-    fun markFailed(failedUrl: String, epoch: Long, displayedUrl: String?): Boolean {
-        if (isStaleError(failedUrl, displayedUrl, epoch)) return false
+    fun recordFailure(failedUrl: String, epoch: Long, displayedUrl: String?): Failure? {
+        if (isStaleError(failedUrl, displayedUrl, epoch)) return null
         cancelPendingBlankProbe()
         val attempt = attemptForCallback(failedUrl, epoch)
         ownership.recordAlias(failedUrl, attempt.startedUrl)
-        current.set(attempt.copy(failed = true, failedUrl = failedUrl))
-        return true
+        current.set(attempt.copy(failed = true, failedUrl = failedUrl, retryGetUrl = null))
+        presentationRevision++
+        presentationSettled = true
+        return Failure(attempt.retryGetUrl.takeIf { it == failedUrl })
     }
 
     @Synchronized
@@ -87,36 +146,34 @@ internal class NavigationAttemptTracker {
         if (isStaleError(finishedUrl, displayedUrl, epoch)) return null
         val attempt = attemptForCallback(finishedUrl, epoch)
         ownership.recordAlias(finishedUrl, attempt.startedUrl)
-        return attempt
+        presentationRevision++
+        presentationSettled = true
+        return attempt.copy(retryGetUrl = null).also(current::set)
+    }
+
+    @Synchronized
+    fun retireRetryTargets() {
+        pendingEpochRebindId = null
+        ownership.clearRetryTargets()
+        current.updateAndGet { it?.copy(retryGetUrl = null) }
+        presentationRevision++
     }
 
     private fun attemptForCallback(url: String, epoch: Long): Attempt {
         val existing = current.get()
-        val provisional = ownership.ownsProvisional(url, epoch)
-        val newTarget = provisional && !ownership.ownsCurrent(url, existing?.startedUrl)
+        val provisional = ownership.provisionalFor(url, epoch) != null
+        val newTarget = provisional &&
+            (!ownership.ownsCurrent(url, existing?.startedUrl) || existing?.hasStarted != true)
         val replace = existing == null || existing.navigationEpoch != epoch || newTarget
         if (!replace) return checkNotNull(existing)
+        val retryGetUrl = ownership.provisionalFor(url, epoch)?.retryGetUrl
         ownership.replace(existing?.startedUrl, url, epoch)
         val startedUrl = url.takeIf { provisional }
-        return Attempt(sequence.incrementAndGet(), startedUrl, epoch).also(current::set)
+        // A promoted terminal target is a callback identity, not proof of a document start.
+        return Attempt(sequence.incrementAndGet(), startedUrl, epoch, retryGetUrl = retryGetUrl).also(current::set)
     }
 
-    fun isCurrentForBlankProbe(
-        expected: BlankProbeExpectation,
-        currentEpoch: Long,
-        observedUrl: String?,
-        displayedUrl: String?,
-    ): Boolean {
-        val existing = current.get() ?: return false
-        val probeMatches = expected.probeId == 0L || activeProbeId.get() == expected.probeId
-        return existing.attemptId == expected.attemptId &&
-            probeMatches &&
-            !existing.failed && !existing.blankReported &&
-            existing.navigationEpoch == expected.navigationEpoch &&
-            currentEpoch == expected.navigationEpoch &&
-            observedUrl == expected.finishedUrl &&
-            (displayedUrl == null || displayedUrl == expected.finishedUrl)
-    }
+    val activeProbeIdSnapshot: Long get() = activeProbeId.get()
 
     fun cancelPendingBlankProbe() {
         activeProbeId.set(probeSequence.incrementAndGet())
@@ -176,9 +233,40 @@ internal class NavigationAttemptTracker {
     }
 }
 
+// A passive observation during a synchronous page-start epoch transfer is
+// not evidence of another load of that same document.
+private fun NavigationAttemptTracker.Attempt?.hasDifferentEpochOutsideStart(
+    epoch: Long,
+    pendingEpochRebindId: Long?,
+): Boolean {
+    val transferringStart = this != null && pendingEpochRebindId == attemptId
+    return this?.navigationEpoch != epoch && !transferringStart
+}
+
 // Finishes and errors use the same callback identity rules.
 internal fun NavigationAttemptTracker.isStaleFinish(finishedUrl: String, displayedUrl: String?, epoch: Long): Boolean =
     isStaleError(finishedUrl, displayedUrl, epoch)
+
+internal fun NavigationAttemptTracker.markFailed(failedUrl: String, epoch: Long, displayedUrl: String?): Boolean =
+    recordFailure(failedUrl, epoch, displayedUrl) != null
+
+internal fun NavigationAttemptTracker.isCurrentForBlankProbe(
+    expected: NavigationAttemptTracker.BlankProbeExpectation,
+    currentEpoch: Long,
+    observedUrl: String?,
+    displayedUrl: String?,
+): Boolean {
+    val existing = currentAttempt ?: return false
+    val probeMatches = expected.probeId == 0L || activeProbeIdSnapshot == expected.probeId
+    return existing.attemptId == expected.attemptId &&
+        probeMatches &&
+        !existing.failed && !existing.blankReported &&
+        existing.navigationEpoch == expected.navigationEpoch &&
+        currentEpoch == expected.navigationEpoch &&
+        observedUrl == expected.finishedUrl &&
+        (displayedUrl == null || displayedUrl == expected.finishedUrl)
+}
+
 
 /**
  * WebView does not supply a navigation ID. Keep only fixed-size identities of
@@ -188,18 +276,24 @@ internal fun NavigationAttemptTracker.isStaleFinish(finishedUrl: String, display
 private class NavigationCallbackOwnership {
     private val retiredDigests = linkedSetOf<String>()
     private val ownedAliasDigests = linkedSetOf<String>()
-    private data class Provisional(val digest: String, val epoch: Long, val explicit: Boolean)
+    data class Provisional(
+        val digest: String,
+        val epoch: Long,
+        val explicit: Boolean,
+        val awaitsFreshStart: Boolean,
+        val retryGetUrl: String?,
+    )
     private val provisional = mutableListOf<Provisional>()
 
     // Passive observations have no originating navigation ID. They may establish
     // a new identity, but only explicit admission can revive a tombstone.
-    fun admit(url: String, epoch: Long, startedUrl: String?, explicit: Boolean): Boolean {
-        val digest = urlDigest(url)
-        val admitted = explicit || digest !in retiredDigests
-        val isNewObservation = !ownsCurrent(url, startedUrl) || provisional.isEmpty()
-        if (admitted && (explicit || isNewObservation)) {
-            retiredDigests.remove(digest)
-            enqueue(Provisional(digest, epoch, explicit))
+    fun admit(target: Provisional, sameDocument: Boolean): Boolean {
+        val allowed = target.explicit || target.digest !in retiredDigests
+        val isNewObservation = !sameDocument || provisional.isEmpty()
+        val admitted = allowed && (target.explicit || isNewObservation)
+        if (admitted) {
+            retiredDigests.remove(target.digest)
+            enqueue(target)
         }
         return admitted
     }
@@ -208,7 +302,11 @@ private class NavigationCallbackOwnership {
         val index = provisional.indexOfFirst { it.digest == target.digest }
         val previous = provisional.getOrNull(index)
         if (previous != null && previous.epoch == target.epoch) {
-            provisional[index] = previous.copy(explicit = previous.explicit || target.explicit)
+            provisional[index] = previous.copy(
+                explicit = previous.explicit || target.explicit,
+                awaitsFreshStart = previous.awaitsFreshStart || target.awaitsFreshStart,
+                retryGetUrl = target.retryGetUrl,
+            )
         } else {
             if (index >= 0) provisional.removeAt(index)
             provisional.add(target)
@@ -256,13 +354,30 @@ private class NavigationCallbackOwnership {
         }
     }
 
-    fun ownsProvisional(url: String, epoch: Long): Boolean =
-        provisional.any { it.epoch == epoch && it.digest == urlDigest(url) }
+    fun provisionalFor(url: String, epoch: Long): Provisional? {
+        val digest = urlDigest(url)
+        return provisional.lastOrNull { it.epoch == epoch && it.digest == digest }
+    }
+
+    fun clearRetryTargets(url: String? = null, epoch: Long? = null): Boolean {
+        val digest = url?.let(::urlDigest)
+        val latestDigest = provisional.lastOrNull { it.epoch == epoch }?.digest
+        var changed = false
+        for (index in provisional.indices) {
+            val target = provisional[index]
+            val matches = digest == null || target.digest == digest && target.epoch == epoch
+            if (target.retryGetUrl != null && matches) {
+                provisional[index] = target.copy(retryGetUrl = null)
+                changed = true
+            }
+        }
+        return changed && (digest == null || digest == latestDigest)
+    }
 
     fun ownsCurrent(url: String, startedUrl: String?): Boolean =
         url == startedUrl || urlDigest(url) in ownedAliasDigests
 
-    fun retiredSnapshot(): Set<String> = retiredDigests.toSet()
+    val retiredSnapshot: Set<String> get() = retiredDigests.toSet()
 
     fun isStale(
         existing: NavigationAttemptTracker.Attempt?,
@@ -278,7 +393,9 @@ private class NavigationCallbackOwnership {
             latestTarget.digest != startedDigest && latestTarget.digest !in ownedAliasDigests
         val displayMismatch = existing?.startedUrl != null && displayedUrl != null && displayedUrl != url
         return when {
-            latestTarget?.digest == digest -> false
+            // No WebView navigation ID exists: an explicit same-document reload
+            // cannot own a terminal callback until its new start consumes admission.
+            latestTarget?.digest == digest -> latestTarget.awaitsFreshStart && knownCurrent
             provisional.any { it.digest == digest } -> true
             digest in retiredDigests -> true
             existing == null -> false

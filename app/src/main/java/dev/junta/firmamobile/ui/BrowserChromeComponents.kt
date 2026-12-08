@@ -414,10 +414,13 @@ internal fun BrowserNoticeBanner(
     onRetry: (() -> Unit)?,
     modifier: Modifier = Modifier,
     liveRegionMode: LiveRegionMode = LiveRegionMode.Assertive,
+    informational: Boolean = false,
 ) {
+    val colors = MaterialTheme.colorScheme
+    val accent = if (informational) colors.onSurfaceVariant else colors.error
     Surface(
-        color = MaterialTheme.colorScheme.errorContainer,
-        contentColor = MaterialTheme.colorScheme.onErrorContainer,
+        color = if (informational) colors.surfaceVariant else colors.errorContainer,
+        contentColor = if (informational) colors.onSurfaceVariant else colors.onErrorContainer,
         shape = JuntaPanelShape,
         modifier = modifier
             .fillMaxWidth()
@@ -433,13 +436,13 @@ internal fun BrowserNoticeBanner(
             Icon(
                 painter = painterResource(R.drawable.ic_browser_warning),
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.error,
+                tint = accent,
                 modifier = Modifier.size(22.dp),
             )
             Text(
                 text = message,
                 style = MaterialTheme.typography.bodySmall,
-                maxLines = 2,
+                maxLines = if (informational) Int.MAX_VALUE else 2,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
@@ -447,7 +450,7 @@ internal fun BrowserNoticeBanner(
                 BrowserChromeIconButton(
                     iconRes = R.drawable.ic_browser_reload,
                     contentDescription = stringResource(R.string.browser_retry),
-                    tint = MaterialTheme.colorScheme.error,
+                    tint = accent,
                     onClick = onRetry,
                 )
             } else {

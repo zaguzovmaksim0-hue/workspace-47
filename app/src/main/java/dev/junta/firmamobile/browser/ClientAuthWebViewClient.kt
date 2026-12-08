@@ -2,15 +2,19 @@ package dev.junta.firmamobile.browser
 
 import android.graphics.Bitmap
 import android.net.http.SslError
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.webkit.ClientCertRequest
 import android.webkit.RenderProcessGoneDetail
+import android.webkit.SafeBrowsingResponse
 import android.webkit.SslErrorHandler
+import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.annotation.RequiresApi
 import dev.junta.firmamobile.certificate.UnlockedIdentity
 import dev.junta.firmamobile.certificate.certificateSelectionFingerprint
 import dev.junta.firmamobile.certificate.keyMatchAlgorithm
@@ -237,6 +241,16 @@ internal class ClientAuthWebViewClient(
     private val ownerEpoch = AtomicReference<ClientAuthOwnerEpoch?>(ClientAuthOwnerEpoch(grant.navigationEpoch))
     private val lastBlockedEpoch = AtomicLong(-1L)
     private val rendererRecoveryClaimed = AtomicBoolean(false)
+    private val loadAttempts = NavigationAttemptTracker()
+    private val loadOwner = AtomicReference<WebView?>(null)
+
+    internal fun admitLoad(view: WebView, url: String, redirect: Boolean = false) {
+        if (!isCurrentWebView(view)) return
+        loadOwner.set(view)
+        loadAttempts.onProvisionalNavigation(url, grant.navigationEpoch)
+        // TLS requests may be POST; never manufacture a GET retry.
+        callbacks.onTopLevelLoadAdmitted(null, redirect)
+    }
 
     override fun onReceivedClientCertRequest(view: WebView, request: ClientCertRequest) {
         if (!isCurrentWebView(view)) {
@@ -252,7 +266,10 @@ internal class ClientAuthWebViewClient(
             requestHandler.abandon()
             return true
         }
-        if (isAllowed(request.url.toString())) return false
+        if (isAllowed(request.url.toString())) {
+            if (request.isForMainFrame) admitLoad(view, request.url.toString(), request.isRedirect)
+            return false
+        }
         blockNavigation(view, notifyApplication = request.isForMainFrame)
         return true
     }
@@ -274,14 +291,31 @@ internal class ClientAuthWebViewClient(
         // Never apply document admission to CSS, scripts, images or other subresources.
         if (!request.isForMainFrame) return null
         val binding = currentOwnedBinding(view)
+        val url = binding?.let { request.url.toString() }
         return when {
-            binding == null -> blockedResponse()
-            !isAllowed(request.url.toString()) -> {
+            binding == null || url == null -> blockedResponse()
+            !isAllowed(url) -> {
                 blockNavigation(view, notifyApplication = true, blockedBinding = binding)
                 blockedResponse()
             }
-            currentOwnedBinding(view) == binding -> null
+            currentOwnedBinding(view) == binding -> {
+                postObservedLoad(view, url, request.method == "POST", binding)
+                null
+            }
             else -> blockedResponse()
+        }
+    }
+
+    private fun postObservedLoad(view: WebView, url: String, isPost: Boolean, binding: DedicatedOwnerBinding) {
+        val revision = loadAttempts.onProvisionalNavigation(
+            url, grant.navigationEpoch, explicit = false, isPost = isPost,
+        ) ?: return
+        Handler(Looper.getMainLooper()).post {
+            if (currentOwnedBinding(view) == binding && loadAttempts.presentationRevisionSnapshot == revision) {
+                loadOwner.set(view)
+                // Dedicated flows never synthesize GET retries from TLS navigation.
+                callbacks.onTopLevelLoadAdmitted(null, redirect = true)
+            }
         }
     }
 
@@ -298,6 +332,9 @@ internal class ClientAuthWebViewClient(
             blockNavigation(view, notifyApplication = true)
             return
         }
+        loadOwner.set(view)
+        loadAttempts.onStart(url, grant.navigationEpoch)
+        callbacks.onTopLevelLoadStarted()
         val isInitialTarget = url == grant.authorized.target.toASCIIString() &&
             initialTargetStarted.compareAndSet(false, true)
         if (isTerminalReturnUrl(url)) {
@@ -328,12 +365,62 @@ internal class ClientAuthWebViewClient(
             requestHandler.abandon()
             return
         }
-        if (isAllowed(url)) callbacks.onTopLevelUrlChanged(url)
+        if (isAllowed(url)) {
+            if (loadAttempts.snapshotForFinish(url, grant.navigationEpoch, view.url) == null) return
+            callbacks.onTopLevelLoadSettled()
+            callbacks.onTopLevelUrlChanged(url)
+        }
+    }
+
+    override fun onPageCommitVisible(view: WebView, url: String) {
+        val currentDocument = isCurrentWebView(view) && isAllowed(url) && view.url == url
+        if (currentDocument && loadAttempts.snapshotForFinish(url, grant.navigationEpoch, view.url) != null) {
+            callbacks.onTopLevelLoadSettled()
+        }
+    }
+
+    override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
+        reportLoadFailure(view, request, BrowserErrorCode.NETWORK_ERROR)
+    }
+
+    override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, errorResponse: WebResourceResponse) {
+        reportLoadFailure(view, request, BrowserErrorCode.HTTP_ERROR)
+    }
+
+    @RequiresApi(Build.VERSION_CODES.O_MR1)
+    override fun onSafeBrowsingHit(
+        view: WebView,
+        request: WebResourceRequest,
+        threatType: Int,
+        callback: SafeBrowsingResponse,
+    ) {
+        // Fail closed regardless of frame or renderer ownership.
+        callback.backToSafety(true)
+        reportLoadFailure(view, request, BrowserErrorCode.SAFE_BROWSING)
+    }
+
+    private fun reportLoadFailure(view: WebView, request: WebResourceRequest, error: BrowserErrorCode) {
+        if (isCurrentWebView(view) && request.isForMainFrame &&
+            loadAttempts.markFailed(request.url.toString(), grant.navigationEpoch, view.url)
+        ) callbacks.onTopLevelLoadFailed(error)
     }
 
     override fun onReceivedSslError(view: WebView, handler: SslErrorHandler, error: SslError) {
         handler.cancel()
+        val url = error.url
+        val ownsFailedTarget = url != null &&
+            !loadAttempts.isStaleError(url, url, grant.navigationEpoch, requireKnownTarget = true)
+        val owned = isCurrentWebView(view)
+        val activeLoadOwner = loadOwner.get()?.takeIf(::isCurrentWebView)
+        val mainFrameFailure = owned && ownsFailedTarget &&
+            loadAttempts.markFailed(checkNotNull(url), grant.navigationEpoch, view.url)
+        // Revoke TLS authority before notifying UI. Unowned/subresource SSL
+        // failure must still settle the load if it revoked the active owner.
         abandon()
+        if (owned || activeLoadOwner != null) {
+            if (mainFrameFailure) callbacks.onTopLevelLoadFailed(BrowserErrorCode.SSL_ERROR)
+            else callbacks.onTopLevelLoadSettled()
+        }
     }
 
     override fun onRenderProcessGone(
@@ -351,6 +438,8 @@ internal class ClientAuthWebViewClient(
 
     fun abandon() {
         ownerEpoch.set(null)
+        loadAttempts.retireRetryTargets()
+        loadOwner.set(null)
         requestHandler.abandon()
     }
 
