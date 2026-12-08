@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave13_download_unknown_request">Non se pode repetir a descarga con seguridade. Consulta os xustificantes sen volver enviar a solicitude.</string>
+    <string name="wave13_download_form_unavailable">O xustificante procede do formulario enviado. Búscao nos teus expedientes sen volver enviar a solicitude.</string>
+    <string name="wave13_download_page_unavailable">Esta xanela non ten acceso ao documento. Busca o xustificante nos teus expedientes.</string>
+    <string name="wave13_download_too_large">O documento supera os 32 MiB. Descárgao dende o portal co navegador do móbil.</string>
+    <string name="wave13_download_busy">Hai outra operación aberta. Remátaa ou péchaa e volve á ligazón de descarga.</string>
+    <string name="wave13_download_invalid_address">Esta ligazón non é un enderezo de descarga válido. Abre o documento dende o portal.</string>
+    <string name="wave13_download_unavailable">Non se puido preparar o ficheiro. Busca unha copia nos teus expedientes.</string>
+</resources>
