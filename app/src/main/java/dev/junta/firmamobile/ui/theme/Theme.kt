@@ -89,6 +89,7 @@ private fun fallbackColorScheme(palette: JuntaPalette, extras: JuntaSchemeExtras
         onTertiary = Color(extras.onTertiary),
         tertiaryContainer = Color(extras.tertiaryContainer),
         onTertiaryContainer = Color(extras.onTertiaryContainer),
+        // The body is below the plate; dialogs use the higher container roles below.
         background = Color(palette.paper),
         onBackground = Color(palette.ink),
         surface = Color(palette.paperElevated),
@@ -98,6 +99,7 @@ private fun fallbackColorScheme(palette: JuntaPalette, extras: JuntaSchemeExtras
         inverseSurface = Color(extras.inverseSurface),
         inverseOnSurface = Color(extras.inverseOnSurface),
         outline = Color(extras.outline),
+        // Quiet decorative dividers are distinct from the stronger interactive outline.
         outlineVariant = Color(palette.hairline),
         error = Color(palette.error),
         onError = Color(palette.onError),

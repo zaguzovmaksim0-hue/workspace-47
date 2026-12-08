@@ -47,6 +47,7 @@ internal class FirmaColors(
     val led: Color,
     val ledOff: Color,
     val ledBusy: Color,
+    val ledWarn: Color,
     val ledAlert: Color,
     val cautionInk: Color,
 )
@@ -86,18 +87,19 @@ internal val FirmaLightColors = FirmaColors(
     accentDepth = Color(0xFFB8441A),
     led = Color(0xFF3E9F4A),
     ledOff = Color(0xFFB9B5AD),
-    ledBusy = Color(0xFFE0A030),
+    ledBusy = Color(0xFF617D91),
+    ledWarn = Color(0xFFB67B19),
     ledAlert = Color(0xFFD9402B),
     cautionInk = Color(0xFF85590C),
 )
 
 @Suppress("MagicNumber") // Fixed sRGB device tokens.
 internal val FirmaDarkColors = FirmaColors(
-    bodyTop = Color(0xFF222321),
-    bodyBottom = Color(0xFF1B1C1A),
-    recess = Color(0xFF151614),
+    bodyTop = Color(0xFF23241F),
+    bodyBottom = Color(JuntaDarkPalette.paper),
+    recess = Color(0xFF10110F),
     recessShade = Color(0x73000000),
-    recessLight = Color(0x14FFFFFF),
+    recessLight = Color(0x26FFFFFF),
     card = Color(0xFFE6E3DC),
     cardEdge = Color(0xFFCFCBC3),
     cardInk = Color(0xFF2B2B2B),
@@ -106,7 +108,7 @@ internal val FirmaDarkColors = FirmaColors(
     chip = Color(0xFFD3CCBA),
     chipLine = Color(0xFFAFA690),
     slot = Color(0xFF0B0B0A),
-    slotLip = Color(0xFF2E2F2B),
+    slotLip = Color(0xFF3D3E38),
     display = Color(0xFF111315),
     displayText = Color(0xFFEDEAE3),
     displayMuted = Color(0xFF8B9095),
@@ -126,7 +128,8 @@ internal val FirmaDarkColors = FirmaColors(
     accentDepth = Color(0xFF8F3410),
     led = Color(0xFF4CBF5A),
     ledOff = Color(0xFF4A4B46),
-    ledBusy = Color(0xFFE9AE3C),
+    ledBusy = Color(0xFF9BB6C8),
+    ledWarn = Color(0xFFE9AE3C),
     ledAlert = Color(0xFFFF6B55),
     cautionInk = Color(0xFFE9AE3C),
 )
