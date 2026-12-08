@@ -60,7 +60,7 @@ internal class LocalFileSigningController(
         var loaded: ByteArray? = null
         try {
             checkCurrent(token)
-            val size = open().use { input -> readBounded(token, input, buffer) }
+            val size = open().use { input -> readBounded(input, buffer) { checkCurrent(token) } }
             loaded = buffer.copyOf(size)
             synchronized(this) {
                 checkCurrent(token)
@@ -106,7 +106,7 @@ internal class LocalFileSigningController(
         try {
             checkCurrent(token)
             val identity = checkNotNull(session.revocableIdentityForSigning(snapshot))
-            generated = signDetached(bytes, identity)
+            generated = signLocalDetached(bytes, identity, signer, ecSigner)
             checkCurrent(token)
             check(generated.withBytes { OfflineCmsVerifier.verify(it, bytes).status } == OfflineCmsStatus.VERIFIED)
             synchronized(this) {
@@ -211,37 +211,6 @@ internal class LocalFileSigningController(
         mutableState.value = LocalFileSigningState.Idle
     }
 
-    /** RSA keeps the existing signer; only in-memory P-256/P-384 keys reach the software EC engine. */
-    private fun signDetached(bytes: ByteArray, identity: UnlockedIdentity): LocalSignature {
-        val ecAlgorithm = SoftwareEcSignatureAlgorithm.entries.firstOrNull {
-            SoftwareEcCurvePolicy.publicSpec(identity.certificate, SoftwareEcCurvePolicy.parameters(it)) != null
-        }
-        if (ecAlgorithm == null) {
-            val result = signer.signDetached(bytes, identity, SigningAlgorithm.SHA256_WITH_RSA)
-            check(result is LocalSignatureResult.Success)
-            return result.signature
-        }
-        check(identity.keystorePlacement == null)
-        val result = identity.withPrivateKey {
-            ecSigner.signDetached(bytes, SoftwareEcSignatureRequest(it, identity.certificate, ecAlgorithm))
-        }
-        check(result is SoftwareEcCadesResult.Success)
-        return LocalSignature(result.cmsDer)
-    }
-
-    private fun readBounded(token: Long, input: InputStream, buffer: ByteArray): Int {
-        var size = 0
-        while (size < buffer.size) {
-            checkCurrent(token)
-            val count = input.read(buffer, size, minOf(DEFAULT_BUFFER_SIZE, buffer.size - size))
-            if (count < 0) break
-            check(count > 0)
-            size += count
-        }
-        if (size > BouncyCastleCadesSigner.MAX_INPUT_BYTES) throw LocalSigningLimitException()
-        return size
-    }
-
     @Synchronized
     private fun checkCurrent(token: Long) {
         if (token != generation) throw CancellationException()
@@ -253,4 +222,40 @@ internal class LocalFileSigningController(
         close()
         mutableState.value = LocalFileSigningState.Failed(reason)
     }
+}
+
+private fun readBounded(input: InputStream, buffer: ByteArray, checkCurrent: () -> Unit): Int {
+    var size = 0
+    while (size < buffer.size) {
+        checkCurrent()
+        val count = input.read(buffer, size, minOf(DEFAULT_BUFFER_SIZE, buffer.size - size))
+        if (count < 0) break
+        check(count > 0)
+        size += count
+    }
+    if (size > BouncyCastleCadesSigner.MAX_INPUT_BYTES) throw LocalSigningLimitException()
+    return size
+}
+
+/** RSA keeps the existing signer; only in-memory P-256/P-384 keys reach the software EC engine. */
+private fun signLocalDetached(
+    bytes: ByteArray,
+    identity: UnlockedIdentity,
+    signer: CadesSigner,
+    ecSigner: SoftwareEcCadesEngine,
+): LocalSignature {
+    val ecAlgorithm = SoftwareEcSignatureAlgorithm.entries.firstOrNull {
+        SoftwareEcCurvePolicy.publicSpec(identity.certificate, SoftwareEcCurvePolicy.parameters(it)) != null
+    }
+    if (ecAlgorithm == null) {
+        val result = signer.signDetached(bytes, identity, SigningAlgorithm.SHA256_WITH_RSA)
+        check(result is LocalSignatureResult.Success)
+        return result.signature
+    }
+    check(identity.keystorePlacement == null)
+    val result = identity.withPrivateKey {
+        ecSigner.signDetached(bytes, SoftwareEcSignatureRequest(it, identity.certificate, ecAlgorithm))
+    }
+    check(result is SoftwareEcCadesResult.Success)
+    return LocalSignature(result.cmsDer)
 }

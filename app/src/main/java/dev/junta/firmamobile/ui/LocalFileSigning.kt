@@ -2,7 +2,6 @@ package dev.junta.firmamobile.ui
 
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.Text
@@ -53,29 +52,18 @@ private fun localFileSigningAction(session: CertificateSession, unlocked: Boolea
     val picker = rememberLauncherForActivityResult(LocalSigningOpenDocument) { uri ->
         val token = openToken
         openToken = null
-        if (token != null) {
-            if (uri == null) {
-                controller.close()
-                visible = false
-            } else {
-                originalUri = uri
-                scope.launch(Dispatchers.IO) {
-                    loadLocalSigningFile(controller, token, context, uri, unnamed)
-                }
-            }
-        }
-    }
-    val saver = rememberLauncherForActivityResult(
-        ActivityResultContracts.CreateDocument("application/pkcs7-signature"),
-    ) { uri ->
-        val pending = savePicker
-        savePicker = null
-        val source = originalUri
-        if (pending != null && controller.finishSavePicker(pending, uri != null) && uri != null) {
+        handleLocalSigningSelection(token, uri, onCancel = {
+            controller.close()
+            visible = false
+        }, onSelected = { selectedToken, selectedUri ->
+            originalUri = selectedUri
             scope.launch(Dispatchers.IO) {
-                saveLocalSigningFile(controller, pending.ready.token, context, uri, source)
+                loadLocalSigningFile(controller, selectedToken, context, selectedUri, unnamed)
             }
-        }
+        })
+    }
+    val saver = rememberLocalSigningSaver(controller, scope, source = { originalUri }) {
+        savePicker.also { savePicker = null }
     }
     localFileSigningLifetime(controller, unlocked) { visible = false }
     val choose = {
@@ -87,20 +75,17 @@ private fun localFileSigningAction(session: CertificateSession, unlocked: Boolea
         }
         Unit
     }
-    localFileSigningButton(unlocked, openToken != null || savePicker != null || state == LocalFileSigningState.Saving, choose)
+    val pickerPending = openToken != null || savePicker != null || state == LocalFileSigningState.Saving
+    localFileSigningButton(unlocked, pickerPending, choose)
     if (visible) {
         localFileSigningDialog(
             state = state,
-            pickerPending = openToken != null || savePicker != null || state == LocalFileSigningState.Saving,
+            pickerPending = pickerPending,
             onConfirm = { displayed ->
                 confirmLocalFileSigning(displayed, controller, scope) { ready ->
                     if (savePicker == null) {
-                        controller.requestSave(ready)?.let { pending ->
-                            savePicker = pending
-                            runCatching { saver.launch("${ready.name}.csig") }.onFailure {
-                                savePicker = null
-                                controller.fail(ready.token)
-                            }
+                        launchLocalSigningSavePicker(controller, ready, { savePicker = it }) {
+                            saver.launch("${ready.name}.csig")
                         }
                     }
                 }
