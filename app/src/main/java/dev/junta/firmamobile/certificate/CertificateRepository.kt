@@ -89,8 +89,11 @@ class CertificateRepository(
         if (entry == null) return@withContext
         check(entry.signingKey == null) { "Confirm the specific key entry before deletion" }
         // Never delete an entry that ceased to be active while waiting for the storage transaction.
-        check(referenceStore.updateSelectedFile(entry, null)) { "Stale certificate selection" }
-        entry.reference?.let { documentAccess.releaseUnlessReferenced(it.uri, referenceStore) }
+        try {
+            check(referenceStore.updateSelectedFile(entry, null)) { "Stale certificate selection" }
+        } finally {
+            documentAccess.reconcileFormerGrant(entry.reference?.uri, referenceStore)
+        }
     }
 
     override suspend fun savedEntries(): List<StoredCertificateEntry> = withContext(ioDispatcher) {
@@ -128,13 +131,14 @@ class CertificateRepository(
         } catch (_: Exception) {
             return CertificateSelectionResult.Failure(CertificateSelectionErrorCode.STORAGE_FAILURE)
         }
-        documentAccess.grantAndPersist(uri, referenceStore) { referenceStore.write(inspected.reference) }
-            ?.let { return CertificateSelectionResult.Failure(it) }
-
-        if (previous != null && previous.uri != uri) {
-            documentAccess.releaseUnlessReferenced(previous.uri, referenceStore)
+        return try {
+            val error = documentAccess.grantAndPersist(uri, referenceStore) {
+                referenceStore.write(inspected.reference)
+            }
+            error?.let(CertificateSelectionResult::Failure) ?: inspected
+        } finally {
+            documentAccess.reconcileFormerGrant(previous?.uri?.takeUnless { it == uri }, referenceStore)
         }
-        return inspected
     }
 
     private suspend fun selectBesideKey(reference: StoredCertificateReference): CertificateSelectionResult {
@@ -237,6 +241,11 @@ internal suspend fun CertificateDocumentAccess.grantAndPersist(
         releaseUnlessReferenced(uri, owners)
         CertificateSelectionErrorCode.STORAGE_FAILURE
     }
+}
+
+// DataStore may commit even when cancellation prevents delivery of its result.
+private suspend fun CertificateDocumentAccess.reconcileFormerGrant(uri: Uri?, owners: CertificateReferenceStore) {
+    if (uri != null) withContext(NonCancellable) { releaseUnlessReferenced(uri, owners) }
 }
 
 // Another saved entry, or a write that committed before cancellation, may still need this grant.

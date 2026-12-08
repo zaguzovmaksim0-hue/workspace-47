@@ -212,8 +212,12 @@ class EncryptedCertificateUnlockCache internal constructor(
 
     override fun clear() { clearAndReport() }
 
-    override fun clearAndReport(): Boolean {
+    override fun clearAndReport(): Boolean = clearIfCurrent(null)
+
+    // A delayed read/write failure must not revoke a newer, independently committed unlock.
+    private fun clearIfCurrent(expectedGeneration: Long?): Boolean {
         synchronized(stateLock) {
+            if (expectedGeneration != null && invalidationGeneration.get() != expectedGeneration) return false
             invalidationGeneration.incrementAndGet()
             restoreBlocked = true
             clearsInProgress++
@@ -240,7 +244,7 @@ class EncryptedCertificateUnlockCache internal constructor(
         if (!validRetention(issuedAt, expiresAt) || observedAtMonotonicNanos < 0L ||
             password.isEmpty() || password.size > MAX_PASSWORD_CHARS
         ) {
-            clear()
+            clearIfCurrent(storeGeneration)
             return false
         }
         var plainBytes: ByteArray? = null
@@ -250,17 +254,17 @@ class EncryptedCertificateUnlockCache internal constructor(
         var record: ByteArray? = null
         return try {
             val currentBootTime = bootTimeSource.read() ?: run {
-                clear()
+                clearIfCurrent(storeGeneration)
                 return false
             }
             if (currentBootTime.elapsedRealtimeNanos < observedAtMonotonicNanos) {
-                clear()
+                clearIfCurrent(storeGeneration)
                 return false
             }
             val retentionNanos = Duration.between(issuedAt, expiresAt).toNanos()
             val ageAtStoreNanos = currentBootTime.elapsedRealtimeNanos - observedAtMonotonicNanos
             if (ageAtStoreNanos >= retentionNanos) {
-                clear()
+                clearIfCurrent(storeGeneration)
                 return false
             }
             val bootTime = currentBootTime.copy(
@@ -268,7 +272,7 @@ class EncryptedCertificateUnlockCache internal constructor(
             )
             plainBytes = password.toUtf8Bytes()
             if (plainBytes.isEmpty() || plainBytes.size > MAX_PASSWORD_BYTES) {
-                clear()
+                clearIfCurrent(storeGeneration)
                 return false
             }
             referenceDigest = reference.digest()
@@ -292,26 +296,23 @@ class EncryptedCertificateUnlockCache internal constructor(
                 cipherText = cipher.doFinal(plainBytes)
                 require(cipherText.size in MIN_CIPHERTEXT_BYTES..MAX_CIPHERTEXT_BYTES)
                 record = createRecord(authenticatedHeader, iv, cipherText)
-                val written = storage.write(record)
-                when {
-                    !written -> {
-                        clear()
-                        false
-                    }
-                    invalidationGeneration.get() != storeGeneration -> {
-                        clear()
-                        false
-                    }
-                    else -> synchronized(stateLock) {
-                        if (invalidationGeneration.get() != storeGeneration || clearsInProgress != 0) false
-                        else { restoreBlocked = false; true }
+                val published = storage.write(record) && synchronized(stateLock) {
+                    if (invalidationGeneration.get() != storeGeneration || clearsInProgress != 0) false
+                    else {
+                        // Supersede pending readers before the new password can be handed out.
+                        invalidationGeneration.incrementAndGet()
+                        restoreBlocked = false
+                        true
                     }
                 }
+                // Still holding persistenceLock: this write did not publish a usable durable record.
+                if (!published) clear()
+                published
             }
         } catch (cancellation: CancellationException) {
             throw cancellation
         } catch (_: Exception) {
-            clear()
+            clearIfCurrent(storeGeneration)
             false
         } finally {
             plainBytes?.fill(0)
@@ -332,7 +333,7 @@ class EncryptedCertificateUnlockCache internal constructor(
         } catch (cancellation: CancellationException) {
             throw cancellation
         } catch (_: Exception) {
-            clear()
+            clearIfCurrent(restoreGeneration)
             return null
         } ?: return null
         var parsed: ParsedRecord? = null
@@ -347,24 +348,24 @@ class EncryptedCertificateUnlockCache internal constructor(
             if (!validRetention(issuedAt, expiresAt) || now.isBefore(issuedAt) ||
                 !now.isBefore(expiresAt)
             ) {
-                clear()
+                clearIfCurrent(restoreGeneration)
                 return null
             }
             val currentBootTime = bootTimeSource.read() ?: run {
-                clear()
+                clearIfCurrent(restoreGeneration)
                 return null
             }
             val retentionNanos = Duration.between(issuedAt, expiresAt).toNanos()
             if (currentBootTime.bootCount != parsed.bootCount ||
                 currentBootTime.elapsedRealtimeNanos < parsed.elapsedRealtimeNanos
             ) {
-                clear()
+                clearIfCurrent(restoreGeneration)
                 return null
             }
             val monotonicAgeNanos =
                 currentBootTime.elapsedRealtimeNanos - parsed.elapsedRealtimeNanos
             if (monotonicAgeNanos >= retentionNanos) {
-                clear()
+                clearIfCurrent(restoreGeneration)
                 return null
             }
             val remainingNanos = minOf(
@@ -378,7 +379,7 @@ class EncryptedCertificateUnlockCache internal constructor(
             )
             expectedDigest = reference.digest()
             if (!MessageDigest.isEqual(expectedDigest, parsed.referenceDigest)) {
-                clear()
+                clearIfCurrent(restoreGeneration)
                 return null
             }
             val cipher = Cipher.getInstance(TRANSFORMATION)
@@ -393,13 +394,13 @@ class EncryptedCertificateUnlockCache internal constructor(
             cipher.updateAAD(parsed.authenticatedHeader)
             plainBytes = cipher.doFinal(parsed.cipherText)
             if (plainBytes.isEmpty() || plainBytes.size > MAX_PASSWORD_BYTES) {
-                clear()
+                clearIfCurrent(restoreGeneration)
                 return null
             }
             val password = plainBytes.toUtf8Chars()
             if (password.isEmpty() || password.size > MAX_PASSWORD_CHARS) {
                 password.fill('\u0000')
-                clear()
+                clearIfCurrent(restoreGeneration)
                 return null
             }
             if (synchronized(stateLock) { restoreBlocked || invalidationGeneration.get() != restoreGeneration }) {
@@ -410,7 +411,7 @@ class EncryptedCertificateUnlockCache internal constructor(
         } catch (cancellation: CancellationException) {
             throw cancellation
         } catch (_: Exception) {
-            clear()
+            clearIfCurrent(restoreGeneration)
             null
         } finally {
             rawRecord.fill(0)
@@ -419,10 +420,6 @@ class EncryptedCertificateUnlockCache internal constructor(
             plainBytes?.fill(0)
         }
     }
-
-    private fun validRetention(issuedAt: Instant, expiresAt: Instant): Boolean = runCatching {
-        expiresAt.isAfter(issuedAt) && Duration.between(issuedAt, expiresAt) <= MAX_RETENTION
-    }.getOrDefault(false)
 
     private data class ParsedRecord(
         val issuedAtEpochMillis: Long,
@@ -461,6 +458,10 @@ class EncryptedCertificateUnlockCache internal constructor(
         const val LENGTH_FIELDS_BYTES = 8
         const val MIN_RECORD_BYTES = AUTHENTICATED_HEADER_BYTES + LENGTH_FIELDS_BYTES +
             GCM_IV_BYTES + MIN_CIPHERTEXT_BYTES
+
+        fun validRetention(issuedAt: Instant, expiresAt: Instant): Boolean = runCatching {
+            expiresAt.isAfter(issuedAt) && Duration.between(issuedAt, expiresAt) <= MAX_RETENTION
+        }.getOrDefault(false)
 
         fun createAuthenticatedHeader(
             issuedAt: Instant,

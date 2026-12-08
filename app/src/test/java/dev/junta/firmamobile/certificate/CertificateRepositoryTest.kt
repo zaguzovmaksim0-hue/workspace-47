@@ -10,6 +10,8 @@ import java.time.Clock
 import java.time.ZoneOffset
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import kotlin.random.Random
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -486,6 +488,41 @@ class CertificateRepositoryTest {
         assertEquals(listOf(uri), access.released)
     }
 
+    @Test
+    fun cancelledAfterCommitReleasesFormerGrantForBothReplacementAndForget() = runTest {
+        checkInterruptedGrantChange(0, forget = false, committed = true)
+        checkInterruptedGrantChange(1, forget = true, committed = true)
+    }
+
+    @Test
+    fun seededCancelledMutationsKeepExactlyTheDurablyReferencedGrant() = runTest {
+        val random = Random(0x534146)
+        repeat(40) {
+            checkInterruptedGrantChange(random.nextInt(), random.nextBoolean(), random.nextBoolean())
+        }
+    }
+
+    private suspend fun checkInterruptedGrantChange(id: Int, forget: Boolean, committed: Boolean) {
+        val old = Uri.parse("content://documents/old/$id")
+        val next = Uri.parse("content://documents/new/$id")
+        val access = validAccess()
+        val store = FakeReferenceStore().apply {
+            reference = StoredCertificateReference(old, "old.p12", "application/pkcs12", 10L, null)
+            cancelAfterCommit = committed
+        }
+        val repo = repository(access, store)
+        val failure = runCatching { if (forget) repo.forget() else repo.select(next) }.exceptionOrNull()
+        assertTrue(failure is CancellationException)
+        val expected = when {
+            !committed -> old
+            forget -> null
+            else -> next
+        }
+        assertEquals(expected, store.reference?.uri)
+        val allGrants = setOf(old) + access.persisted
+        assertEquals(setOfNotNull(expected), allGrants - access.released.toSet())
+    }
+
     private fun repository(
         access: FakeDocumentAccess,
         store: FakeReferenceStore = FakeReferenceStore(),
@@ -634,17 +671,24 @@ class CertificateRepositoryTest {
     ) : CertificateReferenceStore {
         var reference: StoredCertificateReference? = null
         var writeFailure = false
+        var cancelAfterCommit: Boolean? = null
 
         override suspend fun read(): StoredCertificateReference? = reference
 
         override suspend fun write(reference: StoredCertificateReference) {
             if (writeFailure) throw IllegalStateException("store canary")
-            this.reference = reference
-            events += "store:${reference.uri}"
+            interruptibleUpdate {
+                this.reference = reference
+                events += "store:${reference.uri}"
+            }
         }
 
-        override suspend fun clear() {
-            reference = null
+        override suspend fun clear() = interruptibleUpdate { reference = null }
+
+        private fun interruptibleUpdate(change: () -> Unit) {
+            if (cancelAfterCommit == false) throw CancellationException("before commit")
+            change()
+            if (cancelAfterCommit == true) throw CancellationException("after commit")
         }
     }
 }
