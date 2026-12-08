@@ -333,8 +333,7 @@ internal class UniversalAfirmaRelayBridge(
         replyProxy: JavaScriptReplyProxy,
     ) {
         if (closed || !isCurrent(webView)) return
-        val rawMessage = message.data
-        if (message.type != WebMessageCompat.TYPE_STRING || rawMessage == null) return
+        val rawMessage = message.stringDataOrNull() ?: return
         val epoch = currentEpoch()
         val pageUrl = webView.url.orEmpty()
         scope.launch {

@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.asStateFlow
 enum class ClientCertPreferenceClearResult {
     CLEARED,
     FAILED,
+    SUPERSEDED,
 }
 
 @ConsistentCopyVisibility
@@ -45,6 +46,7 @@ internal class AndroidClientCertPreferenceTimeoutScheduler(
  *
  * FAILED is sticky until a later request completes successfully. UI callbacks are
  * generation-bound and may be detached without cancelling the platform clear.
+ * A replaced generation settles its attached callback as SUPERSEDED, never CLEARED.
  */
 class ClientCertPreferenceCoordinator internal constructor(
     private val clearer: ClientCertPreferenceClearer = AndroidClientCertPreferenceClearer,
@@ -63,8 +65,10 @@ class ClientCertPreferenceCoordinator internal constructor(
         val token: ClientCertPreferenceBarrierToken
         val request: ClientCertPreferenceClearRequest
         val previousTimeout: ClientCertPreferenceTimeoutHandle?
+        val superseded: Delivery?
         synchronized(this) {
             previousTimeout = active?.timeout
+            superseded = active?.delivery(ClientCertPreferenceClearResult.SUPERSEDED)
             token = barrier.beginClear(Unit)
             request = ClientCertPreferenceClearRequest(token.generation)
             active = ActiveClear(token = token, request = request, callback = callback)
@@ -72,13 +76,24 @@ class ClientCertPreferenceCoordinator internal constructor(
         }
         previousTimeout?.cancel()
 
+        // Publish and start the replacement before notifying the old owner.
+        // Its callback cannot grant access or cancel the newer generation.
+        try {
+            startClear(token)
+        } finally {
+            superseded?.deliver()
+        }
+        return request
+    }
+
+    private fun startClear(token: ClientCertPreferenceBarrierToken) {
         val timeout = try {
             scheduler.schedule(ClientCertPreferenceBarrier.CLEAR_TIMEOUT.toMillis()) {
                 finishFailure(token, requireExpiry = true)
             }
         } catch (_: Exception) {
             finishFailure(token, requireExpiry = false)
-            return request
+            return
         }
         synchronized(this) {
             val current = active
@@ -94,7 +109,6 @@ class ClientCertPreferenceCoordinator internal constructor(
         } catch (_: Exception) {
             finishFailure(token, requireExpiry = false)
         }
-        return request
     }
 
     internal fun cancelCallback(request: ClientCertPreferenceClearRequest) {
@@ -151,7 +165,10 @@ class ClientCertPreferenceCoordinator internal constructor(
         val request: ClientCertPreferenceClearRequest,
         var callback: ((ClientCertPreferenceClearRequest, ClientCertPreferenceClearResult) -> Unit)?,
         var timeout: ClientCertPreferenceTimeoutHandle? = null,
-    )
+    ) {
+        fun delivery(result: ClientCertPreferenceClearResult): Delivery? =
+            callback?.let { Delivery(it, request, result) }
+    }
 
     private data class Delivery(
         val callback: (ClientCertPreferenceClearRequest, ClientCertPreferenceClearResult) -> Unit,
@@ -159,5 +176,20 @@ class ClientCertPreferenceCoordinator internal constructor(
         val result: ClientCertPreferenceClearResult,
     ) {
         fun deliver() = callback(request, result)
+    }
+}
+
+/** The process-wide clear is mandatory even when no profile session exists. */
+internal fun recoverClientCertPreferences(
+    prepareProfileSession: (((Boolean) -> Unit) -> Unit)?,
+    clearPreferences: () -> Unit,
+    onPreparationFailure: () -> Unit,
+) {
+    if (prepareProfileSession == null) {
+        clearPreferences()
+    } else {
+        prepareProfileSession { prepared ->
+            if (prepared) clearPreferences() else onPreparationFailure()
+        }
     }
 }

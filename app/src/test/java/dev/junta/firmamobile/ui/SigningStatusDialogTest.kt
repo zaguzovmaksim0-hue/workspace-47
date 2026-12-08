@@ -81,13 +81,18 @@ class SigningStatusDialogTest {
         ).assertIsDisplayed()
         rule.onNodeWithText("Código: SIGNING_SERVICE_UNAVAILABLE").assertDoesNotExist()
 
-        rule.runOnIdle {
-            state = SigningUiState.Failed(REQUEST_ID, SigningErrorCode.NETWORK_RESULT_UNCERTAIN)
+        for (code in listOf(
+            SigningErrorCode.NETWORK_RESULT_UNCERTAIN,
+            SigningErrorCode.RESULT_DELIVERY_FAILED,
+            SigningErrorCode.REQUEST_EXPIRED,
+        )) {
+            rule.runOnIdle { state = SigningUiState.Failed(REQUEST_ID, code) }
+            rule.onNodeWithText(
+                "No podemos confirmar si el portal recibió el resultado. Comprueba tu expediente o justificante en el portal antes de volver a firmar.",
+                substring = true,
+            ).assertIsDisplayed()
+            rule.onNodeWithText("Código: ${code.name}").assertDoesNotExist()
         }
-        rule.onNodeWithText(
-            "El resultado de red no es seguro. Vuelve al portal e inicia la operación de nuevo.",
-        ).assertIsDisplayed()
-        rule.onNodeWithText("Código: NETWORK_RESULT_UNCERTAIN").assertDoesNotExist()
         for (forbidden in FORBIDDEN_UI_TERMS) {
             rule.onNodeWithText(forbidden, substring = true, ignoreCase = true).assertDoesNotExist()
         }
@@ -112,6 +117,8 @@ class SigningStatusDialogTest {
         }
 
         rule.onNodeWithText("No se pudo completar la firma").assertIsDisplayed()
+        rule.onNodeWithText("Código: PROTOCOL_FAILED").assertDoesNotExist()
+        rule.onNodeWithText("Ver detalles técnicos").performClick()
         rule.onNodeWithText("Código: PROTOCOL_FAILED").assertIsDisplayed()
         rule.onNodeWithText(RAW_PAYLOAD).assertDoesNotExist()
         rule.onNodeWithText("Cerrar").performClick()

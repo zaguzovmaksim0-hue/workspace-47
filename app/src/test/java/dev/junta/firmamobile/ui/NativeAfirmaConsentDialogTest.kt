@@ -184,7 +184,7 @@ class NativeAfirmaConsentDialogTest {
         rule.onNodeWithTag("native-cades-provided-hash-notice").assertExists()
         rule.onNodeWithTag("native-afirma-details").assertDoesNotExist()
         rule.runOnIdle { state.value = original.copy(phase = AfirmaConsentPhase.FINISHED, problem = AfirmaConsentProblem.UNCERTAIN) }
-        rule.onNodeWithText("No se pudo confirmar el resultado del envío. Puede haber llegado al servidor. No se repetirá automáticamente; comprueba el estado en la página.").assertExists()
+        rule.onNodeWithText("No podemos confirmar si el portal recibió el resultado. Comprueba tu expediente o justificante en el portal antes de volver a firmar.").assertExists()
         rule.onNodeWithTag("native-afirma-confirm").assertDoesNotExist()
         rule.onNodeWithTag("native-afirma-close").performClick()
         rule.runOnIdle { assertEquals(1, closed) }

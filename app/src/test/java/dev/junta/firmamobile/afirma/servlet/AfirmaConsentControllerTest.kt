@@ -120,6 +120,7 @@ class AfirmaConsentControllerTest {
 
     @Test fun transportResultsArePreservedWithoutPromotingToGovernmentAcceptance() = runTest {
         val expected = mapOf(AfirmaDeliveryResult.ACKNOWLEDGED to AfirmaConsentProblem.ACKNOWLEDGED,
+            AfirmaDeliveryResult.HANDED_TO_PAGE to AfirmaConsentProblem.HANDED_TO_PAGE,
             AfirmaDeliveryResult.NOT_SENT to AfirmaConsentProblem.NOT_SENT,
             AfirmaDeliveryResult.REJECTED to AfirmaConsentProblem.REJECTED,
             AfirmaDeliveryResult.UNCERTAIN to AfirmaConsentProblem.UNCERTAIN)

@@ -4,7 +4,7 @@
     <string name="http_auth_server">Servidor: %1$s</string>
     <string name="http_auth_page">Página abierta: %1$s</string>
     <string name="http_auth_realm">Área indicada por el servidor: %1$s</string>
-    <string name="http_auth_explanation">El servidor solicita usuario y contraseña; puede ser un recurso de la página. No se usa el certificado ni se firma ningún documento. La aplicación no guarda estos datos, aunque WebView puede mantener la sesión activa.</string>
+    <string name="http_auth_explanation">El servidor solicita usuario y contraseña; puede ser un recurso de la página. No se usa el certificado ni se firma ningún documento. La aplicación no guarda estos datos, aunque el navegador puede mantener la sesión activa.</string>
     <string name="http_auth_username">Usuario</string>
     <string name="http_auth_password">Contraseña</string>
     <string name="http_auth_confirm">Continuar</string>

@@ -70,7 +70,7 @@ internal interface PreparedAfirmaOperation : Closeable {
 }
 
 internal enum class AfirmaConsentPhase { REVIEW, WORKING, SENDING, CANCELLING, FINISHED }
-internal enum class AfirmaConsentProblem { LOCKED, INCOMPATIBLE, EXPIRED, CANCELLED, FAILED, ACKNOWLEDGED, REJECTED, UNCERTAIN, NOT_SENT, CANCEL_ACKNOWLEDGED, CANCEL_NOT_SENT, CANCEL_REJECTED, CANCEL_UNCERTAIN }
+internal enum class AfirmaConsentProblem { LOCKED, INCOMPATIBLE, EXPIRED, CANCELLED, FAILED, ACKNOWLEDGED, HANDED_TO_PAGE, REJECTED, UNCERTAIN, NOT_SENT, CANCEL_ACKNOWLEDGED, CANCEL_HANDED_TO_PAGE, CANCEL_NOT_SENT, CANCEL_REJECTED, CANCEL_UNCERTAIN }
 internal data class AfirmaCertificateEvidence(val bytes: Int, val sha256: String)
 
 internal data class AfirmaConsentPrompt(
@@ -213,6 +213,7 @@ internal class AfirmaConsentController<Owner : Any>(
                 }
                 if (current === pending) finish(pending, when (delivery) {
                     AfirmaDeliveryResult.ACKNOWLEDGED -> AfirmaConsentProblem.ACKNOWLEDGED
+                    AfirmaDeliveryResult.HANDED_TO_PAGE -> AfirmaConsentProblem.HANDED_TO_PAGE
                     AfirmaDeliveryResult.REJECTED -> AfirmaConsentProblem.REJECTED
                     AfirmaDeliveryResult.NOT_SENT -> AfirmaConsentProblem.NOT_SENT
                     AfirmaDeliveryResult.UNCERTAIN -> AfirmaConsentProblem.UNCERTAIN

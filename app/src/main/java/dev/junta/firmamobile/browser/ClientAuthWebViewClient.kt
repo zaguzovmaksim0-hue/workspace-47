@@ -149,11 +149,13 @@ internal class ClientAuthRequestHandler(
         val rejection = clientCertificateRejection(
             request = request,
             identity = identity,
-            allowedKeyAlgorithms = authorized.certificateRules.allowedKeyAlgorithms,
-            requireOfferedKeyTypeMatch = authorized.policy.requireOfferedKeyTypeMatch,
-            requireDigitalSignatureKeyUsage = authorized.certificateRules.requireDigitalSignatureKeyUsage,
-            requireTlsClientAuthExtendedKeyUsage = authorized.policy.requireTlsClientAuthExtendedKeyUsage,
-            allowEmptyIssuerList = authorized.policy.allowEmptyIssuerList,
+            policy = ClientAuthMaterialPolicy(
+                allowedKeyAlgorithms = authorized.certificateRules.allowedKeyAlgorithms,
+                requireOfferedKeyTypeMatch = authorized.policy.requireOfferedKeyTypeMatch,
+                requireDigitalSignatureKeyUsage = authorized.certificateRules.requireDigitalSignatureKeyUsage,
+                requireTlsClientAuthExtendedKeyUsage = authorized.policy.requireTlsClientAuthExtendedKeyUsage,
+                allowEmptyIssuerList = authorized.policy.allowEmptyIssuerList,
+            ),
             clock = clock,
         )
         return ClientAuthValidation(rejection == null, rejection)

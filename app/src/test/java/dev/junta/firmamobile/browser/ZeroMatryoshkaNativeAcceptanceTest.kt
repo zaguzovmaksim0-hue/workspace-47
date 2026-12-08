@@ -79,7 +79,12 @@ class ZeroMatryoshkaNativeAcceptanceTest {
             } else {
                 assertTrue(fixture.controller.confirm(token))
                 assertFalse(fixture.controller.confirm(token))
-                assertEquals(AfirmaConsentProblem.ACKNOWLEDGED, withTimeout(15_000) { fixture.finished.await() })
+                val expectedOutcome = if (route == Route.RELAY) {
+                    AfirmaConsentProblem.HANDED_TO_PAGE
+                } else {
+                    AfirmaConsentProblem.ACKNOWLEDGED
+                }
+                assertEquals(expectedOutcome, withTimeout(15_000) { fixture.finished.await() })
                 assertEquals(1, fixture.transfers)
                 assertFalse(fixture.controller.confirm(token))
                 assertEquals(0, fixture.identity.encodedReads.get())

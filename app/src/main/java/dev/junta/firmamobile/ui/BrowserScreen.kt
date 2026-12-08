@@ -90,6 +90,7 @@ import dev.junta.firmamobile.browser.InteractiveClientAuthPrompt
 import dev.junta.firmamobile.browser.InteractiveClientAuthProblem
 import dev.junta.firmamobile.browser.ClientCertPreferenceClearRequest
 import dev.junta.firmamobile.browser.ClientCertPreferenceClearResult
+import dev.junta.firmamobile.browser.recoverClientCertPreferences
 import dev.junta.firmamobile.browser.ClientCertPreferenceCoordinator
 import dev.junta.firmamobile.browser.CertificateSelectionBridgeRequest
 import dev.junta.firmamobile.browser.CertificateSelectionReplyChannel
@@ -852,7 +853,9 @@ fun BrowserScreen(
                         webView.loadUrl(authorized.source.toASCIIString())
                     }
 
-                    ClientCertPreferenceClearResult.FAILED -> {
+                    ClientCertPreferenceClearResult.FAILED,
+                    ClientCertPreferenceClearResult.SUPERSEDED,
+                    -> {
                         recoverClientAuthPreparationFailure(requestAnotherClear = false)
                     }
                 }
@@ -883,8 +886,39 @@ fun BrowserScreen(
                         clientAuthGrant = grant
                     }
 
-                    ClientCertPreferenceClearResult.FAILED -> {
+                    ClientCertPreferenceClearResult.FAILED,
+                    ClientCertPreferenceClearResult.SUPERSEDED,
+                    -> {
                         recoverClientAuthPreparationFailure(requestAnotherClear = false)
+                    }
+                }
+            }
+        }
+        clientAuthClearRequest.set(request)
+    }
+
+    fun retryProcessClientCertClear() {
+        val request = clientCertPreferenceCoordinator.requestClear { completedRequest, result ->
+            mainHandler.post {
+                if (!clientAuthClearRequest.compareAndSet(completedRequest, null)) return@post
+                clientAuthPreparing = false
+                when (result) {
+                    ClientCertPreferenceClearResult.CLEARED -> {
+                        browserError = null
+                        pageLoading =
+                            clientCertPreferenceCoordinator.state.value == ClientCertPreferenceBarrierState.IDLE
+                        if (pageLoading) webViewRecreationEpoch++
+                    }
+
+                    ClientCertPreferenceClearResult.FAILED -> {
+                        browserError = BrowserErrorCode.CLIENT_CERT_PREFERENCES
+                        pageLoading = false
+                    }
+
+                    ClientCertPreferenceClearResult.SUPERSEDED -> {
+                        // Only the replacement can settle the process barrier.
+                        // Release our local lease; the barrier drives creation and Retry.
+                        pageLoading = false
                     }
                 }
             }
@@ -903,43 +937,31 @@ fun BrowserScreen(
         browserError = null
         pageLoading = true
         clientAuthPreparing = true
+        sessionDataClearLease.invalidate()
         val profile = selectedProfile
-        if (profile?.clientAuthPolicy == null) {
-            clientAuthPreparing = false
-            return
-        }
-        val sessionClearRequest = sessionDataClearLease.begin(selectedServiceId)
-        siteDataCleaner.clearProfileSession(profile, webViewCapabilities) { sessionCleared ->
-            mainHandler.post {
-                if (!sessionDataClearLease.consume(sessionClearRequest)) return@post
-                siteClearResult = sessionCleared
-                if (sessionCleared == SiteClearResult.FAILED) {
-                    clientAuthPreparing = false
-                    browserError = BrowserErrorCode.CLIENT_CERT_PREFERENCES
-                    pageLoading = false
-                    return@post
-                }
-                val request = clientCertPreferenceCoordinator.requestClear { completedRequest, result ->
+        val prepareSession: (((Boolean) -> Unit) -> Unit)? = if (profile?.clientAuthPolicy == null) {
+            null
+        } else {
+            { prepared ->
+                val sessionClearRequest = sessionDataClearLease.begin(selectedServiceId)
+                siteDataCleaner.clearProfileSession(profile, webViewCapabilities) { sessionCleared ->
                     mainHandler.post {
-                        if (!clientAuthClearRequest.compareAndSet(completedRequest, null)) return@post
-                        clientAuthPreparing = false
-                        when (result) {
-                            ClientCertPreferenceClearResult.CLEARED -> {
-                                browserError = null
-                                pageLoading = true
-                                webViewRecreationEpoch++
-                            }
-
-                            ClientCertPreferenceClearResult.FAILED -> {
-                                browserError = BrowserErrorCode.CLIENT_CERT_PREFERENCES
-                                pageLoading = false
-                            }
-                        }
+                        if (!sessionDataClearLease.consume(sessionClearRequest)) return@post
+                        siteClearResult = sessionCleared
+                        prepared(sessionCleared != SiteClearResult.FAILED)
                     }
                 }
-                clientAuthClearRequest.set(request)
             }
         }
+        recoverClientCertPreferences(
+            prepareProfileSession = prepareSession,
+            clearPreferences = ::retryProcessClientCertClear,
+            onPreparationFailure = {
+                clientAuthPreparing = false
+                browserError = BrowserErrorCode.CLIENT_CERT_PREFERENCES
+                pageLoading = false
+            },
+        )
     }
 
     LaunchedEffect(selectedServiceId, requiresClientAuthSessionPreparation) {

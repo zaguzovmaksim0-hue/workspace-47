@@ -207,6 +207,7 @@ internal fun NativeAfirmaConsentDialog(
                     AfirmaConsentProblem.LOCKED -> Text(stringResource(R.string.native_afirma_locked))
                     AfirmaConsentProblem.INCOMPATIBLE -> Text(stringResource(R.string.native_afirma_incompatible))
                     AfirmaConsentProblem.ACKNOWLEDGED -> Text(stringResource(R.string.native_afirma_stored))
+                    AfirmaConsentProblem.HANDED_TO_PAGE -> Text(stringResource(R.string.native_afirma_handed_to_page))
                     AfirmaConsentProblem.UNCERTAIN -> Text(stringResource(R.string.native_afirma_uncertain))
                     AfirmaConsentProblem.NOT_SENT -> Text(stringResource(R.string.native_afirma_not_sent))
                     AfirmaConsentProblem.REJECTED -> Text(stringResource(R.string.native_afirma_rejected))
@@ -214,6 +215,8 @@ internal fun NativeAfirmaConsentDialog(
                     AfirmaConsentProblem.EXPIRED -> Text(stringResource(R.string.native_afirma_expired))
                     AfirmaConsentProblem.FAILED -> Text(stringResource(R.string.native_afirma_failed))
                     AfirmaConsentProblem.CANCEL_ACKNOWLEDGED -> Text(stringResource(R.string.native_afirma_cancel_acknowledged))
+                    AfirmaConsentProblem.CANCEL_HANDED_TO_PAGE ->
+                        Text(stringResource(R.string.native_afirma_cancel_handed_to_page))
                     AfirmaConsentProblem.CANCEL_NOT_SENT -> Text(stringResource(R.string.native_afirma_cancel_not_sent))
                     AfirmaConsentProblem.CANCEL_REJECTED -> Text(stringResource(R.string.native_afirma_cancel_rejected))
                     AfirmaConsentProblem.CANCEL_UNCERTAIN -> Text(stringResource(R.string.native_afirma_cancel_uncertain))
