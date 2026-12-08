@@ -36,7 +36,9 @@ internal object NativePdfTimestampIntegrity {
             require(certificates.size in 1..MAX_CERTIFICATES)
             val certificate = certificates.filter(token.sid::match).single()
             val signer = cms.signerInfos.signers.single()
-            val algorithm = checkNotNull(NativePdfSignerAlgorithms.fromOids(signer.digestAlgOID, signer.encryptionAlgOID))
+            val algorithm = checkNotNull(
+                NativePdfSignerAlgorithms.fromOids(signer.digestAlgOID, signer.encryptionAlgOID),
+            )
             val leaf = JcaX509CertificateConverter().setProvider(provider).getCertificate(certificate)
             require(algorithm.acceptsCertificate(leaf))
             require(algorithm.ecAlgorithm() == null ||

@@ -61,37 +61,10 @@ internal object OfflinePadesVerifier {
             val memory = MemoryUsageSetting.setupMainMemoryOnly(MAX_PDF_MEMORY_BYTES)
             PDDocument.load(snapshot, "", null, null, memory).use { doc ->
                 val history = checkNotNull(NativePdfSignatureHistory.inspectForVerification(snapshot, doc))
-                val outcomes = history.filter { it.supportedCms }.map { entry ->
-                    val signature = doc.signatureDictionaries.single { it.byteRange.toList() == entry.range }
-                    val content = checkNotNull(NativePdfRevisionRange.extract(snapshot, entry.range.toIntArray()))
-                    val contents = signature.contents.copyOf()
-                    try {
-                        val der = ASN1InputStream(contents).use { it.readObject().encoded }
-                        try {
-                            val cms = CMSSignedData(CMSProcessableByteArray(content), der)
-                            val signer = cms.signerInfos.signers.single()
-                            val certificate = cms.certificates.getMatches(null).filter(signer.sid::match).single()
-                            val status = verifySigner(signer, certificate)
-                            OfflineDocumentSignature(
-                                offlineDisplayText(certificate.subject.toString()),
-                                entry.claimedTime?.let(::offlineDisplayText), status == OfflineCmsStatus.VERIFIED,
-                                entry.revisionEnd < snapshot.size,
-                            ) to status
-                        } finally { der.fill(0) }
-                    } finally { content.fill(0); contents.fill(0) }
-                }
+                val outcomes = history.filter { it.supportedCms }.map { verifyEntry(snapshot, doc, it) }
                 val changed = history.lastOrNull()?.revisionEnd?.let { it < snapshot.size } ?: false
                 val signatures = outcomes.map { it.first }
-                val status = when {
-                    changed || history.isEmpty() || outcomes.any { it.second == OfflineCmsStatus.INVALID } ->
-                        OfflineCmsStatus.INVALID
-                    history.filter { it.documentTimestamp }.any { !timestampIntact(snapshot, doc, it) } ->
-                        OfflineCmsStatus.INVALID
-                    history.any { !it.supportedCms && !it.documentTimestamp } ||
-                        outcomes.any { it.second == OfflineCmsStatus.UNSUPPORTED } || outcomes.isEmpty() ->
-                        OfflineCmsStatus.UNSUPPORTED
-                    else -> OfflineCmsStatus.VERIFIED
-                }
+                val status = documentStatus(snapshot, doc, history, outcomes, changed)
                 OfflinePadesResult(
                     status,
                     signatures.count { it.verified }, document = OfflineDocumentVerification(signatures, changed),
@@ -108,6 +81,44 @@ internal object OfflinePadesVerifier {
             !PdfPreviewSource.hasPdfHeaderInPrefix(pdf) -> OfflineCmsStatus.INVALID
             else -> null
         }
+
+    private fun documentStatus(
+        snapshot: ByteArray, doc: PDDocument, history: List<NativePdfPriorSignature>,
+        outcomes: List<Pair<OfflineDocumentSignature, OfflineCmsStatus>>, changed: Boolean,
+    ): OfflineCmsStatus {
+        return when {
+            changed || history.isEmpty() || outcomes.any { it.second == OfflineCmsStatus.INVALID } ->
+                OfflineCmsStatus.INVALID
+            history.filter { it.documentTimestamp }.any { !timestampIntact(snapshot, doc, it) } ->
+                OfflineCmsStatus.INVALID
+            history.any { !it.supportedCms && !it.documentTimestamp } ||
+                outcomes.any { it.second == OfflineCmsStatus.UNSUPPORTED } || outcomes.isEmpty() ->
+                OfflineCmsStatus.UNSUPPORTED
+            else -> OfflineCmsStatus.VERIFIED
+        }
+    }
+
+    private fun verifyEntry(
+        snapshot: ByteArray, doc: PDDocument, entry: NativePdfPriorSignature,
+    ): Pair<OfflineDocumentSignature, OfflineCmsStatus> {
+        val signature = doc.signatureDictionaries.single { it.byteRange.toList() == entry.range }
+        val content = checkNotNull(NativePdfRevisionRange.extract(snapshot, entry.range.toIntArray()))
+        val contents = signature.contents.copyOf()
+        return try {
+            val der = ASN1InputStream(contents).use { it.readObject().encoded }
+            try {
+                val cms = CMSSignedData(CMSProcessableByteArray(content), der)
+                val signer = cms.signerInfos.signers.single()
+                val certificate = cms.certificates.getMatches(null).filter(signer.sid::match).single()
+                val status = verifySigner(signer, certificate)
+                OfflineDocumentSignature(
+                    offlineDisplayText(certificate.subject.toString()),
+                    entry.claimedTime?.let(::offlineDisplayText), status == OfflineCmsStatus.VERIFIED,
+                    entry.revisionEnd < snapshot.size,
+                ) to status
+            } finally { der.fill(0) }
+        } finally { content.fill(0); contents.fill(0) }
+    }
 
     private fun timestampIntact(pdf: ByteArray, doc: PDDocument, entry: NativePdfPriorSignature): Boolean {
         val signature = doc.signatureDictionaries.single { it.byteRange.toList() == entry.range }

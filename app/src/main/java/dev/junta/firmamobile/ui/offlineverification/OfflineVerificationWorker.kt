@@ -67,7 +67,8 @@ internal object OfflineVerificationWorker {
             XsigCryptographicStatus.VERIFIED -> OfflineVerificationCompletion(OfflineVerificationOutcome.VERIFIED, 1)
             XsigCryptographicStatus.INVALID -> OfflineVerificationCompletion(OfflineVerificationOutcome.INVALID)
             XsigCryptographicStatus.UNSUPPORTED -> OfflineVerificationCompletion(OfflineVerificationOutcome.UNSUPPORTED)
-            XsigCryptographicStatus.LIMIT_EXCEEDED -> OfflineVerificationCompletion(OfflineVerificationOutcome.LIMIT_EXCEEDED)
+            XsigCryptographicStatus.LIMIT_EXCEEDED ->
+                OfflineVerificationCompletion(OfflineVerificationOutcome.LIMIT_EXCEEDED)
             XsigCryptographicStatus.ORIGINAL_REQUIRED ->
                 OfflineVerificationCompletion(OfflineVerificationOutcome.DETACHED_CONTENT_REQUIRED)
             XsigCryptographicStatus.READ_FAILED -> OfflineVerificationCompletion(OfflineVerificationOutcome.READ_FAILED)

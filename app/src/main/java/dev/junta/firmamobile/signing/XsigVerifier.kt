@@ -36,22 +36,26 @@ object XsigVerifier {
     private fun verifyProfile(
         bytes: ByteArray, original: ByteArray?, profile: XsigProfile,
     ): XsigVerificationResult {
-        val detached = profile.packaging == NativeXadesPackaging.EXTERNALLY_DETACHED
-        val invalidInput = when {
+        val invalidInput = inputStatus(original, profile.packaging == NativeXadesPackaging.EXTERNALLY_DETACHED)
+        if (invalidInput != null) return result(invalidInput, profile)
+        val payload = profile.embeddedPayload ?: original
+        val status = when {
+            payload == null || payload.isEmpty() -> XsigCryptographicStatus.INVALID
+            payload.size > NativeXadesEngine.MAX_INPUT -> XsigCryptographicStatus.LIMIT_EXCEEDED
+            engine.verify(bytes, payload, profile.certificate, profile.algorithm, profile.options) ->
+                XsigCryptographicStatus.VERIFIED
+            else -> XsigCryptographicStatus.INVALID
+        }
+        return result(status, profile)
+    }
+
+    private fun inputStatus(original: ByteArray?, detached: Boolean): XsigCryptographicStatus? {
+        return when {
             detached && original == null -> XsigCryptographicStatus.ORIGINAL_REQUIRED
             !detached && original != null -> XsigCryptographicStatus.INVALID
             original != null && original.size > MAX_ORIGINAL_BYTES -> XsigCryptographicStatus.LIMIT_EXCEEDED
             else -> null
         }
-        if (invalidInput != null) return result(invalidInput, profile)
-        val payload = profile.embeddedPayload ?: original
-        if (payload == null || payload.isEmpty()) return result(XsigCryptographicStatus.INVALID, profile)
-        if (payload.size > NativeXadesEngine.MAX_INPUT) return result(XsigCryptographicStatus.LIMIT_EXCEEDED, profile)
-        val verified = engine.verify(bytes, payload, profile.certificate, profile.algorithm, profile.options)
-        return result(
-            status = if (verified) XsigCryptographicStatus.VERIFIED else XsigCryptographicStatus.INVALID,
-            profile = profile,
-        )
     }
 
     private fun result(

@@ -48,6 +48,11 @@ internal object NativeSigningXml {
         }
         val doc = builder.parse(ByteArrayInputStream(bytes))
         require(doc.doctype == null && doc.documentElement != null)
+        validateTree(doc, uniqueIds)
+        return doc
+    }
+
+    private fun validateTree(doc: Document, uniqueIds: Boolean) {
         var nodes = 0
         val ids = HashSet<String>()
         fun visit(node: Node, depth: Int) {
@@ -66,7 +71,6 @@ internal object NativeSigningXml {
             while (child != null) { visit(child, depth + 1); child = child.nextSibling }
         }
         visit(doc, 0)
-        return doc
     }
 
     fun newDocument(): Document = factory().newDocumentBuilder().newDocument()

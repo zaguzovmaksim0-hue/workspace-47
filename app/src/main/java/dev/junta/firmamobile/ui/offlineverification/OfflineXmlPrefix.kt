@@ -3,6 +3,10 @@ package dev.junta.firmamobile.ui.offlineverification
 /** Bounded routing only; XML parsing and signature checks belong to XsigVerifier. */
 internal object OfflineXmlPrefix {
     private const val MAX_PREFIX = 4096
+    private const val XML_TAB = 9
+    private const val XML_LINE_FEED = 10
+    private const val XML_CARRIAGE_RETURN = 13
+    private const val XML_SPACE = 32
     private val utf8Bom = byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte())
 
     fun matches(bytes: ByteArray): Boolean {
@@ -17,7 +21,7 @@ internal object OfflineXmlPrefix {
     }
 
     private fun isXmlWhitespace(value: Byte): Boolean = when (value.toInt()) {
-        9, 10, 13, 32 -> true
+        XML_TAB, XML_LINE_FEED, XML_CARRIAGE_RETURN, XML_SPACE -> true
         else -> false
     }
 }

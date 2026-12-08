@@ -49,13 +49,30 @@ internal object XsigProfileClassifier {
         val mimeType = dataObjectMimeType(signature) ?: return@runCatching null
         if (nativeOptions(mimeType, contentDescription(signature), null) == null) return@runCatching null
 
+        val (packaging, embeddedPayload) = classifyPayload(document, signature, dataReference, transforms)
+            ?: return@runCatching null
+
+        val accepted = runCatching {
+            val options = checkNotNull(nativeOptions(mimeType, contentDescription(signature), packaging))
+            acceptedPolicy(signature, options)
+        }.getOrNull()
+        if (accepted == null) {
+            embeddedPayload?.fill(0)
+            return@runCatching null
+        }
+        XsigProfile(packaging, certificate, algorithm, accepted, embeddedPayload)
+    }.getOrNull()
+
+    private fun classifyPayload(
+        document: Document, signature: Element, dataReference: Element, transforms: List<String>,
+    ): Pair<NativeXadesPackaging, ByteArray?>? {
         val packaging: NativeXadesPackaging
         val embeddedPayload: ByteArray?
         when {
             dataReference.getAttribute("URI").isEmpty() -> {
-                if (transforms != listOf(ENVELOPED_TRANSFORM, NativeSigningXml.C14N)) return@runCatching null
+                if (transforms != listOf(ENVELOPED_TRANSFORM, NativeSigningXml.C14N)) return null
                 if (signature.parentNode !== document.documentElement || !allowedEnvelopedRoot(document)) {
-                    return@runCatching null
+                    return null
                 }
                 packaging = NativeXadesPackaging.ENVELOPED
                 val next = signature.nextSibling
@@ -68,38 +85,32 @@ internal object XsigProfileClassifier {
             }
             dataReference.getAttribute("URI").startsWith(SHA256_URN_PREFIX) -> {
                 if (transforms.isNotEmpty() || !isSha256Urn(dataReference.getAttribute("URI"))) {
-                    return@runCatching null
+                    return null
                 }
-                if (signature !== document.documentElement) return@runCatching null
+                if (signature !== document.documentElement) return null
                 packaging = NativeXadesPackaging.EXTERNALLY_DETACHED
                 embeddedPayload = null
             }
             else -> {
-                if (transforms != listOf(BASE64_TRANSFORM)) return@runCatching null
+                if (transforms != listOf(BASE64_TRANSFORM)) return null
                 val target = NativeSigningXml.findId(
                     document,
                     dataReference.getAttribute("URI").removePrefix("#"),
                 )
                 packaging = when {
-                    isEnvelopingTarget(target, signature) && signature === document.documentElement -> NativeXadesPackaging.ENVELOPING
+                    isEnvelopingTarget(target, signature) && signature === document.documentElement ->
+                        NativeXadesPackaging.ENVELOPING
                     isInternalDetachedTarget(target, document) &&
-                        NativeSigningXml.children(document.documentElement) == listOf(target, signature) -> NativeXadesPackaging.DETACHED
-                    else -> return@runCatching null
+                        NativeSigningXml.children(document.documentElement) == listOf(target, signature) ->
+                        NativeXadesPackaging.DETACHED
+                    else -> return null
                 }
-                embeddedPayload = decodeEmbedded(target.textContent) ?: return@runCatching null
+                embeddedPayload = decodeEmbedded(target.textContent) ?: return null
             }
         }
 
-        val accepted = runCatching {
-            val options = checkNotNull(nativeOptions(mimeType, contentDescription(signature), packaging))
-            acceptedPolicy(signature, options)
-        }.getOrNull()
-        if (accepted == null) {
-            embeddedPayload?.fill(0)
-            return@runCatching null
-        }
-        XsigProfile(packaging, certificate, algorithm, accepted, embeddedPayload)
-    }.getOrNull()
+        return packaging to embeddedPayload
+    }
 
     // Facturae must use its own exact policy and signature profile.
     private fun allowedEnvelopedRoot(document: Document): Boolean =

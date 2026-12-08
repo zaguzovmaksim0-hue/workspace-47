@@ -49,14 +49,21 @@ internal object OfflineFacturaeProfile {
 
     fun verify(document: Document, original: ByteArray?): XsigVerificationResult {
         if (original != null) return result(XsigCryptographicStatus.INVALID)
+        return verifyInvoice(document)
+    }
+
+    private fun verifyInvoice(document: Document): XsigVerificationResult {
         val shape = runCatching { classify(document) }.getOrNull()
             ?: return result(XsigCryptographicStatus.UNSUPPORTED)
         val valid = runCatching {
-            verifyCertificate(shape)
-            verifyReferences(document, shape)
-            verifySignature(shape)
+            FacturaeCryptography.verifyCertificate(shape)
+            FacturaeCryptography.verifyReferences(document, shape)
+            FacturaeCryptography.verifySignature(shape)
         }.getOrDefault(false)
-        return result(if (valid) XsigCryptographicStatus.VERIFIED else XsigCryptographicStatus.INVALID, shape.certificate)
+        return result(
+            if (valid) XsigCryptographicStatus.VERIFIED else XsigCryptographicStatus.INVALID,
+            shape.certificate,
+        )
     }
 
     private data class Shape(
@@ -80,7 +87,10 @@ internal object OfflineFacturaeProfile {
         val info = one(signature, DS, "SignedInfo")
         val key = one(signature, DS, "KeyInfo")
         val objectElement = one(signature, DS, "Object")
-        require(NativeSigningXml.children(signature) == listOf(info, one(signature, DS, "SignatureValue"), key, objectElement))
+        require(
+            NativeSigningXml.children(signature) ==
+                listOf(info, one(signature, DS, "SignatureValue"), key, objectElement),
+        )
         require(NativeSigningXml.children(info).size == REFERENCE_COUNT + 2)
         require(NativeSigningXml.children(one(info, DS, "SignatureMethod")).isEmpty())
         val qualifying = one(objectElement, XA, "QualifyingProperties")
@@ -125,91 +135,99 @@ internal object OfflineFacturaeProfile {
         } finally { bytes.fill(0) }
     }
 
-    private fun verifyCertificate(shape: Shape) {
-        val signed = one(shape.properties, XA, "SignedSignatureProperties")
-        val cert = one(one(signed, XA, "SigningCertificate"), XA, "Cert")
-        verifyDigest(one(cert, XA, "CertDigest"), shape.certificate.encoded)
-        val issuer = one(cert, XA, "IssuerSerial")
-        require(X500Principal(one(issuer, DS, "X509IssuerName").textContent) == shape.certificate.issuerX500Principal)
-        require(one(issuer, DS, "X509SerialNumber").textContent.toBigInteger() == shape.certificate.serialNumber)
-    }
-
-    private fun verifyReferences(document: Document, shape: Shape) {
-        val refs = NativeSigningXml.children(shape.signedInfo).filter { it.namespaceURI == DS && it.localName == "Reference" }
-        require(refs.size == REFERENCE_COUNT)
-        val data = refs.single { it.hasAttribute("URI") && it.getAttribute("URI").isEmpty() }
-        val properties = referenceTo(refs, shape.properties)
-        val key = referenceTo(refs, shape.keyInfo)
-        require(properties.getAttribute("Type") == SIGNED_PROPERTIES && setOf(data, properties, key).size == REFERENCE_COUNT)
-        verifyReference(properties, shape.properties)
-        verifyReference(key, shape.keyInfo)
-        val transforms = transforms(data)
-        require(transforms.firstOrNull() == ENVELOPED && transforms.size in 1..2)
-        val canonical = transforms.getOrElse(1) { NativeSigningXml.INCLUSIVE_C14N }
-        require(canonical in canonicalAlgorithms)
-        val next = shape.signature.nextSibling
-        val parent = shape.signature.parentNode
-        parent.removeChild(shape.signature)
-        try {
-            verifyCanonicalDigest(data, document, canonical)
-        } finally {
-            parent.insertBefore(shape.signature, next)
+    private object FacturaeCryptography {
+        fun verifyCertificate(shape: Shape) {
+            val signed = one(shape.properties, XA, "SignedSignatureProperties")
+            val cert = one(one(signed, XA, "SigningCertificate"), XA, "Cert")
+            verifyDigest(one(cert, XA, "CertDigest"), shape.certificate.encoded)
+            val issuer = one(cert, XA, "IssuerSerial")
+            require(
+                X500Principal(one(issuer, DS, "X509IssuerName").textContent) == shape.certificate.issuerX500Principal,
+            )
+            require(one(issuer, DS, "X509SerialNumber").textContent.toBigInteger() == shape.certificate.serialNumber)
         }
-    }
 
-    private fun referenceTo(refs: List<Element>, target: Element): Element {
-        val id = target.getAttribute("Id")
-        require(id.isNotEmpty())
-        return refs.single { it.getAttribute("URI") == "#$id" }
-    }
-
-    private fun verifyReference(reference: Element, target: Element) {
-        val transforms = transforms(reference)
-        require(transforms.size <= 1)
-        val canonical = transforms.singleOrNull() ?: NativeSigningXml.INCLUSIVE_C14N
-        require(canonical in canonicalAlgorithms)
-        verifyCanonicalDigest(reference, target, canonical)
-    }
-
-    private fun transforms(reference: Element): List<String> {
-        val groups = NativeSigningXml.children(reference).filter { it.namespaceURI == DS && it.localName == "Transforms" }
-        require(groups.size <= 1)
-        return groups.flatMap(NativeSigningXml::children).map {
-            require(it.namespaceURI == DS && it.localName == "Transform")
-            algorithm(it)
+        fun verifyReferences(document: Document, shape: Shape) {
+            val refs = NativeSigningXml.children(shape.signedInfo)
+                .filter { it.namespaceURI == DS && it.localName == "Reference" }
+            require(refs.size == REFERENCE_COUNT)
+            val data = refs.single { it.hasAttribute("URI") && it.getAttribute("URI").isEmpty() }
+            val properties = referenceTo(refs, shape.properties)
+            val key = referenceTo(refs, shape.keyInfo)
+            require(properties.getAttribute("Type") == SIGNED_PROPERTIES &&
+                setOf(data, properties, key).size == REFERENCE_COUNT)
+            verifyReference(properties, shape.properties)
+            verifyReference(key, shape.keyInfo)
+            val transforms = transforms(data)
+            require(transforms.firstOrNull() == ENVELOPED && transforms.size in 1..2)
+            val canonical = transforms.getOrElse(1) { NativeSigningXml.INCLUSIVE_C14N }
+            require(canonical in canonicalAlgorithms)
+            val next = shape.signature.nextSibling
+            val parent = shape.signature.parentNode
+            parent.removeChild(shape.signature)
+            try {
+                verifyCanonicalDigest(data, document, canonical)
+            } finally {
+                parent.insertBefore(shape.signature, next)
+            }
         }
+
+        private fun referenceTo(refs: List<Element>, target: Element): Element {
+            val id = target.getAttribute("Id")
+            require(id.isNotEmpty())
+            return refs.single { it.getAttribute("URI") == "#$id" }
+        }
+
+        private fun verifyReference(reference: Element, target: Element) {
+            val transforms = transforms(reference)
+            require(transforms.size <= 1)
+            val canonical = transforms.singleOrNull() ?: NativeSigningXml.INCLUSIVE_C14N
+            require(canonical in canonicalAlgorithms)
+            verifyCanonicalDigest(reference, target, canonical)
+        }
+
+        private fun transforms(reference: Element): List<String> {
+            val groups = NativeSigningXml.children(reference)
+                .filter { it.namespaceURI == DS && it.localName == "Transforms" }
+            require(groups.size <= 1)
+            return groups.flatMap(NativeSigningXml::children).map {
+                require(it.namespaceURI == DS && it.localName == "Transform")
+                algorithm(it)
+            }
+        }
+
+        private fun verifyCanonicalDigest(reference: Element, target: Node, canonical: String) {
+            val bytes = NativeSigningXml.canonical(target, XsigVerifier.MAX_XSIG_BYTES, canonical)
+            try { verifyDigest(reference, bytes) } finally { bytes.fill(0) }
+        }
+
+        private fun verifyDigest(element: Element, bytes: ByteArray) {
+            val digest = checkNotNull(digestAlgorithms[algorithm(one(element, DS, "DigestMethod"))])
+            val expected = decode(one(element, DS, "DigestValue").textContent, MAX_DIGEST_BYTES)
+            try {
+                require(MessageDigest.isEqual(MessageDigest.getInstance(digest).digest(bytes), expected))
+            } finally { expected.fill(0) }
+        }
+
+        fun verifySignature(shape: Shape): Boolean {
+            val canonical = algorithm(one(shape.signedInfo, DS, "CanonicalizationMethod"))
+            require(canonical in canonicalAlgorithms)
+            val bytes = NativeSigningXml.canonical(shape.signedInfo, XsigVerifier.MAX_XSIG_BYTES, canonical)
+            val raw = decode(one(shape.signature, DS, "SignatureValue").textContent, MAX_SIGNATURE_BYTES)
+            return try {
+                Signature.getInstance(shape.algorithm.jcaName()).run {
+                    initVerify(shape.certificate.publicKey)
+                    update(bytes)
+                    verify(NativeXmlEcdsaEncoding.toDer(raw, shape.algorithm))
+                }
+            } finally { bytes.fill(0); raw.fill(0) }
+        }
+
     }
 
     private fun algorithm(element: Element): String {
         require(NativeSigningXml.children(element).isEmpty())
         return element.getAttribute("Algorithm")
-    }
-
-    private fun verifyCanonicalDigest(reference: Element, target: Node, canonical: String) {
-        val bytes = NativeSigningXml.canonical(target, XsigVerifier.MAX_XSIG_BYTES, canonical)
-        try { verifyDigest(reference, bytes) } finally { bytes.fill(0) }
-    }
-
-    private fun verifyDigest(element: Element, bytes: ByteArray) {
-        val digest = checkNotNull(digestAlgorithms[algorithm(one(element, DS, "DigestMethod"))])
-        val expected = decode(one(element, DS, "DigestValue").textContent, MAX_DIGEST_BYTES)
-        try {
-            require(MessageDigest.isEqual(MessageDigest.getInstance(digest).digest(bytes), expected))
-        } finally { expected.fill(0) }
-    }
-
-    private fun verifySignature(shape: Shape): Boolean {
-        val canonical = algorithm(one(shape.signedInfo, DS, "CanonicalizationMethod"))
-        require(canonical in canonicalAlgorithms)
-        val bytes = NativeSigningXml.canonical(shape.signedInfo, XsigVerifier.MAX_XSIG_BYTES, canonical)
-        val raw = decode(one(shape.signature, DS, "SignatureValue").textContent, MAX_SIGNATURE_BYTES)
-        return try {
-            Signature.getInstance(shape.algorithm.jcaName()).run {
-                initVerify(shape.certificate.publicKey)
-                update(bytes)
-                verify(NativeXmlEcdsaEncoding.toDer(raw, shape.algorithm))
-            }
-        } finally { bytes.fill(0); raw.fill(0) }
     }
 
     private fun one(parent: Node, ns: String, local: String) = NativeSigningXml.one(parent, ns, local)
