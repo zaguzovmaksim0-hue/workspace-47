@@ -35,9 +35,13 @@ internal object VerifiedAfirmaFrameSource {
         val uriStart = if (tagged) MESSAGE_PREFIX_CHARS + REQUEST_ID_CHARS + 1 else MESSAGE_PREFIX_CHARS
         val requestId = if (tagged) raw.substring(MESSAGE_PREFIX_CHARS, uriStart - 1) else ""
         val validTag = !tagged || requestIdPattern.matches(requestId)
-        val validUri = raw.length - uriStart <= NativeAfirmaLimits.URI_CHARS &&
-            raw.startsWith("afirma://", uriStart, ignoreCase = true) && hasNoControls(raw, uriStart)
-        return if (validTag && validUri) AfirmaFrameMessage(documentId, raw.substring(uriStart), requestId) else null
+        val candidateUri = if (validTag && raw.length - uriStart <= NativeAfirmaLimits.URI_CHARS) {
+            raw.substring(uriStart)
+        } else null
+        val validUri = candidateUri != null &&
+            NativeAfirmaNavigation.recognizes(candidateUri) &&
+            hasNoControls(raw, uriStart)
+        return if (validTag && validUri) AfirmaFrameMessage(documentId, checkNotNull(candidateUri), requestId) else null
     }
 
     private fun hasNoControls(raw: String, start: Int): Boolean {

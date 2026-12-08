@@ -189,8 +189,8 @@ class ZeroMatryoshkaNativeAcceptanceTest {
             }
             if (route != Route.RELAY) return direct
             val relayScope = AfirmaRelayStore.Scope(epoch, origin)
-            check(store.expectResult(relayScope, SESSION))
-            val transport = RelayResultTransport(store, relayScope, direct)
+            val lease = checkNotNull(store.expectResult(relayScope, SESSION, STORAGE_ORIGIN))
+            val transport = RelayResultTransport(store, lease, direct)
             return AfirmaResultTransport { endpoint, session, result ->
                 coroutineScope {
                     val delivery = async(start = CoroutineStart.UNDISPATCHED) {

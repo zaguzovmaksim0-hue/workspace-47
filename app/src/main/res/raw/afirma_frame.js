@@ -5,12 +5,6 @@
     var bridge = window.FirmaMobileFrameAfirma;
     if (!bridge || typeof bridge.postMessage !== "function" ||
             !window.crypto || typeof window.crypto.getRandomValues !== "function") return;
-    var prototype = window.HTMLIFrameElement && window.HTMLIFrameElement.prototype;
-    if (!prototype) return;
-    var src = Object.getOwnPropertyDescriptor(prototype, "src");
-    var setAttribute = prototype.setAttribute;
-    if (!src || typeof src.set !== "function" || !src.configurable ||
-            typeof setAttribute !== "function") return;
     var random = new Uint8Array(16);
     window.crypto.getRandomValues(random);
     var documentId = Array.prototype.map.call(random, function (value) {
@@ -19,6 +13,12 @@
     Object.defineProperty(window, "FirmaMobileFrameDocumentId", {
         value: documentId, writable: false, configurable: false
     });
+    var prototype = window.HTMLIFrameElement && window.HTMLIFrameElement.prototype;
+    if (!prototype) return;
+    var src = Object.getOwnPropertyDescriptor(prototype, "src");
+    var setAttribute = prototype.setAttribute;
+    if (!src || typeof src.set !== "function" || !src.configurable ||
+            typeof setAttribute !== "function") return;
 
     var active = true;
     var sequence = 0;
@@ -33,9 +33,15 @@
         return active && window === window.top && location.protocol === "https:" &&
             window.FirmaMobileFrameAfirma === bridge;
     }
+    function isRecognizedAfirmaUri(value) {
+        if (/^afirma:\/\//i.test(value)) return true;
+        if (!/^intent:\/\//i.test(value)) return false;
+        return /(?:^|[;#])scheme=afirma(?:;|$)/i.test(value) ||
+            /(?:^|[;#])package=es\.gob\.afirma(?:;|$)/i.test(value);
+    }
     function valid(frame, value) {
         return live() && frame.ownerDocument === document && typeof value === "string" &&
-            value.length <= maxUriChars && /^afirma:\/\//i.test(value);
+            value.length <= maxUriChars && isRecognizedAfirmaUri(value);
     }
     function settle(entry, accepted) {
         queuedChars -= entry.value.length;

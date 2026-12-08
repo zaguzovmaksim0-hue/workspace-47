@@ -79,6 +79,7 @@
     <string name="browser_retry">Reintentar</string>
     <string name="browser_compatibility_error">El navegador del sistema de este teléfono no permite firmar de forma segura. Actualiza Android System WebView desde Google Play para poder firmar.</string>
     <string name="browser_blank_document_error">La página se cargó, pero no devolvió contenido visible. Vuelve a intentarlo o ábrela en un navegador externo.</string>
+    <string name="browser_network_error">No se pudo conectar con el portal. Comprueba tu conexión e inténtalo de nuevo.</string>
     <string name="browser_load_error">No se pudo cargar el portal de forma segura.</string>
     <string name="browser_client_cert_preferences_error">No se pudo preparar una sesión nueva de certificado. Vuelve a iniciar el acceso.</string>
     <string name="browser_client_cert_preferences_clearing">Preparando una sesión nueva de certificado…</string>

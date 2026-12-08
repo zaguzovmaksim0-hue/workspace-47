@@ -69,12 +69,29 @@ class UniversalAfirmaRelayBridgeTest {
         val invocation = resultInvocation()
         val session = invocation.sessionId
         val operation = prepareRelayOperation(store, scope, invocation)
-        assertEquals(AfirmaRelayStore.PollResult.Wait, store.poll(scope, session))
+        assertEquals(AfirmaRelayStore.PollResult.Wait, store.poll(scope, session, SERVLET))
         operation.close()
-        assertEquals(AfirmaRelayStore.PollResult.Pass, store.poll(scope, session))
-        assertTrue(store.expectResult(scope, session))
+        assertEquals(AfirmaRelayStore.PollResult.Pass, store.poll(scope, session, SERVLET))
+        assertTrue(store.expectResult(scope, session, SERVLET) != null)
         operation.close()
-        assertEquals(AfirmaRelayStore.PollResult.Wait, store.poll(scope, session))
+        assertEquals(AfirmaRelayStore.PollResult.Wait, store.poll(scope, session, SERVLET))
+    }
+
+
+    @Test
+    fun expiredPreparedOperationCloseCannotWithdrawReplacement() = runTest {
+        var now = 0L
+        val store = AfirmaRelayStore { now }
+        val scope = AfirmaRelayStore.Scope(epoch, PAGE_ORIGIN)
+        assertTrue(store.markBlocked(scope, SERVLET))
+        val invocation = resultInvocation()
+        val session = invocation.sessionId
+        val old = prepareRelayOperation(store, scope, invocation)
+        now += 600_000_000_000L
+        val replacement = checkNotNull(store.expectResult(scope, session, SERVLET))
+        old.close()
+        assertTrue(store.offerResult(replacement, "new", SERVLET) != null)
+        assertEquals(AfirmaRelayStore.PollResult.Ready("new"), store.poll(scope, session, SERVLET))
     }
 
     @Test
@@ -83,15 +100,15 @@ class UniversalAfirmaRelayBridgeTest {
         val retired = AfirmaRelayStore.Scope(1L, PAGE_ORIGIN)
         val current = AfirmaRelayStore.Scope(2L, PAGE_ORIGIN)
         assertTrue(store.markBlocked(retired, SERVLET))
-        assertTrue(store.expectResult(retired, "old"))
+        assertTrue(store.expectResult(retired, "old", SERVLET) != null)
         assertTrue(store.markBlocked(current, SERVLET))
-        assertTrue(store.expectResult(current, "new"))
+        assertTrue(store.expectResult(current, "new", SERVLET) != null)
         store.invalidate(1L)
         assertFalse(store.markBlocked(retired, SERVLET))
-        assertFalse(store.expectResult(retired, "old"))
-        assertEquals(AfirmaRelayStore.PollResult.Pass, store.poll(retired, "old"))
+        assertTrue(store.expectResult(retired, "old", SERVLET) == null)
+        assertEquals(AfirmaRelayStore.PollResult.Pass, store.poll(retired, "old", SERVLET))
         assertTrue(store.isBlocked(current, SERVLET))
-        assertEquals(AfirmaRelayStore.PollResult.Wait, store.poll(current, "new"))
+        assertEquals(AfirmaRelayStore.PollResult.Wait, store.poll(current, "new", SERVLET))
     }
 
     @Test
@@ -204,10 +221,10 @@ class UniversalAfirmaRelayBridgeTest {
         val scope = AfirmaRelayStore.Scope(epoch, PAGE_ORIGIN)
         assertTrue(store.markBlocked(scope, SERVLET))
         resultInvocation().use { invocation ->
-            assertEquals(AfirmaRelayStore.PollResult.Pass, store.poll(scope, invocation.sessionId))
+            assertEquals(AfirmaRelayStore.PollResult.Pass, store.poll(scope, invocation.sessionId, SERVLET))
             val transport = prepareRelayResultTransport(store, scope, invocation)
             assertTrue(transport is RelayResultTransport)
-            assertEquals(AfirmaRelayStore.PollResult.Wait, store.poll(scope, invocation.sessionId))
+            assertEquals(AfirmaRelayStore.PollResult.Wait, store.poll(scope, invocation.sessionId, SERVLET))
         }
     }
 
@@ -220,7 +237,7 @@ class UniversalAfirmaRelayBridgeTest {
             val transport = prepareRelayResultTransport(store, scope, invocation)
             assertTrue(transport is RelayResultTransport)
             assertFalse(store.isBlocked(scope, SERVLET))
-            assertEquals(AfirmaRelayStore.PollResult.Pass, store.poll(scope, invocation.sessionId))
+            assertEquals(AfirmaRelayStore.PollResult.Pass, store.poll(scope, invocation.sessionId, SERVLET))
         }
     }
 
@@ -230,7 +247,7 @@ class UniversalAfirmaRelayBridgeTest {
         val store = AfirmaRelayStore(clock = { clockReads++; 0L })
         val scope = AfirmaRelayStore.Scope(epoch, PAGE_ORIGIN)
         assertTrue(store.markBlocked(scope, SERVLET))
-        assertTrue(store.expectResult(scope, "existing-session"))
+        assertTrue(store.expectResult(scope, "existing-session", SERVLET) != null)
         assertTrue(store.putUpload(scope, "existing-file", "upload"))
         clockReads = 0
         resultInvocation().use { invocation ->
@@ -238,9 +255,107 @@ class UniversalAfirmaRelayBridgeTest {
             assertTrue(transport is AfirmaServletTransport)
             assertEquals(0, clockReads)
             assertTrue(store.isBlocked(scope, SERVLET))
-            assertEquals(AfirmaRelayStore.PollResult.Pass, store.poll(scope, invocation.sessionId))
-            assertEquals(AfirmaRelayStore.PollResult.Wait, store.poll(scope, "existing-session"))
+            assertEquals(AfirmaRelayStore.PollResult.Pass, store.poll(scope, invocation.sessionId, SERVLET))
+            assertEquals(AfirmaRelayStore.PollResult.Wait, store.poll(scope, "existing-session", SERVLET))
             assertEquals("upload", store.takeUpload(scope, "existing-file"))
+        }
+    }
+
+    @Test
+    fun lateCorsBlockAfterPreparationStillDeliversThroughLocalRelay() = runTest {
+        val store = AfirmaRelayStore()
+        val scope = AfirmaRelayStore.Scope(epoch, PAGE_ORIGIN)
+        val relayHandler = UniversalAfirmaRelayHandler(AfirmaRelayStoreOperations(store)) { epoch }
+        resultInvocation().use { invocation ->
+            lateinit var lease: AfirmaRelayStore.ReservationLease
+            val transport = prepareRelayResultTransport(store, scope, invocation) { lease = it }
+            assertFalse(store.isBlocked(scope, SERVLET))
+            assertEquals(AfirmaRelayStore.PollResult.Pass, store.poll(scope, invocation.sessionId, SERVLET))
+
+            val waitReply = JSONObject(relayHandler.handle(getMessage(), PAGE_ORIGIN, true, PAGE_URL, epoch)!!)
+            assertEquals("wait", waitReply.getString("status"))
+            assertTrue(store.isBlocked(scope, SERVLET))
+
+            val offer = store.offerResult(lease, "signed-payload", SERVLET)
+            assertTrue(offer != null)
+            val readyReply = JSONObject(relayHandler.handle(getMessage(), PAGE_ORIGIN, true, PAGE_URL, epoch)!!)
+            assertEquals("ready", readyReply.getString("status"))
+            assertEquals("signed-payload", readyReply.getString("text"))
+            assertTrue(transport is RelayResultTransport)
+        }
+    }
+
+    @Test
+    fun crossServletPollCannotStealReservedSessionResultEvenWhenBothServletsAreBlocked() = runTest {
+        val store = AfirmaRelayStore()
+        val scope = AfirmaRelayStore.Scope(epoch, PAGE_ORIGIN)
+        val otherServlet = "https://other-servlet.example"
+        assertTrue(store.markBlocked(scope, SERVLET))
+        assertTrue(store.markBlocked(scope, otherServlet))
+        resultInvocation().use { invocation ->
+            lateinit var lease: AfirmaRelayStore.ReservationLease
+            prepareRelayResultTransport(store, scope, invocation) { lease = it }
+            assertTrue(store.offerResult(lease, "secret-sig", otherServlet) == null)
+            assertEquals(AfirmaRelayStore.PollResult.Pass, store.poll(scope, invocation.sessionId, otherServlet))
+            assertTrue(store.offerResult(lease, "secret-sig", SERVLET) != null)
+            assertEquals(AfirmaRelayStore.PollResult.Pass, store.poll(scope, invocation.sessionId, otherServlet))
+            assertEquals(
+                AfirmaRelayStore.PollResult.Ready("secret-sig"),
+                store.poll(scope, invocation.sessionId, SERVLET),
+            )
+        }
+    }
+
+    @Test
+    fun seededRelayServletIsolationAndLateBlockPropertyHolds() = runTest {
+        val random = kotlin.random.Random(202612085)
+        repeat(40) { idx ->
+            val store = AfirmaRelayStore()
+            val scope = AfirmaRelayStore.Scope(epoch + idx, PAGE_ORIGIN)
+            val ownerServlet = "https://owner-$idx.example"
+            val foreignServlet = "https://foreign-$idx.example"
+            val sessionId = "sess-$idx-${random.nextInt(1000)}"
+            val blockBeforePrepare = random.nextBoolean()
+            val blockForeign = random.nextBoolean()
+            if (blockBeforePrepare) assertTrue(store.markBlocked(scope, ownerServlet))
+            if (blockForeign) assertTrue(store.markBlocked(scope, foreignServlet))
+
+            val lease = checkNotNull(store.expectResult(scope, sessionId, ownerServlet))
+            assertEquals(AfirmaRelayStore.PollResult.Pass, store.poll(scope, sessionId, foreignServlet))
+            if (!blockBeforePrepare) {
+                assertEquals(AfirmaRelayStore.PollResult.Pass, store.poll(scope, sessionId, ownerServlet))
+                assertTrue(store.markBlocked(scope, ownerServlet))
+            }
+            assertEquals(AfirmaRelayStore.PollResult.Wait, store.poll(scope, sessionId, ownerServlet))
+            assertEquals(AfirmaRelayStore.PollResult.Pass, store.poll(scope, sessionId, foreignServlet))
+            assertTrue(store.offerResult(lease, "sig-$idx", foreignServlet) == null)
+            assertTrue(store.offerResult(lease, "sig-$idx", ownerServlet) != null)
+            assertEquals(AfirmaRelayStore.PollResult.Pass, store.poll(scope, sessionId, foreignServlet))
+            assertEquals(
+                AfirmaRelayStore.PollResult.Ready("sig-$idx"),
+                store.poll(scope, sessionId, ownerServlet),
+            )
+            assertEquals(AfirmaRelayStore.PollResult.Pass, store.poll(scope, sessionId, ownerServlet))
+        }
+    }
+
+    @Test
+    fun collidingPreparationDoesNotReceiveRelayTransportOrHijackExistingSession() = runTest {
+        val store = AfirmaRelayStore()
+        val scope = AfirmaRelayStore.Scope(epoch, PAGE_ORIGIN)
+        assertTrue(store.markBlocked(scope, SERVLET))
+        resultInvocation().use { first ->
+            resultInvocation().use { duplicate ->
+                var firstExpected = 0
+                var duplicateExpected = 0
+                val t1 = prepareRelayResultTransport(store, scope, first) { firstExpected++ }
+                val t2 = prepareRelayResultTransport(store, scope, duplicate) { duplicateExpected++ }
+                assertTrue(t1 is RelayResultTransport)
+                assertTrue(t2 is AfirmaServletTransport)
+                assertEquals(1, firstExpected)
+                assertEquals(0, duplicateExpected)
+                assertEquals(AfirmaRelayStore.PollResult.Wait, store.poll(scope, first.sessionId, SERVLET))
+            }
         }
     }
 
@@ -287,6 +402,7 @@ class UniversalAfirmaRelayBridgeTest {
         override suspend fun poll(
             scope: AfirmaRelayStore.Scope,
             sessionId: String,
+            servletOrigin: String,
         ): AfirmaRelayStore.PollResult {
             pollCalls++
             return nextPollResult

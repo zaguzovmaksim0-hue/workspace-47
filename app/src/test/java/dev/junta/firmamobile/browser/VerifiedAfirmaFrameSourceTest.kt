@@ -76,4 +76,29 @@ class VerifiedAfirmaFrameSourceTest {
             "\"" + document.documentId + "\\n\"",
         ).forEach { assertNull(VerifiedAfirmaFrameSource.documentIdFromJavascript(it)) }
     }
+
+    @Test fun recognizedAutoFirmaIntentEnvelopesAreParsedWhileForeignIntentsAreRejected() {
+        val intentUri =
+            "intent://sign?op=sign&format=XAdES&algorithm=SHA1withRSA&dat=YWJj#Intent;scheme=afirma;package=es.gob.afirma;end"
+        assertEquals(
+            AfirmaFrameMessage(document.documentId, intentUri, "00000002"),
+            VerifiedAfirmaFrameSource.parseMessage(document.documentId + "\n00000002\n" + intentUri),
+        )
+        assertEquals(
+            AfirmaFrameMessage(document.documentId, intentUri),
+            VerifiedAfirmaFrameSource.parseMessage(document.documentId + "\n" + intentUri),
+        )
+        val random = kotlin.random.Random(202612084)
+        repeat(32) {
+            val tag = "%08x".format(random.nextInt())
+            val evilIntent = "intent://open?x=$tag#Intent;scheme=https;package=com.evil.app$it;end"
+            assertNull(VerifiedAfirmaFrameSource.parseMessage("${document.documentId}\n$tag\n$evilIntent"))
+            val validIntent =
+                "intent://sign?op=sign&id=s$it#Intent;scheme=afirma;package=es.gob.afirma;end"
+            assertEquals(
+                AfirmaFrameMessage(document.documentId, validIntent, tag),
+                VerifiedAfirmaFrameSource.parseMessage("${document.documentId}\n$tag\n$validIntent"),
+            )
+        }
+    }
 }

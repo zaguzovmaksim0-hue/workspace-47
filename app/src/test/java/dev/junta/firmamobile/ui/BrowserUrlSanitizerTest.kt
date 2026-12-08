@@ -90,4 +90,29 @@ class BrowserUrlSanitizerTest {
         assertFalse(urlBelongsToSelectedProfile("https://reg.redsara.es/es/", junta))
         assertFalse(urlBelongsToSelectedProfile("https://unknown.example/", junta))
     }
+
+    @Test
+    fun nonDefaultHttpsPortsAndIdnHostsPreserveDisplayIdentityWithoutLeakingQueries() {
+        val toledo = safeBrowserDisplayUrl("https://sede.toledo.es:843/tramite?ticket=secret-canary#frag")
+        assertEquals("https://sede.toledo.es:843/tramite", toledo)
+        assertEquals("toledo.es · sede.toledo.es", BrowserAddressPresentation.hostOf(toledo, "unavailable"))
+
+        val idn = safeBrowserDisplayUrl("https://bücher.example:8443/login?token=canary#top")
+        assertEquals("https://xn--bcher-kva.example:8443/login", idn)
+        assertEquals("xn--bcher-kva.example", BrowserAddressPresentation.hostOf(idn, "unavailable"))
+
+        val random = kotlin.random.Random(202612083)
+        repeat(48) {
+            val port = 1 + random.nextInt(65_535)
+            val host = "portal${random.nextInt(10_000)}.redsara.es"
+            val secret = "tok-${random.nextInt(999_999)}"
+            val sanitized = safeBrowserDisplayUrl("https://$host:$port/app/step?SAML=$secret#frag-$secret")
+            assertFalse(sanitized.contains(secret))
+            assertTrue(sanitized.startsWith("https://$host:$port/app/step"))
+            assertEquals("redsara.es · $host", BrowserAddressPresentation.hostOf(sanitized, "unavailable"))
+            assertEquals("https://", safeBrowserDisplayUrl("https://user@$host:$port/app"))
+            assertEquals("https://", safeBrowserDisplayUrl("http://$host:$port/app"))
+            assertEquals("https://", safeBrowserDisplayUrl("https://localhost:$port/app"))
+        }
+    }
 }

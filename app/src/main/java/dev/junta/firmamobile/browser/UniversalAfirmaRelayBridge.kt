@@ -28,7 +28,7 @@ internal fun prepareRelayResultTransport(
     store: AfirmaRelayStore,
     scope: AfirmaRelayStore.Scope?,
     invocation: AfirmaServletInvocation,
-    onExpected: () -> Unit = {},
+    onExpected: (AfirmaRelayStore.ReservationLease) -> Unit = {},
 ): AfirmaResultTransport {
     return prepareRelayResultTransport(store, scope, invocation.storageUrl, invocation.sessionId, onExpected)
 }
@@ -38,15 +38,20 @@ internal fun prepareRelayResultTransport(
     scope: AfirmaRelayStore.Scope?,
     endpoint: URI?,
     sessionId: String?,
-    onExpected: () -> Unit = {},
+    onExpected: (AfirmaRelayStore.ReservationLease) -> Unit = {},
 ): AfirmaResultTransport {
-    if (scope == null || endpoint == null || sessionId == null) return AfirmaServletTransport()
-    val servletOrigin = relayServletOrigin(endpoint)
-    if (servletOrigin != null && store.isBlocked(scope, servletOrigin)) {
-        check(store.expectResult(scope, sessionId))
-        onExpected()
+    val servletOrigin = if (scope != null && endpoint != null && sessionId != null) {
+        relayServletOrigin(endpoint)
+    } else null
+    val lease = servletOrigin?.let {
+        store.expectResult(checkNotNull(scope), checkNotNull(sessionId), it)
     }
-    return RelayResultTransport(store, scope, AfirmaServletTransport())
+    return if (lease != null) {
+        onExpected(lease)
+        RelayResultTransport(store, lease, AfirmaServletTransport())
+    } else {
+        AfirmaServletTransport()
+    }
 }
 
 /** Owns exactly the expectation created by this preparation, including cancelled deferred handoffs. */
@@ -55,20 +60,19 @@ internal fun prepareRelayOperation(
     scope: AfirmaRelayStore.Scope,
     invocation: AfirmaServletInvocation,
 ): PreparedAfirmaOperation {
-    val sessionId = invocation.sessionId
-    var expected = false
+    var lease: AfirmaRelayStore.ReservationLease? = null
     var prepared = false
     try {
-        val transport = prepareRelayResultTransport(store, scope, invocation) { expected = true }
+        val transport = prepareRelayResultTransport(store, scope, invocation) { lease = it }
         val operation = nativeOperation(invocation, transport)
         prepared = true
         return RelayPreparedOperation(operation) {
-            if (expected) store.withdraw(scope, sessionId)
+            lease?.let(store::withdraw)
         }
     } finally {
         if (!prepared) {
             invocation.close()
-            if (expected) store.withdraw(scope, sessionId)
+            lease?.let(store::withdraw)
         }
     }
 }
@@ -96,6 +100,7 @@ internal interface UniversalAfirmaRelayOperations {
     suspend fun poll(
         scope: AfirmaRelayStore.Scope,
         sessionId: String,
+        servletOrigin: String,
     ): AfirmaRelayStore.PollResult
 
     suspend fun putUpload(scope: AfirmaRelayStore.Scope, fileId: String, data: String): Boolean
@@ -112,7 +117,8 @@ internal class AfirmaRelayStoreOperations(
     override suspend fun poll(
         scope: AfirmaRelayStore.Scope,
         sessionId: String,
-    ): AfirmaRelayStore.PollResult = store.poll(scope, sessionId)
+        servletOrigin: String,
+    ): AfirmaRelayStore.PollResult = store.poll(scope, sessionId, servletOrigin)
 
     override suspend fun putUpload(
         scope: AfirmaRelayStore.Scope,
@@ -167,7 +173,7 @@ internal class UniversalAfirmaRelayHandler(
         require(currentEpoch() == epoch)
         val reply = when (request.op) {
             RelayOperation.CHECK -> RelayReply(request.rid, REPLY_OK)
-            RelayOperation.GET -> when (val result = operations.poll(scope, request.id!!)) {
+            RelayOperation.GET -> when (val result = operations.poll(scope, request.id!!, request.servlet)) {
                 is AfirmaRelayStore.PollResult.Ready ->
                     RelayReply(request.rid, REPLY_READY, result.text)
                 AfirmaRelayStore.PollResult.Wait -> RelayReply(request.rid, REPLY_WAIT)
