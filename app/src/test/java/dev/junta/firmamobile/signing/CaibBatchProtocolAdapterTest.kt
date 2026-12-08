@@ -82,6 +82,48 @@ class CaibBatchProtocolAdapterTest {
         }
     }
 
+    @Test
+    fun failedCaibFactoryReturnsControlledFailureWithoutRetryOrRetainedSignature() {
+        checkFactoryFailure(2, byteArrayOf(10), syntheticIdentity().chain)
+    }
+
+    @Test
+    fun seededFactoryFailuresConsumeOnlyTheirOwnPhase() {
+        val random = kotlin.random.Random(278411)
+        val chain = syntheticIdentity().chain
+        repeat(20) {
+            checkFactoryFailure(random.nextInt(1, 3), random.nextBytes(random.nextInt(1, 65)), chain)
+        }
+    }
+
+    private fun checkFactoryFailure(failAt: Int, input: ByteArray, chain: List<java.security.cert.X509Certificate>) {
+        val transport = RecordingTransport(triData(input))
+        var attempts = 0
+        val adapter = CaibBatchProtocolAdapter(transportFactory = {
+            attempts++
+            check(attempts != failAt) { "Synthetic provider initialization failure" }
+            transport
+        })
+        request().use { request ->
+            val pre = adapter.prepare(request, chain)
+            if (failAt == 1) {
+                assertEquals(SigningErrorCode.PROTOCOL_FAILED, (pre as BatchProtocolPrepareResult.Failure).code)
+            } else {
+                (pre as BatchProtocolPrepareResult.Success).preSign.use { prepared ->
+                    val pk1 = input.copyOf()
+                    val result = adapter.complete(request, prepared, listOf(LocalSignature(pk1)))
+                    assertEquals(SigningErrorCode.PROTOCOL_FAILED, (result as BatchProtocolCompletionResult.Failure).code)
+                    assertTrue(pk1.all { it == 0.toByte() })
+                    assertEquals(0, prepared.inputCount)
+                    assertTrue(adapter.complete(request, prepared, listOf(LocalSignature(byteArrayOf(7))))
+                        is BatchProtocolCompletionResult.Failure)
+                }
+            }
+            assertEquals(failAt - 1, transport.calls.size)
+            assertEquals(failAt, attempts)
+        }
+    }
+
     private fun request(post: String = POST_URL) = NormalizedBatchSigningRequest(
         requestId = UUID.fromString("11111111-2222-4333-8444-555555555555"),
         protocolId = CaibBatchProtocolAdapter.ID,

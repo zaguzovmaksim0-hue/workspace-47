@@ -52,7 +52,7 @@ class NormalizedBatchSigningRequest internal constructor(
     val postSignerUrl: String,
     documents: List<NormalizedBatchSigningDocument>,
 ) : Closeable {
-    val documents: List<NormalizedBatchSigningDocument> = documents.toList()
+    val documents: List<NormalizedBatchSigningDocument> = Collections.unmodifiableList(ArrayList(documents))
     internal val cancellation = dev.junta.firmamobile.network.ProfileHttpCancellation()
     private var open = true
 
@@ -130,6 +130,7 @@ sealed interface BatchProtocolPrepareResult {
 
 class BatchProtocolResponse internal constructor(
     bytes: ByteArray,
+    internal val hasIncompleteDocuments: Boolean = false,
 ) : Closeable {
     private var ownedBytes: ByteArray? = bytes
 

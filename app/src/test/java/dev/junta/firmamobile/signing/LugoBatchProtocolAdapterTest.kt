@@ -295,7 +295,31 @@ class LugoBatchProtocolAdapterTest {
         }
     }
 
-    private fun request(postSignerUrl: String = POST_URL) = NormalizedBatchSigningRequest(
+    @Test
+    fun unsupportedDocumentIdIsAValidationFailureBeforeTheFirstRequest() {
+        assertRejectedIds(listOf("outside:contract"))
+    }
+
+    @Test
+    fun seededUnsupportedDocumentIdsNeverReachTheTransport() {
+        val random = kotlin.random.Random(912733)
+        assertRejectedIds(List(40) { "doc-" + random.nextInt() + listOf(":", "+", "/").random(random) })
+    }
+
+    private fun assertRejectedIds(ids: List<String>) {
+        val chain = syntheticIdentity().chain
+        val transport = RecordingTransport()
+        val adapter = LugoBatchProtocolAdapter(transportFactory = { transport })
+        ids.forEach { id ->
+            request(documentId = id).use { request ->
+                val failure = adapter.prepare(request, chain) as BatchProtocolPrepareResult.Failure
+                assertEquals(SigningErrorCode.INVALID_REQUEST, failure.code)
+            }
+        }
+        assertTrue(transport.calls.isEmpty())
+    }
+
+    private fun request(postSignerUrl: String = POST_URL, documentId: String = DOCUMENT_ID) = NormalizedBatchSigningRequest(
         requestId = UUID.fromString("11111111-2222-4333-8444-555555555555"),
         protocolId = LugoBatchProtocolAdapter.ID,
         context = SigningContext(
@@ -315,7 +339,7 @@ class LugoBatchProtocolAdapterTest {
         postSignerUrl = postSignerUrl,
         documents = listOf(
             NormalizedBatchSigningDocument(
-                id = DOCUMENT_ID,
+                id = documentId,
                 dataReference = HASH,
                 format = BatchSigningFormat.CADES,
                 suboperation = "sign",
