@@ -22,6 +22,7 @@ class BrowserFileChooser(
     )
     private var pending: Pending? = null
     private var pickerOutstanding = false
+    private val pickerBusy: Boolean get() = pickerOutstanding || pending != null
 
     fun open(
         view: WebView,
@@ -31,7 +32,7 @@ class BrowserFileChooser(
         // Do not replace a live picker: its eventual Activity result must never
         // be delivered to the callback of a newer document/request.
         val epoch = navigationEpoch()
-        if (pickerOutstanding || epoch !in 0L until Long.MAX_VALUE || !isCurrentView(view)) {
+        if (pickerBusy || epoch !in 0L until Long.MAX_VALUE || !isCurrentView(view)) {
             callback.onReceiveValue(null)
             return true
         }
@@ -59,15 +60,28 @@ class BrowserFileChooser(
     }
 
     fun deliver(resultCode: Int, data: Intent?) {
+        if (!pickerOutstanding) return
         pickerOutstanding = false
         val request = pending ?: return
-        pending = null
-        if (resultCode != Activity.RESULT_OK || !isCurrentView(request.owner) ||
-            navigationEpoch() != request.epoch
-        ) {
-            request.reply.onReceiveValue(null)
-            return
+        val selected = try {
+            if (resultCode == Activity.RESULT_OK && owns(request)) {
+                readableSelection(data, request.multiple)?.takeIf { owns(request) }
+            } else null
+        } catch (_: RuntimeException) {
+            // A stale provider or unparcelable Activity result must settle the callback.
+            null
         }
+        // cancel() may already have answered during validation (and opened a new picker).
+        if (pending === request) {
+            pending = null
+            request.reply.onReceiveValue(selected)
+        }
+    }
+
+    private fun owns(request: Pending): Boolean =
+        isCurrentView(request.owner) && navigationEpoch() == request.epoch && pending === request
+
+    private fun readableSelection(data: Intent?, multiple: Boolean): Array<Uri>? {
         var invalidSelection = false
         val uris = buildList {
             data?.data?.let(::add)
@@ -80,11 +94,11 @@ class BrowserFileChooser(
             }
         }.distinct()
         val valid = !invalidSelection && uris.isNotEmpty() && uris.size <= MAX_FILES &&
-            (request.multiple || uris.size == 1) && uris.all { uri ->
+            (multiple || uris.size == 1) && uris.all { uri ->
                 uri.scheme == "content" && !uri.authority.isNullOrBlank() &&
-                    uri.userInfo == null && runCatching { canRead(uri) }.getOrDefault(false)
+                    uri.userInfo == null && canRead(uri)
             }
-        request.reply.onReceiveValue(if (valid) uris.toTypedArray() else null)
+        return if (valid) uris.toTypedArray() else null
     }
 
     fun cancel() {

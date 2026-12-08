@@ -14,7 +14,7 @@ internal object ContactLinkPolicy {
     private val digits = Regex("""\+?[0-9]{3,15}""")
     private val local = Regex("""[A-Za-z0-9_+-]+(?:\.[A-Za-z0-9_+-]+)*""")
     private val domain = Regex("""[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?""")
-    private val subjectCharacters = Regex("""[\p{L}\p{M}\p{N} .,!:¿?¡()_+/-]*""")
+    private val subjectCharacters = Regex("""[\p{L}\p{M}\p{N} .,!:¿?¡()'’·_+/-]*""")
 
     class Contact(val uri: String, val destination: String, val subject: String? = null)
 
