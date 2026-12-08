@@ -312,8 +312,9 @@ class BrowserProfileSecurityRegressionTest {
         val reload = screen.substringAfter("fun reloadBrowser() {").substringBefore("Box(Modifier.fillMaxSize())")
         val change = screen.substringAfter("onChangeCertificate = {").substringBefore("onLockCertificate = {")
         val stop = screen.substringAfter("if (event == Lifecycle.Event.ON_STOP)").substringBefore("Lifecycle.Event.ON_START")
-        assertTrue("Hidden grant and UI preconfirmation both revoke", "client.clearPendingClientAuth()" in invalidation &&
-            "preconfirmedInPlaceClientAuthRef.set(null)" in invalidation)
+        assertTrue("Hidden grant and preconfirmation revoke through the same client",
+            "client.clearPendingClientAuth()" in invalidation)
+        assertFalse("No parallel UI preconfirmation authority", "preconfirmedInPlaceClientAuthRef" in screen)
         assertTrue("Only explicit epoch invalidation clears local grants", "if (nextUrl == null) clearHiddenClientAuth()" in advance)
         assertTrue("Abandon clears hidden grants", "clearHiddenClientAuth()" in abandon)
         assertTrue("Back invalidates before WebView navigation", back.indexOf("advanceNavigationEpoch()") in 0 until back.indexOf("webView?.goBack()"))
@@ -803,6 +804,18 @@ class BrowserSecurityRegressionTest {
             "A fresh WebView must never restore the dead renderer's history",
             "restoreOrLoad" in screenSource || "restoreState(" in screenSource,
         )
+    }
+
+    @Test
+    fun dedicatedDownloadCredentialReadsCheckLiveClientAndPhysicalOwner() {
+        val screen = projectSource(
+            "app/src/main/java/dev/junta/firmamobile/ui/BrowserScreen.kt",
+        )
+        val closure = screen.substringAfter("ClientTlsIdentity(host) {")
+            .substringBefore("} else null")
+        assertTrue("client.identityForDownload(webView).takeIf {" in closure)
+        assertTrue("isTopOwner(webView) && dedicatedClientRef.get() === client" in closure)
+        assertFalse("handler.identityForDownload()" in closure)
     }
 
     @Test

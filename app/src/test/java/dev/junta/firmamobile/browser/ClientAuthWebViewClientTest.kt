@@ -1,5 +1,7 @@
 package dev.junta.firmamobile.browser
 
+import dev.junta.firmamobile.certificate.certificateSelectionFingerprint
+
 import android.content.Context
 import android.net.Uri
 import android.net.http.SslError
@@ -12,6 +14,10 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import androidx.test.core.app.ApplicationProvider
 import dev.junta.firmamobile.afirma.AfirmaRequest
+import dev.junta.firmamobile.browser.download.ClientTlsIdentity
+import dev.junta.firmamobile.certificate.UnlockedIdentity
+import dev.junta.firmamobile.signing.freshSyntheticIdentity
+import java.net.URI
 import dev.junta.firmamobile.profile.BuiltInSiteProfiles
 import dev.junta.firmamobile.profile.ProfileId
 import dev.junta.firmamobile.signing.nonExportableSyntheticIdentity
@@ -80,7 +86,7 @@ class ClientAuthWebViewClientTest {
     fun proceededClientAuthCanDelegatePreferenceCleanupAcrossReturnNavigation() {
         val clears = AtomicInteger()
         val handler = ClientAuthRequestHandler(
-            grant = ClientAuthGrant(authorized(), 9L),
+            grant = ClientAuthGrant(authorized(), 9L, checkNotNull(certificateSelectionFingerprint(synthetic.identity))),
             identityProvider = { synthetic.identity },
             currentNavigationEpoch = { 9L },
             clearClientCertPreferences = { clears.incrementAndGet() },
@@ -95,6 +101,122 @@ class ClientAuthWebViewClientTest {
         assertTrue(handler.delegatePreferenceCleanup())
         handler.abandon()
         assertEquals(0, clears.get())
+    }
+
+    @Test
+    fun sslRevokesCapturedDownloadCredentialsButRetainsRendererRecovery() {
+        val epoch = AtomicInteger(40)
+        val callbacks = RecordingCallbacks {}
+        val client = veaClient(epoch, callbacks)
+        client.onPageStarted(webView, VEA_TARGET, null)
+        val request = RecordingRequest()
+        client.onReceivedClientCertRequest(webView, request)
+        assertEquals(1, request.proceeds)
+        assertEquals(synthetic.identity, client.identityForDownload(webView))
+
+        val captured = ClientTlsIdentity("ws235.juntadeandalucia.es") {
+            client.identityForDownload(webView)
+        }
+        assertTrue(captured.begin(URI(VEA_TARGET), "GET"))
+        val manager = checkNotNull(captured.keyManager())
+        val alias = checkNotNull(manager.chooseClientAlias(arrayOf("RSA"), null, null))
+        assertTrue(manager.getPrivateKey(alias) != null)
+
+        cancelSsl(client, webView)
+        assertEquals(null, client.identityForDownload(webView))
+        assertEquals(null, manager.getPrivateKey(alias))
+        assertEquals(null, manager.getCertificateChain(alias))
+        assertFalse(captured.isAuthorized())
+        assertTrue(client.onRenderProcessGone(webView, RecordingRenderProcessGoneDetail()))
+        assertEquals(1, callbacks.events.count { it == "renderer" })
+    }
+
+    @Test
+    fun permittedNavigationClosesHandshakesButPreservesDownloadUntilTerminalReturn() {
+        val terminal = "$VEA_AUTH_FACADE?token=synthetic-token&redirectUrl=synthetic"
+        val client = veaClient(
+            AtomicInteger(40), RecordingCallbacks {},
+            isTerminalReturnUrl = { it == terminal },
+        )
+        client.onPageStarted(webView, VEA_TARGET, null)
+        val first = RecordingRequest()
+        client.onReceivedClientCertRequest(webView, first)
+        assertEquals(1, first.proceeds)
+        client.onPageStarted(webView, "$VEA_API_RETURN?resCode=1", null)
+        val replay = RecordingRequest()
+        client.onReceivedClientCertRequest(webView, replay)
+        assertEquals(0, replay.proceeds)
+        assertEquals(1, replay.ignores)
+        assertEquals(synthetic.identity, client.identityForDownload(webView))
+        client.onPageStarted(webView, terminal, null)
+        assertEquals(null, client.identityForDownload(webView))
+    }
+
+    @Test
+    fun seededDownloadGrantFollowsLiveOwnerAndSuccessfulHandshake() {
+        val random = Random(0xB0103)
+        val swapped = freshSyntheticIdentity()
+        val terminal = "$VEA_AUTH_FACADE?token=synthetic-token&redirectUrl=synthetic"
+        repeat(64) { sequence ->
+            var selected = synthetic.identity
+            var owned = true
+            var handshakeOpen = true
+            var downloadGranted = false
+            val client = veaClient(
+                AtomicInteger(40), RecordingCallbacks {},
+                isTerminalReturnUrl = { it == terminal },
+                isActiveWebView = { owned },
+                identityProvider = { selected },
+            )
+            client.onPageStarted(webView, VEA_TARGET, null)
+            val events = List(12) { random.nextInt(7) }
+            // Exercise both successful initial handshakes and pre-proceed revocation.
+            val trace = if (sequence % 2 == 0) listOf(0) + events else events
+            trace.forEachIndexed { index, event ->
+                when (event) {
+                    0 -> {
+                        val request = RecordingRequest()
+                        client.onReceivedClientCertRequest(webView, request)
+                        val success = handshakeOpen && owned && selected === synthetic.identity
+                        assertEquals(if (success) 1 else 0, request.proceeds)
+                        if (success) downloadGranted = true
+                        handshakeOpen = false
+                    }
+                    1 -> {
+                        client.onPageStarted(webView, "$VEA_API_RETURN?resCode=1", null)
+                        handshakeOpen = false
+                    }
+                    2 -> {
+                        cancelSsl(client, webView)
+                        handshakeOpen = false
+                        downloadGranted = false
+                    }
+                    3 -> {
+                        client.abandon()
+                        handshakeOpen = false
+                        downloadGranted = false
+                    }
+                    4 -> {
+                        owned = false
+                        handshakeOpen = false
+                        downloadGranted = false
+                    }
+                    5 -> selected = if (selected === synthetic.identity) swapped else synthetic.identity
+                    6 -> {
+                        client.onPageStarted(webView, terminal, null)
+                        handshakeOpen = false
+                        downloadGranted = false
+                    }
+                }
+                val expected = downloadGranted && owned && selected === synthetic.identity
+                assertEquals(
+                    "sequence=$sequence index=$index event=$event",
+                    expected,
+                    client.identityForDownload(webView) != null,
+                )
+            }
+        }
+        shadowOf(Looper.getMainLooper()).idle()
     }
 
     @Test
@@ -756,7 +878,7 @@ class ClientAuthWebViewClientTest {
     fun veaInPlaceContinuationStillRequiresProceededSessionAndExactLinkedParameters() {
         val authorized = veaAuthorized()
         val handler = ClientAuthRequestHandler(
-            grant = ClientAuthGrant(authorized, 21),
+            grant = ClientAuthGrant(authorized, 21, checkNotNull(certificateSelectionFingerprint(synthetic.identity))),
             identityProvider = { synthetic.identity },
             currentNavigationEpoch = { 21 },
             clearClientCertPreferences = {},
@@ -937,7 +1059,7 @@ class ClientAuthWebViewClientTest {
         epoch: Long,
         callbacks: BrowserNavigationCallbacks = RecordingCallbacks {},
     ): ClientAuthWebViewClient {
-        val grant = ClientAuthGrant(authorized(), epoch)
+        val grant = ClientAuthGrant(authorized(), epoch, checkNotNull(certificateSelectionFingerprint(synthetic.identity)))
         val handler = ClientAuthRequestHandler(
             grant = grant,
             identityProvider = { synthetic.identity },
@@ -990,12 +1112,13 @@ class ClientAuthWebViewClientTest {
         onTerminalReturnUrl: (String) -> Unit = {},
         owner: WebView = webView,
         isActiveWebView: (WebView) -> Boolean = { true },
+        identityProvider: () -> UnlockedIdentity? = { synthetic.identity },
     ): ClientAuthWebViewClient {
         val authorized = veaAuthorized()
-        val grant = ClientAuthGrant(authorized, epoch.get().toLong())
+        val grant = ClientAuthGrant(authorized, epoch.get().toLong(), checkNotNull(certificateSelectionFingerprint(synthetic.identity)))
         val handler = ClientAuthRequestHandler(
             grant = grant,
-            identityProvider = { synthetic.identity },
+            identityProvider = identityProvider,
             currentNavigationEpoch = { epoch.get().toLong() },
             clearClientCertPreferences = { clears.incrementAndGet() },
             clock = clock,
@@ -1037,7 +1160,7 @@ class ClientAuthWebViewClientTest {
                 VALLADOLID_PROFILE, VALLADOLID_SOURCE, VALLADOLID_TARGET, 5, true,
             ),
         )
-        val grant = ClientAuthGrant(authorized, epoch.get().toLong())
+        val grant = ClientAuthGrant(authorized, epoch.get().toLong(), checkNotNull(certificateSelectionFingerprint(synthetic.identity)))
         val handler = ClientAuthRequestHandler(
             grant = grant,
             identityProvider = { synthetic.identity },
@@ -1058,7 +1181,7 @@ class ClientAuthWebViewClientTest {
         authorized: AuthorizedClientAuthTarget = authorized(),
         owner: WebView = webView,
     ): ClientAuthWebViewClient {
-        val grant = ClientAuthGrant(authorized, epoch.get().toLong())
+        val grant = ClientAuthGrant(authorized, epoch.get().toLong(), checkNotNull(certificateSelectionFingerprint(synthetic.identity)))
         val handler = ClientAuthRequestHandler(
             grant = grant,
             identityProvider = { synthetic.identity },

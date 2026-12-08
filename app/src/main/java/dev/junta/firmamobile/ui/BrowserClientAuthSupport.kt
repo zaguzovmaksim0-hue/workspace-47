@@ -102,7 +102,6 @@ import dev.junta.firmamobile.browser.XuntaCertificateSelectionBridgeAdapter
 import dev.junta.firmamobile.browser.WebMessageBridgeAttachment
 import dev.junta.firmamobile.browser.WebViewProfileCapabilities
 import dev.junta.firmamobile.network.JuntaOriginPolicy
-import dev.junta.firmamobile.certificate.UnlockedIdentity
 import dev.junta.firmamobile.profile.BuiltInSiteProfiles
 import dev.junta.firmamobile.profile.ClientAuthPolicy
 import dev.junta.firmamobile.profile.ClientAuthTransitionMode
@@ -118,10 +117,8 @@ import dev.junta.firmamobile.signing.SigningReplySink
 import dev.junta.firmamobile.signing.SigningUiState
 import java.util.UUID
 import java.net.URI
-import java.security.MessageDigest
 import java.security.cert.X509Certificate
 import java.time.Instant
-import java.util.Base64
 import java.util.Date
 import java.util.concurrent.atomic.AtomicReference
 
@@ -145,20 +142,6 @@ internal data class PendingInPlaceClientAuthChallenge(
     val request: ClientCertRequest,
     val navigationEpoch: Long,
 )
-
-internal fun certificateSelectionFingerprint(identity: UnlockedIdentity): String? = runCatching {
-    val certificateDer = identity.certificate.encoded
-    try {
-        val digest = MessageDigest.getInstance("SHA-256").digest(certificateDer)
-        try {
-            Base64.getEncoder().encodeToString(digest)
-        } finally {
-            digest.fill(0)
-        }
-    } finally {
-        certificateDer.fill(0)
-    }
-}.getOrNull()
 
 internal fun shouldUseConfirmedInPlaceClientAuth(policy: ClientAuthPolicy): Boolean =
     policy.transitionMode in setOf(

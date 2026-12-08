@@ -5,6 +5,10 @@ import dev.junta.firmamobile.profile.BuiltInSiteProfiles
 import dev.junta.firmamobile.profile.BuildTrustPolicy
 import dev.junta.firmamobile.profile.ProfileId
 import dev.junta.firmamobile.certificate.UnlockedIdentity
+import dev.junta.firmamobile.certificate.certificateSelectionFingerprint
+import dev.junta.firmamobile.certificate.matchesCertificateFingerprint
+import dev.junta.firmamobile.signing.freshSyntheticIdentity
+import dev.junta.firmamobile.signing.syntheticEcIdentity
 import dev.junta.firmamobile.signing.issuedSyntheticIdentity
 import dev.junta.firmamobile.signing.nonExportableSyntheticIdentity
 import java.security.Principal
@@ -52,7 +56,7 @@ class ClientAuthRequestHandlerTest {
                 authorizer.observeTopLevelNavigation(ProfileId(id), source, target, 4, true),
             )
             fun handler(epoch: Long) = ClientAuthRequestHandler(
-                grant = ClientAuthGrant(authorized, 4),
+                grant = ClientAuthGrant(authorized, 4, checkNotNull(certificateSelectionFingerprint(identity))),
                 identityProvider = { identity },
                 currentNavigationEpoch = { epoch },
                 clearClientCertPreferences = {},
@@ -255,7 +259,7 @@ class ClientAuthRequestHandlerTest {
         val diagnostics = mutableListOf<ClientAuthRequestDiagnostic>()
         val request = RecordingRequest(keyTypes = arrayOf("UNRECOGNIZED_BY_LOCAL_POLICY"))
         ClientAuthRequestHandler(
-            grant = ClientAuthGrant(authorized, 43),
+            grant = ClientAuthGrant(authorized, 43, checkNotNull(certificateSelectionFingerprint(identity))),
             identityProvider = { identity },
             currentNavigationEpoch = { 43 },
             clearClientCertPreferences = {},
@@ -285,7 +289,7 @@ class ClientAuthRequestHandlerTest {
             lifetimeNanos = Duration.ofSeconds(policy.grantTtlSeconds.toLong()).toNanos(),
         )
         val firstHandler = ClientAuthRequestHandler(
-            grant = ClientAuthGrant(authorized, 43),
+            grant = ClientAuthGrant(authorized, 43, checkNotNull(certificateSelectionFingerprint(identity))),
             identityProvider = { identity },
             currentNavigationEpoch = { 43 },
             clearClientCertPreferences = {},
@@ -312,6 +316,7 @@ class ClientAuthRequestHandlerTest {
             grant = ClientAuthGrant(
                 continued,
                 43,
+                firstHandler.expectedCertificateFingerprint,
             ),
             identityProvider = { identity },
             currentNavigationEpoch = { 43 },
@@ -334,7 +339,7 @@ class ClientAuthRequestHandlerTest {
         val refreshed = old.refreshedAfterUserConfirmation(localMonotonic.nowNanos())
         val diagnostics = mutableListOf<ClientAuthRequestDiagnostic>()
         val handler = ClientAuthRequestHandler(
-            grant = ClientAuthGrant(refreshed, 44),
+            grant = ClientAuthGrant(refreshed, 44, checkNotNull(certificateSelectionFingerprint(identity))),
             identityProvider = { identity },
             currentNavigationEpoch = { 44 },
             clearClientCertPreferences = {},
@@ -363,6 +368,7 @@ class ClientAuthRequestHandlerTest {
         val grant = ClientAuthGrant(
             shortTtlAuthorized(monotonic = localMonotonic, ttlSeconds = 1),
             13,
+            checkNotNull(certificateSelectionFingerprint(identity)),
         )
         val clears = AtomicInteger()
         val handler = ClientAuthRequestHandler(
@@ -393,6 +399,8 @@ class ClientAuthRequestHandlerTest {
 
         handler.handle(request)
         assertEquals(1, clears.get())
+        assertFalse(handler.hasProceeded())
+        assertEquals(null, handler.identityForDownload())
 
         handler.abandon()
 
@@ -407,7 +415,7 @@ class ClientAuthRequestHandlerTest {
         val resume = CountDownLatch(1)
         val clears = AtomicInteger()
         val handler = ClientAuthRequestHandler(
-            grant = ClientAuthGrant(authorized(monotonic), 20),
+            grant = ClientAuthGrant(authorized(monotonic), 20, checkNotNull(certificateSelectionFingerprint(identity))),
             identityProvider = {
                 entered.countDown()
                 check(resume.await(5, TimeUnit.SECONDS))
@@ -452,7 +460,7 @@ class ClientAuthRequestHandlerTest {
 
         val missingClears = AtomicInteger()
         val missing = ClientAuthRequestHandler(
-            grant = ClientAuthGrant(authorized(monotonic), 21),
+            grant = ClientAuthGrant(authorized(monotonic), 21, checkNotNull(certificateSelectionFingerprint(identity))),
             identityProvider = { null },
             currentNavigationEpoch = { 21 },
             clearClientCertPreferences = { missingClears.incrementAndGet() },
@@ -464,6 +472,148 @@ class ClientAuthRequestHandlerTest {
         missing.abandon()
         assertEquals(1, missingRequest.ignores)
         assertEquals(1, missingClears.get())
+    }
+
+    @Test
+    fun sameOwnerDifferentDerAndLateUnavailableIdentityNeverProceed() {
+        val swapped = freshSyntheticIdentity()
+        assertNotEquals(certificateSelectionFingerprint(identity), certificateSelectionFingerprint(swapped))
+        val sameOwner = swapped.withPrivateKey { key ->
+            UnlockedIdentity(key, swapped.certificate, swapped.chain, identity.summary)
+        }
+        val fingerprint = checkNotNull(certificateSelectionFingerprint(identity))
+        val random = kotlin.random.Random(674)
+        repeat(24) {
+            val lateIdentity = if (random.nextBoolean()) sameOwner else null
+            var reads = 0
+            val request = RecordingRequest()
+            val handler = ClientAuthRequestHandler(
+                grant = ClientAuthGrant(authorized(monotonic), 21, fingerprint),
+                identityProvider = { if (reads++ == 0) identity else lateIdentity },
+                currentNavigationEpoch = { 21 },
+                clearClientCertPreferences = {},
+                clock = clock,
+                monotonicNanos = monotonic::nowNanos,
+            )
+            handler.handle(request)
+            assertEquals(0, request.proceeds)
+            assertEquals(1, request.ignores)
+            assertFalse(matchesCertificateFingerprint(lateIdentity, fingerprint))
+        }
+        assertTrue(matchesCertificateFingerprint(identity, fingerprint))
+    }
+
+    @Test
+    fun confirmedFingerprintRejectsAlreadySwappedIdentity() {
+        val swapped = freshSyntheticIdentity()
+        val request = RecordingRequest()
+        ClientAuthRequestHandler(
+            grant = ClientAuthGrant(authorized(monotonic), 21, checkNotNull(certificateSelectionFingerprint(identity))),
+            identityProvider = { swapped },
+            currentNavigationEpoch = { 21 },
+            clearClientCertPreferences = {},
+            clock = clock,
+            monotonicNanos = monotonic::nowNanos,
+        ).handle(request)
+        assertEquals(0, request.proceeds)
+        assertEquals(1, request.ignores)
+    }
+
+    @Test
+    fun matchingFingerprintPreservesRsaAndAllSupportedEcCurves() {
+        val identities = listOf(identity) + listOf("secp256r1", "secp384r1", "secp521r1").map(::syntheticEcIdentity)
+        for (candidate in identities) {
+            val target = authorizedAeat(monotonic)
+            val request = RecordingRequest(
+                host = target.target.host,
+                keyTypes = arrayOf(candidate.certificate.publicKey.algorithm),
+                principals = arrayOf(candidate.certificate.issuerX500Principal),
+            )
+            val handler = ClientAuthRequestHandler(
+                grant = ClientAuthGrant(target, 21, checkNotNull(certificateSelectionFingerprint(candidate))),
+                identityProvider = { candidate },
+                currentNavigationEpoch = { 21 },
+                clearClientCertPreferences = {},
+                clock = Clock.fixed(candidate.summary.validFrom.plusSeconds(60), ZoneOffset.UTC),
+                monotonicNanos = monotonic::nowNanos,
+            )
+            handler.handle(request)
+            assertEquals(candidate.certificate.publicKey.algorithm, 1, request.proceeds)
+            assertEquals(0, request.ignores)
+        }
+    }
+
+    @Test
+    fun downloadAuthorizationRequiresSuccessfulProceedAndNeverSurvivesAbandon() {
+        var reads = 0
+        val handler = ClientAuthRequestHandler(
+            grant = ClientAuthGrant(authorized(), 9, checkNotNull(certificateSelectionFingerprint(identity))),
+            identityProvider = { reads++; identity },
+            currentNavigationEpoch = { 9 },
+            clearClientCertPreferences = {},
+            clock = clock,
+            monotonicNanos = monotonic::nowNanos,
+        )
+        assertEquals(null, handler.identityForDownload())
+        assertEquals(0, reads)
+        handler.handle(RecordingRequest())
+        assertTrue(handler.hasProceeded())
+        assertEquals(identity, handler.identityForDownload())
+        handler.abandon()
+        val before = reads
+        assertTrue(handler.hasProceeded())
+        assertEquals(null, handler.identityForDownload())
+        assertEquals(before, reads)
+    }
+
+    @Test
+    fun abandonmentDuringDownloadIdentityReadFailsClosed() {
+        lateinit var handler: ClientAuthRequestHandler
+        var revokeOnRead = false
+        handler = ClientAuthRequestHandler(
+            grant = ClientAuthGrant(authorized(), 9, checkNotNull(certificateSelectionFingerprint(identity))),
+            identityProvider = {
+                if (revokeOnRead) handler.abandon()
+                identity
+            },
+            currentNavigationEpoch = { 9 },
+            clearClientCertPreferences = {},
+            clock = clock,
+            monotonicNanos = monotonic::nowNanos,
+        )
+        handler.handle(RecordingRequest())
+        assertTrue(handler.hasProceeded())
+        revokeOnRead = true
+        assertEquals(null, handler.identityForDownload())
+        assertEquals(null, handler.identityForDownload())
+    }
+
+    @Test
+    fun downloadIdentityRemainsBoundToConfirmedLeaf() {
+        val swapped = syntheticEcIdentity("secp256r1")
+        var selected: UnlockedIdentity? = identity
+        val target = authorizedAeat(monotonic)
+        val handler = ClientAuthRequestHandler(
+            grant = ClientAuthGrant(target, 21, checkNotNull(certificateSelectionFingerprint(identity))),
+            identityProvider = { selected },
+            currentNavigationEpoch = { 21 },
+            clearClientCertPreferences = {},
+            clock = clock,
+            monotonicNanos = monotonic::nowNanos,
+        )
+        val request = RecordingRequest(host = target.target.host, principals = arrayOf(identity.certificate.issuerX500Principal))
+        handler.handle(request)
+        assertEquals(1, request.proceeds)
+        val random = kotlin.random.Random(67403)
+        repeat(30) {
+            val choice = random.nextInt(3)
+            selected = when (choice) {
+                0 -> identity
+                1 -> swapped
+                else -> null
+            }
+            assertEquals(choice == 0, handler.identityForDownload() != null)
+        }
     }
 
     private fun shortTtlAuthorized(
@@ -493,7 +643,7 @@ class ClientAuthRequestHandlerTest {
         currentEpoch: () -> Long = { epoch },
         clears: AtomicInteger = AtomicInteger(),
     ) = ClientAuthRequestHandler(
-        grant = ClientAuthGrant(authorizedValladolid(), epoch),
+        grant = ClientAuthGrant(authorizedValladolid(), epoch, checkNotNull(certificateSelectionFingerprint(identity))),
         identityProvider = { identity },
         currentNavigationEpoch = currentEpoch,
         clearClientCertPreferences = { clears.incrementAndGet() },
@@ -522,7 +672,7 @@ class ClientAuthRequestHandlerTest {
         identity: UnlockedIdentity = this.identity,
         monotonic: MutableMonotonicClock = this.monotonic,
     ) = ClientAuthRequestHandler(
-        grant = ClientAuthGrant(authorizedAeat(monotonic), epoch),
+        grant = ClientAuthGrant(authorizedAeat(monotonic), epoch, checkNotNull(certificateSelectionFingerprint(identity))),
         identityProvider = { identity },
         currentNavigationEpoch = currentEpoch,
         clearClientCertPreferences = { clears.incrementAndGet() },
@@ -553,7 +703,7 @@ class ClientAuthRequestHandlerTest {
         clock: Clock = this.clock,
         monotonic: MutableMonotonicClock = this.monotonic,
     ) = ClientAuthRequestHandler(
-        grant = ClientAuthGrant(authorized(monotonic), epoch),
+        grant = ClientAuthGrant(authorized(monotonic), epoch, checkNotNull(certificateSelectionFingerprint(identity))),
         identityProvider = { identity },
         currentNavigationEpoch = currentEpoch,
         clearClientCertPreferences = { clears.incrementAndGet() },

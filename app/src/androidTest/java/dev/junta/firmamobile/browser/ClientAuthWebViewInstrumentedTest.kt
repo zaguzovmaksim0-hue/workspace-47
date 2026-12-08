@@ -139,7 +139,7 @@ class ClientAuthWebViewInstrumentedTest {
         val authorized = checkNotNull(
             authorizer.observeTopLevelNavigation(PROFILE, SOURCE, TARGET, 5, true),
         )
-        return ClientAuthGrant(authorized, navigationEpoch = 6)
+        return ClientAuthGrant(authorized, navigationEpoch = 6, expectedCertificateFingerprint = FIXTURE_CERTIFICATE_FINGERPRINT)
     }
 
     private fun requestHandler(
@@ -219,3 +219,6 @@ class ClientAuthWebViewInstrumentedTest {
                 "Sm92ZW4vc2VydmxldC9SZXR1cm5BdXRoZW50aWNhdGlvblNlcnZsZXQ%3D"
     }
 }
+
+// SHA-256 of bundled fnmt_ac_componentes_informaticos.cer (DER); no key is used by this fixture.
+private const val FIXTURE_CERTIFICATE_FINGERPRINT = "8DhCHwfyDWOiDTaR5aF4q4RZ6+VwwWR7dpBVTvI4dqs="

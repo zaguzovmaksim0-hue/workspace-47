@@ -821,7 +821,7 @@ class JuntaWebViewClientTest {
             clientAuthAuthorizer = ClientAuthNavigationAuthorizer(BuiltInSiteProfiles.qaRegistry),
             activeProfileId = { profileId },
             currentNavigationEpoch = { 200L },
-            onInPlaceClientAuthChallenge = { authorized, request, _ ->
+            onInPlaceClientAuthChallenge = { authorized, request, _, _ ->
                 captured = authorized
                 capturedRequest = request
             },
@@ -850,7 +850,7 @@ class JuntaWebViewClientTest {
             clientAuthAuthorizer = ClientAuthNavigationAuthorizer(BuiltInSiteProfiles.qaRegistry),
             activeProfileId = { profileId },
             currentNavigationEpoch = { 205L },
-            onInPlaceClientAuthChallenge = { authorized, request, _ ->
+            onInPlaceClientAuthChallenge = { authorized, request, _, _ ->
                 captured = authorized
                 capturedRequest = request
             },
@@ -881,7 +881,7 @@ class JuntaWebViewClientTest {
             clientAuthAuthorizer = ClientAuthNavigationAuthorizer(BuiltInSiteProfiles.qaRegistry, lateClock),
             activeProfileId = { profileId },
             currentNavigationEpoch = { 206L },
-            onInPlaceClientAuthChallenge = { _, _, _ -> inPlaceCalls++ },
+            onInPlaceClientAuthChallenge = { _, _, _, _ -> inPlaceCalls++ },
             onInteractiveClientAuthChallenge = { _, _ -> interactiveCalls++ },
         )
 
@@ -919,7 +919,7 @@ class JuntaWebViewClientTest {
             clientAuthAuthorizer = ClientAuthNavigationAuthorizer(BuiltInSiteProfiles.qaRegistry),
             activeProfileId = { profileId },
             currentNavigationEpoch = { 207L },
-            onInPlaceClientAuthChallenge = { authorized, request, _ ->
+            onInPlaceClientAuthChallenge = { authorized, request, _, _ ->
                 captured = authorized
                 capturedRequest = request
             },
@@ -963,7 +963,7 @@ class JuntaWebViewClientTest {
             activeProfileId = { profileId },
             currentPageUrl = { currentUrl },
             currentNavigationEpoch = { 208L },
-            onInPlaceClientAuthChallenge = { authorized, request, _ ->
+            onInPlaceClientAuthChallenge = { authorized, request, _, _ ->
                 captured = authorized
                 capturedRequest = request
             },
@@ -1014,7 +1014,7 @@ class JuntaWebViewClientTest {
                 activeProfileId = { profile },
                 currentNavigationEpoch = { 200L },
                 onClientAuthTarget = { authorized, _ -> fresh.add(authorized) },
-                onInPlaceClientAuthChallenge = { authorized, _, _ -> challenges.add(authorized) },
+                onInPlaceClientAuthChallenge = { authorized, _, _, _ -> challenges.add(authorized) },
             )
             client.onPageStarted(webView, source, null)
             assertFalse(client.shouldOverrideUrlLoading(webView, redirectRequest(target, "POST")))
@@ -1044,7 +1044,7 @@ class JuntaWebViewClientTest {
                 clientAuthAuthorizer = ClientAuthNavigationAuthorizer(BuiltInSiteProfiles.qaRegistry),
                 activeProfileId = { profileId },
                 currentNavigationEpoch = { 206L + index },
-                onInPlaceClientAuthChallenge = { _, _, _ -> callbackCount++ },
+                onInPlaceClientAuthChallenge = { _, _, _, _ -> callbackCount++ },
             )
             malagaClient.onPageStarted(webView, MALAGA_CLAVE_SERVICE_REDIRECT, null)
             assertNull(malagaClient.shouldInterceptRequest(webView, request(target, method = method)))
@@ -1073,7 +1073,7 @@ class JuntaWebViewClientTest {
                 clientAuthAuthorizer = ClientAuthNavigationAuthorizer(BuiltInSiteProfiles.qaRegistry),
                 activeProfileId = { profileId },
                 currentNavigationEpoch = { 210L + index },
-                onInPlaceClientAuthChallenge = { _, _, _ -> callbackCount++ },
+                onInPlaceClientAuthChallenge = { _, _, _, _ -> callbackCount++ },
             )
             tarragonaClient.onPageStarted(webView, TARRAGONA_VALID_SOURCE, null)
             assertNull(tarragonaClient.shouldInterceptRequest(webView, request(target, method = method)))
@@ -1590,13 +1590,14 @@ class JuntaWebViewClientTest {
             clientAuthAuthorizer = ClientAuthNavigationAuthorizer(BuiltInSiteProfiles.qaRegistry),
             activeProfileId = { profileId },
             currentNavigationEpoch = { epoch },
-            onInPlaceClientAuthChallenge = { authorized, _, _ ->
+            onInPlaceClientAuthChallenge = { authorized, _, _, fingerprint ->
+                assertEquals(FIXTURE_CERTIFICATE_FINGERPRINT, fingerprint)
                 assertEquals(confirmed.profileId, authorized.profileId)
                 assertEquals(confirmed.source, authorized.source)
                 challengeCount++
             },
         )
-        assertTrue(inPlaceClient.armConfirmedInPlaceClientAuth(confirmed, epoch))
+        assertTrue(inPlaceClient.armConfirmedInPlaceClientAuth(confirmed, epoch, FIXTURE_CERTIFICATE_FINGERPRINT))
 
         // Chromium may observe the main-frame request before onPageStarted. The
         // exact source start must rebind the preconfirmed state to the new epoch.
@@ -1640,10 +1641,10 @@ class JuntaWebViewClientTest {
             clientAuthAuthorizer = ClientAuthNavigationAuthorizer(BuiltInSiteProfiles.qaRegistry),
             activeProfileId = { profileId },
             currentNavigationEpoch = { epoch },
-            onInPlaceClientAuthChallenge = { authorized, _, _ -> challenge = authorized },
+            onInPlaceClientAuthChallenge = { authorized, _, _, _ -> challenge = authorized },
         )
 
-        assertTrue(inPlaceClient.armConfirmedInPlaceClientAuth(confirmed, epoch))
+        assertTrue(inPlaceClient.armConfirmedInPlaceClientAuth(confirmed, epoch, FIXTURE_CERTIFICATE_FINGERPRINT))
         inPlaceClient.shouldInterceptRequest(webView, request(source))
         inPlaceClient.onPageStarted(webView, source, null)
         val refreshedTarget = target
@@ -1673,13 +1674,14 @@ class JuntaWebViewClientTest {
             clientAuthAuthorizer = ClientAuthNavigationAuthorizer(BuiltInSiteProfiles.qaRegistry),
             activeProfileId = { profileId },
             currentNavigationEpoch = { 70L },
-            onPreconfirmedClientAuthNetworkTimeout = { authorized, _ ->
+            onPreconfirmedClientAuthNetworkTimeout = { authorized, _, fingerprint ->
+                assertEquals(FIXTURE_CERTIFICATE_FINGERPRINT, fingerprint)
                 retryTarget = authorized
                 retryCount++
                 true
             },
         )
-        assertTrue(inPlaceClient.armConfirmedInPlaceClientAuth(confirmed, 70L))
+        assertTrue(inPlaceClient.armConfirmedInPlaceClientAuth(confirmed, 70L, FIXTURE_CERTIFICATE_FINGERPRINT))
         inPlaceClient.shouldInterceptRequest(webView, request(source))
         inPlaceClient.onPageStarted(webView, source, null)
         val refreshedTarget = carneJovenTargetUrl(
@@ -1790,11 +1792,11 @@ class JuntaWebViewClientTest {
             navigationPolicy = JuntaNavigationPolicy(profile, BuiltInSiteProfiles.qaRegistry),
             activeProfileId = { profile },
             currentNavigationEpoch = { 70L },
-            onInPlaceClientAuthChallenge = { _, _, _ -> challenges++ },
-            onPreconfirmedClientAuthNetworkTimeout = { _, _ -> retries++; true },
+            onInPlaceClientAuthChallenge = { _, _, _, _ -> challenges++ },
+            onPreconfirmedClientAuthNetworkTimeout = { _, _, _ -> retries++; true },
         )
         val target = carneJovenTargetUrl()
-        assertTrue(client.armConfirmedInPlaceClientAuth(confirmed, 70L))
+        assertTrue(client.armConfirmedInPlaceClientAuth(confirmed, 70L, FIXTURE_CERTIFICATE_FINGERPRINT))
         client.shouldInterceptRequest(webView, request(CARNE_JOVEN_SOURCE))
         client.onPageStarted(webView, CARNE_JOVEN_SOURCE, null)
 
@@ -1834,9 +1836,9 @@ class JuntaWebViewClientTest {
             currentNavigationEpoch = { 70L },
             resolveConfirmedClientAuthContinuationUrl = {
                 resolutions++
-                confirmed.takeIf { target -> it == target.target.toASCIIString() }
+                confirmed.takeIf { target -> it == target.target.toASCIIString() }?.let { it to FIXTURE_CERTIFICATE_FINGERPRINT }
             },
-            onInPlaceClientAuthChallenge = { _, _, _ -> challenges++ },
+            onInPlaceClientAuthChallenge = { _, _, _, _ -> challenges++ },
         )
         val target = veaClusterContinuationUrl()
         for (method in listOf("POST", "HEAD", "PATCH")) {
@@ -1866,12 +1868,12 @@ class JuntaWebViewClientTest {
             clientAuthAuthorizer = ClientAuthNavigationAuthorizer(BuiltInSiteProfiles.qaRegistry),
             activeProfileId = { profileId },
             currentNavigationEpoch = { 70L },
-            onPreconfirmedClientAuthNetworkTimeout = { _, _ ->
+            onPreconfirmedClientAuthNetworkTimeout = { _, _, _ ->
                 retryCount++
                 true
             },
         )
-        assertTrue(inPlaceClient.armConfirmedInPlaceClientAuth(confirmed, 70L))
+        assertTrue(inPlaceClient.armConfirmedInPlaceClientAuth(confirmed, 70L, FIXTURE_CERTIFICATE_FINGERPRINT))
         inPlaceClient.shouldInterceptRequest(webView, request(CARNE_JOVEN_SOURCE))
         inPlaceClient.onPageStarted(webView, CARNE_JOVEN_SOURCE, null)
         val target = carneJovenTargetUrl(
@@ -1907,12 +1909,12 @@ class JuntaWebViewClientTest {
             clientAuthAuthorizer = ClientAuthNavigationAuthorizer(BuiltInSiteProfiles.qaRegistry),
             activeProfileId = { profileId },
             currentNavigationEpoch = { 70L },
-            onPreconfirmedClientAuthNetworkTimeout = { _, _ ->
+            onPreconfirmedClientAuthNetworkTimeout = { _, _, _ ->
                 retryCount++
                 true
             },
         )
-        assertTrue(inPlaceClient.armConfirmedInPlaceClientAuth(confirmed, 70L))
+        assertTrue(inPlaceClient.armConfirmedInPlaceClientAuth(confirmed, 70L, FIXTURE_CERTIFICATE_FINGERPRINT))
         inPlaceClient.shouldInterceptRequest(webView, request(CARNE_JOVEN_SOURCE))
         inPlaceClient.onPageStarted(webView, CARNE_JOVEN_SOURCE, null)
         val target = carneJovenTargetUrl(
@@ -1949,13 +1951,13 @@ class JuntaWebViewClientTest {
             clientAuthAuthorizer = ClientAuthNavigationAuthorizer(BuiltInSiteProfiles.qaRegistry),
             activeProfileId = { profileId },
             currentNavigationEpoch = { 70L },
-            onPreconfirmedClientAuthNetworkTimeout = { _, _ ->
+            onPreconfirmedClientAuthNetworkTimeout = { _, _, _ ->
                 retryCount++
                 true
             },
-            onInPlaceClientAuthChallenge = { _, _, _ -> challengeCount++ },
+            onInPlaceClientAuthChallenge = { _, _, _, _ -> challengeCount++ },
         )
-        assertTrue(inPlaceClient.armConfirmedInPlaceClientAuth(confirmed, 70L))
+        assertTrue(inPlaceClient.armConfirmedInPlaceClientAuth(confirmed, 70L, FIXTURE_CERTIFICATE_FINGERPRINT))
         inPlaceClient.shouldInterceptRequest(webView, request(CARNE_JOVEN_SOURCE))
         inPlaceClient.onPageStarted(webView, CARNE_JOVEN_SOURCE, null)
         val target = carneJovenTargetUrl(
@@ -1990,12 +1992,12 @@ class JuntaWebViewClientTest {
             clientAuthAuthorizer = ClientAuthNavigationAuthorizer(BuiltInSiteProfiles.qaRegistry),
             activeProfileId = { profileId },
             currentNavigationEpoch = { 70L },
-            onPreconfirmedClientAuthNetworkTimeout = { _, _ ->
+            onPreconfirmedClientAuthNetworkTimeout = { _, _, _ ->
                 retryCount++
                 true
             },
         )
-        assertTrue(inPlaceClient.armConfirmedInPlaceClientAuth(confirmed, 70L))
+        assertTrue(inPlaceClient.armConfirmedInPlaceClientAuth(confirmed, 70L, FIXTURE_CERTIFICATE_FINGERPRINT))
         inPlaceClient.shouldInterceptRequest(webView, request(CARNE_JOVEN_SOURCE))
         inPlaceClient.onPageStarted(webView, CARNE_JOVEN_SOURCE, null)
         val target = carneJovenTargetUrl(
@@ -2060,9 +2062,9 @@ class JuntaWebViewClientTest {
             clientAuthAuthorizer = ClientAuthNavigationAuthorizer(BuiltInSiteProfiles.qaRegistry),
             activeProfileId = { profileId },
             currentNavigationEpoch = { epoch },
-            onInPlaceClientAuthChallenge = { _, _, _ -> challengeCount++ },
+            onInPlaceClientAuthChallenge = { _, _, _, _ -> challengeCount++ },
         )
-        assertTrue(inPlaceClient.armConfirmedInPlaceClientAuth(confirmed, epoch))
+        assertTrue(inPlaceClient.armConfirmedInPlaceClientAuth(confirmed, epoch, FIXTURE_CERTIFICATE_FINGERPRINT))
 
         // WebView callback order is not a security assumption: the reverse order
         // must reach the same exact source/epoch-bound state.
@@ -2095,9 +2097,9 @@ class JuntaWebViewClientTest {
             clientAuthAuthorizer = ClientAuthNavigationAuthorizer(BuiltInSiteProfiles.qaRegistry),
             activeProfileId = { profileId },
             currentNavigationEpoch = { epoch },
-            onInPlaceClientAuthChallenge = { _, _, _ -> challengeCount++ },
+            onInPlaceClientAuthChallenge = { _, _, _, _ -> challengeCount++ },
         )
-        assertTrue(inPlaceClient.armConfirmedInPlaceClientAuth(confirmed, epoch))
+        assertTrue(inPlaceClient.armConfirmedInPlaceClientAuth(confirmed, epoch, FIXTURE_CERTIFICATE_FINGERPRINT))
         inPlaceClient.shouldInterceptRequest(webView, request(source))
 
         epoch++ // An unrelated navigation invalidates the preconfirmed source epoch.
@@ -2114,7 +2116,7 @@ class JuntaWebViewClientTest {
         var epoch = 60L
         var challenges = 0
         val client = veaEpochClient({ epoch }, { epoch++ }) { challenges++ }
-        assertTrue(client.armConfirmedInPlaceClientAuth(confirmedVeaTarget(epoch), epoch))
+        assertTrue(client.armConfirmedInPlaceClientAuth(confirmedVeaTarget(epoch), epoch, FIXTURE_CERTIFICATE_FINGERPRINT))
         client.shouldInterceptRequest(webView, request(veaSourceUrl()))
         assertFalse(client.shouldOverrideUrlLoading(webView, request(veaTargetUrl())))
         assertTrue(client.hasPendingClientAuth())
@@ -2134,7 +2136,7 @@ class JuntaWebViewClientTest {
         var challenges = 0
         val client = veaEpochClient({ 60L }, {}) { challenges++ }
         val confirmed = confirmedVeaTarget(60L)
-        assertTrue(client.armConfirmedInPlaceClientAuth(confirmed, 60L))
+        assertTrue(client.armConfirmedInPlaceClientAuth(confirmed, 60L, FIXTURE_CERTIFICATE_FINGERPRINT))
         client.shouldInterceptRequest(webView, request(veaSourceUrl()))
         client.onPageStarted(webView, VEA_AUTH_FACADE, null)
         assertFalse(client.hasPendingClientAuth())
@@ -2146,14 +2148,14 @@ class JuntaWebViewClientTest {
         client.onReceivedClientCertRequest(webView, challenge)
         assertEquals(0, challenges)
         assertEquals(1, challenge.ignores)
-        assertFalse(client.armConfirmedInPlaceClientAuth(confirmed, 59L))
+        assertFalse(client.armConfirmedInPlaceClientAuth(confirmed, 59L, FIXTURE_CERTIFICATE_FINGERPRINT))
     }
 
     @Test
     fun explicitClearDuringTargetCallbackCannotConsumePreconfirmation() {
         var challenges = 0
         val client = veaEpochClient({ 60L }, {}) { challenges++ }
-        assertTrue(client.armConfirmedInPlaceClientAuth(confirmedVeaTarget(60L), 60L))
+        assertTrue(client.armConfirmedInPlaceClientAuth(confirmedVeaTarget(60L), 60L, FIXTURE_CERTIFICATE_FINGERPRINT))
         client.shouldInterceptRequest(webView, request(veaSourceUrl()))
         client.shouldOverrideUrlLoading(
             webView,
@@ -2178,7 +2180,7 @@ class JuntaWebViewClientTest {
             clientAuthAuthorizer = ClientAuthNavigationAuthorizer(BuiltInSiteProfiles.qaRegistry),
             activeProfileId = { profile },
             currentNavigationEpoch = { epoch },
-            onInPlaceClientAuthChallenge = { _, _, _ -> challenges++ },
+            onInPlaceClientAuthChallenge = { _, _, _, _ -> challenges++ },
         )
         client.onPageStarted(webView, MALAGA_CLAVE_SERVICE_REDIRECT, null)
         client.shouldInterceptRequest(
@@ -2258,7 +2260,7 @@ class JuntaWebViewClientTest {
                 },
                 activeProfileId = { profile },
                 currentNavigationEpoch = epoch,
-                onInPlaceClientAuthChallenge = { _, _, _ -> challenges++ },
+                onInPlaceClientAuthChallenge = { _, _, _, _ -> challenges++ },
             )
             client.onPageStarted(webView, source, null)
             val duplicate = pool.submit {
@@ -2335,7 +2337,7 @@ class JuntaWebViewClientTest {
             clientAuthAuthorizer = ClientAuthNavigationAuthorizer(BuiltInSiteProfiles.qaRegistry),
             activeProfileId = { profile },
             currentNavigationEpoch = { 205L },
-            onInPlaceClientAuthChallenge = { authorized, _, epoch ->
+            onInPlaceClientAuthChallenge = { authorized, _, epoch, _ ->
                 assertEquals(target, authorized.target.toASCIIString())
                 assertEquals(205L, epoch)
                 challenges++
@@ -2431,7 +2433,7 @@ class JuntaWebViewClientTest {
         val client = veaEpochClient({ epoch }, { epoch++ }) { challenges++ }
         val source = veaSourceUrl()
         val target = veaTargetUrl()
-        assertTrue(client.armConfirmedInPlaceClientAuth(confirmedVeaTarget(epoch), epoch))
+        assertTrue(client.armConfirmedInPlaceClientAuth(confirmedVeaTarget(epoch), epoch, FIXTURE_CERTIFICATE_FINGERPRINT))
         client.shouldInterceptRequest(webView, request(source))
         client.onPageStarted(webView, source, null)
         assertFalse(client.shouldOverrideUrlLoading(webView, request(target)))
@@ -2461,7 +2463,7 @@ class JuntaWebViewClientTest {
                     else client.shouldOverrideUrlLoading(webView, post)
                 }
             }) { challenges++ }
-            assertTrue(client.armConfirmedInPlaceClientAuth(confirmedVeaTarget(epoch), epoch))
+            assertTrue(client.armConfirmedInPlaceClientAuth(confirmedVeaTarget(epoch), epoch, FIXTURE_CERTIFICATE_FINGERPRINT))
             client.shouldInterceptRequest(webView, request(veaSourceUrl()))
             client.onPageStarted(webView, veaSourceUrl(), null)
             assertFalse(client.shouldOverrideUrlLoading(webView, request(veaTargetUrl())))
@@ -2532,7 +2534,7 @@ class JuntaWebViewClientTest {
                     startRequest()
                 }
             }) { challenges++ }
-            assertTrue(client.armConfirmedInPlaceClientAuth(confirmedVeaTarget(epoch()), epoch()))
+            assertTrue(client.armConfirmedInPlaceClientAuth(confirmedVeaTarget(epoch()), epoch(), FIXTURE_CERTIFICATE_FINGERPRINT))
             client.shouldInterceptRequest(webView, request(veaSourceUrl()))
             client.onPageStarted(webView, veaSourceUrl(), null)
             assertFalse(client.shouldOverrideUrlLoading(webView, request(target)))
@@ -2571,7 +2573,7 @@ class JuntaWebViewClientTest {
             clientAuthAuthorizer = ClientAuthNavigationAuthorizer(BuiltInSiteProfiles.qaRegistry),
             activeProfileId = { profile },
             currentNavigationEpoch = { epoch },
-            onInPlaceClientAuthChallenge = { _, _, grantedEpoch ->
+            onInPlaceClientAuthChallenge = { _, _, grantedEpoch, _ ->
                 assertEquals(epoch, grantedEpoch)
                 challenges++
             },
@@ -2670,7 +2672,7 @@ class JuntaWebViewClientTest {
             clientAuthAuthorizer = ClientAuthNavigationAuthorizer(BuiltInSiteProfiles.qaRegistry),
             currentNavigationEpoch = epoch,
             activeProfileId = { profile },
-            onInPlaceClientAuthChallenge = { _, _, _ -> inPlaceCalls++ },
+            onInPlaceClientAuthChallenge = { _, _, _, _ -> inPlaceCalls++ },
             onInteractiveClientAuthChallenge = { _, _ ->
                 assertFalse(Thread.holdsLock(epoch))
                 interactiveCalls++
@@ -2734,15 +2736,16 @@ class JuntaWebViewClientTest {
                 }
                 active
             },
-            onInPlaceClientAuthChallenge = { grant, _, expectedEpoch ->
+            onInPlaceClientAuthChallenge = { grant, _, expectedEpoch, fingerprint ->
                 assertFalse(Thread.holdsLock(epoch))
                 assertEquals(target, grant.target.toASCIIString())
                 assertEquals(0L, expectedEpoch)
+                assertEquals(if (get) FIXTURE_CERTIFICATE_FINGERPRINT else null, fingerprint)
                 challenges++
             },
         )
         if (get) {
-            assertTrue(client.armConfirmedInPlaceClientAuth(confirmedVeaTarget(epoch()), epoch()))
+            assertTrue(client.armConfirmedInPlaceClientAuth(confirmedVeaTarget(epoch()), epoch(), FIXTURE_CERTIFICATE_FINGERPRINT))
             client.shouldInterceptRequest(webView, request(source))
             assertFalse(client.shouldOverrideUrlLoading(webView, request(target)))
         } else {
@@ -2785,7 +2788,7 @@ class JuntaWebViewClientTest {
             logger = logger,
             navigationPolicy = JuntaNavigationPolicy(profile, BuiltInSiteProfiles.qaRegistry),
             currentNavigationEpoch = epoch,
-            resolveConfirmedClientAuthContinuationUrl = { authorized.takeIf { grant -> grant.target.toString() == it } },
+            resolveConfirmedClientAuthContinuationUrl = { authorized.takeIf { grant -> grant.target.toString() == it }?.let { it to FIXTURE_CERTIFICATE_FINGERPRINT } },
             activeProfileId = {
                 if (inject && !client.hasPendingClientAuth()) {
                     inject = false
@@ -2795,8 +2798,9 @@ class JuntaWebViewClientTest {
                 }
                 profile
             },
-            onInPlaceClientAuthChallenge = { grant, _, _ ->
+            onInPlaceClientAuthChallenge = { grant, _, _, fingerprint ->
                 assertEquals(authorized, grant)
+                assertEquals(FIXTURE_CERTIFICATE_FINGERPRINT, fingerprint)
                 challenges++
             },
         )
@@ -2870,15 +2874,16 @@ class JuntaWebViewClientTest {
                 }
                 profile
             },
-            onInPlaceClientAuthChallenge = { authorized, _, expectedEpoch ->
+            onInPlaceClientAuthChallenge = { authorized, _, expectedEpoch, fingerprint ->
                 assertFalse(Thread.holdsLock(epoch))
                 assertEquals(target, authorized.target.toASCIIString())
                 assertEquals(0L, expectedEpoch)
+                assertEquals(if (get) FIXTURE_CERTIFICATE_FINGERPRINT else null, fingerprint)
                 challenges++
             },
         )
         if (get) {
-            assertTrue(client.armConfirmedInPlaceClientAuth(confirmedVeaTarget(epoch()), epoch()))
+            assertTrue(client.armConfirmedInPlaceClientAuth(confirmedVeaTarget(epoch()), epoch(), FIXTURE_CERTIFICATE_FINGERPRINT))
             client.shouldInterceptRequest(webView, request(source))
             assertFalse(client.shouldOverrideUrlLoading(webView, request(target)))
         } else {
@@ -3008,7 +3013,7 @@ class JuntaWebViewClientTest {
                 clientAuthAuthorizer = ClientAuthNavigationAuthorizer(BuiltInSiteProfiles.qaRegistry),
                 activeProfileId = { profile },
                 currentNavigationEpoch = epoch,
-                onInPlaceClientAuthChallenge = { _, request, expectedEpoch ->
+                onInPlaceClientAuthChallenge = { _, request, expectedEpoch, _ ->
                     assertFalse(Thread.holdsLock(epoch))
                     assertEquals(0L, expectedEpoch)
                     val advance = pool.submit { epoch.advance { } }
@@ -3042,17 +3047,18 @@ class JuntaWebViewClientTest {
                 navigationPolicy = JuntaNavigationPolicy(confirmed.profileId),
                 activeProfileId = { confirmed.profileId },
                 currentNavigationEpoch = epoch,
-                onPreconfirmedClientAuthNetworkTimeout = { authorized, expectedEpoch ->
+                onPreconfirmedClientAuthNetworkTimeout = { authorized, expectedEpoch, fingerprint ->
+                    assertEquals(FIXTURE_CERTIFICATE_FINGERPRINT, fingerprint)
                     assertFalse(Thread.holdsLock(epoch))
                     pool.submit { synchronized(epoch) { assertEquals(expectedEpoch, epoch()) } }
                         .get(5, TimeUnit.SECONDS)
-                    assertTrue(client.armConfirmedInPlaceClientAuth(authorized, expectedEpoch))
+                    assertTrue(client.armConfirmedInPlaceClientAuth(authorized, expectedEpoch, fingerprint))
                     retries++
                     true
                 },
             )
             val target = carneJovenTargetUrl()
-            assertTrue(client.armConfirmedInPlaceClientAuth(confirmed, epoch()))
+            assertTrue(client.armConfirmedInPlaceClientAuth(confirmed, epoch(), FIXTURE_CERTIFICATE_FINGERPRINT))
             client.shouldInterceptRequest(webView, request(CARNE_JOVEN_SOURCE))
             client.onPageStarted(webView, CARNE_JOVEN_SOURCE, null)
             assertFalse(client.shouldOverrideUrlLoading(webView, request(target)))
@@ -3072,7 +3078,7 @@ class JuntaWebViewClientTest {
         for (consumed in listOf(false, true)) {
             var challenges = 0
             val client = veaEpochClient({ 60L }, {}) { challenges++ }
-            assertTrue(client.armConfirmedInPlaceClientAuth(confirmedVeaTarget(60L), 60L))
+            assertTrue(client.armConfirmedInPlaceClientAuth(confirmedVeaTarget(60L), 60L, FIXTURE_CERTIFICATE_FINGERPRINT))
             client.shouldInterceptRequest(webView, request(veaSourceUrl()))
             if (consumed) assertFalse(client.shouldOverrideUrlLoading(webView, request(veaTargetUrl())))
             assertTrue(client.hasPendingClientAuth())
@@ -3100,7 +3106,7 @@ class JuntaWebViewClientTest {
             clientAuthAuthorizer = ClientAuthNavigationAuthorizer(BuiltInSiteProfiles.qaRegistry),
             activeProfileId = { profile },
             currentNavigationEpoch = epoch,
-            onInPlaceClientAuthChallenge = { _, _, _ -> challenge() },
+            onInPlaceClientAuthChallenge = { _, _, _, _ -> challenge() },
         )
     }
 
@@ -3165,9 +3171,12 @@ class JuntaWebViewClientTest {
             activeProfileId = { profileId },
             currentNavigationEpoch = { 70L },
             resolveConfirmedClientAuthContinuationUrl = { raw ->
-                exactContinuation.takeIf { raw == veaClusterContinuationUrl() }
+                exactContinuation.takeIf { raw == veaClusterContinuationUrl() }?.let { it to FIXTURE_CERTIFICATE_FINGERPRINT }
             },
-            onInPlaceClientAuthChallenge = { authorized, _, _ -> challenge = authorized },
+            onInPlaceClientAuthChallenge = { authorized, _, _, fingerprint ->
+                assertEquals(FIXTURE_CERTIFICATE_FINGERPRINT, fingerprint)
+                challenge = authorized
+            },
         )
         assertFalse(liveClient.shouldOverrideUrlLoading(webView, request(veaClusterContinuationUrl())))
         liveClient.onPageStarted(webView, veaClusterContinuationUrl(), null)
@@ -3473,3 +3482,6 @@ class JuntaWebViewClientTest {
         const val OFVIRTUAL_PAGE = "https://ws072.juntadeandalucia.es/ofvirtual/ovMisTramites/index"
     }
 }
+
+// SHA-256 of bundled fnmt_ac_componentes_informaticos.cer (DER); no key is used by this fixture.
+private const val FIXTURE_CERTIFICATE_FINGERPRINT = "8DhCHwfyDWOiDTaR5aF4q4RZ6+VwwWR7dpBVTvI4dqs="

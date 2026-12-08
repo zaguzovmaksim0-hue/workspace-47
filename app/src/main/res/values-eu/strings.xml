@@ -205,6 +205,7 @@
     <string name="interactive_tls_unlock_copy">Desblokeatu edo hautatu ziurtagiri bat. Ondoren, zerbitzari honi bidaltzea baieztatu beharko duzu.</string>
     <string name="interactive_tls_incompatible">Ziurtagiria ez dator bat zerbitzariaren eskakizunekin edo ez da baliozkoa sarbide honetarako. Beste bat hautatu dezakezu.</string>
     <string name="interactive_tls_rsa_boundary">Nabigatzaile honetan identifikatzeko RSA gakoa duten ziurtagiriak baino ez dira onartzen. Beste motako ziurtagiria baduzu, erabili atarira sartzeko beste bide bat.</string>
+    <string name="client_auth_unlock_and_retry">Utzi, desblokeatu ziurtagiria eta hasi identifikazioa berriro.</string>
     <string name="interactive_tls_unsupported_server">Atariak nabigatzaile honek onartzen ez duen ziurtagiri mota bat eskatzen du. Erabili beste sarbide bat.</string>
     <string name="interactive_tls_cache_notice">Android-ek zerbitzari honetarako hautaketa gorde dezake nabigatzaile honetan, gehienez 10 minutuz. Ziurtagiria blokeatzeak edo nabigatzailetik irteteak hautaketa hori ezabatzen du, ez guneko cookieak.</string>
     <string name="interactive_tls_confirm">Erabili ziurtagiri hau</string>

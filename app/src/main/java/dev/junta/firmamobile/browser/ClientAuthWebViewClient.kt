@@ -12,6 +12,9 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import dev.junta.firmamobile.certificate.UnlockedIdentity
+import dev.junta.firmamobile.certificate.certificateSelectionFingerprint
+import dev.junta.firmamobile.certificate.keyMatchAlgorithm
+import dev.junta.firmamobile.certificate.matchesCertificateFingerprint
 import dev.junta.firmamobile.profile.ExactOrigin
 import dev.junta.firmamobile.profile.matchesRequestContinuationUrl
 import dev.junta.firmamobile.profile.matchesReturnUrl
@@ -27,6 +30,7 @@ import java.util.concurrent.atomic.AtomicReference
 internal data class ClientAuthGrant(
     val authorized: AuthorizedClientAuthTarget,
     val navigationEpoch: Long,
+    val expectedCertificateFingerprint: String,
 )
 
 internal enum class ClientAuthRequestDiagnostic(val stage: String) {
@@ -34,6 +38,7 @@ internal enum class ClientAuthRequestDiagnostic(val stage: String) {
     PROCEEDED("client-cert-proceeded"),
     REJECTED_TERMINAL("client-cert-rejected-terminal"),
     REJECTED_NO_IDENTITY("client-cert-rejected-no-identity"),
+    REJECTED_CERTIFICATE_MISMATCH("client-cert-rejected-certificate-mismatch"),
     REJECTED_EPOCH_TTL("client-cert-rejected-epoch-ttl"),
     REJECTED_HOST_PORT("client-cert-rejected-host-port"),
     REJECTED_ALGORITHM("client-cert-rejected-algorithm"),
@@ -63,6 +68,8 @@ internal class ClientAuthRequestHandler(
     private val decisionLock = Any()
     private var abandoned = false // Guarded by decisionLock.
     private val proceeded = AtomicBoolean(false)
+    // Historical proceed is not authority: only a successful, non-revoked grant permits downloads.
+    private val downloadAuthorized = AtomicBoolean(false)
     private val preferenceCleanupDelegated = AtomicBoolean(false)
     private val preferencesCleared = AtomicBoolean(false)
 
@@ -73,7 +80,7 @@ internal class ClientAuthRequestHandler(
             onDiagnostic(ClientAuthRequestDiagnostic.REJECTED_TERMINAL)
             return
         }
-        val identity = identityProvider()
+        val identity = runCatching(identityProvider).getOrNull()
         if (identity == null) {
             request.ignore()
             onDiagnostic(ClientAuthRequestDiagnostic.REJECTED_NO_IDENTITY)
@@ -91,12 +98,17 @@ internal class ClientAuthRequestHandler(
         try {
             val chain = identity.chain.ifEmpty { listOf(identity.certificate) }.toTypedArray()
             identity.withPrivateKey { privateKey ->
-                check(privateKey.algorithm.equals(identity.certificate.publicKey.algorithm, ignoreCase = true))
+                check(keyMatchAlgorithm(privateKey, identity.certificate) != null)
                 synchronized(decisionLock) {
-                    if (!abandoned) {
+                    val liveGrant = !abandoned && currentNavigationEpoch() == grant.navigationEpoch &&
+                        !grant.authorized.isExpiredOrInvalid(monotonicNanos())
+                    val sameIdentity = liveGrant &&
+                        matchesCertificateFingerprint(identityProvider(), grant.expectedCertificateFingerprint)
+                    if (sameIdentity) {
                         proceeded = true
                         request.proceed(privateKey, chain)
                         this.proceeded.set(true)
+                        if (!abandoned) downloadAuthorized.set(true)
                     }
                 }
             }
@@ -104,7 +116,7 @@ internal class ClientAuthRequestHandler(
                 onDiagnostic(ClientAuthRequestDiagnostic.PROCEEDED)
             } else {
                 request.ignore()
-                onDiagnostic(ClientAuthRequestDiagnostic.REJECTED_TERMINAL)
+                onDiagnostic(ClientAuthRequestDiagnostic.REJECTED_CERTIFICATE_MISMATCH)
                 clearPreferencesOnce()
             }
         } catch (_: Exception) {
@@ -115,6 +127,16 @@ internal class ClientAuthRequestHandler(
     }
 
     fun hasProceeded(): Boolean = proceeded.get()
+
+    val expectedCertificateFingerprint: String get() = grant.expectedCertificateFingerprint
+
+    /** Every credential read requires a live grant and the originally confirmed leaf. */
+    fun identityForDownload(): UnlockedIdentity? {
+        if (!downloadAuthorized.get()) return null
+        return runCatching(identityProvider).getOrNull()?.takeIf {
+            matchesCertificateFingerprint(it, expectedCertificateFingerprint) && downloadAuthorized.get()
+        }
+    }
 
     fun isAuthFlowUrl(rawUrl: String): Boolean {
         if (!hasProceeded()) return false
@@ -143,6 +165,16 @@ internal class ClientAuthRequestHandler(
         synchronized(decisionLock) {
             abandoned = true
             terminal.set(true)
+            downloadAuthorized.set(false)
+        }
+        clearPreferencesOnce()
+    }
+
+    /** Permitted in-session navigation closes handshakes, not the live download grant. */
+    internal fun stopFurtherHandshakes() {
+        synchronized(decisionLock) {
+            abandoned = true
+            terminal.set(true)
         }
         clearPreferencesOnce()
     }
@@ -160,6 +192,9 @@ internal class ClientAuthRequestHandler(
     ): ClientAuthValidation {
         if (currentNavigationEpoch() != navigationEpoch || authorized.isExpiredOrInvalid(nowNanos)) {
             return ClientAuthValidation(false, ClientAuthRequestDiagnostic.REJECTED_EPOCH_TTL)
+        }
+        if (certificateSelectionFingerprint(identity) != expectedCertificateFingerprint) {
+            return ClientAuthValidation(false, ClientAuthRequestDiagnostic.REJECTED_CERTIFICATE_MISMATCH)
         }
         val targetPort = if (authorized.target.port == -1) 443 else authorized.target.port
         if (!request.host.equals(authorized.target.host, ignoreCase = true) ||
@@ -265,20 +300,27 @@ internal class ClientAuthWebViewClient(
         }
         val isInitialTarget = url == grant.authorized.target.toASCIIString() &&
             initialTargetStarted.compareAndSet(false, true)
+        if (isTerminalReturnUrl(url)) {
+            requestHandler.abandon()
+            if (grant.authorized.policy.returnUrlConstraints.isNotEmpty()) {
+                postTerminalReturn(view, url)
+                return
+            }
+        } else if (!isInitialTarget) {
+            requestHandler.stopFurtherHandshakes()
+        }
         if (!isInitialTarget) {
             if (grant.authorized.policy.returnUrlConstraints.isNotEmpty()) {
-                requestHandler.abandon()
-                if (isTerminalReturnUrl(url)) {
-                    postTerminalReturn(view, url)
-                    return
-                }
                 callbacks.onTopLevelUrlChanged(url)
                 return
             }
-            requestHandler.abandon()
             startOwnedNavigation(view, url)
         }
-        if (isCurrentWebView(view)) callbacks.onTopLevelUrlChanged(url)
+        if (isCurrentWebView(view)) {
+            callbacks.onTopLevelUrlChanged(url)
+        } else {
+            requestHandler.abandon()
+        }
     }
 
     override fun onPageFinished(view: WebView, url: String) {
@@ -310,6 +352,18 @@ internal class ClientAuthWebViewClient(
     fun abandon() {
         ownerEpoch.set(null)
         requestHandler.abandon()
+    }
+
+    fun identityForDownload(view: WebView): UnlockedIdentity? {
+        if (!hasDownloadOwner(view)) return null
+        val identity = requestHandler.identityForDownload()
+        return identity.takeIf { hasDownloadOwner(view) }
+    }
+
+    private fun hasDownloadOwner(view: WebView): Boolean {
+        val owned = ownerEpoch.get() != null && isCurrentWebView(view)
+        if (!owned) requestHandler.abandon()
+        return owned
     }
 
     private fun stopRevokedOwner(view: WebView) {

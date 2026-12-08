@@ -157,17 +157,24 @@ internal fun CertificateSelectionConfirmationDialog(
     )
 }
 
+internal data class ClientAuthConsentIdentity(val owner: String, val fingerprint: String?)
+
+internal data class ClientAuthDialogActions(
+    val onContinue: () -> Unit,
+    val onUnlock: () -> Unit,
+    val onCancel: () -> Unit,
+)
+
 @Composable
 internal fun ClientAuthConfirmationDialog(
     organization: String,
     host: String,
-    certificateOwner: String,
-    onContinue: () -> Unit,
-    onCancel: () -> Unit,
+    certificate: ClientAuthConsentIdentity,
+    actions: ClientAuthDialogActions,
 ) {
-    val confirmArmed = rememberConsentArmed(host)
+    val confirmArmed = rememberConsentArmed(host to certificate.fingerprint)
     AccessibleConsentDialog(
-        onDismissRequest = onCancel,
+        onDismissRequest = actions.onCancel,
         modifier = Modifier.testTag("client-auth-confirmation"),
         title = { Text(stringResource(R.string.interactive_tls_title)) },
         text = {
@@ -181,15 +188,18 @@ internal fun ClientAuthConfirmationDialog(
                         stringResource(R.string.client_auth_tls_operation),
                     ),
                 )
-                Text(stringResource(R.string.signing_certificate, certificateDisplayNameText(certificateOwner)))
+                Text(stringResource(R.string.signing_certificate, certificateDisplayNameText(certificate.owner)))
                 Text(stringResource(R.string.client_auth_certificate_only_domain))
-                Text(stringResource(R.string.interactive_tls_operation))
-                Text(stringResource(R.string.interactive_tls_rsa_boundary))
+                if (certificate.fingerprint == null) {
+                    Text(stringResource(R.string.client_auth_unlock_and_retry))
+                }
             }
         },
         confirmButton = {
-            TextButton(
-                onClick = onContinue,
+            if (certificate.fingerprint == null) {
+                TextButton(onClick = actions.onUnlock) { Text(stringResource(R.string.interactive_tls_unlock)) }
+            } else TextButton(
+                onClick = actions.onContinue,
                 enabled = confirmArmed,
                 modifier = consentActionModifier(Modifier.testTag("client-auth-confirmation-continue")),
             ) {
@@ -198,7 +208,7 @@ internal fun ClientAuthConfirmationDialog(
         },
         dismissButton = {
             TextButton(
-                onClick = onCancel,
+                onClick = actions.onCancel,
                 modifier = consentActionModifier(Modifier.testTag("client-auth-confirmation-cancel")),
             ) {
                 Text(stringResource(R.string.cancel))

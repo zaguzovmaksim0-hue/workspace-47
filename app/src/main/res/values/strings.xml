@@ -205,6 +205,7 @@
     <string name="interactive_tls_unlock_copy">Desbloquea o selecciona un certificado. Después tendrás que confirmar su envío a este servidor.</string>
     <string name="interactive_tls_incompatible">El certificado no coincide con los requisitos del servidor o no es válido para este acceso. Puedes seleccionar otro.</string>
     <string name="interactive_tls_rsa_boundary">Para identificarte en este navegador solo se admiten certificados con clave RSA. Si tienes otro tipo de certificado, utiliza otro medio de acceso al portal.</string>
+    <string name="client_auth_unlock_and_retry">Cancela, desbloquea el certificado y vuelve a iniciar la identificación.</string>
     <string name="interactive_tls_unsupported_server">El portal pide un tipo de certificado que este navegador no admite. Utiliza otra vía de acceso.</string>
     <string name="interactive_tls_cache_notice">Android puede recordar la elección para este servidor durante un máximo de 10 minutos en este navegador. Bloquear el certificado o salir del navegador elimina esa elección, no las cookies del sitio.</string>
     <string name="interactive_tls_confirm">Usar este certificado</string>

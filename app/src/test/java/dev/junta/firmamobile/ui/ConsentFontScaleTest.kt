@@ -116,8 +116,11 @@ class ConsentFontScaleTest {
     @Test fun inPlaceCertificateApprovalKeepsActionsReachable() {
         val events = mutableListOf<String>()
         show {
-            ClientAuthConfirmationDialog("Administración de prueba", HOST, OWNER,
-                { events += "sign" }, { events += "cancel" })
+            ClientAuthConfirmationDialog(
+                "Administración de prueba", HOST,
+                ClientAuthConsentIdentity(OWNER, FIXTURE_CERTIFICATE_FINGERPRINT),
+                ClientAuthDialogActions({ events += "sign" }, {}, { events += "cancel" }),
+            )
         }
         checkReview("client-auth-confirmation-continue", "client-auth-confirmation-cancel", listOf(
             HOST, OWNER,
@@ -173,3 +176,6 @@ class ConsentFontScaleTest {
         const val OWNER = "María de los Ángeles Fernández-García"
     }
 }
+
+// SHA-256 of bundled fnmt_ac_componentes_informaticos.cer (DER); no key is used by this fixture.
+private const val FIXTURE_CERTIFICATE_FINGERPRINT = "8DhCHwfyDWOiDTaR5aF4q4RZ6+VwwWR7dpBVTvI4dqs="

@@ -205,6 +205,7 @@
     <string name="interactive_tls_unlock_copy">Desbloqueja o selecciona un certificat. Després hauràs de confirmar-ne l’enviament a aquest servidor.</string>
     <string name="interactive_tls_incompatible">El certificat no coincideix amb els requisits del servidor o no és vàlid per a aquest accés. En pots seleccionar un altre.</string>
     <string name="interactive_tls_rsa_boundary">Per identificar-te en aquest navegador només s’admeten certificats amb clau RSA. Si tens un altre tipus de certificat, utilitza una altra via d’accés al portal.</string>
+    <string name="client_auth_unlock_and_retry">Cancel·la, desbloqueja el certificat i torna a iniciar la identificació.</string>
     <string name="interactive_tls_unsupported_server">El portal demana un tipus de certificat que aquest navegador no admet. Utilitza una altra via d’accés.</string>
     <string name="interactive_tls_cache_notice">Android pot recordar la tria per a aquest servidor durant un màxim de 10 minuts en aquest navegador. Bloquejar el certificat o sortir del navegador elimina aquesta tria, no les galetes del lloc.</string>
     <string name="interactive_tls_confirm">Utilitza aquest certificat</string>

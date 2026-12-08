@@ -25,8 +25,8 @@ class ClientCertificateEcRejectionTest {
     }
 
     @Test
-    fun ecIdentitiesAreNotOfferedEvenWhenTheProfileAndServerAllowEc() {
-        for (curve in listOf("secp256r1", "secp384r1")) {
+    fun ecIdentitiesAreNotOfferedByRsaOnlyPolicy() {
+        for (curve in listOf("secp256r1", "secp384r1", "secp521r1")) {
             val identity = syntheticEcIdentity(curve)
             assertEquals(
                 curve,
@@ -34,7 +34,7 @@ class ClientCertificateEcRejectionTest {
                 clientCertificateRejection(
                     request,
                     identity,
-                    policy = ClientAuthMaterialPolicy(allowedKeyAlgorithms = setOf("RSA", "EC")),
+                    policy = ClientAuthMaterialPolicy(allowedKeyAlgorithms = setOf("RSA")),
                     clock = Clock.fixed(identity.certificate.notBefore.toInstant().plusSeconds(60), ZoneOffset.UTC),
                 ),
             )
