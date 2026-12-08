@@ -1,0 +1,73 @@
+package dev.junta.firmamobile.browser.download
+
+import android.content.ClipData
+import android.content.ContentResolver
+import android.content.Intent
+import android.net.Uri
+import android.provider.OpenableColumns
+import java.util.Locale
+
+internal enum class SavedDownloadAction { OPEN, SHARE }
+
+/** A completed SAF write in this process, never a URL or a durable permission. */
+internal class SavedDownloadActions private constructor(
+    private val uri: Uri,
+    val displayName: String?,
+    val bytes: Long,
+    private val mime: String,
+) {
+    fun launch(action: SavedDownloadAction, start: (Intent) -> Unit): Boolean = try {
+        val target = when (action) {
+            SavedDownloadAction.OPEN -> Intent(Intent.ACTION_VIEW).setDataAndType(uri, mime)
+            SavedDownloadAction.SHARE -> Intent(Intent.ACTION_SEND).setType(mime).putExtra(Intent.EXTRA_STREAM, uri)
+        }
+        target.clipData = ClipData.newRawUri(null, uri)
+        target.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        start(if (action == SavedDownloadAction.SHARE) Intent.createChooser(target, null) else target)
+        true
+    } catch (_: android.content.ActivityNotFoundException) {
+        false
+    } catch (_: SecurityException) {
+        false
+    } catch (_: IllegalArgumentException) {
+        false
+    }
+
+    companion object {
+        private const val FALLBACK = "application/octet-stream"
+        private const val MAX_MIME_LENGTH = 127
+        private const val MAX_DISPLAY_NAME = 512
+        private val mediaType = Regex("[a-z0-9!#$&^_.+-]+/[a-z0-9!#$&^_.+-]+")
+
+        fun isDocumentUri(uri: Uri): Boolean =
+            uri.scheme == ContentResolver.SCHEME_CONTENT && !uri.authority.isNullOrBlank() && !uri.path.isNullOrBlank()
+
+        /** Called on I/O after closing and checking the destination write. Metadata is optional. */
+        fun read(resolver: ContentResolver, uri: Uri, bytes: Long): SavedDownloadActions? {
+            val name = runCatching {
+                resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                    val column = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                    if (column >= 0 && cursor.moveToFirst()) cursor.getString(column) else null
+                }
+            }.getOrNull()
+            val type = runCatching { resolver.getType(uri) }.getOrNull()
+            return confirmed(uri, name, type, bytes)
+        }
+
+        fun confirmed(uri: Uri, name: String?, type: String?, bytes: Long): SavedDownloadActions? {
+            if (!isDocumentUri(uri) || bytes !in 0..DocumentDownloadPlan.MAX_BYTES) return null
+            val concrete = type?.takeIf { it.length <= MAX_MIME_LENGTH && it.none(Char::isISOControl) }
+                ?.trim()?.lowercase(Locale.ROOT)?.takeIf(mediaType::matches) ?: FALLBACK
+            // A provider display name is a label, not a suggested path to rewrite.
+            val displayName = name?.takeIf {
+                it.isNotBlank() && it.length <= MAX_DISPLAY_NAME && it.none(::unsafeLabel)
+            }
+            return SavedDownloadActions(uri, displayName, bytes, concrete)
+        }
+
+        private val hiddenCategories = setOf(CharCategory.FORMAT, CharCategory.LINE_SEPARATOR,
+            CharCategory.PARAGRAPH_SEPARATOR)
+
+        private fun unsafeLabel(c: Char): Boolean = c.isISOControl() || c.category in hiddenCategories
+    }
+}
