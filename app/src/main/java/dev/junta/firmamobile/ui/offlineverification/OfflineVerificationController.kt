@@ -33,16 +33,17 @@ internal class OfflineVerificationController(
     fun beginSelection(kind: OfflineInputKind): OfflineSelection? {
         if (closed) return null
         invalidate()
-        when (kind) {
-            OfflineInputKind.CMS -> cms = null
-            OfflineInputKind.ORIGINAL -> original = null
-        }
-        mutableState.value = OfflineVerificationState(cms != null, original != null, picking = kind)
+        // A picker is a transaction: only a successful replacement changes the committed inputs.
+        mutableState.value = state.value.copy(picking = kind, busy = false)
         return OfflineSelection(generation, kind)
     }
 
     fun completeSelection(token: OfflineSelection, source: OfflineDocumentSource?) {
         if (!ownsSelection(token)) return
+        if (source == null) {
+            mutableState.value = state.value.copy(picking = null)
+            return
+        }
         when (token.kind) {
             OfflineInputKind.CMS -> cms = source
             OfflineInputKind.ORIGINAL -> original = source
@@ -50,10 +51,11 @@ internal class OfflineVerificationController(
         mutableState.value = OfflineVerificationState(cms != null, original != null)
     }
 
-    fun selectionFailed(token: OfflineSelection) {
-        if (!ownsSelection(token)) return
+    /** True only for the current picker, so stale launch failures cannot show a notice. */
+    fun selectionFailed(token: OfflineSelection): Boolean {
+        if (!ownsSelection(token)) return false
         completeSelection(token, null)
-        mutableState.value = state.value.copy(outcome = OfflineVerificationOutcome.READ_FAILED)
+        return true
     }
 
     fun clearOriginal() {

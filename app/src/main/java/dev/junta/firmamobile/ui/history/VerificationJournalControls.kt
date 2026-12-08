@@ -73,6 +73,18 @@ internal fun journalCount(view: VerificationJournalView) {
     )
 }
 
+@Composable
+internal fun journalFilteredScope(view: VerificationJournalView) {
+    if (view.visibleCount < view.totalCount) {
+        Text(
+            stringResource(R.string.wave15_journal_filtered_scope, view.totalCount),
+            color = JuntaMutedInk,
+            style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.testTag("verification-journal-filtered-scope"),
+        )
+    }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun journalActions(state: VerificationJournalState, onExport: () -> Unit, onClearRequest: () -> Unit) {
@@ -82,19 +94,19 @@ internal fun journalActions(state: VerificationJournalState, onExport: () -> Uni
             enabled = state.canExport,
             shape = JuntaFieldShape,
             modifier = Modifier.heightIn(min = 48.dp).testTag("verification-journal-export"),
-        ) { Text(stringResource(R.string.verification_journal_export)) }
+        ) { Text(stringResource(R.string.wave15_journal_export_all, state.snapshot.entries.size)) }
         TextButton(
             onClick = onClearRequest,
             enabled = state.canClear,
             colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
             modifier = Modifier.heightIn(min = 48.dp).testTag("verification-journal-clear"),
-        ) { Text(stringResource(R.string.verification_journal_clear)) }
+        ) { Text(stringResource(R.string.wave15_journal_clear_all, state.snapshot.entries.size)) }
     }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun journalClearConfirmation(onCancel: () -> Unit, onConfirm: () -> Unit) {
+internal fun journalClearConfirmation(totalCount: Int, onCancel: () -> Unit, onConfirm: () -> Unit) {
     Column(
         modifier = Modifier.fillMaxWidth()
             .background(MaterialTheme.colorScheme.surfaceVariant, JuntaFieldShape)
@@ -103,7 +115,7 @@ internal fun journalClearConfirmation(onCancel: () -> Unit, onConfirm: () -> Uni
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Text(
-            stringResource(R.string.verification_journal_clear_warning),
+            stringResource(R.string.wave15_journal_clear_warning, totalCount),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             style = MaterialTheme.typography.bodyMedium,
             modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },

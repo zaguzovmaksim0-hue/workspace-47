@@ -61,6 +61,7 @@ internal fun verificationJournalContent(state: VerificationJournalState, onExpor
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 journalFilters(filter, list.counts) { filter = it }
                 journalCount(list.view)
+                journalFilteredScope(list.view)
                 journalManagement(state, onExport) { if (onClear()) filter = VerificationJournalFilter.ALL }
                 journalScopeAndLimits()
                 if (list.rows.isEmpty()) {
@@ -83,10 +84,11 @@ internal fun verificationJournalContent(state: VerificationJournalState, onExpor
 @Composable
 private fun journalManagement(state: VerificationJournalState, onExport: () -> Unit, onClear: () -> Unit) {
     // A fast export can complete between frames: never carry an old clear confirmation across this change.
-    var confirmingClear by remember(state.canClear, state.exportStatus) { mutableStateOf(false) }
+    var confirmingClear by remember(state.snapshot, state.canClear, state.exportStatus) { mutableStateOf(false) }
     journalActions(state, onExport) { if (state.canClear) confirmingClear = true }
     if (confirmingClear && state.canClear) {
         journalClearConfirmation(
+            totalCount = state.snapshot.entries.size,
             onCancel = { confirmingClear = false },
             onConfirm = {
                 if (confirmingClear && state.canClear) {
