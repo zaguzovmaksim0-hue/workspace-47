@@ -233,6 +233,42 @@ class ClientCertPreferenceCoordinatorTest {
         assertEquals(ClientCertPreferenceBarrierState.FAILED, coordinator.state.value)
     }
 
+    @Test
+    fun supersededUnboundRecoveryPreservesNestedPopupUntilReplacementSettles() {
+        val stack = BrowserPopupStack()
+        val lease = PopupClearGeneration()
+        repeat(MAX_POPUP_DEPTH) { index ->
+            assertTrue(stack.push(stack.tokens.lastOrNull(), java.util.UUID(0, index.toLong() + 1)) {
+                error("active popup must not be retired by a preference clear")
+            })
+        }
+        val expected = stack.tokens
+        val generation = lease.begin()
+        var localPreparing = true
+        recoverClientCertPreferences(
+            prepareProfileSession = null,
+            clearPreferences = {
+                coordinator.requestClear { _, result ->
+                    localPreparing = false
+                    if (result == ClientCertPreferenceClearResult.CLEARED) lease.complete(generation)
+                }
+            },
+            onPreparationFailure = { error("unbound recovery has no profile preparation") },
+        )
+        coordinator.requestClear()
+        assertFalse(localPreparing)
+        assertEquals(ClientCertPreferenceBarrierState.CLEARING, coordinator.state.value)
+        assertTrue(lease.preserving)
+        clearer.complete(0)
+        assertTrue(lease.preserving)
+        assertEquals(expected, stack.tokens)
+        clearer.complete(1)
+        assertEquals(ClientCertPreferenceBarrierState.IDLE, coordinator.state.value)
+        assertTrue(lease.completeCurrent())
+        assertFalse(lease.preserving)
+        assertEquals(expected, stack.tokens)
+    }
+
     private class FakeClearer : ClientCertPreferenceClearer {
         val callbacks = mutableListOf<() -> Unit>()
         var throwOnNext = false

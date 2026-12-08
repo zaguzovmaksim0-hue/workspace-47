@@ -255,10 +255,10 @@ class BrowserProfileSecurityRegressionTest {
         )
         val currentSiteBlock = screenSource
             .substringAfter("        onClearCurrentSite = {", missingDelimiterValue = "")
-            .substringBefore("        onClearSession = {")
+            .substringBefore("        onClearSession = popupFrame?.resetSession")
         val globalClearBlock = screenSource
-            .substringAfter("        onDeleteAllBrowserData = {", missingDelimiterValue = "")
-            .substringBefore("    ) { modifier ->")
+            .substringAfter("    fun deleteAllBrowserData() {", missingDelimiterValue = "")
+            .substringBefore("    fun retireOwnedWebView(")
 
         assertTrue("Current-site clear handler must be present", currentSiteBlock.isNotEmpty())
         assertTrue("Global clear handler must be present", globalClearBlock.isNotEmpty())
@@ -280,8 +280,8 @@ class BrowserProfileSecurityRegressionTest {
             "app/src/main/java/dev/junta/firmamobile/ui/BrowserScreen.kt",
         )
         val sessionBlock = screenSource
-            .substringAfter("        onClearSession = {", missingDelimiterValue = "")
-            .substringBefore("        onDeleteAllBrowserData = {")
+            .substringAfter("    fun clearSession() {", missingDelimiterValue = "")
+            .substringBefore("    fun deleteAllBrowserData() {")
 
         assertTrue("Clear-session handler must be present", sessionBlock.isNotEmpty())
         assertTrue("Partial cleanup must stay visible when leaving the browser",
@@ -290,16 +290,21 @@ class BrowserProfileSecurityRegressionTest {
             sessionBlock.contains("sessionCleared == SiteClearResult.FAILED"))
         val epochIndex = sessionBlock.indexOf("advanceNavigationEpoch()")
         val clearIndex = sessionBlock.indexOf("siteDataCleaner.clearProfileSession")
-        val profileBranchIndex = sessionBlock.indexOf("            } else {")
+        val profileBranchIndex = sessionBlock.indexOf("        } else {")
         assertTrue("Profile cleanup must follow navigation invalidation", profileBranchIndex > epochIndex)
         val preferenceIndex = sessionBlock.indexOf("clientCertPreferenceCoordinator.requestClear", profileBranchIndex)
         val exitIndex = sessionBlock.indexOf("onExitBrowser()", profileBranchIndex)
-        val publicBranch = sessionBlock.substringBefore("            } else {")
-        val publicClear = publicBranch.indexOf("siteDataCleaner.clearOrigin")
-        val publicPreferences = publicBranch.indexOf("clientCertPreferenceCoordinator.requestClear")
+        val publicBranch = sessionBlock.substringBefore("        } else {")
+        val publicCleanup = screenSource
+            .substringAfter("    fun clearUnboundSession(", missingDelimiterValue = "")
+            .substringBefore("    fun clearSession()")
+        val publicClear = publicCleanup.indexOf("siteDataCleaner.clearOrigin")
+        val publicPreferences = publicCleanup.indexOf("clientCertPreferenceCoordinator.requestClear")
         val publicLock = publicBranch.indexOf("onClearSession()")
         assertTrue("Public cleanup must lock before fallible browser work",
-            publicLock >= 0 && publicLock < epochIndex && publicClear > epochIndex && publicPreferences > publicClear)
+            publicLock >= 0 && publicLock < epochIndex &&
+                publicBranch.indexOf("clearUnboundSession(webView)") > epochIndex &&
+                publicClear >= 0 && publicPreferences > publicClear)
         assertTrue(
             "Closing the certificate session must invalidate navigation before deleting profile session state",
             epochIndex >= 0 && clearIndex in (epochIndex + 1) until preferenceIndex,
@@ -321,10 +326,10 @@ class BrowserProfileSecurityRegressionTest {
         )
         val currentSiteBlock = screenSource
             .substringAfter("        onClearCurrentSite = {", missingDelimiterValue = "")
-            .substringBefore("        onClearSession = {")
+            .substringBefore("        onClearSession = popupFrame?.resetSession")
         val globalClearBlock = screenSource
-            .substringAfter("        onDeleteAllBrowserData = {", missingDelimiterValue = "")
-            .substringBefore("    ) { modifier ->")
+            .substringAfter("    fun deleteAllBrowserData() {", missingDelimiterValue = "")
+            .substringBefore("    fun retireOwnedWebView(")
         val stopLoadingIndex = globalClearBlock.indexOf("stopLoading()")
         val clearCacheIndex = globalClearBlock.indexOf("clearCache(true)")
         val globalDeletionIndex = globalClearBlock.indexOf("siteDataCleaner.clearAllConfirmed")
@@ -347,8 +352,8 @@ class BrowserProfileSecurityRegressionTest {
             "app/src/main/java/dev/junta/firmamobile/ui/BrowserScreen.kt",
         )
         val globalClearBlock = screenSource
-            .substringAfter("        onDeleteAllBrowserData = {", missingDelimiterValue = "")
-            .substringBefore("    ) { modifier ->")
+            .substringAfter("    fun deleteAllBrowserData() {", missingDelimiterValue = "")
+            .substringBefore("    fun retireOwnedWebView(")
         val resetIndex = globalClearBlock.indexOf("globalClearResult = null")
         val ownerLookupIndex = globalClearBlock.indexOf("val webView = webViewRef.get()")
         val missingOwnerBranchIndex = globalClearBlock.indexOf("if (webView == null) {")
@@ -409,7 +414,7 @@ class BrowserProfileSecurityRegressionTest {
         val screenSource = projectSource(
             "app/src/main/java/dev/junta/firmamobile/ui/BrowserScreen.kt",
         )
-        val attachmentFailureMarker = "if (!attachment.listenerAttached ||"
+        val attachmentFailureMarker = "if (attachments.any { !it.listenerAttached || !it.documentStartScriptAttached })"
         val attachmentFailureBlock = screenSource
             .substringAfter(attachmentFailureMarker, missingDelimiterValue = "")
             .substringBefore("} else {")
@@ -421,9 +426,24 @@ class BrowserProfileSecurityRegressionTest {
         assertTrue(
             "Only the exact initiating WebView may publish a deferred compatibility error",
             "webView.post {" in attachmentFailureBlock &&
-                "webViewRef.get() === webView" in attachmentFailureBlock &&
+                "isTopOwner(webView)" in attachmentFailureBlock &&
+                "webViewRef.get() === owner" in screenSource &&
                 "compatibilityError = true" in attachmentFailureBlock,
         )
+    }
+
+    @Test
+    fun retiringPopupOwnerRevokesInteractiveDownloadLease() {
+        val screenSource = projectSource(
+            "app/src/main/java/dev/junta/firmamobile/ui/BrowserScreen.kt",
+        )
+        val retirement = screenSource
+            .substringAfter("    fun retireOwnedWebView(", missingDelimiterValue = "")
+            .substringBefore("    fun releaseWebView(")
+        assertTrue("Retirement must be bound to the exact WebView",
+            "webViewRef.compareAndSet(webView, null)" in retirement)
+        assertTrue("Retirement must revoke the interactive mTLS download lease",
+            "{ interactiveClientAuth.revokeDownloadLease() }" in retirement)
     }
 
     @Test
@@ -432,17 +452,19 @@ class BrowserProfileSecurityRegressionTest {
             "app/src/main/java/dev/junta/firmamobile/ui/BrowserScreen.kt",
         )
         val onReleaseBlock = screenSource
-            .substringAfter("onRelease = { webView ->", missingDelimiterValue = "")
-            .substringBefore("},\n                )")
+            .substringAfter("    fun releaseWebView(", missingDelimiterValue = "")
+            .substringBefore("    fun goBack()")
 
         assertTrue(
             "BrowserScreen must own bridge attachments through an exact-owner lease",
             "BrowserOwnedResourceLease<WebView, WebMessageBridgeAttachment>" in screenSource &&
-                "bridgeAttachmentLease.bind(webView, attachment)" in screenSource,
+                "bridgeAttachmentLease.bind(" in screenSource &&
+                "WebMessageBridgeAttachment.combine(webView, attachments)" in screenSource,
         )
         assertTrue(
             "AndroidView release must release the exact bridge owner before destroying it",
-            onReleaseBlock.isNotEmpty() &&
+            "onRelease = { releaseWebView(it) }" in screenSource &&
+                onReleaseBlock.isNotEmpty() &&
                 "bridgeAttachmentLease.release(webView)" in onReleaseBlock &&
                 onReleaseBlock.indexOf("bridgeAttachmentLease.release(webView)") <
                 onReleaseBlock.indexOf("webView.destroy()"),
@@ -547,7 +569,7 @@ class BrowserSecurityRegressionTest {
         val source = projectSource("app/src/main/java/dev/junta/firmamobile/ui/BrowserScreen.kt")
         val handler = source.substringAfter(
             "fun admitParsedNative(", missingDelimiterValue = "",
-        ).substringBefore("fun advanceNavigationEpoch()")
+        ).substringBefore("fun advanceNavigationEpoch(")
         assertTrue(
             "Legacy URI notifications must use the current native admission state",
             "operationState(nativeRetrieval.hasPending).blocks(BrowserAdmission.NATIVE_REQUEST)" in handler,
@@ -619,7 +641,7 @@ class BrowserSecurityRegressionTest {
         )
         assertTrue(
             "Renderer, disposal, profile and background paths must use process cleanup",
-            "DisposableEffect(selectedServiceId, onCancelSigning, clientCertPreferenceCoordinator)" in screenSource &&
+            "DisposableEffect(selectedServiceId, clientCertPreferenceCoordinator)" in screenSource &&
                 ("DisposableEffect(selectedServiceId, lifecycleOwner, clientCertPreferenceCoordinator, " +
                     "nativeRetrieval, nativeAfirma)") in screenSource &&
                 "Lifecycle.Event.ON_STOP" in screenSource &&
@@ -686,7 +708,8 @@ class BrowserSecurityRegressionTest {
         )
         assertTrue(
             "Only the active WebView may trigger renderer recovery",
-            "webViewRef.compareAndSet(view, null)" in screenSource,
+            "if (webViewRef.get() !== view) return" in screenSource &&
+                "if (!webViewRef.compareAndSet(webView, null)) return" in screenSource,
         )
         assertTrue(
             "Renderer death must close bridge state and advance the navigation epoch",
@@ -805,8 +828,12 @@ class BrowserSecurityRegressionTest {
     @Test
     fun logoutLocksBeforeFallibleCleanupAndAutomaticPreparationStaysScoped() {
         val source = projectSource("app/src/main/java/dev/junta/firmamobile/ui/BrowserScreen.kt")
-        val logout = source.substringAfter("        onClearSession = {")
-            .substringBefore("        onDeleteAllBrowserData = {")
+        val logout = source.substringAfter("    fun clearSession() {")
+            .substringBefore("    fun deleteAllBrowserData() {")
+        assertTrue("Popup reset delegates to the session root",
+            "onClearSession = popupFrame?.resetSession ?: ::clearSession" in source)
+        assertTrue("All nested popups are retired before clearing session data",
+            "popupStack.clear()" in logout)
         assertTrue(logout.indexOf("onClearSession()") >= 0)
         assertTrue(logout.indexOf("onClearSession()") < logout.indexOf("abandonClientAuth()"))
         assertTrue(logout.contains("clearAllSessionCookies = true"))
@@ -830,8 +857,8 @@ class BrowserBatchSecurityRegressionTest {
             "app/src/main/java/dev/junta/firmamobile/ui/BrowserScreen.kt",
         )
         val bridgeBlock = source
-            .substringAfter("val attachment = WebMessageBridge(", missingDelimiterValue = "")
-            .substringBefore(").attach(webView)")
+            .substringAfter("runCatching { WebMessageBridge(", missingDelimiterValue = "")
+            .substringBefore("}.attach(")
 
         assertTrue(
             "BrowserScreen must expose an explicit Melilla batch request callback",

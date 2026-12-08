@@ -34,10 +34,17 @@ class BrowserExternalReturnLease<Owner : Any>(
     @Synchronized
     fun invalidate() { pending = null }
 
+    /** Observation cannot consume or invalidate another frame's lease. */
+    @Synchronized
+    fun matches(owner: Owner, epoch: Long): Boolean {
+        val lease = pending ?: return false
+        return lease.owner === owner && lease.epoch == epoch && isWithinLifetime(lease)
+    }
+
     @Synchronized
     fun isValid(owner: Owner, epoch: Long): Boolean {
         val lease = pending ?: return false
-        val valid = lease.owner === owner && lease.epoch == epoch && isWithinLifetime(lease)
+        val valid = matches(owner, epoch)
         if (!valid && pending === lease) pending = null
         return valid && pending === lease
     }

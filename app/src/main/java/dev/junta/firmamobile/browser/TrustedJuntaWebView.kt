@@ -27,15 +27,26 @@ class TrustedJuntaWebView(context: Context) : WebView(context) {
         super.setWebViewClient(wrapped)
     }
 
+    private var nativeReleaseScheduled = false
+
+    internal fun beginNativeRelease(): Boolean {
+        if (nativeReleaseScheduled || isNativeReleased) return false
+        nativeReleaseScheduled = true
+        return true
+    }
+
     override fun destroy() {
         if (isNativeReleased) return
         isNativeReleased = true
-        downloads.close()
+        val auth = httpAuthClient
+        httpAuthClient = null
         chrome.createWindow = null
         chrome.closeWindow = null
-        httpAuthClient?.close()
-        httpAuthClient = null
-        super.destroy()
+        try {
+            runPopupCleanup({ downloads.close() }, { auth?.close() })
+        } finally {
+            super.destroy()
+        }
     }
 
     init {

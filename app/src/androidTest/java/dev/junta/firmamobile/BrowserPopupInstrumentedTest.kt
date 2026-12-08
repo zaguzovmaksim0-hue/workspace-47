@@ -132,6 +132,60 @@ class BrowserPopupInstrumentedTest {
         }
     }
 
+    @Test fun nestedWindowsAreBoundedAndNativeBackUsesTopHistoryBeforeClosing() {
+        withBrowser { scenario, views ->
+            val parent = views.first()
+            tapElement(scenario, parent, "open")
+            rule.waitUntil(timeoutMillis = 15_000) { views.size == 2 }
+            ready(scenario, views[1], "CHILD_READY")
+            repeat(2) { index ->
+                val owner = views[index + 1]
+                addNestedWindowButton(owner)
+                tapElement(scenario, owner, "nested")
+                rule.waitUntil(timeoutMillis = 15_000) { views.size == index + 3 }
+                ready(scenario, views[index + 2], "CHILD_READY")
+            }
+            val top = views[3]
+            addNestedWindowButton(top)
+            tapElement(scenario, top, "nested")
+            rule.waitUntil(timeoutMillis = 5_000) {
+                evaluate(top, "window.nestedAttempted") == "true"
+            }
+            rule.waitForIdle()
+            assertEquals("Depth four must not create another WebView", 4, views.size)
+            ready(scenario, top, "CHILD_READY")
+
+            scenario.onActivity { top.loadUrl("$origin/parent") }
+            ready(scenario, top, "PARENT_READY")
+            scenario.onActivity {
+                assertTrue(top.canGoBack())
+                it.onBackPressedDispatcher.onBackPressed()
+            }
+            ready(scenario, top, "CHILD_READY")
+
+            for (index in 3 downTo 1) {
+                val retired = views[index] as dev.junta.firmamobile.browser.TrustedJuntaWebView
+                scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+                ready(scenario, views[index - 1], if (index == 1) "PARENT_READY" else "CHILD_READY")
+                rule.waitUntil(timeoutMillis = 5_000) {
+                    var destroyed = false
+                    scenario.onActivity { destroyed = retired.isNativeReleased }
+                    destroyed
+                }
+            }
+            rule.onNodeWithTag("browser-popup-window").assertDoesNotExist()
+            assertEquals(4, views.size)
+        }
+    }
+
+    private fun addNestedWindowButton(view: WebView) {
+        evaluate(view,
+            "(()=>{const b=document.createElement('button');b.id='nested';" +
+                "b.textContent='Nested';b.style='display:block;margin:20px;padding:20px';" +
+                "b.onclick=()=>{window.open('/child','_blank');window.nestedAttempted=true};" +
+                "document.body.appendChild(b);return true})()")
+    }
+
     private fun withBrowser(
         mayRetain: () -> Boolean = { false },
         consumeReturn: () -> Boolean = { false },
