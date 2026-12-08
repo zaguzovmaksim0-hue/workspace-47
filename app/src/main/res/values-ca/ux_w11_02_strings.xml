@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ux_w11_02_pdf_format">Es crea una signatura CAdES separada (.csig); el PDF original no canvia i cal per verificar-la.</string>
+    <string name="ux_w11_02_save_again">Desar de nou</string>
+    <string name="ux_w11_02_save_failed">No s’ha pogut desar. Tria una altra destinació; hi podria quedar un fitxer incomplet.</string>
+    <string name="ux_w11_02_share">Compartir la signatura</string>
+    <string name="ux_w11_02_share_failed">No s’ha pogut compartir la signatura. El fitxer desat es conserva.</string>
+</resources>

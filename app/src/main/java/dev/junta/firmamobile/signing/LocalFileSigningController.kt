@@ -13,6 +13,10 @@ import java.util.concurrent.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
+internal enum class LocalSaveRetry { NONE, CANCELLED, FAILED }
+
+internal data class LocalSigningDestination(val uri: String, val name: String)
+
 internal sealed interface LocalFileSigningState {
     data object Idle : LocalFileSigningState
     data object Loading : LocalFileSigningState
@@ -21,11 +25,21 @@ internal sealed interface LocalFileSigningState {
         val name: String,
         val document: ActualDocumentMetadata,
         val certificateOwner: String,
+        val previewSource: PdfPreviewSource? = null,
     ) : LocalFileSigningState
     data object Signing : LocalFileSigningState
-    class Ready(val token: Long, val name: String) : LocalFileSigningState
+    class Ready(
+        val token: Long,
+        val name: String,
+        val retry: LocalSaveRetry = LocalSaveRetry.NONE,
+    ) : LocalFileSigningState
     data object Saving : LocalFileSigningState
-    data object Saved : LocalFileSigningState
+    class Saved(destination: LocalSigningDestination?) : LocalFileSigningState {
+        @Volatile var destination = destination
+            private set
+
+        fun revoke() { destination = null }
+    }
     data object Failed : LocalFileSigningState
 }
 
@@ -38,15 +52,18 @@ internal class LocalFileSigningController(
     private val mutableState = MutableStateFlow<LocalFileSigningState>(LocalFileSigningState.Idle)
     val state = mutableState.asStateFlow()
     private var generation = 0L
+    private var selectionOwner = 0L
     private var loadClaimed = false
     private var document: ByteArray? = null
     private var certificate: CertificateSigningSnapshot? = null
     private var readyCertificate: CertificateSigningSnapshot? = null
     private var signature: LocalSignature? = null
+    private val capabilities = LocalSigningCapabilities(session)
 
     @Synchronized
-    fun begin(): Long {
+    fun begin(ownerGeneration: Long = session.currentGeneration()): Long {
         close()
+        selectionOwner = ownerGeneration
         mutableState.value = LocalFileSigningState.Loading
         return generation
     }
@@ -61,22 +78,25 @@ internal class LocalFileSigningController(
         var loaded: ByteArray? = null
         try {
             checkCurrent(token)
-            val size = open().use { input -> readBounded(token, input, buffer) }
+            val size = open().use { input -> readBounded(input, buffer) { checkCurrent(token) } }
             loaded = buffer.copyOf(size)
             synchronized(this) {
                 checkCurrent(token)
                 check(mutableState.value is LocalFileSigningState.Loading)
                 val snapshot = checkNotNull(session.signingSnapshot())
                 certificate = snapshot
+                check(snapshot.generation == selectionOwner)
+                val bytes = checkNotNull(loaded)
                 val metadata = ActualDocumentMetadata(
                     size,
-                    MessageDigest.getInstance("SHA-256").digest(loaded),
+                    MessageDigest.getInstance("SHA-256").digest(bytes),
                     SensitiveSigningCopyObserver {},
                 )
-                document = loaded
+                val preview = capabilities.createPreview(bytes, snapshot)
+                document = bytes
                 loaded = null
                 mutableState.value = LocalFileSigningState.Review(
-                    token, name, metadata, snapshot.summary.ownerName,
+                    token, name, metadata, snapshot.summary.ownerName, preview,
                 )
             }
         } catch (_: Exception) {
@@ -95,7 +115,7 @@ internal class LocalFileSigningController(
             val snapshot = checkNotNull(certificate)
             document = null
             certificate = null
-            review.document.close()
+            capabilities.revoke(review)
             mutableState.value = LocalFileSigningState.Signing
             Triple(bytes, snapshot, review.name)
         }
@@ -105,7 +125,7 @@ internal class LocalFileSigningController(
         try {
             checkCurrent(token)
             val identity = checkNotNull(session.revocableIdentityForSigning(snapshot))
-            generated = signDetached(bytes, identity)
+            generated = signLocalDetached(bytes, identity, signer, ecSigner)
             checkCurrent(token)
             check(generated.withBytes { OfflineCmsVerifier.verify(it, bytes).status } == OfflineCmsStatus.VERIFIED)
             synchronized(this) {
@@ -126,8 +146,15 @@ internal class LocalFileSigningController(
         }
     }
 
-    fun save(token: Long, discardUnfinished: () -> Unit = {}, open: () -> OutputStream) {
-        val (owned, readySnapshot) = synchronized(this) {
+    // The interactive picker opts into retry; non-interactive callers retain fail-closed semantics.
+    fun save(
+        token: Long,
+        discardUnfinished: () -> Unit = {},
+        retryOnFailure: Boolean = false,
+        destination: () -> LocalSigningDestination? = { null },
+        open: () -> OutputStream,
+    ) {
+        val pending = synchronized(this) {
             val ready = mutableState.value as? LocalFileSigningState.Ready
             if (token != generation || ready?.token != token) return
             val result = checkNotNull(signature)
@@ -135,53 +162,100 @@ internal class LocalFileSigningController(
             signature = null
             readyCertificate = null
             mutableState.value = LocalFileSigningState.Saving
-            result to snapshot
+            PendingSave(ready, result, snapshot)
         }
+        savePending(pending, discardUnfinished, retryOnFailure, destination, open)
+    }
+
+    private class PendingSave(
+        val ready: LocalFileSigningState.Ready,
+        val signature: LocalSignature,
+        val snapshot: CertificateSigningSnapshot,
+    )
+
+    private fun savePending(
+        pending: PendingSave,
+        discardUnfinished: () -> Unit,
+        retryOnFailure: Boolean,
+        destination: () -> LocalSigningDestination?,
+        open: () -> OutputStream,
+    ) {
+        val token = pending.ready.token
         var attempted = false
+        var retainSnapshot = false
+        var retainSignature = false
         try {
             checkCurrent(token)
-            checkNotNull(session.identityForSigning(readySnapshot))
+            checkNotNull(session.identityForSigning(pending.snapshot))
             open().use { output ->
                 attempted = true
-                writeSignatureChunks(token, readySnapshot, owned, output)
+                writeSignatureChunks(pending.signature, output) {
+                    checkCurrent(token)
+                    checkNotNull(session.identityForSigning(pending.snapshot))
+                }
             }
+            val saved = destination()
             synchronized(this) {
                 checkCurrent(token)
-                checkNotNull(session.identityForSigning(readySnapshot))
-                mutableState.value = LocalFileSigningState.Saved
+                checkNotNull(session.identityForSigning(pending.snapshot))
+                val result = LocalFileSigningState.Saved(saved)
+                if (saved != null) {
+                    capabilities.watchSaved(result, pending.snapshot)
+                    checkNotNull(session.identityForSigning(pending.snapshot))
+                    readyCertificate = pending.snapshot
+                    retainSnapshot = true
+                }
+                mutableState.value = result
             }
         } catch (_: Exception) {
             if (attempted) runCatching(discardUnfinished)
-            fail(token)
+            retainSignature = synchronized(this) {
+                val canRetry = retryOnFailure && token == generation &&
+                    session.identityForSigning(pending.snapshot) != null
+                if (canRetry) {
+                    signature = pending.signature
+                    readyCertificate = pending.snapshot
+                    mutableState.value = LocalFileSigningState.Ready(
+                        token, pending.ready.name, LocalSaveRetry.FAILED,
+                    )
+                }
+                canRetry
+            }
+            retainSnapshot = retainSignature
+            if (!retainSignature) fail(token)
         } finally {
-            owned.close()
-            readySnapshot.close()
+            if (!retainSignature) pending.signature.close()
+            if (!retainSnapshot) pending.snapshot.close()
         }
     }
 
-    private fun writeSignatureChunks(
-        token: Long,
-        snapshot: CertificateSigningSnapshot,
-        value: LocalSignature,
-        output: OutputStream,
-    ) {
-        value.withBytes { bytes ->
-            var offset = 0
-            while (offset < bytes.size) {
-                checkCurrent(token)
-                checkNotNull(session.identityForSigning(snapshot))
-                val count = minOf(DEFAULT_BUFFER_SIZE, bytes.size - offset)
-                output.write(bytes, offset, count)
-                offset += count
-            }
+    @Synchronized
+    fun cancelSavePicker(token: Long, retry: LocalSaveRetry = LocalSaveRetry.CANCELLED) {
+        val ready = mutableState.value as? LocalFileSigningState.Ready ?: return
+        if (token != generation || ready.token != token) return
+        if (session.identityForSigning(checkNotNull(readyCertificate)) == null) {
+            fail(token)
+        } else {
+            mutableState.value = LocalFileSigningState.Ready(token, ready.name, retry)
         }
+    }
+
+    @Synchronized
+    fun shareSaved(displayed: LocalFileSigningState.Saved, share: (LocalSigningDestination) -> Boolean): Boolean {
+        if (mutableState.value !== displayed) return false
+        return runCatching {
+            val destination = checkNotNull(displayed.destination)
+            val snapshot = checkNotNull(readyCertificate)
+            val identity = checkNotNull(session.identityForSigning(snapshot))
+            session.withGeneration(snapshot.generation, identity) { share(destination) }
+        }.getOrDefault(false)
     }
 
     @Synchronized
     override fun close() {
         generation++
         loadClaimed = false
-        (mutableState.value as? LocalFileSigningState.Review)?.document?.close()
+        capabilities.revoke(mutableState.value)
         document?.fill(0)
         document = null
         certificate?.close()
@@ -191,37 +265,6 @@ internal class LocalFileSigningController(
         signature?.close()
         signature = null
         mutableState.value = LocalFileSigningState.Idle
-    }
-
-    /** RSA keeps the existing signer; only supported in-memory EC keys reach the software EC engine. */
-    private fun signDetached(bytes: ByteArray, identity: UnlockedIdentity): LocalSignature {
-        val ecAlgorithm = SoftwareEcSignatureAlgorithm.entries.firstOrNull {
-            SoftwareEcCurvePolicy.publicSpec(identity.certificate, SoftwareEcCurvePolicy.parameters(it)) != null
-        }
-        if (ecAlgorithm == null) {
-            val result = signer.signDetached(bytes, identity, SigningAlgorithm.SHA256_WITH_RSA)
-            check(result is LocalSignatureResult.Success)
-            return result.signature
-        }
-        check(identity.keystorePlacement == null)
-        val result = identity.withPrivateKey {
-            ecSigner.signDetached(bytes, SoftwareEcSignatureRequest(it, identity.certificate, ecAlgorithm))
-        }
-        check(result is SoftwareEcCadesResult.Success)
-        return LocalSignature(result.cmsDer)
-    }
-
-    private fun readBounded(token: Long, input: InputStream, buffer: ByteArray): Int {
-        var size = 0
-        while (size < buffer.size) {
-            checkCurrent(token)
-            val count = input.read(buffer, size, minOf(DEFAULT_BUFFER_SIZE, buffer.size - size))
-            if (count < 0) break
-            check(count > 0)
-            size += count
-        }
-        require(size <= BouncyCastleCadesSigner.MAX_INPUT_BYTES)
-        return size
     }
 
     @Synchronized
@@ -234,5 +277,83 @@ internal class LocalFileSigningController(
         if (token != generation) return
         close()
         mutableState.value = LocalFileSigningState.Failed
+    }
+}
+
+private class LocalSigningCapabilities(private val session: CertificateSession) {
+    private var observer: AutoCloseable? = null
+
+    fun createPreview(bytes: ByteArray, snapshot: CertificateSigningSnapshot): PdfPreviewSource? {
+        if (!PdfPreviewSource.isPdf(bytes)) return null
+        val source = PdfPreviewSource.copyOf(bytes, BouncyCastleCadesSigner.MAX_INPUT_BYTES)
+        // Session callbacks revoke only their capability, without entering the controller monitor.
+        observer = session.observeGeneration(snapshot.generation) { source.close() }
+        return source
+    }
+
+    fun watchSaved(saved: LocalFileSigningState.Saved, snapshot: CertificateSigningSnapshot) {
+        observer = session.observeGeneration(snapshot.generation) { saved.revoke() }
+    }
+
+    fun revoke(state: LocalFileSigningState) {
+        if (state is LocalFileSigningState.Review) {
+            state.document.close()
+            state.previewSource?.close()
+        }
+        if (state is LocalFileSigningState.Saved) state.revoke()
+        observer?.close()
+        observer = null
+    }
+}
+
+/** RSA keeps the existing signer; only supported in-memory EC keys reach the software EC engine. */
+private fun signLocalDetached(
+    bytes: ByteArray,
+    identity: UnlockedIdentity,
+    signer: CadesSigner,
+    ecSigner: SoftwareEcCadesEngine,
+): LocalSignature {
+    val ecAlgorithm = SoftwareEcSignatureAlgorithm.entries.firstOrNull {
+        SoftwareEcCurvePolicy.publicSpec(identity.certificate, SoftwareEcCurvePolicy.parameters(it)) != null
+    }
+    if (ecAlgorithm == null) {
+        val result = signer.signDetached(bytes, identity, SigningAlgorithm.SHA256_WITH_RSA)
+        check(result is LocalSignatureResult.Success)
+        return result.signature
+    }
+    check(identity.keystorePlacement == null)
+    val result = identity.withPrivateKey {
+        ecSigner.signDetached(bytes, SoftwareEcSignatureRequest(it, identity.certificate, ecAlgorithm))
+    }
+    check(result is SoftwareEcCadesResult.Success)
+    return LocalSignature(result.cmsDer)
+}
+
+private fun readBounded(input: InputStream, buffer: ByteArray, authorize: () -> Unit): Int {
+    var size = 0
+    while (size < buffer.size) {
+        authorize()
+        val count = input.read(buffer, size, minOf(DEFAULT_BUFFER_SIZE, buffer.size - size))
+        if (count < 0) break
+        check(count > 0)
+        size += count
+    }
+    require(size <= BouncyCastleCadesSigner.MAX_INPUT_BYTES)
+    return size
+}
+
+private fun writeSignatureChunks(
+    value: LocalSignature,
+    output: OutputStream,
+    authorize: () -> Unit,
+) {
+    value.withBytes { bytes ->
+        var offset = 0
+        while (offset < bytes.size) {
+            authorize()
+            val count = minOf(DEFAULT_BUFFER_SIZE, bytes.size - offset)
+            output.write(bytes, offset, count)
+            offset += count
+        }
     }
 }

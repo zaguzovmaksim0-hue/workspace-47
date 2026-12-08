@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ux_w11_02_pdf_format">CAdES sinadura bereizia (.csig) sortzen da; jatorrizko PDFa ez da aldatzen eta egiaztatzeko beharrezkoa da.</string>
+    <string name="ux_w11_02_save_again">Gorde berriro</string>
+    <string name="ux_w11_02_save_failed">Ezin izan da gorde. Aukeratu beste helburu bat; osatu gabeko fitxategi bat gera daiteke.</string>
+    <string name="ux_w11_02_share">Partekatu sinadura</string>
+    <string name="ux_w11_02_share_failed">Ezin izan da sinadura partekatu. Gordetako fitxategia mantentzen da.</string>
+</resources>

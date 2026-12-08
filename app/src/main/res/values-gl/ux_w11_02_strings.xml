@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ux_w11_02_pdf_format">Créase unha sinatura CAdES separada (.csig); o PDF orixinal non cambia e é necesario para verificala.</string>
+    <string name="ux_w11_02_save_again">Gardar de novo</string>
+    <string name="ux_w11_02_save_failed">Non se puido gardar. Escolle outro destino; podería quedar un ficheiro incompleto.</string>
+    <string name="ux_w11_02_share">Compartir sinatura</string>
+    <string name="ux_w11_02_share_failed">Non se puido compartir a sinatura. Consérvase o ficheiro gardado.</string>
+</resources>

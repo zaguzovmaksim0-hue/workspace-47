@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ux_w11_02_pdf_format">A detached CAdES signature (.csig) is created; the original PDF stays unchanged and is needed for verification.</string>
+    <string name="ux_w11_02_save_again">Save again</string>
+    <string name="ux_w11_02_save_failed">Could not save. Choose another destination; an incomplete file may remain.</string>
+    <string name="ux_w11_02_share">Share signature</string>
+    <string name="ux_w11_02_share_failed">Could not share the signature. The saved file is kept.</string>
+</resources>
