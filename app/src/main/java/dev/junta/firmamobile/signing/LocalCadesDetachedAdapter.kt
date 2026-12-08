@@ -1,5 +1,6 @@
 package dev.junta.firmamobile.signing
 
+import dev.junta.firmamobile.verification.OfflineCmsSigningCertificatePolicy
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.OutputStream
@@ -44,6 +45,7 @@ import org.bouncycastle.cms.DefaultSignedAttributeTableGenerator
 import org.bouncycastle.cms.jcajce.JcaSignerInfoGeneratorBuilder
 import org.bouncycastle.cms.jcajce.JcaSimpleSignerInfoVerifierBuilder
 import org.bouncycastle.operator.ContentSigner
+import org.bouncycastle.operator.DefaultDigestAlgorithmIdentifierFinder
 import org.bouncycastle.operator.DefaultSignatureAlgorithmIdentifierFinder
 import org.bouncycastle.operator.jcajce.JcaDigestCalculatorProviderBuilder
 
@@ -133,31 +135,29 @@ internal object CadesDetachedCodec {
         requireContentSize(content, expectedContentBytes)
         require(certificateChain.isNotEmpty())
         val signingCertificate = certificateChain.first()
-        val rsaPublicKey = signingCertificate.publicKey as? RSAPublicKey
-            ?: error("RSA certificate required")
+        require(signingAlgorithm.acceptsCertificate(signingCertificate))
+        val placeholderSize = signingAlgorithm.ecAlgorithm()?.maxDerBytes
+            ?: (1 + ((signingCertificate.publicKey as RSAPublicKey).modulus.bitLength() - 1) / Byte.SIZE_BITS)
+        val contentSigner = CapturingContentSigner(placeholderSize, signingAlgorithm.jcaName())
         val certificateHash = MessageDigest.getInstance(SHA_256).digest(signingCertificate.encoded)
         val contentCopy = content.copyOf()
-        val attributes = Hashtable<ASN1ObjectIdentifier, Attribute>().apply {
-            put(
-                PKCSObjectIdentifiers.id_aa_signingCertificateV2,
-                Attribute(
-                    PKCSObjectIdentifiers.id_aa_signingCertificateV2,
-                    DERSet(SigningCertificateV2(ESSCertIDv2(certificateHash))),
-                ),
-            )
-            put(
-                CMSAttributes.signingTime,
-                Attribute(CMSAttributes.signingTime, DERSet(Time(Date.from(clock.instant())))),
-            )
-            signaturePolicy?.let { policy ->
-                put(PKCSObjectIdentifiers.id_aa_ets_sigPolicyId, signaturePolicyAttribute(policy))
-            }
-        }
-        val contentSigner = CapturingContentSigner(
-            rsaPublicKey.modulus.bitLength(),
-            signingAlgorithm.cadesJcaName(),
-        )
         return try {
+            val attributes = Hashtable<ASN1ObjectIdentifier, Attribute>().apply {
+                put(
+                    PKCSObjectIdentifiers.id_aa_signingCertificateV2,
+                    Attribute(
+                        PKCSObjectIdentifiers.id_aa_signingCertificateV2,
+                        DERSet(SigningCertificateV2(ESSCertIDv2(certificateHash))),
+                    ),
+                )
+                put(
+                    CMSAttributes.signingTime,
+                    Attribute(CMSAttributes.signingTime, DERSet(Time(Date.from(clock.instant())))),
+                )
+                signaturePolicy?.let { policy ->
+                    put(PKCSObjectIdentifiers.id_aa_ets_sigPolicyId, signaturePolicyAttribute(policy))
+                }
+            }
             val digestProvider = JcaDigestCalculatorProviderBuilder().setProvider(provider).build()
             val signerInfo = JcaSignerInfoGeneratorBuilder(digestProvider)
                 .setSignedAttributeGenerator(
@@ -166,7 +166,7 @@ internal object CadesDetachedCodec {
                 .build(contentSigner, X509CertificateHolder(signingCertificate.encoded))
             val generator = CMSSignedDataGenerator().apply {
                 addSignerInfoGenerator(signerInfo)
-                addCertificates(JcaCertStore(certificateChain))
+                addCertificates(JcaCertStore(certificateChain.distinct()))
             }
             val cms = generator.generate(CMSProcessableByteArray(contentCopy), false).encoded
             require(cms.isNotEmpty() && cms.size <= MAX_CMS_BYTES)
@@ -257,12 +257,14 @@ internal object CadesDetachedCodec {
         val signers = cms.signerInfos.signers
         require(signers.size == 1)
         val signer = signers.single()
-        require(signer.digestAlgOID == signingAlgorithm.digestOid())
+        val expectedSignature = DefaultSignatureAlgorithmIdentifierFinder().find(signingAlgorithm.jcaName())
+        require(signer.digestAlgOID == DefaultDigestAlgorithmIdentifierFinder().find(expectedSignature).algorithm.id)
+        val ec = signingAlgorithm.ecAlgorithm()
         require(
-            signer.encryptionAlgOID == PKCSObjectIdentifiers.rsaEncryption.id ||
-                signer.encryptionAlgOID == signingAlgorithm.signatureOid(),
+            signer.encryptionAlgOID == expectedSignature.algorithm.id ||
+                (ec == null && signer.encryptionAlgOID == PKCSObjectIdentifiers.rsaEncryption.id),
         )
-        require(signer.signedAttributes[PKCSObjectIdentifiers.id_aa_signingCertificateV2] != null)
+        require(ec?.acceptsDerSignature(signer.signature) != false)
         require(signer.signedAttributes[CMSAttributes.signingTime] != null)
         if (signaturePolicy == null) {
             require(signer.signedAttributes[PKCSObjectIdentifiers.id_aa_ets_sigPolicyId] == null)
@@ -275,13 +277,15 @@ internal object CadesDetachedCodec {
         val certificates = cms.certificates.getMatches(null).filter(signer.sid::match)
         require(certificates.size == 1)
         val holder = certificates.single()
+        requireSigningCertificateBinding(signer.signedAttributes, holder, signer.digestAlgOID)
         expectedCertificateFingerprint?.let { expected ->
             require(expected.size == SHA_256_BYTES)
             require(MessageDigest.isEqual(MessageDigest.getInstance(SHA_256).digest(holder.encoded), expected))
         }
         val certificate = CertificateFactory.getInstance("X.509")
             .generateCertificate(ByteArrayInputStream(holder.encoded)) as X509Certificate
-        require(Signature.getInstance(signingAlgorithm.cadesJcaName()).run {
+        require(signingAlgorithm.acceptsCertificate(certificate))
+        require(Signature.getInstance(signingAlgorithm.jcaName()).run {
             initVerify(certificate.publicKey)
             update(signer.encodedSignedAttributes)
             verify(signer.signature)
@@ -289,6 +293,19 @@ internal object CadesDetachedCodec {
         require(signer.verify(JcaSimpleSignerInfoVerifierBuilder().setProvider(provider).build(holder)))
         true
     }.getOrDefault(false)
+
+    /** The V2 attribute in our own envelope must identify the same leaf as SignerInfo. */
+    internal fun requireSigningCertificateBinding(
+        attributes: AttributeTable,
+        holder: X509CertificateHolder,
+        digest: String,
+    ) {
+        val oid = PKCSObjectIdentifiers.id_aa_signingCertificateV2
+        require(attributes.getAll(oid).size() == 1)
+        val values = attributes[oid].attrValues
+        require(values.size() == 1)
+        OfflineCmsSigningCertificatePolicy.validate(values.getObjectAt(0), holder, setOf(digest))
+    }
 
     private fun signaturePolicyAttribute(policy: CadesSignaturePolicy): Attribute {
         require(policy.policyIdentifierOid.matches(Regex("[0-9]+(?:\\.[0-9]+)+")))
@@ -342,12 +359,12 @@ internal object CadesDetachedCodec {
     }
 
     private class CapturingContentSigner(
-        rsaBits: Int,
+        placeholderBytes: Int,
         private val jcaSignatureAlgorithm: String,
     ) : ContentSigner, AutoCloseable {
         private val output = ClearingByteArrayOutputStream()
         private var closed = false
-        private val placeholder = ByteArray((rsaBits + 7) / 8)
+        private val placeholder = ByteArray(placeholderBytes)
 
         override fun getAlgorithmIdentifier() =
             DefaultSignatureAlgorithmIdentifierFinder().find(jcaSignatureAlgorithm)
@@ -379,38 +396,4 @@ internal object CadesDetachedCodec {
     private const val MAX_SIGNED_ATTRIBUTES_BYTES = 65_536
     private const val SHA_256 = "SHA-256"
     private const val SHA_256_BYTES = 32
-    private fun SigningAlgorithm.cadesJcaName(): String = when (this) {
-        SigningAlgorithm.SHA1_WITH_RSA -> "SHA1withRSA"
-        SigningAlgorithm.SHA256_WITH_RSA -> "SHA256withRSA"
-        SigningAlgorithm.SHA256_WITH_ECDSA -> error("ECDSA is unsupported in this RSA-only profile")
-        SigningAlgorithm.SHA384_WITH_RSA -> "SHA384withRSA"
-        SigningAlgorithm.SHA384_WITH_ECDSA -> error("ECDSA is unsupported in this RSA-only profile")
-        SigningAlgorithm.SHA512_WITH_RSA -> "SHA512withRSA"
-        SigningAlgorithm.SHA512_WITH_ECDSA -> error("ECDSA is unsupported in this RSA-only profile")
-    }
-
-    private fun SigningAlgorithm.digestOid(): String = when (this) {
-        SigningAlgorithm.SHA1_WITH_RSA -> OID_SHA_1
-        SigningAlgorithm.SHA256_WITH_RSA -> OID_SHA_256
-        SigningAlgorithm.SHA256_WITH_ECDSA -> error("ECDSA is unsupported in this RSA-only profile")
-        SigningAlgorithm.SHA384_WITH_RSA -> OID_SHA_384
-        SigningAlgorithm.SHA384_WITH_ECDSA -> error("ECDSA is unsupported in this RSA-only profile")
-        SigningAlgorithm.SHA512_WITH_RSA -> OID_SHA_512
-        SigningAlgorithm.SHA512_WITH_ECDSA -> error("ECDSA is unsupported in this RSA-only profile")
-    }
-
-    private fun SigningAlgorithm.signatureOid(): String = when (this) {
-        SigningAlgorithm.SHA1_WITH_RSA -> "1.2.840.113549.1.1.5"
-        SigningAlgorithm.SHA256_WITH_RSA -> "1.2.840.113549.1.1.11"
-        SigningAlgorithm.SHA256_WITH_ECDSA -> error("ECDSA is unsupported in this RSA-only profile")
-        SigningAlgorithm.SHA384_WITH_RSA -> "1.2.840.113549.1.1.12"
-        SigningAlgorithm.SHA384_WITH_ECDSA -> error("ECDSA is unsupported in this RSA-only profile")
-        SigningAlgorithm.SHA512_WITH_RSA -> "1.2.840.113549.1.1.13"
-        SigningAlgorithm.SHA512_WITH_ECDSA -> error("ECDSA is unsupported in this RSA-only profile")
-    }
-
-    private const val OID_SHA_1 = "1.3.14.3.2.26"
-    private const val OID_SHA_256 = "2.16.840.1.101.3.4.2.1"
-    private const val OID_SHA_384 = "2.16.840.1.101.3.4.2.2"
-    private const val OID_SHA_512 = "2.16.840.1.101.3.4.2.3"
 }
