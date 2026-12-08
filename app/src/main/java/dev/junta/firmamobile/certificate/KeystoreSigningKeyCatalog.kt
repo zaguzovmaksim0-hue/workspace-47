@@ -50,7 +50,9 @@ internal class KeystoreSigningKeyCatalog(
         try {
             return mutex.withLock {
                 check(enabled && acknowledgeKeyLoss && expected.signingKey == null)
-                checkCurrent(expected)
+                check(store.readCatalog().entries.singleOrNull { it.id == expected.id } == expected) {
+                    "Stale certificate entry"
+                }
                 val source = checkNotNull(expected.reference)
                 val loaded = documentAccess.loadReferenced(loader, source, password)
                 check(loaded is CertificateLoadResult.Success) { "Source certificate unlock failed" }
@@ -100,7 +102,14 @@ internal class KeystoreSigningKeyCatalog(
     /** A separate, optional commit: forget the app's reference, never delete the user's backup file. */
     suspend fun forgetSource(expected: StoredCertificateEntry) = mutex.withLock {
         check(enabled && expected.signingKey != null && expected.reference != null)
-        store.replace(expected, expected.copy(revision = Math.addExact(expected.revision, 1), reference = null))
+        withContext(NonCancellable) {
+            try {
+                store.replace(expected, expected.copy(revision = Math.addExact(expected.revision, 1), reference = null))
+            } finally {
+                // A failed call may still have committed; release only on authoritative absence.
+                documentAccess.releaseUnlessReferenced(expected.reference.uri, store)
+            }
+        }
     }
 
     override suspend fun remove(
@@ -121,19 +130,20 @@ internal class KeystoreSigningKeyCatalog(
     override suspend fun finishPendingDeletions() = mutex.withLock {
         check(enabled)
         withContext(NonCancellable) {
-            for (alias in store.readCatalog().tombstones) deleteTombstone(alias)
+            val catalog = store.readCatalog().also(CertificateReferenceCatalogCodec::validate)
+            deleteAliases(catalog.tombstones, ::deleteTombstone)
         }
     }
 
     suspend fun sweepOrphans() = mutex.withLock {
         check(enabled)
         withContext(NonCancellable) {
-            val catalog = store.readCatalog() // Corrupt/unreadable catalogue means no deletions.
+            val catalog = store.readCatalog().also(CertificateReferenceCatalogCodec::validate)
             val live = catalog.entries.mapNotNull { it.signingKey?.alias }.toSet()
             val orphaned = backend.aliases().filter {
-                it.startsWith(KeystoreSigningKeyImporter.ALIAS_PREFIX) && it !in live
+                StoredSigningKeyReference.isOwnedAlias(it) && it !in live
             }
-            for (alias in (orphaned + catalog.tombstones).toSet()) deleteTombstone(alias)
+            deleteAliases((orphaned + catalog.tombstones).toSet(), ::deleteTombstone)
         }
     }
 
@@ -144,11 +154,18 @@ internal class KeystoreSigningKeyCatalog(
         authenticate: suspend () -> Boolean,
     ): Boolean = mutex.withLock {
         check(enabled)
-        session.lock()
-        checkCurrent(expected)
-        if (!authenticate()) return@withLock false
-        checkCurrent(expected)
-        val record = checkNotNull(expected.signingKey)
+        val generation = synchronized(session) { session.lock(); session.currentGeneration() }
+        checkActive(expected)
+        if (!authenticate() || session.currentGeneration() != generation) return@withLock false
+        checkActive(expected)
+        val identity = verifiedIdentity(checkNotNull(expected.signingKey))
+        checkActive(expected)
+        synchronized(session) {
+            (session.currentGeneration() == generation).also { current -> if (current) session.unlock(identity) }
+        }
+    }
+
+    private fun verifiedIdentity(record: StoredSigningKeyReference): UnlockedIdentity {
         record.validate()
         val chain = backend.certificateChain(record.alias)
         check(chain.size in 1..MAX_CHAIN_LENGTH)
@@ -159,27 +176,21 @@ internal class KeystoreSigningKeyCatalog(
             KeystoreSecurityLevel.STRONGBOX
         } else KeystoreSecurityLevel.TRUSTED_ENVIRONMENT
         check(verified == SigningKeyImportResult.Imported(record.alias, expectedLevel))
-        session.unlock(UnlockedIdentity(
+        return UnlockedIdentity(
             checkNotNull(backend.privateKey(record.alias)), certificate, chain, certificateSummary(certificate),
             keystorePlacement = record.placement,
-        ))
-        true
+        )
     }
 
-    private suspend fun checkCurrent(expected: StoredCertificateEntry) {
-        check(store.readCatalog().entries.singleOrNull { it.id == expected.id } == expected) {
-            "Stale certificate entry"
-        }
+    private suspend fun checkActive(expected: StoredCertificateEntry) {
+        check(expected.signingKey != null && store.readCatalog().active == expected) { "Stale certificate selection" }
     }
 
     private suspend fun deleteTombstone(alias: String) {
-        check(alias.startsWith(KeystoreSigningKeyImporter.ALIAS_PREFIX))
+        check(StoredSigningKeyReference.isOwnedAlias(alias))
         backend.delete(alias)
         store.acknowledgeKeyDeletion(alias)
     }
-
-    private fun fingerprint(certificate: X509Certificate): String =
-        MessageDigest.getInstance("SHA-256").digest(certificate.encoded).joinToString("") { "%02x".format(it) }
 
     private companion object {
         // Shared across instances: a sweep must never delete an import waiting for its catalogue commit.
@@ -187,3 +198,21 @@ internal class KeystoreSigningKeyCatalog(
         const val MAX_CHAIN_LENGTH = 16
     }
 }
+
+/** A single stuck key must not starve other confirmed deletions. Failed tombstones remain for retry. */
+private suspend fun deleteAliases(aliases: Set<String>, delete: suspend (String) -> Unit) {
+    var complete = true
+    for (alias in aliases) {
+        try {
+            delete(alias)
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            complete = false
+        }
+    }
+    check(complete) { "Certificate key cleanup incomplete" }
+}
+
+private fun fingerprint(certificate: X509Certificate): String =
+    MessageDigest.getInstance("SHA-256").digest(certificate.encoded).joinToString("") { "%02x".format(it) }

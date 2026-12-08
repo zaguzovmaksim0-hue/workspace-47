@@ -1,8 +1,8 @@
 package dev.junta.firmamobile.ui
 
-import android.net.Uri
-import java.net.IDN
+import dev.junta.firmamobile.browser.PublicBrowserAddress
 import java.util.Locale
+import okhttp3.HttpUrl.Companion.toHttpUrl
 
 internal const val BROWSER_TOOLBAR_TAG = "browser_toolbar"
 internal const val BROWSER_ADDRESS_LABEL_TAG = "browser_address_label"
@@ -10,14 +10,20 @@ internal const val BROWSER_BOTTOM_BAR_TAG = "browser_bottom_bar"
 internal const val BROWSER_CONTENT_TAG = "browser_content"
 
 object BrowserAddressPresentation {
-    fun hostOf(url: String, unavailableAddress: String): String = runCatching {
-        val uri = Uri.parse(url)
-        require(!uri.isOpaque)
-        require(uri.scheme.equals(HTTPS_SCHEME, ignoreCase = true))
-        require(uri.encodedUserInfo == null)
-        val rawHost = uri.host?.takeIf { it.isNotBlank() } ?: return unavailableAddress
-        IDN.toASCII(rawHost, IDN.USE_STD3_ASCII_RULES).lowercase(Locale.ROOT)
-    }.getOrDefault(unavailableAddress)
+    /** The right-hand site identity must not disappear behind an ellipsized, untrusted subdomain. */
+    fun hostOf(url: String, unavailableAddress: String): String =
+        PublicBrowserAddress.parseNavigation(url)?.host?.lowercase(Locale.ROOT)?.let(::siteFirst) ?: unavailableAddress
 
-    private const val HTTPS_SCHEME = "https"
+    private fun siteFirst(host: String): String? {
+        if (host.count { it == '.' } < 2) return host
+        // Use the actual public suffix list (including private suffixes), not "the last two labels".
+        return try {
+            val site = "https://$host/".toHttpUrl().topPrivateDomain()
+            // A single conventional www label already identifies the site, and the details sheet also uses this text.
+            if (site == null || site == host || host == "www.$site") host else "$site · $host"
+        } catch (_: IllegalStateException) {
+            // If the suffix list could not be loaded, do not promote a guessed domain to the toolbar.
+            null
+        }
+    }
 }

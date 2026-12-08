@@ -10,6 +10,7 @@ import androidx.core.graphics.Insets as CoreInsets
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.doOnAttach
+import java.util.Collections
 import java.util.WeakHashMap
 
 object BrowserWindowInsetsPolicy {
@@ -17,16 +18,9 @@ object BrowserWindowInsetsPolicy {
     fun current(): WindowInsets = WindowInsets.safeDrawing.union(WindowInsets.ime)
 
     fun install(root: View) {
-        val initial = synchronized(initialPadding) {
-            initialPadding.getOrPut(root) {
-                CoreInsets.of(
-                    root.paddingLeft,
-                    root.paddingTop,
-                    root.paddingRight,
-                    root.paddingBottom,
-                )
-            }
-        }
+        // Installing twice before attachment must not enqueue two attach callbacks.
+        if (!synchronized(installed) { installed.add(root) }) return
+        val initial = CoreInsets.of(root.paddingLeft, root.paddingTop, root.paddingRight, root.paddingBottom)
         ViewCompat.setOnApplyWindowInsetsListener(root) { view, source ->
             val safe = source.getInsets(SAFE_INSET_TYPES)
             view.setPadding(
@@ -44,7 +38,7 @@ object BrowserWindowInsetsPolicy {
         }
     }
 
-    private val initialPadding = WeakHashMap<View, CoreInsets>()
+    private val installed = Collections.newSetFromMap(WeakHashMap<View, Boolean>())
     private val SAFE_INSET_TYPES =
         WindowInsetsCompat.Type.systemBars() or
             WindowInsetsCompat.Type.displayCutout() or

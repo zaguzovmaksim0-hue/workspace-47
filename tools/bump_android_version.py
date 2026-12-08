@@ -22,7 +22,8 @@ def version_name(value):
 
 
 def version_code(value):
-    if not re.fullmatch(r'[1-9][0-9]*', value) or not 1 <= int(value) <= MAX_VERSION_CODE:
+    if (len(value) > len(str(MAX_VERSION_CODE)) or not re.fullmatch(r'[1-9][0-9]*', value)
+            or int(value) > MAX_VERSION_CODE):
         raise ValueError('Version code must be an integer from 1 to 2100000000')
     return int(value)
 

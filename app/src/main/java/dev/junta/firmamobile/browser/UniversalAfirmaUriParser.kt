@@ -1,6 +1,7 @@
 package dev.junta.firmamobile.browser
 
-import android.net.Uri
+import java.net.URI
+import java.util.Locale
 import dev.junta.firmamobile.afirma.servlet.NativeAfirmaLimits
 import dev.junta.firmamobile.afirma.AfirmaOperation
 import dev.junta.firmamobile.afirma.AfirmaParameter
@@ -10,9 +11,8 @@ import dev.junta.firmamobile.afirma.AfirmaRequest
 import dev.junta.firmamobile.afirma.servlet.AfirmaEndpointPolicy
 import dev.junta.firmamobile.network.TrustedOrigin
 
-private const val PERCENT_SINGLE_CHARACTER_STEP = 1
 private const val PERCENT_SEQUENCE_LENGTH = 3
-private const val PERCENT_HEX_RADIX = 16
+private const val HEX_RADIX = 16
 private val PARAMETER_NAME = Regex("[a-z][a-z0-9_-]{0,63}")
 
 // A portal page may use a separate public HTTPS AutoFirma storage/retrieval
@@ -21,44 +21,45 @@ private val PARAMETER_NAME = Regex("[a-z][a-z0-9_-]{0,63}")
 // non-public-shaped endpoints. The transport independently validates resolved
 // DNS addresses, disables redirects/retries, and explicit consent displays the
 // destination before any upload.
-private fun isAllowedUniversalEndpoint(rawUrl: String): Boolean {
-    val uri = runCatching { java.net.URI(rawUrl) }.getOrNull()
-    return uri != null && AfirmaEndpointPolicy.accepts(uri)
-}
-
-private fun hasValidPercentEncoding(value: String): Boolean {
-    var index = 0
-    while (index < value.length) {
-        if (value[index] != '%') {
-            index += PERCENT_SINGLE_CHARACTER_STEP
-            continue
-        }
-        if (!hasHexDigitsAt(value, index + 1)) return false
-        index += PERCENT_SEQUENCE_LENGTH
-    }
-    return true
-}
-
 private fun parseParameter(segment: String): Pair<String, AfirmaParameter>? {
-    val separator = segment.indexOf('=')
-    val encodedName = if (separator == -1) segment else segment.substring(0, separator)
-    val encodedValue = if (separator == -1) "" else segment.substring(separator + 1)
-    val name = encodedName.takeIf { hasValidPercentEncoding(it) }
-        ?.let { runCatching { Uri.decode(it).lowercase(java.util.Locale.ROOT) }.getOrNull() }
-    val value = encodedValue.takeIf { hasValidPercentEncoding(it) }
-        ?.let { runCatching { Uri.decode(it) }.getOrNull() }
-    return if (name != null && value != null && PARAMETER_NAME.matches(name)) {
-        name to AfirmaParameter(encodedValue = encodedValue, decodedValue = value)
-    } else {
-        null
-    }
+    val split = segment.indexOf('=')
+    val rawName = if (split < 0) segment else segment.substring(0, split)
+    val rawValue = if (split < 0) "" else segment.substring(split + 1)
+    val name = decodeComponent(rawName)?.lowercase(Locale.ROOT)?.takeIf(PARAMETER_NAME::matches) ?: return null
+    return decodeComponent(rawValue)?.takeUnless { value ->
+        value.any { it.isISOControl() && !(name in FOLDABLE_FIELDS && it in "\r\n") }
+    }?.let { name to AfirmaParameter(rawValue, it) }
 }
 
-private fun hasHexDigitsAt(value: String, startIndex: Int): Boolean {
-    if (startIndex + 1 >= value.length) return false
-    return value[startIndex].digitToIntOrNull(PERCENT_HEX_RADIX) != null &&
-        value[startIndex + 1].digitToIntOrNull(PERCENT_HEX_RADIX) != null
+private val FOLDABLE_FIELDS = setOf("dat", "properties")
+
+/** URI data, not form data: a literal '+' remains '+'. Decode UTF-8 once, without replacement. */
+private fun decodeComponent(value: String): String? {
+    if ('%' !in value && value.all { it.code < ASCII_LIMIT }) return value
+    return runCatching {
+        val bytes = value.encodeToByteArray(throwOnInvalidSequence = true)
+        try {
+            var read = 0
+            var write = 0
+            while (read < bytes.size) {
+                if (bytes[read] == '%'.code.toByte()) {
+                    // URI has already verified that every escape is two ASCII hex digits.
+                    val high = bytes[read + 1].toInt().toChar().digitToInt(HEX_RADIX)
+                    val low = bytes[read + 2].toInt().toChar().digitToInt(HEX_RADIX)
+                    bytes[write++] = (high * HEX_RADIX + low).toByte()
+                    read += PERCENT_SEQUENCE_LENGTH
+                } else {
+                    bytes[write++] = bytes[read++]
+                }
+            }
+            bytes.decodeToString(0, write, throwOnInvalidSequence = true)
+        } finally {
+            bytes.fill(0)
+        }
+    }.getOrNull()
 }
+
+private const val ASCII_LIMIT = 128
 
 class UniversalAfirmaUriParser {
     fun parse(rawUri: String, origin: TrustedOrigin): AfirmaParseResult {
@@ -67,7 +68,7 @@ class UniversalAfirmaUriParser {
     }
 
     private fun parseUri(rawUri: String, origin: TrustedOrigin): AfirmaParseResult {
-        val uri = runCatching { Uri.parse(rawUri) }.getOrNull()
+        val uri = runCatching { URI(rawUri) }.getOrNull()
         val isInvalidUri = uri == null || hasUnsupportedUriShape(uri)
         return if (isInvalidUri) {
             AfirmaParseResult.Failure(AfirmaParseErrorCode.INVALID_URI)
@@ -76,10 +77,10 @@ class UniversalAfirmaUriParser {
         }
     }
 
-    private fun parseOperation(uri: Uri, rawUri: String, origin: TrustedOrigin): AfirmaParseResult {
+    private fun parseOperation(uri: URI, rawUri: String, origin: TrustedOrigin): AfirmaParseResult {
         val operation = resolveSupportedOperation(uri)
             ?: return AfirmaParseResult.Failure(AfirmaParseErrorCode.UNSUPPORTED_OPERATION)
-        return when (val parsed = parseParameters(uri.encodedQuery)) {
+        return when (val parsed = parseParameters(uri.rawQuery)) {
             is ParameterParseResult.Success ->
                 parseValidatedOperation(operation, rawUri, parsed.parameters, origin)
             is ParameterParseResult.Failure -> AfirmaParseResult.Failure(parsed.code)
@@ -98,13 +99,13 @@ class UniversalAfirmaUriParser {
             ?: AfirmaParseResult.Success(AfirmaRequest(rawUri, origin, operation, parameters))
     }
 
-    private fun hasUnsupportedUriShape(uri: Uri): Boolean {
+    private fun hasUnsupportedUriShape(uri: URI): Boolean {
         val unsupportedScheme = !uri.scheme.equals(AFIRMA_SCHEME, ignoreCase = true)
-        return unsupportedScheme || uri.isOpaque ||
-            uri.encodedUserInfo != null || uri.port != -1 || uri.fragment != null
+        return unsupportedScheme || uri.isOpaque || uri.rawAuthority != uri.host ||
+            !uri.rawPath.isNullOrEmpty() && uri.rawPath != "/" || uri.rawFragment != null
     }
 
-    private fun resolveSupportedOperation(uri: Uri): AfirmaOperation? {
+    private fun resolveSupportedOperation(uri: URI): AfirmaOperation? {
         val operation = AfirmaOperation.entries.firstOrNull {
             it.wireName.equals(uri.host, ignoreCase = true)
         }
@@ -130,24 +131,19 @@ class UniversalAfirmaUriParser {
         val unsafeCallback = CALLBACK_PARAMETERS.any { name ->
             parameters[name].orEmpty().any { parameter ->
                 val endpoint = runCatching { java.net.URI(parameter.decodedValue) }.getOrNull()
-                !isAllowedUniversalEndpoint(parameter.decodedValue) ||
-                    (name == RETRIEVAL_CALLBACK_PARAMETER && !isAllowedRetrievalEndpoint(endpoint, origin))
+                when {
+                    endpoint == null -> true
+                    name == RETRIEVAL_CALLBACK_PARAMETER -> !UniversalAfirmaRetrievalPolicy.accepts(endpoint, origin)
+                    else -> !AfirmaEndpointPolicy.accepts(endpoint)
+                }
             }
         }
         return if (unsafeCallback) AfirmaParseErrorCode.UNSAFE_CALLBACK_URL else null
     }
 
-    // Retrieval is the only callback that can cause AutoFirma to fetch and
-    // execute subsequent protocol configuration. Keep it bound to the visible
-    // page origin, except for the official public AutoFirma retrieval service.
-    private fun isAllowedRetrievalEndpoint(endpoint: java.net.URI?, origin: TrustedOrigin): Boolean {
-        if (endpoint == null) return false
-        return UniversalAfirmaRetrievalPolicy.accepts(endpoint, origin)
-    }
-
     private fun parseParameters(encodedQuery: String?): ParameterParseResult = when {
         encodedQuery.isNullOrEmpty() -> ParameterParseResult.Success(emptyMap())
-        encodedQuery.split('&').size > MAX_PARAMETERS ->
+        encodedQuery.count { it == '&' } >= MAX_PARAMETERS ->
             ParameterParseResult.Failure(AfirmaParseErrorCode.TOO_MANY_PARAMETERS)
         else -> {
             val parsedParameters = encodedQuery.split('&').map(::parseParameter)

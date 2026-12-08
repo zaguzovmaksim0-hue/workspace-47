@@ -1,7 +1,9 @@
 package dev.junta.firmamobile.browser
 
+import java.net.IDN
 import java.net.URI
 import java.net.URISyntaxException
+import java.text.Normalizer
 import java.util.Locale
 
 object PublicBrowserAddress {
@@ -13,19 +15,40 @@ object PublicBrowserAddress {
     private const val HTTP_PREFIX = "http://"
     private const val HTTPS_PREFIX = "https://"
     private val dnsLabel = Regex("[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?")
-    private val numericHost = Regex("[0-9.]+")
+    private val numericTld = Regex("(?:[0-9]+|0x[0-9a-f]*)")
 
     // Existing download/auth callers use host-only credential scopes.
-    fun parse(raw: String): URI? = parseNavigation(raw)?.takeIf { it.port == -1 || it.port == HTTPS_PORT }
+    fun parse(raw: String): URI? = parseCanonical(raw)?.takeIf { it.port == -1 || it.port == HTTPS_PORT }
+
+    /** Only an explicit user draft gets whitespace trimming and an implicit HTTPS scheme. */
+    internal fun parseUserInput(raw: String): URI? {
+        if (raw.length > MAX_LENGTH) return null
+        val draft = raw.trim(' ')
+        val address = if (draft.startsWith(HTTPS_PREFIX, ignoreCase = true)) draft else HTTPS_PREFIX + draft
+        return parseNavigation(address)?.takeIf { it.toASCIIString().length <= MAX_LENGTH }
+    }
 
     internal fun parseNavigation(raw: String): URI? {
+        if (!raw.startsWith(HTTPS_PREFIX, ignoreCase = true) || !hasAllowedText(raw)) return null
+        val candidate = parseUri(raw)?.let { uri ->
+            if (uri.host == null) InternationalizedAddress.normalize(raw, uri)?.let(::parseUri) else uri
+        }
+        return candidate?.takeIf {
+            it.toString().length <= MAX_LENGTH && hasAllowedTransport(it) && hasAllowedAuthority(it)
+        }
+    }
+
+    private fun parseCanonical(raw: String): URI? {
         if (!hasAllowedText(raw)) return null
         return parseUri(raw)?.takeIf { hasAllowedTransport(it) && hasAllowedAuthority(it) }
     }
 
     private fun hasAllowedText(raw: String): Boolean =
         raw.isNotEmpty() && raw.length <= MAX_LENGTH &&
-            raw.none { it.isWhitespace() || Character.isISOControl(it) || it == '\\' }
+            raw.none {
+                it.isWhitespace() || Character.isISOControl(it) || it == '\\' ||
+                    Character.getType(it) == Character.FORMAT.toInt()
+            }
 
     private fun parseUri(raw: String): URI? = try {
         URI(raw)
@@ -46,8 +69,8 @@ object PublicBrowserAddress {
     private fun hasPublicHost(host: String): Boolean {
         val lowerHost = host.lowercase(Locale.ROOT)
         return host.length <= MAX_HOST_LENGTH && host.contains('.') && !host.endsWith('.') &&
-            !numericHost.matches(host) && host.split('.').all { dnsLabel.matches(it) } &&
-            !lowerHost.endsWith(".local") && !lowerHost.endsWith(".localhost")
+            !numericTld.matches(lowerHost.substringAfterLast('.')) && host.split('.').all { dnsLabel.matches(it) } &&
+            localNames.none { lowerHost == it || lowerHost.endsWith(".$it") }
     }
 
     internal fun upgradeHttp(raw: String): URI? {
@@ -55,9 +78,48 @@ object PublicBrowserAddress {
         return parseNavigation(HTTPS_PREFIX + raw.substring(HTTP_PREFIX.length))?.let { upgraded ->
             if (upgraded.port == HTTP_PORT) {
                 // HTTP's explicit default port must not become an HTTPS service on port 80.
-                parseNavigation(HTTPS_PREFIX + upgraded.host +
-                    raw.substring(HTTP_PREFIX.length + upgraded.rawAuthority.length))
+                val end = raw.indexOfAny(charArrayOf('/', '?', '#'), HTTP_PREFIX.length)
+                parseNavigation(HTTPS_PREFIX + upgraded.host + if (end < 0) "" else raw.substring(end))
             } else upgraded
         }
     }
+
+    private val localNames = setOf("local", "localhost", "home.arpa", "internal")
+}
+
+/** Convert the host only; never let IDNA compatibility folding silently select a different label. */
+private object InternationalizedAddress {
+    private const val LAST_ASCII = 127
+    private const val SCHEME_DELIMITER = "://"
+
+    fun normalize(raw: String, uri: URI): String? {
+        val authority = uri.rawAuthority ?: return null
+        val host = authority.substringBefore(':')
+        return if (!isAscii(host) && '@' !in authority) {
+            encodeHost(host)?.let {
+                val start = raw.indexOf(SCHEME_DELIMITER) + SCHEME_DELIMITER.length
+                raw.replaceRange(start, start + host.length, it)
+            }
+        } else null
+    }
+
+    private fun encodeHost(host: String): String? {
+        val encoded = host.split('.').map(::encodeLabel)
+        return if (encoded.any { it == null }) null else encoded.filterNotNull().joinToString(".")
+    }
+
+    private fun encodeLabel(label: String): String? {
+        val normalized = Normalizer.normalize(label, Normalizer.Form.NFC)
+        val ascii = try {
+            IDN.toASCII(normalized, IDN.USE_STD3_ASCII_RULES)
+        } catch (_: IllegalArgumentException) {
+            return null
+        }
+        // Already-encoded A-labels may coexist with a Unicode label in the same name.
+        val roundTrips = isAscii(normalized) ||
+            IDN.toUnicode(ascii).lowercase(Locale.ROOT) == normalized.lowercase(Locale.ROOT)
+        return ascii.takeIf { it.isNotEmpty() && '.' !in it && roundTrips }
+    }
+
+    private fun isAscii(value: String): Boolean = value.all { it.code <= LAST_ASCII }
 }

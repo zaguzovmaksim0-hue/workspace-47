@@ -1,7 +1,10 @@
 package dev.junta.firmamobile.browser
 
 import dev.junta.firmamobile.profile.SiteProfileRegistry
+import dev.junta.firmamobile.signing.BatchProtocolResponse
 import dev.junta.firmamobile.signing.BatchSigningReplySink
+import dev.junta.firmamobile.signing.SigningErrorCode
+import java.util.UUID
 import dev.junta.firmamobile.signing.NormalizedBatchSigningRequest
 
 /** Batch bridge dispatch: each profile's normalizer and reply sink come from one adapter instance. */
@@ -33,6 +36,20 @@ internal class BatchBridgeSigningRoutes(registry: SiteProfileRegistry) {
     val profileIds: Set<String> get() = routes.keys
 
     /** Null for an unknown profile, which is never normalized; the caller rejects on the raw channel. */
-    fun dispatch(request: MelillaBatchBridgeRequest, reply: MelillaBatchReplyChannel): Routed? =
-        routes[request.profileId.value]?.let { route -> Routed(route.normalize(request), route.replySink(reply)) }
+    fun dispatch(request: MelillaBatchBridgeRequest, reply: MelillaBatchReplyChannel): Routed? {
+        // Even a rejection must not complete a different live request's channel.
+        if (request.requestId != reply.requestId) return Routed(null, UnboundReply(request.requestId))
+        return routes[request.profileId.value]?.let { route ->
+            Routed(route.normalize(request), route.replySink(reply))
+        }
+    }
+
+    private class UnboundReply(override val requestId: UUID) : BatchSigningReplySink {
+        override fun success(response: BatchProtocolResponse): Boolean {
+            response.close()
+            return false
+        }
+        override fun failure(code: SigningErrorCode) = false
+        override fun abandon() = false
+    }
 }

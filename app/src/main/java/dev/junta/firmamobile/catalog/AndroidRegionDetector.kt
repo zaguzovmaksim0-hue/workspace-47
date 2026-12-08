@@ -128,6 +128,10 @@ class AndroidRegionDetector internal constructor(
                     result = RegionDetectionResult.PermissionDenied,
                     providerAttempts = attempts.toList(),
                 )
+            } catch (_: IllegalArgumentException) {
+                // A provider can disappear between enumeration and registration.
+                attempts += RegionProviderAttempt(provider, RegionProviderAttemptOutcome.NULL)
+                continue
             }
 
             if (locationAttempt == null) {
@@ -145,6 +149,9 @@ class AndroidRegionDetector internal constructor(
             val geocodeAttempt = try {
                 reverseGeocode(location)
             } catch (_: IOException) {
+                geocoderFailure = RegionDetectionFailureReason.GEOCODER_ERROR
+                continue
+            } catch (_: SecurityException) {
                 geocoderFailure = RegionDetectionFailureReason.GEOCODER_ERROR
                 continue
             } catch (_: IllegalArgumentException) {
@@ -203,23 +210,13 @@ class AndroidRegionDetector internal constructor(
         } ?: GeocodeAttempt.Timeout
 
     private fun resolveAddresses(addresses: List<RegionAddress>): AddressResolution {
-        var sawSpain = false
-        var sawOutsideSpain = false
-        addresses.forEach { address ->
-            when (address.countryCode?.uppercase(Locale.ROOT)) {
-                null -> Unit
-                "ES" -> {
-                    sawSpain = true
-                    PortalRegionResolver.resolve(address)?.let { region ->
-                        return AddressResolution.Success(region)
-                    }
-                }
-                else -> sawOutsideSpain = true
-            }
-        }
+        val bounded = addresses.take(MAX_GEOCODER_RESULTS)
+        val spanish = bounded.filter { it.countryCode?.trim().equals("ES", ignoreCase = true) }
+        val region = spanish.mapNotNull(PortalRegionResolver::resolve).distinct().singleOrNull()
         return when {
-            sawSpain -> AddressResolution.Unresolved
-            sawOutsideSpain -> AddressResolution.OutsideSpain
+            region != null -> AddressResolution.Success(region)
+            spanish.isNotEmpty() -> AddressResolution.Unresolved // Don't guess between neighbouring regions.
+            bounded.any { !it.countryCode.isNullOrBlank() } -> AddressResolution.OutsideSpain
             else -> AddressResolution.Unresolved
         }
     }
@@ -328,7 +325,7 @@ internal class AndroidRegionLocationSource(
         return suspendCancellableCoroutine { continuation ->
             val listener = object : LocationListener {
                 override fun onLocationChanged(location: Location) {
-                    locationManager.removeUpdates(this)
+                    removeListener(this)
                     if (continuation.isActive) continuation.resume(location)
                 }
 
@@ -336,15 +333,23 @@ internal class AndroidRegionLocationSource(
                 override fun onProviderEnabled(provider: String) = Unit
                 override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) = Unit
             }
-            continuation.invokeOnCancellation { locationManager.removeUpdates(listener) }
+            continuation.invokeOnCancellation { removeListener(listener) }
             try {
                 locationManager.requestSingleUpdate(provider, listener, Looper.getMainLooper())
             } catch (_: SecurityException) {
-                locationManager.removeUpdates(listener)
+                removeListener(listener)
                 if (continuation.isActive) continuation.resume(null)
             }
         }
     }
+    private fun removeListener(listener: LocationListener) {
+        try {
+            locationManager.removeUpdates(listener)
+        } catch (_: SecurityException) {
+            // Coarse permission can be revoked while a legacy request is in flight.
+        }
+    }
+
 }
 
 internal fun regionLocationProviderCandidates(sdkInt: Int): List<String> = buildList {

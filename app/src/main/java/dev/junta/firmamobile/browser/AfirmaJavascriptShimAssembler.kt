@@ -1,7 +1,6 @@
 package dev.junta.firmamobile.browser
 
 import java.io.Reader
-import java.net.URI
 import org.json.JSONObject
 
 internal data class AfirmaJavascriptShimConfiguration(
@@ -66,7 +65,7 @@ internal object AfirmaJavascriptShimAssembler {
     ): String {
         // Tokens only shrink when replaced except the origin. This conservative bound
         // permits every template whose configured output fits the unchanged final cap.
-        val templateLimit = AfirmaJavascriptShim.MAX_SCRIPT_CHARS + PLACEHOLDERS.sumOf { it.length }
+        validateOrigin(configuration.staBatchOrigin)
         val result = StringBuilder()
         readers.forEach { open ->
             open().use { reader ->
@@ -74,6 +73,7 @@ internal object AfirmaJavascriptShimAssembler {
                 val buffer = CharArray(DEFAULT_BUFFER_SIZE)
                 var count = reader.read(buffer, 0, minOf(buffer.size, templateLimit + 1 - result.length))
                 while (count != -1) {
+                    check(count in 1..buffer.size) { "Invalid shim reader progress" }
                     result.append(buffer, 0, count)
                     check(result.length <= templateLimit) { "Shim resources exceed template limit" }
                     count = reader.read(buffer, 0, minOf(buffer.size, templateLimit + 1 - result.length))
@@ -87,6 +87,7 @@ internal object AfirmaJavascriptShimAssembler {
 
     /** Pure transformation; no Context, resource access, mutable cache or installation. */
     fun assemble(configuration: AfirmaJavascriptShimConfiguration, template: String): String {
+        check(template.length <= templateLimit) { "Shim resources exceed template limit" }
         validateTemplate(template)
         var configured = template
         replacements(configuration).forEach { (placeholder, value) ->
@@ -122,9 +123,8 @@ internal object AfirmaJavascriptShimAssembler {
     }
 
     private fun validateOrigin(origin: String) {
-        val uri = URI(origin)
-        require(!uri.isOpaque && uri.scheme == "https" && uri.host != null && uri.userInfo == null)
-        require(uri.port == -1 || uri.port == HTTPS_PORT)
+        val uri = requireNotNull(PublicBrowserAddress.parse(origin)) { "Invalid public shim origin" }
+        require(uri.scheme == "https")
         require(uri.rawPath.isNullOrEmpty() || uri.rawPath == "/")
         require(uri.rawQuery == null && uri.rawFragment == null)
     }
@@ -156,7 +156,7 @@ internal object AfirmaJavascriptShimAssembler {
             AfirmaJavascriptShimFragment.EUSKADI_POST to { it.euskadiClientAuthPost },
         )
 
-    private const val HTTPS_PORT = 443
+    private val templateLimit get() = AfirmaJavascriptShim.MAX_SCRIPT_CHARS + PLACEHOLDERS.sumOf { it.length }
 
     private const val MODE_PLACEHOLDER = "__JFM_FUNCTIONAL_SIGNING_ENABLED__"
     private const val QA_DIAGNOSTICS_PLACEHOLDER = "__JFM_QA_DIAGNOSTICS_ENABLED__"

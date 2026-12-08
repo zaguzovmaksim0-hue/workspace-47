@@ -23,6 +23,7 @@ from typing import Mapping, Sequence
 from urllib.parse import parse_qsl, urljoin, urlsplit, urlunsplit
 
 from public_portal_inventory import (
+    is_html_media_type,
     DEFAULT_MAX_BODY_BYTES,
     DEFAULT_TIMEOUT_SECONDS,
     FetchResult,
@@ -328,11 +329,20 @@ def parse_directory_html(body: bytes) -> ParsedDirectory:
     )
 
 
+def _validate_source(fetched: FetchResult) -> None:
+    if (fetched.requested_url != SOURCE_URL or fetched.final_url != SOURCE_URL or
+            fetched.redirect_chain or fetched.request_count != 1):
+        raise InventoryError("AGE evidence requires one non-redirected source GET")
+    if fetched.status != 200 or not is_html_media_type(fetched.content_type):
+        raise InventoryError("AGE directory did not return HTTP 200 HTML")
+
+
 def build_records(
     parsed: ParsedDirectory,
     fetched: FetchResult,
     snapshot_date: str,
 ) -> list[dict[str, object]]:
+    _validate_source(fetched)
     source_final_url = sanitize_redirect_url(fetched.final_url)
     source_sha256 = hashlib.sha256(fetched.body).hexdigest()
     snapshot_id = f"age-sede-directory-{snapshot_date}"
@@ -461,10 +471,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             )
         else:
             fetched = fetch_live_directory(args.max_body_bytes, args.timeout_seconds)
-        if fetched.status != 200:
-            raise InventoryError("AGE directory did not return HTTP 200")
-        if not fetched.content_type.casefold().startswith("text/html"):
-            raise InventoryError("AGE directory did not return HTML")
+        _validate_source(fetched)
         parsed = parse_directory_html(fetched.body)
         if args.live:
             validate_reviewed_live_baseline(parsed)
