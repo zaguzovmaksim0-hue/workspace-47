@@ -258,6 +258,7 @@ class AppRootTest {
         rule.onNodeWithTag("open-verification-journal").performScrollTo().performClick()
         rule.onNodeWithTag("verification-journal-row-2").performScrollTo().assertExists()
         rule.onNodeWithTag("verification-journal-clear").performScrollTo().performClick()
+        rule.onNodeWithTag("verification-journal-clear-confirm").performScrollTo().performClick()
         rule.runOnIdle { check(journal.snapshot().entries.isEmpty()) }
     }
 
