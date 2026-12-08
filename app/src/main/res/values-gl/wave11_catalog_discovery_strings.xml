@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="catalog_discovery_all_regions">Todas as rexións</string>
+    <string name="catalog_discovery_national_only">Só portais estatais</string>
+    <string name="catalog_discovery_my_region">A miña rexión e España</string>
+    <string name="catalog_discovery_certificate">Acceso con certificado</string>
+    <string name="catalog_discovery_signature">Sinatura electrónica</string>
+    <string name="catalog_discovery_empty_hint">Proba con outro nome ou amplía os filtros.</string>
+    <string name="catalog_discovery_clear_search">Borrar a busca</string>
+    <string name="catalog_discovery_clear_filters">Quitar os filtros</string>
+</resources>

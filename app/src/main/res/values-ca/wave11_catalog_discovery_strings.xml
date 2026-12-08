@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="catalog_discovery_all_regions">Totes les regions</string>
+    <string name="catalog_discovery_national_only">Només portals estatals</string>
+    <string name="catalog_discovery_my_region">La meva regió i Espanya</string>
+    <string name="catalog_discovery_certificate">Accés amb certificat</string>
+    <string name="catalog_discovery_signature">Signatura electrònica</string>
+    <string name="catalog_discovery_empty_hint">Prova amb un altre nom o amplia els filtres.</string>
+    <string name="catalog_discovery_clear_search">Esborra la cerca</string>
+    <string name="catalog_discovery_clear_filters">Treu els filtres</string>
+</resources>

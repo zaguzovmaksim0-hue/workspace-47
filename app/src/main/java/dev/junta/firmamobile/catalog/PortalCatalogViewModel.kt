@@ -57,6 +57,8 @@ data class PortalCatalogUiState(
     val filter: PortalCatalogFilter = PortalCatalogFilter.ALL,
     val searchRevision: Long = 0,
     val searchReset: Boolean = true,
+    val regionScope: PortalCatalogRegionScope = PortalCatalogRegionScope.ALL,
+    val onSelectRegionScope: (PortalCatalogRegionScope) -> Unit = {},
 )
 
 class PortalCatalogViewModel(
@@ -66,7 +68,10 @@ class PortalCatalogViewModel(
     computationDispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) : ViewModel() {
     private val searchText = MutableStateFlow(CatalogSearchUpdate("", 0, external = true))
-    private val filter = MutableStateFlow(PortalCatalogFilter.ALL)
+    private val discovery = MutableStateFlow(CatalogDiscoveryPresentation())
+    private val selectScope: (PortalCatalogRegionScope) -> Unit = { scope ->
+        discovery.update { it.copy(regionScope = scope) }
+    }
     private val locationState = MutableStateFlow(CatalogLocationState.IDLE)
     private var detectionJob: Job? = null
     private val userMessage = MutableStateFlow<CatalogUserMessage?>(null)
@@ -76,23 +81,25 @@ class PortalCatalogViewModel(
     private val content = combine(
         preferencesStore.preferences(repository.portalIds),
         searchText,
-        filter,
-    ) { preferences, search, activeFilter ->
+        discovery,
+    ) { preferences, search, selection ->
         val query = PortalCatalogQuery(
             searchText = search.text,
-            filter = activeFilter,
+            filter = selection.filter,
+            regionScope = selection.regionScope,
             favoritePortalIds = preferences.favoritePortalIds,
             recentPortalIds = preferences.recentPortalIds,
             selectedRegion = preferences.selectedRegion,
         )
-        val items = repository.portals(query)
         PortalCatalogUiState(
             searchText = search.text,
             selectedRegion = preferences.selectedRegion,
             favoritePortalIds = preferences.favoritePortalIds,
             recentPortalIds = preferences.recentPortalIds,
-            filter = activeFilter,
-            sections = buildFilteredPortalSections(items, query),
+            filter = selection.filter,
+            regionScope = selection.regionScope,
+            onSelectRegionScope = selectScope,
+            sections = catalogDiscoverySections(query, repository::portals),
             searchRevision = search.revision,
             searchReset = search.external,
         )
@@ -103,7 +110,7 @@ class PortalCatalogViewModel(
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
-        initialValue = PortalCatalogUiState(catalogLoading = true),
+        initialValue = PortalCatalogUiState(catalogLoading = true, onSelectRegionScope = selectScope),
     )
 
     init {
@@ -128,7 +135,7 @@ class PortalCatalogViewModel(
     }
 
     fun selectFilter(value: PortalCatalogFilter) {
-        if (value in quickCatalogFilters) filter.value = value
+        if (value in quickCatalogFilters) discovery.update { it.copy(filter = value) }
     }
 
     fun selectRegion(region: PortalRegionCode) {
@@ -300,11 +307,13 @@ internal fun buildPersonalizedPortalSections(
     }
 }
 
-internal val quickCatalogFilters = listOf(
-    PortalCatalogFilter.ALL,
-    PortalCatalogFilter.FAVORITES,
-    PortalCatalogFilter.RECENT,
+internal val catalogCollectionFilters = listOf(
+    PortalCatalogFilter.ALL, PortalCatalogFilter.FAVORITES, PortalCatalogFilter.RECENT,
 )
+internal val catalogServiceFilters = listOf(
+    PortalCatalogFilter.CERTIFICATE_ACCESS, PortalCatalogFilter.ELECTRONIC_SIGNATURE,
+)
+internal val quickCatalogFilters = catalogCollectionFilters + catalogServiceFilters
 
 internal fun buildFilteredPortalSections(
     items: List<PortalCatalogItem>,
@@ -312,6 +321,8 @@ internal fun buildFilteredPortalSections(
 ): List<PortalCatalogSection> = when (query.filter) {
     PortalCatalogFilter.FAVORITES -> flatPortalSection(PortalCatalogSectionKind.FAVORITES, items)
     PortalCatalogFilter.RECENT -> flatPortalSection(PortalCatalogSectionKind.RECENT, items)
+    PortalCatalogFilter.CERTIFICATE_ACCESS, PortalCatalogFilter.ELECTRONIC_SIGNATURE ->
+        flatPortalSection(PortalCatalogSectionKind.OTHER_REGIONS, items)
     else -> buildPersonalizedPortalSections(
         items,
         query.selectedRegion ?: PortalRegionCode.SPAIN,
