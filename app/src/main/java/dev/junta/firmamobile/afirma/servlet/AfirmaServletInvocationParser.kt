@@ -112,7 +112,8 @@ internal object AfirmaServletInvocationParser {
                 else -> readSignature()
             }
             val metadata = AfirmaServletMetadata(op, source, endpoint, sessionId(), key, algorithm, detached,
-                padesOptions, xadesOptions, remoteOptions, precalculatedHash, cadesPolicy, external, wireAlgorithm, counterSignTarget)
+                padesOptions, xadesOptions, remoteOptions, precalculatedHash, cadesPolicy,
+                external, wireAlgorithm, counterSignTarget)
             AfirmaServletParseResult.Accepted(AfirmaServletInvocation(metadata, checkNotNull(payload),
                 advancedCipher, certificateConstraint))
         }

@@ -94,25 +94,6 @@ internal class NativeCadesHistory private constructor(
             }
         }.getOrNull()
 
-        private fun validateDeclaredAlgorithms(data: SignedData, signers: List<SignerInformation>) {
-            val declaredAlgorithms = (0 until data.digestAlgorithms.size()).map {
-                val algorithm = AlgorithmIdentifier.getInstance(data.digestAlgorithms.getObjectAt(it))
-                require(simpleParameters(algorithm)); require(digestName(algorithm.algorithm.id) != null)
-                algorithm.algorithm.id
-            }
-            require(declaredAlgorithms.size == declaredAlgorithms.toSet().size)
-            require(declaredAlgorithms.containsAll(signers.map { it.digestAlgOID }))
-        }
-
-        private fun validateSigner(
-            signer: SignerInformation, certs: List<X509CertificateHolder>,
-        ): X509CertificateHolder {
-            require(!signer.isCounterSignature)
-            val cert = certs.filter(signer.sid::match).singleOrNull() ?: error("Ambiguous signing certificate")
-            validateSignerAlgorithm(signer, cert)
-            return cert
-        }
-
         internal fun validateSignerAlgorithm(signer: SignerInformation, cert: X509CertificateHolder) {
             require(simpleParameters(signer.digestAlgorithmID) &&
                 simpleParameters(signer.toASN1Structure().digestEncryptionAlgorithm))
@@ -213,4 +194,24 @@ private fun validateDigest(signer: SignerInformation, hash: ByteArray,
         val calculated = MessageDigest.getInstance(digestName).digest(payload)
         try { require(MessageDigest.isEqual(calculated, hash)) } finally { calculated.fill(0) }
     }
+}
+
+private fun validateDeclaredAlgorithms(data: SignedData, signers: List<SignerInformation>) {
+    val declaredAlgorithms = (0 until data.digestAlgorithms.size()).map {
+        val algorithm = AlgorithmIdentifier.getInstance(data.digestAlgorithms.getObjectAt(it))
+        require(NativeCadesHistory.simpleParameters(algorithm))
+        require(NativeCadesHistory.digestName(algorithm.algorithm.id) != null)
+        algorithm.algorithm.id
+    }
+    require(declaredAlgorithms.size == declaredAlgorithms.toSet().size)
+    require(declaredAlgorithms.containsAll(signers.map { it.digestAlgOID }))
+}
+
+private fun validateSigner(
+    signer: SignerInformation, certs: List<X509CertificateHolder>,
+): X509CertificateHolder {
+    require(!signer.isCounterSignature)
+    val cert = certs.filter(signer.sid::match).singleOrNull() ?: error("Ambiguous signing certificate")
+    NativeCadesHistory.validateSignerAlgorithm(signer, cert)
+    return cert
 }
