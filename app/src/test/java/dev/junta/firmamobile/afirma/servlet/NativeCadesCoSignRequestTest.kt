@@ -36,11 +36,20 @@ class NativeCadesCoSignRequestTest {
         } finally { signature.fill(0) }
     }
 
-    @Test fun missingSignatureAndUnsupportedLocalCounterSignatureDoNotBecomeOrdinarySignRequests() {
+    @Test fun missingSignatureAndUnsupportedNamedCounterSignatureDoNotBecomeOrdinarySignRequests() {
         assertFalse(AfirmaServletInvocationParser.parse(request("not CMS".toByteArray()), SOURCE) is AfirmaServletParseResult.Accepted)
         val signature = NativeCadesCoSignFixtures.signed(false)
         try {
-            assertTrue(AfirmaServletInvocationParser.parse(request(signature).replace("afirma://cosign", "afirma://countersign"), SOURCE) is AfirmaServletParseResult.Unsupported)
+            val counter = request(signature).replace("afirma://cosign", "afirma://countersign")
+            val parsed = AfirmaServletInvocationParser.parse(counter, SOURCE) as AfirmaServletParseResult.Accepted
+            parsed.invocation.use {
+                assertEquals(AfirmaServletOperation.COUNTERSIGN, it.operation)
+                assertEquals(NativeCounterSignTarget.LEAFS, it.counterSignTarget)
+                assertFalse(it.detached)
+            }
+            val named = request(signature, "target=signers").replace("afirma://cosign", "afirma://countersign")
+            assertEquals(AfirmaServletParseResult.Unsupported("local_countersign_named_targets_not_implemented"),
+                AfirmaServletInvocationParser.parse(named, SOURCE))
         } finally { signature.fill(0) }
     }
     companion object {

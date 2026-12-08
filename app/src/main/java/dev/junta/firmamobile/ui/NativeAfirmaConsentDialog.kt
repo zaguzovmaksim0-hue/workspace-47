@@ -38,6 +38,8 @@ import dev.junta.firmamobile.afirma.servlet.AfirmaConsentProblem
 import dev.junta.firmamobile.afirma.servlet.AfirmaConsentPrompt
 import dev.junta.firmamobile.afirma.servlet.NativeMultiPhaseFormat
 import dev.junta.firmamobile.afirma.servlet.NativeBatchConsentReview
+import dev.junta.firmamobile.afirma.servlet.NativeCounterSignScope
+import dev.junta.firmamobile.afirma.servlet.NativeCounterSignTarget
 import dev.junta.firmamobile.afirma.servlet.AfirmaResultSummary
 
 @Composable
@@ -85,7 +87,8 @@ internal fun NativeAfirmaConsentDialog(
                         prompt.details.format?.startsWith("CAdES") == true && !prompt.details.delegatedSigning -> R.string.native_cades_cosign_action
                         else -> R.string.native_multiphase_cosign
                     }
-                    "countersign" -> R.string.native_multiphase_countersign
+                    "countersign" -> if (prompt.details.delegatedSigning) R.string.native_multiphase_countersign
+                        else R.string.native_local_countersign
                     "batch" -> R.string.native_multiphase_batch
                     else -> R.string.native_afirma_sign
                 }))
@@ -136,7 +139,10 @@ internal fun NativeAfirmaConsentDialog(
                 prompt.details.batchItems?.let {
                     Text(stringResource(R.string.native_multiphase_count, it), Modifier.testTag("native-batch-count"))
                 }
-                if (review) prompt.details.batchReview?.let { nativeBatchDocuments(it, prompt.token) }
+                if (review) NativeCounterSignScopes(prompt)
+                if (review) prompt.details.batchReview?.let {
+                    nativeBatchDocuments(it, prompt.token, prompt.details.delegatedSigning)
+                }
                 if (prompt.details.delegatedSigning) Text(stringResource(R.string.native_multiphase_delegated))
                 prompt.resultSummary?.let { summary ->
                     val text = when (summary) {
@@ -311,7 +317,10 @@ private fun ConsentPrimaryButton(
 }
 
 @Composable
-private fun nativeBatchDocuments(review: NativeBatchConsentReview, token: java.util.UUID) {
+private fun nativeBatchDocuments(review: NativeBatchConsentReview, token: java.util.UUID, delegated: Boolean) {
+    review.documents.map { it.operation }.distinct().forEach { operation ->
+        Text(stringResource(batchOperationLabel(operation, delegated)))
+    }
     var expanded by remember(token) { mutableStateOf(false) }
     val state = stringResource(
         if (expanded) R.string.native_consent_expanded else R.string.native_consent_collapsed,
@@ -334,6 +343,7 @@ private fun nativeBatchDocuments(review: NativeBatchConsentReview, token: java.u
                 Text(stringResource(if (document.identifier.isEmpty()) R.string.signing_batch_document_number
                     else R.string.signing_batch_document_identifier, index + 1, document.identifier),
                     Modifier.testTag("native-batch-document-$index"))
+                Text(stringResource(batchOperationLabel(document.operation, delegated)))
                 val evidence = document.evidence
                 if (evidence == null) {
                     Text(stringResource(R.string.native_batch_evidence_unavailable),
@@ -347,4 +357,34 @@ private fun nativeBatchDocuments(review: NativeBatchConsentReview, token: java.u
             }
         }
     }
+}
+
+private fun batchOperationLabel(operation: String, delegated: Boolean): Int = when (operation) {
+    "cosign" -> R.string.native_multiphase_cosign
+    "countersign" -> if (delegated) R.string.native_multiphase_countersign else R.string.native_local_countersign
+    else -> R.string.native_afirma_sign
+}
+
+@Composable
+private fun NativeCounterSignScopes(prompt: AfirmaConsentPrompt) {
+    prompt.details.counterSignScope?.let { NativeCounterSignScopeText(it, prompt.details.delegatedSigning) }
+    prompt.details.batchReview?.documents?.forEachIndexed { index, document ->
+        document.counterSignScope?.let { scope ->
+            Text(stringResource(if (document.identifier.isEmpty()) R.string.signing_batch_document_number
+                else R.string.signing_batch_document_identifier, index + 1, document.identifier))
+            NativeCounterSignScopeText(scope, prompt.details.delegatedSigning)
+        }
+    }
+}
+
+@Composable
+private fun NativeCounterSignScopeText(scope: NativeCounterSignScope, delegated: Boolean) {
+    val label = when (scope.target) {
+        NativeCounterSignTarget.LEAFS -> R.string.native_countersign_scope_leafs
+        NativeCounterSignTarget.TREE -> R.string.native_countersign_scope_tree
+        NativeCounterSignTarget.SIGNERS -> error("Unsupported countersign scope")
+    }
+    Text(stringResource(label))
+    scope.targetCount?.let { Text(stringResource(R.string.native_countersign_scope_count, it)) }
+    if (!delegated && scope.targetCount == null) Text(stringResource(R.string.native_countersign_scope_invalid))
 }

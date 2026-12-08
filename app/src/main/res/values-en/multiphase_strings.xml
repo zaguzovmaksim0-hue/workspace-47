@@ -4,8 +4,13 @@
     <string name="native_multiphase_count">Documents in the batch: %1$d</string>
     <string name="native_multiphase_delegated">Delegated signing: confirming will send the public certificate and the data or references to the indicated service. The service prepares the PRE data that your key will sign; the phone cannot prove that an opaque PRE corresponds to the document shown. Continue only if you trust that service. A batch may complete partially or be saved by the service before the response returns.</string>
     <string name="native_multiphase_cosign">Add a signature to the document</string>
-    <string name="native_multiphase_countersign">Countersign through the service</string>
+    <string name="native_multiphase_countersign">Add my signature to confirm previous signatures through the service</string>
     <string name="native_multiphase_batch">Batch signing</string>
     <string name="native_multiphase_result">The service returned a result. This alone does not prove acceptance of the procedure.</string>
     <string name="native_multiphase_batch_result">Documents: %1$d; positive results: %2$d; other results: %3$d.</string>
+    <string name="native_local_countersign">Add my signature to confirm previous signatures on this device</string>
+    <string name="native_countersign_scope_leafs">Confirm only the final signatures (those not yet countersigned).</string>
+    <string name="native_countersign_scope_tree">Confirm all previous signatures.</string>
+    <string name="native_countersign_scope_count">Signatures to confirm: %1$d</string>
+    <string name="native_countersign_scope_invalid">This signature could not be checked. This document will not be signed.</string>
 </resources>

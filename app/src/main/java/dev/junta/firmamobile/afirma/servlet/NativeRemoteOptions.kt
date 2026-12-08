@@ -14,7 +14,7 @@ internal class NativeRemoteOptions(
     val needCertificate: Boolean = false,
     val localBatch: Boolean = false,
 ) {
-    val properties: Map<String, String> = LinkedHashMap(properties)
+    val properties: Map<String, String> = java.util.Collections.unmodifiableMap(LinkedHashMap(properties))
     init {
         require(format.isNotBlank() && format.length <= 128 && !format.equals("AUTO", true))
         require(if (localBatch) batch?.json == true && preUrl == null && postUrl == null else

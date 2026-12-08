@@ -4,8 +4,13 @@
     <string name="native_multiphase_count">Documentos no lote: %1$d</string>
     <string name="native_multiphase_delegated">Sinatura delegada: ao confirmar enviaranse o certificado público e os datos ou referencias ao servizo indicado. O servizo prepara os datos PRE que asinará a túa chave; o teléfono non pode demostrar que un PRE opaco corresponde ao documento amosado. Continúa só se confías nese servizo. Un lote pode rematar parcialmente ou ser gardado polo servizo antes de que volva a resposta.</string>
     <string name="native_multiphase_cosign">Engadir unha sinatura ao documento</string>
-    <string name="native_multiphase_countersign">Contrasinatura mediante o servizo</string>
+    <string name="native_multiphase_countersign">Engadir a miña sinatura para confirmar sinaturas anteriores mediante o servizo</string>
     <string name="native_multiphase_batch">Sinatura por lotes</string>
     <string name="native_multiphase_result">O servizo devolveu un resultado. Isto non acredita por si só a aceptación do trámite.</string>
     <string name="native_multiphase_batch_result">Documentos: %1$d; resultado positivo: %2$d; outros resultados: %3$d.</string>
+    <string name="native_local_countersign">Engadir a miña sinatura para confirmar sinaturas anteriores neste dispositivo</string>
+    <string name="native_countersign_scope_leafs">Confirmar só as sinaturas finais (as que aínda non teñen unha sinatura de confirmación).</string>
+    <string name="native_countersign_scope_tree">Confirmar todas as sinaturas anteriores.</string>
+    <string name="native_countersign_scope_count">Sinaturas que se van confirmar: %1$d</string>
+    <string name="native_countersign_scope_invalid">Non se puido comprobar esta sinatura. Non se asinará este documento.</string>
 </resources>

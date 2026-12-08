@@ -24,7 +24,15 @@ internal class NativeMultiPhaseOperation(
     private val storage: AfirmaResultTransport = AfirmaServletTransport(),
     private val clock: Clock = Clock.systemUTC(),
 ) : PreparedAfirmaOperation {
-    private val remote = checkNotNull(invocation.remoteOptions)
+    private val remote = checkNotNull(invocation.remoteOptions).also { options ->
+        if (invocation.operation == AfirmaServletOperation.COUNTERSIGN) {
+            requireNotNull(NativeCounterSignTarget.supported(options.properties[NativeCounterSignTarget.PROPERTY]))
+        }
+        require(!options.localBatch || options.batch?.items.orEmpty().none(::requestsLocalVisiblePlacement))
+        options.batch?.items?.filter { it.operation == "countersign" }?.forEach {
+            requireNotNull(NativeCounterSignTarget.supported(it.extraProperties[NativeCounterSignTarget.PROPERTY]))
+        }
+    }
     private val formatPresentation = when {
         remote.batch != null && remote.localBatch && remote.batch.items.any {
             it.operation == "cosign" && it.format.equals("CAdES", true)
@@ -63,6 +71,14 @@ internal class NativeMultiPhaseOperation(
         resultSummary = NativeBatchProtocol.summary(outcomes)
     }
 
+    private val batchReview = remote.batch?.let { batch ->
+        NativeBatchConsentReview.from(batch, remote.localBatch).also { review ->
+            require(!remote.localBatch || !batch.stopOnError || review.documents.none {
+                it.operation == "countersign" && it.counterSignScope?.targetCount == null
+            })
+        }
+    }
+
     override val details: AfirmaConsentDetails = invocation.payloadCopy().let { bytes ->
         try { AfirmaConsentDetails(invocation.sourceOrigin, destination(invocation.storageUrl),
             invocation.operation.name.lowercase(), if (remote.batch != null) "Batch" else remote.presentationFormat,
@@ -72,7 +88,10 @@ internal class NativeMultiPhaseOperation(
             multiPhaseFormat = formatPresentation,
             serviceDestinations = listOfNotNull(remote.preUrl, remote.postUrl).map(::destination).distinct(),
             batchItems = remote.batch?.items?.size, delegatedSigning = !remote.localBatch,
-            batchReview = remote.batch?.let { NativeBatchConsentReview.from(it, remote.localBatch) },
+            counterSignScope = if (invocation.operation == AfirmaServletOperation.COUNTERSIGN)
+                NativeCounterSignScope(checkNotNull(NativeCounterSignTarget.supported(
+                    remote.properties[NativeCounterSignTarget.PROPERTY]))) else null,
+            batchReview = batchReview,
             requiresExactCertificate = invocation.requiresExactCertificate,
             providedDigestItems = if (remote.localBatch) remote.batch?.items?.count {
                 it.operation == "sign" && it.format.equals("CAdES", true) &&
@@ -237,6 +256,9 @@ internal class NativeMultiPhaseOperation(
             if (failed && batch.stopOnError) { rows += linkedMapOf("id" to item.id, "result" to "SKIPPED"); continue }
             var bytes: ByteArray? = null
             try {
+                if (item.operation == "countersign") {
+                    requireNotNull(batchReview?.documents?.get(rows.size)?.counterSignScope?.targetCount)
+                }
                 bytes = AfirmaServletInvocationParser.strictBase64(
                     item.dataReference, NativeAfirmaLimits.DOCUMENT_BYTES,
                 )
@@ -263,7 +285,7 @@ internal class NativeMultiPhaseOperation(
     }
     private fun signLocal(bytes: ByteArray, item: NativeBatchItem, identity: UnlockedIdentity,
         algorithm: dev.junta.firmamobile.signing.SigningAlgorithm): LocalSignatureResult {
-        require(item.operation != "countersign")
+        if (item.operation == "countersign") return signLocalCounter(bytes, item, identity, algorithm, clock)
         if (NativePadesOptions.acceptsFormat(item.format)) {
             val options = requireNotNull(NativePadesOptions.parseWithPolicy(item.extraProperties))
             // Until per-document placement is surfaced in batch review, do not broaden batch consent.
@@ -289,6 +311,7 @@ internal class NativeMultiPhaseOperation(
         return NativeCadesEngine(clock = clock).signWithPolicy(bytes, identity, algorithm,
             options.detachedForSize(bytes.size), options.policy)
     }
+
     override suspend fun notifyCancellation(authorizeUpload: suspend () -> Unit): AfirmaDeliveryResult {
         check(started.compareAndSet(false, true) && !closed)
         val endpoint = invocation.storageUrl; val id = invocation.sessionId
@@ -313,7 +336,9 @@ private fun markSkipped(rows: List<MutableMap<String, Any?>>) {
 
 private fun hasLocalPolicy(item: NativeBatchItem): Boolean {
     val supportedFormat = item.format.equals("CAdES", true) || NativePadesOptions.acceptsFormat(item.format)
-    return supportedFormat && item.operation in setOf("sign", "cosign") &&
+    val supportedOperation = item.operation in setOf("sign", "cosign") ||
+        item.operation == "countersign" && item.format.equals("CAdES", true)
+    return supportedFormat && supportedOperation &&
         item.extraProperties.keys.any { name ->
             name in NativeCadesPolicy.PROPERTY_NAMES || name == NativeSignaturePolicyExpansion.PROPERTY
         }
@@ -329,3 +354,20 @@ internal fun nativeOperation(
 } else {
     NativeAfirmaOperation(invocation, transport = resultTransport, clock = clock)
 }
+
+private fun signLocalCounter(bytes: ByteArray, item: NativeBatchItem, identity: UnlockedIdentity,
+    algorithm: dev.junta.firmamobile.signing.SigningAlgorithm, clock: java.time.Clock): LocalSignatureResult {
+    require(item.format.equals("CAdES", true))
+    val target = checkNotNull(NativeCounterSignTarget.parse(item.extraProperties[NativeCounterSignTarget.PROPERTY]))
+    require(target != NativeCounterSignTarget.SIGNERS)
+    val properties = item.extraProperties - NativeCounterSignTarget.PROPERTY
+    val options = AfirmaServletInvocationParser.cadesOptions(properties, false, algorithm)
+    val mode = options.detached.takeIf { "mode" in item.extraProperties }
+    return NativeCadesCounterSignEngine(clock).countersign(
+        bytes, identity, algorithm, NativeCounterSignOptions(target, mode, options.policy))
+}
+
+/** Batch review has no placement approval; reject even incomplete placement requests. */
+internal fun requestsLocalVisiblePlacement(item: NativeBatchItem): Boolean =
+    NativePadesOptions.acceptsFormat(item.format) &&
+        item.extraProperties.keys.any { it in NativePadesVisiblePlacement.properties }

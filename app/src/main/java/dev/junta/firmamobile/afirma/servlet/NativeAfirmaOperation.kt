@@ -35,6 +35,9 @@ internal class NativeAfirmaOperation(
     override val details: AfirmaConsentDetails = run {
         val payload = invocation.payloadCopy()
         try {
+            if (invocation.cadesCoSign) {
+                requireNotNull(NativeCadesHistory.inspect(payload, NativeCadesEngine.MAX_INPUT_BYTES)).close()
+            }
             val visible = invocation.padesOptions?.visiblePlacement?.let {
                 requireNotNull(NativePadesVisibleWidget.resolve(payload, it))
             }
@@ -47,7 +50,9 @@ internal class NativeAfirmaOperation(
                     invocation.padesOptions?.let { "PDF · PAdES · ${it.subFilter}" }
                         ?: invocation.xadesOptions?.let { "XAdES · ${it.packaging}" }
                         ?: invocation.precalculatedHash?.let { "CAdES · precomputed ${it.digestName} · detached" }
-                        ?: if (invocation.cadesCoSign) "CAdES · co-sign · ${if (invocation.detached) "detached" else "attached"}"
+                        ?: if (invocation.counterSignTarget != null) "CAdES"
+                        else if (invocation.cadesCoSign)
+                            "CAdES · co-sign · ${if (invocation.detached) "detached" else "attached"}"
                         else if (invocation.detached) "CAdES · detached" else "CAdES · attached"
                 } else null,
                 algorithm = invocation.algorithm?.wireName(),
@@ -56,6 +61,11 @@ internal class NativeAfirmaOperation(
                     invocation.operation != AfirmaServletOperation.SELECT_CERTIFICATE) {
                     MessageDigest.getInstance("SHA-256").digest(payload).joinToString("") { "%02x".format(it) }
                 } else null,
+                counterSignScope = invocation.counterSignTarget?.let { target ->
+                    NativeCounterSignScope(target, checkNotNull(NativeCadesCounterSignEngine(clock).preflight(
+                        payload, checkNotNull(invocation.algorithm),
+                        NativeCounterSignOptions(target, invocation.detached, invocation.cadesPolicy))))
+                },
                 requiresExactCertificate = invocation.requiresExactCertificate,
                 visibleSignaturePage = visible?.let { it.pageIndex + 1 },
                 visibleSignaturePosition = invocation.padesOptions?.visiblePlacement?.let {
@@ -111,6 +121,10 @@ internal class NativeAfirmaOperation(
                         } ?: snapshot.xades?.let { options ->
                             xadesEngine.sign(snapshot.payload, identity, checkNotNull(snapshot.algorithm), options)
                         } ?: if (snapshot.cadesCoSign) NativeCadesCoSignEngine(clock).cosignWithPolicy(snapshot.payload, identity, checkNotNull(snapshot.algorithm), snapshot.detached, snapshot.policy)
+                        else if (invocation.counterSignTarget != null) NativeCadesCounterSignEngine(clock).countersign(
+                            snapshot.payload, identity, checkNotNull(snapshot.algorithm),
+                            NativeCounterSignOptions(
+                                checkNotNull(invocation.counterSignTarget), snapshot.detached, snapshot.policy))
                         else if (snapshot.precalculatedHash != null) {
                             check(snapshot.precalculatedHash.accepts(snapshot.payload, snapshot.algorithm))
                             engine.signDigestWithPolicy(snapshot.payload, identity, checkNotNull(snapshot.algorithm), snapshot.policy)
