@@ -18,6 +18,7 @@ internal class CatalogAddressInput private constructor(
     val destination: URI?
         get() = if (opening || error == Error.TOO_LONG || error == Error.CLIPBOARD_EMPTY) null else parsedDestination
     val canSubmit: Boolean get() = !opening && text.isNotBlank() && error != Error.TOO_LONG && error != Error.CLIPBOARD_EMPTY
+    val showClearAction: Boolean get() = text.isNotEmpty()
     val hostPreview: String? get() = destination?.let {
         if (it.port == -1 || it.port == HTTPS_PORT) it.host else "${it.host}:${it.port}"
     }
@@ -56,6 +57,7 @@ internal class CatalogAddressInput private constructor(
     }
 
     companion object {
+        const val EXAMPLE_HOST = "sede.agenciatributaria.gob.es"
         const val MAX_INPUT_CHARS = 8192
         private const val HTTPS_PORT = 443
         private val explicitScheme = Regex("^[A-Za-z][A-Za-z0-9+.-]*://")

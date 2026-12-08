@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave12_catalog_address_example">For example: %1$s</string>
+    <string name="wave12_catalog_address_invalid">Check the address or copy the link from the portal’s website.</string>
+    <string name="wave12_catalog_address_too_long">That link is too long. Try the address of the portal’s home page.</string>
+</resources>
