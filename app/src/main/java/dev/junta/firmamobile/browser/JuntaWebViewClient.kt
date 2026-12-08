@@ -164,7 +164,7 @@ class JuntaWebViewClient @Suppress("LongParameterList") constructor(
                 )
             }
         }
-        return handled
+        return handled || cookieNavigationBlocked(view, request, isCurrentWebView(view))
     }
 
     private fun revokeSelectedGet(view: WebView, targetUrl: String, method: String, selected: MethodRevocation) {
@@ -373,6 +373,7 @@ class JuntaWebViewClient @Suppress("LongParameterList") constructor(
 
     override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
         if (!isCurrentWebView(view)) return
+        if (view is TrustedJuntaWebView && !view.thirdPartyCookies.admitTopLevelNavigation(url)) return
         val (start, grants) = authObservation.beginPageStart { epoch -> selectPageStartGrants(view, url, epoch) }
         recordVeaAuthReturnDiagnostic(logger, url)
         logger.recordNavigationEvent(
@@ -706,6 +707,7 @@ class JuntaWebViewClient @Suppress("LongParameterList") constructor(
         view: WebView,
         detail: RenderProcessGoneDetail,
     ): Boolean {
+        (view as? CookieNetworkWebView)?.markRendererGone()
         if (isCurrentWebView(view)) callbacks.onRenderProcessGone(view)
         return true
     }

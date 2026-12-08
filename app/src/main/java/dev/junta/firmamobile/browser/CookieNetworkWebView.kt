@@ -8,17 +8,31 @@ abstract class CookieNetworkWebView(context: Context) : WebView(context) {
     internal var hasStartedNetwork: Boolean = false
         private set
     private var retiredForCleanup = false
+    internal val isCookieRetired: Boolean get() = retiredForCleanup
+    internal var rendererGone = false
+        private set
+
+    internal fun markRendererGone() {
+        rendererGone = true
+        retiredForCleanup = true
+    }
+
+    internal abstract val thirdPartyCookies: SessionThirdPartyCookies
 
     override fun loadUrl(url: String) {
-        if (admitNetwork()) super.loadUrl(url)
+        if (admitNetwork() && thirdPartyCookies.admitTopLevelNavigation(url, restartable = true)) super.loadUrl(url)
     }
 
     override fun loadUrl(url: String, additionalHttpHeaders: MutableMap<String, String>) {
-        if (admitNetwork()) super.loadUrl(url, additionalHttpHeaders)
+        if (admitNetwork() && thirdPartyCookies.admitTopLevelNavigation(url, restartable = false)) {
+            super.loadUrl(url, additionalHttpHeaders)
+        }
     }
 
     override fun postUrl(url: String, postData: ByteArray) {
-        if (admitNetwork()) super.postUrl(url, postData)
+        if (admitNetwork() && thirdPartyCookies.admitTopLevelNavigation(url, restartable = false)) {
+            super.postUrl(url, postData)
+        }
     }
 
     override fun reload() {
@@ -37,6 +51,7 @@ abstract class CookieNetworkWebView(context: Context) : WebView(context) {
 
     internal fun blockForCookieRetirement(): Boolean {
         retiredForCleanup = true
+        if (rendererGone) return true
         val stopped = runCatching { stopLoading() }.isSuccess
         val blocked = runCatching { settings.blockNetworkLoads = true }.isSuccess
         return stopped && blocked

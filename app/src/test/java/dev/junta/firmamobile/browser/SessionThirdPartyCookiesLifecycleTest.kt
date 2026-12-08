@@ -9,6 +9,8 @@ import android.webkit.CookieManager
 import android.webkit.WebView
 import androidx.test.core.app.ApplicationProvider
 import dev.junta.firmamobile.browser.download.BrowserDownloadCapture
+import dev.junta.firmamobile.profile.BuiltInSiteProfiles
+import dev.junta.firmamobile.profile.ProfileId
 import kotlin.random.Random
 import org.junit.Assert.*
 import org.junit.Test
@@ -85,6 +87,7 @@ class SessionThirdPartyCookiesLifecycleTest {
         val parent = TrustedJuntaWebView(activity.get())
         try {
             approve(parent)
+            assertTrue(parent.thirdPartyCookies.admitTopLevelNavigation(IDP, redirect = true))
             parent.loadUrl(IDP)
             parent.thirdPartyCookies.invalidatePending()
             cookies.setCookie(IDP, "state=synthetic")
@@ -162,6 +165,7 @@ class SessionThirdPartyCookiesLifecycleTest {
             val root = TrustedJuntaWebView(context)
             approve(root, random.nextLong(1, Long.MAX_VALUE))
             repeat(random.nextInt(1, 5)) {
+                assertTrue(root.thirdPartyCookies.admitTopLevelNavigation(IDP, redirect = true))
                 root.loadUrl(IDP)
                 root.thirdPartyCookies.invalidatePending()
                 assertTrue(root.thirdPartyCookies.admitCertificateOrPopup())
@@ -202,7 +206,7 @@ class SessionThirdPartyCookiesLifecycleTest {
         val root = TrustedJuntaWebView(context)
         approve(root)
         cookies.setCookie(IDP, "idp=synthetic")
-        val first = checkNotNull(root.thirdPartyCookies.beginRootHandoff { true })
+        val first = checkNotNull(root.thirdPartyCookies.beginRootHandoff(EuskadiClientAuthPostBridgeAdapter.TARGET_URL) { true })
         assertTrue(root.thirdPartyCookies.retireForHandoff(first))
         assertFalse(root.thirdPartyCookies.acceptanceEnabled)
         assertFalse(root.admitNetwork())
@@ -220,7 +224,7 @@ class SessionThirdPartyCookiesLifecycleTest {
             assertTrue(dedicated.hasStartedNetwork)
             assertTrue(cookies.getCookie(IDP).orEmpty().contains("idp=synthetic"))
 
-            val terminal = checkNotNull(dedicated.thirdPartyCookies.beginRootHandoff { true })
+            val terminal = checkNotNull(dedicated.thirdPartyCookies.beginRootHandoff(PORTAL) { true })
             assertTrue(dedicated.thirdPartyCookies.retireForHandoff(terminal))
             // The alternate Compose ordering leaves native destruction until after construction.
             val normal = TrustedJuntaWebView(context, null, terminal)
@@ -351,6 +355,115 @@ class SessionThirdPartyCookiesLifecycleTest {
         }
     }
 
+    @Test
+    fun unrelatedPublicOriginRevokesConsentAndCapturedLookupBeforeDirectNavigation() {
+        val root = TrustedJuntaWebView(context)
+        try {
+            approve(root)
+            val stale = BrowserDownloadCapture(root).browserCookies()
+            cookies.setCookie(IDP, "private=synthetic")
+            assertEquals("private=synthetic", stale.cookieFor(IDP))
+            root.loadUrl("https://unrelated.example/")
+            assertFalse(root.thirdPartyCookies.enabled)
+            assertFalse(root.thirdPartyCookies.acceptanceEnabled)
+            assertNull(stale.cookieFor(IDP))
+            assertEquals("https://unrelated.example/", root.thirdPartyCookies.restartUrl)
+            assertTrue(dirty())
+            assertFalse(SessionThirdPartyCookies.admitsNetwork())
+            drainCleanup()
+            assertTrue(root.nativeDestroyed)
+            assertNull(stale.cookieFor(IDP))
+        } finally { root.destroy(); drainCleanup() }
+    }
+
+    @Test
+    fun claveAndUnregisteredServerRedirectStayInFlowButRegisteredPortalSwitchDoesNot() {
+        val root = TrustedJuntaWebView(context)
+        val registry = BuiltInSiteProfiles.qaRegistry
+        val junta = checkNotNull(registry.profile(ProfileId("junta-andalucia")))
+        val redSara = checkNotNull(registry.profile(ProfileId("reg-age-redsara")))
+        val start = junta.startUrl.toASCIIString()
+        try {
+            root.thirdPartyCookies.profileHint = junta.profileId
+            approve(root, portal = start)
+            val session = root.thirdPartyCookies
+            val lookup = BrowserDownloadCapture(root).browserCookies()
+            cookies.setCookie(IDP, "state=synthetic")
+            assertTrue(session.admitTopLevelNavigation("https://pasarela.clave.gob.es/Proxy2/ServiceProvider"))
+            assertTrue(session.admitTopLevelNavigation("https://pasarela-ident.clave.gob.es/IdP2/AuthenticateCitizen"))
+            assertTrue(session.admitTopLevelNavigation(IDP, redirect = true))
+            assertTrue(session.admitTopLevelNavigation(start))
+            assertTrue(session.enabled)
+            assertEquals("state=synthetic", lookup.cookieFor(IDP))
+            assertFalse(session.admitTopLevelNavigation(redSara.startUrl.toASCIIString(), redirect = true))
+            assertFalse(session.enabled)
+            assertNull(lookup.cookieFor(IDP))
+            assertTrue(dirty())
+            drainCleanup()
+            assertTrue(root.nativeDestroyed)
+        } finally { root.destroy(); drainCleanup() }
+    }
+
+    @Test
+    fun rendererDeathRevokesLeaseWithoutNativeCookieOrNetworkSettingsMutation() {
+        val root = TrustedJuntaWebView(context)
+        try {
+            approve(root)
+            val lookup = BrowserDownloadCapture(root).browserCookies()
+            cookies.setCookie(IDP, "state=synthetic")
+            assertFalse(root.settings.blockNetworkLoads)
+            root.markRendererGone()
+            root.thirdPartyCookies.revokeSession()
+            assertNull(lookup.cookieFor(IDP))
+            assertFalse(root.thirdPartyCookies.acceptanceEnabled)
+            assertFalse(root.thirdPartyCookies.enabled)
+            // Logical retirement, not a call into the dead renderer. The shadow
+            // still records its previous native setting until destruction.
+            assertTrue(cookies.acceptThirdPartyCookies(root))
+            assertFalse(root.settings.blockNetworkLoads)
+            assertFalse(root.nativeDestroyed)
+            assertTrue(dirty())
+            assertFalse(root.admitNetwork())
+            drainCleanup()
+            assertTrue(root.nativeDestroyed)
+            assertNull(lookup.cookieFor(IDP))
+        } finally { root.destroy(); drainCleanup() }
+    }
+
+    @Test
+    fun seededPortalAndCrashLifecycleNeverRestoresRevokedCookieLookup() {
+        val random = Random(2026120812)
+        repeat(24) {
+            val root = TrustedJuntaWebView(context)
+            try {
+                approve(root, random.nextLong(1, Long.MAX_VALUE))
+                val lookup = BrowserDownloadCapture(root).browserCookies()
+                cookies.setCookie(IDP, "state=synthetic")
+                repeat(random.nextInt(1, 5)) {
+                    assertTrue(root.thirdPartyCookies.admitTopLevelNavigation(IDP, redirect = true))
+                    assertTrue(root.thirdPartyCookies.admitTopLevelNavigation(PORTAL))
+                }
+                if (random.nextBoolean()) {
+                    root.markRendererGone()
+                    root.thirdPartyCookies.revokeSession()
+                } else {
+                    assertFalse(root.thirdPartyCookies.admitTopLevelNavigation("https://unrelated.example/"))
+                }
+                assertNull(lookup.cookieFor(IDP))
+                assertTrue(dirty())
+                assertFalse(root.thirdPartyCookies.admitTopLevelNavigation(PORTAL))
+                drainCleanup()
+                assertTrue(root.nativeDestroyed)
+                val fresh = TrustedJuntaWebView(context)
+                try {
+                    cookies.setCookie(IDP, "fresh=synthetic")
+                    assertNull(lookup.cookieFor(IDP))
+                    assertFalse(fresh.thirdPartyCookies.enabled)
+                } finally { fresh.destroy(); cookies.removeAllCookies(null) }
+            } finally { root.destroy(); drainCleanup() }
+        }
+    }
+
     private fun verifyRetiredRootLookup(destroyFirst: Boolean, epoch: Long) {
         val root = TrustedJuntaWebView(context)
         approve(root, epoch)
@@ -415,8 +528,8 @@ class SessionThirdPartyCookiesLifecycleTest {
         }
     }
 
-    private fun approve(view: TrustedJuntaWebView, epoch: Long = 1) {
-        view.loadUrl(PORTAL)
+    private fun approve(view: TrustedJuntaWebView, epoch: Long = 1, portal: String = PORTAL) {
+        view.loadUrl(portal)
         val session = view.thirdPartyCookies
         assertFalse(session.acceptanceEnabled)
         session.confirm(checkNotNull(session.request(epoch)), epoch)

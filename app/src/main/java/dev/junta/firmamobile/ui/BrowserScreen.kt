@@ -1041,7 +1041,7 @@ fun BrowserScreen(
         val recreation = webViewRecreationEpoch
         val normalUrl = pendingNormalUrl.get()
         pendingCookieHandoff.getAndSet(null)?.cancel()
-        pendingCookieHandoff.set(source.beginRootHandoff {
+        pendingCookieHandoff.set(source.beginRootHandoff(target?.authorized?.target?.toASCIIString() ?: normalUrl) {
             val sameDestination = clientAuthGrant === target && pendingNormalUrl.get() == normalUrl
             val sameGeneration = navigationEpoch.longValue == epoch && webViewRecreationEpoch == recreation
             sameDestination && sameGeneration && target?.authorized?.isExpiredOrInvalid() != true &&
@@ -1282,6 +1282,7 @@ fun BrowserScreen(
             override fun onRenderProcessGone(view: WebView) {
                 if (webViewRef.get() !== view) return
                 crashedViewRef.set(view)
+                (view as? TrustedJuntaWebView)?.markRendererGone()
                 (view as? TrustedJuntaWebView)?.thirdPartyCookies?.revokeSession()
                 if (popupFrame != null) {
                     onPopupWindowClose()
@@ -1567,7 +1568,9 @@ fun BrowserScreen(
                     { (webView.parent as? ViewGroup)?.removeView(webView) },
                     {
                         val rendererCrashed = crashedViewRef.compareAndSet(webView, null)
-                        if (!rendererCrashed && !webView.isNativeReleased) webView.stopLoading()
+                        if (!rendererCrashed && !webView.rendererGone && !webView.isNativeReleased) {
+                            webView.stopLoading()
+                        }
                     },
                     { webView.destroy() },
                 )
@@ -1925,6 +1928,7 @@ fun BrowserScreen(
                         if (popupFrame?.bind(webView) { releaseWebView(webView) } == false) return@also
                         dedicatedOwnerEpoch.bind(webView)
                         cookieView = webView
+                        webView.thirdPartyCookies.profileHint = selectedServiceId
                         if (popupTransport?.attached == true && popupParentCookies != null &&
                             !webView.thirdPartyCookies.admitPopupAttachment(popupParentCookies)
                         ) {
@@ -1933,9 +1937,13 @@ fun BrowserScreen(
                         }
                         webView.onCookieCleanupRetired = {
                             if (webViewRef.get() === webView) {
+                                // A purge is not an authorized TLS replacement. The old
+                                // physical owner is kept until this retirement callback.
+                                clientAuthGrant = null
+                                pendingNormalUrl.set(null)
                                 releaseWebView(webView)
                                 if (popupFrame == null) {
-                                    pendingNormalUrl.set(validatedEntryUrl)
+                                    pendingNormalUrl.set(webView.thirdPartyCookies.restartUrl ?: validatedEntryUrl)
                                     if (!globalClearInProgress && !siteClearInProgress) webViewRecreationEpoch++
                                 }
                             }

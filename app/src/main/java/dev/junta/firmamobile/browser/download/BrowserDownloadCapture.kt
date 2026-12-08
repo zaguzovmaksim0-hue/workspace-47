@@ -99,10 +99,13 @@ internal class BrowserDownloadCapture(private val view: WebView) {
         }
     }
     fun clear() { invalidatePopup(); evidence.clear(); pending?.cancel(); pending = null }
-    fun close() {
+    fun close(rendererGone: Boolean = false) {
         closed = true; clear(); launcher = null; canRespond = { false }; clientIdentity = { _, _ -> null }
-        runCatching { pageScript?.remove() }; pageScript = null
-        view.setDownloadListener(null)
+        if (!rendererGone) {
+            runCatching { pageScript?.remove() }
+            view.setDownloadListener(null)
+        }
+        pageScript = null
     }
 
     internal fun offer(url: String?, userAgent: String?, disposition: String?, mimeType: String?, length: Long): Boolean =

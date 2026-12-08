@@ -59,6 +59,42 @@ class CookieCompatibilityLifecycleTest(unittest.TestCase):
         self.assertIn("interactiveClientAuth.confirm(prompt.token)", screen)
         self.assertIn("ClientAuthConfirmationDialog(", screen)
 
+    def test_scope_is_checked_before_normal_admission_and_page_start(self):
+        client = (SRC / "browser/JuntaWebViewClient.kt").read_text()
+        cookie = (SRC / "browser/SessionThirdPartyCookies.kt").read_text()
+        scope = (SRC / "browser/CookiePortalFlow.kt").read_text()
+        self.assertIn("cookieNavigationBlocked(view, request", client)
+        self.assertIn("redirect = request.isRedirect", scope)
+        self.assertIn("!view.thirdPartyCookies.admitTopLevelNavigation(url)", client)
+        self.assertIn("root.portalScope?.permits", cookie)
+        self.assertIn("if (explicitOtherStart || differentPortal) return false", scope)
+        self.assertIn("restartUrl = url.takeIf", cookie)
+
+    def test_dedicated_ssl_revokes_exact_owner_without_clearing_binding(self):
+        client = (SRC / "browser/ClientAuthWebViewClient.kt").read_text()
+        ssl = client.split("override fun onReceivedSslError", 1)[1].split(
+            "override fun onRenderProcessGone", 1
+        )[0]
+        self.assertIn("handler.cancel()", ssl)
+        self.assertIn("abandon()", ssl)
+        self.assertIn("if (ownsRenderer(view))", ssl)
+        self.assertIn("thirdPartyCookies?.revokeSession()", ssl)
+        self.assertNotIn("synchronized", ssl)
+        self.assertNotIn("ownerBinding =", ssl)
+
+    def test_crashed_view_is_marked_before_revocation_and_cleanup_skips_native_calls(self):
+        screen = (SRC / "ui/BrowserScreen.kt").read_text()
+        cookie = (SRC / "browser/SessionThirdPartyCookies.kt").read_text()
+        network = (SRC / "browser/CookieNetworkWebView.kt").read_text()
+        crash = screen.split("override fun onRenderProcessGone", 1)[1].split(
+            "override fun onTopLevelNavigationStarted", 1
+        )[0]
+        self.assertLess(crash.index("markRendererGone()"), crash.index("revokeSession()"))
+        prepare = cookie.split("fun prepareForCleanup()", 1)[1].split("companion object", 1)[0]
+        self.assertLess(prepare.index("revokeNativeCookieLease()"), prepare.index("if (view.rendererGone)"))
+        self.assertLess(prepare.index("if (view.rendererGone)"), prepare.index("setAcceptance(false)"))
+        self.assertLess(network.index("if (rendererGone) return true"), network.index("stopLoading()"))
+
 
 if __name__ == "__main__":
     unittest.main()

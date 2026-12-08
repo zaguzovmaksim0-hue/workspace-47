@@ -230,6 +230,7 @@ internal class HttpAuthWebViewClient(
     override fun shouldOverrideKeyEvent(view: WebView, event: KeyEvent) = delegate.shouldOverrideKeyEvent(view, event)
     override fun onUnhandledKeyEvent(view: WebView, event: KeyEvent) = delegate.onUnhandledKeyEvent(view, event)
     override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+        (view as? CookieNetworkWebView)?.markRendererGone()
         invalidatePopupDownload(); close(); return delegate.onRenderProcessGone(view, detail)
     }
     @RequiresApi(27)

@@ -11,6 +11,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import dev.junta.firmamobile.R
 import dev.junta.firmamobile.browser.download.CookieLookup
+import dev.junta.firmamobile.profile.ProfileId
 import java.util.UUID
 
 /**
@@ -20,6 +21,7 @@ import java.util.UUID
  */
 internal class CookieRootHandoff internal constructor(
     internal val source: SessionThirdPartyCookies,
+    internal val destination: String?,
     internal val expected: () -> Boolean,
 ) {
     internal val gapId: UUID = UUID.randomUUID()
@@ -117,7 +119,7 @@ private object CompatibilityCookieJar {
         // operations are admitted while the asynchronous destruction unwinds.
         val retired = views.toList().filter { it.prepareForCleanup() }
         Handler(Looper.getMainLooper()).post {
-            val destroyed = retired.map { it.destroyRetiredView() }.all { it }
+            val destroyed = retired.map { it.retirementActions.destroyRetiredView() }.all { it }
             destructionUncertain = destructionUncertain || !destroyed
             completed(!destructionUncertain)
         }
@@ -190,11 +192,12 @@ private class CookieRootHandoffCoordinator(
 
     fun begin(
         session: SessionThirdPartyCookies,
+        destination: String?,
         expected: () -> Boolean,
     ): CookieRootHandoff? {
-        val eligible = owner === session && session.enabled && admission.isAllowed
+        val eligible = owner === session && session.enabled && !session.rendererGone && admission.isAllowed
         if (!eligible || pending != null || otherAcceptingView(session)) return null
-        return CookieRootHandoff(session, expected).also { token ->
+        return CookieRootHandoff(session, destination, expected).also { token ->
             pending = token
             Handler(Looper.getMainLooper()).postDelayed({ token.cancel() }, HANDOFF_TIMEOUT_MS)
         }
@@ -202,7 +205,8 @@ private class CookieRootHandoffCoordinator(
 
     private fun isCurrent(token: CookieRootHandoff): Boolean {
         val ownsSource = pending === token && owner === token.source
-        return ownsSource && token.expected() && admission.isAllowed && !otherAcceptingView(token.source)
+        return ownsSource && !token.source.rendererGone && token.expected() &&
+            admission.isAllowed && !otherAcceptingView(token.source)
     }
 
     fun retire(session: SessionThirdPartyCookies, token: CookieRootHandoff?): Boolean {
@@ -226,7 +230,7 @@ private class CookieRootHandoffCoordinator(
 
     fun complete(session: SessionThirdPartyCookies, token: CookieRootHandoff?): Boolean {
         if (token == null || !token.retired || session.root !== session) return false
-        return isCurrent(token) && session.retirementActions.accept().also { accepted ->
+        return isCurrent(token) && session.retirementActions.accept(token).also { accepted ->
             if (accepted) {
                 pending = null
                 adopt(session)
@@ -251,6 +255,49 @@ internal class SessionThirdPartyCookies(
     @Volatile private var nativeLease = NativeCookieLease(sessionId)
     private var policy by mutableStateOf(SessionThirdPartyCookiePolicy(ownerId))
     private val appContext = view.context.applicationContext
+    private var portalScope: CookiePortalFlow? = null
+    private var currentOrigin: CookiePortalOrigin? = null
+    internal var profileHint: ProfileId? = null
+    private var popupStart = false
+    private var handoffDestination: String? = null
+    internal var restartUrl: String? = null
+        private set
+
+    internal val rendererGone: Boolean get() = view.rendererGone
+
+    /**
+     * Called on the UI thread before an admitted main-frame request, with a
+     * page-start fallback for POST/legacy callbacks Chromium does not expose.
+     * Only a pre-dispatch GET may be restarted after verified jar cleanup.
+     */
+    fun admitTopLevelNavigation(
+        url: String,
+        redirect: Boolean = false,
+        restartable: Boolean = false,
+        verifiedTlsContinuation: Boolean = false,
+    ): Boolean {
+        if (view.isCookieRetired || view.isNativeReleased || !CompatibilityCookieJar.admission.isAllowed) return false
+        return when {
+            !root.enabled -> !policy.closed
+            url == "about:blank" && popupStart -> true
+            else -> {
+                val target = PublicBrowserAddress.parseNavigation(url)
+                val verifiedStart = popupStart || handoffDestination == url || verifiedTlsContinuation
+                if (target != null &&
+                    (verifiedStart || root.portalScope?.permits(target, currentOrigin, redirect) == true)
+                ) {
+                    popupStart = false
+                    handoffDestination = null
+                    currentOrigin = CookiePortalOrigin.from(target)
+                    true
+                } else {
+                    restartUrl = url.takeIf { restartable && target != null }
+                    revokeSession()
+                    false
+                }
+            }
+        }
+    }
 
     var acceptanceEnabled: Boolean = false
         private set
@@ -262,7 +309,8 @@ internal class SessionThirdPartyCookies(
     val enabled: Boolean get() = policy.enabled
     val sessionEnabled: Boolean get() = root.enabled
     val available: Boolean
-        get() = root === this && !policy.closed && !view.isNativeReleased && CompatibilityCookieJar.available(this)
+        get() = root === this && !policy.closed && !view.isNativeReleased && !view.rendererGone &&
+            CompatibilityCookieJar.available(this)
 
     fun request(navigationEpoch: Long): ThirdPartyCookieConsent? {
         if (!available) return null
@@ -277,11 +325,19 @@ internal class SessionThirdPartyCookies(
 
     fun confirm(consent: ThirdPartyCookieConsent, navigationEpoch: Long) {
         if (!canConfirm(consent, navigationEpoch)) return
+        val page = view.url
+        val scope = CookiePortalFlow.create(page, profileHint)
+        if (scope == null) {
+            invalidatePending()
+            return
+        }
         val next = policy.confirm(consent, navigationEpoch)
         if (!CompatibilityCookieJar.acquire(this)) {
             invalidatePending()
             Toast.makeText(appContext, R.string.browser_cookie_enable_failed, Toast.LENGTH_LONG).show()
         } else {
+            portalScope = scope
+            currentOrigin = page?.let(PublicBrowserAddress::parseNavigation)?.let { CookiePortalOrigin.from(it) }
             policy = next
             if (runCatching { setAcceptance(true) }.isFailure) {
                 reset()
@@ -295,14 +351,18 @@ internal class SessionThirdPartyCookies(
     /** Cookie admission never grants certificate authority or bypasses popup ownership. */
     fun admitCertificateOrPopup(): Boolean {
         invalidatePending()
-        return !view.isNativeReleased && !root.view.isNativeReleased && CompatibilityCookieJar.admitTransition(this)
+        return !view.isNativeReleased && !view.rendererGone && !root.view.isNativeReleased &&
+            !root.view.rendererGone && CompatibilityCookieJar.admitTransition(this)
     }
 
     /** The native transport is the only path that can activate an owned child. */
     fun admitPopupAttachment(parent: SessionThirdPartyCookies): Boolean {
         if (root !== parent.root || root === this) return false
         return parent.admitCertificateOrPopup() && admitCertificateOrPopup() &&
-            (!root.enabled || runCatching { setAcceptance(true) }.isSuccess.also { accepted ->
+            (!root.enabled || acceptanceEnabled || runCatching {
+                setAcceptance(true)
+                popupStart = true
+            }.isSuccess.also { accepted ->
                 if (!accepted) root.reset()
             })
     }
@@ -317,39 +377,50 @@ internal class SessionThirdPartyCookies(
             blocked
         }.getOrDefault(false)
 
-        fun accept(): Boolean = runCatching {
+        fun accept(token: CookieRootHandoff): Boolean = runCatching {
+            portalScope = checkNotNull(token.source.portalScope)
+            handoffDestination = token.destination
             setAcceptance(true)
             policy = policy.copy(enabled = true)
         }.isSuccess
 
-        fun finish() { policy = policy.reset(close = true) }
+        fun finish() { policy = policy.reset(close = true); portalScope = null }
+
+        fun destroyRetiredView(): Boolean = view.destroyForCookieCleanup()
     }
 
     fun reset(close: Boolean = false) {
         if (close) retirementActions.revokeNativeCookieLease()
         val wasEnabled = policy.enabled
         policy = policy.reset(close)
+        portalScope = null
         if (wasEnabled) CompatibilityCookieJar.transaction(appContext, {})
         if (root !== this && close && runCatching { setAcceptance(false) }.isFailure) root.reset()
     }
 
     fun prepareForCleanup(): Boolean {
         val wasLive = retirementActions.revokeNativeCookieLease()
-        val loaded = view.hasStartedNetwork
+        val loaded = view.hasStartedNetwork || view.rendererGone || acceptanceEnabled
         policy = policy.reset(close = loaded)
-        val disabled = runCatching { setAcceptance(false) }.isSuccess
-        val unusedLiveView = !loaded && !policy.closed && wasLive
-        if (unusedLiveView && disabled) {
-            // An unused replacement may start after cleanup, but its previous
-            // lookup remains permanently revoked even when admission reopens.
-            nativeLease = NativeCookieLease(sessionId)
-            return false
+        portalScope = null
+        return if (view.rendererGone) {
+            acceptanceEnabled = false
+            true // destruction still has to be verified before purging the jar
+        } else {
+            val disabled = runCatching { setAcceptance(false) }.isSuccess
+            val unusedLiveView = !loaded && !policy.closed && wasLive
+            if (unusedLiveView && disabled) {
+                // An unused replacement may start after cleanup, but its previous
+                // lookup remains permanently revoked even when admission reopens.
+                nativeLease = NativeCookieLease(sessionId)
+                false
+            } else {
+                view.blockForCookieRetirement()
+                true
+            }
         }
-        view.blockForCookieRetirement()
-        return true
     }
 
-    fun destroyRetiredView(): Boolean = view.destroyForCookieCleanup()
 
     companion object {
         fun afterCleanup(callback: (Boolean) -> Unit) = CompatibilityCookieJar.afterCleanup(callback)
@@ -373,13 +444,19 @@ internal class SessionThirdPartyCookies(
     }
 
     private fun setAcceptance(accept: Boolean) {
-        CookieManager.getInstance().setAcceptThirdPartyCookies(view, accept)
+        if (view.rendererGone || view.isNativeReleased) {
+            check(!accept)
+        } else {
+            CookieManager.getInstance().setAcceptThirdPartyCookies(view, accept)
+        }
         acceptanceEnabled = accept
     }
 }
 
-internal fun SessionThirdPartyCookies.beginRootHandoff(expected: () -> Boolean): CookieRootHandoff? =
-    CompatibilityCookieJar.ownership.begin(this, expected)
+internal fun SessionThirdPartyCookies.beginRootHandoff(
+    destination: String? = null,
+    expected: () -> Boolean,
+): CookieRootHandoff? = CompatibilityCookieJar.ownership.begin(this, destination, expected)
 
 /** Only the exact retiring root can keep the transaction alive during replacement. */
 internal fun SessionThirdPartyCookies.retireForHandoff(token: CookieRootHandoff?): Boolean =
@@ -391,7 +468,10 @@ internal fun SessionThirdPartyCookies.onBackground(expectedReturn: Boolean) {
     if (!expectedReturn) root.reset()
 }
 
-internal fun SessionThirdPartyCookies.revokeSession() = root.reset(close = true)
+internal fun SessionThirdPartyCookies.revokeSession() {
+    retirementActions.revokeNativeCookieLease()
+    root.reset(close = true)
+}
 
 internal fun SessionThirdPartyCookies.release() {
     retirementActions.revokeNativeCookieLease()

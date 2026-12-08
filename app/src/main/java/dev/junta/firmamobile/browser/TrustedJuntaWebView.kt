@@ -63,14 +63,14 @@ class TrustedJuntaWebView internal constructor(
         chrome.createWindow = null
         chrome.closeWindow = null
         try {
-            runPopupCleanup({ downloads.close() }, { auth?.close() })
+            runPopupCleanup({ downloads.close(rendererGone) }, { auth?.close() })
         } finally {
             super.destroy()
             nativeDestroyed = true
         }
     }
 
-    internal val thirdPartyCookies: SessionThirdPartyCookies
+    internal override val thirdPartyCookies: SessionThirdPartyCookies
 
     init {
         settings.configureTrustedBrowserSettings()

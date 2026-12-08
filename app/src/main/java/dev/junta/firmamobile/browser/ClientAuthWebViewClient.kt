@@ -298,6 +298,9 @@ internal class ClientAuthWebViewClient(
             blockNavigation(view, notifyApplication = true)
             return
         }
+        if (view is TrustedJuntaWebView &&
+            !view.thirdPartyCookies.admitTopLevelNavigation(url, verifiedTlsContinuation = true)
+        ) return
         val isInitialTarget = url == grant.authorized.target.toASCIIString() &&
             initialTargetStarted.compareAndSet(false, true)
         if (isTerminalReturnUrl(url)) {
@@ -334,6 +337,9 @@ internal class ClientAuthWebViewClient(
     override fun onReceivedSslError(view: WebView, handler: SslErrorHandler, error: SslError) {
         handler.cancel()
         abandon()
+        // The binding check finishes before the cookie transaction takes its
+        // own admission lock. Do not clear the physical renderer owner here.
+        if (ownsRenderer(view)) (view as? TrustedJuntaWebView)?.thirdPartyCookies?.revokeSession()
     }
 
     override fun onRenderProcessGone(
@@ -342,6 +348,7 @@ internal class ClientAuthWebViewClient(
     ): Boolean {
         // Renderer recovery follows physical ownership, not the revoked TLS epoch.
         // SSL cancellation must deny all later admission without orphaning the still-owned view.
+        (view as? CookieNetworkWebView)?.markRendererGone()
         abandon()
         if (ownsRenderer(view) && rendererRecoveryClaimed.compareAndSet(false, true)) {
             callbacks.onRenderProcessGone(view)
@@ -367,7 +374,7 @@ internal class ClientAuthWebViewClient(
     }
 
     private fun stopRevokedOwner(view: WebView) {
-        if (ownerEpoch.get() == null && ownsRenderer(view)) {
+        if (ownerEpoch.get() == null && ownsRenderer(view) && (view as? CookieNetworkWebView)?.rendererGone != true) {
             runCatching { view.stopLoading() }
         }
     }
