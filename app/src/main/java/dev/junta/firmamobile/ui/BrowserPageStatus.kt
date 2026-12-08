@@ -44,7 +44,7 @@ private fun BrowserPageStatusState.retryAction(
 ): (() -> Unit)? = when {
     clientCertPreferenceState == ClientCertPreferenceBarrierState.FAILED ||
         browserError == BrowserErrorCode.CLIENT_CERT_PREFERENCES -> onRecover
-    browserError != null && permitsRetry() -> onRetry
+    browserError != null && (permitsRetry() || canReturnToPortalStart(browserError, dedicatedClientAuth)) -> onRetry
     else -> null
 }
 

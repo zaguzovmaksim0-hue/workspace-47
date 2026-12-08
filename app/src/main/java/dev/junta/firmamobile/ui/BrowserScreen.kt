@@ -1932,8 +1932,8 @@ fun BrowserScreen(
                 "GET".takeIf { loadFeedback.retryTarget(epoch) != null },
             )
     }
-    fun retryBrowser() {
-        explicitRetryUrl = activeRecovery()?.retryGetUrl ?: return
+    fun retryBrowser(portalStartFallback: String? = null) {
+        explicitRetryUrl = activeRecovery()?.retryGetUrl ?: portalStartFallback ?: return
         reloadBrowser()
     }
     Box(Modifier.fillMaxSize()) {
@@ -2027,6 +2027,7 @@ fun BrowserScreen(
         Column(modifier = modifier) {
             val recovery = activeRecovery()
             val displayedRevision = loadFeedback.observationRevision
+            val displayedError = browserError
             BrowserPageStatus(
                 state = BrowserPageStatusState(
                     compatibilityError = compatibilityError,
@@ -2041,6 +2042,7 @@ fun BrowserScreen(
                     recovery = recovery,
                     retryAllowed = recovery?.retryGetUrl != null,
                     interactionNotice = displayedNotice,
+                    dedicatedClientAuth = clientAuthGrant != null,
                 ),
                 onRecoverClientCertPreferences = { beginClientCertPreferenceRecovery() },
                 onRetrySlowLoad = {
@@ -2048,8 +2050,10 @@ fun BrowserScreen(
                 },
                 diagnosticUrl = loadFeedback.retryTarget(navigationEpoch.longValue) ?: currentUrl,
                 onRetryBrowserError = retry@{
-                    if (loadFeedback.observationRevision != displayedRevision ||
-                        activeRecovery()?.retryGetUrl == null
+                    val returnToStart = canReturnToPortalStart(browserError, clientAuthGrant != null)
+                    val retryAvailable = activeRecovery()?.retryGetUrl != null || returnToStart
+                    if (loadFeedback.observationRevision != displayedRevision || browserError != displayedError ||
+                        !retryAvailable
                     ) return@retry
                     dismissClearNoticesForExplicitNavigation()
                     onCancelSigning(SigningCancelReason.RELOAD, null)
@@ -2064,7 +2068,7 @@ fun BrowserScreen(
                         abandonClientAuth()
                         advanceNavigationEpoch()
                     } else {
-                        retryBrowser()
+                        retryBrowser(validatedEntryUrl.takeIf { returnToStart })
                     }
                 },
             )
