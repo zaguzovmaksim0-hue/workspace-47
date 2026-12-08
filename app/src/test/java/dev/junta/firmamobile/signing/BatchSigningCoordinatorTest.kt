@@ -398,6 +398,49 @@ class BatchSigningCoordinatorTest {
         }
     }
 
+    @Test
+    fun reviewedInputsCannotChangeBetweenConfirmationAndSigning() {
+        val source = mutableListOf(
+            NormalizedBatchSigningDocument("public-a", "ref-a", BatchSigningFormat.PADES),
+            NormalizedBatchSigningDocument("public-b", "ref-b", BatchSigningFormat.PADES),
+        )
+        assertReviewedSnapshot(source)
+    }
+
+    @Test
+    fun seededReviewedInputsStayFixedRegardlessOfCallerListLifetime() {
+        val random = kotlin.random.Random(738492)
+        repeat(40) {
+            val docs = (1..random.nextInt(1, 129)).map { n ->
+                NormalizedBatchSigningDocument("doc-" + n, "reference-" + random.nextInt(9999), BatchSigningFormat.CADES)
+            }.toMutableList()
+            assertReviewedSnapshot(docs)
+        }
+    }
+
+    private fun assertReviewedSnapshot(source: MutableList<NormalizedBatchSigningDocument>) {
+        val expected = source.toList()
+        request(documents = source).use { request ->
+            val review = BatchSigningDocumentReview(request.documents)
+            source.clear()
+            org.junit.Assert.assertThrows(UnsupportedOperationException::class.java) {
+                (request.documents as MutableList<NormalizedBatchSigningDocument>).clear()
+            }
+            assertEquals(expected, request.documents)
+            assertEquals(expected.map { it.id }, review.documentLabels)
+        }
+    }
+
+    @Test
+    fun partialReceiptIsDeliveredOnceWithoutShowingThatAllDocumentsWereSigned() = runBlocking {
+        adapter.hasIncompleteDocuments = true
+        val reply = RecordingBatchReply(REQUEST_ID, timeline)
+        assertEquals(SigningPreparationResult.Ready(REQUEST_ID), coordinator.prepare(request(), reply))
+        assertEquals(SigningExecutionResult.Delivered(REQUEST_ID), coordinator.confirm(REQUEST_ID))
+        assertEquals(listOf("success"), reply.events)
+        assertEquals(SigningUiState.Idle, coordinator.state.value)
+    }
+
     private fun assertReplayRejected(id: UUID) {
         val replay = request(id)
         val reply = RecordingBatchReply(id, timeline)
@@ -449,6 +492,7 @@ class BatchSigningCoordinatorTest {
     ) : BatchSigningProtocolAdapter {
         val events = mutableListOf<String>()
         val completedSignatures = mutableListOf<List<String>>()
+        var hasIncompleteDocuments = false
 
         override fun prepare(
             request: NormalizedBatchSigningRequest,
@@ -476,7 +520,7 @@ class BatchSigningCoordinatorTest {
                 signature.withBytes { it.decodeToString() }
             }
             return BatchProtocolCompletionResult.Success(
-                BatchProtocolResponse(FINAL_RESPONSE.encodeToByteArray()),
+                BatchProtocolResponse(FINAL_RESPONSE.encodeToByteArray(), hasIncompleteDocuments),
             )
         }
     }
