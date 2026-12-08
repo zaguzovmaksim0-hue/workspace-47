@@ -13,6 +13,10 @@ class RegionalContactAndHttpAuthScopeTest {
         val ascii = IDN.toASCII("españa.example")
         val scope = checkNotNull(HttpAuthScope.from("https://$ascii:443/registro", "españa.example", "Trámite"))
         assertEquals("https://$ascii", scope.pageOrigin)
+        assertEquals(false, scope.challengeTransportVerified)
+        assertNull(HttpAuthScope.from(null, "españa.example", "Trámite"))
+        assertNull(HttpAuthScope.from("", "españa.example", "Trámite"))
+        assertNull(HttpAuthScope.from("http://$ascii/", "españa.example", "Trámite"))
         assertNull(HttpAuthScope.from("https://$ascii:8443/registro", "españa.example", "Trámite"))
         assertNull(HttpAuthScope.from("https://$ascii/", "otra.example", "Trámite"))
     }
@@ -29,6 +33,10 @@ class RegionalContactAndHttpAuthScopeTest {
             val scope = checkNotNull(HttpAuthScope.from(uri, host, "Área"))
             assertEquals(ascii, scope.server)
             assertEquals(443, scope.port)
+            assertEquals(false, scope.challengeTransportVerified)
+            assertNull(HttpAuthScope.from(null, host, "Área"))
+            assertNull(HttpAuthScope.from(uri.replace("https://", "http://"), host, "Área"))
+            assertNull(HttpAuthScope.from(uri.replace(":443/", ":${random.nextInt(444, 65536)}/"), host, "Área"))
             assertNull(HttpAuthScope.from(uri, "otra-$host", "Área"))
             assertNull(HttpAuthScope.from(uri.replace(":443/", ":8443/"), host, "Área"))
         }

@@ -11,6 +11,11 @@ import dev.junta.firmamobile.signing.freshSyntheticIdentity
 import dev.junta.firmamobile.signing.syntheticEcIdentity
 import dev.junta.firmamobile.signing.issuedSyntheticIdentity
 import dev.junta.firmamobile.signing.nonExportableSyntheticIdentity
+import dev.junta.firmamobile.profile.ExactOrigin
+import dev.junta.firmamobile.profile.ClientAuthUrlConstraint
+import java.net.IDN
+import java.net.URI
+import kotlin.random.Random
 import java.security.Principal
 import java.security.PrivateKey
 import java.security.cert.X509Certificate
@@ -329,6 +334,45 @@ class ClientAuthRequestHandlerTest {
 
         assertEquals(1, continuedRequest.proceeds)
         assertEquals(0, continuedRequest.ignores)
+        assertEquals(authorized.target, continued.originalRequestUri)
+        val terminal = "https://veaja.cloud.juntadeandalucia.es/authFacade?token=synthetic-token&redirectUrl=synthetic"
+        assertTrue(continuedHandler.isAuthFlowUrl(terminal))
+        val linked = "https://api-veaja.cloud.juntadeandalucia.es/auth/returnLogin?appId=CHIE.VEA" +
+            "&resCode=ok&ticketId=synthetic-ticket&webSessionId=synthetic-session"
+        assertTrue(continuedHandler.isAuthFlowUrl(linked))
+        val random = Random(901)
+        repeat(32) {
+            assertFalse(continuedHandler.isAuthFlowUrl(linked.replace("synthetic-ticket", "other-${random.nextInt()}")))
+        }
+    }
+
+    @Test
+    fun seededCanonicalIdnSpellingSurvivesAuthFlowClassification() {
+        val profile = BuiltInSiteProfiles.catalog.profiles.single { it.profileId == ProfileId("junta-andalucia-vea-peg") }
+        val random = Random(902)
+        repeat(12) { index ->
+            val unicode = "${listOf("españa", "tràmits", "bücher").random(random)}$index.example"
+            val ascii = IDN.toASCII(unicode)
+            val origin = ExactOrigin.parse("https://$ascii")
+            val policy = checkNotNull(profile.clientAuthPolicy).copy(
+                requestOrigins = setOf(origin), requestPath = "/request",
+                fixedQueryParameters = emptyMap(), requiredEphemeralQueryParameters = setOf("ticket"),
+                returnUrlConstraints = setOf(ClientAuthUrlConstraint(origin, "/return", requiredEphemeralQueryParameters = setOf("ticket"))),
+            )
+            val authorized = AuthorizedClientAuthTarget(
+                profile.profileId, URI("https://$ascii/source"), URI("https://$ascii/request?ticket=ok"),
+                policy, profile.certificateRules, monotonic.nowNanos(), Duration.ofSeconds(30).toNanos(),
+            )
+            val handler = ClientAuthRequestHandler(
+                ClientAuthGrant(authorized, 43, checkNotNull(certificateSelectionFingerprint(identity))),
+                { identity }, { 43 }, {}, clock = clock, monotonicNanos = monotonic::nowNanos,
+            )
+            handler.handle(RecordingRequest(host = ascii))
+            assertTrue(handler.hasProceeded())
+            assertTrue(handler.isAuthFlowUrl("https://$unicode/request?ticket=ok"))
+            assertTrue(handler.isAuthFlowUrl("https://$unicode/return?ticket=ok"))
+            assertFalse(handler.isAuthFlowUrl("https://$unicode/return?ticket=wrong"))
+        }
     }
 
     @Test

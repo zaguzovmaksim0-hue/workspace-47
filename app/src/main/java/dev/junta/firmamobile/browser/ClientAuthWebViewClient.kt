@@ -25,7 +25,6 @@ import dev.junta.firmamobile.profile.matchesReturnUrl
 import dev.junta.firmamobile.profile.strictClientAuthHttpsUri
 import dev.junta.firmamobile.security.MonotonicSecurityTime
 import java.io.ByteArrayInputStream
-import java.net.URI
 import java.time.Clock
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
@@ -144,10 +143,10 @@ internal class ClientAuthRequestHandler(
 
     fun isAuthFlowUrl(rawUrl: String): Boolean {
         if (!hasProceeded()) return false
-        val uri = runCatching { URI(rawUrl) }.getOrNull() ?: return false
+        val uri = strictClientAuthHttpsUri(rawUrl) ?: return false
         return uri == grant.authorized.target ||
-            grant.authorized.policy.matchesRequestContinuationUrl(uri, grant.authorized.target) ||
-            grant.authorized.policy.matchesReturnUrl(uri, grant.authorized.target)
+            grant.authorized.policy.matchesRequestContinuationUrl(uri, grant.authorized.originalRequestUri) ||
+            grant.authorized.policy.matchesReturnUrl(uri, grant.authorized.originalRequestUri)
     }
 
     fun resolveRequestContinuation(rawUrl: String): AuthorizedClientAuthTarget? {
@@ -155,7 +154,9 @@ internal class ClientAuthRequestHandler(
             grant.authorized.isExpiredOrInvalid(monotonicNanos())
         ) return null
         val uri = strictClientAuthHttpsUri(rawUrl) ?: return null
-        if (!grant.authorized.policy.matchesRequestContinuationUrl(uri, grant.authorized.target)) return null
+        if (!grant.authorized.policy.matchesRequestContinuationUrl(uri, grant.authorized.originalRequestUri)) {
+            return null
+        }
         return grant.authorized.copy(target = uri)
     }
 
@@ -335,7 +336,7 @@ internal class ClientAuthWebViewClient(
         loadOwner.set(view)
         loadAttempts.onStart(url, grant.navigationEpoch)
         callbacks.onTopLevelLoadStarted()
-        val isInitialTarget = url == grant.authorized.target.toASCIIString() &&
+        val isInitialTarget = strictClientAuthHttpsUri(url) == grant.authorized.target &&
             initialTargetStarted.compareAndSet(false, true)
         if (isTerminalReturnUrl(url)) {
             requestHandler.abandon()
@@ -545,8 +546,8 @@ internal class ClientAuthWebViewClient(
     }
 
     private fun isAllowed(rawUrl: String): Boolean {
-        val uri = runCatching { URI(rawUrl) }.getOrNull() ?: return false
-        if (uri.scheme != "https" || uri.host == null || uri.userInfo != null || uri.rawFragment != null) {
+        val uri = strictClientAuthHttpsUri(rawUrl) ?: return false
+        if (uri.rawFragment != null) {
             return false
         }
         val effectivePort = if (uri.port == -1) 443 else uri.port
@@ -555,7 +556,7 @@ internal class ClientAuthWebViewClient(
         val policy = grant.authorized.policy
         if (uri == grant.authorized.target) return true
         if (policy.returnUrlConstraints.isNotEmpty()) {
-            return effectivePort == 443 && policy.matchesReturnUrl(uri, grant.authorized.target)
+            return effectivePort == 443 && policy.matchesReturnUrl(uri, grant.authorized.originalRequestUri)
         }
         val requestOrigins = policy.requestOrigins
         if (origin in requestOrigins && effectivePort == policy.requestPort) return true

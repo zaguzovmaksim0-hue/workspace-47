@@ -311,7 +311,10 @@ class JuntaWebViewClient @Suppress("LongParameterList") constructor(
             if (preconfirmed != null && target != null &&
                 preconfirmed.canConsume(observation.epoch, currentProfileId, target)
             ) {
-                val refreshed = preconfirmed.authorized.copy(target = target).refreshedAfterUserConfirmation()
+                // This is the first observed, validated request of the newly confirmed flow.
+                val refreshed = preconfirmed.authorized.copy(
+                    target = target, originalRequestUri = target,
+                ).refreshedAfterUserConfirmation()
                 val consumed = consumePreconfirmation(view, observation, preconfirmed, refreshed)
                 if (consumed) logAllowed(targetUrl, method)
                 return !consumed
@@ -428,12 +431,12 @@ class JuntaWebViewClient @Suppress("LongParameterList") constructor(
         grantDispatch.clear()
         val pending = pendingInPlaceClientAuth.get()
         val targetStart = pending?.takeIf {
-            it.owner === view && it.navigationEpoch == epoch && url == it.authorized.target.toASCIIString()
+            it.owner === view && it.navigationEpoch == epoch && strictClientAuthHttpsUri(url) == it.authorized.target
         }
         if (targetStart == null) pendingInPlaceClientAuth.compareAndSet(pending, null)
         val preconfirmed = preconfirmedInPlaceSource.get()
         val sourceStart = preconfirmed?.takeIf {
-            it.navigationEpoch == epoch && url == it.authorized.source.toASCIIString()
+            it.navigationEpoch == epoch && strictClientAuthHttpsUri(url) == it.authorized.source
         }
         if (sourceStart == null) preconfirmedInPlaceSource.compareAndSet(preconfirmed, null)
         return PageStartGrants(targetStart, sourceStart)
@@ -708,7 +711,7 @@ class JuntaWebViewClient @Suppress("LongParameterList") constructor(
         pending?.wasPreconfirmedByUser == true &&
         pending.navigationEpoch == currentNavigationEpoch() &&
         pending.authorized.profileId == activeProfileId() &&
-        request.url.toString() == pending.authorized.target.toASCIIString()
+        strictClientAuthHttpsUri(request.url.toString()) == pending.authorized.target
 
     override fun onReceivedHttpError(
         view: WebView,
@@ -924,8 +927,7 @@ private fun inPlaceFallbackStage(
 
 
 private fun recordVeaAuthReturnDiagnostic(logger: SanitizedLogger, rawUrl: String) {
-    val uri = runCatching { URI(rawUrl) }.getOrNull()
-        ?.takeIf { it.scheme.equals("https", ignoreCase = true) } ?: return
+    val uri = strictClientAuthHttpsUri(rawUrl) ?: return
     val host = uri.host?.lowercase() ?: return
     val names = uri.rawQuery?.split('&')
         ?.mapNotNull { part -> part.substringBefore('=').takeIf(String::isNotEmpty) }
@@ -1114,7 +1116,7 @@ private class MainFrameFailureRecorder(
         selected: PendingInPlaceClientAuth?,
     ) {
         // A failed target must never retain a usable client-cert grant.
-        if (selected?.authorized?.target?.toASCIIString() == url) {
+        if (selected != null && strictClientAuthHttpsUri(url) == selected.authorized.target) {
             guard.ifCurrent(observation) { pending.compareAndSet(selected, null) }
         }
     }
@@ -1122,7 +1124,7 @@ private class MainFrameFailureRecorder(
     private fun ownsClientAuthFailure(view: WebView, url: String, epoch: Long): Boolean =
         listOfNotNull(pending.get(), dispatch.selected()).any {
             val sameTarget = it.owner === view && it.navigationEpoch == epoch &&
-                it.authorized.target.toASCIIString() == url
+                strictClientAuthHttpsUri(url) == it.authorized.target
             sameTarget && !it.authorized.isExpiredOrInvalid()
         }
 }

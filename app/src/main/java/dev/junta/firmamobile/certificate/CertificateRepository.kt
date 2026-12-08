@@ -9,6 +9,8 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 enum class CertificateSelectionErrorCode {
     INVALID_URI,
@@ -51,6 +53,9 @@ interface CertificateGateway : CertificateEntryChooser, CertificateKeystoreGatew
         CertificateSelectionResult.Failure(CertificateSelectionErrorCode.STORAGE_FAILURE)
 }
 
+// All file-grant ownership transitions share this process-wide lock, including inactive entries.
+internal val certificateGrantOwnership = Mutex()
+
 class CertificateRepository(
     private val documentAccess: CertificateDocumentAccess,
     private val referenceStore: CertificateReferenceStore,
@@ -77,7 +82,7 @@ class CertificateRepository(
     }
 
     override suspend fun select(uri: Uri): CertificateSelectionResult = withContext(ioDispatcher) {
-        selectOnIo(uri)
+        certificateGrantOwnership.withLock { selectOnIo(uri) }
     }
 
     override suspend fun unlock(password: CharArray): CertificateLoadResult =
@@ -85,14 +90,18 @@ class CertificateRepository(
 
 
     override suspend fun forget(): Unit = withContext(ioDispatcher) {
-        val entry = if (catalogStore != null) catalogStore.readCatalog().active else referenceStore.selectedFileEntry()
-        if (entry == null) return@withContext
-        check(entry.signingKey == null) { "Confirm the specific key entry before deletion" }
-        // Never delete an entry that ceased to be active while waiting for the storage transaction.
-        try {
-            check(referenceStore.updateSelectedFile(entry, null)) { "Stale certificate selection" }
-        } finally {
-            documentAccess.reconcileFormerGrant(entry.reference?.uri, referenceStore)
+        certificateGrantOwnership.withLock {
+            val entry = if (catalogStore != null) {
+                catalogStore.readCatalog().active
+            } else referenceStore.selectedFileEntry()
+            if (entry == null) return@withLock
+            check(entry.signingKey == null) { "Confirm the specific key entry before deletion" }
+            // Never delete an entry that ceased to be active while waiting for the storage transaction.
+            try {
+                check(referenceStore.updateSelectedFile(entry, null)) { "Stale certificate selection" }
+            } finally {
+                documentAccess.reconcileFormerGrant(entry.reference?.uri, referenceStore)
+            }
         }
     }
 
@@ -112,13 +121,7 @@ class CertificateRepository(
     }
 
     override suspend fun activate(entry: StoredCertificateEntry): CertificateSelectionResult =
-        withContext(ioDispatcher) {
-            val reference = entry.reference
-            // Key-backed entries unlock through the keystore catalogue, not a file password.
-            val selected = reference != null && entry.signingKey == null &&
-                catalogStore?.selectEntry(entry.id, entry.revision) == true
-            if (selected) CertificateSelectionResult.Success(checkNotNull(reference)) else super.activate(entry)
-        }
+        withContext(ioDispatcher) { certificateGrantOwnership.withLock { activateFileEntry(catalogStore, entry) } }
 
     private suspend fun selectOnIo(uri: Uri): CertificateSelectionResult {
         val inspected = documentAccess.inspectCertificate(uri)
@@ -147,7 +150,9 @@ class CertificateRepository(
         val failure = documentAccess.grantAndPersist(reference.uri, referenceStore) {
             added = store.add(reference)
         }
-        return if (failure == null) activate(checkNotNull(added)) else CertificateSelectionResult.Failure(failure)
+        return if (failure == null) {
+            activateFileEntry(store, checkNotNull(added))
+        } else CertificateSelectionResult.Failure(failure)
     }
 
     companion object {
@@ -156,6 +161,18 @@ class CertificateRepository(
         const val MIME_PKCS12 = "application/pkcs12"
         const val MIME_OCTET_STREAM = "application/octet-stream"
     }
+}
+
+// Caller holds certificateGrantOwnership; never reacquire it from selectBesideKey.
+private suspend fun activateFileEntry(
+    store: CertificateReferenceCatalogStore?,
+    entry: StoredCertificateEntry,
+): CertificateSelectionResult {
+    val reference = entry.reference
+    val selected = reference != null && entry.signingKey == null &&
+        store?.selectEntry(entry.id, entry.revision) == true
+    return if (selected) CertificateSelectionResult.Success(checkNotNull(reference))
+    else CertificateSelectionResult.Failure(CertificateSelectionErrorCode.STORAGE_FAILURE)
 }
 
 /** SAF checks shared by selection and the catalogue; a successful result holds no grant yet. */
@@ -224,6 +241,7 @@ internal suspend fun CertificateDocumentAccess.grantAndPersist(
     try {
         takePersistableReadPermission(uri)
     } catch (cancellation: CancellationException) {
+        withContext(NonCancellable) { releaseUnlessReferenced(uri, owners) }
         throw cancellation
     } catch (_: Exception) {
         return CertificateSelectionErrorCode.PERMISSION_DENIED
@@ -235,10 +253,10 @@ internal suspend fun CertificateDocumentAccess.grantAndPersist(
         withContext(NonCancellable) { releaseUnlessReferenced(uri, owners) }
         throw cancellation
     } catch (failure: CertificateCatalogException) {
-        releaseUnlessReferenced(uri, owners)
+        withContext(NonCancellable) { releaseUnlessReferenced(uri, owners) }
         failure.code
     } catch (_: Exception) {
-        releaseUnlessReferenced(uri, owners)
+        withContext(NonCancellable) { releaseUnlessReferenced(uri, owners) }
         CertificateSelectionErrorCode.STORAGE_FAILURE
     }
 }

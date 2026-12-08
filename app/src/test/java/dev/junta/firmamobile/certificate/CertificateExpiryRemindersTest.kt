@@ -379,6 +379,44 @@ class CertificateExpiryRemindersTest {
         }
     }
 
+    @Test
+    fun typedInvalidHistoryCannotDeliverEvenAfterReferenceReplacement() = runBlocking {
+        verifyInvalidLedger("not-a-digest", setOf("7"), now, true)
+        verifyInvalidLedger(null, setOf("31"), now, false)
+    }
+
+    @Test
+    fun seededSemanticHistoryFailsClosedAcrossClockAndReferenceTransitions() = runBlocking {
+        val random = Random(905)
+        repeat(24) {
+            val invalid = listOf("07", "0", "-1", "31", "NaN", "${random.nextInt(32, 10000)}").random(random)
+            verifyInvalidLedger(
+                if (random.nextBoolean()) "invalid-$it" else null,
+                setOf("30", invalid), now.plusSeconds(random.nextLong(-86400, 86401)), random.nextBoolean(),
+            )
+        }
+    }
+
+    private suspend fun verifyInvalidLedger(key: String?, history: Set<String>, at: Instant, replace: Boolean) {
+        val prefs = context.getSharedPreferences("certificate_expiry_reminders", Context.MODE_PRIVATE)
+        prefs.edit().clear().commit()
+        val original = reference()
+        references.write(original)
+        val scheduler = reminders()
+        assertTrue(scheduler.setEnabled(true))
+        scheduler.refresh(deliver = true)
+        val editor = prefs.edit().putStringSet("delivered", history)
+        if (key != null) editor.putString("reference_key", key)
+        assertTrue(editor.commit())
+        val expected = if (replace) original.copy(uri = Uri.parse("content://synthetic/replaced")) else original
+        references.write(expected)
+        reminders(at).refresh(deliver = true)
+        assertEquals(expected, references.read())
+        assertFalse(scheduler.isEnabled())
+        assertTrue(shadowOf(alarms).scheduledAlarms.isEmpty())
+        assertTrue(shadowOf(notifications).allNotifications.isEmpty())
+    }
+
     private suspend fun verifyCorruptReminder(key: String, n: Int) {
         val prefs = context.getSharedPreferences("certificate_expiry_reminders", Context.MODE_PRIVATE)
         prefs.edit().clear().commit()

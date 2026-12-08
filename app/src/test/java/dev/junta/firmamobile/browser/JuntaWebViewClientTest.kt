@@ -2750,6 +2750,7 @@ class JuntaWebViewClientTest {
         val confirmed = confirmedVeaTarget(50L)
         var epoch = 50L
         var challengeCount = 0
+        var deliveredGrant: AuthorizedClientAuthTarget? = null
         val inPlaceClient = JuntaWebViewClient(
             callbacks = EpochAdvancingBrowserCallbacks { epoch++ },
             logger = logger,
@@ -2757,7 +2758,10 @@ class JuntaWebViewClientTest {
             clientAuthAuthorizer = ClientAuthNavigationAuthorizer(BuiltInSiteProfiles.qaRegistry),
             activeProfileId = { profileId },
             currentNavigationEpoch = { epoch },
-            onInPlaceClientAuthChallenge = { _, _, _, _ -> challengeCount++ },
+            onInPlaceClientAuthChallenge = { grant, _, _, _ ->
+                deliveredGrant = grant
+                challengeCount++
+            },
         )
         assertTrue(inPlaceClient.armConfirmedInPlaceClientAuth(confirmed, epoch, FIXTURE_CERTIFICATE_FINGERPRINT))
 
@@ -2775,6 +2779,7 @@ class JuntaWebViewClientTest {
 
         assertEquals(52L, epoch)
         assertEquals(1, challengeCount)
+        assertEquals(java.net.URI(refreshedTarget), deliveredGrant?.originalRequestUri)
         assertEquals(0, request.ignores)
     }
 

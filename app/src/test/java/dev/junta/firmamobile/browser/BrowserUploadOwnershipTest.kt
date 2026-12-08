@@ -72,6 +72,48 @@ class BrowserUploadOwnershipTest {
         }
     }
 
+    @Test fun validationReplacementViewChangeAndProviderFailureSettleOnce() {
+        withView { view -> repeat(3) { checkValidationTransition(view, it) } }
+    }
+
+    @Test fun seededValidationTransitionsIsolateNewPickerOwnership() {
+        val random = Random(904)
+        withView { view -> repeat(60) { checkValidationTransition(view, random.nextInt(3)) } }
+    }
+
+    private fun checkValidationTransition(view: WebView, mode: Int) {
+        var current = true
+        var firstValidation = true
+        val old = mutableListOf<List<Uri>?>()
+        val next = mutableListOf<List<Uri>?>()
+        lateinit var chooser: BrowserFileChooser
+        chooser = BrowserFileChooser({ 2L }, { current && it === view }, {
+            if (firstValidation) {
+                firstValidation = false
+                when (mode) {
+                    0 -> {
+                        chooser.cancel()
+                        chooser.open(view, { next.add(it?.toList()) }, params(false))
+                    }
+                    1 -> current = false
+                    else -> throw IllegalStateException("synthetic provider failure")
+                }
+            }
+            true
+        }, {})
+        chooser.open(view, { old.add(it?.toList()) }, params(false))
+        chooser.deliver(Activity.RESULT_OK, Intent().setData(first))
+        assertEquals(listOf<List<Uri>?>(null), old)
+        assertEquals(emptyList<List<Uri>?>(), next)
+        current = true
+        if (mode != 0) chooser.open(view, { next.add(it?.toList()) }, params(false))
+        chooser.deliver(Activity.RESULT_OK, Intent().setData(second))
+        chooser.deliver(Activity.RESULT_OK, Intent().setData(first))
+        chooser.cancel()
+        assertEquals(listOf<List<Uri>?>(null), old)
+        assertEquals(listOf(listOf(second)), next)
+    }
+
     private fun params(multiple: Boolean) = object : FileChooserParams() {
         override fun getMode(): Int = if (multiple) MODE_OPEN_MULTIPLE else MODE_OPEN
         override fun getAcceptTypes() = arrayOf(".pdf,.jpg,.xml,.xsig")

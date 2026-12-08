@@ -75,6 +75,33 @@ class CatalogMultilingualSearchPropertyTest {
         }
     }
 
+    @Test fun isolatedRegionAliasesHaveExactMembershipAndProvincePrecision() {
+        val regions = listOf(
+            PortalRegionCode.ANDALUSIA, PortalRegionCode.GALICIA, PortalRegionCode.CANARY_ISLANDS,
+            PortalRegionCode.BALEARIC_ISLANDS, PortalRegionCode.BASQUE_COUNTRY,
+        )
+        val rows = regions.flatMap { region ->
+            (1..2).map { index ->
+                val id = "${region.name}-$index"
+                val extra = if (region == PortalRegionCode.ANDALUSIA && index == 1) listOf("Cádiz") else emptyList()
+                CatalogSearchIndex.Row(id, region.ordinal + 1, id, PortalRegionResolver.searchNames(region) + extra, id)
+            }
+        }
+        val index = CatalogSearchIndex(rows)
+        assertEquals(listOf("ANDALUSIA-1"), index.find("Cádiz", null))
+        assertEquals(PortalRegionCode.ANDALUSIA, PortalRegionResolver.resolve(RegionAddress("ES", "Cádiz", null, null)))
+        val random = Random(903)
+        regions.shuffled(random).forEach { region ->
+            val expected = rows.filter { it.region == region.ordinal + 1 }.map { it.id }.toSet()
+            PortalRegionResolver.searchNames(region).forEach { alias ->
+                assertEquals(region, PortalRegionResolver.resolve(RegionAddress("ES", alias, null, null)))
+                repeat(4) {
+                    assertEquals(alias, expected, index.find(normalizedSpelling(alias, random), null).toSet())
+                }
+            }
+        }
+    }
+
     private fun search(text: String) = repository.portals(PortalCatalogQuery(searchText = text))
 
     private fun normalizedSpelling(value: String, random: Random): String {

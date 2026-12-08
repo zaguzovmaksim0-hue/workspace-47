@@ -3,7 +3,6 @@ package dev.junta.firmamobile.certificate
 import java.security.MessageDigest
 import java.security.cert.X509Certificate
 import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
@@ -118,8 +117,8 @@ internal class KeystoreSigningKeyCatalog(
     ): Unit = mutex.withLock {
         check(enabled)
         withContext(NonCancellable) {
-            store.remove(expected, onlyIfInactive) // Durable tombstone before touching AndroidKeyStore.
             try {
+                store.remove(expected, onlyIfInactive) // Durable tombstone before touching AndroidKeyStore.
                 expected.signingKey?.let { deleteTombstone(it.alias) }
             } finally {
                 expected.reference?.let { documentAccess.releaseUnlessReferenced(it.uri, store) }
@@ -194,7 +193,7 @@ internal class KeystoreSigningKeyCatalog(
 
     private companion object {
         // Shared across instances: a sweep must never delete an import waiting for its catalogue commit.
-        val mutex = Mutex()
+        val mutex = certificateGrantOwnership
         const val MAX_CHAIN_LENGTH = 16
     }
 }

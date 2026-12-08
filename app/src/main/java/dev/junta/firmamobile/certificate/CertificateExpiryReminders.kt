@@ -67,9 +67,12 @@ internal class CertificateExpiryReminders(
         }
         try {
             reconcile(deliver)
+        } catch (_: InvalidReminderLedger) {
+            invalidateReminderLedger(preferences)
+            cancel()
         } catch (_: ClassCastException) {
             // An unreadable reminder ledger cannot authorize delivery. Never touch the certificate.
-            preferences.edit().putBoolean(ENABLED, false).remove(REFERENCE_KEY).remove(DELIVERED).apply()
+            invalidateReminderLedger(preferences)
             cancel()
         } catch (_: IOException) {
             cancel() // A metadata/storage failure must not notify or fail certificate selection.
@@ -87,7 +90,10 @@ internal class CertificateExpiryReminders(
         }
         val validUntil = reference?.summary?.validUntil
         val key = reference?.takeIf { validUntil != null }?.let(::referenceKey)
-        if (preferences.getString(REFERENCE_KEY, null) != key) {
+        val storedKey = preferences.getString(REFERENCE_KEY, null)
+        var delivered = readReminderLedger(preferences, storedKey)
+        if (storedKey != key) {
+            delivered = emptySet()
             persist(preferences.edit().putString(REFERENCE_KEY, key).remove(DELIVERED))
             cancel()
         }
@@ -97,8 +103,6 @@ internal class CertificateExpiryReminders(
         }
         val now = clock.instant()
         val zone = zoneId()
-        var delivered = preferences.getStringSet(DELIVERED, emptySet()).orEmpty()
-            .mapNotNull { it.toIntOrNull() }.toSet()
         val next = CertificateExpiryReminderPolicy.next(validUntil, now, zone, delivered)
         if (deliver && next != null && !now.isBefore(next.at)) {
             val days = CertificateExpirationPolicy.warning(validUntil, now, zone)?.daysRemaining ?: 0L
@@ -141,8 +145,31 @@ internal class CertificateExpiryReminders(
         // All instances, including a receiver racing a certificate replacement, share this lock.
         val mutex = Mutex()
         const val PREFERENCES = "certificate_expiry_reminders"
-        const val ENABLED = "enabled"
-        const val REFERENCE_KEY = "reference_key"
-        const val DELIVERED = "delivered"
     }
 }
+
+
+// Validate even on reference replacement; corrupt history cannot authorize delivery.
+private fun readReminderLedger(preferences: SharedPreferences, key: String?): Set<Int> {
+    val validKey = key == null || runCatching {
+        val decoded = Base64.getDecoder().decode(key)
+        decoded.size == SHA256_BYTES && Base64.getEncoder().encodeToString(decoded) == key
+    }.getOrDefault(false)
+    val history = preferences.getStringSet(DELIVERED, emptySet()).orEmpty()
+    val validHistory = history.all { it in VALID_THRESHOLDS }
+    val hasOwner = key != null || history.isEmpty()
+    if (!validKey || !validHistory || !hasOwner) throw InvalidReminderLedger()
+    return history.map(String::toInt).toSet()
+}
+
+private fun invalidateReminderLedger(preferences: SharedPreferences) {
+    preferences.edit().putBoolean(ENABLED, false).remove(REFERENCE_KEY).remove(DELIVERED).apply()
+}
+
+private class InvalidReminderLedger : IllegalArgumentException()
+private const val SHA256_BYTES = 32
+private val VALID_THRESHOLDS = setOf("7", "30")
+
+private const val ENABLED = "enabled"
+private const val REFERENCE_KEY = "reference_key"
+private const val DELIVERED = "delivered"
