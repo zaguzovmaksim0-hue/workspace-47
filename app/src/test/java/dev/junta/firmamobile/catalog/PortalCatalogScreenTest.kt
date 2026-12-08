@@ -654,16 +654,16 @@ class PortalCatalogScreenTest {
         field.performTextInput("a")
         rule.runOnIdle { assertEquals("ma", catalogAddressEditableText()) }
 
-        rule.runOnIdle { state = stateFor(searchText = "m") }
+        rule.runOnIdle { state = echoState("m") }
         rule.runOnIdle { assertEquals("ma", catalogAddressEditableText()) }
 
-        rule.runOnIdle { state = stateFor(searchText = "ma") }
+        rule.runOnIdle { state = echoState("ma") }
         rule.runOnIdle { assertEquals("ma", catalogAddressEditableText()) }
 
-        rule.runOnIdle { state = stateFor(searchText = "madrid") }
+        rule.runOnIdle { state = externalState("madrid") }
         rule.runOnIdle { assertEquals("madrid", catalogAddressEditableText()) }
 
-        rule.runOnIdle { state = stateFor(searchText = "") }
+        rule.runOnIdle { state = externalState("") }
         rule.runOnIdle {
             assertEquals("", catalogAddressEditableText())
             assertEquals("ma", searched)
@@ -685,10 +685,10 @@ class PortalCatalogScreenTest {
             assertEquals(listOf("m", ""), searched)
         }
 
-        rule.runOnIdle { state = stateFor(searchText = "m") }
+        rule.runOnIdle { state = echoState("m") }
         rule.runOnIdle { assertEquals(longAddress, catalogAddressEditableText()) }
 
-        rule.runOnIdle { state = stateFor(searchText = "madrid") }
+        rule.runOnIdle { state = externalState("madrid") }
         rule.runOnIdle { assertEquals("madrid", catalogAddressEditableText()) }
     }
 
@@ -697,7 +697,7 @@ class PortalCatalogScreenTest {
         var opened: java.net.URI? = null
         val fullUrl = "https://portal.example/path?token=" + "a".repeat(200)
         setCatalogContent(
-            state = stateFor(searchText = fullUrl.take(160)),
+            state = externalState(fullUrl.take(160)),
             onOpenPublicWeb = { opened = it },
         )
 
@@ -746,6 +746,48 @@ class PortalCatalogScreenTest {
     }
 
     @Test
+    fun `recreated screen hydrates producer reset instead of stale computed search`() {
+        val old = CatalogSearchUpdate("madrid", CatalogSearchClock.next(), true)
+        val staleUi = stateFor(searchText = old.text).copy(searchRevision = old.revision)
+        var visible by mutableStateOf(true)
+        var published = old
+        val sink = object : CatalogSearchSink {
+            override val latest: CatalogSearchUpdate get() = latestUpdate
+            private var latestUpdate = old
+            override fun invoke(value: String) {
+                publish(CatalogSearchUpdate(value, CatalogSearchClock.next(), true))
+            }
+            override fun publish(update: CatalogSearchUpdate) {
+                if (update.revision > latestUpdate.revision) {
+                    latestUpdate = update
+                    published = update
+                }
+            }
+        }
+        rule.setContent {
+            JuntaFirmaTheme {
+                if (visible) PortalCatalogScreen(
+                    state = staleUi, onSearchTextChange = sink,
+                    onSelectRegion = {}, onUseLocation = {}, onOpenLocationSettings = {},
+                    onOpenAppSettings = {}, onDismissLocationMessage = {}, onToggleFavorite = {},
+                    onOpenPortal = {}, onBackToCertificate = {}, onUserMessageShown = {},
+                )
+            }
+        }
+        rule.onNodeWithTag("public-web-address").assertTextContains("madrid")
+        rule.onNodeWithTag("public-web-address").performTextReplacement("https://portal.example/private")
+        val localRevision = rule.runOnIdle { published.revision }
+        rule.runOnIdle { visible = false }
+        rule.runOnIdle {
+            assertEquals("", published.text)
+            assertTrue(published.external)
+            assertTrue(published.revision > localRevision)
+            visible = true
+        }
+        rule.runOnIdle { assertEquals("", catalogAddressEditableText()) }
+    }
+
+    @Test
     fun `replacing active search with an address clears the filter and keeps the draft`() {
         var state by mutableStateOf(stateFor(searchText = "valencia"))
         val searched = mutableListOf<String>()
@@ -758,7 +800,7 @@ class PortalCatalogScreenTest {
             assertTrue("" in searched)
         }
 
-        rule.runOnIdle { state = stateFor(searchText = "") }
+        rule.runOnIdle { state = echoState("") }
         rule.runOnIdle { assertEquals(address, catalogAddressEditableText()) }
     }
 
@@ -787,7 +829,7 @@ class PortalCatalogScreenTest {
             assertEquals(null, opened)
         }
 
-        rule.runOnIdle { state = stateFor(searchText = "") }
+        rule.runOnIdle { state = echoState("") }
         rule.runOnIdle {
             assertEquals(address, catalogAddressEditableText())
             assertTrue("" in searched)
@@ -818,7 +860,7 @@ class PortalCatalogScreenTest {
         rule.onNodeWithTag("public-web-open-confirm").assertIsDisplayed().performClick()
         rule.runOnIdle { assertEquals(java.net.URI(address), opened) }
 
-        rule.runOnIdle { state = stateFor(searchText = "") }
+        rule.runOnIdle { state = echoState("") }
         rule.runOnIdle {
             assertEquals(address, catalogAddressEditableText())
             assertTrue("" in searched)
@@ -836,7 +878,7 @@ class PortalCatalogScreenTest {
         )
 
         val fullUrl = "https://portal.example/path?token=" + "a".repeat(200)
-        rule.runOnIdle { state = stateFor(searchText = fullUrl.take(160)) }
+        rule.runOnIdle { state = externalState(fullUrl.take(160)) }
 
         rule.onNodeWithTag("public-web-address")
             .assertTextContains(fullUrl.take(160))
@@ -857,7 +899,7 @@ class PortalCatalogScreenTest {
     }
 
     @Test
-    fun `stale echo beyond pending buffer does not replace newer local draft`() {
+    fun `stale echo after forty edits does not replace newer local draft`() {
         var state by mutableStateOf(stateFor())
         setMutableCatalogContent(state = { state }, onSearchTextChange = {})
 
@@ -866,15 +908,15 @@ class PortalCatalogScreenTest {
         val latest = "x".repeat(40)
         rule.runOnIdle { assertEquals(latest, catalogAddressEditableText()) }
 
-        rule.runOnIdle { state = stateFor(searchText = "x") }
+        rule.runOnIdle { state = echoState("x") }
         rule.runOnIdle { assertEquals(latest, catalogAddressEditableText()) }
 
-        rule.runOnIdle { state = stateFor(searchText = latest) }
+        rule.runOnIdle { state = echoState(latest) }
         rule.runOnIdle { assertEquals(latest, catalogAddressEditableText()) }
     }
 
     @Test
-    fun `external search recovery works after pending buffer overflows`() {
+    fun `external search recovery works after forty edits`() {
         var state by mutableStateOf(stateFor())
         setMutableCatalogContent(state = { state }, onSearchTextChange = {})
 
@@ -883,10 +925,10 @@ class PortalCatalogScreenTest {
         val latest = "x".repeat(40)
         rule.runOnIdle { assertEquals(latest, catalogAddressEditableText()) }
 
-        rule.runOnIdle { state = stateFor(searchText = "madrid") }
+        rule.runOnIdle { state = externalState("madrid") }
         rule.runOnIdle { assertEquals("madrid", catalogAddressEditableText()) }
 
-        rule.runOnIdle { state = stateFor(searchText = "") }
+        rule.runOnIdle { state = externalState("") }
         rule.runOnIdle {
             assertEquals("", catalogAddressEditableText())
             rule.onNodeWithTag("public-web-open-confirm").assertDoesNotExist()
@@ -911,7 +953,7 @@ class PortalCatalogScreenTest {
             assertEquals(null, opened)
         }
 
-        rule.runOnIdle { state = stateFor(searchText = "") }
+        rule.runOnIdle { state = echoState("") }
         rule.runOnIdle {
             assertEquals("", catalogAddressEditableText())
             rule.onNodeWithTag("public-web-open-confirm").assertDoesNotExist()
@@ -937,7 +979,7 @@ class PortalCatalogScreenTest {
             assertEquals(null, opened)
         }
 
-        rule.runOnIdle { state = stateFor(searchText = "") }
+        rule.runOnIdle { state = echoState("") }
         rule.runOnIdle {
             assertEquals("", catalogAddressEditableText())
             rule.onNodeWithTag("public-web-open-confirm").assertDoesNotExist()
@@ -964,7 +1006,7 @@ class PortalCatalogScreenTest {
             assertEquals(null, opened)
         }
 
-        rule.runOnIdle { state = stateFor(searchText = "") }
+        rule.runOnIdle { state = echoState("") }
         rule.runOnIdle {
             assertEquals("", catalogAddressEditableText())
             rule.onNodeWithTag("catalog-address-paste").assertIsDisplayed()
@@ -989,7 +1031,7 @@ class PortalCatalogScreenTest {
             assertEquals(null, opened)
         }
 
-        rule.runOnIdle { state = stateFor(searchText = "") }
+        rule.runOnIdle { state = echoState("") }
         rule.runOnIdle {
             assertEquals("", catalogAddressEditableText())
             rule.onNodeWithTag("public-web-open-confirm").assertDoesNotExist()
@@ -1092,16 +1134,35 @@ class PortalCatalogScreenTest {
         assertTrue(config[SemanticsProperties.Selected])
     }
 
+    private val emittedSearchUpdates = mutableListOf<CatalogSearchUpdate>()
+
+    private fun echoState(text: String): PortalCatalogUiState {
+        val event = emittedSearchUpdates.last { it.text == text }
+        return stateFor(searchText = event.text).copy(searchRevision = event.revision, searchReset = false)
+    }
+
+    private fun externalState(text: String) = stateFor(searchText = text).copy(
+        searchRevision = CatalogSearchClock.next(),
+        searchReset = true,
+    )
+
     private fun setMutableCatalogContent(
         state: () -> PortalCatalogUiState,
         onSearchTextChange: (String) -> Unit,
         onOpenPublicWeb: ((java.net.URI) -> Unit)? = null,
     ) {
+        val sink = object : CatalogSearchSink {
+            override fun invoke(value: String) = onSearchTextChange(value)
+            override fun publish(update: CatalogSearchUpdate) {
+                emittedSearchUpdates += update
+                onSearchTextChange(update.text)
+            }
+        }
         rule.setContent {
             JuntaFirmaTheme {
                 PortalCatalogScreen(
                     state = state(),
-                    onSearchTextChange = onSearchTextChange,
+                    onSearchTextChange = sink,
                     onSelectRegion = {},
                     onUseLocation = {},
                     onOpenLocationSettings = {},

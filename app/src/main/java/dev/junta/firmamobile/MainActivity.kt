@@ -431,7 +431,7 @@ class MainActivity : ComponentActivity() {
                     composable(AppNavigationRoutes.CATALOG) {
                         PortalCatalogScreen(
                             state = catalogState.value,
-                            onSearchTextChange = catalogViewModel::updateSearchText,
+                            onSearchTextChange = catalogViewModel.searchSink,
                             onSelectRegion = catalogViewModel::selectRegion,
                             onUseLocation = {
                                 if (

@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 enum class CatalogLocationState {
@@ -54,6 +55,8 @@ data class PortalCatalogUiState(
     val userMessage: CatalogUserMessage? = null,
     val catalogLoading: Boolean = false,
     val filter: PortalCatalogFilter = PortalCatalogFilter.ALL,
+    val searchRevision: Long = 0,
+    val searchReset: Boolean = true,
 )
 
 class PortalCatalogViewModel(
@@ -62,7 +65,7 @@ class PortalCatalogViewModel(
     private val regionDetector: RegionDetector,
     computationDispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) : ViewModel() {
-    private val searchText = MutableStateFlow("")
+    private val searchText = MutableStateFlow(CatalogSearchUpdate("", 0, external = true))
     private val filter = MutableStateFlow(PortalCatalogFilter.ALL)
     private val locationState = MutableStateFlow(CatalogLocationState.IDLE)
     private var detectionJob: Job? = null
@@ -76,7 +79,7 @@ class PortalCatalogViewModel(
         filter,
     ) { preferences, search, activeFilter ->
         val query = PortalCatalogQuery(
-            searchText = search,
+            searchText = search.text,
             filter = activeFilter,
             favoritePortalIds = preferences.favoritePortalIds,
             recentPortalIds = preferences.recentPortalIds,
@@ -84,12 +87,14 @@ class PortalCatalogViewModel(
         )
         val items = repository.portals(query)
         PortalCatalogUiState(
-            searchText = search,
+            searchText = search.text,
             selectedRegion = preferences.selectedRegion,
             favoritePortalIds = preferences.favoritePortalIds,
             recentPortalIds = preferences.recentPortalIds,
             filter = activeFilter,
             sections = buildFilteredPortalSections(items, query),
+            searchRevision = search.revision,
+            searchReset = search.external,
         )
     }.flowOn(computationDispatcher)
 
@@ -106,7 +111,20 @@ class PortalCatalogViewModel(
     }
 
     fun updateSearchText(value: String) {
-        searchText.value = value.take(MAX_SEARCH_CHARS)
+        searchSink.publish(
+            CatalogSearchUpdate(value.take(CATALOG_SEARCH_CHARS), CatalogSearchClock.next(), external = true),
+        )
+    }
+
+    internal val searchSink: CatalogSearchSink = object : CatalogSearchSink {
+        override val latest: CatalogSearchUpdate get() = searchText.value
+
+        override fun invoke(value: String) = updateSearchText(value)
+
+        override fun publish(update: CatalogSearchUpdate) {
+            val bounded = update.copy(text = update.text.take(CATALOG_SEARCH_CHARS))
+            searchText.update { current -> if (bounded.revision > current.revision) bounded else current }
+        }
     }
 
     fun selectFilter(value: PortalCatalogFilter) {
@@ -196,9 +214,6 @@ class PortalCatalogViewModel(
         }
     }
 
-    private companion object {
-        const val MAX_SEARCH_CHARS = 160
-    }
 }
 
 internal fun buildPersonalizedPortalSections(

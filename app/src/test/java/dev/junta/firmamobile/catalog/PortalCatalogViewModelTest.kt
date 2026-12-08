@@ -179,6 +179,46 @@ class PortalCatalogViewModelTest {
     }
 
     @Test
+    fun revisionedSearchEchoAndRepeatedResetAreOrderedBeforeComputation() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        Dispatchers.setMain(dispatcher)
+        try {
+            val model = PortalCatalogViewModel(repository, FakeCatalogPreferencesStore(),
+                RegionDetector { RegionDetectionResult.Unavailable }, dispatcher)
+            val collection = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { model.state.collect() }
+            advanceUntilIdle()
+            val old = CatalogSearchUpdate("m", CatalogSearchClock.next(), false)
+            val newest = CatalogSearchUpdate("madrid", CatalogSearchClock.next(), false)
+            model.searchSink.publish(newest)
+            model.searchSink.publish(old)
+            advanceUntilIdle()
+            assertEquals(newest.revision, model.state.value.searchRevision)
+            assertEquals("madrid", model.state.value.searchText)
+            model.updateSearchText("madrid")
+            advanceUntilIdle()
+            val first = model.state.value.searchRevision
+            assertTrue(first > newest.revision)
+            assertTrue(model.state.value.searchReset)
+            model.updateSearchText("madrid")
+            model.updateSearchText("madrid")
+            model.searchSink.publish(newest)
+            val latest = requireNotNull(model.searchSink.latest)
+            assertTrue(latest.revision > first)
+            advanceUntilIdle()
+            assertEquals(latest.revision, model.state.value.searchRevision)
+            assertEquals("madrid", model.state.value.searchText)
+            assertTrue(model.state.value.searchReset)
+            model.updateSearchText("")
+            val reset = requireNotNull(model.searchSink.latest)
+            model.searchSink.publish(newest)
+            advanceUntilIdle()
+            assertEquals(reset.revision, model.state.value.searchRevision)
+            assertEquals("", model.state.value.searchText)
+            collection.cancel()
+        } finally { Dispatchers.resetMain() }
+    }
+
+    @Test
     fun `seeded filtered sections never duplicate portals in 500 cases`() {
         val random = Random(20261207)
         val all = repository.portals()
