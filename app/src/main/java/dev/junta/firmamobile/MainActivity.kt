@@ -641,13 +641,17 @@ class MainActivity : ComponentActivity() {
                     if (!certificatePanelVisible) {
                         dev.junta.firmamobile.ui.NativeAfirmaConsentDialog(
                             prompt = prompt,
-                            onConfirm = { externalAfirma?.confirm(prompt.token) },
-                            onUnlock = { expectExternalDialog(); navigation.showCertificatePanel() },
-                            onCancel = { externalAfirma?.cancel(prompt.token) },
-                            onDismiss = { externalAfirma?.dismiss(prompt.token) },
-                            ownerGeneration = externalOwnerLease.generation,
-                            onOwnerWindow = ::externalDialogWindow,
-                            canOwnerConfirm = externalOwnerLease::ownsFocusedDialog,
+                            actions = dev.junta.firmamobile.ui.NativeConsentActions(
+                                onConfirm = { externalAfirma?.confirm(prompt.token) },
+                                onUnlock = { expectExternalDialog(); navigation.showCertificatePanel() },
+                                onCancel = { externalAfirma?.cancel(prompt.token) },
+                                onDismiss = { externalAfirma?.dismiss(prompt.token) },
+                            ),
+                            owner = dev.junta.firmamobile.ui.ExternalOwnerBinding(
+                                externalOwnerLease.generation,
+                                ::externalDialogWindow,
+                                externalOwnerLease::ownsFocusedDialog,
+                            ),
                         )
                     }
                 }
@@ -787,7 +791,7 @@ class MainActivity : ComponentActivity() {
                 // Start the bounded gap only when focus actually leaves our windows.
                 window.decorView.postDelayed({
                     if (externalOwnerLease.endTransition(transition)) externalAfirma?.onBackground()
-                }, 500L)
+                }, EXTERNAL_OWNER_TRANSITION_MILLIS)
             }
         }
     }
@@ -821,9 +825,9 @@ class MainActivity : ComponentActivity() {
                 prompt = prompt,
                 onConfirm = { externalAfirma?.retrieval?.confirm(prompt.token) },
                 onDismiss = { externalAfirma?.retrieval?.dismiss(prompt.token) },
-                ownerGeneration = externalOwnerLease.generation,
-                onOwnerWindow = ::externalDialogWindow,
-                canOwnerConfirm = externalOwnerLease::ownsFocusedDialog,
+                owner = dev.junta.firmamobile.ui.ExternalOwnerBinding(
+                    externalOwnerLease.generation, ::externalDialogWindow, externalOwnerLease::ownsFocusedDialog,
+                ),
             )
         }
     }
@@ -1063,6 +1067,7 @@ class MainActivity : ComponentActivity() {
     }
 
     companion object {
+        private const val EXTERNAL_OWNER_TRANSITION_MILLIS = 500L
         private const val EXTERNAL_AFIRMA_TICK_MILLIS = 1_000L
 
         private object OpenableDocumentContract : ActivityResultContracts.OpenDocument() {

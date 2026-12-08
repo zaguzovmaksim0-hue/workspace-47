@@ -102,7 +102,9 @@ internal class AfirmaServletTransport(
                 encodedForm.writeTo(sink)
             }
         }
-        val request = runCatching { Request.Builder().url(AfirmaEndpointPolicy.canonical(endpoint)).post(requestBody).build() }
+        val request = runCatching {
+            Request.Builder().url(AfirmaEndpointPolicy.canonical(endpoint)).post(requestBody).build()
+        }
             .getOrNull() ?: return AfirmaDeliveryResult.NOT_SENT
         if (request.url.queryParameterNames.any { it.lowercase(java.util.Locale.ROOT) in RESERVED_QUERY_KEYS }) {
             return AfirmaDeliveryResult.NOT_SENT

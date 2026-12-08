@@ -166,7 +166,8 @@ internal class AfirmaRetrievalController<Owner : Any>(
             checkNotNull(pending.request.sourceOrigin), pending.request.retrievalDisplay, pending.loading, problem))
     }
     private fun fingerprint(request: AfirmaDeferredInvocation): String {
-        val input = (AfirmaEndpointPolicy.canonical(request.retrievalUrl).toString() + "\u0000" + request.fileId).toByteArray(Charsets.UTF_8)
+        val input = (AfirmaEndpointPolicy.canonical(request.retrievalUrl).toString() + "\u0000" + request.fileId)
+            .toByteArray(Charsets.UTF_8)
         return try { MessageDigest.getInstance("SHA-256").digest(input).joinToString("") { "%02x".format(it) } }
         finally { input.fill(0) }
     }
