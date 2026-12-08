@@ -167,6 +167,8 @@ class ClientAuthWebViewClientTest {
         val finalUrl = "$VEA_AUTH_FACADE?token=synthetic-token&redirectUrl=synthetic"
         assertEquals(null, client.shouldInterceptRequest(webView, navigationRequest(finalUrl, true)))
         client.onPageStarted(webView, finalUrl, null)
+        assertTrue(terminal.isEmpty())
+        shadowOf(Looper.getMainLooper()).idle()
 
         assertEquals(listOf(finalUrl), terminal)
         assertFalse(callbacks.events.contains("start"))
@@ -256,6 +258,158 @@ class ClientAuthWebViewClientTest {
         assertEquals(0, request.proceeds)
         assertEquals(1, request.ignores)
         assertEquals(1, clears.get())
+    }
+
+    @Test
+    fun sslRevokedOwnerStopsLateDisallowedPageStartWithoutCallbacks() {
+        val view = StoppingWebView(context)
+        val callbacks = RecordingCallbacks {}
+        val client = client(AtomicInteger(20), callbacks, owner = view)
+        cancelSsl(client, view)
+
+        client.onPageStarted(view, "https://example.org/blocked", null)
+        shadowOf(Looper.getMainLooper()).idle()
+
+        assertEquals(1, view.stops)
+        assertTrue(callbacks.events.isEmpty())
+        view.destroy()
+    }
+
+    @Test
+    fun sslRevokedOwnerStopsPreviouslyAllowedTerminalReturnWithoutHandoff() {
+        val view = StoppingWebView(context)
+        val callbacks = RecordingCallbacks {}
+        val terminal = mutableListOf<String>()
+        val client = veaClient(
+            AtomicInteger(20), callbacks,
+            isTerminalReturnUrl = { it.startsWith(VEA_AUTH_FACADE) },
+            onTerminalReturnUrl = terminal::add,
+            owner = view,
+        )
+        val url = "$VEA_AUTH_FACADE?token=synthetic-token&redirectUrl=synthetic"
+        assertEquals(null, client.shouldInterceptRequest(view, navigationRequest(url, true)))
+        cancelSsl(client, view)
+
+        client.onPageStarted(view, url, null)
+        shadowOf(Looper.getMainLooper()).idle()
+
+        assertEquals(1, view.stops)
+        assertTrue(callbacks.events.isEmpty())
+        assertTrue(terminal.isEmpty())
+        view.destroy()
+    }
+
+    @Test
+    fun replacedSslRevokedOwnerDoesNotStopLatePageStart() {
+        val view = StoppingWebView(context)
+        val replacement = WebView(context)
+        val ownership = DedicatedOwnerEpoch()
+        ownership.bind(view)
+        val epoch = ownership.advance()
+        val callbacks = RecordingCallbacks {}
+        val client = ownedClient(ownership, view, epoch, callbacks)
+        cancelSsl(client, view)
+        ownership.bind(replacement)
+
+        client.onPageStarted(view, "https://example.org/blocked", null)
+        client.onPageStarted(view, TARGET, null)
+        shadowOf(Looper.getMainLooper()).idle()
+
+        assertEquals(0, view.stops)
+        assertTrue(callbacks.events.isEmpty())
+        view.destroy()
+        replacement.destroy()
+    }
+
+    @Test
+    fun seededRevokedPageStartsStopOnlyPhysicallyCurrentOwner() {
+        val random = Random(0xB094)
+        val view = StoppingWebView(context)
+        val replacement = WebView(context)
+        val cases = (0..3).flatMap { state ->
+            listOf(TARGET, RETURN, "https://example.org/blocked").map { state to it }
+        }
+        repeat(3) {
+            cases.shuffled(random).forEach { (state, url) ->
+                val ownership = DedicatedOwnerEpoch()
+                ownership.bind(view)
+                val epoch = ownership.advance()
+                val callbacks = RecordingCallbacks {}
+                val client = ownedClient(ownership, view, epoch, callbacks)
+                cancelSsl(client, view)
+                when (state) {
+                    1 -> ownership.advance()
+                    2 -> ownership.bind(null)
+                    3 -> ownership.bind(replacement)
+                }
+                val before = view.stops
+                val count = random.nextInt(1, 4)
+                repeat(count) { client.onPageStarted(view, url, null) }
+
+                assertEquals(if (state < 2) count else 0, view.stops - before)
+                assertTrue(callbacks.events.isEmpty())
+            }
+        }
+        shadowOf(Looper.getMainLooper()).idle()
+        view.destroy()
+        replacement.destroy()
+    }
+
+    @Test
+    fun queuedTerminalReturnCannotHandOffAfterSslCancellation() {
+        val callbacks = RecordingCallbacks {}
+        val terminal = mutableListOf<String>()
+        val client = veaClient(
+            AtomicInteger(20), callbacks,
+            isTerminalReturnUrl = { it.startsWith(VEA_AUTH_FACADE) },
+            onTerminalReturnUrl = terminal::add,
+        )
+        val url = "$VEA_AUTH_FACADE?token=synthetic-token&redirectUrl=synthetic"
+        client.onPageStarted(webView, url, null)
+        assertTrue(terminal.isEmpty())
+        cancelSsl(client, webView)
+        shadowOf(Looper.getMainLooper()).idle()
+
+        assertTrue(terminal.isEmpty())
+        assertTrue(callbacks.events.isEmpty())
+    }
+
+    @Test
+    fun seededQueuedReturnRequiresLiveUnchangedOwnerAndEpochAtDispatch() {
+        val random = Random(0xB095)
+        repeat(4) {
+            (0..4).shuffled(random).forEach { state ->
+                val epoch = AtomicInteger(random.nextInt(20, 100))
+                var active = true
+                val callbacks = RecordingCallbacks {}
+                val terminal = mutableListOf<String>()
+                val client = veaClient(
+                    epoch, callbacks,
+                    isTerminalReturnUrl = { it.startsWith(VEA_AUTH_FACADE) },
+                    onTerminalReturnUrl = terminal::add,
+                    isActiveWebView = { active },
+                )
+                val url = "$VEA_AUTH_FACADE?token=synthetic-token&redirectUrl=synthetic"
+                client.onPageStarted(webView, url, null)
+                assertTrue(terminal.isEmpty())
+                when (state) {
+                    1 -> cancelSsl(client, webView)
+                    2 -> client.abandon()
+                    3 -> epoch.incrementAndGet()
+                    4 -> active = false
+                }
+                shadowOf(Looper.getMainLooper()).idle()
+
+                assertEquals(if (state == 0) listOf(url) else emptyList<String>(), terminal)
+                assertTrue(callbacks.events.isEmpty())
+            }
+        }
+    }
+
+    private fun cancelSsl(client: ClientAuthWebViewClient, view: WebView) {
+        val handler = Shadow.newInstanceOf(SslErrorHandler::class.java)
+        client.onReceivedSslError(view, handler, Shadow.newInstanceOf(SslError::class.java))
+        assertTrue(shadowOf(handler).wasCancelCalled())
     }
 
     @Test
@@ -834,6 +988,8 @@ class ClientAuthWebViewClientTest {
         clears: AtomicInteger = AtomicInteger(),
         isTerminalReturnUrl: (String) -> Boolean = { false },
         onTerminalReturnUrl: (String) -> Unit = {},
+        owner: WebView = webView,
+        isActiveWebView: (WebView) -> Boolean = { true },
     ): ClientAuthWebViewClient {
         val authorized = veaAuthorized()
         val grant = ClientAuthGrant(authorized, epoch.get().toLong())
@@ -849,7 +1005,9 @@ class ClientAuthWebViewClientTest {
             requestHandler = handler,
             callbacks = callbacks,
             ownerBinding = { candidate ->
-                if (candidate === webView) DedicatedOwnerBinding(webView, epoch.get().toLong()) else null
+                if (candidate === owner && isActiveWebView(candidate)) {
+                    DedicatedOwnerBinding(owner, epoch.get().toLong())
+                } else null
             },
             isTerminalReturnUrl = isTerminalReturnUrl,
             onTerminalReturnUrl = onTerminalReturnUrl,
@@ -949,6 +1107,13 @@ class ClientAuthWebViewClientTest {
         }
         override fun onTopLevelUrlChanged(url: String) {
             events += "url"
+        }
+    }
+
+    private class StoppingWebView(context: Context) : WebView(context) {
+        var stops = 0
+        override fun stopLoading() {
+            stops++
         }
     }
 

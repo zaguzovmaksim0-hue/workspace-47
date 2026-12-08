@@ -287,6 +287,9 @@ internal class ClientAuthWebViewClient(
 
     override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
         if (!isCurrentWebView(view)) {
+            // A revoked but still physically owned view must stop even an otherwise allowed URL.
+            // Never mutate a replaced view or a view whose epoch merely became stale.
+            stopRevokedOwner(view)
             requestHandler.abandon()
             return
         }
@@ -301,7 +304,7 @@ internal class ClientAuthWebViewClient(
             if (grant.authorized.policy.returnUrlConstraints.isNotEmpty()) {
                 requestHandler.abandon()
                 if (isTerminalReturnUrl(url)) {
-                    onTerminalReturnUrl(url)
+                    postTerminalReturn(view, url)
                     return
                 }
                 callbacks.onTopLevelUrlChanged(url)
@@ -342,6 +345,20 @@ internal class ClientAuthWebViewClient(
     fun abandon() {
         ownerEpoch.set(null)
         requestHandler.abandon()
+    }
+
+    private fun stopRevokedOwner(view: WebView) {
+        if (ownerEpoch.get() == null && ownsRenderer(view)) {
+            runCatching { view.stopLoading() }
+        }
+    }
+
+    private fun postTerminalReturn(view: WebView, url: String) {
+        val binding = currentOwnedBinding(view) ?: return
+        // SSL cancellation or an ownership transition before dispatch invalidates the handoff.
+        Handler(Looper.getMainLooper()).post {
+            if (currentOwnedBinding(view) == binding) onTerminalReturnUrl(url)
+        }
     }
 
     private fun startOwnedNavigation(view: WebView, url: String) {

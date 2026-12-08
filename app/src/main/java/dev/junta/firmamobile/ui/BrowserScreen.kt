@@ -2187,19 +2187,20 @@ fun BrowserScreen(
                                         origin in BuiltInSiteProfiles.runtimeRegistry
                                             .profile(tlsGrant.authorized.profileId)?.initiatorOrigins.orEmpty()
                                 },
-                                onTerminalReturnUrl = { rawUrl ->
-                                    mainHandler.post {
-                                        if (!isTopOwner(webView) || clientAuthGrant != tlsGrant ||
-                                            tlsGrant.navigationEpoch != navigationEpoch.longValue) {
-                                            return@post
-                                        }
-                                        if (popupFrame != null && !popupFrame.allowReplacement(webView)) return@post
-                                        pendingNormalUrl.set(rawUrl)
-                                        clientAuthGrant = null
-                                        pageLoading = true
-                                        advanceNavigationEpoch()
-                                        onCancelSigning(SigningCancelReason.NAVIGATION, null)
+                                onTerminalReturnUrl = terminalReturn@{ rawUrl ->
+                                    // The client dispatches this on main only while its TLS binding is live.
+                                    if (!isTopOwner(webView) || clientAuthGrant != tlsGrant ||
+                                        tlsGrant.navigationEpoch != navigationEpoch.longValue) {
+                                        return@terminalReturn
                                     }
+                                    if (popupFrame != null && !popupFrame.allowReplacement(webView)) {
+                                        return@terminalReturn
+                                    }
+                                    pendingNormalUrl.set(rawUrl)
+                                    clientAuthGrant = null
+                                    pageLoading = true
+                                    advanceNavigationEpoch()
+                                    onCancelSigning(SigningCancelReason.NAVIGATION, null)
                                 },
                             )
                             dedicatedClientRef.set(client)
