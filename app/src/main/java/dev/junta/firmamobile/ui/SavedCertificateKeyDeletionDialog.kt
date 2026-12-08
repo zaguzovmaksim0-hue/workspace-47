@@ -1,5 +1,8 @@
 package dev.junta.firmamobile.ui
 
+import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -12,6 +15,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import dev.junta.firmamobile.R
 
 /** A key deletion is irreversible; opening or dismissing this dialog never removes a record. */
@@ -21,19 +25,28 @@ internal fun savedCertificateKeyDeletionDialog(onConfirm: () -> Unit, onDismiss:
     val dismiss = { decision.deliver(onDismiss) }
     AlertDialog(
         onDismissRequest = dismiss,
-        title = { Text(stringResource(R.string.keystore_key_delete_title)) },
-        text = { Text(stringResource(R.string.keystore_key_delete_warning)) },
+        title = { Text(stringResource(R.string.wave14_cert_delete_title)) },
+        text = {
+            Text(
+                stringResource(R.string.wave14_cert_delete_body),
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+            )
+        },
         confirmButton = {
             TextButton(
                 onClick = { decision.deliver(onConfirm) },
                 enabled = decision.open,
-                modifier = Modifier.testTag("confirm-key-deletion"),
+                modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp).testTag("confirm-key-deletion"),
             ) {
-                Text(stringResource(R.string.saved_certificate_remove))
+                Text(stringResource(R.string.wave14_cert_delete_action))
             }
         },
         dismissButton = {
-            TextButton(onClick = dismiss, enabled = decision.open, modifier = Modifier.testTag("cancel-key-deletion")) {
+            TextButton(
+                onClick = dismiss,
+                enabled = decision.open,
+                modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp).testTag("cancel-key-deletion"),
+            ) {
                 Text(stringResource(R.string.cancel))
             }
         },
