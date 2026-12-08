@@ -19,6 +19,9 @@ var (
 	ErrCredentialConfiguration = errors.New("invalid credential configuration")
 )
 
+// MaxCredentialRecords bounds the immutable table before copying or scanning it.
+const MaxCredentialRecords = 64
+
 // CredentialGrant identifies an active credential after successful
 // verification. It contains no credential material.
 type CredentialGrant struct {
@@ -73,7 +76,7 @@ func NewCredentialVerifier(records []CredentialRecord) (CredentialVerifier, erro
 // newCredentialVerifier permits a test-only operation observer. Digest
 // comparison itself remains pinned to crypto/subtle.ConstantTimeCompare.
 func newCredentialVerifier(records []CredentialRecord, observationHook func(credentialVerificationObservation)) (CredentialVerifier, error) {
-	if len(records) == 0 {
+	if len(records) == 0 || len(records) > MaxCredentialRecords {
 		return nil, ErrCredentialConfiguration
 	}
 

@@ -29,7 +29,6 @@ const (
 	maxCredentialFileBytes = 64 * 1024
 	maxTLSFileBytes        = 1024 * 1024
 	maxConfigPathBytes     = 4096
-	maxCredentialRecords   = 64
 
 	defaultHandshakeTimeout       = 10 * time.Second
 	defaultConnectHeaderTimeout   = 10 * time.Second
@@ -172,7 +171,7 @@ func loadCredentialRecords(path string) ([]relay.CredentialRecord, error) {
 	if err := decoder.Decode(&trailing); err != io.EOF {
 		return nil, errCredentialFile
 	}
-	if document.Version != 1 || len(document.Credentials) == 0 || len(document.Credentials) > maxCredentialRecords {
+	if document.Version != 1 || len(document.Credentials) == 0 || len(document.Credentials) > relay.MaxCredentialRecords {
 		return nil, errCredentialFile
 	}
 
@@ -339,12 +338,18 @@ func serve(ctx context.Context, listener net.Listener, server connectionServer, 
 		return errServe
 	}
 	sessionsCtx, cancel := context.WithCancelCause(ctx)
-	stopClose := context.AfterFunc(sessionsCtx, func() { _ = listener.Close() })
-	defer stopClose()
+	// Cancellation closes the owned listener exactly once. Accept can return
+	// before Close completes; join this callback as well as the session workers.
+	listenerClosed := make(chan struct{})
+	context.AfterFunc(sessionsCtx, func() {
+		_ = listener.Close()
+		close(listenerClosed)
+	})
 	var auditFailed atomic.Bool
 	var sessions sync.WaitGroup
 	defer func() {
 		cancel(nil)
+		<-listenerClosed
 		sessions.Wait()
 		if auditFailed.Load() {
 			retErr = relay.ErrServerAudit
@@ -407,7 +412,6 @@ func serve(ctx context.Context, listener net.Listener, server connectionServer, 
 			if err := server.ServeConnWithRelease(connectionCtx, connection, release); errors.Is(err, relay.ErrServerAudit) {
 				auditFailed.Store(true)
 				cancel(relay.ErrServerAudit)
-				_ = listener.Close()
 			}
 		}()
 	}
