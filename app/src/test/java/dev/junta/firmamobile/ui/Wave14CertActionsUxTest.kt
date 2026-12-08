@@ -3,6 +3,7 @@ package dev.junta.firmamobile.ui
 import android.content.Context
 import android.webkit.ClientCertRequest
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -14,6 +15,10 @@ import dev.junta.firmamobile.R
 import dev.junta.firmamobile.browser.ClientAuthMaterialPolicy
 import dev.junta.firmamobile.browser.ClientAuthRequestDiagnostic
 import dev.junta.firmamobile.browser.ClientCertificateProblem
+import dev.junta.firmamobile.browser.ClientCertPreferenceTimeoutHandle
+import dev.junta.firmamobile.browser.InteractiveClientAuthController
+import dev.junta.firmamobile.browser.InteractiveClientAuthProblem
+import dev.junta.firmamobile.browser.InteractiveClientAuthPrompt
 import dev.junta.firmamobile.browser.certificateValidityProblem
 import dev.junta.firmamobile.browser.clientCertificateProblem
 import dev.junta.firmamobile.browser.clientCertificateRejection
@@ -139,6 +144,50 @@ class Wave14CertActionsUxTest {
         assertEquals(R.string.wave14_cert_key_hint, ClientCertificateProblem.UNSUPPORTED_KEY.hintRes())
         val context = ApplicationProvider.getApplicationContext<Context>()
         ClientCertificateProblem.entries.forEach { assertTrue(context.getString(it.hintRes()).isNotBlank()) }
+    }
+
+    @Test fun liveClientAuthDialogShowsDistinctCertificateRejectionHints() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val expired = rejectedPrompt(identity(), END.plusMillis(1))
+        val login = rejectedPrompt(identity(eku = ExtendedKeyUsage(KeyPurposeId.id_kp_serverAuth)), START)
+        assertEquals(ClientCertificateProblem.EXPIRED, expired.certificateProblem)
+        assertEquals(ClientCertificateProblem.LOGIN_NOT_ALLOWED, login.certificateProblem)
+        val prompt = mutableStateOf(expired)
+        val expiredText = context.getString(R.string.wave14_cert_expired_hint)
+        val loginText = context.getString(R.string.wave14_cert_login_hint)
+        assertTrue(expiredText != loginText)
+        rule.setContent {
+            JuntaFirmaTheme {
+                InteractiveClientAuthDialog(prompt.value, {}, {}, {})
+            }
+        }
+        rule.onNodeWithText(expiredText).assertExists()
+        rule.onNodeWithText(loginText).assertDoesNotExist()
+        rule.onNodeWithTag("interactive-client-auth-confirm").assertDoesNotExist()
+        rule.runOnIdle { prompt.value = login }
+        rule.onNodeWithText(loginText).assertExists()
+        rule.onNodeWithText(expiredText).assertDoesNotExist()
+        rule.onNodeWithTag("interactive-client-auth-confirm").assertDoesNotExist()
+    }
+
+    private fun rejectedPrompt(identity: UnlockedIdentity, now: Instant): InteractiveClientAuthPrompt {
+        var prompt: InteractiveClientAuthPrompt? = null
+        val controller = InteractiveClientAuthController<Any>(
+            isCurrent = { _, _ -> true },
+            identityProvider = { identity },
+            canRespond = { true },
+            clearClientCertPreferences = {},
+            onPrompt = { prompt = it },
+            scheduler = { _, _ -> ClientCertPreferenceTimeoutHandle {} },
+            clock = Clock.fixed(now, ZoneOffset.UTC),
+            monotonicNanos = { 100L },
+        )
+        controller.offer(Any(), 1L, "https://portal.example", request())
+        val rejected = checkNotNull(prompt)
+        assertEquals(InteractiveClientAuthProblem.INCOMPATIBLE_CERTIFICATE, rejected.problem)
+        assertTrue(!rejected.canConfirm)
+        controller.close()
+        return rejected
     }
 
     @Test fun deletionExplainsWhichCopyIsRemovedAndBothActionsRemainReachableAtDoubleFontScale() {

@@ -915,6 +915,12 @@ fun BrowserScreen(
         pendingCertificateSelection = null
     }
 
+    fun rejectIneligibleCertificateSelection(profileId: String, certificate: X509Certificate): Boolean {
+        val problem = certificateSelectionProblem(profileId, certificate, Instant.now()) ?: return false
+        interactionNotice = context.getString(problem.hintRes())
+        return true
+    }
+
     fun prepareCertificateSelection(
         request: CertificateSelectionBridgeRequest,
         reply: CertificateSelectionReplyChannel,
@@ -931,7 +937,7 @@ fun BrowserScreen(
             reply.failure(dev.junta.firmamobile.signing.SigningErrorCode.CERTIFICATE_LOCKED)
             return
         }
-        if (!certificateEligibleForSelection(request.context.profileId, identity.certificate)) {
+        if (rejectIneligibleCertificateSelection(request.context.profileId, identity.certificate)) {
             reply.failure(dev.junta.firmamobile.signing.SigningErrorCode.PROTOCOL_FAILED)
             return
         }
@@ -2717,7 +2723,7 @@ fun BrowserScreen(
                 val currentFingerprint = identity?.let(::certificateSelectionFingerprint)
                 if (identity == null || currentFingerprint != pending.certificateFingerprint) {
                     pending.reply.failure(dev.junta.firmamobile.signing.SigningErrorCode.CERTIFICATE_LOCKED)
-                } else if (!certificateEligibleForSelection(
+                } else if (rejectIneligibleCertificateSelection(
                         pending.request.context.profileId,
                         identity.certificate,
                     )
