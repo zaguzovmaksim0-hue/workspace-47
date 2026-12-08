@@ -88,8 +88,8 @@ internal class CertificateExpiryReminders(
             // Let refreshSafely withdraw the stale alarm without treating unreadable metadata as a deletion.
             throw IOException("Invalid certificate reminder metadata", malformed)
         }
-        val validUntil = reference?.summary?.validUntil
-        val key = reference?.takeIf { validUntil != null }?.let(::referenceKey)
+        val summary = reference?.summary
+        val key = reference?.takeIf { summary != null }?.let(::referenceKey)
         val storedKey = preferences.getString(REFERENCE_KEY, null)
         var delivered = readReminderLedger(preferences, storedKey)
         if (storedKey != key) {
@@ -97,15 +97,15 @@ internal class CertificateExpiryReminders(
             persist(preferences.edit().putString(REFERENCE_KEY, key).remove(DELIVERED))
             cancel()
         }
-        if (validUntil == null || !notifications.ensureAvailable()) {
+        if (summary == null || !notifications.ensureAvailable()) {
             cancel()
             return
         }
         val now = clock.instant()
         val zone = zoneId()
-        val next = CertificateExpiryReminderPolicy.next(validUntil, now, zone, delivered)
+        val next = CertificateExpiryReminderPolicy.next(summary, now, zone, delivered)
         if (deliver && next != null && !now.isBefore(next.at)) {
-            val days = CertificateExpirationPolicy.warning(validUntil, now, zone)?.daysRemaining ?: 0L
+            val days = CertificateExpirationPolicy.warning(summary.validUntil, now, zone)?.daysRemaining ?: 0L
             if (!showNotification(days.toInt())) {
                 // Permission or channel changed. A later refresh can schedule this same window.
                 notifications.cancelAlarm()
@@ -115,11 +115,11 @@ internal class CertificateExpiryReminders(
             delivered = delivered + next.thresholdDays
             persist(preferences.edit().putStringSet(DELIVERED, delivered.map { it.toString() }.toSet()))
         }
-        scheduleNext(validUntil, now, zone, delivered)
+        scheduleNext(summary, now, zone, delivered)
     }
 
-    private fun scheduleNext(validUntil: Instant, now: Instant, zone: ZoneId, delivered: Set<Int>) {
-        val next = CertificateExpiryReminderPolicy.next(validUntil, now, zone, delivered)
+    private fun scheduleNext(summary: CertificateSummary, now: Instant, zone: ZoneId, delivered: Set<Int>) {
+        val next = CertificateExpiryReminderPolicy.next(summary, now, zone, delivered)
         if (next == null) notifications.cancelAlarm() else notifications.schedule(next.at)
     }
 
