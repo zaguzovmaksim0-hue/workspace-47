@@ -1,6 +1,68 @@
 package dev.junta.firmamobile.afirma.servlet
 
+import java.net.URI
+import java.net.URLDecoder
+import java.util.Locale
+
 internal object NativeBatchDisplayText {
+    /**
+     * For consent only: expose a readable document name, not an address, token or content reference.
+     * An empty label lets the UI supply its localized document number; never invent a filename.
+     */
+    fun documentLabel(raw: String, maxCodePoints: Int): String {
+        val source = raw.trim().substringBefore('?').substringBefore('#')
+        val candidate = labelCandidate(source)
+        val display = bounded(candidate, maxCodePoints)
+        val suffix = documentSuffix(candidate)
+        return if (display.endsWith("…") && suffix != null && maxCodePoints > suffix.length) {
+            bounded(candidate.dropLast(suffix.length), maxCodePoints - suffix.length) + suffix
+        } else {
+            display
+        }
+    }
+
+    private fun labelCandidate(source: String): String = when {
+        WINDOWS_PATH.containsMatchIn(source) -> fileLeaf(source)
+        ADDRESS_SCHEME.containsMatchIn(source) || source.startsWith("//") -> addressLeaf(source)
+        source.contains('\\') || (source.contains('/') && !CASE_NUMBER.matches(source)) -> fileLeaf(source)
+        OPAQUE_ID.matches(source) -> ""
+        else -> source
+    }
+
+    private fun addressLeaf(source: String): String {
+        val uri = runCatching { URI(source.replace(" ", "%20")) }.getOrNull()?.takeIf {
+            !it.isOpaque && it.scheme?.lowercase(Locale.ROOT) in DOCUMENT_SCHEMES
+        } ?: return ""
+        val leaf = uri.rawPath.orEmpty().substringAfterLast('/').substringBefore(';')
+        val name = runCatching { URLDecoder.decode(leaf.replace("+", "%2B"), "UTF-8") }.getOrNull().orEmpty()
+        return name.takeIf { value ->
+            value.none { it in "/\\?#\uFFFD" } && documentSuffix(value) != null
+        }.orEmpty()
+    }
+
+    private fun fileLeaf(path: String): String {
+        val name = path.substringAfterLast('/').substringAfterLast('\\')
+        return name.takeIf { documentSuffix(it) != null }.orEmpty()
+    }
+
+    private fun documentSuffix(name: String): String? {
+        val dot = name.lastIndexOf('.')
+        if (dot <= 0) return null
+        val suffix = name.substring(dot)
+        return suffix.takeIf { it.lowercase(Locale.ROOT) in DOCUMENT_SUFFIXES }
+    }
+
+    private val DOCUMENT_SCHEMES = setOf(null, "https", "http", "file", "content")
+    private val DOCUMENT_SUFFIXES = setOf(".pdf", ".xml", ".xsig", ".csig", ".p7s", ".p7m", ".asice", ".asics",
+        ".odt", ".ods", ".doc", ".docx", ".xls", ".xlsx", ".rtf", ".txt", ".csv", ".zip",
+        ".jpg", ".jpeg", ".png", ".tif", ".tiff")
+    private val ADDRESS_SCHEME = Regex("""^[A-Za-z][A-Za-z0-9+.-]*:(?!\s)""")
+    private val WINDOWS_PATH = Regex("""^[A-Za-z]:[/\\]""")
+    private val CASE_NUMBER = Regex("""[^/\\?#]+ \d+/\d+""")
+    private val OPAQUE_ID = Regex(
+        "(?i)(?:[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}|[a-f0-9]{32}|[a-f0-9]{40}|[a-f0-9]{64})",
+    )
+
     // Display only; never replace wire IDs/statuses or signing inputs with this text.
     fun bounded(raw: String, maxCodePoints: Int): String {
         require(maxCodePoints in 1..512) { "maxCodePoints must be in 1..512" }

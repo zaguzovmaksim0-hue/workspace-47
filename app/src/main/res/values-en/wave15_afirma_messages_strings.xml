@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave15_afirma_unavailable">Unlock your device and open the request again from the portal.</string>
+    <string name="wave15_afirma_download">To download the document and continue, open the portal in Firma Mobile.</string>
+    <string name="wave15_afirma_certificate">The portal asks for a type of certificate this app cannot select. No certificate was used.</string>
+    <string name="wave15_afirma_requirements">This app cannot check all the conditions the portal asks for. Nothing was signed.</string>
+    <string name="wave15_afirma_confirm">The portal asks for an automatic signature. In Firma Mobile you decide whether to sign each request.</string>
+    <string name="wave15_afirma_review_failed">The request could not be prepared. Nothing was signed or sent. Go back to the portal to open it again.</string>
+</resources>

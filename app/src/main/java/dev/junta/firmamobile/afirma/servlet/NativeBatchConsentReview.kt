@@ -22,7 +22,7 @@ internal class NativeBatchConsentReview private constructor(val documents: List<
         fun from(batch: NativeBatchDescriptor, localBatch: Boolean): NativeBatchConsentReview {
             require(batch.items.size in 1..MAX_DOCUMENTS)
             val documents = batch.items.map { item ->
-                Document(NativeBatchDisplayText.bounded(item.id, MAX_IDENTIFIER_CODE_POINTS),
+                Document(NativeBatchDisplayText.documentLabel(item.id, MAX_IDENTIFIER_CODE_POINTS),
                     evidence(item, localBatch), item.operation,
                     counterSignScope(item, batch.algorithm, localBatch))
             }

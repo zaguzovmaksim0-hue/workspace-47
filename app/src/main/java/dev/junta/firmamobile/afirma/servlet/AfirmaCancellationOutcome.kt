@@ -3,15 +3,18 @@ package dev.junta.firmamobile.afirma.servlet
 internal class AfirmaCancellationOutcome {
     private var authorized: Boolean = false
 
+    @Volatile
     var result: AfirmaConsentProblem? = null
         private set
 
+    @Synchronized
     fun markAuthorized(): Boolean {
         if (result != null) return false
         authorized = true
         return true
     }
 
+    @Synchronized
     fun complete(delivery: AfirmaDeliveryResult): AfirmaConsentProblem {
         result?.let { return it }
         val outcome = if (!authorized) AfirmaConsentProblem.CANCEL_NOT_SENT else when (delivery) {
@@ -25,6 +28,7 @@ internal class AfirmaCancellationOutcome {
         return outcome
     }
 
+    @Synchronized
     fun interrupt(): AfirmaConsentProblem {
         result?.let { return it }
         val outcome = if (authorized) AfirmaConsentProblem.CANCEL_UNCERTAIN
