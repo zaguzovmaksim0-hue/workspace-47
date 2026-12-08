@@ -77,7 +77,7 @@ class JuntaNavigationPolicy(
             } else {
                 decideIntent(targetUrl, currentPageUrl)
             }
-            "market" -> if (isAutoFirmaPlayStoreUrl(target, targetUrl)) {
+            "market" -> if (isAutoFirmaPlayStoreUrl(target)) {
                 NavigationDecision.Block(NavigationBlockReason.PLAY_STORE_FALLBACK)
             } else {
                 NavigationDecision.Block(NavigationBlockReason.UNSUPPORTED_SCHEME)
@@ -96,7 +96,7 @@ class JuntaNavigationPolicy(
         }
 
     private fun decideHttpsUrl(target: Uri, rawUrl: String): NavigationDecision {
-        if (isAutoFirmaPlayStoreUrl(target, rawUrl)) {
+        if (isAutoFirmaPlayStoreUrl(target)) {
             return NavigationDecision.Block(NavigationBlockReason.PLAY_STORE_FALLBACK)
         }
         // Browser permissions and key permissions are independent. All admitted
@@ -352,9 +352,8 @@ class JuntaNavigationPolicy(
                 } catch (_: Exception) {
                     null
                 }
-                candidateUri != null && isAutoFirmaPlayStoreUrl(candidateUri, candidate)
-            } ||
-            rawUrl.contains(AUTOFIRMA_PACKAGE, ignoreCase = true)
+                candidateUri != null && isAutoFirmaPlayStoreUrl(candidateUri)
+            }
         ) {
             return NavigationDecision.Block(NavigationBlockReason.PLAY_STORE_FALLBACK)
         }
@@ -405,24 +404,51 @@ class JuntaNavigationPolicy(
             uri.scheme.equals("https", ignoreCase = true) &&
             uri.port in setOf(-1, 443)
 
-    private fun isAutoFirmaPlayStoreUrl(uri: Uri, rawUrl: String): Boolean {
-        val scheme = uri.scheme?.lowercase(Locale.ROOT)
-        val host = uri.host?.lowercase(Locale.ROOT)
-        val storeLocation = scheme == "market" ||
-            host == "play.google.com" ||
-            host == "market.android.com"
-        if (!storeLocation) return false
-        val packageId = try {
-            uri.getQueryParameter("id")
-        } catch (_: Exception) {
-            null
-        }
-        return packageId.equals(AUTOFIRMA_PACKAGE, ignoreCase = true) ||
-            rawUrl.contains(AUTOFIRMA_PACKAGE, ignoreCase = true) ||
-            rawUrl.contains("autofirma", ignoreCase = true)
-    }
-
     companion object {
+        // Match structured store destinations, never arbitrary mentions of AutoFirma.
+        internal fun isAutoFirmaPlayStoreUrl(uri: Uri, explicitStorePackage: Boolean = false): Boolean {
+            val query = storeQueryPairs(uri.encodedQuery)
+            val store = explicitStorePackage || isStoreLocation(uri)
+            return query.any { (name, value) ->
+                (store && (isStoreTarget(name, value) || isNestedStoreQuery(value))) || isNestedStoreUrl(value)
+            }
+        }
+
+        private fun isNestedStoreQuery(value: String): Boolean {
+            // A full URL is not a bare query: its package belongs to its own host.
+            if (value.substringBefore('=').any { it in ":/?#" }) return false
+            return storeQueryPairs(value).any { (name, target) -> isStoreTarget(name, target) }
+        }
+
+        private fun isNestedStoreUrl(value: String): Boolean {
+            val nested = Uri.parse(value)
+            return isStoreLocation(nested) &&
+                storeQueryPairs(nested.encodedQuery).any { (name, target) -> isStoreTarget(name, target) }
+        }
+
+        private fun isStoreLocation(uri: Uri): Boolean {
+            val scheme = uri.scheme?.lowercase(Locale.ROOT)
+            val host = uri.host?.lowercase(Locale.ROOT)
+            return scheme == "market" || (scheme in setOf("https", "http") &&
+                host in setOf("play.google.com", "market.android.com"))
+        }
+
+        private fun isStoreTarget(name: String, value: String): Boolean =
+            when (name.lowercase(Locale.ROOT)) {
+                "id", "package" -> value.equals(AUTOFIRMA_PACKAGE, ignoreCase = true)
+                "q" -> value.equals("autofirma", ignoreCase = true) ||
+                    value.equals(AUTOFIRMA_PACKAGE, ignoreCase = true)
+                else -> false
+            }
+
+        // Decode each parameter once at its own query boundary; no recursive unescaping.
+        private fun storeQueryPairs(query: String?): List<Pair<String, String>> =
+            query.orEmpty().split('&').mapNotNull { parameter ->
+                val separator = parameter.indexOf('=')
+                if (separator <= 0) null else
+                    Uri.decode(parameter.substring(0, separator)) to Uri.decode(parameter.substring(separator + 1))
+            }
+
         private const val DEFAULT_HTTPS_PORT = 443
         internal const val AUTOFIRMA_PACKAGE = "es.gob.afirma"
         private val SEGURIDAD_SOCIAL_AUTOFIRMA_PROFILE_ID = ProfileId("seguridad-social-sede-autofirma")

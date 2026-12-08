@@ -37,6 +37,7 @@ class ExternalAppLink private constructor(
     companion object {
         private const val MAX_CHARS = 16_384
         private const val APP_PACKAGE = "dev.junta.firmamobile"
+        private const val PLAY_STORE_PACKAGE = "com.android.vending"
         private val SCHEME = Regex("[a-z][a-z0-9+.-]{0,63}")
         private val PACKAGE = Regex("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+")
         private val RESERVED = setOf(
@@ -80,15 +81,15 @@ class ExternalAppLink private constructor(
                 val scheme = values["scheme"]?.lowercase(Locale.ROOT) ?: return null
                 if (!SCHEME.matches(scheme) || scheme in RESERVED) return null
                 targetPackage = values["package"]
-                if (targetPackage != null && (targetPackage.length > 255 || !PACKAGE.matches(targetPackage) ||
-                        targetPackage == APP_PACKAGE || targetPackage == "es.gob.afirma")
-                ) return null
+                if (targetPackage != null && !isGenericPackage(targetPackage)) return null
                 values["S.browser_fallback_url"]?.let { encoded ->
                     // Intent extras are percent-encoded, not form-encoded.
                     val decoded = runCatching { URLDecoder.decode(encoded.replace("+", "%2B"), "UTF-8") }.getOrNull()
                         ?: return null
                     val admitted = PublicBrowserAddress.parse(decoded) ?: return null
-                    fallback = Uri.parse(admitted.toASCIIString())
+                    val candidate = Uri.parse(admitted.toASCIIString())
+                    if (JuntaNavigationPolicy.isAutoFirmaPlayStoreUrl(candidate)) return null
+                    fallback = candidate
                 }
                 data = scheme + ":" + raw.substring(7, start)
             }
@@ -101,7 +102,17 @@ class ExternalAppLink private constructor(
             // Encoded newlines/bidi in routing fields must not become invisible
             // authority delimiters when another application decodes the URI.
             if (data.contains(Regex("(?i)%0[0ad]"))) return null
-            return ExternalAppLink(Uri.parse(data), targetPackage, fallback, scheme)
+            val uri = Uri.parse(data)
+            if (targetPackage == PLAY_STORE_PACKAGE &&
+                JuntaNavigationPolicy.isAutoFirmaPlayStoreUrl(uri, explicitStorePackage = true)
+            ) return null
+            return ExternalAppLink(uri, targetPackage, fallback, scheme)
+        }
+
+        private fun isGenericPackage(value: String): Boolean {
+            val reserved = value == APP_PACKAGE ||
+                value.equals(JuntaNavigationPolicy.AUTOFIRMA_PACKAGE, ignoreCase = true)
+            return !reserved && value.length <= 255 && PACKAGE.matches(value)
         }
 
         private fun unsafeCharacter(char: Char): Boolean = char.isWhitespace() || Character.isISOControl(char) ||

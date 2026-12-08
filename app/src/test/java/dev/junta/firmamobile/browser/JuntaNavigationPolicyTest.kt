@@ -207,6 +207,44 @@ class JuntaNavigationPolicyTest {
     }
 
     @Test
+    fun directStoreNavigationMatchesDecodedTargetsRatherThanIncidentalText() {
+        val universal = JuntaNavigationPolicy(null)
+        val blocked = listOf(
+            "https://play.google.com/store/apps/details?%69d=es.gob.%61firma",
+            "https://market.android.com/details?referrer=package%3Des.gob.afirma",
+            "https://play.google.com/store/search?q=%61utofirma",
+        )
+        val allowed = listOf(
+            "https://play.google.com/store/apps/details?id=org.example.other&source=autofirma",
+            "https://portal.example.org/?id=es.gob.afirma&topic=autofirma",
+        )
+        blocked.forEach {
+            assertEquals(NavigationDecision.Block(NavigationBlockReason.PLAY_STORE_FALLBACK), universal.decide(it, trustedPage))
+        }
+        allowed.forEach { assertEquals(NavigationDecision.AllowInWebView, universal.decide(it, trustedPage)) }
+    }
+
+    @Test
+    fun seededStorePolicyAgreesWithGenericFallbackAdmission() {
+        val random = kotlin.random.Random(202612081)
+        val universal = JuntaNavigationPolicy(null)
+        repeat(100) {
+            val host = if (random.nextBoolean()) "play.google.com" else "market.android.com"
+            val target = if (random.nextBoolean()) "es.gob.afirma" else "es.gob.%61firma"
+            val good = "https://$host/details?id=org.example.a${random.nextInt(10000)}&source=autofirma"
+            val bad = "https://$host/details?referrer=id%3D" + URLEncoder.encode(target, "UTF-8")
+            for ((url, blocked) in listOf(good to false, bad to true)) {
+                val expected = if (blocked) NavigationDecision.Block(NavigationBlockReason.PLAY_STORE_FALLBACK)
+                    else NavigationDecision.AllowInWebView
+                assertEquals(expected, universal.decide(url, trustedPage))
+                val intent = "intent://start#Intent;scheme=sampleauth;S.browser_fallback_url=" +
+                    URLEncoder.encode(url, "UTF-8") + ";end"
+                assertEquals(!blocked, universal.externalAppForConsent(intent, trustedPage) != null)
+            }
+        }
+    }
+
+    @Test
     fun failsClosedForUnknownSchemesAndUnvalidatedIntentTargets() {
         val unknown = policy.decide("javascript:alert(1)", trustedPage)
         assertEquals(

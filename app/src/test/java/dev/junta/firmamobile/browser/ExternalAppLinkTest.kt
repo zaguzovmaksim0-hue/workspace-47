@@ -1,6 +1,8 @@
 package dev.junta.firmamobile.browser
 
 import android.content.Intent
+import java.net.URLEncoder
+import kotlin.random.Random
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -54,7 +56,7 @@ class ExternalAppLinkTest {
         }
     }
     @Test fun ownPackageAndOfficialAutofirmaCannotBeSelectedThroughGenericRouting() {
-        for (pkg in listOf("dev.junta.firmamobile", "es.gob.afirma", "not a package", "single", "dev..invalid")) {
+        for (pkg in listOf("dev.junta.firmamobile", "es.gob.afirma", "ES.GOB.AFIRMA", "not a package", "single", "dev..invalid")) {
             assertNull(ExternalAppLink.parse("intent://start#Intent;scheme=sampleauth;package=$pkg;end"))
         }
     }
@@ -63,6 +65,66 @@ class ExternalAppLinkTest {
             assertNull(ExternalAppLink.parse("intent://start#Intent;scheme=sampleauth;S.browser_fallback_url=$target;end"))
         }
     }
+    @Test fun confirmedAutoFirmaStoreFallbacksAreRejectedWithoutBlockingUnrelatedLinks() {
+        val blocked = listOf(
+            "https://play.google.com/store/apps/details?id=es.gob.afirma",
+            "https://market.android.com/details?%69d=es.gob.%61firma",
+            "https://PLAY.GOOGLE.COM/store/search?q=other&q=%61utofirma",
+            "https://play.google.com/store/apps/details?referrer=id%3Des.gob.afirma",
+            "https://play.google.com/store/apps/details?referrer=other%3D1%26package%3DES.GOB.AFIRMA",
+            "https://fallback.example/login?next=" + encode("market://details?id=es.gob.afirma"),
+            "https://fallback.example/login?next=" + encode("https://play.google.com/store/apps/details?id=es.gob.%61firma"),
+        )
+        blocked.forEach { assertNull(it, ExternalAppLink.parse(intentWithFallback(it))) }
+        val allowed = listOf(
+            "https://fallback.example/login?topic=autofirma&id=es.gob.afirma",
+            "https://play.google.com/store/apps/details?id=org.example.other&utm_source=autofirma",
+            "https://play.google.com/store/apps/details?id=es.gob.afirma.other",
+            "https://play.google.com.example.org/details?id=es.gob.afirma",
+            "https://fallback.example/login?next=" + encode("https://other.example/details?id=es.gob.afirma"),
+            "https://play.google.com/store/apps/details?id=org.example.other&referrer=topic%3Dautofirma",
+            "https://play.google.com/store/apps/details?id=org.example.other&referrer=" +
+                encode("https://other.example/details?x=1&id=es.gob.afirma"),
+        )
+        allowed.forEach {
+            assertEquals(it, checkNotNull(ExternalAppLink.parse(intentWithFallback(it))).webFallback.toString())
+        }
+        assertNull(ExternalAppLink.parse(
+            "intent://details?id=es.gob.%61firma#Intent;scheme=sampleauth;package=com.android.vending;end",
+        ))
+        assertNotNull(ExternalAppLink.parse(
+            "intent://details?id=org.example.other#Intent;scheme=sampleauth;package=com.android.vending;end",
+        ))
+        assertNotNull(ExternalAppLink.parse("tel:+34956123456"))
+        assertNotNull(ExternalAppLink.parse("mailto:ayuda@sede.es?subject=autofirma"))
+    }
+
+    @Test fun seededStoreFallbackPairsDistinguishExactTargetsFromUnrelatedMentions() {
+        val random = Random(20261208)
+        repeat(160) { index ->
+            val host = listOf("play.google.com", "market.android.com")[random.nextInt(2)]
+            val key = listOf("id", "%69d", "package")[random.nextInt(3)]
+            val target = listOf("es.gob.afirma", "ES.GOB.AFIRMA", "es.gob.%61firma")[random.nextInt(3)]
+            val unrelated = "org.example.app" + random.nextInt(100_000)
+            val bad = "https://$host/details?$key=$target&nonce=$index"
+            val good = "https://$host/details?$key=$unrelated&topic=autofirma&nonce=$index"
+            val (blocked, allowed) = when (random.nextInt(3)) {
+                0 -> bad to good
+                1 -> "https://$host/details?referrer=" + encode("$key=$target&n=$index") to
+                    ("https://$host/details?referrer=" + encode("$key=$unrelated&topic=autofirma"))
+                else -> "https://fallback.example/go?next=" + encode(bad) to
+                    ("https://fallback.example/go?next=" + encode(good))
+            }
+            assertNull(blocked, ExternalAppLink.parse(intentWithFallback(blocked)))
+            assertEquals(allowed, checkNotNull(ExternalAppLink.parse(intentWithFallback(allowed))).webFallback.toString())
+        }
+    }
+
+    private fun encode(value: String): String = URLEncoder.encode(value, "UTF-8")
+
+    private fun intentWithFallback(value: String): String =
+        "intent://start#Intent;scheme=sampleauth;package=org.example.app;S.browser_fallback_url=${encode(value)};end"
+
     @Test fun duplicateOrMalformedDirectivesAreRejectedRatherThanAmbiguouslyChosen() {
         for (suffix in listOf("scheme=sampleauth;scheme=other;end", "scheme=sampleauth;package=dev.one;package=dev.two;end", "scheme=sampleauth;component=;end", "scheme=sampleauth;end;", "scheme=sampleauth", ";scheme=sampleauth;end")) {
             assertNull(suffix, ExternalAppLink.parse("intent://start#Intent;$suffix"))
