@@ -86,6 +86,8 @@ internal class NativeCadesHistory private constructor(
                     val certificate = certs.filter(signer.sid::match).single()
                     require(signer.verify(JcaSimpleSignerInfoVerifierBuilder().setProvider(provider).build(certificate)))
                 }
+                // Shared co-sign/counter-sign admission: validate every unsigned
+                // attribute, including nested signers, before returning usable history.
                 val counts = NativeCadesCounterHistory.verify(verified.signerInfos.signers, certs)
                 NativeCadesHistory(envelope, data, payload, hashes, records to counts, certs)
             } catch (error: Exception) {

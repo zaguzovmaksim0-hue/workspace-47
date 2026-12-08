@@ -133,6 +133,56 @@ class NativeCadesCounterSignOperationTest {
         prior.fill(0)
     }
 
+    @Test fun mixedLocalBatchWithVisiblePadesIsRejectedBeforeConsentOrSigning() = OpaqueRsaFixture.use { key ->
+        val prior = f.signed(false)
+        val pdf = nativePadesFixture()
+        val placement = mapOf("signaturePage" to "1", "signaturePositionOnPageLowerLeftX" to "10",
+            "signaturePositionOnPageLowerLeftY" to "20", "signaturePositionOnPageUpperRightX" to "200",
+            "signaturePositionOnPageUpperRightY" to "100")
+        assertNotNull(NativePadesOptions.parse(placement)?.visiblePlacement)
+        val counter = NativeBatchItem("counter", "CAdES", "countersign", url64(prior), emptyMap())
+        val visible = NativeBatchItem("visible", "PAdES", "sign", url64(pdf), placement)
+        val endpoint = URI("https://storage.example/put")
+        var keyAccesses = 0
+        val guarded = key.identity.gatedBy(object : dev.junta.firmamobile.certificate.PrivateKeyAccessGate {
+            override fun <T> access(privateKey: java.security.PrivateKey, block: (java.security.PrivateKey) -> T): T {
+                keyAccesses++
+                error("Unapproved placement must not access the key")
+            }
+        })
+        try {
+            for (stop in listOf(false, true)) for (items in listOf(listOf(counter, visible), listOf(visible, counter))) {
+                val rows = items.map { item ->
+                    mapOf("id" to item.id, "format" to item.format, "suboperation" to item.operation,
+                        "datareference" to item.dataReference, "extraparams" to url64(
+                            item.extraProperties.entries.joinToString("\n") { "${it.key}=${it.value}" }.toByteArray()))
+                }
+                val descriptor = NativeProtocolJson.encode(mapOf("algorithm" to "SHA256withRSA",
+                    "stoponerror" to stop, "singlesigns" to rows))
+                val fields = mapOf("id" to "CounterBatch123", "stservlet" to endpoint.toString(),
+                    "dat" to url64(descriptor), "jsonbatch" to "true", "localBatchProcess" to "true")
+                val query = fields.entries.joinToString("&") { (k, v) -> "$k=" + URLEncoder.encode(v, "UTF-8") }
+                assertEquals(AfirmaServletParseResult.Unsupported("local_batch_visible_placement_not_approved"),
+                    AfirmaServletInvocationParser.parse("afirma://batch?$query", "https://portal.example"))
+                val batch = NativeBatchDescriptor(true, SigningAlgorithm.SHA256_WITH_RSA, stop, items)
+                val remote = NativeRemoteOptions("batch", null, null, emptyMap(), batch, localBatch = true)
+                AfirmaServletInvocation(AfirmaServletMetadata(AfirmaServletOperation.BATCH, "https://portal.example",
+                    endpoint, "CounterBatch123", null, SigningAlgorithm.SHA256_WITH_RSA, true,
+                    remoteOptions = remote), descriptor).use { invocation ->
+                    assertThrows(IllegalArgumentException::class.java) {
+                        NativeMultiPhaseOperation(invocation, NativeSigningServiceTransport { _, _ ->
+                            error("Forbidden network")
+                        }, AfirmaResultTransport { _, _, _ -> error("Forbidden upload") }, f.clock).use { op ->
+                            runBlocking { op.execute(guarded) { error("Forbidden approval") } }
+                        }
+                    }
+                }
+            }
+            assertEquals(0, keyAccesses)
+            assertEquals(0, key.initializations.get())
+        } finally { prior.fill(0); pdf.fill(0) }
+    }
+
     private fun assertNested(encoded: ByteArray) {
         val cms = CMSSignedData(encoded)
         assertEquals(1, cms.signerInfos.size())

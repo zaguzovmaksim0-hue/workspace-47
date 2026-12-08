@@ -35,6 +35,9 @@ internal class NativeAfirmaOperation(
     override val details: AfirmaConsentDetails = run {
         val payload = invocation.payloadCopy()
         try {
+            if (invocation.cadesCoSign) {
+                requireNotNull(NativeCadesHistory.inspect(payload, NativeCadesEngine.MAX_INPUT_BYTES)).close()
+            }
             val visible = invocation.padesOptions?.visiblePlacement?.let {
                 requireNotNull(NativePadesVisibleWidget.resolve(payload, it))
             }

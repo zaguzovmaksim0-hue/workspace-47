@@ -28,6 +28,7 @@ internal class NativeMultiPhaseOperation(
         if (invocation.operation == AfirmaServletOperation.COUNTERSIGN) {
             requireNotNull(NativeCounterSignTarget.supported(options.properties[NativeCounterSignTarget.PROPERTY]))
         }
+        require(!options.localBatch || options.batch?.items.orEmpty().none(::requestsLocalVisiblePlacement))
         options.batch?.items?.filter { it.operation == "countersign" }?.forEach {
             requireNotNull(NativeCounterSignTarget.supported(it.extraProperties[NativeCounterSignTarget.PROPERTY]))
         }
@@ -365,3 +366,8 @@ private fun signLocalCounter(bytes: ByteArray, item: NativeBatchItem, identity: 
     return NativeCadesCounterSignEngine(clock).countersign(
         bytes, identity, algorithm, NativeCounterSignOptions(target, mode, options.policy))
 }
+
+/** Batch review has no placement approval; reject even incomplete placement requests. */
+internal fun requestsLocalVisiblePlacement(item: NativeBatchItem): Boolean =
+    NativePadesOptions.acceptsFormat(item.format) &&
+        item.extraProperties.keys.any { it in NativePadesVisiblePlacement.properties }

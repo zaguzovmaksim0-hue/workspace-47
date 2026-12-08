@@ -1,5 +1,7 @@
 package dev.junta.firmamobile.afirma.servlet
 
+import dev.junta.firmamobile.certificate.PrivateKeyAccessGate
+import java.security.PrivateKey
 import dev.junta.firmamobile.signing.LocalSignatureResult
 import dev.junta.firmamobile.signing.BundledBouncyCastle
 import java.math.BigInteger
@@ -163,13 +165,12 @@ class NativeCadesCounterSignTest {
         val template = CMSSignedData(variants.first()).signerInfos.signers.single().toASN1Structure()
         val children = variants.map { CMSSignedData(it).signerInfos.signers.single()
             .counterSignatures.signers.single().toASN1Structure() }
-        val sibling = Attribute(ASN1ObjectIdentifier("1.2.3.4.5"), DERSet(DEROctetString(byteArrayOf(3, 5, 7))))
         val timestamp = timestamp(template.encryptedDigest.octets)
         val random = Random(0x5652)
         repeat(12) {
             val ordered = children.shuffled(random)
             val split = random.nextInt(1, ordered.size)
-            val attrs = listOf(sibling, timestamp,
+            val attrs = listOf(timestamp,
                 Attribute(CMSAttributes.counterSignature, DERSet(ordered.take(split).toTypedArray())),
                 Attribute(CMSAttributes.counterSignature, DERSet(ordered.drop(split).toTypedArray())))
             val root = SignerInfo(template.sid, template.digestAlgorithm, template.authenticatedAttributes,
@@ -189,7 +190,6 @@ class NativeCadesCounterSignTest {
             val output = bytes(engine.countersign(input, f.first.identity, algorithm, target))
             assertEquals(4 + count, verifyAll(output, f.data, false))
             val after = CMSSignedData(output).signerInfos.signers.single()
-            assertArrayEquals(sibling.encoded, after.unsignedAttributes[sibling.attrType].encoded)
             assertArrayEquals(timestamp.getEncoded(ASN1Encoding.DER),
                 after.unsignedAttributes[timestamp.attrType].getEncoded(ASN1Encoding.DER))
             val actual = after.counterSignatures.signers.map { it.signature.toList() }
@@ -199,6 +199,77 @@ class NativeCadesCounterSignTest {
                 old.certificates, old.crLs, DERSet(root))).encoded
             assertNull(NativeCadesHistory.inspect(missing, NativeCadesEngine.MAX_INPUT_BYTES))
         }
+    }
+
+    @Test fun unsignedEvidenceAndUnknownAttributesFailClosedAtEveryTreeLevel() = OpaqueRsaFixture.use { key ->
+        val before = f.signed(false)
+        val counter = bytes(NativeCadesCounterSignEngine(f.clock).countersign(
+            before, f.second.identity, algorithm, NativeCounterSignTarget.LEAFS))
+        val root = CMSSignedData(counter).signerInfos.signers.single()
+        val child = root.counterSignatures.signers.single().toASN1Structure()
+        val random = Random(0x15A110)
+        val evidence = listOf("1.2.840.113549.1.9.16.2.48", "0.4.0.1733.2.4",
+            "1.2.840.113549.1.9.16.2.27", "1.2.840.113549.1.9.16.2.23",
+            "1.2.840.113549.1.9.16.2.24", "1.2.3.4.5")
+        var accesses = 0
+        val guarded = key.identity.gatedBy(object : PrivateKeyAccessGate {
+            override fun <T> access(privateKey: PrivateKey, block: (PrivateKey) -> T): T {
+                accesses++
+                error("Unsupported unsigned attributes must never access the signing key")
+            }
+        })
+        try {
+            val oids = evidence + List(32) { "1.3.6.1.4.1.55555.${random.nextInt(1, 1000000)}" }
+            for (oid in oids) {
+                val attribute = Attribute(ASN1ObjectIdentifier(oid),
+                    DERSet(DEROctetString(random.nextBytes(random.nextInt(1, 32)))))
+                for (nested in listOf(false, true)) {
+                    val changed = if (nested) {
+                        NativeCadesCounterHistory.withChildren(root, listOf(withUnsigned(child, attribute)))
+                    } else withUnsigned(root.toASN1Structure(), attribute)
+                    val input = replace(counter, changed)
+                    try {
+                        assertNull("oid=$oid nested=$nested",
+                            NativeCadesHistory.inspect(input, NativeCadesEngine.MAX_INPUT_BYTES))
+                        assertTrue(NativeCadesCounterSignEngine(f.clock).countersign(
+                            input, guarded, algorithm, NativeCounterSignTarget.LEAFS) is LocalSignatureResult.Failure)
+                        assertTrue(NativeCadesCoSignEngine(f.clock).cosign(
+                            input, guarded, algorithm) is LocalSignatureResult.Failure)
+                        val request = NativeCadesCoSignRequestTest.request(input)
+                        assertEquals(AfirmaServletParseResult.Invalid("invalid_local_cosign"),
+                            AfirmaServletInvocationParser.parse(request, NativeCadesCoSignRequestTest.SOURCE))
+                        assertEquals(AfirmaServletParseResult.Invalid("invalid_local_countersign"),
+                            AfirmaServletInvocationParser.parse(request.replace("afirma://cosign", "afirma://countersign"),
+                                NativeCadesCoSignRequestTest.SOURCE))
+                    } finally { input.fill(0) }
+                }
+            }
+            assertEquals(0, accesses)
+            assertEquals(0, key.initializations.get())
+        } finally { before.fill(0); counter.fill(0) }
+    }
+
+    @Test fun cryptographicallyValidTimestampForDifferentSignatureIsRejectedBeforeKeyUse() =
+        OpaqueRsaFixture.use { key ->
+            val before = f.signed(false)
+            val root = CMSSignedData(before).signerInfos.signers.single().toASN1Structure()
+            val wrongImprint = timestamp(byteArrayOf(1, 2, 3))
+            val decorated = replace(before, withUnsigned(root, wrongImprint))
+            try {
+                assertNull(NativeCadesHistory.inspect(decorated, NativeCadesEngine.MAX_INPUT_BYTES))
+                assertTrue(NativeCadesCounterSignEngine(f.clock).countersign(
+                    decorated, key.identity, algorithm, NativeCounterSignTarget.LEAFS) is LocalSignatureResult.Failure)
+                assertTrue(NativeCadesCoSignEngine(f.clock).cosign(
+                    decorated, key.identity, algorithm) is LocalSignatureResult.Failure)
+                assertEquals(0, key.initializations.get())
+            } finally { before.fill(0); decorated.fill(0) }
+        }
+
+    private fun withUnsigned(old: SignerInfo, attribute: Attribute): SignerInfo {
+        val existing = old.unauthenticatedAttributes
+        val attributes = (0 until (existing?.size() ?: 0)).map { existing!!.getObjectAt(it) } + attribute
+        return SignerInfo(old.sid, old.digestAlgorithm, old.authenticatedAttributes,
+            old.digestEncryptionAlgorithm, old.encryptedDigest, DERSet(attributes.toTypedArray()))
     }
 
     @Test fun outputDepthOverflowFailsBeforeAnyPrivateKeyInitialization() = OpaqueRsaFixture.use { key ->

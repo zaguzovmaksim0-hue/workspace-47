@@ -316,6 +316,8 @@ internal object AfirmaServletInvocationParser {
         val local = flag("localBatchProcess")
         if (local && values.keys.any { it in setOf("batchpresignerurl", "batchpostsignerurl") })
             invalid("conflicting_local_batch_services")
+        if (local && batch.items.any(::requestsLocalVisiblePlacement))
+            unsupported("local_batch_visible_placement_not_approved")
         if (local && batch.stopOnError) validateLocalCountersignBatch(batch)
         remoteOptions = batchServices(batch, local)
         detached = true
@@ -389,7 +391,8 @@ internal object AfirmaServletInvocationParser {
         // An attached CMS can contain a PDF header within its own prefix.
         // On co-sign or counter-sign, recognize an existing CMS container before treating it as a PDF.
         val possibleCms = concrete == AutoFirmaFormatResolver.Format.PADES
-        val format = if ((pdfCoSign || op == AfirmaServletOperation.COUNTERSIGN) && possibleCms && NativeCadesHistory.isDetached(bytes) != null
+        val existingSignature = pdfCoSign || op == AfirmaServletOperation.COUNTERSIGN
+        val format = if (existingSignature && possibleCms && NativeCadesHistory.isDetached(bytes) != null
         ) AutoFirmaFormatResolver.Format.CADES else concrete
         return format.label
     }
@@ -509,6 +512,11 @@ internal object AfirmaServletInvocationParser {
                 unsupported(if (counterSignTarget != null) "countersign_packaging_change_not_implemented"
                     else "cosign_packaging_change_not_implemented")
             detached = preservedMode
+            if (pdfCoSign) {
+                val history = NativeCadesHistory.inspect(bytes, NativeCadesEngine.MAX_INPUT_BYTES)
+                    ?: invalid("invalid_local_cosign")
+                history.close()
+            }
             counterSignTarget?.let { target ->
                 if (NativeCadesCounterSignEngine().preflight(bytes, checkNotNull(algorithm),
                         NativeCounterSignOptions(target, detached, cadesPolicy)) == null)

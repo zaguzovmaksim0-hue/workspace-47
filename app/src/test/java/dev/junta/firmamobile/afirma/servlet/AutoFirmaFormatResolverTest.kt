@@ -109,7 +109,7 @@ class AutoFirmaFormatResolverTest {
         assertEquals(AfirmaServletParseResult.Invalid("empty_auto_payload"), parse("sign", ByteArray(0)))
         assertEquals(AfirmaServletParseResult.Unsupported("facturae_not_implemented"),
             parse("sign", "<Facturae/>".toByteArray()))
-        assertTrue(parse("countersign", byteArrayOf(1)) is AfirmaServletParseResult.Unsupported)
+        assertEquals(AfirmaServletParseResult.Invalid("cades_signature_expected"), parse("countersign", byteArrayOf(1)))
     }
 
     @Test fun autoResolvesFormatAndWireAlgorithmBeforeConsentForRsaAndEc() {
@@ -166,6 +166,48 @@ class AutoFirmaFormatResolverTest {
                 assertFalse(it.detached)
             }
         } finally { bytes.fill(0) }
+    }
+
+    @Test fun seededAutoCounterSignDistinguishesCmsFromEmbeddedPdfAcrossRsaAndEc() {
+        val random = Random(0x15A070)
+        val rsa = freshSyntheticIdentity()
+        val cases = listOf(rsa to SigningAlgorithm.SHA256_WITH_RSA,
+            syntheticEcIdentity("secp256r1") to SigningAlgorithm.SHA256_WITH_ECDSA,
+            syntheticEcIdentity("secp384r1") to SigningAlgorithm.SHA384_WITH_ECDSA,
+            syntheticEcIdentity("secp521r1") to SigningAlgorithm.SHA512_WITH_ECDSA)
+        for ((identity, algorithm) in cases) {
+            val wire = with(NativeTriphaseCodec) { algorithm.wireName() }
+            val engine = NativeCadesEngine(clock = generalClockFor(identity))
+            for (offset in listOf(0, 1, 800) + List(12) { random.nextInt(0, 801) }) {
+                val content = nativePadesFixture(ByteArray(offset) { 'x'.code.toByte() })
+                for (detached in listOf(false, true)) {
+                    val signed = engine.sign(content, identity, algorithm, detached) as LocalSignatureResult.Success
+                    val bytes = signed.signature.use { it.withBytes(ByteArray::copyOf) }
+                    try {
+                        if (!detached) assertTrue(PdfPreviewSource.hasPdfHeaderInPrefix(bytes))
+                        for (operation in listOf("cosign", "countersign")) {
+                            acceptedGeneral(operation, generalFields(bytes, "AUTO") + ("algorithm" to wire)).use {
+                                assertEquals(detached, it.detached)
+                                assertNull(it.padesOptions)
+                                assertArrayEquals(bytes, it.payloadCopy())
+                                if (operation == "countersign") assertEquals(NativeCounterSignTarget.LEAFS, it.counterSignTarget)
+                                else assertTrue(it.cadesCoSign)
+                            }
+                        }
+                    } finally { bytes.fill(0) }
+                }
+                val fields = generalFields(content, "AUTO") + ("algorithm" to wire)
+                val query = fields.entries.joinToString("&") {
+                    "${it.key}=${java.net.URLEncoder.encode(it.value, "UTF-8")}"
+                }
+                assertEquals(AfirmaServletParseResult.Unsupported("local_countersign_format_not_implemented"),
+                    AfirmaServletInvocationParser.parse("afirma://countersign?$query", "https://portal.example/form"))
+            }
+            val unsafeXml = "<!DOCTYPE a [<!ENTITY x SYSTEM 'https://never.example/xxe'>]><a>%PDF-&x;</a>"
+            for (input in listOf(unsafeXml.toByteArray(), utf16(unsafeXml, true), utf16(unsafeXml, false))) {
+                assertEquals(AfirmaServletParseResult.Unsupported("unsafe_auto_xml"), parse("countersign", input))
+            }
+        }
     }
 
     private fun parse(operation: String, bytes: ByteArray): AfirmaServletParseResult {

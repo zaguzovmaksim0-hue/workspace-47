@@ -6,15 +6,13 @@ import org.bouncycastle.asn1.ASN1OctetString
 import org.bouncycastle.asn1.DERSet
 import org.bouncycastle.asn1.cms.Attribute
 import org.bouncycastle.asn1.cms.CMSAttributes
-import org.bouncycastle.asn1.cms.ContentInfo
-import org.bouncycastle.asn1.cms.SignedData
 import org.bouncycastle.asn1.pkcs.PKCSObjectIdentifiers
 import org.bouncycastle.asn1.cms.SignerInfo
 import org.bouncycastle.cert.X509CertificateHolder
 import org.bouncycastle.cms.SignerInformation
 import org.bouncycastle.cms.jcajce.JcaSimpleSignerInfoVerifierBuilder
 
-/** Only ordinary CMS counterSignature unsigned attributes are supported.
+/** Only counterSignature and verified signature timestamp unsigned attributes are supported.
  * Each child signs the parent's signature octets, not the document digest. */
 internal object NativeCadesCounterHistory {
     private const val MAX_SIGNED_ATTRIBUTES = 32
@@ -63,7 +61,13 @@ internal object NativeCadesCounterHistory {
 
     private fun children(signer: SignerInformation): List<SignerInformation> {
         val unsigned = signer.unsignedAttributes ?: return emptyList()
-        validateTimestampShape(unsigned.getAll(PKCSObjectIdentifiers.id_aa_signatureTimeStampToken))
+        val all = unsigned.toASN1EncodableVector()
+        for (index in 0 until all.size()) {
+            val attribute = Attribute.getInstance(all.get(index))
+            require(attribute.attrType == CMSAttributes.counterSignature ||
+                attribute.attrType == PKCSObjectIdentifiers.id_aa_signatureTimeStampToken)
+        }
+        validateTimestamps(unsigned.getAll(PKCSObjectIdentifiers.id_aa_signatureTimeStampToken), signer.signature)
         val counters = unsigned.getAll(CMSAttributes.counterSignature)
         var count = 0
         for (index in 0 until counters.size()) {
@@ -77,18 +81,16 @@ internal object NativeCadesCounterHistory {
         return children
     }
 
-    /** Preserve signature timestamp tokens as evidence, without asserting TSA trust.
-     * Reject malformed token envelopes rather than carrying a false timestamp forward. */
-    private fun validateTimestampShape(attributes: org.bouncycastle.asn1.ASN1EncodableVector) {
+    /** RFC 3161 imprint and TSA signature integrity, not TSA trust. */
+    private fun validateTimestamps(attributes: org.bouncycastle.asn1.ASN1EncodableVector, signature: ByteArray) {
         for (index in 0 until attributes.size()) {
             val values = Attribute.getInstance(attributes.get(index)).attrValues
             require(values.size() > 0)
             for (value in 0 until values.size()) {
-                val token = ContentInfo.getInstance(values.getObjectAt(value))
-                require(token.contentType == PKCSObjectIdentifiers.signedData)
-                val data = SignedData.getInstance(token.content)
-                require(data.encapContentInfo.contentType == PKCSObjectIdentifiers.id_ct_TSTInfo)
-                require(data.encapContentInfo.content is ASN1OctetString && data.signerInfos.size() == 1)
+                val encoded = values.getObjectAt(value).toASN1Primitive().getEncoded(ASN1Encoding.DER)
+                try {
+                    require(NativePdfTimestampIntegrity.verify(encoded, signature))
+                } finally { encoded.fill(0) }
             }
         }
     }
