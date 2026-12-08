@@ -1,10 +1,12 @@
 package dev.junta.firmamobile.afirma.servlet
 
+import dev.junta.firmamobile.security.MonotonicSecurityTime
 import java.net.URI
 import java.util.Locale
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.withTimeoutOrNull
+import okio.utf8Size
 
 internal class AfirmaRelayStore(
     private val clock: () -> Long = System::nanoTime,
@@ -60,6 +62,7 @@ internal class AfirmaRelayStore(
         sessionId: String,
         servletOrigin: String?,
     ): ReservationLease? = synchronized(mutex) {
+        sessionRegistry.discardExpired()
         if (closed || scope.epoch <= retiredEpoch || servletOrigin == null) null
         else sessionRegistry.expect(scope.normalized(), sessionId, requireHttpsOrigin(servletOrigin))
     }
@@ -69,6 +72,7 @@ internal class AfirmaRelayStore(
         text: String,
         servletOrigin: String?,
     ): Deferred<Boolean>? = synchronized(mutex) {
+        sessionRegistry.discardExpired()
         if (closed || lease.scope.epoch <= retiredEpoch || servletOrigin == null) null
         else sessionRegistry.offer(lease, text, requireHttpsOrigin(servletOrigin))
     }
@@ -127,43 +131,47 @@ internal class AfirmaRelayStore(
     }
 
     private class Session(
-        val createdAtNanos: Long,
         val lease: ReservationLease,
+        var phaseStartedAt: Long,
     ) {
         var text: String? = null
         // Local poll consumption only; it is not a server receipt or submission confirmation.
         val consumed = CompletableDeferred<Boolean>()
+
+        fun isExpired(now: Long): Boolean =
+            MonotonicSecurityTime.isExpiredOrInvalid(phaseStartedAt, RESULT_TTL_NANOS, now)
     }
 
+    // All callers own the outer store mutex. Detach before completing deferreds:
+    // a waiting coroutine may synchronously enter the store again.
     private class SessionRegistry(private val clock: () -> Long) {
-        private val mutex = Any()
-        private val sessions = HashMap<Scope, HashMap<String, Session>>()
+        private val sessions = HashMap<Pair<Scope, String>, Session>()
 
-        fun expect(scope: Scope, sessionId: String, servletOrigin: String): ReservationLease? =
-            synchronized(mutex) {
-                if (!isValidId(sessionId)) return@synchronized null
-                val existing = sessions[scope]?.get(sessionId)
-                if (existing != null && !isExpired(existing)) return@synchronized null
-                if (existing != null) remove(scope, sessionId, consumed = false)
-                val lease = ReservationLease(scope, sessionId, servletOrigin)
-                sessions.getOrPut(scope) { HashMap() }[sessionId] = Session(clock(), lease)
-                lease
-            }
+        fun discardExpired() {
+            val now = clock()
+            discardWhere { it.isExpired(now) }
+        }
 
-        fun offer(
-            lease: ReservationLease,
-            text: String,
-            servletOrigin: String,
-        ): Deferred<Boolean>? = synchronized(mutex) {
-            if (text.isEmpty() || text.length > AFIRMA_MAX_RESULT_CHARS) return@synchronized null
-            val session = sessions[lease.scope]?.get(lease.sessionId) ?: return@synchronized null
-            val ownsSession = session.lease === lease && lease.servletOrigin == servletOrigin
-            if (!ownsSession || session.text != null || isExpired(session)) {
-                null
-            } else {
+        fun expect(scope: Scope, sessionId: String, servletOrigin: String): ReservationLease? {
+            val key = scope to sessionId
+            if (!isValidId(sessionId) || key in sessions || sessions.size >= MAX_RELAY_RESERVATIONS) return null
+            val lease = ReservationLease(scope, sessionId, servletOrigin)
+            sessions[key] = Session(lease, clock())
+            return lease
+        }
+
+        fun offer(lease: ReservationLease, text: String, servletOrigin: String): Deferred<Boolean>? {
+            val session = sessions[lease.scope to lease.sessionId] ?: return null
+            val now = clock()
+            val owned = session.lease === lease && lease.servletOrigin == servletOrigin
+            val available = session.text == null && !session.isExpired(now)
+            val retained = sessions.values.sumOf { it.text?.length?.toLong() ?: 0L }
+            val fits = text.length in 1..AFIRMA_MAX_RESULT_CHARS && retained + text.length <= MAX_RETAINED_RESULT_CHARS
+            return if (owned && available && fits) {
                 session.text = text
+                session.phaseStartedAt = now
                 session.consumed
-            }
+            } else null
         }
 
         fun poll(
@@ -171,54 +179,46 @@ internal class AfirmaRelayStore(
             sessionId: String,
             requestedServletOrigin: String,
             isOriginBlocked: (String) -> Boolean,
-        ): PollResult = synchronized(mutex) {
-            val session = sessions[scope]?.get(sessionId) ?: return@synchronized PollResult.Pass
-            val boundOrigin = session.lease.servletOrigin
-            if (requestedServletOrigin != boundOrigin || !isOriginBlocked(boundOrigin)) {
-                return@synchronized PollResult.Pass
-            }
+        ): PollResult {
+            val session = sessions[scope to sessionId] ?: return PollResult.Pass
+            val bound = session.lease.servletOrigin
             val text = session.text
-            when {
-                isExpired(session) -> {
-                    remove(scope, sessionId, consumed = false)
+            return when {
+                requestedServletOrigin != bound || !isOriginBlocked(bound) -> PollResult.Pass
+                session.isExpired(clock()) -> {
+                    remove(session, consumed = false)
                     PollResult.Pass
                 }
-                text != null -> {
-                    remove(scope, sessionId, consumed = true)
+                text == null -> PollResult.Wait
+                else -> {
+                    remove(session, consumed = true)
                     PollResult.Ready(text)
                 }
-                else -> PollResult.Wait
             }
         }
 
-        fun withdraw(lease: ReservationLease): Boolean = synchronized(mutex) {
-            sessions[lease.scope]?.get(lease.sessionId)?.lease === lease &&
-                remove(lease.scope, lease.sessionId, consumed = false)
-        }
-
-        private fun isExpired(session: Session): Boolean =
-            session.text == null && clock() - session.createdAtNanos >= RESULT_TTL_NANOS
-
-        fun invalidate(): Unit = synchronized(mutex) {
-            val abandoned = sessions.values.flatMap { it.values }
-            sessions.clear()
-            abandoned.forEach { it.consumed.complete(false) }
-        }
-
-        fun invalidateThrough(epoch: Long): Unit = synchronized(mutex) {
-            val retired = sessions.keys.filter { it.epoch <= epoch }
-            retired.forEach { scope ->
-                sessions.remove(scope)?.values?.forEach { it.consumed.complete(false) }
-            }
-        }
-
-        private fun remove(scope: Scope, sessionId: String, consumed: Boolean): Boolean {
-            val bySession = sessions[scope]
-            val session = bySession?.remove(sessionId)
-            if (session == null) return false
-            session.consumed.complete(consumed)
-            if (bySession.isEmpty()) sessions.remove(scope)
+        fun withdraw(lease: ReservationLease): Boolean {
+            val session = sessions[lease.scope to lease.sessionId]?.takeIf { it.lease === lease } ?: return false
+            remove(session, consumed = false)
             return true
+        }
+
+        fun invalidate() = discardWhere { true }
+
+        fun invalidateThrough(epoch: Long) = discardWhere { it.lease.scope.epoch <= epoch }
+
+        private fun discardWhere(predicate: (Session) -> Boolean) {
+            val discarded = sessions.values.filter(predicate)
+            discarded.forEach {
+                sessions.remove(it.lease.scope to it.lease.sessionId)
+                it.text = null
+            }
+            discarded.forEach { it.consumed.complete(false) }
+        }
+
+        private fun remove(session: Session, consumed: Boolean) {
+            sessions.remove(session.lease.scope to session.lease.sessionId)
+            session.consumed.complete(consumed)
         }
     }
 
@@ -226,7 +226,7 @@ internal class AfirmaRelayStore(
         val scope: Scope,
         val fileId: String,
         val data: String,
-        val expiresAtNanos: Long,
+        val createdAtNanos: Long,
     )
 
     private class UploadRegistry(private val clock: () -> Long) {
@@ -235,14 +235,13 @@ internal class AfirmaRelayStore(
 
         fun put(scope: Scope, fileId: String, data: String): Boolean = synchronized(mutex) {
             purgeExpired()
-            val exceedsWireLimit =
-                data.toByteArray(Charsets.UTF_8).size > AfirmaDeferredInvocation.MAX_WIRE_BYTES
+            val exceedsWireLimit = !fitsRelayUploadBudget(data)
             if (!isValidId(fileId) || exceedsWireLimit ||
                 pendingUpload?.let { it.scope.epoch >= scope.epoch } == true
             ) {
                 false
             } else {
-                pendingUpload = PendingUpload(scope, fileId, data, clock() + UPLOAD_TTL_NANOS)
+                pendingUpload = PendingUpload(scope, fileId, data, clock())
                 true
             }
         }
@@ -268,10 +267,15 @@ internal class AfirmaRelayStore(
 
         private fun purgeExpired() {
             val upload = pendingUpload
-            if (upload != null && clock() >= upload.expiresAtNanos) pendingUpload = null
+            if (upload != null &&
+                MonotonicSecurityTime.isExpiredOrInvalid(upload.createdAtNanos, UPLOAD_TTL_NANOS, clock())
+            ) pendingUpload = null
         }
     }
 }
+
+internal fun fitsRelayUploadBudget(text: String, limit: Int = AfirmaDeferredInvocation.MAX_WIRE_BYTES): Boolean =
+    text.length <= limit && text.utf8Size() <= limit
 
 private fun isValidId(value: String): Boolean = AfirmaServletInvocationParser.SESSION_ID.matches(value)
 
@@ -293,6 +297,9 @@ private fun requireHttpsOrigin(value: String): String {
     }
 }
 
+// Preserve the full single-result protocol budget; fail admission instead of evicting a live owner.
+private const val MAX_RELAY_RESERVATIONS = 128
+private const val MAX_RETAINED_RESULT_CHARS = 2L * AFIRMA_MAX_RESULT_CHARS
 private const val MAX_BLOCKED_ORIGINS = 4
 private const val RESULT_TTL_NANOS = 10L * 60L * 1_000_000_000L
 private const val UPLOAD_TTL_NANOS = 2L * 60L * 1_000_000_000L
