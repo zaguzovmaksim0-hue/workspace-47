@@ -284,11 +284,8 @@ func copyPumpDirection(
 				allowed = int(remaining)
 			}
 			if allowed > 0 {
-				written, writeErr := writeAll(dst, buffer[:allowed])
+				written, writeErr := writeAllWithActivity(dst, buffer[:allowed], activity)
 				copied += int64(written)
-				if written > 0 {
-					notePumpActivity(activity)
-				}
 				if writeErr != nil {
 					clear(buffer[:n])
 					return copied, errPumpIO
@@ -315,10 +312,18 @@ func copyPumpDirection(
 }
 
 func writeAll(dst io.Writer, data []byte) (int, error) {
+	return writeAllWithActivity(dst, data, nil)
+}
+
+// A successful partial write is activity even before the whole input buffer drains.
+func writeAllWithActivity(dst io.Writer, data []byte, activity chan<- struct{}) (int, error) {
 	written := 0
 	for written < len(data) {
 		n, err := dst.Write(data[written:])
 		written += n
+		if n > 0 {
+			notePumpActivity(activity)
+		}
 		if err != nil {
 			return written, err
 		}
