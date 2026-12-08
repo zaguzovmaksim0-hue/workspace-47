@@ -377,7 +377,7 @@ class SessionThirdPartyCookiesLifecycleTest {
     }
 
     @Test
-    fun claveAndUnregisteredServerRedirectStayInFlowButRegisteredPortalSwitchDoesNot() {
+    fun claveAndVerifiedIzenpeRedirectStayInFlowButRegisteredPortalSwitchDoesNot() {
         val root = TrustedJuntaWebView(context)
         val registry = BuiltInSiteProfiles.qaRegistry
         val junta = checkNotNull(registry.profile(ProfileId("junta-andalucia")))
@@ -402,6 +402,87 @@ class SessionThirdPartyCookiesLifecycleTest {
             drainCleanup()
             assertTrue(root.nativeDestroyed)
         } finally { root.destroy(); drainCleanup() }
+    }
+
+    @Test
+    fun profileAuthorizedBizkaiaRedirectPreservesConsentWithoutSharedIdpException() {
+        val root = TrustedJuntaWebView(context)
+        val registry = BuiltInSiteProfiles.qaRegistry
+        val profile = checkNotNull(registry.profile(ProfileId("diputacion-bizkaia-instancia-generica")))
+        val start = profile.startUrl.toASCIIString()
+        try {
+            root.thirdPartyCookies.profileHint = profile.profileId
+            approve(root, portal = start)
+            val session = root.thirdPartyCookies
+            assertTrue(session.admitTopLevelNavigation("https://eidasbiz.izenpe.com/", redirect = true))
+            assertTrue(session.admitTopLevelNavigation(start))
+            assertTrue(session.enabled)
+        } finally { root.destroy(); drainCleanup() }
+    }
+
+    @Test
+    fun unrelatedServerRedirectRevokesConsentWithoutAdoptingOrigin() {
+        val root = TrustedJuntaWebView(context)
+        try {
+            approve(root)
+            val session = root.thirdPartyCookies
+            val lookup = BrowserDownloadCapture(root).browserCookies()
+            cookies.setCookie(IDP, "state=synthetic")
+            assertTrue(session.admitTopLevelNavigation(IDP, redirect = true))
+            val field = SessionThirdPartyCookies::class.java.getDeclaredField("currentOrigin")
+            field.isAccessible = true
+            val before = field.get(session)
+            assertEquals(CookiePortalOrigin.from(java.net.URI(IDP)), before)
+            assertFalse(session.admitTopLevelNavigation("https://unrelated.example/", redirect = true))
+            assertEquals(before, field.get(session))
+            assertFalse(session.enabled)
+            assertFalse(session.acceptanceEnabled)
+            assertNull(lookup.cookieFor(IDP))
+            assertNull(session.restartUrl)
+            assertTrue(dirty())
+            assertFalse(SessionThirdPartyCookies.admitsNetwork())
+            drainCleanup()
+            assertTrue(root.nativeDestroyed)
+        } finally { root.destroy(); drainCleanup() }
+    }
+
+    @Test
+    fun popupFirstRealTargetMustStayInPortalScopeEvenAfterBlank() {
+        val registry = BuiltInSiteProfiles.qaRegistry
+        val other = checkNotNull(registry.profile(ProfileId("reg-age-redsara"))).startUrl.toASCIIString()
+        val targets = listOf(
+            PORTAL to true,
+            IDP to true,
+            other to false,
+            "https://unrelated.example/" to false,
+            "https://eidas.izenpe.com.evil.example/" to false,
+        )
+        for (blankFirst in listOf(false, true)) {
+            for ((target, allowed) in targets) {
+                val root = TrustedJuntaWebView(context)
+                approve(root)
+                val child = TrustedJuntaWebView(context, root.thirdPartyCookies)
+                try {
+                    val session = child.thirdPartyCookies
+                    assertTrue(session.admitPopupAttachment(root.thirdPartyCookies))
+                    if (blankFirst) assertTrue(session.admitTopLevelNavigation("about:blank"))
+                    val lookup = BrowserDownloadCapture(child).browserCookies()
+                    cookies.setCookie(IDP, "state=synthetic")
+                    assertEquals(allowed, session.admitTopLevelNavigation(target, redirect = blankFirst))
+                    assertEquals(allowed, root.thirdPartyCookies.enabled)
+                    assertEquals(allowed, session.acceptanceEnabled)
+                    if (allowed) {
+                        assertEquals("state=synthetic", lookup.cookieFor(IDP))
+                        assertFalse(session.admitTopLevelNavigation("about:blank"))
+                    }
+                    assertFalse(root.thirdPartyCookies.enabled)
+                    assertNull(lookup.cookieFor(IDP))
+                    assertFalse(SessionThirdPartyCookies.admitsNetwork())
+                    drainCleanup()
+                    assertTrue(root.nativeDestroyed)
+                } finally { child.destroy(); root.destroy(); drainCleanup() }
+            }
+        }
     }
 
     @Test
@@ -548,6 +629,6 @@ class SessionThirdPartyCookiesLifecycleTest {
 
     private companion object {
         const val PORTAL = "https://portal.example/"
-        const val IDP = "https://idp.example/"
+        const val IDP = "https://eidas.izenpe.com/"
     }
 }

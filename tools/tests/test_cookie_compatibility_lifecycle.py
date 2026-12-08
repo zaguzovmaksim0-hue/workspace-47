@@ -70,6 +70,31 @@ class CookieCompatibilityLifecycleTest(unittest.TestCase):
         self.assertIn("if (explicitOtherStart || differentPortal) return false", scope)
         self.assertIn("restartUrl = url.takeIf", cookie)
 
+    def test_redirect_flag_cannot_authorize_unregistered_origin(self):
+        scope = (SRC / "browser/CookiePortalFlow.kt").read_text()
+        permits = scope.split("fun permits(", 1)[1].split(
+            "private fun isSharedIdentityProvider", 1
+        )[0]
+        self.assertIn("if (explicitOtherStart || differentPortal) return false", permits)
+        self.assertIn("origin == anchor || origin == current || matching != null ||", permits)
+        self.assertIn("isSharedIdentityProvider(origin)", permits)
+        self.assertNotRegex(permits, r"\|\|\s*redirect\b")
+        self.assertNotRegex(permits, r"if\s*\(redirect\)")
+        self.assertIn("origin.port == HTTPS_PORT && origin.host in sharedIdentityProviders", scope)
+
+    def test_popup_start_only_allows_blank_not_unverified_real_targets(self):
+        cookie = (SRC / "browser/SessionThirdPartyCookies.kt").read_text()
+        admission = cookie.split("fun admitTopLevelNavigation(", 1)[1].split(
+            "var acceptanceEnabled", 1
+        )[0]
+        self.assertIn('url == "about:blank" && popupStart -> true', admission)
+        self.assertIn("val verifiedStart = handoffDestination == url || verifiedTlsContinuation", admission)
+        self.assertNotRegex(admission, r"popupStart\s*\|\|")
+        self.assertLess(admission.index("popupStart = false"), admission.index("currentOrigin ="))
+        self.assertIn("verifiedStart || root.portalScope?.permits(target, currentOrigin, redirect) == true", admission)
+        self.assertLess(admission.index("root.portalScope?.permits"), admission.index("currentOrigin ="))
+        self.assertIn("revokeSession()", admission)
+
     def test_dedicated_ssl_revokes_exact_owner_without_clearing_binding(self):
         client = (SRC / "browser/ClientAuthWebViewClient.kt").read_text()
         ssl = client.split("override fun onReceivedSslError", 1)[1].split(

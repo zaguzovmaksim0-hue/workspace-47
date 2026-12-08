@@ -25,6 +25,7 @@ internal class CookiePortalFlow private constructor(
     private val profile: ProfileId?,
     private val registry: SiteProfileRegistry,
 ) {
+    @Suppress("UNUSED_PARAMETER") // A redirect flag is not an origin authorization.
     fun permits(target: URI, current: CookiePortalOrigin?, redirect: Boolean): Boolean {
         val origin = CookiePortalOrigin.from(target)
         val matching = profile?.let { registry.resolveForProfile(it, target) }
@@ -36,7 +37,7 @@ internal class CookiePortalFlow private constructor(
             (profile != null || origin != anchor) && !isSharedIdentityProvider(origin)
         if (explicitOtherStart || differentPortal) return false
         return origin == anchor || origin == current || matching != null ||
-            isSharedIdentityProvider(origin) || redirect
+            isSharedIdentityProvider(origin)
     }
 
     private fun isSharedIdentityProvider(origin: CookiePortalOrigin): Boolean =
@@ -47,6 +48,7 @@ internal class CookiePortalFlow private constructor(
         private val sharedIdentityProviders = setOf(
             "pasarela.clave.gob.es", "pasarela-ident.clave.gob.es",
             "pasarela-ident-sistemas.clave.gob.es", "eidas.izenpe.com", "eidas2.izenpe.com",
+            "valid.aoc.cat",
         )
 
         fun create(url: String?, hint: ProfileId?): CookiePortalFlow? {

@@ -282,11 +282,11 @@ internal class SessionThirdPartyCookies(
             url == "about:blank" && popupStart -> true
             else -> {
                 val target = PublicBrowserAddress.parseNavigation(url)
-                val verifiedStart = popupStart || handoffDestination == url || verifiedTlsContinuation
+                val verifiedStart = handoffDestination == url || verifiedTlsContinuation
+                popupStart = false
                 if (target != null &&
                     (verifiedStart || root.portalScope?.permits(target, currentOrigin, redirect) == true)
                 ) {
-                    popupStart = false
                     handoffDestination = null
                     currentOrigin = CookiePortalOrigin.from(target)
                     true
