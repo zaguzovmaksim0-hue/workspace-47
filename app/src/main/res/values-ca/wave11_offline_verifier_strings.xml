@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave11_verdict_checked">Integritat comprovada</string>
+    <string name="wave11_verdict_invalid">Error d’integritat</string>
+    <string name="wave11_verdict_action">Cal el fitxer original</string>
+    <string name="wave11_verdict_unavailable">No s’ha pogut comprovar la signatura</string>
+    <string name="wave11_verdict_choose_original">Tria el fitxer original</string>
+    <string name="wave11_verdict_show_details">Mostra els detalls d’aquesta signatura</string>
+    <string name="wave11_verdict_hide_details">Amaga els detalls d’aquesta signatura</string>
+    <string name="wave11_verdict_offline_note">La comprovació es fa en aquest dispositiu. No es consulta si el certificat ha estat revocat.</string>
+</resources>
