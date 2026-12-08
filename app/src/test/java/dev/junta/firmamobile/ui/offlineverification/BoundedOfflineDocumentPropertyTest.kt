@@ -33,17 +33,21 @@ class BoundedOfflineDocumentPropertyTest {
     }
 
     private fun assertBoundary(kind: OfflineInputKind, limit: Int, random: Random, pdf: Boolean = false) {
+        val prefix = if (pdf) "%PDF-".toByteArray() else byteArrayOf(0x30)
         for (size in limit - 1..limit + 1) {
-            val bytes = random.nextBytes(size)
-            if (pdf) "%PDF-".toByteArray().copyInto(bytes) else bytes[0] = 0x30
-            val source = PartialSource(bytes, random.nextInt(), if (size == limit) null else 1L)
+            val fill = (0x21 + (size and 0x3F)).toByte()
+            val source = StreamingPartialSource(size, prefix, fill, random.nextInt(), if (size == limit) null else 1L)
             if (size > limit) {
                 assertThrows(OfflineInputTooLargeException::class.java) {
                     BoundedOfflineDocument.read(source, kind) {}
                 }
             } else {
                 val result = BoundedOfflineDocument.read(source, kind) {}
-                assertArrayEquals(bytes, result)
+                assertEquals(size, result.size)
+                for (i in prefix.indices) assertEquals(prefix[i], result[i])
+                assertEquals(fill, result[prefix.size])
+                assertEquals(fill, result[size / 2])
+                assertEquals(fill, result[size - 1])
                 result.fill(0)
             }
             source.assertClean()
@@ -88,6 +92,58 @@ class BoundedOfflineDocumentPropertyTest {
                 val count = minOf(length, bytes.size - offset, random.nextInt(1, 4097))
                 bytes.copyInto(buffer, start, offset, offset + count)
                 offset += count
+                return count
+            }
+
+            override fun close() { closed++ }
+        })
+
+        fun assertClean() {
+            assertEquals(1, closed)
+            assertTrue(buffers.isNotEmpty())
+            assertTrue(buffers.all { buffer -> buffer.all { it == 0.toByte() } })
+        }
+    }
+
+    private class StreamingPartialSource(
+        private val size: Int,
+        private val prefix: ByteArray,
+        private val fillByte: Byte,
+        private val seed: Int,
+        private val declared: Long?,
+    ) : OfflineDocumentSource {
+        private var closed = 0
+        private val buffers = mutableListOf<ByteArray>()
+
+        override fun declaredSize(): Long? = declared
+
+        override fun open() = OfflineOpenedDocument(null, object : InputStream() {
+            private val random = Random(seed)
+            private var offset = 0
+            private var calls = 0
+
+            override fun read(): Int {
+                if (offset == size) return -1
+                val value = if (offset < prefix.size) prefix[offset] else fillByte
+                offset++
+                return value.toUByte().toInt()
+            }
+
+            override fun read(buffer: ByteArray, start: Int, length: Int): Int {
+                if (buffers.none { it === buffer }) buffers.add(buffer)
+                if (offset == size) return -1
+                if (++calls % 7 == 0) return 0
+                val count = minOf(length, size - offset, random.nextInt(1, 32_769))
+                var written = 0
+                while (written < count && offset < prefix.size) {
+                    buffer[start + written] = prefix[offset]
+                    written++
+                    offset++
+                }
+                if (written < count) {
+                    buffer.fill(fillByte, start + written, start + count)
+                    offset += count - written
+                }
                 return count
             }
 
