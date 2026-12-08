@@ -24,16 +24,19 @@ internal object NativeSigningXml {
     const val DS = "http://www.w3.org/2000/09/xmldsig#"
     const val XADES = "http://uri.etsi.org/01903/v1.3.2#"
     const val C14N = "http://www.w3.org/2001/10/xml-exc-c14n#"
+    const val INCLUSIVE_C14N = "http://www.w3.org/TR/2001/REC-xml-c14n-20010315"
     private val ready: Boolean by lazy { Init.init(); true }
 
-    fun parse(bytes: ByteArray, maxBytes: Int = 2_097_152, uniqueIds: Boolean = true): Document {
+    fun parse(
+        bytes: ByteArray, maxBytes: Int = 2_097_152, uniqueIds: Boolean = true, preflight: Boolean = false,
+    ): Document {
         require(bytes.isNotEmpty() && bytes.size <= maxBytes)
         val text = Charsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
             .onUnmappableCharacter(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(bytes)).toString()
         require(!text.contains('\u0000') && !text.contains("<!DOCTYPE", true) && !text.contains("<!ENTITY", true))
         Regex("<\\?xml[^?]*encoding\\s*=\\s*['\"]([^'\"]+)['\"]", RegexOption.IGNORE_CASE)
             .find(text)?.let { require(it.groupValues[1].equals("UTF-8", true)) }
-        if (bytes.size > NativeAfirmaLimits.PHASE_METADATA_BYTES) {
+        if (preflight || bytes.size > NativeAfirmaLimits.PHASE_METADATA_BYTES) {
             NativeXmlStructuralBudget.validate(bytes)
         }
         val builder = factory().newDocumentBuilder().apply {
@@ -45,6 +48,11 @@ internal object NativeSigningXml {
         }
         val doc = builder.parse(ByteArrayInputStream(bytes))
         require(doc.doctype == null && doc.documentElement != null)
+        validateTree(doc, uniqueIds)
+        return doc
+    }
+
+    private fun validateTree(doc: Document, uniqueIds: Boolean) {
         var nodes = 0
         val ids = HashSet<String>()
         fun visit(node: Node, depth: Int) {
@@ -63,7 +71,6 @@ internal object NativeSigningXml {
             while (child != null) { visit(child, depth + 1); child = child.nextSibling }
         }
         visit(doc, 0)
-        return doc
     }
 
     fun newDocument(): Document = factory().newDocumentBuilder().newDocument()
@@ -81,10 +88,11 @@ internal object NativeSigningXml {
         runCatching { setAttribute("http://javax.xml.XMLConstants/property/accessExternalDTD", "") }
         runCatching { setAttribute("http://javax.xml.XMLConstants/property/accessExternalSchema", "") }
     }
-    fun canonical(node: Node, maxBytes: Int = 2_097_152): ByteArray {
+    fun canonical(node: Node, maxBytes: Int = 2_097_152, algorithm: String = C14N): ByteArray {
+        require(algorithm in setOf(C14N, INCLUSIVE_C14N))
         check(ready)
         return boundedOutput(maxBytes) { out ->
-            Canonicalizer.getInstance(C14N).canonicalizeSubtree(node, out)
+            Canonicalizer.getInstance(algorithm).canonicalizeSubtree(node, out)
         }
     }
     fun serialize(doc: Document, maxBytes: Int = 2_097_152): ByteArray {

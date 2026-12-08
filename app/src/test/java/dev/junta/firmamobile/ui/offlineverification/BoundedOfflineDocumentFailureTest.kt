@@ -62,6 +62,16 @@ class BoundedOfflineDocumentFailureTest {
         assertExactLimitRead(cmsLimit, byteArrayOf(), 7)
         assertOversizeRejected(cmsLimit + 1, byteArrayOf())
         assertOversizeRejected(pdfLimit + 1, pdfPrefix)
+        val xmlLimit = dev.junta.firmamobile.signing.XsigVerifier.MAX_XSIG_BYTES
+        val random = Random(260608L)
+        repeat(8) {
+            val prefix = ByteArray(random.nextInt(64)) { 32 } + "<root>".toByteArray()
+            assertExactLimitRead(xmlLimit, prefix, 19)
+            assertOversizeRejected(xmlLimit + 1, prefix)
+        }
+        val xmlWithPdfMarker = "<root>%PDF-".toByteArray()
+        assertExactLimitRead(xmlLimit, xmlWithPdfMarker, 19)
+        assertOversizeRejected(xmlLimit + 1, xmlWithPdfMarker)
         val empty = BoundedOfflineDocument.read(SyntheticOfflineDocument(byteArrayOf()), OfflineInputKind.ORIGINAL) {}
         assertArrayEquals(byteArrayOf(), empty)
     }

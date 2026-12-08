@@ -3,6 +3,7 @@ package dev.junta.firmamobile.ui.offlineverification
 import dev.junta.firmamobile.R
 import dev.junta.firmamobile.verification.OfflineDocumentSignature
 import dev.junta.firmamobile.verification.OfflineDocumentVerification
+import kotlin.random.Random
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -44,6 +45,31 @@ class OfflineVerificationPresentationTest {
         assertEquals(OfflinePdfSignerCount(2, 2), valid.pdfCount)
         assertInvalidPdf(pdfState(signatures, unsignedChanges = true), OfflinePdfSignerCount(2, 2))
         assertInvalidPdf(pdfState(listOf(signature(true, true))), OfflinePdfSignerCount(1, 1))
+    }
+
+    @Test
+    fun seededTimestampCoverageMustMatchLastSignerAndNeverOverrideInvalidState() {
+        val random = Random(260608)
+        repeat(128) {
+            val signatures = List(random.nextInt(1, MAX_SIGNERS + 1)) { signature(true, true) }
+            val missing = pdfState(signatures)
+            val count = OfflinePdfSignerCount(signatures.size, signatures.size)
+            assertInvalidPdf(missing, count)
+            val coveredDocument = checkNotNull(missing.document).copy(verifiedTrailingTimestampCoverage = true)
+            val covered = missing.copy(document = coveredDocument)
+            assertTrue(present(covered).positive)
+            assertInvalidPdf(covered.copy(document = coveredDocument.copy(unsignedChanges = true)), count)
+            assertInvalidPdf(covered.copy(outcome = OfflineVerificationOutcome.INVALID), count)
+            val inconsistent = covered.copy(document = coveredDocument.copy(
+                signatures = signatures.dropLast(1) + signature(true),
+            ))
+            assertInvalidPdf(inconsistent, count)
+            val mixed = covered.copy(
+                verifiedSigners = signatures.size - 1,
+                document = coveredDocument.copy(signatures = signatures.dropLast(1) + signature(false, true)),
+            )
+            assertInvalidPdf(mixed, OfflinePdfSignerCount(signatures.size - 1, signatures.size))
+        }
     }
 
     @Test

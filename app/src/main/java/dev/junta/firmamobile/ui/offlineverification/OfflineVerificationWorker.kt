@@ -1,5 +1,7 @@
 package dev.junta.firmamobile.ui.offlineverification
 
+import dev.junta.firmamobile.signing.XsigCryptographicStatus
+import dev.junta.firmamobile.signing.XsigVerifier
 import dev.junta.firmamobile.verification.OfflineCmsResult
 import dev.junta.firmamobile.verification.OfflineCmsStatus
 import dev.junta.firmamobile.verification.OfflinePadesVerifier
@@ -32,7 +34,10 @@ internal object OfflineVerificationWorker {
                     BoundedOfflineDocument.read(source, OfflineInputKind.ORIGINAL) { context.ensureActive() }
                 }
                 context.ensureActive()
-                val result = if (OfflinePadesVerifier.isPdf(cms)) {
+                // XML can contain a literal PDF marker in its first 1 KiB.
+                val result = if (OfflineXmlPrefix.matches(cms)) {
+                    xmlCompletion(cms, original)
+                } else if (OfflinePadesVerifier.isPdf(cms)) {
                     if (original != null) {
                         OfflineVerificationCompletion(OfflineVerificationOutcome.INVALID)
                     } else {
@@ -57,6 +62,18 @@ internal object OfflineVerificationWorker {
             }
         }
     }
+
+    private fun xmlCompletion(bytes: ByteArray, original: ByteArray?): OfflineVerificationCompletion =
+        when (XsigVerifier.verify(bytes, original).cryptographicStatus) {
+            XsigCryptographicStatus.VERIFIED -> OfflineVerificationCompletion(OfflineVerificationOutcome.VERIFIED, 1)
+            XsigCryptographicStatus.INVALID -> OfflineVerificationCompletion(OfflineVerificationOutcome.INVALID)
+            XsigCryptographicStatus.UNSUPPORTED -> OfflineVerificationCompletion(OfflineVerificationOutcome.UNSUPPORTED)
+            XsigCryptographicStatus.LIMIT_EXCEEDED ->
+                OfflineVerificationCompletion(OfflineVerificationOutcome.LIMIT_EXCEEDED)
+            XsigCryptographicStatus.ORIGINAL_REQUIRED ->
+                OfflineVerificationCompletion(OfflineVerificationOutcome.DETACHED_CONTENT_REQUIRED)
+            XsigCryptographicStatus.READ_FAILED -> OfflineVerificationCompletion(OfflineVerificationOutcome.READ_FAILED)
+        }
 
     private fun completion(result: OfflineCmsResult): OfflineVerificationCompletion {
         if (result.status == OfflineCmsStatus.VERIFIED && result.verifiedSigners !in 1..MAX_OFFLINE_UI_SIGNERS) {

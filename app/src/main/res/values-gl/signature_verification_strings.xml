@@ -1,17 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="signature_verification_title">Integridade de sinaturas CMS e PDF</string>
-    <string name="signature_verification_scope">
-        Comprobación criptográfica local de CMS/CAdES e PDF/PAdES. Comproba a integridade e a vinculación co
-        certificado incluído, non a identidade nin a confianza ou vixencia do certificado. Revogación non comprobada
-        (sen OCSP/CRL). Datas declaradas; selos de tempo non validados. XML/XAdES non compatible. Esta comprobación
-        non acredita a validez xurídica da sinatura.
-    </string>
-    <string name="signature_verification_limits">Só ficheiros locais: PDF ata 10 MiB, CMS ata 10 MiB e orixinal ata 8 MiB. O orixinal opcional só é para CMS separado; elimínao para PDF. Ata 8 sinaturas PDF; perfís de aprobación RSA Adobe/ETSI. Rexéitanse outros perfís e documentos cifrados.</string>
-    <string name="signature_verification_pick">Seleccionar sinatura CMS ou PDF</string>
-    <string name="signature_verification_limit_exceeded">Límite superado: PDF 10 MiB, CMS 10 MiB, orixinal 8 MiB. Integridade non comprobada.</string>
+    <string name="signature_verification_title">Integridade de sinaturas CMS, PDF e XML</string>
+    <string name="signature_verification_scope">Comprobación criptográfica local de CMS/CAdES, PDF/PAdES e algúns formatos XML/XAdES. Compróbanse a integridade e a correspondencia co certificado incluído, non a identidade nin a confianza ou vixencia do certificado. Revogación non comprobada (sen OCSP/CRL). Non se acreditan as datas declaradas nin os selos de tempo. Non se comproba a validez xurídica nin todos os perfís XAdES ou PAdES-LTA.</string>
+    <string name="signature_verification_limits">Só ficheiros locais: PDF ata 10 MiB, CMS ata 10 MiB, XML ata 2 MiB, orixinal ata 8 MiB. Engade o orixinal se a sinatura o precisa; elimínao para PDF. Ata 8 sinaturas PDF. Os perfís non compatibles non se poden comprobar por completo.</string>
+    <string name="signature_verification_pick">Seleccionar sinatura CMS, PDF ou XML</string>
+    <string name="signature_verification_limit_exceeded">Límite superado: PDF 10 MiB, CMS 10 MiB, XML 2 MiB, orixinal 8 MiB. Integridade non comprobada.</string>
     <string name="signature_verification_unsupported">Formato ou perfil non compatible. Integridade non comprobada.</string>
-    <string name="signature_verification_invalid">Integridade non comprobada: sinatura inválida, contido modificado, orixinal incorrecto ou perfil non compatible. Para PDF ou CMS con contido incluído, elimina o orixinal opcional.</string>
+    <string name="signature_verification_invalid">Integridade non comprobada: sinatura inválida, contido modificado ou orixinal incorrecto. Para PDF ou CMS con contido incluído, elimina o orixinal opcional.</string>
     <string name="signature_verification_no_signatures">Non se atoparon sinaturas neste PDF.</string>
     <string name="signature_verification_signer">Sinatura %1$d · Certificado: %2$s</string>
     <string name="signature_verification_date">Data declarada (non acreditada): %1$s</string>

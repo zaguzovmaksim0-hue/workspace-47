@@ -26,9 +26,9 @@ class XsigVerifierTest {
     }
 
     @Test
-    fun verifiesSyntheticEnvelopedXsigWithOriginal() {
+    fun verifiesSyntheticEnvelopedXsigWithoutOriginal() {
         val fixture = signed(NativeXadesPackaging.ENVELOPED)
-        assertVerified(XsigVerifier.verify(fixture.bytes, fixture.payload), NativeXadesPackaging.ENVELOPED)
+        assertVerified(XsigVerifier.verify(fixture.bytes, null), NativeXadesPackaging.ENVELOPED)
     }
 
     @Test
@@ -38,10 +38,10 @@ class XsigVerifierTest {
     }
 
     @Test
-    fun requiresOriginalForEnvelopedXsig() {
+    fun rejectsUnexpectedOriginalForEnvelopedXsig() {
         val fixture = signed(NativeXadesPackaging.ENVELOPED)
-        val result = XsigVerifier.verify(fixture.bytes, null)
-        assertEquals(XsigCryptographicStatus.ORIGINAL_REQUIRED, result.cryptographicStatus)
+        val result = XsigVerifier.verify(fixture.bytes, fixture.payload)
+        assertEquals(XsigCryptographicStatus.INVALID, result.cryptographicStatus)
         assertEquals(NativeXadesPackaging.ENVELOPED, result.packaging)
     }
 

@@ -107,7 +107,14 @@ class OfflinePadesVerifierTest {
             previous: ByteArray? = null,
             wrongCertificateDigest: Boolean = false,
             policy: org.bouncycastle.asn1.ASN1Encodable? = null,
+            signingKey: java.security.KeyPair = key,
+            signatureAlgorithm: String = "SHA256withRSA",
         ): ByteArray {
+            val certificate = if (signingKey === key) this.certificate else {
+                val name = X500Name("CN=Synthetic PDF EC signer")
+                JcaX509v3CertificateBuilder(name, BigInteger.ONE, Date(0), Date(4_102_444_800_000L),
+                    name, signingKey.public).build(JcaContentSignerBuilder(signatureAlgorithm).build(signingKey.private))
+            }
             val placeholder = "0".repeat(16_384)
             val dictionary = "<< /Type /Sig /Filter /Adobe.PPKLite /SubFilter /adbe.pkcs7.detached " +
                 "/M (D:20260101000000Z) /ByteRange [${"0".repeat(43)}] /Contents <$placeholder> >>"
@@ -146,7 +153,7 @@ class OfflinePadesVerifierTest {
                         org.bouncycastle.asn1.cms.AttributeTable(attributes),
                     ))
                 }
-                addSignerInfoGenerator(builder.build(JcaContentSignerBuilder("SHA256withRSA").build(key.private),
+                addSignerInfoGenerator(builder.build(JcaContentSignerBuilder(signatureAlgorithm).build(signingKey.private),
                     certificate))
             }
             val der = generator.generate(CMSProcessableByteArray(pdf.copyOfRange(0, gap) + pdf.copyOfRange(end,

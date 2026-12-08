@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="offline_verification_entry">Check signature integrity</string>
-    <string name="offline_verification_title">CMS/CAdES signature integrity</string>
-    <string name="offline_verification_scope">Local CMS/CAdES cryptographic integrity check, without network queries. Certificate trust, validity and revocation are not checked, and timestamps are not validated.</string>
-    <string name="offline_verification_limits">Local files only: CMS up to 10 MiB and original content up to 8 MiB. PDF and XML are not supported.</string>
-    <string name="offline_verification_original_hint">The original is only needed for detached signatures. A selected empty file counts as content; it is not the same as no selection. If the CMS already includes the content, do not add an original.</string>
-    <string name="offline_verification_pick_cms">Select CMS/CAdES signature</string>
+    <string name="offline_verification_title">CMS, PDF and XML signature integrity</string>
+    <string name="offline_verification_scope">Local cryptographic checks of CMS/CAdES, PDF/PAdES and some XML/XAdES formats. Integrity and the match with the included certificate are checked, not identity or certificate trust or validity. Revocation not checked (no OCSP/CRL). Declared dates and timestamps are not validated. Legal validity and all XAdES or PAdES-LTA profiles are not established.</string>
+    <string name="offline_verification_limits">Local files only: PDF up to 10 MiB, CMS up to 10 MiB, XML up to 2 MiB, original up to 8 MiB. Add the original if the signature requires it; remove it for PDF. Up to 8 PDF signatures. Unsupported profiles cannot be fully checked.</string>
+    <string name="offline_verification_original_hint">Some signatures require the corresponding original file. Select it when requested; remove it for PDF. A selected empty file counts as content. If the CMS contains the content, do not add an original.</string>
+    <string name="offline_verification_pick_cms">Select CMS, PDF or XML signature</string>
     <string name="offline_verification_cms_selected">Signature selected</string>
     <string name="offline_verification_cms_missing">No signature selected</string>
     <string name="offline_verification_pick_original">Select optional original</string>
@@ -19,14 +19,12 @@
     <string name="offline_verification_cancellation_note">Cancelling discards the result and clears owned bytes when the operation exits. Some providers or computations cannot be interrupted immediately and may delay the next check.</string>
     <string name="offline_verification_verified">Signature integrity checked. This does not establish certificate trust or validity.</string>
     <string name="offline_verification_signer_count">Signatures with checked integrity: %1$d</string>
-    <string name="offline_verification_invalid">Integrity not checked: invalid signature, modified content or mismatched original. If the CMS includes the content, remove the optional original.</string>
-    <string name="offline_verification_unsupported">Unsupported CMS/CAdES profile. Integrity not checked.</string>
-    <string name="offline_verification_limit_exceeded">Limit exceeded: CMS up to 10 MiB and original up to 8 MiB. Integrity not checked.</string>
+    <string name="offline_verification_invalid">Integrity not checked: invalid signature, changed content or incorrect original. For PDF or CMS with included content, remove the optional original.</string>
+    <string name="offline_verification_unsupported">Unsupported format or profile. Integrity not checked.</string>
+    <string name="offline_verification_limit_exceeded">Limit exceeded: PDF 10 MiB, CMS 10 MiB, XML 2 MiB, original 8 MiB. Integrity not checked.</string>
     <string name="offline_verification_detached_required">This detached signature needs the original content. Select it and press Verify.</string>
     <string name="offline_verification_read_failed">The files could not be read or checked. Select local files again.</string>
-    <string name="offline_verification_pdf_signer_count">
-        Signatures with verified revision integrity: %1$d of %2$d
-    </string>
+    <string name="offline_verification_pdf_signer_count">Supported signatures with revision integrity checked: %1$d of %2$d</string>
     <string name="offline_verification_pdf_count_unavailable">A reliable signature count is unavailable.</string>
     <string name="offline_verification_next_detached">Select the matching original file and press Verify.</string>
     <string name="offline_verification_next_read_failed">Select the local files again and press Verify.</string>

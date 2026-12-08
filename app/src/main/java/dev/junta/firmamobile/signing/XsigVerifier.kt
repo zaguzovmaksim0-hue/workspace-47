@@ -1,11 +1,12 @@
 package dev.junta.firmamobile.signing
 
+import dev.junta.firmamobile.afirma.servlet.NativeSigningXml
 import dev.junta.firmamobile.afirma.servlet.NativeXadesEngine
 import dev.junta.firmamobile.afirma.servlet.NativeXadesPackaging
 
 object XsigVerifier {
-    private const val MAX_XSIG_BYTES = 2_097_152
-    private const val MAX_ORIGINAL_BYTES = 524_288
+    internal const val MAX_XSIG_BYTES = 2_097_152
+    private const val MAX_ORIGINAL_BYTES = NativeXadesEngine.MAX_INPUT
     private const val MAX_SIGNER_DISPLAY_LENGTH = 256
     private val engine = NativeXadesEngine()
 
@@ -16,30 +17,45 @@ object XsigVerifier {
         if (bytes.isEmpty()) return result(XsigCryptographicStatus.READ_FAILED)
         if (bytes.size > MAX_XSIG_BYTES) return result(XsigCryptographicStatus.LIMIT_EXCEEDED)
 
-        val profile = XsigProfileClassifier.classify(bytes)
+        val document = runCatching {
+            NativeSigningXml.parse(bytes, MAX_XSIG_BYTES, preflight = true)
+        }.getOrNull() ?: return result(XsigCryptographicStatus.UNSUPPORTED)
+        if (document.documentElement.localName == "Facturae") {
+            return OfflineFacturaeProfile.verify(document, original)
+        }
+        val profile = XsigProfileClassifier.classify(document)
             ?: return result(XsigCryptographicStatus.UNSUPPORTED)
 
-        if (profile.packaging == NativeXadesPackaging.ENVELOPED ||
-            profile.packaging == NativeXadesPackaging.EXTERNALLY_DETACHED
-        ) {
-            if (original == null) {
-                return result(XsigCryptographicStatus.ORIGINAL_REQUIRED, profile)
-            }
-            if (original.size > MAX_ORIGINAL_BYTES) {
-                return result(XsigCryptographicStatus.LIMIT_EXCEEDED, profile)
-            }
+        return try {
+            verifyProfile(bytes, original, profile)
+        } finally {
+            profile.embeddedPayload?.fill(0)
         }
+    }
 
+    private fun verifyProfile(
+        bytes: ByteArray, original: ByteArray?, profile: XsigProfile,
+    ): XsigVerificationResult {
+        val invalidInput = inputStatus(original, profile.packaging == NativeXadesPackaging.EXTERNALLY_DETACHED)
+        if (invalidInput != null) return result(invalidInput, profile)
         val payload = profile.embeddedPayload ?: original
-        if (payload == null || payload.isEmpty() || payload.size > NativeXadesEngine.MAX_INPUT) {
-            return result(XsigCryptographicStatus.LIMIT_EXCEEDED, profile)
+        val status = when {
+            payload == null || payload.isEmpty() -> XsigCryptographicStatus.INVALID
+            payload.size > NativeXadesEngine.MAX_INPUT -> XsigCryptographicStatus.LIMIT_EXCEEDED
+            engine.verify(bytes, payload, profile.certificate, profile.algorithm, profile.options) ->
+                XsigCryptographicStatus.VERIFIED
+            else -> XsigCryptographicStatus.INVALID
         }
+        return result(status, profile)
+    }
 
-        val verified = engine.verify(bytes, payload, profile.certificate, profile.algorithm, profile.options)
-        return result(
-            status = if (verified) XsigCryptographicStatus.VERIFIED else XsigCryptographicStatus.INVALID,
-            profile = profile,
-        )
+    private fun inputStatus(original: ByteArray?, detached: Boolean): XsigCryptographicStatus? {
+        return when {
+            detached && original == null -> XsigCryptographicStatus.ORIGINAL_REQUIRED
+            !detached && original != null -> XsigCryptographicStatus.INVALID
+            original != null && original.size > MAX_ORIGINAL_BYTES -> XsigCryptographicStatus.LIMIT_EXCEEDED
+            else -> null
+        }
     }
 
     private fun result(

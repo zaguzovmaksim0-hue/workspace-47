@@ -2,12 +2,13 @@ package dev.junta.firmamobile.signing
 
 import dev.junta.firmamobile.afirma.servlet.AfirmaServletInvocationParser
 import dev.junta.firmamobile.afirma.servlet.NativeSigningXml
+import dev.junta.firmamobile.afirma.servlet.NativeSignaturePolicyExpansion
+import dev.junta.firmamobile.afirma.servlet.NativeXadesPolicyXml
 import dev.junta.firmamobile.afirma.servlet.NativeXadesEngine
 import dev.junta.firmamobile.afirma.servlet.NativeXadesOptions
 import dev.junta.firmamobile.afirma.servlet.NativeXadesPackaging
 import java.security.cert.CertificateFactory
 import java.security.cert.X509Certificate
-import java.util.Base64
 import org.w3c.dom.Document
 import org.w3c.dom.Element
 
@@ -29,7 +30,10 @@ internal object XsigProfileClassifier {
     private const val BASE64_TRANSFORM = NativeSigningXml.DS + "base64"
 
     fun classify(bytes: ByteArray): XsigProfile? = runCatching {
-        val document = NativeSigningXml.parse(bytes)
+        classify(NativeSigningXml.parse(bytes, XsigVerifier.MAX_XSIG_BYTES, preflight = true))
+    }.getOrNull()
+
+    fun classify(document: Document): XsigProfile? = runCatching {
         val signature = singleSignature(document) ?: return@runCatching null
         val signedInfo = NativeSigningXml.children(signature)
             .singleOrNull { it.namespaceURI == NativeSigningXml.DS && it.localName == "SignedInfo" }
@@ -38,49 +42,93 @@ internal object XsigProfileClassifier {
             .filter { it.namespaceURI == NativeSigningXml.DS && it.localName == "Reference" }
         if (references.size != 3 || references.any { !hasAllowedUri(it) }) return@runCatching null
 
+        val certificate = embeddedCertificate(signature) ?: return@runCatching null
+        val algorithm = signatureAlgorithm(signedInfo) ?: return@runCatching null
         val dataReference = references.first()
         val transforms = transforms(dataReference) ?: return@runCatching null
         val mimeType = dataObjectMimeType(signature) ?: return@runCatching null
         if (nativeOptions(mimeType, contentDescription(signature), null) == null) return@runCatching null
 
+        val (packaging, embeddedPayload) = classifyPayload(document, signature, dataReference, transforms)
+            ?: return@runCatching null
+
+        val accepted = runCatching {
+            val options = checkNotNull(nativeOptions(mimeType, contentDescription(signature), packaging))
+            acceptedPolicy(signature, options)
+        }.getOrNull()
+        if (accepted == null) {
+            embeddedPayload?.fill(0)
+            return@runCatching null
+        }
+        XsigProfile(packaging, certificate, algorithm, accepted, embeddedPayload)
+    }.getOrNull()
+
+    private fun classifyPayload(
+        document: Document, signature: Element, dataReference: Element, transforms: List<String>,
+    ): Pair<NativeXadesPackaging, ByteArray?>? {
         val packaging: NativeXadesPackaging
         val embeddedPayload: ByteArray?
         when {
             dataReference.getAttribute("URI").isEmpty() -> {
-                if (transforms != listOf(ENVELOPED_TRANSFORM, NativeSigningXml.C14N)) return@runCatching null
-                if (signature.parentNode !== document.documentElement) return@runCatching null
+                if (transforms != listOf(ENVELOPED_TRANSFORM, NativeSigningXml.C14N)) return null
+                if (signature.parentNode !== document.documentElement || !allowedEnvelopedRoot(document)) {
+                    return null
+                }
                 packaging = NativeXadesPackaging.ENVELOPED
-                embeddedPayload = null
+                val next = signature.nextSibling
+                signature.parentNode.removeChild(signature)
+                try {
+                    embeddedPayload = NativeSigningXml.serialize(document, NativeXadesEngine.MAX_INPUT)
+                } finally {
+                    document.documentElement.insertBefore(signature, next)
+                }
             }
             dataReference.getAttribute("URI").startsWith(SHA256_URN_PREFIX) -> {
                 if (transforms.isNotEmpty() || !isSha256Urn(dataReference.getAttribute("URI"))) {
-                    return@runCatching null
+                    return null
                 }
+                if (signature !== document.documentElement) return null
                 packaging = NativeXadesPackaging.EXTERNALLY_DETACHED
                 embeddedPayload = null
             }
             else -> {
-                if (transforms != listOf(BASE64_TRANSFORM)) return@runCatching null
+                if (transforms != listOf(BASE64_TRANSFORM)) return null
                 val target = NativeSigningXml.findId(
                     document,
                     dataReference.getAttribute("URI").removePrefix("#"),
                 )
-                val decoded = decodeEmbedded(target.textContent) ?: return@runCatching null
                 packaging = when {
-                    isEnvelopingTarget(target, signature) -> NativeXadesPackaging.ENVELOPING
-                    isInternalDetachedTarget(target, document) -> NativeXadesPackaging.DETACHED
-                    else -> return@runCatching null
+                    isEnvelopingTarget(target, signature) && signature === document.documentElement ->
+                        NativeXadesPackaging.ENVELOPING
+                    isInternalDetachedTarget(target, document) &&
+                        NativeSigningXml.children(document.documentElement) == listOf(target, signature) ->
+                        NativeXadesPackaging.DETACHED
+                    else -> return null
                 }
-                embeddedPayload = decoded
+                embeddedPayload = decodeEmbedded(target.textContent) ?: return null
             }
         }
 
-        val certificate = embeddedCertificate(signature) ?: return@runCatching null
-        val algorithm = signatureAlgorithm(signedInfo) ?: return@runCatching null
-        val options = nativeOptions(mimeType, contentDescription(signature), packaging)
-            ?: return@runCatching null
-        XsigProfile(packaging, certificate, algorithm, options, embeddedPayload)
-    }.getOrNull()
+        return packaging to embeddedPayload
+    }
+
+    // Facturae must use its own exact policy and signature profile.
+    private fun allowedEnvelopedRoot(document: Document): Boolean =
+        document.documentElement.localName != "Facturae"
+
+    private fun acceptedPolicy(signature: Element, options: NativeXadesOptions): NativeXadesOptions? {
+        val xa = NativeSigningXml.XADES
+        val qualifying = qualifyingProperties(signature) ?: return null
+        val signed = NativeSigningXml.one(NativeSigningXml.one(qualifying, xa, "SignedProperties"), xa,
+            "SignedSignatureProperties")
+        if (runCatching { NativeXadesPolicyXml.verify(signed, null) }.isSuccess) return options
+        val age = NativeXadesOptions.parse("xades", mapOf(
+            NativeSignaturePolicyExpansion.PROPERTY to NativeSignaturePolicyExpansion.AGE,
+        )) ?: return null
+        if (options.packaging !in setOf(NativeXadesPackaging.DETACHED, NativeXadesPackaging.ENVELOPED)) return null
+        NativeXadesPolicyXml.verify(signed, age.policy)
+        return options.copy(policy = age.policy)
+    }
 
     private fun singleSignature(document: Document): Element? {
         val signatures = document.getElementsByTagNameNS(NativeSigningXml.DS, "Signature")
@@ -127,11 +175,13 @@ internal object XsigProfileClassifier {
             .single { it.namespaceURI == NativeSigningXml.DS && it.localName == "KeyInfo" }
         val certificates = keyInfo.getElementsByTagNameNS(NativeSigningXml.DS, "X509Certificate")
         if (certificates.length == 0) return@runCatching null
-        val encoded = Base64.getMimeDecoder().decode(certificates.item(0).textContent)
-        CertificateFactory.getInstance("X.509").generateCertificate(encoded.inputStream()) as X509Certificate
+        val encoded = AfirmaServletInvocationParser.payloadBase64(certificates.item(0).textContent, 65_536)
+        try {
+            CertificateFactory.getInstance("X.509").generateCertificate(encoded.inputStream()) as X509Certificate
+        } finally { encoded.fill(0) }
     }.getOrNull()
 
-    private fun signatureAlgorithm(signedInfo: Element): SigningAlgorithm? {
+    internal fun signatureAlgorithm(signedInfo: Element): SigningAlgorithm? {
         val method = NativeSigningXml.children(signedInfo)
             .singleOrNull { it.namespaceURI == NativeSigningXml.DS && it.localName == "SignatureMethod" }
             ?: return null
@@ -140,6 +190,9 @@ internal object XsigProfileClassifier {
             "http://www.w3.org/2001/04/xmldsig-more#rsa-sha256" -> SigningAlgorithm.SHA256_WITH_RSA
             "http://www.w3.org/2001/04/xmldsig-more#rsa-sha384" -> SigningAlgorithm.SHA384_WITH_RSA
             "http://www.w3.org/2001/04/xmldsig-more#rsa-sha512" -> SigningAlgorithm.SHA512_WITH_RSA
+            "http://www.w3.org/2001/04/xmldsig-more#ecdsa-sha256" -> SigningAlgorithm.SHA256_WITH_ECDSA
+            "http://www.w3.org/2001/04/xmldsig-more#ecdsa-sha384" -> SigningAlgorithm.SHA384_WITH_ECDSA
+            "http://www.w3.org/2001/04/xmldsig-more#ecdsa-sha512" -> SigningAlgorithm.SHA512_WITH_ECDSA
             else -> null
         }
     }

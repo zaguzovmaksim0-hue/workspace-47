@@ -38,6 +38,9 @@ class SignatureVerificationResourcesTest(unittest.TestCase):
                     self.assertNotIn("1 MiB", offline[key])
                 self.assertIn("OCSP/CRL", strings["signature_verification_scope"])
                 self.assertIn("XML/XAdES", strings["signature_verification_scope"])
+                self.assertIn("PAdES-LTA", strings["signature_verification_scope"])
+                self.assertIn("XML", strings["signature_verification_pick"])
+                self.assertIn("XML", strings["signature_verification_limits"])
 
     def test_english_explains_revision_and_trust_boundaries(self):
         strings = {node.get("name"): node.text.lower() for node in ET.parse(
@@ -54,7 +57,7 @@ class SignatureVerificationResourcesTest(unittest.TestCase):
                 RES / locale / "verification_journal_strings.xml").getroot()}
             for key in ("scope", "integrity", "kind_verify"):
                 with self.subTest(locale=locale, key=key):
-                    self.assertIn("CMS/PDF", strings[f"verification_journal_{key}"])
+                    self.assertIn("CMS/PDF/XML", strings[f"verification_journal_{key}"])
 
 
 if __name__ == "__main__":
