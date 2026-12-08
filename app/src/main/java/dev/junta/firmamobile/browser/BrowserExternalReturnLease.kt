@@ -38,7 +38,7 @@ class BrowserExternalReturnLease<Owner : Any>(
     @Synchronized
     fun matches(owner: Owner, epoch: Long): Boolean {
         val lease = pending ?: return false
-        return lease.owner === owner && lease.epoch == epoch && isWithinLifetime(lease)
+        return lease.owner === owner && lease.epoch == epoch && isWithinLifetime(lease) && pending === lease
     }
 
     @Synchronized
