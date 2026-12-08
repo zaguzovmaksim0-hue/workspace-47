@@ -168,19 +168,61 @@ class OfflineVerificationLifecycleTest {
 
     @Test
     fun cancelledOptionalPickerAndFailedCmsPickerKeepOnlySafeSelectionState() = runTest {
-        val owner = OfflineVerificationController(this, StandardTestDispatcher(testScheduler))
-        choose(owner, OfflineInputKind.CMS, SyntheticOfflineDocument(byteArrayOf(1)))
+        val inputs = mutableListOf<Pair<Int, Int?>>()
+        val owner = OfflineVerificationController(this, StandardTestDispatcher(testScheduler)) { cms, original ->
+            inputs.add(cms[0].toInt() to original?.get(0)?.toInt())
+            OfflineCmsResult(OfflineCmsStatus.VERIFIED, 1)
+        }
+        val cms = SyntheticOfflineDocument(byteArrayOf(1))
+        val original = SyntheticOfflineDocument(byteArrayOf(2))
+        val staleSource = SyntheticOfflineDocument(byteArrayOf(3))
+        choose(owner, OfflineInputKind.CMS, cms)
         val optional = owner.beginSelection(OfflineInputKind.ORIGINAL)!!
+        assertFalse(owner.state.value.canVerify)
+        owner.verify()
         owner.completeSelection(optional, null)
         assertTrue(owner.state.value.canVerify)
+        assertTrue(owner.state.value.cmsSelected)
         assertFalse(owner.state.value.originalSelected)
         assertNull(owner.state.value.outcome)
-        val replacement = owner.beginSelection(OfflineInputKind.CMS)!!
-        owner.selectionFailed(replacement)
-        assertEquals(OfflineVerificationOutcome.READ_FAILED, owner.state.value.outcome)
-        assertFalse(owner.state.value.cmsSelected)
-        owner.completeSelection(replacement, SyntheticOfflineDocument(byteArrayOf(2)))
-        assertFalse(owner.state.value.cmsSelected)
+        choose(owner, OfflineInputKind.ORIGINAL, original)
+        advanceUntilIdle()
+        assertTrue(inputs.isEmpty())
+
+        owner.verify()
+        advanceUntilIdle()
+        val committed = owner.state.value
+        assertEquals(OfflineVerificationOutcome.VERIFIED, committed.outcome)
+        assertEquals(listOf(1 to 2), inputs)
+
+        for (kind in OfflineInputKind.entries) {
+            val cancelled = owner.beginSelection(kind)!!
+            assertEquals(committed.copy(picking = kind), owner.state.value)
+            assertFalse(owner.state.value.canVerify)
+            owner.verify()
+            owner.completeSelection(cancelled, null)
+            assertEquals(committed, owner.state.value)
+
+            val failed = owner.beginSelection(kind)!!
+            assertFalse(owner.state.value.canVerify)
+            owner.verify()
+            // Only an owned launch failure requests the picker's localized error notice.
+            assertTrue(owner.selectionFailed(failed))
+            assertEquals(committed, owner.state.value)
+            assertFalse(owner.selectionFailed(failed))
+            owner.completeSelection(failed, staleSource)
+            owner.completeSelection(cancelled, staleSource)
+            assertEquals(committed, owner.state.value)
+        }
+        advanceUntilIdle()
+        assertEquals(1, inputs.size)
+        assertEquals(0, staleSource.opens)
+        owner.verify()
+        advanceUntilIdle()
+        assertEquals(listOf(1 to 2, 1 to 2), inputs)
+        assertEquals(2, cms.opens)
+        assertEquals(2, original.opens)
+        assertEquals(committed, owner.state.value)
         owner.close()
     }
 

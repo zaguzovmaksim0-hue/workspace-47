@@ -87,12 +87,7 @@ class CatalogRepositoryIndexTest {
                 "carné joven", "carnet jove", "youth card", "gazte txartela", "carné xove",
             ),
             "comunidad-madrid-cuenta-digital-carne-joven" to listOf("youth card", "gazte-txartela"),
-            "aeat-sede" to listOf("renta", "cita previa", "cita prèvia", "income tax", "aurretiko hitzordua", "renda"),
             "tgss-importass" to listOf("vida laboral", "cotitzacions", "work history", "lan-bizitza", "cotizacións"),
-            "tenerife-sede-electronica" to listOf("becas", "beques", "scholarships", "bekak", "bolsas de estudo"),
-            "age-instituto-de-mayores-y-servicios-sociales-imserso" to listOf(
-                "pensiones", "pensions no contributives", "non-contributory pensions", "pentsioak", "pensións",
-            ),
             "age-centro-para-el-desarrollo-tecnologico-industrial-cdti" to listOf(
                 "certificado", "certificat digital", "digital certificate",
                 "ziurtagiri digitala", "certificado dixital",
@@ -108,6 +103,28 @@ class CatalogRepositoryIndexTest {
         // The national credential-recognition form is not a scholarship application.
         val scholarships = repo.portals(PortalCatalogQuery(searchText = "becas"))
         assertTrue(scholarships.none { it.portalId.value == "educacion-convocatoria-46" })
+    }
+
+    @Test fun imsersoSearchReflectsBundledConsultationRatherThanPensionProcedures() {
+        val id = PortalId("age-instituto-de-mayores-y-servicios-sociales-imserso")
+        val entry = catalog.entries.single { it.portalId == id }
+        assertTrue(entry.purpose.contains("consulta de solicitudes"))
+        assertTrue(catalogSearchAliases(id).isEmpty())
+        val unsupported = listOf(
+            "pensiones no contributivas", "pensions no contributives", "non-contributory pensions",
+            "kotizazio gabeko pentsioak", "pensións non contributivas",
+            "pensiones", "pentsioak", "pensións",
+        )
+        for (mode in listOf(BuildTrustPolicy.QA, BuildTrustPolicy.RELEASE)) {
+            val repo = repository(mode)
+            val card = repo.portals().single { it.portalId == id }
+            for (text in listOf("IMSERSO", "consulta de solicitudes")) {
+                assertEquals(card, repo.portals(PortalCatalogQuery(searchText = text)).single { it.portalId == id })
+            }
+            for (text in unsupported) {
+                assertTrue("$mode/$text", repo.portals(PortalCatalogQuery(searchText = text)).none { it.portalId == id })
+            }
+        }
     }
 
     @Test fun changedPreferenceCollectionsDoNotReuseAnOutdatedQueryResult() {

@@ -2,6 +2,7 @@ package dev.junta.firmamobile.ui.offlineverification
 
 import android.content.Context
 import android.content.Intent
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
@@ -10,6 +11,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import dev.junta.firmamobile.R
 
 /** Only transient SAF access. No persistable grant is taken and no URI is saved. */
 internal class LocalOfflineOpenDocument : ActivityResultContracts.OpenDocument() {
@@ -30,7 +32,8 @@ internal fun rememberOfflineVerificationPickers(controller: OfflineVerificationC
 
 @Composable
 private fun rememberOfflinePicker(controller: OfflineVerificationController, kind: OfflineInputKind): () -> Unit {
-    val resolver = LocalContext.current.contentResolver
+    val context = LocalContext.current
+    val resolver = context.contentResolver
     // Only a generation ticket; private URIs/bytes never enter Compose saved state.
     var ticket by remember(controller, kind) { mutableStateOf<OfflineSelection?>(null) }
     val launcher = rememberLauncherForActivityResult(LocalOfflineOpenDocument()) { uri ->
@@ -39,7 +42,9 @@ private fun rememberOfflinePicker(controller: OfflineVerificationController, kin
         }
         ticket = null
     }
-    return {
+    return launch@{
+        // Do not overwrite an outstanding launcher ticket (including after explicit cancellation).
+        if (ticket != null || controller.state.value.picking != null) return@launch
         controller.beginSelection(kind)?.let { current ->
             ticket = current
             try {
@@ -47,7 +52,9 @@ private fun rememberOfflinePicker(controller: OfflineVerificationController, kin
                 launcher.launch(arrayOf("*/*"))
             } catch (_: RuntimeException) {
                 ticket = null
-                controller.selectionFailed(current)
+                if (controller.selectionFailed(current)) {
+                    Toast.makeText(context, R.string.wave15_offline_picker_failed, Toast.LENGTH_LONG).show()
+                }
             }
         }
     }
