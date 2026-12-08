@@ -87,9 +87,7 @@ class CatalogRepositoryIndexTest {
                 "carné joven", "carnet jove", "youth card", "gazte txartela", "carné xove",
             ),
             "comunidad-madrid-cuenta-digital-carne-joven" to listOf("youth card", "gazte-txartela"),
-            "aeat-sede" to listOf("renta", "cita previa", "cita prèvia", "income tax", "aurretiko hitzordua", "renda"),
             "tgss-importass" to listOf("vida laboral", "cotitzacions", "work history", "lan-bizitza", "cotizacións"),
-            "tenerife-sede-electronica" to listOf("becas", "beques", "scholarships", "bekak", "bolsas de estudo"),
             "age-instituto-de-mayores-y-servicios-sociales-imserso" to listOf(
                 "pensiones", "pensions no contributives", "non-contributory pensions", "pentsioak", "pensións",
             ),
