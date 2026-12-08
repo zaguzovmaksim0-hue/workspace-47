@@ -495,6 +495,61 @@ class SiteDataCleanerTest {
         }
     }
 
+    @Test
+    fun compatibilityPurgeDoesNotReleaseEarlyOrFlushDuplicateCallbacks() {
+        val timer = FakeTimeoutScheduler()
+        var provider: ((Boolean) -> Unit)? = null
+        val cookies = FakeCookieStore(deferAll = { provider = it })
+        val results = mutableListOf<Boolean>()
+        testCleaner(cookies, FakeSiteWebStorage(), timer).clearCompatibilityCookies { results += it }
+        assertTrue(results.isEmpty())
+        assertTrue(timer.tasks.isEmpty())
+        checkNotNull(provider).invoke(false)
+        checkNotNull(provider).invoke(true)
+        assertEquals(listOf(true), results)
+        assertEquals(1, cookies.flushCalls)
+    }
+
+    @Test
+    fun profileCleanupInTransactionWaitsForActualProviderCompletion() {
+        val timer = FakeTimeoutScheduler()
+        var provider: ((Boolean) -> Unit)? = null
+        val cookies = FakeCookieStore(deferSession = { provider = it })
+        val profile = checkNotNull(dev.junta.firmamobile.profile.BuiltInSiteProfiles.qaRegistry
+            .profile(dev.junta.firmamobile.profile.ProfileId("carne-joven-andalucia")))
+        val results = mutableListOf<SiteClearResult>()
+        testCleaner(cookies, FakeSiteWebStorage(), timer)
+            .clearProfileSessionInTransaction(profile, capabilities(false)) { results += it }
+        assertTrue(timer.tasks.isEmpty())
+        assertTrue(results.isEmpty())
+        checkNotNull(provider).invoke(false)
+        checkNotNull(provider).invoke(true)
+        assertEquals(listOf(SiteClearResult.WEB_STORAGE_CLEARED_COOKIE_CLEAR_UNAVAILABLE), results)
+        assertEquals(1, cookies.flushCalls)
+    }
+
+    @Test
+    fun alreadyPurgedGlobalClearRequiresProviderConfirmationAndNeverPurgesAgainOnLegacy() {
+        val random = Random(202612082)
+        repeat(30) {
+            val modern = random.nextBoolean()
+            var provider: (() -> Unit)? = null
+            val storage = FakeSiteWebStorage(modernDelete = { provider = it; modern })
+            val cookies = FakeCookieStore()
+            val timer = FakeTimeoutScheduler()
+            val results = mutableListOf<Boolean>()
+            testCleaner(cookies, storage, timer).clearAfterCompatibilityPurge { results += it }
+            if (modern) {
+                assertTrue(results.isEmpty())
+                checkNotNull(provider).invoke()
+            }
+            assertEquals(listOf(modern), results)
+            assertEquals(if (modern) 0 else 1, storage.deleteAllCalls)
+            assertEquals(0, cookies.removeAllCalls)
+            assertTrue(timer.tasks.isEmpty())
+        }
+    }
+
     private fun testCleaner(
         cookies: WebCookieStore,
         storage: SiteWebStorage,

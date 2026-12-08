@@ -1363,6 +1363,45 @@ class JuntaWebViewClientTest {
     }
 
     @Test
+    fun consentedPortalKeepsOriginalAuthorizedGetAndWaitsForActualCertificateChallenge() {
+        val view = TrustedJuntaWebView(context)
+        try {
+            view.loadUrl(PATTEX_SOURCE)
+            val cookieSession = view.thirdPartyCookies
+            cookieSession.confirm(checkNotNull(cookieSession.request(1L)), 1L)
+            assertTrue(cookieSession.enabled)
+            var preflightCalls = 0
+            var actualChallenge: ClientCertRequest? = null
+            val profile = ProfileId(PATTEX_PROFILE)
+            val client = JuntaWebViewClient(
+                callbacks = RecordingBrowserCallbacks(),
+                logger = logger,
+                navigationPolicy = JuntaNavigationPolicy(profile),
+                currentPageUrl = { null },
+                clientAuthAuthorizer = ClientAuthNavigationAuthorizer(BuiltInSiteProfiles.qaRegistry),
+                activeProfileId = { profile },
+                currentNavigationEpoch = { 1L },
+                onClientAuthTarget = { _, _ -> preflightCalls++ },
+                onInPlaceClientAuthChallenge = { _, request, _, _ -> actualChallenge = request },
+            )
+            view.webViewClient = client
+            client.shouldInterceptRequest(view, request(PATTEX_SOURCE))
+            assertFalse(client.shouldOverrideUrlLoading(view, redirectRequest(PATTEX_TARGET)))
+            assertEquals(0, preflightCalls)
+            assertNull(actualChallenge)
+            val challenge = RecordingClientCertRequest(requestHost = Uri.parse(PATTEX_TARGET).host!!)
+            view.webViewClient.onReceivedClientCertRequest(view, challenge)
+            assertSame(challenge, actualChallenge)
+            assertEquals(0, challenge.ignores)
+            assertTrue(cookieSession.enabled)
+            assertFalse(view.isNativeReleased)
+        } finally {
+            view.destroy()
+            shadowOf(Looper.getMainLooper()).idle()
+        }
+    }
+
+    @Test
     fun pattexRedirectSourceIsOnlyTheExactRedirectingRequest() {
         var captured: AuthorizedClientAuthTarget? = null
         val notRedirect = pattexClient({ 1L }) { captured = it }

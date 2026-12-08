@@ -79,6 +79,7 @@ internal fun IndustrialBrowserTopBar(
     onToggleDesktopSite: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
     windowInsets: WindowInsets = WindowInsets(0, 0, 0, 0),
+    cookieMenu: CookieCompatibilityMenu? = null,
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
 
@@ -104,6 +105,7 @@ internal fun IndustrialBrowserTopBar(
                     desktopSite = desktopSite,
                     onToggleDesktopSite = onToggleDesktopSite?.let { toggle -> { menuExpanded = false; toggle() } },
                     expanded = menuExpanded,
+                    cookieMenu = cookieMenu?.let { it.copy(onClick = { menuExpanded = false; it.onClick() }) },
                     onDismissRequest = { menuExpanded = false },
                     onChangeCertificate = {
                         menuExpanded = false
@@ -259,6 +261,7 @@ internal fun BrowserOverflowMenu(
     onShowSiteInformation: (() -> Unit)? = null,
     desktopSite: Boolean = false,
     onToggleDesktopSite: (() -> Unit)? = null,
+    cookieMenu: CookieCompatibilityMenu? = null,
 ) {
     DropdownMenu(
         expanded = expanded,
@@ -277,13 +280,18 @@ internal fun BrowserOverflowMenu(
                 onClick = show,
             )
         }
-        onOpenInBrowser?.let { open ->
+        cookieMenu?.let {
             BrowserMenuItem(
-                iconRes = R.drawable.ic_ui_open_in_new,
-                text = stringResource(R.string.browser_open_external),
-                onClick = open,
+                iconRes = R.drawable.ic_ui_lock,
+                text = stringResource(it.label),
+                onClick = it.onClick,
             )
         }
+        BrowserMenuItem(
+            iconRes = R.drawable.ic_ui_open_in_new,
+            text = stringResource(R.string.browser_open_external),
+            onClick = onOpenInBrowser,
+        )
         BrowserMenuItem(
             iconRes = R.drawable.ic_ui_certificate,
             text = stringResource(R.string.browser_change_certificate),
@@ -317,9 +325,10 @@ internal fun BrowserOverflowMenu(
 private fun BrowserMenuItem(
     @DrawableRes iconRes: Int,
     text: String,
-    onClick: () -> Unit,
+    onClick: (() -> Unit)?,
     contentColor: Color = JuntaInk,
 ) {
+    if (onClick == null) return
     DropdownMenuItem(
         text = {
             Text(

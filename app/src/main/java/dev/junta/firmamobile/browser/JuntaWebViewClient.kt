@@ -353,10 +353,7 @@ class JuntaWebViewClient @Suppress("LongParameterList") constructor(
                 val authorized = reserved.grant.authorized
                 logger.recordPortalCallback("client-auth-target-authorized", authorized.target.host.orEmpty())
                 val eligible = isLive(authorized) && isCurrentWebView(view)
-                if (grantDispatch.take(reserved) != null && eligible) {
-                    onClientAuthTarget(authorized, reserved.epoch)
-                }
-                return true
+                return grantLifecycle.deliverObserved(reserved, eligible, onClientAuthTarget)
             }
             clientAuthAuthorizer?.declineReason(currentProfileId, targetUrl)?.let { reason ->
                 logger.recordPortalCallback("client-auth-decline-$reason", Uri.parse(targetUrl).host.orEmpty())
@@ -752,6 +749,29 @@ private class ClientAuthGrantLifecycle(
     private val dispatch: ClientAuthObservationGuard.Dispatch<PendingInPlaceClientAuth>,
     private val redirect: AtomicReference<MainFrameRequest?>,
 ) {
+    fun deliverObserved(
+        reserved: ReservedGrant,
+        eligible: Boolean,
+        onTarget: (AuthorizedClientAuthTarget, Long) -> Unit,
+    ): Boolean {
+        val owner = reserved.grant.owner as? TrustedJuntaWebView
+        if (eligible && owner?.thirdPartyCookies?.sessionEnabled == true) {
+            // Retire the exact dispatch reservation and publish its same identity atomically.
+            var transferred = false
+            guard.revokeSelected {
+                dispatch.take(reserved)?.let {
+                    pending.set(it)
+                    transferred = true
+                }
+            }
+            return !transferred
+        }
+        if (dispatch.take(reserved) != null && eligible) {
+            onTarget(reserved.grant.authorized, reserved.epoch)
+        }
+        return true
+    }
+
     // Called only inside ifCurrent, including the authorizer's consume transaction.
     fun publish(
         view: WebView,

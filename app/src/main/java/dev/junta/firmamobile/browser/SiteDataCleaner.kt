@@ -104,24 +104,12 @@ class SiteDataCleaner(
         return try {
             // deleteBrowsingDataForSite includes sibling origins. Legacy Web SQL is scoped but incomplete.
             webStorage.deleteOrigin(site.serializedOrigin)
-            if (expireSessionCookies && capabilities.getCookieInfo) expireKnownSessionCookies(site)
+            if (expireSessionCookies && capabilities.getCookieInfo) {
+                expireKnownSessionCookies(cookieStore, site, ::expirationHeader)
+            }
             SiteClearResult.WEB_STORAGE_CLEARED_COOKIE_CLEAR_UNAVAILABLE
         } catch (_: Exception) {
             SiteClearResult.FAILED
-        }
-    }
-
-    private fun expireKnownSessionCookies(site: NormalizedSite) {
-        try {
-            val url = site.url.toASCIIString()
-            val cookies = cookieStore.getCookieInfo(url).orEmpty()
-            val headers = cookies.mapNotNull { expirationHeader(it, site.origin.host) }
-            if (headers.isNotEmpty()) {
-                headers.forEach { cookieStore.setCookie(url, it) }
-                cookieStore.flush()
-            }
-        } catch (_: Exception) {
-            // Only best effort. Enumeration is for one URL; even a successful flush is still partial.
         }
     }
 
@@ -131,13 +119,7 @@ class SiteDataCleaner(
         clearAllSessionCookies: Boolean = false,
         callback: (SiteClearResult) -> Unit,
     ) {
-        val targets = profileSessionTargets(profile)
-        var result = SiteClearResult.WEB_STORAGE_CLEARED_COOKIE_CLEAR_UNAVAILABLE
-        for (target in targets) {
-            if (clearSessionOrigin(target, capabilities) == SiteClearResult.FAILED) {
-                result = SiteClearResult.FAILED
-            }
-        }
+        val result = clearProfileTargets(profile) { clearSessionOrigin(it, capabilities) }
         if (!clearAllSessionCookies) {
             callback(result)
             return
@@ -154,6 +136,40 @@ class SiteDataCleaner(
         }
     }
 
+    /** The transaction watchdog can report failure without releasing its exclusion lease. */
+    internal fun clearProfileSessionInTransaction(
+        profile: SiteProfile,
+        capabilities: WebViewProfileCapabilities,
+        callback: (SiteClearResult) -> Unit,
+    ) {
+        val result = clearProfileTargets(profile) { clearSessionOrigin(it, capabilities) }
+        val completed = AtomicBoolean()
+        try {
+            cookieStore.removeSessionCookies {
+                if (completed.compareAndSet(false, true)) {
+                    val durable = runCatching { cookieStore.flush() }.isSuccess
+                    callback(if (durable) result else SiteClearResult.FAILED)
+                }
+            }
+        } catch (_: Exception) {
+            if (completed.compareAndSet(false, true)) callback(SiteClearResult.FAILED)
+        }
+    }
+
+    /** Explicit compatibility consent covers the whole shared cookie jar, not WebStorage. */
+    internal fun clearCompatibilityCookies(callback: (Boolean) -> Unit) {
+        // The owning cookie transaction reports its watchdog timeout without
+        // releasing the generation: the platform may still mutate the jar.
+        val completed = AtomicBoolean()
+        try {
+            cookieStore.removeAllCookies {
+                if (completed.compareAndSet(false, true)) callback(verifyEmptyCookieJar(cookieStore))
+            }
+        } catch (_: Exception) {
+            if (completed.compareAndSet(false, true)) callback(false)
+        }
+    }
+
     /** Existing UI accepts a Boolean: only a provider-confirmed complete clear is true. */
     fun clearAllConfirmed(callback: (Boolean) -> Unit) {
         clearAllWithResult { callback(it == GlobalSiteClearResult.CONFIRMED) }
@@ -163,48 +179,20 @@ class SiteDataCleaner(
         GlobalBrowsingDataCleaner(webStorage, cookieStore, timeoutScheduler).clear(callback)
     }
 
-    internal fun profileSessionTargets(profile: SiteProfile): Set<URI> = buildSet {
-        fun addOrigin(origin: ExactOrigin) {
-            add(URI(origin.serialized + "/"))
-        }
-        fun addUri(uri: URI) {
-            val host = uri.host ?: return
-            runCatching { ExactOrigin.parse("https://$host") }.getOrNull()?.let(::addOrigin)
-        }
-
-        addUri(profile.startUrl)
-        profile.initiatorOrigins.forEach(::addOrigin)
-        profile.redirectOrigins.forEach(::addOrigin)
-        profile.trustedBrowseOrigins.forEach(::addOrigin)
-        profile.endpoints.values.forEach { addUri(it.url) }
-        profile.clientAuthPolicy?.let { policy ->
-            policy.requestOrigins.forEach(::addOrigin)
-            policy.sourceUrls.forEach(::addUri)
-            policy.sourceBase64UrlConstraints.values.forEach { addOrigin(it.origin) }
-            policy.requestContinuationUrlConstraints.forEach { addOrigin(it.origin) }
-            policy.returnUrlConstraints.forEach { addOrigin(it.origin) }
+    /** Called under the compatibility generation after its verified cookie purge.
+     * Its watchdog reports a timeout while retaining network exclusion until the real callback.
+     */
+    internal fun clearAfterCompatibilityPurge(callback: (Boolean) -> Unit) {
+        try {
+            if (!webStorage.deleteBrowsingDataIfSupported { callback(true) }) {
+                webStorage.deleteAllData()
+                // Legacy storage deletion cannot confirm the whole browsing-data scope.
+                callback(false)
+            }
+        } catch (_: Exception) {
+            callback(false)
         }
     }
-
-    private fun normalize(uri: URI, allowNonDefaultPort: Boolean): NormalizedSite? = runCatching {
-        require(!uri.isOpaque && uri.scheme == HTTPS && uri.userInfo == null)
-        val host = requireNotNull(uri.host)
-        val effectivePort = if (uri.port == -1) HTTPS_PORT else uri.port
-        require(effectivePort in MIN_PORT..MAX_PORT)
-        require(allowNonDefaultPort || effectivePort == HTTPS_PORT)
-        require(uri.rawAuthority == if (uri.port == -1) host else "$host:${uri.port}")
-        require(uri.rawPath == null || uri.rawPath.startsWith('/'))
-        val origin = ExactOrigin.parse("https://$host")
-        // ExactOrigin remains a default-port trust model; storage is keyed by the actual port.
-        val serializedOrigin = if (effectivePort == HTTPS_PORT) {
-            origin.serialized
-        } else {
-            "${origin.serialized}:$effectivePort"
-        }
-        val path = uri.rawPath?.takeIf(String::isNotEmpty) ?: "/"
-        require(path.length <= MAX_PATH_CHARS && !path.any(Char::isISOControl))
-        NormalizedSite(origin, serializedOrigin, URI(serializedOrigin + path))
-    }.getOrNull()
 
     private fun expirationHeader(raw: String, requestHost: String): String? {
         if (raw.isEmpty() || raw.length > MAX_COOKIE_INFO_CHARS || raw.any(Char::isISOControl)) return null
@@ -261,23 +249,99 @@ class SiteDataCleaner(
         }
     }
 
-    private data class NormalizedSite(
-        val origin: ExactOrigin,
-        val serializedOrigin: String,
-        val url: URI,
-    )
-
     private companion object {
-        const val HTTPS = "https"
-        const val HTTPS_PORT = 443
-        const val MIN_PORT = 1
-        const val MAX_PORT = 65535
         const val MAX_COOKIE_INFO_CHARS = 8192
-        const val MAX_PATH_CHARS = 2048
         const val EXPIRED_AT = "Thu, 01 Jan 1970 00:00:00 GMT"
         val COOKIE_NAME = Regex("[!#$%&'*+.^_`|~0-9A-Za-z-]{1,256}")
     }
 }
+
+private const val HTTPS = "https"
+private const val HTTPS_PORT = 443
+private const val MIN_PORT = 1
+private const val MAX_PORT = 65535
+private const val MAX_PATH_CHARS = 2048
+
+private data class NormalizedSite(
+    val origin: ExactOrigin,
+    val serializedOrigin: String,
+    val url: URI,
+)
+
+private fun clearProfileTargets(
+    profile: SiteProfile,
+    clearSessionOrigin: (URI) -> SiteClearResult,
+): SiteClearResult {
+    val targets = profileSessionTargets(profile)
+    var result = SiteClearResult.WEB_STORAGE_CLEARED_COOKIE_CLEAR_UNAVAILABLE
+    for (target in targets) {
+        if (clearSessionOrigin(target) == SiteClearResult.FAILED) {
+            result = SiteClearResult.FAILED
+        }
+    }
+    return result
+}
+
+private fun expireKnownSessionCookies(
+    cookieStore: WebCookieStore,
+    site: NormalizedSite,
+    expirationHeader: (String, String) -> String?,
+) {
+    try {
+        val url = site.url.toASCIIString()
+        val cookies = cookieStore.getCookieInfo(url).orEmpty()
+        val headers = cookies.mapNotNull { expirationHeader(it, site.origin.host) }
+        if (headers.isNotEmpty()) {
+            headers.forEach { cookieStore.setCookie(url, it) }
+            cookieStore.flush()
+        }
+    } catch (_: Exception) {
+        // Only best effort. Enumeration is for one URL; even a successful flush is still partial.
+    }
+}
+
+private fun verifyEmptyCookieJar(cookieStore: WebCookieStore): Boolean = runCatching {
+    cookieStore.flush()
+    cookieStore.hasCookies() != true
+}.getOrDefault(false)
+
+private fun profileSessionTargets(profile: SiteProfile): Set<URI> = buildSet {
+    fun addOrigin(origin: ExactOrigin) {
+        add(URI(origin.serialized + "/"))
+    }
+    fun addUri(uri: URI) {
+        val host = uri.host ?: return
+        runCatching { ExactOrigin.parse("https://$host") }.getOrNull()?.let(::addOrigin)
+    }
+
+    addUri(profile.startUrl)
+    profile.initiatorOrigins.forEach(::addOrigin)
+    profile.redirectOrigins.forEach(::addOrigin)
+    profile.trustedBrowseOrigins.forEach(::addOrigin)
+    profile.endpoints.values.forEach { addUri(it.url) }
+    profile.clientAuthPolicy?.let { policy ->
+        policy.requestOrigins.forEach(::addOrigin)
+        policy.sourceUrls.forEach(::addUri)
+        policy.sourceBase64UrlConstraints.values.forEach { addOrigin(it.origin) }
+        policy.requestContinuationUrlConstraints.forEach { addOrigin(it.origin) }
+        policy.returnUrlConstraints.forEach { addOrigin(it.origin) }
+    }
+}
+
+private fun normalize(uri: URI, allowNonDefaultPort: Boolean): NormalizedSite? = runCatching {
+    require(!uri.isOpaque && uri.scheme == HTTPS && uri.userInfo == null)
+    val host = requireNotNull(uri.host)
+    val effectivePort = if (uri.port == -1) HTTPS_PORT else uri.port
+    require(effectivePort in MIN_PORT..MAX_PORT)
+    require(allowNonDefaultPort || effectivePort == HTTPS_PORT)
+    require(uri.rawAuthority == if (uri.port == -1) host else "$host:${uri.port}")
+    require(uri.rawPath == null || uri.rawPath.startsWith('/'))
+    val origin = ExactOrigin.parse("https://${requireNotNull(uri.host)}")
+    val path = uri.rawPath?.takeIf(String::isNotEmpty) ?: "/"
+    require(path.length <= MAX_PATH_CHARS && !path.any(Char::isISOControl))
+    val serializedOrigin = if (effectivePort == HTTPS_PORT) origin.serialized else "${origin.serialized}:$effectivePort"
+    NormalizedSite(origin, serializedOrigin, URI(serializedOrigin + path))
+}.getOrNull()
 
 /** A dispatched legacy request is never proof of erasure. Finish once, from the initiating operation. */
 private class GlobalBrowsingDataCleaner(

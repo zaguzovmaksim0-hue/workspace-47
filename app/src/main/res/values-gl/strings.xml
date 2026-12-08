@@ -354,4 +354,14 @@
     <string name="catalog_favorite_add_description">Engadir %1$s a preferidos</string>
     <string name="catalog_favorite_remove_description">Retirar %1$s de preferidos</string>
     <string name="browser_desktop_site">Versión de escritorio</string>
+    <string name="browser_cookie_enable">Permitir cookies doutros sitios</string>
+    <string name="browser_cookie_disable">Desactivar cookies doutros sitios</string>
+    <string name="browser_cookie_consent">Durante esta sesión, o navegador permitirá cookies doutros sitios para facilitar o acceso con Cl@ve ou outros servizos de acceso. Estas cookies tamén poden seguir a túa actividade entre sitios. As xanelas de acceso desta sesión poden usar estas cookies; o uso do certificado segue requirindo confirmación. Ao desactivar a opción, pechar ou borrar a sesión, cambiar de portal ou saír da aplicación sen un retorno autorizado, borraranse todas as cookies da aplicación, incluídas as dos accesos lembrados. Pode que teñas que iniciar sesión de novo noutros portais. Isto non pecha necesariamente as túas sesións en Internet.</string>
+    <string name="browser_cookie_confirm">Permitir durante esta sesión</string>
+    <string name="browser_cookie_cleanup_failed">Non se puido completar o borrado. A navegación está en pausa. Tenta borrar todos os datos do navegador de novo; se falla, reinicia a aplicación.</string>
+    <string name="browser_cookie_clear_site_copy">Desactivaranse as cookies doutros sitios e borraranse todas as cookies da aplicación, incluídas as dos accesos lembrados. Tamén se tentarán borrar os datos do sitio actual. Pode que teñas que iniciar sesión de novo noutros portais.</string>
+    <string name="browser_cookie_enable_failed">Non se puideron permitir as cookies doutros sitios.</string>
+    <string name="browser_cookie_clear_session_copy">Bloquearase o certificado e tentaranse borrar os datos do portal. Se permitiches cookies doutros sitios, borraranse todas as cookies da aplicación, incluídas as dos accesos lembrados. O portal pecharase cando remate o borrado. Isto non pecha necesariamente as túas sesións en Internet.</string>
+    <string name="browser_cookie_retry_guidance">Volve iniciar o acceso co botón do portal. Non volvas enviar un formulario nin un pagamento se non sabes se xa se fixo.</string>
+    <string name="browser_cookie_restart_guidance">Desactiváronse as cookies doutros sitios. Cando remate o borrado, volve ao inicio do portal e inicia o acceso de novo. Non repitas envíos nin pagamentos.</string>
 </resources>

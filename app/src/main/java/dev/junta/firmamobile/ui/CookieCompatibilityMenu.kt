@@ -1,0 +1,77 @@
+package dev.junta.firmamobile.ui
+
+import android.os.Handler
+import androidx.annotation.StringRes
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.res.stringResource
+import dev.junta.firmamobile.R
+import dev.junta.firmamobile.browser.SessionThirdPartyCookies
+import dev.junta.firmamobile.browser.ThirdPartyCookieConsent
+
+internal data class CookieCompatibilityMenu(@StringRes val label: Int, val onClick: () -> Unit)
+
+@Composable
+internal fun rememberCookieCompatibilityMenu(
+    session: SessionThirdPartyCookies?,
+    navigationEpoch: () -> Long,
+    allowed: () -> Boolean,
+): CookieCompatibilityMenu? {
+    var consent by remember(session) { mutableStateOf<ThirdPartyCookieConsent?>(null) }
+    val pending = consent
+    val admitted = allowed()
+    SideEffect { if (!admitted) session?.invalidatePending() }
+    val currentPending = pending?.takeIf { admitted && session?.canConfirm(it, navigationEpoch()) == true }
+    if (session != null && currentPending != null) {
+        CookieCompatibilityDialog(
+            onConfirm = {
+                consent = null
+                if (allowed()) session.confirm(currentPending, navigationEpoch()) else session.invalidatePending()
+            },
+            onDismiss = {
+                consent = null
+                session.reset()
+            },
+        )
+    }
+    return session?.takeIf { it.available && admitted }?.let {
+        CookieCompatibilityMenu(
+            label = if (it.enabled) R.string.browser_cookie_disable else R.string.browser_cookie_enable,
+            onClick = {
+                if (allowed()) {
+                    if (it.enabled) it.reset() else consent = it.request(navigationEpoch())
+                }
+            },
+        )
+    }
+}
+
+@Composable
+private fun CookieCompatibilityDialog(onConfirm: () -> Unit, onDismiss: () -> Unit) {
+    AccessibleConsentDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.browser_cookie_enable)) },
+        text = { Text(stringResource(R.string.browser_cookie_consent)) },
+        confirmButton = {
+            TextButton(onClick = onConfirm, modifier = consentActionModifier()) {
+                Text(stringResource(R.string.browser_cookie_confirm))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss, modifier = consentActionModifier()) {
+                Text(stringResource(R.string.cancel))
+            }
+        },
+    )
+}
+
+/** Preserve the browser's existing completion lease until the shared cookie purge finishes. */
+internal fun Handler.postAfterCookieCleanup(callback: (Boolean) -> Unit) {
+    post { SessionThirdPartyCookies.afterCleanup(callback) }
+}

@@ -354,4 +354,14 @@
     <string name="catalog_favorite_add_description">Add %1$s to favourites</string>
     <string name="catalog_favorite_remove_description">Remove %1$s from favourites</string>
     <string name="browser_desktop_site">Desktop site</string>
+    <string name="browser_cookie_enable">Allow cookies from other sites</string>
+    <string name="browser_cookie_disable">Turn off cookies from other sites</string>
+    <string name="browser_cookie_consent">For this session, the browser will allow cookies from other sites to help you sign in with Cl@ve or other sign-in services. These cookies can also track your activity across sites. Sign-in windows in this session can use these cookies; certificate use still requires confirmation. Turning this off, closing or clearing the session, switching portals, or leaving the app without an authorized return deletes all app cookies, including remembered sign-ins. You may need to sign in again to other portals. This does not necessarily sign you out online.</string>
+    <string name="browser_cookie_confirm">Allow for this session</string>
+    <string name="browser_cookie_cleanup_failed">Cookie deletion could not finish. Browsing is paused. Try deleting all browser data again; if it still fails, restart the app.</string>
+    <string name="browser_cookie_clear_site_copy">Cookies from other sites will be turned off and all app cookies will be deleted, including remembered sign-ins. The app will also try to delete data for this site. You may need to sign in again to other portals.</string>
+    <string name="browser_cookie_enable_failed">Cookies from other sites could not be allowed.</string>
+    <string name="browser_cookie_clear_session_copy">Your certificate will be locked and the app will try to delete portal data. If you allowed cookies from other sites, all app cookies, including remembered sign-ins, will be deleted. The portal closes after cleanup finishes. This does not necessarily sign you out online.</string>
+    <string name="browser_cookie_retry_guidance">Start signing in again using the button on the portal. Do not resubmit a form or payment if you are unsure whether it went through.</string>
+    <string name="browser_cookie_restart_guidance">Cookies from other sites were turned off. When deletion finishes, return to the start of the portal and sign in again. Do not repeat submissions or payments.</string>
 </resources>

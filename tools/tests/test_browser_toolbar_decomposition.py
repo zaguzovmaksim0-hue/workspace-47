@@ -10,9 +10,10 @@ ROOT = Path(__file__).resolve().parents[2]
 SOURCE = ROOT / "app/src/main/java/dev/junta/firmamobile/ui/BrowserChromeComponents.kt"
 BASELINE = ROOT / "config/detekt/baseline.xml"
 # Byte contracts were pinned to accepted main 54bf22e51225622ba4b9252cd781f8168958b8b3 and re-pinned
-# for the 0.2.18 visual refresh and session desktop mode toolbar slot.
+# for the 0.2.18 visual refresh, session desktop mode, cookie compatibility toolbar slots,
+# and nullable external-action rendering (no menu item when the callback is absent).
 PREFIX_SHA256 = "9142f120641ff4c526a8b7aa30ef8feb3e57d01e05eb86ac3d68f20b26e00535"
-SUFFIX_SHA256 = "c0b7c1cd4d2093e626bc76827f914b630e858ffea1b57d649254cd59e596bf3a"
+SUFFIX_SHA256 = "1089874a3cff40387e166432fd7ad1991d4e78ae3455160a1ef5d0dc7f3e8f82"
 TOOLBAR_BASELINE_IDS_SHA256 = "9ca0193c52e0b4cf91c6d0be793d7f0df36f816a068a0abcb6c00261f6a0d06a"
 OWNER = "IndustrialBrowserTopBar"
 HELPERS = ("browserToolbarSurface", "browserToolbarControls")
@@ -32,6 +33,7 @@ EXPECTED_SIGNATURE = """internal fun IndustrialBrowserTopBar(
     onToggleDesktopSite: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
     windowInsets: WindowInsets = WindowInsets(0, 0, 0, 0),
+    cookieMenu: CookieCompatibilityMenu? = null,
 )"""
 REQUIRED_MENU_ACTIONS = (
     "onChangeCertificate", "onLockCertificate", "onClearCurrentSiteRequested",
@@ -176,7 +178,7 @@ class BrowserToolbarDecompositionTest(unittest.TestCase):
                 self.assertEqual(self.owner.count(name + "()"), 1)
         self.assertEqual(set(args), set(REQUIRED_MENU_ACTIONS) | {
             "onShowSiteInformation", "onOpenInBrowser", "desktopSite", "onToggleDesktopSite",
-            "expanded", "onDismissRequest",
+            "expanded", "onDismissRequest", "cookieMenu",
         })
 
     def test_null_optional_items_are_not_replaced_with_no_op_callbacks(self) -> None:
@@ -187,6 +189,32 @@ class BrowserToolbarDecompositionTest(unittest.TestCase):
                          "onOpenInBrowser?.let{open->{menuExpanded=false;open()}}")
         self.assertEqual(args["onToggleDesktopSite"],
                          "onToggleDesktopSite?.let{toggle->{menuExpanded=false;toggle()}}")
+
+        self.assertEqual(args["cookieMenu"],
+                         "cookieMenu?.let{it.copy(onClick={menuExpanded=false;it.onClick()})}")
+        _, overflow = function_parts(self.source, "BrowserOverflowMenu")
+        self.assertIn(compact("""cookieMenu?.let {
+            BrowserMenuItem(
+                iconRes = R.drawable.ic_ui_lock,
+                text = stringResource(it.label),
+                onClick = it.onClick,
+            )
+        }"""), compact(overflow))
+
+    def test_external_action_keeps_order_and_is_absent_without_callback(self) -> None:
+        _, overflow = function_parts(self.source, "BrowserOverflowMenu")
+        _, item = function_parts(self.source, "BrowserMenuItem")
+        external = compact("""BrowserMenuItem(
+            iconRes = R.drawable.ic_ui_open_in_new,
+            text = stringResource(R.string.browser_open_external),
+            onClick = onOpenInBrowser,
+        )""")
+        self.assertEqual(compact(overflow).count(external), 1)
+        self.assertLess(compact(overflow).index("cookieMenu?.let"), compact(overflow).index(external))
+        self.assertLess(compact(overflow).index(external),
+                        compact(overflow).index("R.string.browser_change_certificate"))
+        self.assertTrue(compact(item).startswith("if(onClick==null)returnDropdownMenuItem("))
+        self.assertEqual(call_arguments(item, "DropdownMenuItem")["onClick"], "onClick")
 
     def test_surface_insets_colors_height_and_separator_order_are_preserved(self) -> None:
         _, body = function_parts(self.source, "browserToolbarSurface")
