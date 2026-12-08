@@ -8,6 +8,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
@@ -42,7 +43,9 @@ internal fun verificationJournalDialog(controller: VerificationJournalController
         icon = { JuntaIconBubble(iconRes = R.drawable.ic_ui_history, tone = JuntaTone.VIOLET) },
         title = { Text(stringResource(R.string.verification_journal_title), textAlign = TextAlign.Center) },
         text = {
-            verificationJournalContent(state, onExport = { controller.beginExport() }, onClear = controller::clear)
+            key(controller) {
+                verificationJournalContent(state, onExport = { controller.beginExport() }, onClear = controller::clear)
+            }
         },
         confirmButton = {
             TextButton(

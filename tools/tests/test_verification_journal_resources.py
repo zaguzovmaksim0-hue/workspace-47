@@ -11,6 +11,8 @@ KEYS = {
     "empty", "clear", "export", "close", "kind_verify", "completed",
     "cancelled", "failed", "row", "choosing", "writing", "exported",
     "export_cancelled", "export_failed",
+    "filter_all", "filter_completed", "filter_cancelled", "filter_failed",
+    "count", "filter_empty", "show_all", "clear_warning", "clear_confirm", "clear_cancel",
 }
 
 
@@ -25,6 +27,9 @@ class VerificationJournalResourcesTest(unittest.TestCase):
                 self.assertEqual({f"verification_journal_{key}" for key in KEYS}, {node.get("name") for node in nodes})
                 self.assertTrue(all(node.tag == "string" and node.text and node.text.strip() for node in nodes))
                 row = next(node.text for node in nodes if node.get("name") == "verification_journal_row")
+                count = next(node.text for node in nodes if node.get("name") == "verification_journal_count")
+                for placeholder in ("%1$d", "%2$d"):
+                    self.assertEqual(1, count.count(placeholder))
                 for placeholder in ("%1$d", "%2$s", "%3$s", "%4$s"):
                     self.assertEqual(1, row.count(placeholder))
 
@@ -42,6 +47,8 @@ class VerificationJournalResourcesTest(unittest.TestCase):
         self.assertIn("partial", text["verification_journal_provider_warning"].lower())
         self.assertIn("already written", text["verification_journal_provider_warning"].lower())
         self.assertIn("partial", text["verification_journal_export_failed"].lower())
+        self.assertIn("entire journal", text["verification_journal_export"].lower())
+        self.assertIn("already exported copies will remain", text["verification_journal_clear_warning"].lower())
 
 
 if __name__ == "__main__":

@@ -13,7 +13,7 @@ internal data class VerificationJournalState(
     val exportTicket: JournalExportTicket? = null,
 ) {
     val canClear: Boolean
-        get() = exportStatus != JournalExportStatus.WRITING
+        get() = snapshot.entries.isNotEmpty() && exportStatus != JournalExportStatus.WRITING
 
     val canExport: Boolean
         get() = exportStatus != JournalExportStatus.CHOOSING && exportStatus != JournalExportStatus.WRITING

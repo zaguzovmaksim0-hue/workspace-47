@@ -4,8 +4,12 @@ import android.content.Context
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsEnabled
-import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -52,12 +56,15 @@ class VerificationJournalDialogTest {
         rule.onNodeWithText(context.getString(R.string.verification_journal_integrity)).performScrollTo().assertExists()
         rule.onNodeWithText(context.getString(R.string.verification_journal_copies)).performScrollTo().assertExists()
         rule.onNodeWithText(context.getString(R.string.verification_journal_provider_warning)).performScrollTo().assertExists()
-        for (label in listOf(
+        for ((index, label) in listOf(
             R.string.verification_journal_completed,
             R.string.verification_journal_cancelled,
             R.string.verification_journal_failed,
-        )) {
-            rule.onNodeWithText(context.getString(label), substring = true).performScrollTo().assertExists()
+        ).withIndex()) {
+            rule.onNode(
+                hasText(context.getString(label), substring = true) and
+                    hasAnyAncestor(hasTestTag("verification-journal-row-${index + 1}")),
+            ).performScrollTo().assertExists()
         }
         rule.onNodeWithTag("verification-journal-export").performScrollTo()
             .assertHasClickAction().assertHeightIsAtLeast(48.dp)
@@ -65,7 +72,17 @@ class VerificationJournalDialogTest {
         assertEquals(3, journal.snapshot().entries.size)
         rule.onNodeWithTag("verification-journal-clear").performScrollTo()
             .assertHasClickAction().assertHeightIsAtLeast(48.dp).performClick()
+        assertEquals(3, journal.snapshot().entries.size)
+        rule.onNodeWithText(context.getString(R.string.verification_journal_clear_warning)).performScrollTo().assertExists()
+        rule.onNodeWithTag("verification-journal-clear-cancel").performScrollTo().performClick()
+        assertEquals(3, journal.snapshot().entries.size)
+        rule.onNodeWithTag("verification-journal-clear-confirmation").assertDoesNotExist()
+        rule.onNodeWithTag("verification-journal-filter-FAILED").performScrollTo().performClick()
+        rule.onNodeWithTag("verification-journal-clear").performScrollTo().performClick()
+        rule.onNodeWithTag("verification-journal-clear-confirm").performScrollTo().performClick()
         rule.onNodeWithText(context.getString(R.string.verification_journal_empty)).performScrollTo().assertExists()
+        rule.onNodeWithTag("verification-journal-filter-ALL").performScrollTo().assertIsSelected()
+        rule.onNodeWithTag("verification-journal-clear").performScrollTo().assertIsNotEnabled()
         rule.onNodeWithTag("verification-journal-row-1").assertDoesNotExist()
         assertTrue(journal.snapshot().entries.isEmpty())
         assertEquals(3, snapshot.entries.size)
@@ -73,14 +90,86 @@ class VerificationJournalDialogTest {
 
     @Test
     fun clearIsDisabledOnlyWhileExportWrites() {
-        val journal = InMemoryOperationJournal()
-        val state = mutableStateOf(VerificationJournalState(journal.snapshot(), JournalExportStatus.WRITING))
-        rule.setContent {
-            JuntaFirmaTheme { verificationJournalContent(state.value, onExport = {}, onClear = {}) }
+        val journal = InMemoryOperationJournal().apply {
+            append(OperationKind.VERIFY, LocalOutcome.COMPLETED, Instant.EPOCH)
         }
-        rule.onNodeWithTag("verification-journal-clear").performScrollTo().assertIsNotEnabled()
+        val state = mutableStateOf(VerificationJournalState(journal.snapshot(), JournalExportStatus.CHOOSING))
+        rule.setContent {
+            JuntaFirmaTheme { verificationJournalContent(state.value, onExport = {}, onClear = { false }) }
+        }
+        rule.onNodeWithTag("verification-journal-clear").performScrollTo().assertIsEnabled()
+        rule.runOnIdle { state.value = state.value.copy(exportStatus = JournalExportStatus.WRITING) }
+        rule.onNodeWithTag("verification-journal-clear").assertIsNotEnabled()
         rule.runOnIdle { state.value = state.value.copy(exportStatus = JournalExportStatus.EXPORTED) }
         rule.onNodeWithTag("verification-journal-clear").assertIsEnabled()
+    }
+
+    @Test
+    fun emptySnapshotDisablesClearForEveryExportStatus() {
+        val state = mutableStateOf(VerificationJournalState(InMemoryOperationJournal().snapshot()))
+        rule.setContent {
+            JuntaFirmaTheme { verificationJournalContent(state.value, onExport = {}, onClear = { false }) }
+        }
+        for (status in JournalExportStatus.entries) {
+            rule.runOnIdle { state.value = state.value.copy(exportStatus = status) }
+            rule.onNodeWithTag("verification-journal-clear").performScrollTo().assertIsNotEnabled()
+            rule.onNodeWithTag("verification-journal-clear-confirmation").assertDoesNotExist()
+        }
+    }
+
+    @Test
+    fun writingDismissesPendingConfirmationAndPreservesFilterEvenAfterExport() {
+        val journal = InMemoryOperationJournal().apply {
+            append(OperationKind.VERIFY, LocalOutcome.FAILED, Instant.EPOCH)
+        }
+        val state = mutableStateOf(VerificationJournalState(journal.snapshot(), JournalExportStatus.CHOOSING))
+        var clearCalls = 0
+        rule.setContent {
+            JuntaFirmaTheme {
+                verificationJournalContent(state.value, onExport = {}, onClear = { clearCalls++; false })
+            }
+        }
+        rule.onNodeWithTag("verification-journal-filter-FAILED").performScrollTo().performClick()
+        rule.onNodeWithTag("verification-journal-clear").performScrollTo().performClick()
+        rule.onNodeWithTag("verification-journal-clear-confirm").performScrollTo().assertIsEnabled()
+        rule.runOnIdle { state.value = state.value.copy(exportStatus = JournalExportStatus.WRITING) }
+        rule.onNodeWithTag("verification-journal-clear-confirmation").assertDoesNotExist()
+        rule.onNodeWithTag("verification-journal-clear").performScrollTo().assertIsNotEnabled()
+        rule.onNodeWithTag("verification-journal-filter-FAILED").performScrollTo().assertIsSelected()
+        rule.runOnIdle { state.value = state.value.copy(exportStatus = JournalExportStatus.EXPORTED) }
+        rule.onNodeWithTag("verification-journal-clear-confirmation").assertDoesNotExist()
+        rule.onNodeWithTag("verification-journal-clear").performScrollTo().performClick()
+        rule.onNodeWithTag("verification-journal-clear-confirm").performScrollTo().performClick()
+        rule.onNodeWithTag("verification-journal-filter-FAILED").performScrollTo().assertIsSelected()
+        assertEquals(1, clearCalls)
+        assertEquals(1, journal.snapshot().entries.size)
+    }
+
+    @Test
+    fun filterCountAndShowAllPreserveTheJournalAndNewestFirstPresentation() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val journal = InMemoryOperationJournal().apply {
+            append(OperationKind.VERIFY, LocalOutcome.COMPLETED, Instant.EPOCH.plusSeconds(10))
+            append(OperationKind.VERIFY, LocalOutcome.FAILED, Instant.EPOCH)
+        }
+        val snapshot = journal.snapshot().entries
+        rule.setContent { JuntaFirmaTheme { verificationJournalDialog(journal, onDismiss = {}) } }
+        val first = rule.onNodeWithTag("verification-journal-row-1").fetchSemanticsNode().positionInRoot.y
+        val second = rule.onNodeWithTag("verification-journal-row-2").fetchSemanticsNode().positionInRoot.y
+        assertTrue(second < first)
+        rule.onNodeWithText(context.getString(R.string.verification_journal_count, 2, 2)).assertExists()
+        rule.onNodeWithTag("verification-journal-filter-COMPLETED").performScrollTo().performClick()
+        rule.onNodeWithTag("verification-journal-row-1").performScrollTo().assertExists()
+        rule.onNodeWithTag("verification-journal-row-2").assertDoesNotExist()
+        rule.onNodeWithText(context.getString(R.string.verification_journal_count, 1, 2)).assertExists()
+        rule.onNodeWithTag("verification-journal-filter-CANCELLED").performScrollTo().performClick()
+        rule.onNodeWithText(context.getString(R.string.verification_journal_count, 0, 2)).assertExists()
+        rule.onNodeWithText(context.getString(R.string.verification_journal_filter_empty)).performScrollTo().assertExists()
+        rule.onNodeWithText(context.getString(R.string.verification_journal_empty)).assertDoesNotExist()
+        rule.onNodeWithTag("verification-journal-show-all").performScrollTo().performClick()
+        rule.onNodeWithTag("verification-journal-filter-ALL").performScrollTo().assertIsSelected()
+        rule.onNodeWithTag("verification-journal-row-2").performScrollTo().assertExists()
+        assertEquals(snapshot, journal.snapshot().entries)
     }
 
     @Test

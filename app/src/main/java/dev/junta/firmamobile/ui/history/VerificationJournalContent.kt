@@ -11,11 +11,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -36,6 +34,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import dev.junta.firmamobile.R
 import dev.junta.firmamobile.history.LocalOutcome
+import dev.junta.firmamobile.history.OperationJournalEntry
 import dev.junta.firmamobile.ui.JuntaFieldShape
 import dev.junta.firmamobile.ui.theme.JuntaHairline
 import dev.junta.firmamobile.ui.theme.JuntaInk
@@ -46,53 +45,75 @@ import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 
 @Composable
-internal fun verificationJournalContent(state: VerificationJournalState, onExport: () -> Unit, onClear: () -> Unit) {
+internal fun verificationJournalContent(state: VerificationJournalState, onExport: () -> Unit, onClear: () -> Boolean) {
+    var filter by remember { mutableStateOf(VerificationJournalFilter.ALL) }
+    // Revoke consent on export changes even if a fast write is not observed by Compose.
+    var confirmingClear by remember(state.canClear, state.exportStatus) { mutableStateOf(false) }
+    val view = remember(state.snapshot, filter) { presentJournal(state.snapshot, filter) }
     Column(
         modifier = Modifier.fillMaxWidth().heightIn(max = 480.dp).verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        journalEntries(state)
+        journalFilters(filter) { filter = it }
+        journalCount(view)
+        journalActions(state, onExport, onClearRequest = { if (state.canClear) confirmingClear = true })
+        if (confirmingClear && state.canClear) {
+            journalClearConfirmation(
+                onCancel = { confirmingClear = false },
+                onConfirm = {
+                    if (confirmingClear && state.canClear) {
+                        confirmingClear = false
+                        if (onClear()) filter = VerificationJournalFilter.ALL
+                    }
+                },
+            )
+        }
+        journalExportStatus(state.exportStatus)
         Text(
             stringResource(R.string.verification_journal_scope),
             color = JuntaMutedInk,
             style = MaterialTheme.typography.bodySmall,
         )
-        journalExportStatusResource(state.exportStatus)?.let { resource ->
-            Text(
-                stringResource(resource),
-                color = JuntaMutedInk,
-                style = MaterialTheme.typography.bodySmall,
-                modifier = Modifier.testTag("verification-journal-export-status")
-                    .semantics { liveRegion = LiveRegionMode.Polite },
-            )
-        }
-        OutlinedButton(
-            onClick = onExport,
-            enabled = state.canExport,
-            shape = JuntaFieldShape,
-            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("verification-journal-export"),
-        ) { Text(stringResource(R.string.verification_journal_export)) }
-        TextButton(
-            onClick = onClear,
-            enabled = state.canClear,
-            colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
-            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("verification-journal-clear"),
-        ) { Text(stringResource(R.string.verification_journal_clear)) }
+        journalEntries(view, onShowAll = { filter = VerificationJournalFilter.ALL })
         journalLimits()
     }
 }
 
 @Composable
-private fun journalEntries(state: VerificationJournalState) {
-    val entries = state.snapshot.entries
-    if (entries.isEmpty()) {
+private fun journalExportStatus(status: JournalExportStatus) {
+    journalExportStatusResource(status)?.let { resource ->
         Text(
-            stringResource(R.string.verification_journal_empty),
+            stringResource(resource),
             color = JuntaMutedInk,
-            style = MaterialTheme.typography.bodyMedium,
+            style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.testTag("verification-journal-export-status")
+                .semantics { liveRegion = LiveRegionMode.Polite },
         )
-        return
     }
+}
+
+@Composable
+private fun journalEntries(view: VerificationJournalView, onShowAll: () -> Unit) {
+    when {
+        view.isJournalEmpty -> journalEmptyMessage(R.string.verification_journal_empty)
+        view.isFilterEmpty -> {
+            journalEmptyMessage(R.string.verification_journal_filter_empty)
+            TextButton(
+                onClick = onShowAll,
+                modifier = Modifier.heightIn(min = 48.dp).testTag("verification-journal-show-all"),
+            ) { Text(stringResource(R.string.verification_journal_show_all)) }
+        }
+        else -> journalRows(view.rows)
+    }
+}
+
+@Composable
+private fun journalEmptyMessage(resource: Int) {
+    Text(stringResource(resource), color = JuntaMutedInk, style = MaterialTheme.typography.bodyMedium)
+}
+
+@Composable
+private fun journalRows(entries: List<OperationJournalEntry>) {
     val locale = LocalConfiguration.current.locales[0]
     val formatter = remember(locale) {
         DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT)
@@ -102,27 +123,32 @@ private fun journalEntries(state: VerificationJournalState) {
     Column(Modifier.fillMaxWidth().border(1.dp, JuntaHairline, JuntaFieldShape)) {
         entries.forEachIndexed { index, entry ->
             if (index > 0) HorizontalDivider(color = JuntaHairline)
-            val outcome = when (entry.outcome) {
-                LocalOutcome.COMPLETED -> R.string.verification_journal_completed
-                LocalOutcome.CANCELLED -> R.string.verification_journal_cancelled
-                LocalOutcome.FAILED -> R.string.verification_journal_failed
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(12.dp).testTag("verification-journal-row-${entry.sequence}"),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                journalOutcomeIcon(entry.outcome)
-                Text(
-                    stringResource(
-                        R.string.verification_journal_row, entry.sequence, formatter.format(entry.occurredAt),
-                        stringResource(R.string.verification_journal_kind_verify), stringResource(outcome),
-                    ),
-                    color = JuntaInk,
-                    style = MaterialTheme.typography.bodySmall,
-                )
-            }
+            journalRow(entry, formatter)
         }
+    }
+}
+
+@Composable
+private fun journalRow(entry: OperationJournalEntry, formatter: DateTimeFormatter) {
+    val outcome = when (entry.outcome) {
+        LocalOutcome.COMPLETED -> R.string.verification_journal_completed
+        LocalOutcome.CANCELLED -> R.string.verification_journal_cancelled
+        LocalOutcome.FAILED -> R.string.verification_journal_failed
+    }
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(12.dp).testTag("verification-journal-row-${entry.sequence}"),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        journalOutcomeIcon(entry.outcome)
+        Text(
+            stringResource(
+                R.string.verification_journal_row, entry.sequence, formatter.format(entry.occurredAt),
+                stringResource(R.string.verification_journal_kind_verify), stringResource(outcome),
+            ),
+            color = JuntaInk,
+            style = MaterialTheme.typography.bodySmall,
+        )
     }
 }
 

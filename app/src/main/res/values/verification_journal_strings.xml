@@ -8,7 +8,7 @@
     <string name="verification_journal_provider_warning">Un fallo del proveedor puede dejar un archivo externo parcial. Cancelar no deshace los bytes ya escritos.</string>
     <string name="verification_journal_empty">Todavía no hay comprobaciones en esta sesión.</string>
     <string name="verification_journal_clear">Borrar diario</string>
-    <string name="verification_journal_export">Exportar diario (JSON)</string>
+    <string name="verification_journal_export">Exportar diario completo (JSON)</string>
     <string name="verification_journal_close">Cerrar</string>
     <string name="verification_journal_kind_verify">Verificación CMS/PDF/XML local</string>
     <string name="verification_journal_completed">Completada (solo integridad local)</string>
@@ -20,4 +20,14 @@
     <string name="verification_journal_exported">Diario exportado.</string>
     <string name="verification_journal_export_cancelled">Exportación cancelada.</string>
     <string name="verification_journal_export_failed">No se pudo exportar. Puede quedar un archivo externo parcial.</string>
+    <string name="verification_journal_filter_all">Todas</string>
+    <string name="verification_journal_filter_completed">Completadas</string>
+    <string name="verification_journal_filter_cancelled">Canceladas</string>
+    <string name="verification_journal_filter_failed">Fallidas</string>
+    <string name="verification_journal_count">%1$d de %2$d comprobaciones</string>
+    <string name="verification_journal_filter_empty">No hay comprobaciones con este resultado.</string>
+    <string name="verification_journal_show_all">Mostrar todas</string>
+    <string name="verification_journal_clear_warning">¿Borrar todas las comprobaciones del diario de esta sesión? Las copias ya exportadas no se borrarán.</string>
+    <string name="verification_journal_clear_confirm">Confirmar borrado</string>
+    <string name="verification_journal_clear_cancel">Cancelar</string>
 </resources>

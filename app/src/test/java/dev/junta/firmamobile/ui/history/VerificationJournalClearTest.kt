@@ -9,6 +9,7 @@ import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -16,6 +17,19 @@ import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class VerificationJournalClearTest {
+    @Test
+    fun emptySnapshotRejectsClearWithoutInvalidatingExportOrErasingUnseenEntries() = runTest {
+        val journal = InMemoryOperationJournal()
+        val owner = VerificationJournalController(journal, this, StandardTestDispatcher(testScheduler))
+        val ticket = owner.beginExport()!!
+        journal.append(OperationKind.VERIFY, LocalOutcome.FAILED, Instant.EPOCH)
+        assertFalse(owner.state.value.canClear)
+        assertFalse(owner.clear())
+        assertEquals(ticket, owner.state.value.exportTicket)
+        assertEquals(1, journal.snapshot().entries.size)
+        owner.close()
+    }
+
     @Test
     fun clearForgetsRetainedEntriesButDoesNotRevokeAnAlreadyIssuedSnapshot() = runTest {
         val journal = InMemoryOperationJournal()
