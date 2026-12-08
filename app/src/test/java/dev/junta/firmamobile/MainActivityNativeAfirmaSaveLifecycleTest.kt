@@ -240,7 +240,11 @@ class MainActivityNativeAfirmaSaveLifecycleTest {
             return ClientAuthGrant(
                 checkNotNull(authorizer.observeTopLevelNavigation(profile, source, target, INITIAL_EPOCH, true)),
                 INITIAL_EPOCH,
+                FIXTURE_CERTIFICATE_FINGERPRINT,
             )
         }
     }
 }
+
+// SHA-256 of bundled fnmt_ac_componentes_informaticos.cer (DER); no key is used by this fixture.
+private const val FIXTURE_CERTIFICATE_FINGERPRINT = "8DhCHwfyDWOiDTaR5aF4q4RZ6+VwwWR7dpBVTvI4dqs="

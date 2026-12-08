@@ -22,7 +22,7 @@ internal data class ClientAuthMaterialPolicy(
     val allowEmptyIssuerList: Boolean = true,
 )
 
-/** Profile constraints can narrow the supported RSA boundary, never widen it. */
+/** Profiles can select RSA or the supported EC family; interactive consent defaults to RSA. */
 internal fun clientCertificateRejection(
     request: ClientCertRequest,
     identity: UnlockedIdentity,
@@ -31,15 +31,21 @@ internal fun clientCertificateRejection(
 ): ClientAuthRequestDiagnostic? {
     val certificate = identity.certificate
     val algorithm = certificate.publicKey.algorithm.uppercase(Locale.ROOT)
-    val allowed = policy.allowedKeyAlgorithms.intersect(WEBVIEW_CLIENT_AUTH_KEY_ALGORITHMS)
+    val allowed = policy.allowedKeyAlgorithms.intersect(setOf("RSA", "EC"))
     return when {
         algorithm !in allowed -> ClientAuthRequestDiagnostic.REJECTED_ALGORITHM
-        policy.requireOfferedKeyTypeMatch && !hasSupportedClientAuthKeyType(request) ->
+        policy.requireOfferedKeyTypeMatch && !offeredKeyTypeMatches(request, algorithm) ->
             ClientAuthRequestDiagnostic.REJECTED_KEY_TYPE
         else -> certificateUsageRejection(certificate, policy, clock)
             ?: issuerRejection(request, identity, policy.allowEmptyIssuerList)
     }
 }
+
+private fun offeredKeyTypeMatches(request: ClientCertRequest, algorithm: String): Boolean =
+    request.keyTypes.orEmpty().any { type ->
+        val normalized = type.uppercase(Locale.ROOT)
+        normalized == algorithm || (algorithm == "EC" && normalized == "ECDSA")
+    }
 
 private fun certificateUsageRejection(
     certificate: X509Certificate,

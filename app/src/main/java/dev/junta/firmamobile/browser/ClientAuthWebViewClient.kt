@@ -12,6 +12,9 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import dev.junta.firmamobile.certificate.UnlockedIdentity
+import dev.junta.firmamobile.certificate.certificateSelectionFingerprint
+import dev.junta.firmamobile.certificate.keyMatchAlgorithm
+import dev.junta.firmamobile.certificate.matchesCertificateFingerprint
 import dev.junta.firmamobile.profile.ExactOrigin
 import dev.junta.firmamobile.profile.matchesRequestContinuationUrl
 import dev.junta.firmamobile.profile.matchesReturnUrl
@@ -27,6 +30,7 @@ import java.util.concurrent.atomic.AtomicReference
 internal data class ClientAuthGrant(
     val authorized: AuthorizedClientAuthTarget,
     val navigationEpoch: Long,
+    val expectedCertificateFingerprint: String,
 )
 
 internal enum class ClientAuthRequestDiagnostic(val stage: String) {
@@ -34,6 +38,7 @@ internal enum class ClientAuthRequestDiagnostic(val stage: String) {
     PROCEEDED("client-cert-proceeded"),
     REJECTED_TERMINAL("client-cert-rejected-terminal"),
     REJECTED_NO_IDENTITY("client-cert-rejected-no-identity"),
+    REJECTED_CERTIFICATE_MISMATCH("client-cert-rejected-certificate-mismatch"),
     REJECTED_EPOCH_TTL("client-cert-rejected-epoch-ttl"),
     REJECTED_HOST_PORT("client-cert-rejected-host-port"),
     REJECTED_ALGORITHM("client-cert-rejected-algorithm"),
@@ -73,7 +78,7 @@ internal class ClientAuthRequestHandler(
             onDiagnostic(ClientAuthRequestDiagnostic.REJECTED_TERMINAL)
             return
         }
-        val identity = identityProvider()
+        val identity = runCatching(identityProvider).getOrNull()
         if (identity == null) {
             request.ignore()
             onDiagnostic(ClientAuthRequestDiagnostic.REJECTED_NO_IDENTITY)
@@ -91,9 +96,13 @@ internal class ClientAuthRequestHandler(
         try {
             val chain = identity.chain.ifEmpty { listOf(identity.certificate) }.toTypedArray()
             identity.withPrivateKey { privateKey ->
-                check(privateKey.algorithm.equals(identity.certificate.publicKey.algorithm, ignoreCase = true))
+                check(keyMatchAlgorithm(privateKey, identity.certificate) != null)
                 synchronized(decisionLock) {
-                    if (!abandoned) {
+                    val liveGrant = !abandoned && currentNavigationEpoch() == grant.navigationEpoch &&
+                        !grant.authorized.isExpiredOrInvalid(monotonicNanos())
+                    val sameIdentity = liveGrant &&
+                        matchesCertificateFingerprint(identityProvider(), grant.expectedCertificateFingerprint)
+                    if (sameIdentity) {
                         proceeded = true
                         request.proceed(privateKey, chain)
                         this.proceeded.set(true)
@@ -104,7 +113,7 @@ internal class ClientAuthRequestHandler(
                 onDiagnostic(ClientAuthRequestDiagnostic.PROCEEDED)
             } else {
                 request.ignore()
-                onDiagnostic(ClientAuthRequestDiagnostic.REJECTED_TERMINAL)
+                onDiagnostic(ClientAuthRequestDiagnostic.REJECTED_CERTIFICATE_MISMATCH)
                 clearPreferencesOnce()
             }
         } catch (_: Exception) {
@@ -115,6 +124,14 @@ internal class ClientAuthRequestHandler(
     }
 
     fun hasProceeded(): Boolean = proceeded.get()
+
+    val expectedCertificateFingerprint: String get() = grant.expectedCertificateFingerprint
+
+    /** A dedicated download must never bind a new leaf before its first credential read. */
+    fun identityForDownload(): UnlockedIdentity? =
+        runCatching(identityProvider).getOrNull()?.takeIf {
+            hasProceeded() && matchesCertificateFingerprint(it, expectedCertificateFingerprint)
+        }
 
     fun isAuthFlowUrl(rawUrl: String): Boolean {
         if (!hasProceeded()) return false
@@ -160,6 +177,9 @@ internal class ClientAuthRequestHandler(
     ): ClientAuthValidation {
         if (currentNavigationEpoch() != navigationEpoch || authorized.isExpiredOrInvalid(nowNanos)) {
             return ClientAuthValidation(false, ClientAuthRequestDiagnostic.REJECTED_EPOCH_TTL)
+        }
+        if (certificateSelectionFingerprint(identity) != expectedCertificateFingerprint) {
+            return ClientAuthValidation(false, ClientAuthRequestDiagnostic.REJECTED_CERTIFICATE_MISMATCH)
         }
         val targetPort = if (authorized.target.port == -1) 443 else authorized.target.port
         if (!request.host.equals(authorized.target.host, ignoreCase = true) ||

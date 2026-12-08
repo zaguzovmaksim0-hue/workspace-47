@@ -74,11 +74,12 @@ class JuntaWebViewClient @Suppress("LongParameterList") constructor(
     private val activeProfileId: () -> ProfileId? = { null },
     private val currentNavigationEpoch: () -> Long = { 0L },
     private val onClientAuthTarget: (AuthorizedClientAuthTarget, Long) -> Unit = { _, _ -> },
-    private val onPreconfirmedClientAuthNetworkTimeout: (AuthorizedClientAuthTarget, Long) -> Boolean =
-        { _, _ -> false },
-    private val onInPlaceClientAuthChallenge: (AuthorizedClientAuthTarget, ClientCertRequest, Long) -> Unit =
-        { _, request, _ -> request.ignore() },
-    private val resolveConfirmedClientAuthContinuationUrl: (String) -> AuthorizedClientAuthTarget? = { null },
+    private val onPreconfirmedClientAuthNetworkTimeout: (AuthorizedClientAuthTarget, Long, String) -> Boolean =
+        { _, _, _ -> false },
+    private val onInPlaceClientAuthChallenge: (AuthorizedClientAuthTarget, ClientCertRequest, Long, String?) -> Unit =
+        { _, request, _, _ -> request.ignore() },
+    private val resolveConfirmedClientAuthContinuationUrl:
+        (String) -> Pair<AuthorizedClientAuthTarget, String>? = { null },
     private val isConfirmedClientAuthReturnUrl: (String) -> Boolean = { false },
     private val onInteractiveClientAuthChallenge: (WebView, ClientCertRequest) -> Unit = { _, request -> request.ignore() },
     private val onInteractiveClientAuthSslError: (WebView, String?) -> Unit = { _, _ -> },
@@ -226,7 +227,7 @@ class JuntaWebViewClient @Suppress("LongParameterList") constructor(
         recordVeaAuthReturnDiagnostic(logger, targetUrl)
         val continuation = resolveConfirmedClientAuthContinuationUrl(targetUrl)
         return when {
-            continuation != null && isLive(continuation) ->
+            continuation != null && isLive(continuation.first) ->
                 publishAndAllow(view, checkNotNull(request.observation), continuation, targetUrl, method)
             isConfirmedClientAuthReturnUrl(targetUrl) -> {
                 logAllowed(targetUrl, method)
@@ -239,12 +240,12 @@ class JuntaWebViewClient @Suppress("LongParameterList") constructor(
     private fun publishAndAllow(
         view: WebView,
         observation: ClientAuthObservationGuard.Snapshot,
-        authorized: AuthorizedClientAuthTarget,
+        continuation: Pair<AuthorizedClientAuthTarget, String>,
         targetUrl: String,
         method: String,
     ): Boolean {
         val published = authObservation.ifCurrent(observation) {
-            grantLifecycle.publish(view, observation, authorized)
+            grantLifecycle.publish(view, observation, continuation.first, continuation.second)
         } != null
         if (published) logAllowed(targetUrl, method)
         return !published
@@ -318,7 +319,9 @@ class JuntaWebViewClient @Suppress("LongParameterList") constructor(
         val previous = pendingInPlaceClientAuth.get()
         val consumed = preconfirmedInPlaceSource.compareAndSet(preconfirmed, null) &&
             pendingInPlaceClientAuth.compareAndSet(
-                previous, PendingInPlaceClientAuth(view, refreshed, observation.epoch, true),
+                previous, PendingInPlaceClientAuth(
+                    view, refreshed, observation.epoch, preconfirmed.expectedCertificateFingerprint, true,
+                ),
             )
         if (consumed) grantDispatch.clear()
         consumed
@@ -450,6 +453,7 @@ class JuntaWebViewClient @Suppress("LongParameterList") constructor(
     internal fun armConfirmedInPlaceClientAuth(
         authorized: AuthorizedClientAuthTarget,
         navigationEpoch: Long,
+        expectedCertificateFingerprint: String,
     ): Boolean {
         val observation = authObservation.begin()
         val eligiblePolicy = authorized.policy.transitionMode in CONFIRMED_IN_PLACE_TRANSITIONS &&
@@ -463,7 +467,7 @@ class JuntaWebViewClient @Suppress("LongParameterList") constructor(
             lastMainFrameRequest.set(null)
             clientAuthAuthorizer?.invalidate()
             preconfirmedInPlaceSource.set(
-                PreconfirmedInPlaceSource(authorized, navigationEpoch, sourceObserved = false),
+                PreconfirmedInPlaceSource(authorized, navigationEpoch, false, expectedCertificateFingerprint),
             )
             true
         } == true
@@ -486,7 +490,8 @@ class JuntaWebViewClient @Suppress("LongParameterList") constructor(
             logger.recordPortalCallback(stage = fallbackStage, host = request.host)
             onInteractiveClientAuthChallenge(view, request)
         } else {
-            onInPlaceClientAuthChallenge(checkNotNull(pending).authorized, request, claimed.entry.epoch)
+            val grant = checkNotNull(pending)
+            onInPlaceClientAuthChallenge(grant.authorized, request, claimed.entry.epoch, grant.confirmedFingerprint)
         }
     }
 
@@ -653,7 +658,9 @@ class JuntaWebViewClient @Suppress("LongParameterList") constructor(
         ) {
             val handled = isCurrentWebView(view) && authObservation.isCurrent(observation) &&
                 runCatching {
-                    onPreconfirmedClientAuthNetworkTimeout(pending.authorized, observation.epoch)
+                    onPreconfirmedClientAuthNetworkTimeout(
+                        pending.authorized, observation.epoch, checkNotNull(pending.confirmedFingerprint),
+                    )
                 }.getOrDefault(false)
             if (handled) {
                 logger.recordPortalCallback(
@@ -750,13 +757,15 @@ private class ClientAuthGrantLifecycle(
         view: WebView,
         observation: ClientAuthObservationGuard.Snapshot,
         authorized: AuthorizedClientAuthTarget,
+        fingerprint: String? = null,
     ) {
         // An identical continuation can be reported again while the TLS callback
         // is claiming it. Preserve its identity instead of publishing a replay.
         val existing = dispatch.selected() ?: pending.get()
-        if (existing?.matchesPublication(view, authorized, observation.epoch) != true) {
+        if (existing?.matchesPublication(view, authorized, observation.epoch) != true ||
+            (fingerprint != null && existing?.confirmedFingerprint != fingerprint)) {
             dispatch.clear()
-            pending.set(PendingInPlaceClientAuth(view, authorized, observation.epoch))
+            pending.set(PendingInPlaceClientAuth(view, authorized, observation.epoch, fingerprint))
         }
     }
 
@@ -844,6 +853,7 @@ private data class PreconfirmedInPlaceSource(
     val authorized: AuthorizedClientAuthTarget,
     val navigationEpoch: Long,
     val sourceObserved: Boolean,
+    val expectedCertificateFingerprint: String,
     val armToken: Any = Any(),
 )
 
@@ -853,6 +863,7 @@ private data class PendingInPlaceClientAuth(
     val owner: WebView,
     val authorized: AuthorizedClientAuthTarget,
     val navigationEpoch: Long,
+    val confirmedFingerprint: String? = null,
     val wasPreconfirmedByUser: Boolean = false,
     val identity: ClientAuthGrantIdentity = ClientAuthGrantIdentity(),
 ) {

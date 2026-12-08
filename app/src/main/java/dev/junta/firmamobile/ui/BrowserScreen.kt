@@ -131,6 +131,8 @@ import dev.junta.firmamobile.browser.WebMessageBridgeAttachment
 import dev.junta.firmamobile.browser.WebViewProfileCapabilities
 import dev.junta.firmamobile.network.JuntaOriginPolicy
 import dev.junta.firmamobile.certificate.UnlockedIdentity
+import dev.junta.firmamobile.certificate.certificateSelectionFingerprint
+import dev.junta.firmamobile.certificate.matchesCertificateFingerprint
 import dev.junta.firmamobile.profile.BuiltInSiteProfiles
 import dev.junta.firmamobile.profile.ClientAuthPolicy
 import dev.junta.firmamobile.profile.ClientAuthTransitionMode
@@ -242,9 +244,6 @@ fun BrowserScreen(
     val dedicatedClientRef = remember { AtomicReference<ClientAuthWebViewClient?>() }
     val dedicatedWebViewRef = remember { AtomicReference<TrustedJuntaWebView?>() }
     val inPlaceClientAuthHandlerRef = remember { AtomicReference<ClientAuthRequestHandler?>() }
-    val preconfirmedInPlaceClientAuthRef = remember {
-        AtomicReference<AuthorizedClientAuthTarget?>()
-    }
     val pendingNormalUrl = remember { AtomicReference<String?>() }
     val pendingClientAuthPostBody = remember { AtomicReference<ByteArray?>() }
     val navigationEpoch = remember { mutableLongStateOf(0L) }
@@ -793,7 +792,6 @@ fun BrowserScreen(
 
     fun clearHiddenClientAuth() {
         synchronized(dedicatedOwnerEpoch) {
-            preconfirmedInPlaceClientAuthRef.set(null)
             val client = normalClientRef.get()
             if (client != null) client.clearPendingClientAuth() else clientAuthAuthorizer.invalidate()
         }
@@ -853,7 +851,7 @@ fun BrowserScreen(
             reply.failure(dev.junta.firmamobile.signing.SigningErrorCode.PROTOCOL_FAILED)
             return
         }
-        val identity = clientCertificateIdentityProvider()
+        val identity = currentIdentityProvider()
         if (identity == null) {
             reply.failure(dev.junta.firmamobile.signing.SigningErrorCode.CERTIFICATE_LOCKED)
             return
@@ -913,6 +911,7 @@ fun BrowserScreen(
     }
 
     fun recoverClientAuthPreparationFailure(requestAnotherClear: Boolean) {
+        clearHiddenClientAuth()
         carneJovenPreTlsRetryController.reset()
         cancelClientAuthClearCallback()
         pendingClientAuthPostBody.getAndSet(null)?.fill(0)
@@ -961,6 +960,7 @@ fun BrowserScreen(
 
     fun beginConfirmedInPlaceClientAuthPreparation(
         authorized: AuthorizedClientAuthTarget,
+        expectedFingerprint: String,
     ) {
         cancelClientAuthClearCallback()
         val webView = webViewRef.get()
@@ -985,16 +985,17 @@ fun BrowserScreen(
                 when (result) {
                     ClientCertPreferenceClearResult.CLEARED -> {
                         val stillOwned = isTopOwner(webView) && normalClientRef.get() === client
-                        if (!stillOwned ||
-                            authorized.profileId != effectiveTopLevelProfileId ||
-                            expectedEpoch != navigationEpoch.longValue ||
-                            authorized.isExpiredOrInvalid() ||
-                            !client.armConfirmedInPlaceClientAuth(authorized, navigationEpoch.longValue)
+                        val stillCurrent = authorized.profileId == effectiveTopLevelProfileId &&
+                            expectedEpoch == navigationEpoch.longValue && !authorized.isExpiredOrInvalid()
+                        val sameIdentity = matchesCertificateFingerprint(currentIdentityProvider(), expectedFingerprint)
+                        val validPreparation = stillOwned && stillCurrent && sameIdentity
+                        if (!validPreparation || !client.armConfirmedInPlaceClientAuth(
+                                authorized, navigationEpoch.longValue, expectedFingerprint,
+                            )
                         ) {
                             recoverClientAuthPreparationFailure(requestAnotherClear = true)
                             return@post
                         }
-                        preconfirmedInPlaceClientAuthRef.set(authorized)
                         webView.loadUrl(authorized.source.toASCIIString())
                     }
 
@@ -1026,10 +1027,12 @@ fun BrowserScreen(
                 if (!isTopOwner(owner) || grant.navigationEpoch != navigationEpoch.longValue) return@post
                 when (result) {
                     ClientCertPreferenceClearResult.CLEARED -> {
-                        if (grant.authorized.profileId != effectiveTopLevelProfileId ||
-                            grant.navigationEpoch != navigationEpoch.longValue ||
-                            grant.authorized.isExpiredOrInvalid()
-                        ) {
+                        val stillCurrent = grant.authorized.profileId == effectiveTopLevelProfileId &&
+                            grant.navigationEpoch == navigationEpoch.longValue
+                        val sameIdentity = matchesCertificateFingerprint(
+                            currentIdentityProvider(), grant.expectedCertificateFingerprint,
+                        )
+                        if (!stillCurrent || !sameIdentity || grant.authorized.isExpiredOrInvalid()) {
                             recoverClientAuthPreparationFailure(requestAnotherClear = true)
                             return@post
                         }
@@ -1255,9 +1258,6 @@ fun BrowserScreen(
                 }
                 inPlaceClientAuthHandlerRef.getAndSet(null)?.abandon()
                 cancelPendingInPlaceClientAuth()
-                if (normalClientRef.get()?.hasPendingClientAuth() != true) {
-                    preconfirmedInPlaceClientAuthRef.set(null)
-                }
                 pageLoading = true
                 browserError = null
                 blockedReason = null
@@ -1431,7 +1431,6 @@ fun BrowserScreen(
             val epoch = dedicatedOwnerEpoch()
             if (!handoff) incrementNavigationEpoch(publish = false)
             val retiredNormalClient = normalClientRef.getAndSet(null)
-            preconfirmedInPlaceClientAuthRef.set(null)
             if (retiredNormalClient != null) retiredNormalClient.clearPendingClientAuth()
             else clientAuthAuthorizer.invalidate()
             epoch
@@ -1450,7 +1449,6 @@ fun BrowserScreen(
         if (retiringFrame || clientAuthGrant == null) pendingClientAuthPostBody.getAndSet(null)?.fill(0)
         if (retiringFrame) pendingNormalUrl.set(null)
         pendingRequest = null
-        preconfirmedInPlaceClientAuthRef.set(null)
         preserveWebViewDuringClientAuthClear = false
         cleanupPopupStages(
             { if (retiringFrame) cancelClientAuthClearCallback() },
@@ -1580,11 +1578,11 @@ fun BrowserScreen(
                 nativeAfirma.onBackground(expectedReturn)
                 interactiveClientAuth.onBackground(expectedReturn)
                 val hadClientAuthState = pendingClientAuthTarget != null ||
+                    normalClientRef.get()?.hasPendingClientAuth() == true ||
                     pendingInPlaceClientAuth != null ||
                     inPlaceClientAuthHandlerRef.get() != null ||
                     clientAuthGrant != null ||
                     clientAuthPreparing ||
-                    normalClientRef.get()?.hasPendingClientAuth() == true ||
                     currentClientCertPreferenceState != ClientCertPreferenceBarrierState.IDLE
                 retainedLegacyState = hadClientAuthState && expectedReturn
                 retainedFingerprint = if (retainedLegacyState) {
@@ -1929,7 +1927,8 @@ fun BrowserScreen(
                                         clearHiddenClientAuth()
                                     }
                                 },
-                                onPreconfirmedClientAuthNetworkTimeout = retry@{ authorized, expectedEpoch ->
+                                onPreconfirmedClientAuthNetworkTimeout = retry@{
+                                        authorized, expectedEpoch, fingerprint ->
                                     if (nativeAdmission.isPreparing || dedicatedOwnerEpoch() != expectedEpoch) {
                                         return@retry false
                                     }
@@ -1945,15 +1944,17 @@ fun BrowserScreen(
                                         return@retry false
                                     }
                                     val refreshed = authorized.refreshedAfterUserConfirmation()
-                                    if (!liveClient.armConfirmedInPlaceClientAuth(
+                                    val sameIdentity =
+                                        matchesCertificateFingerprint(currentIdentityProvider(), fingerprint)
+                                    if (!sameIdentity || !liveClient.armConfirmedInPlaceClientAuth(
                                             refreshed,
                                             expectedEpoch,
+                                            fingerprint,
                                         )
                                     ) {
                                         carneJovenPreTlsRetryController.reset()
                                         return@retry false
                                     }
-                                    preconfirmedInPlaceClientAuthRef.set(refreshed)
                                     browserError = null
                                     pageLoading = true
                                     webView.stopLoading()
@@ -1967,10 +1968,14 @@ fun BrowserScreen(
                                     inPlaceClientAuthHandlerRef.get()?.isAuthFlowUrl(rawUrl) == true
                                 },
                                 resolveConfirmedClientAuthContinuationUrl = { rawUrl ->
-                                    inPlaceClientAuthHandlerRef.get()?.resolveRequestContinuation(rawUrl)
+                                    inPlaceClientAuthHandlerRef.get()?.let { handler ->
+                                        handler.resolveRequestContinuation(rawUrl)?.let { target ->
+                                            target to handler.expectedCertificateFingerprint
+                                        }
+                                    }
                                 },
                                 onInPlaceClientAuthChallenge = onInPlaceChallenge@{
-                                        authorized, request, expectedEpoch ->
+                                        authorized, request, expectedEpoch, fingerprint ->
                                     if (!isTopOwner(webView) || nativeSlotBusy() ||
                                         dedicatedOwnerEpoch() != expectedEpoch
                                     ) {
@@ -1984,15 +1989,19 @@ fun BrowserScreen(
                                     val continuation = currentHandler?.resolveRequestContinuation(
                                         authorized.target.toASCIIString(),
                                     )
-                                    if (currentHandler != null && continuation == authorized &&
-                                        currentHandler.hasProceeded()
-                                    ) {
+                                    val ownsContinuation = currentHandler != null && continuation == authorized
+                                    if (currentHandler != null && ownsContinuation) {
+                                        if (fingerprint != currentHandler.expectedCertificateFingerprint) {
+                                            request.ignore()
+                                            return@onInPlaceChallenge
+                                        }
                                         val nextHandler = ClientAuthRequestHandler(
                                             grant = ClientAuthGrant(
                                                 authorized = authorized,
                                                 navigationEpoch = expectedEpoch,
+                                                expectedCertificateFingerprint = checkNotNull(fingerprint),
                                             ),
-                                            identityProvider = clientCertificateIdentityProvider,
+                                            identityProvider = { currentIdentityProvider() },
                                             currentNavigationEpoch = dedicatedOwnerEpoch,
                                             clearClientCertPreferences = {
                                                 mainHandler.post {
@@ -2024,19 +2033,17 @@ fun BrowserScreen(
                                         request.ignore()
                                         return@onInPlaceChallenge
                                     }
-                                    val preconfirmed = preconfirmedInPlaceClientAuthRef.getAndSet(null)
-                                    if (preconfirmed != null &&
-                                        preconfirmed.profileId == authorized.profileId &&
-                                        preconfirmed.source == authorized.source &&
+                                    if (fingerprint != null &&
                                         authorized.profileId == effectiveTopLevelProfileId &&
-                                        !preconfirmed.isExpiredOrInvalid()
+                                        !authorized.isExpiredOrInvalid()
                                     ) {
                                         val handler = ClientAuthRequestHandler(
                                             grant = ClientAuthGrant(
                                                 authorized = authorized,
                                                 navigationEpoch = expectedEpoch,
+                                                expectedCertificateFingerprint = fingerprint,
                                             ),
-                                            identityProvider = clientCertificateIdentityProvider,
+                                            identityProvider = { currentIdentityProvider() },
                                             currentNavigationEpoch = dedicatedOwnerEpoch,
                                             clearClientCertPreferences = {
                                                 mainHandler.post {
@@ -2230,7 +2237,7 @@ fun BrowserScreen(
                             publishWebView(browserWebViewForSigning(webView, dedicated = true))
                             val handler = ClientAuthRequestHandler(
                                 grant = tlsGrant,
-                                identityProvider = clientCertificateIdentityProvider,
+                                identityProvider = { currentIdentityProvider() },
                                 currentNavigationEpoch = {
                                     dedicatedOwnerEpoch.current(webView) { popupStack.isTop(popupFrame?.token) }
                                         ?.epoch ?: -1L
@@ -2300,8 +2307,7 @@ fun BrowserScreen(
                                 if (host.equals(certificateHost, ignoreCase = true) && standardPort && confirmedPort
                                 ) {
                                     dev.junta.firmamobile.browser.download.ClientTlsIdentity(host) {
-                                        clientCertificateIdentityProvider()
-                                            .takeIf { webViewRef.get() === webView && handler.hasProceeded() }
+                                        handler.identityForDownload().takeIf { isTopOwner(webView) }
                                     }
                                 } else null
                             }
@@ -2384,7 +2390,7 @@ fun BrowserScreen(
             onContinue = {
                 val current = pendingCertificateSelection
                 if (current?.request?.requestId != pending.request.requestId) return@CertificateSelectionConfirmationDialog
-                val identity = clientCertificateIdentityProvider()
+                val identity = currentIdentityProvider()
                 val currentFingerprint = identity?.let(::certificateSelectionFingerprint)
                 if (identity == null || currentFingerprint != pending.certificateFingerprint) {
                     pending.reply.failure(dev.junta.firmamobile.signing.SigningErrorCode.CERTIFICATE_LOCKED)
@@ -2469,102 +2475,142 @@ fun BrowserScreen(
         }
     }
 
-    pendingInPlaceClientAuth?.let { pending ->
+    pendingInPlaceClientAuth?.takeUnless { certificatePanelVisible }?.let { pending ->
+        val displayedIdentity = currentIdentityProvider()
+            ?.takeIf { it.summary == certificateState?.summary }
+        val expectedFingerprint = displayedIdentity?.let(::certificateSelectionFingerprint)
         ClientAuthConfirmationDialog(
             organization = effectiveProfile?.displayName
                 ?: selectedProfile?.displayName
                 ?: stringResource(R.string.app_name),
             host = pending.authorized.target.host,
-            certificateOwner = certificateState?.summary?.ownerName ?: stringResource(R.string.browser_no_unlocked_certificate),
-            onContinue = {
-                // The grant window covers reaching this dialog; the user's decision time must not expire it.
-                val currentPrompt = popupStack.isTop(popupFrame?.token) && pendingInPlaceClientAuth === pending
-                if (!currentPrompt || pending.authorized.profileId != effectiveTopLevelProfileId ||
-                    pending.navigationEpoch != navigationEpoch.longValue
-                ) {
-                    pending.request.ignore()
-                    pendingInPlaceClientAuth = null
-                    clearHiddenClientAuth()
-                } else {
-                    pendingInPlaceClientAuth = null
-                    val handler = ClientAuthRequestHandler(
-                        grant = ClientAuthGrant(
-                            authorized = pending.authorized.refreshedAfterUserConfirmation(),
-                            navigationEpoch = pending.navigationEpoch,
-                        ),
-                        identityProvider = clientCertificateIdentityProvider,
-                        currentNavigationEpoch = dedicatedOwnerEpoch,
-                        clearClientCertPreferences = {
-                            mainHandler.post { requestPopupAwarePreferenceClear() }
-                        },
-                        onDiagnostic = { event ->
-                            logger.recordPortalCallback(
-                                stage = event.stage,
-                                host = pending.authorized.target.host,
-                            )
-                        },
-                    )
-                    inPlaceClientAuthHandlerRef.getAndSet(handler)?.abandon()
-                    handler.handle(pending.request)
-                }
-            },
-            onCancel = {
-                if (pendingInPlaceClientAuth === pending) {
-                    pending.request.ignore()
-                    pendingInPlaceClientAuth = null
-                }
-                clearHiddenClientAuth()
-                onCancelSigning(SigningCancelReason.USER, null)
-            },
+            certificate = ClientAuthConsentIdentity(
+                displayedIdentity?.summary?.ownerName ?: stringResource(R.string.browser_no_unlocked_certificate),
+                expectedFingerprint,
+            ),
+            actions = ClientAuthDialogActions(
+                onContinue = {
+                    // The grant window covers reaching this dialog; the user's decision time must not expire it.
+                    val stillOwned = popupStack.isTop(popupFrame?.token) && pendingInPlaceClientAuth === pending &&
+                        pending.authorized.profileId == effectiveTopLevelProfileId &&
+                        pending.navigationEpoch == dedicatedOwnerEpoch()
+                    val currentFingerprint = currentIdentityProvider()?.let(::certificateSelectionFingerprint)
+                    if (!stillOwned || expectedFingerprint == null || currentFingerprint != expectedFingerprint) {
+                        if (pendingInPlaceClientAuth === pending) {
+                            pending.request.ignore()
+                            pendingInPlaceClientAuth = null
+                            clearHiddenClientAuth()
+                            interactiveProblem = InteractiveClientAuthProblem.RESPONSE_FAILED
+                        }
+                    } else {
+                        pendingInPlaceClientAuth = null
+                        val handler = ClientAuthRequestHandler(
+                            grant = ClientAuthGrant(
+                                authorized = pending.authorized.refreshedAfterUserConfirmation(),
+                                navigationEpoch = pending.navigationEpoch,
+                                expectedCertificateFingerprint = expectedFingerprint,
+                            ),
+                            identityProvider = { currentIdentityProvider() },
+                            currentNavigationEpoch = dedicatedOwnerEpoch,
+                            clearClientCertPreferences = {
+                                mainHandler.post { requestPopupAwarePreferenceClear() }
+                            },
+                            onDiagnostic = { event ->
+                                logger.recordPortalCallback(
+                                    stage = event.stage,
+                                    host = pending.authorized.target.host,
+                                )
+                            },
+                        )
+                        inPlaceClientAuthHandlerRef.getAndSet(handler)?.abandon()
+                        handler.handle(pending.request)
+                    }
+                },
+                onUnlock = {
+                    if (pendingInPlaceClientAuth === pending) {
+                        abandonClientAuth()
+                        onChangeCertificate()
+                    }
+                },
+                onCancel = {
+                    if (pendingInPlaceClientAuth === pending) {
+                        pending.request.ignore()
+                        pendingInPlaceClientAuth = null
+                        clearHiddenClientAuth()
+                        onCancelSigning(SigningCancelReason.USER, null)
+                    }
+                },
+            ),
         )
     }
 
-    pendingClientAuthTarget?.let { authorized ->
+    pendingClientAuthTarget?.takeUnless { certificatePanelVisible }?.let { authorized ->
+        val displayedIdentity = currentIdentityProvider()
+            ?.takeIf { it.summary == certificateState?.summary }
+        val expectedFingerprint = displayedIdentity?.let(::certificateSelectionFingerprint)
+        val displayedEpoch = pendingClientAuthTargetEpoch
         ClientAuthConfirmationDialog(
             organization = effectiveProfile?.displayName
                 ?: selectedProfile?.displayName
                 ?: stringResource(R.string.app_name),
             host = authorized.target.host,
-            certificateOwner = certificateState?.summary?.ownerName ?: stringResource(R.string.browser_no_unlocked_certificate),
-            onContinue = {
-                val currentPrompt = popupStack.isTop(popupFrame?.token) && pendingClientAuthTarget === authorized
-                if (!currentPrompt || authorized.profileId != effectiveTopLevelProfileId ||
-                    pendingClientAuthTargetEpoch != navigationEpoch.longValue
-                ) {
-                    pendingClientAuthTarget = null
-                    abandonClientAuth()
-                } else {
-                    carneJovenPreTlsRetryController.reset()
-                    val confirmedTarget = authorized.refreshedAfterUserConfirmation()
-                    pendingClientAuthTarget = null
-                    onCancelSigning(SigningCancelReason.NAVIGATION, null)
-                    dispatchConfirmedClientAuthPreparation(
-                        policy = confirmedTarget.policy,
-                        beginInPlace = {
-                            beginConfirmedInPlaceClientAuthPreparation(confirmedTarget)
-                        },
-                        beginDedicated = {
-                            advanceNavigationEpoch()
-                            bridgeAttachmentLease.close()
-                            relayBridgeAttachmentLease.close()
-                            webViewRef.get()?.stopLoading()
-                            beginClientAuthPreparation(
-                                ClientAuthGrant(
-                                    authorized = confirmedTarget,
-                                    navigationEpoch = navigationEpoch.longValue,
-                                ),
-                            )
-                        },
-                    )
-                }
-            },
-            onCancel = {
-                pendingClientAuthTarget = null
-                clientAuthGrant = null
-                abandonClientAuth()
-                advanceNavigationEpoch()
-                onCancelSigning(SigningCancelReason.USER, null)
-            },
+            certificate = ClientAuthConsentIdentity(
+                displayedIdentity?.summary?.ownerName ?: stringResource(R.string.browser_no_unlocked_certificate),
+                expectedFingerprint,
+            ),
+            actions = ClientAuthDialogActions(
+                onContinue = {
+                    val stillOwned = popupStack.isTop(popupFrame?.token) && pendingClientAuthTarget === authorized &&
+                        authorized.profileId == effectiveTopLevelProfileId &&
+                        displayedEpoch == dedicatedOwnerEpoch()
+                    val currentFingerprint = currentIdentityProvider()?.let(::certificateSelectionFingerprint)
+                    if (!stillOwned || expectedFingerprint == null || currentFingerprint != expectedFingerprint) {
+                        if (pendingClientAuthTarget === authorized) {
+                            abandonClientAuth()
+                            interactiveProblem = InteractiveClientAuthProblem.RESPONSE_FAILED
+                        }
+                    } else {
+                        carneJovenPreTlsRetryController.reset()
+                        val confirmedTarget = authorized.refreshedAfterUserConfirmation()
+                        pendingClientAuthTarget = null
+                        onCancelSigning(SigningCancelReason.NAVIGATION, null)
+                        dispatchConfirmedClientAuthPreparation(
+                            policy = confirmedTarget.policy,
+                            beginInPlace = {
+                                beginConfirmedInPlaceClientAuthPreparation(confirmedTarget, expectedFingerprint)
+                            },
+                            beginDedicated = {
+                                advanceNavigationEpoch()
+                                bridgeAttachmentLease.close()
+                                relayBridgeAttachmentLease.close()
+                                webViewRef.get()?.stopLoading()
+                                beginClientAuthPreparation(
+                                    ClientAuthGrant(
+                                        authorized = confirmedTarget,
+                                        navigationEpoch = navigationEpoch.longValue,
+                                        expectedCertificateFingerprint = expectedFingerprint,
+                                    ),
+                                )
+                            },
+                        )
+                    }
+                },
+                onUnlock = {
+                    if (pendingClientAuthTarget === authorized) {
+                        abandonClientAuth()
+                        onChangeCertificate()
+                    }
+                },
+                onCancel = {
+                    if (pendingClientAuthTarget === authorized) {
+                        pendingClientAuthTarget = null
+                        clientAuthGrant = null
+                        abandonClientAuth()
+                        advanceNavigationEpoch()
+                        onCancelSigning(SigningCancelReason.USER, null)
+                    }
+                },
+            ),
         )
     }
 

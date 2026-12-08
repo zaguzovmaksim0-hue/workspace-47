@@ -1,5 +1,7 @@
 package dev.junta.firmamobile.browser
 
+import dev.junta.firmamobile.certificate.certificateSelectionFingerprint
+
 import android.content.Context
 import android.net.Uri
 import android.net.http.SslError
@@ -80,7 +82,7 @@ class ClientAuthWebViewClientTest {
     fun proceededClientAuthCanDelegatePreferenceCleanupAcrossReturnNavigation() {
         val clears = AtomicInteger()
         val handler = ClientAuthRequestHandler(
-            grant = ClientAuthGrant(authorized(), 9L),
+            grant = ClientAuthGrant(authorized(), 9L, checkNotNull(certificateSelectionFingerprint(synthetic.identity))),
             identityProvider = { synthetic.identity },
             currentNavigationEpoch = { 9L },
             clearClientCertPreferences = { clears.incrementAndGet() },
@@ -756,7 +758,7 @@ class ClientAuthWebViewClientTest {
     fun veaInPlaceContinuationStillRequiresProceededSessionAndExactLinkedParameters() {
         val authorized = veaAuthorized()
         val handler = ClientAuthRequestHandler(
-            grant = ClientAuthGrant(authorized, 21),
+            grant = ClientAuthGrant(authorized, 21, checkNotNull(certificateSelectionFingerprint(synthetic.identity))),
             identityProvider = { synthetic.identity },
             currentNavigationEpoch = { 21 },
             clearClientCertPreferences = {},
@@ -937,7 +939,7 @@ class ClientAuthWebViewClientTest {
         epoch: Long,
         callbacks: BrowserNavigationCallbacks = RecordingCallbacks {},
     ): ClientAuthWebViewClient {
-        val grant = ClientAuthGrant(authorized(), epoch)
+        val grant = ClientAuthGrant(authorized(), epoch, checkNotNull(certificateSelectionFingerprint(synthetic.identity)))
         val handler = ClientAuthRequestHandler(
             grant = grant,
             identityProvider = { synthetic.identity },
@@ -992,7 +994,7 @@ class ClientAuthWebViewClientTest {
         isActiveWebView: (WebView) -> Boolean = { true },
     ): ClientAuthWebViewClient {
         val authorized = veaAuthorized()
-        val grant = ClientAuthGrant(authorized, epoch.get().toLong())
+        val grant = ClientAuthGrant(authorized, epoch.get().toLong(), checkNotNull(certificateSelectionFingerprint(synthetic.identity)))
         val handler = ClientAuthRequestHandler(
             grant = grant,
             identityProvider = { synthetic.identity },
@@ -1037,7 +1039,7 @@ class ClientAuthWebViewClientTest {
                 VALLADOLID_PROFILE, VALLADOLID_SOURCE, VALLADOLID_TARGET, 5, true,
             ),
         )
-        val grant = ClientAuthGrant(authorized, epoch.get().toLong())
+        val grant = ClientAuthGrant(authorized, epoch.get().toLong(), checkNotNull(certificateSelectionFingerprint(synthetic.identity)))
         val handler = ClientAuthRequestHandler(
             grant = grant,
             identityProvider = { synthetic.identity },
@@ -1058,7 +1060,7 @@ class ClientAuthWebViewClientTest {
         authorized: AuthorizedClientAuthTarget = authorized(),
         owner: WebView = webView,
     ): ClientAuthWebViewClient {
-        val grant = ClientAuthGrant(authorized, epoch.get().toLong())
+        val grant = ClientAuthGrant(authorized, epoch.get().toLong(), checkNotNull(certificateSelectionFingerprint(synthetic.identity)))
         val handler = ClientAuthRequestHandler(
             grant = grant,
             identityProvider = { synthetic.identity },
