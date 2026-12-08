@@ -1,5 +1,6 @@
 """Deterministic source composition without changing the packaged shim."""
 import json
+import random
 import re
 import pathlib
 import tempfile
@@ -345,7 +346,8 @@ class AfirmaShimGenerationTest(unittest.TestCase):
         self.manifest = self.parts / "manifest.json"
         self.output = self.root / "app/src/main/res/raw/afirma_shim_bootstrap.js"
         self.output.parent.mkdir(parents=True)
-        self.names = [f"{i:02d}-section.js" for i in range(32)]
+        shipping_manifest = ROOT / "config/afirma_shim/manifest.json"
+        self.names = json.loads(shipping_manifest.read_text(encoding="utf-8"))["parts"]
         self.write_manifest()
         for name in self.names:
             (self.parts / name).write_bytes((name + "\n").encode())
@@ -898,6 +900,28 @@ class AfirmaShimGenerationTest(unittest.TestCase):
         self.names.reverse()
         self.write_manifest()
         self.assertEqual("".join(name + "\n" for name in self.names).encode(), compose(self.root))
+
+    def test_airef_and_cdti_cannot_be_packaged_as_each_other(self):
+        synchronize(self.root, write=True)
+        before = {p.name: p.read_bytes() for p in self.output.parent.iterdir()}
+        a, b = self.names.index("28-airef.js"), self.names.index("29-cdti.js")
+        self.names[a], self.names[b] = self.names[b], self.names[a]
+        self.write_manifest()
+        for write in (False, True):
+            with self.subTest(write=write), self.assertRaisesRegex(ValueError, "module order"):
+                synchronize(self.root, write=write)
+        self.assertEqual(before, {p.name: p.read_bytes() for p in self.output.parent.iterdir()})
+
+    def test_seeded_manifest_transpositions_never_produce_android_modules(self):
+        rng = random.Random(0xAF172608)
+        for _ in range(48):
+            names = self.names.copy()
+            a, b = rng.sample(range(len(names)), 2)
+            names[a], names[b] = names[b], names[a]
+            self.write_manifest(parts=names)
+            with self.subTest(modules=(names[a], names[b])), self.assertRaisesRegex(ValueError, "module order"):
+                synchronize(self.root, write=True)
+        self.assertEqual([], list(self.output.parent.iterdir()))
 
     def test_check_is_read_only_and_detects_stale_output(self):
         self.output.write_bytes(b"stale")
