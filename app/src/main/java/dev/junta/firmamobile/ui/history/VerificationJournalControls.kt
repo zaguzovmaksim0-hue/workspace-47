@@ -28,15 +28,30 @@ import dev.junta.firmamobile.ui.theme.JuntaMutedInk
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun journalFilters(selected: VerificationJournalFilter, onSelect: (VerificationJournalFilter) -> Unit) {
+internal fun journalFilters(
+    selected: VerificationJournalFilter,
+    counts: Map<VerificationJournalFilter, Int>,
+    onSelect: (VerificationJournalFilter) -> Unit,
+) {
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         VerificationJournalFilter.entries.forEach { filter ->
             FilterChip(
                 selected = filter == selected,
                 onClick = { onSelect(filter) },
-                label = { Text(stringResource(journalFilterResource(filter))) },
+                label = {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(stringResource(journalFilterResource(filter)))
+                        Text(stringResource(R.string.wave11_journal_chip_count, counts.getValue(filter)))
+                    }
+                },
                 modifier = Modifier.heightIn(min = 48.dp).testTag("verification-journal-filter-${filter.name}"),
             )
+        }
+        if (selected != VerificationJournalFilter.ALL) {
+            TextButton(
+                onClick = { onSelect(VerificationJournalFilter.ALL) },
+                modifier = Modifier.heightIn(min = 48.dp).testTag("verification-journal-show-all"),
+            ) { Text(stringResource(R.string.wave11_journal_reset)) }
         }
     }
 }
