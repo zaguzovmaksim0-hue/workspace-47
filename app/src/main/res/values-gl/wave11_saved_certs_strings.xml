@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave11_saved_cert_unlock_details">Os datos aparecerán cando desbloquees o certificado.</string>
+    <string name="wave11_saved_cert_unknown_issuer">Non consta quen o emitiu.</string>
+    <string name="wave11_saved_cert_unknown_date">Non consta a data de caducidade.</string>
+</resources>
