@@ -30,9 +30,25 @@ interface CertificateReferenceStore {
 
     suspend fun clear()
 
+    /** Single-entry compatibility facade. Persistent stores compare owner and revision inside one edit. */
+    suspend fun updateSelectedFile(expected: StoredCertificateEntry, update: StoredCertificateReference?): Boolean {
+        require(update == null || update.uri == expected.reference?.uri)
+        if (expected.signingKey != null || expected != selectedFileEntry()) return false
+        if (update == null) clear() else write(update)
+        return true
+    }
+
     /** Whether a saved reference still needs [uri]'s read grant; a single-reference store needs only its own. */
     suspend fun references(uri: Uri): Boolean = read()?.uri == uri
 }
+
+/** A file selection includes its catalogue identity, not just its potentially reusable SAF URI. */
+internal suspend fun CertificateReferenceStore.selectedFileEntry(): StoredCertificateEntry? =
+    if (this is CertificateReferenceCatalogStore) {
+        readCatalog().active?.takeIf { it.reference != null && it.signingKey == null }
+    } else {
+        read()?.let { StoredCertificateEntry("single-reference", 0L, it) }
+    }
 
 val Context.certificateReferenceDataStore: DataStore<Preferences> by preferencesDataStore(
     name = "certificate_reference",
@@ -88,38 +104,29 @@ class PreferencesCertificateReferenceStore(
     override suspend fun write(reference: StoredCertificateReference) {
         dataStore.edit { preferences ->
             val catalog = readSnapshot(preferences)
-            val active = catalog.active
-            val entry = if (active != null) {
-                // A summary refresh retains the key; selecting another file retires it atomically.
-                val metadataChanged = active.reference?.copy(summary = null) != reference.copy(summary = null)
-                active.copy(
-                    reference = reference,
-                    signingKey = active.signingKey.takeUnless { metadataChanged },
-                    revision = if (metadataChanged) Math.addExact(active.revision, 1) else active.revision,
-                )
-            } else {
-                CertificateReferenceCatalogCodec.entry(reference)
-            }
-            val entries = if (active == null) catalog.entries + entry else catalog.entries.map {
-                if (it.id == active.id) entry else it
-            }
-            persist(preferences, catalog.copy(
-                entries = entries, activeId = entry.id,
-                tombstones = catalog.tombstones + listOfNotNull(active?.signingKey?.alias)
-                    .filterNot { it == entry.signingKey?.alias },
-            ))
+            persist(preferences, catalog.withFile(reference))
         }
     }
 
-    override suspend fun clear() {
+    override suspend fun updateSelectedFile(
+        expected: StoredCertificateEntry,
+        update: StoredCertificateReference?,
+    ): Boolean {
+        require(update == null || update.uri == expected.reference?.uri)
+        var changed = false
         dataStore.edit { preferences ->
             val catalog = readSnapshot(preferences)
-            val remaining = catalog.entries.filterNot { it.id == catalog.activeId }
-            persist(preferences, catalog.copy(
-                entries = remaining, activeId = null,
-                tombstones = catalog.tombstones + listOfNotNull(catalog.active?.signingKey?.alias),
-            ))
+            if (expected.reference != null && expected.signingKey == null && catalog.active == expected) {
+                val next = if (update == null) catalog.withoutActive() else catalog.withFile(update)
+                persist(preferences, next)
+                changed = true
+            }
         }
+        return changed
+    }
+
+    override suspend fun clear() {
+        dataStore.edit { preferences -> persist(preferences, readSnapshot(preferences).withoutActive()) }
     }
 
     override suspend fun replace(expected: StoredCertificateEntry, replacement: StoredCertificateEntry) {
@@ -155,28 +162,30 @@ class PreferencesCertificateReferenceStore(
         }
     }
 
-    private fun readSnapshot(preferences: Preferences): StoredCertificateCatalog {
-        return when {
-            Keys.CATALOG in preferences -> {
-                CertificateReferenceCatalogCodec.decode(checkNotNull(preferences[Keys.CATALOG]))
-            }
-            Keys.LEGACY.none { it in preferences } -> StoredCertificateCatalog(emptyList(), null)
-            else -> {
-                val reference = StoredCertificateReference(
-                    uri = requireNotNull(preferences[Keys.URI]).toUri(),
-                    displayName = CertificateDisplayNamePolicy.sanitize(requireNotNull(preferences[Keys.DISPLAY_NAME])),
-                    mimeType = requireNotNull(preferences[Keys.MIME_TYPE]),
-                    size = preferences[Keys.SIZE],
-                    summary = Keys.readSummary(preferences),
-                )
-                CertificateReferenceCatalogCodec.validateReference(reference)
-                val entry = CertificateReferenceCatalogCodec.entry(reference)
-                StoredCertificateCatalog(listOf(entry), entry.id)
+    private companion object {
+        fun readSnapshot(preferences: Preferences): StoredCertificateCatalog {
+            return when {
+                Keys.CATALOG in preferences -> {
+                    CertificateReferenceCatalogCodec.decode(checkNotNull(preferences[Keys.CATALOG]))
+                }
+                Keys.LEGACY.none { it in preferences } -> StoredCertificateCatalog(emptyList(), null)
+                else -> {
+                    val reference = StoredCertificateReference(
+                        uri = requireNotNull(preferences[Keys.URI]).toUri(),
+                        displayName = CertificateDisplayNamePolicy.sanitize(
+                            requireNotNull(preferences[Keys.DISPLAY_NAME]),
+                        ),
+                        mimeType = requireNotNull(preferences[Keys.MIME_TYPE]),
+                        size = preferences[Keys.SIZE],
+                        summary = Keys.readSummary(preferences),
+                    )
+                    CertificateReferenceCatalogCodec.validateReference(reference)
+                    val entry = CertificateReferenceCatalogCodec.entry(reference)
+                    StoredCertificateCatalog(listOf(entry), entry.id)
+                }
             }
         }
-    }
 
-    private companion object {
         fun persist(preferences: MutablePreferences, catalog: StoredCertificateCatalog) {
             preferences[Keys.CATALOG] = CertificateReferenceCatalogCodec.encode(catalog)
             Keys.LEGACY.forEach { preferences.remove(it) }
@@ -211,3 +220,31 @@ class PreferencesCertificateReferenceStore(
         }
     }
 }
+
+private fun StoredCertificateCatalog.withFile(reference: StoredCertificateReference): StoredCertificateCatalog {
+    val previous = active
+    val entry = if (previous != null) {
+        val changed = previous.reference?.copy(summary = null) != reference.copy(summary = null)
+        previous.copy(
+            reference = reference,
+            signingKey = previous.signingKey.takeUnless { changed },
+            revision = if (changed) Math.addExact(previous.revision, 1) else previous.revision,
+        )
+    } else {
+        CertificateReferenceCatalogCodec.entry(reference)
+    }
+    return copy(
+        entries = if (previous == null) entries + entry else entries.map {
+            if (it.id == previous.id) entry else it
+        },
+        activeId = entry.id,
+        tombstones = tombstones + listOfNotNull(previous?.signingKey?.alias)
+            .filterNot { it == entry.signingKey?.alias },
+    )
+}
+
+private fun StoredCertificateCatalog.withoutActive() = copy(
+    entries = entries.filterNot { it.id == activeId },
+    activeId = null,
+    tombstones = tombstones + listOfNotNull(active?.signingKey?.alias),
+)

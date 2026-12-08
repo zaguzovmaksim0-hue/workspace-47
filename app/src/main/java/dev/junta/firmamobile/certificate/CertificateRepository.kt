@@ -85,22 +85,12 @@ class CertificateRepository(
 
 
     override suspend fun forget(): Unit = withContext(ioDispatcher) {
-        if (catalogStore != null) {
-            val entry = catalogStore.readCatalog().active ?: return@withContext
-            check(entry.signingKey == null) { "Confirm the specific key entry before deletion" }
-            catalogStore.remove(entry)
-            entry.reference?.let { documentAccess.releaseUnlessReferenced(it.uri, referenceStore) }
-            return@withContext
-        }
-        val reference = referenceStore.read()
-        referenceStore.clear()
-        if (reference != null) {
-            try {
-                documentAccess.releasePersistableReadPermission(reference.uri)
-            } catch (_: Exception) {
-                // The reference is already removed; a stale provider grant is non-secret state.
-            }
-        }
+        val entry = if (catalogStore != null) catalogStore.readCatalog().active else referenceStore.selectedFileEntry()
+        if (entry == null) return@withContext
+        check(entry.signingKey == null) { "Confirm the specific key entry before deletion" }
+        // Never delete an entry that ceased to be active while waiting for the storage transaction.
+        check(referenceStore.updateSelectedFile(entry, null)) { "Stale certificate selection" }
+        entry.reference?.let { documentAccess.releaseUnlessReferenced(it.uri, referenceStore) }
     }
 
     override suspend fun savedEntries(): List<StoredCertificateEntry> = withContext(ioDispatcher) {
@@ -142,7 +132,7 @@ class CertificateRepository(
             ?.let { return CertificateSelectionResult.Failure(it) }
 
         if (previous != null && previous.uri != uri) {
-            documentAccess.releaseQuietly(previous.uri)
+            documentAccess.releaseUnlessReferenced(previous.uri, referenceStore)
         }
         return inspected
     }

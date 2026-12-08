@@ -14,7 +14,9 @@ internal class PopupOwnerLease<Owner : Any>(
     private var slot: Slot<Owner>? = null
     val hasWindow: Boolean get() = slot != null
     fun reserve(owner: Owner, epoch: Long, requiresConfirmation: Boolean = false): UUID? {
-        if (slot != null || !runCatching { isCurrent(owner, epoch) }.getOrDefault(false)) return null
+        if (epoch !in 0L until Long.MAX_VALUE || slot != null ||
+            !runCatching { isCurrent(owner, epoch) }.getOrDefault(false)
+        ) return null
         return runCatching(nowNanos).getOrNull()?.takeIf { slot == null }?.let { born ->
             Slot(owner, epoch, born, confirmed = !requiresConfirmation).also { slot = it }.token
         }

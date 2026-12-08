@@ -67,6 +67,12 @@ internal interface SecureTunnelOuterSocketFactory {
     fun createTlsSocket(rawSocket: Socket, relay: SecureTunnelRelay): SSLSocket
 }
 
+private fun Set<InetAddress>.checkedTargets(): Set<InetAddress> = toSet().also { targets ->
+    require(targets.isNotEmpty() && targets.all(PublicIpAddressPolicy::isUnscoped)) {
+        "An approved unscoped WS024 address is required"
+    }
+}
+
 internal class SecureTunnelSocketFactory(
     relay: SecureTunnelRelay,
     private val credentialProvider: TunnelCredentialProvider,
@@ -81,9 +87,7 @@ internal class SecureTunnelSocketFactory(
             "Only the fixed WS024 upstream host is supported"
         }
     }
-    private val approvedUpstreamAddresses = approvedUpstreamAddresses.toSet().also {
-        require(it.isNotEmpty()) { "An approved WS024 address is required" }
-    }
+    private val approvedUpstreamAddresses = approvedUpstreamAddresses.checkedTargets()
 
     override fun createSocket(): Socket = TunnelBackedSocket(
         relay = relay,
@@ -123,14 +127,13 @@ internal class TunnelBackedSocket(
     private val cancellation: ProfileHttpCancellation,
     private val outerSocketFactory: SecureTunnelOuterSocketFactory,
 ) : Socket() {
-    private val approvedUpstreamAddresses = approvedUpstreamAddresses.toSet()
+    private val approvedUpstreamAddresses = approvedUpstreamAddresses.checkedTargets()
     private val lock = Any()
 
     init {
         require(expectedUpstreamHost == SecureTunnelProtocol.FIXED_AUTHORITY.substringBefore(':')) {
             "Only the fixed WS024 upstream host is supported"
         }
-        require(approvedUpstreamAddresses.isNotEmpty()) { "An approved WS024 address is required" }
     }
 
     @Volatile
@@ -183,7 +186,7 @@ internal class TunnelBackedSocket(
                     throw SocketException("Socket is closed")
                 }
                 outerSocket = outer
-                rawSocket = null
+                // Retain ownership of both layers. TLS shutdown may fail before closing its delegate.
                 outer.soTimeout = pendingSoTimeout
                 outer.tcpNoDelay = pendingTcpNoDelay
                 outer.keepAlive = pendingKeepAlive
@@ -198,16 +201,19 @@ internal class TunnelBackedSocket(
                 connected = true
                 connecting = false
             }
-        } catch (failure: Exception) {
-            close()
-            throw failure
+        } finally {
+            if (!isConnected) close()
         }
     }
 
     private fun validateEndpoint(endpoint: SocketAddress?): InetSocketAddress {
         val inet = endpoint as? InetSocketAddress ?: throw SocketException("A resolved InetSocketAddress is required")
         if (inet.isUnresolved) throw SocketException("An unresolved upstream address is not allowed")
-        if (inet.port != HTTPS_PORT || inet.address !in approvedUpstreamAddresses) {
+        // Inet6Address.equals compares only the bytes, not the interface/zone identifier.
+        val address = inet.address
+        if (inet.port != HTTPS_PORT || !PublicIpAddressPolicy.isUnscoped(address) ||
+            address !in approvedUpstreamAddresses
+        ) {
             throw SocketException("Upstream address is outside the validated WS024 route")
         }
         return inet

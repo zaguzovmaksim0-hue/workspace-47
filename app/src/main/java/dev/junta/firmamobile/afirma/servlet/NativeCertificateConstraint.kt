@@ -5,9 +5,13 @@ import java.io.Closeable
 import java.security.MessageDigest
 import java.security.cert.CertificateFactory
 import java.security.cert.X509Certificate
-import javax.security.auth.x500.X500Principal
 import java.util.Date
 import java.util.Locale
+import java.nio.ByteBuffer
+import java.text.Normalizer
+import org.bouncycastle.asn1.ASN1String
+import org.bouncycastle.asn1.x500.X500Name
+import org.bouncycastle.asn1.x500.style.BCStyle
 
 /** Request-local certificate-selection constraints, not trust validation or
  * permission to use a key. Certificate bytes and qualified serial numbers never
@@ -69,7 +73,16 @@ internal class NativeCertificateConstraint private constructor(
      * signing certificate. */
     private object AuthCertificate : Predicate {
         override fun matches(certificate: X509Certificate): Boolean =
-            !certificate.isDniSigningCertificate()
+            !certificate.isDniCertificateWithUsage(SIGN_CERT_USAGE_INDEX)
+    }
+
+    /** AutoFirma excludes the DNIe authentication key, not every ordinary digital-signature key. */
+    private object SigningCertificate : Predicate {
+        override fun matches(certificate: X509Certificate): Boolean = !certificate.isDniCertificateWithUsage(0)
+    }
+
+    private class IssuerFilter(private val rule: IssuerRule) : Predicate {
+        override fun matches(certificate: X509Certificate): Boolean = rule(certificate.issuerAttributes())
     }
 
     /** Upstream can substitute a paired signing certificate. This local shortcut
@@ -123,6 +136,8 @@ internal class NativeCertificateConstraint private constructor(
                             predicates += NonExpired
                         }
                         "authcert" -> predicates += AuthCertificate
+                        "signingcert" -> predicates += SigningCertificate
+                        "issuer.rfc2254" -> predicates += IssuerFilter(BoundedIssuerFilter(value).parse())
                         "qualified" -> {
                             val serialNumber = normalizeSerialNumber(value)
                             require(serialNumber.isNotEmpty())
@@ -145,9 +160,7 @@ internal class NativeCertificateConstraint private constructor(
         private val SUPPORTED_TYPES = setOf("encodedcert", "nonexpired", "authcert", "qualified")
 
         private fun parseExactCertificate(filter: String): ByteArray {
-            val bytes = AfirmaServletInvocationParser.strictBase64(
-                filter.removePrefix("encodedcert:"), MAX_CERT_BYTES,
-            )
+            val bytes = BoundedBase64.decode(filter, MAX_CERT_BYTES)
             return runCatching {
                 require(bytes.isNotEmpty())
                 val input = ByteArrayInputStream(bytes)
@@ -172,16 +185,14 @@ internal class NativeCertificateConstraint private constructor(
             value.trim().replace(" ", "").replace("#", "")
                 .trimStart('0').lowercase(Locale.ROOT)
 
-        private fun X509Certificate.isDniSigningCertificate(): Boolean {
-            val usages = keyUsage
-            val hasSigningUsage = usages != null && usages.size > SIGN_CERT_USAGE_INDEX &&
-                usages[SIGN_CERT_USAGE_INDEX]
+        private fun X509Certificate.isDniCertificateWithUsage(index: Int): Boolean {
+            val hasSelectedUsage = keyUsage?.getOrNull(index) == true
             // Upstream KeyUsageFilter.SIGN_CERT_USAGE asserts nonRepudiation
             // (index 1); SignatureDNIeFilter additionally requires the issuer
             // pattern &(cn=AC DNIE *)(ou=DNIE)(o=DIRECCION GENERAL DE LA
             // POLICIA)(c=ES).
             val issuer = issuerAttributes()
-            return hasSigningUsage &&
+            return hasSelectedUsage &&
                 issuer["cn"].orEmpty().any { it.startsWith("AC DNIE ", ignoreCase = true) } &&
                 issuer["ou"].orEmpty().any { it.equals("DNIE", ignoreCase = true) } &&
                 issuer["o"].orEmpty().any {
@@ -191,35 +202,121 @@ internal class NativeCertificateConstraint private constructor(
         }
 
         private fun X509Certificate.issuerAttributes(): Map<String, List<String>> {
-            val distinguishedName = issuerX500Principal.getName(X500Principal.RFC2253)
             val attributes = linkedMapOf<String, MutableList<String>>()
-            val parts = mutableListOf<String>()
-            val current = StringBuilder()
-            var escaped = false
-            for (character in distinguishedName) {
-                when {
-                    escaped -> {
-                        current.append(character); escaped = false
-                    }
-                    character == '\\' -> {
-                        current.append(character); escaped = true
-                    }
-                    character == ',' -> {
-                        parts += current.toString(); current.clear()
-                    }
-                    else -> current.append(character)
+            for (rdn in X500Name.getInstance(issuerX500Principal.encoded).getRDNs()) {
+                for (attribute in rdn.typesAndValues) {
+                    val value = attribute.value as? ASN1String ?: continue
+                    val key = BCStyle.INSTANCE.oidToDisplayName(attribute.type)?.lowercase(Locale.ROOT)
+                    if (key != null) attributes.getOrPut(key) { mutableListOf() } += value.string
+                    attributes.getOrPut(attribute.type.id) { mutableListOf() } += value.string
                 }
-            }
-            parts += current.toString()
-            for (part in parts) {
-                val separator = part.indexOf('=')
-                if (separator <= 0) continue
-                val key = part.substring(0, separator).trim().lowercase(Locale.ROOT)
-                val value = part.substring(separator + 1).trim()
-                    .replace("\\,", ",").replace("\\=", "=")
-                attributes.getOrPut(key) { mutableListOf() } += value
             }
             return attributes
         }
+    }
+}
+
+private typealias IssuerRule = (Map<String, List<String>>) -> Boolean
+
+/** Offline, bounded RFC 2254 equality/presence/substring and boolean predicates.
+ * Unsupported matching rules are rejected rather than ignored. No JNDI or LDAP connection. */
+private class BoundedIssuerFilter(private val text: String) {
+    private var offset = 0
+    private var nodes = 0
+
+    fun parse(): IssuerRule {
+        require(text.length in 1..MAX_CHARS)
+        return node(0).also { require(offset == text.length) }
+    }
+
+    private fun node(depth: Int): IssuerRule {
+        require(depth < MAX_DEPTH && ++nodes <= MAX_NODES && peek() == '(')
+        offset++
+        val rule = when (peek()) {
+            '&', '|' -> compound(depth)
+            '!' -> {
+                offset++
+                val child = node(depth + 1)
+                val inverted: IssuerRule = { fields -> !child(fields) }
+                inverted
+            }
+            else -> assertion()
+        }
+        require(peek() == ')')
+        offset++
+        return rule
+    }
+
+    private fun compound(depth: Int): IssuerRule {
+        val all = text[offset++] == '&'
+        val children = mutableListOf<IssuerRule>()
+        while (peek() == '(') children += node(depth + 1)
+        require(children.isNotEmpty())
+        return { fields -> if (all) children.all { it(fields) } else children.any { it(fields) } }
+    }
+
+    private fun assertion(): IssuerRule {
+        val start = offset
+        while (peek()?.let { it.isLetterOrDigit() || it == '.' || it == '-' } == true) offset++
+        require(offset > start && peek() == '=')
+        val name = text.substring(start, offset).lowercase(Locale.ROOT)
+        // Reject unknown attribute names up front, including under negation.
+        val oid = BCStyle.INSTANCE.attrNameToOID(name).id
+        offset++
+        val from = offset
+        while (peek() != ')' && peek() != null) {
+            require(peek() != '(')
+            offset++
+        }
+        val pieces = text.substring(from, offset).split('*').map(::decodeLiteral)
+        return { fields -> fields[oid].orEmpty().any { matchPieces(canonical(it), pieces) } }
+    }
+
+    private fun peek(): Char? = text.getOrNull(offset)
+
+    private fun decodeLiteral(value: String): String {
+        val result = StringBuilder()
+        var index = 0
+        while (index < value.length) {
+            if (value[index] != '\\') {
+                require(!value[index].isISOControl())
+                result.append(value[index++])
+            } else {
+                val octets = java.io.ByteArrayOutputStream()
+                while (index < value.length && value[index] == '\\') {
+                    require(index + 2 < value.length)
+                    val high = requireNotNull(value[index + 1].digitToIntOrNull(HEX_RADIX))
+                    val low = requireNotNull(value[index + 2].digitToIntOrNull(HEX_RADIX))
+                    octets.write((high shl NIBBLE_BITS) or low)
+                    index += ESCAPE_CHARS
+                }
+                result.append(Charsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(octets.toByteArray())))
+            }
+        }
+        return canonical(result.toString())
+    }
+
+    private fun matchPieces(value: String, pieces: List<String>): Boolean {
+        if (pieces.size == 1) return value == pieces.single()
+        var position = pieces.first().length
+        val end = value.length - pieces.last().length
+        return value.startsWith(pieces.first()) && value.endsWith(pieces.last()) && position <= end &&
+            (1 until pieces.lastIndex).all { i ->
+                val next = value.indexOf(pieces[i], position)
+                position = next + pieces[i].length
+                next >= 0 && position <= end
+            }
+    }
+
+    private fun canonical(value: String): String =
+        Normalizer.normalize(value, Normalizer.Form.NFC).lowercase(Locale.ROOT)
+
+    companion object {
+        private const val ESCAPE_CHARS = 3
+        private const val NIBBLE_BITS = 4
+        private const val HEX_RADIX = 16
+        private const val MAX_CHARS = 4096
+        private const val MAX_DEPTH = 16
+        private const val MAX_NODES = 128
     }
 }

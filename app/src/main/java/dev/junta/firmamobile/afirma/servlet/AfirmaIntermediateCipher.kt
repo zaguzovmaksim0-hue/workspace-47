@@ -14,41 +14,35 @@ import javax.crypto.spec.SecretKeySpec
  */
 internal object AfirmaIntermediateCipher {
     private const val MAX_BYTES = NativeAfirmaLimits.CONFIGURATION_BYTES
-    private const val RESULT_TAIL_BYTES = 8
+    private const val DES_BLOCK_BYTES = 8
+    private const val RESULT_TAIL_BYTES = DES_BLOCK_BYTES
 
-    fun encode(data: ByteArray, key: String?): String {
+    fun encode(data: ByteArray, key: String?): String = encodePiece(data, key, 0)
+
+    fun encodeLast(data: ByteArray, key: String?): String = encodePiece(data, key, RESULT_TAIL_BYTES)
+
+    private fun encodePiece(data: ByteArray, key: String?, tail: Int): String {
         require(data.size <= MAX_BYTES) { "Payload exceeds wire budget" }
         if (key == null) return Base64.getUrlEncoder().encodeToString(data)
         val keyBytes = keyBytes(key)
-        val padding = (8 - data.size % 8) % 8
-        val padded = data.copyOf(data.size + padding)
+        val padding = (DES_BLOCK_BYTES - data.size % DES_BLOCK_BYTES) % DES_BLOCK_BYTES
+        var padded: ByteArray? = null
         var encrypted: ByteArray? = null
         return try {
+            // Establish ownership before allocating another carrier-sized buffer.
+            val input = data.copyOf(data.size + padding + tail)
+            padded = input
             val cipher = Cipher.getInstance("DES/ECB/NoPadding")
             cipher.init(Cipher.ENCRYPT_MODE, SecretKeySpec(keyBytes, "DES"))
-            val result = cipher.doFinal(padded)
+            val result = cipher.doFinal(input)
             encrypted = result
             "$padding." + Base64.getUrlEncoder().encodeToString(result)
-        } finally { keyBytes.fill(0); padded.fill(0); encrypted?.fill(0) }
+        } finally { keyBytes.fill(0); padded?.fill(0); encrypted?.fill(0) }
     }
 
-    fun encodeLast(data: ByteArray, key: String?): String {
-        if (key == null) return encode(data, key)
-        require(data.size <= MAX_BYTES) { "Payload exceeds wire budget" }
-        val keyBytes = keyBytes(key)
-        val padding = (8 - data.size % 8) % 8
-        val padded = data.copyOf(data.size + padding + RESULT_TAIL_BYTES)
-        var encrypted: ByteArray? = null
-        return try {
-            val cipher = Cipher.getInstance("DES/ECB/NoPadding")
-            cipher.init(Cipher.ENCRYPT_MODE, SecretKeySpec(keyBytes, "DES"))
-            val result = cipher.doFinal(padded)
-            encrypted = result
-            "$padding." + Base64.getUrlEncoder().encodeToString(result)
-        } finally { keyBytes.fill(0); padded.fill(0); encrypted?.fill(0) }
-    }
+    fun decode(encoded: String, key: String?): ByteArray = decodeCarrier { decodeWire(encoded, key) }
 
-    fun decode(encoded: String, key: String?): ByteArray {
+    private fun decodeWire(encoded: String, key: String?): ByteArray {
         require(encoded.length <= (MAX_BYTES + 7L + 2L) / 3L * 4L + 2L) { "Payload exceeds wire budget" }
         if (key == null) return BoundedBase64.decode(encoded, MAX_BYTES)
         val keyBytes = keyBytes(key)

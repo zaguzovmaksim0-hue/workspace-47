@@ -62,7 +62,7 @@ class ClientAuthNavigationAuthorizer internal constructor(
         isModernMainFrameRequest: Boolean,
         redirectingRequestUrl: String? = null,
     ): AuthorizedClientAuthTarget? {
-        if (!isModernMainFrameRequest || activeProfileId == null || currentEpoch == Long.MAX_VALUE) {
+        if (!isModernMainFrameRequest || activeProfileId == null || currentEpoch !in 0L until Long.MAX_VALUE) {
             clearPending()
             return null
         }
@@ -124,7 +124,11 @@ class ClientAuthNavigationAuthorizer internal constructor(
         currentEpoch: Long,
         isMainFrameRequest: Boolean,
     ): AuthorizedClientAuthTarget? {
-        if (!isMainFrameRequest || activeProfileId == null || currentEpoch == Long.MAX_VALUE) return null
+        if (!isMainFrameRequest) return null
+        if (activeProfileId == null || currentEpoch !in 0L until Long.MAX_VALUE) {
+            clearPending()
+            return null
+        }
         val profile = registry.profile(activeProfileId) ?: return null
         val policy = profile.clientAuthPolicy ?: return null
         if (policy.transitionMode != ClientAuthTransitionMode.IN_PLACE_FROM_SOURCE ||

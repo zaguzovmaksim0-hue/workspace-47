@@ -57,7 +57,7 @@ internal object NativeCmsBounds {
         }
 
         private fun isEndOfContent(frame: Frame): Boolean {
-            if (!frame.indefinite || position + 1 >= frame.end) return false
+            if (!frame.indefinite || frame.end - position < EOC_BYTES) return false
             return bytes[position] == 0.toByte() && bytes[position + 1] == 0.toByte()
         }
 
@@ -82,18 +82,22 @@ internal object NativeCmsBounds {
         private fun skipHighTag(limit: Int) {
             var count = 0
             var part: Int
+            var tagNumber = 0L
             do {
                 require(position < limit && ++count <= MAX_HIGH_TAG_BYTES)
                 part = bytes[position++].toInt() and BYTE_MASK
-                require(count != 1 || part and LENGTH_COUNT_MASK != 0)
+                val digit = part and LENGTH_COUNT_MASK
+                require(count != 1 || digit != 0)
+                tagNumber = tagNumber * INDEFINITE_LENGTH + digit
             } while (part and INDEFINITE_LENGTH != 0)
+            require(tagNumber in TAG_NUMBER_MASK.toLong()..Int.MAX_VALUE.toLong())
         }
 
         private fun parseDefiniteLength(limit: Int, lengthTag: Int, constructed: Boolean) {
             var length = if (lengthTag < INDEFINITE_LENGTH) lengthTag.toLong() else 0L
             if (lengthTag > INDEFINITE_LENGTH) {
                 val count = lengthTag and LENGTH_COUNT_MASK
-                require(count in 1..MAX_LONG_LENGTH_BYTES && position + count <= limit)
+                require(count in 1..MAX_LONG_LENGTH_BYTES && count <= limit - position)
                 repeat(count) {
                     length = length * RADIX_BYTE + (bytes[position++].toInt() and BYTE_MASK)
                 }

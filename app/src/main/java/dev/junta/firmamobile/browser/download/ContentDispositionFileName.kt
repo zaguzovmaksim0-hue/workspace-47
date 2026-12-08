@@ -12,7 +12,7 @@ internal object ContentDispositionFileName {
     private const val HEX_RADIX = 16
     private val disposition = Regex("[ \\t]*$TOKEN[ \\t]*")
     private val parameter = Regex(
-        """;[ \t]*($TOKEN)[ \t]*=[ \t]*("(?:[^"\\\p{Cntrl}]|\\[^\p{Cntrl}])*+"|$TOKEN)[ \t]*""",
+        """;[ \t]*($TOKEN)[ \t]*=[ \t]*("(?:[^"\\\p{Cntrl}]|\t|\\(?:[^\p{Cntrl}]|\t))*+"|$TOKEN)[ \t]*""",
     )
     private val escaped = Regex("""\\(.)""")
     private val extended = Regex("""(?i)(UTF-8|ISO-8859-1)'([a-z0-9-]*)'((?:[a-z0-9!#$&+.^_`|~-]|%[0-9a-f]{2})*+)""")
@@ -42,8 +42,10 @@ internal object ContentDispositionFileName {
     }
 
     private fun decodeLegacy(value: String): String =
-        if (value.startsWith('"')) escaped.replace(value.substring(1, value.lastIndex)) { it.groupValues[1] }
-        else value
+        if (value.startsWith('"')) {
+            // HTAB is legal in HTTP quoted-string, but not a display filename character.
+            escaped.replace(value.substring(1, value.lastIndex)) { it.groupValues[1] }.replace('\t', ' ')
+        } else value
 
     private fun decodeExtended(value: String): String? {
         val match = extended.matchEntire(value) ?: return null

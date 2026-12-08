@@ -27,7 +27,8 @@ internal class InteractiveTlsDownloadLease<Owner : Any>(
     fun reserve(url: URI, method: String): DownloadTransferAuthorization? {
         val port = if (url.port == -1) DEFAULT_HTTPS_PORT else url.port
         val scope = url.host?.let { InteractiveTlsEndpoint(it, port) }
-        val allowed = url.scheme.equals("https", ignoreCase = true) && scope != null && endpoint.matches(scope)
+        val scoped = scope?.let(endpoint::matches) == true && url.rawUserInfo == null && url.rawFragment == null
+        val allowed = scoped && url.scheme.equals("https", ignoreCase = true) && method in setOf("GET", "POST")
         if (!allowed || revoked || transfer?.isClosed() == false) return null
         return DownloadTransferAuthorization(url, method).also { transfer = it }
     }

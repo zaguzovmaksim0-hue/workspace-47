@@ -14,6 +14,10 @@ internal data class NativeTriSession(val format: String?, val signs: List<Native
  * server state is carried as text, never executed or used as a network target. */
 internal object NativeTriphaseXml {
     fun parse(bytes: ByteArray): NativeTriSession? = runCatching {
+        // This path accepts at most the ordinary phase budget; the shared DOM parser
+        // only applies its streaming preflight above that threshold.
+        require(bytes.size in 1..NativeAfirmaLimits.PHASE_METADATA_BYTES)
+        NativeXmlStructuralBudget.validate(bytes)
         val doc = NativeSigningXml.parse(bytes, uniqueIds = false)
         val root = doc.documentElement
         require(root.nodeName == "xml" && root.namespaceURI.isNullOrEmpty() && root.attributes.length == 0)
@@ -22,7 +26,9 @@ internal object NativeTriphaseXml {
         attributes(group, setOf("format"))
         val format = group.getAttribute("format").takeIf { group.hasAttribute("format") }
         if (format != null) require(safeText(format, 128))
-        val signs = children(group).map { node ->
+        val entries = children(group)
+        require(entries.size in 1..MAX_SIGNS)
+        val signs = entries.map { node ->
             require(node.nodeName == "firma"); attributes(node, setOf("Id", "signid"))
             val id = node.getAttribute("Id"); require(safeText(id, 256))
             val signId = node.getAttribute("signid").takeIf { node.hasAttribute("signid") }
@@ -59,7 +65,7 @@ internal object NativeTriphaseXml {
     }.getOrNull()
 
     fun validate(session: NativeTriSession): NativeTriSession {
-        require(session.signs.size in 1..32)
+        require(session.signs.size in 1..MAX_SIGNS)
         session.format?.let { require(safeText(it, 128)) }
         val identities = HashSet<Pair<String, String?>>()
         var size = 0L
@@ -89,5 +95,6 @@ internal object NativeTriphaseXml {
     }
     internal fun safeText(text: String, max: Int): Boolean = text.isNotEmpty() && text.length <= max &&
         text.none { Character.isISOControl(it) || it in '\u202a'..'\u202e' || it in '\u2066'..'\u2069' }
+    private const val MAX_SIGNS = 32
     private val NAME = Regex("[A-Za-z0-9_]{1,64}")
 }

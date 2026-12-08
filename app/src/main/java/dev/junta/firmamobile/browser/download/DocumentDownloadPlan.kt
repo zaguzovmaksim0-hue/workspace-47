@@ -33,6 +33,9 @@ internal class DocumentDownloadPlan private constructor(
     val replaysForm: Boolean get() = form != null
     val isInline: Boolean get() = inline != null
 
+    /** A staging record can exist before a document is valid for presentation. */
+    internal fun canPresent(): Boolean = inline?.let { it.bytes > 0 && it.file.length() == it.bytes } ?: true
+
     /** Releases the form body and any document already staged for this offer. */
     fun discard() { clientIdentity?.close(); form?.close(); inline?.close() }
 
@@ -78,7 +81,8 @@ internal class DocumentDownloadPlan private constructor(
         fun inline(page: String, staged: StagedDocument, proposedName: String?, mimeType: String?, userAgent: String?): DocumentDownloadPlan? {
             val source = PublicBrowserAddress.parseNavigation(page.substringBefore('#'))
             val ua = agent(userAgent)
-            if (source == null || ua == null || staged.bytes > MAX_BYTES) { staged.close(); return null }
+            val complete = staged.bytes in 0..MAX_BYTES && staged.file.length() == staged.bytes
+            if (source == null || ua == null || !complete) { staged.close(); return null }
             return DocumentDownloadPlan(null, origin(source), origin(source), DownloadFileName.safe(proposedName),
                 mime(mimeType), staged.bytes, ua, source, null, null, staged, null)
         }
@@ -107,14 +111,14 @@ internal class DownloadTicketStore(private val nowNanos: () -> Long = System::na
     /** On success the store owns [plan] until it is taken; otherwise the caller still does. */
     @Synchronized fun offer(plan: DocumentDownloadPlan): String? {
         expire()
-        if (slot != null) return null
+        if (slot != null || !plan.canPresent()) return null
         return UUID.randomUUID().toString().also { slot = Slot(it, plan, nowNanos()) }
     }
     @Synchronized fun take(token: String): DocumentDownloadPlan? {
         expire()
         val value = slot?.takeIf { it.token == token } ?: return null
         slot = null
-        return value.plan
+        return value.plan.takeIf(DocumentDownloadPlan::canPresent) ?: run { value.plan.discard(); null }
     }
     @Synchronized fun revoke(token: String) {
         val value = slot?.takeIf { it.token == token } ?: return

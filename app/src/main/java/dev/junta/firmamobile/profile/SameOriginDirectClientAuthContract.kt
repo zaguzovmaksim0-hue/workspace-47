@@ -1,32 +1,36 @@
 package dev.junta.firmamobile.profile
 
-/** Reviewed owners of same-origin direct client auth; catalog data cannot add a profile to this set. */
+import java.net.URI
+
+/** Only reviewed owners may share a direct TLS origin with a source page. */
 internal object SameOriginDirectClientAuthContract {
-    // Preserve the old overlap predicate; each owner's complete policy is pinned separately by the parser.
     fun allowsSameOriginDirect(profile: SiteProfile): Boolean {
-        val policy = profile.clientAuthPolicy ?: return false
-        val origins = policy.requestOrigins
-        val transitionMatches = profile.profileId.value in PROFILE_IDS &&
-            policy.transitionMode == ClientAuthTransitionMode.DIRECT_FROM_SOURCE &&
-            policy.requestPort == HTTPS_PORT
-        val originsMatch = origins.size == 1 &&
-            policy.sourceUrls.all { ExactOrigin.parse("https://${it.host}") in origins }
+        val policy = profile.clientAuthPolicy
+        val host = REVIEWED_HOSTS[profile.profileId.value]
+        if (policy == null || host == null) return false
+        val pinned = ExactOrigin.parse("https://$host")
+        val sourcesMatch = policy.sourceUrls.isNotEmpty() && policy.sourceUrls.all { it.isHttpsSource(host) }
         val queryBound = policy.fixedQueryParameters.isNotEmpty() ||
-            policy.requiredEphemeralQueryParameters.isNotEmpty() ||
-            profile.profileId.value == PATTEX_PROFILE_ID
-        return transitionMatches && originsMatch && queryBound
+            policy.requiredEphemeralQueryParameters.isNotEmpty() || profile.profileId.value == PATTEX_PROFILE_ID
+        return policy.transitionMode == ClientAuthTransitionMode.DIRECT_FROM_SOURCE &&
+            policy.requestPort == HTTPS_PORT && policy.requestOrigins == setOf(pinned) &&
+            (pinned in profile.initiatorOrigins || pinned in profile.redirectOrigins) && sourcesMatch && queryBound
     }
 
+    private fun URI.isHttpsSource(hostPin: String): Boolean =
+        scheme.equals("https", ignoreCase = true) && host.equals(hostPin, ignoreCase = true) &&
+            (port == -1 || port == HTTPS_PORT) && rawUserInfo == null && rawFragment == null
+
     private const val PATTEX_PROFILE_ID = "extremadura-pattex-client-auth"
-    private val PROFILE_IDS = setOf(
-        "ministerio-sanidad-certificado",
-        "navarra-sede-registro-general",
-        "menorca-carpeta-ciutadana",
-        PATTEX_PROFILE_ID,
-        "diputacion-soria-sede-client-auth",
-        "diputacion-burgos-portal",
-        "diputacion-huesca-portal",
-        "melilla-sede",
-    )
     private const val HTTPS_PORT = 443
+    private val REVIEWED_HOSTS = mapOf(
+        "ministerio-sanidad-certificado" to "sede.mscbs.gob.es",
+        "navarra-sede-registro-general" to "ateka.navarra.es",
+        "menorca-carpeta-ciutadana" to "www.carpetaciutadana.org",
+        PATTEX_PROFILE_ID to "pattex.juntaex.es",
+        "diputacion-soria-sede-client-auth" to "portaltramitador.dipsoria.es",
+        "diputacion-burgos-portal" to "registro.diputaciondeburgos.es",
+        "diputacion-huesca-portal" to "ovc24.dphuesca.es",
+        "melilla-sede" to "sede.melilla.es",
+    )
 }

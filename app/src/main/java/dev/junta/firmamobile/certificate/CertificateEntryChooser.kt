@@ -48,17 +48,16 @@ internal suspend fun CertificateReferenceStore.unlockSaved(
     password: CharArray,
     bind: (StoredCertificateReference) -> StoredCertificateReference,
 ): CertificateLoadResult = withContext(dispatcher) {
-    val reference = try {
-        read()
+    val expected = try {
+        selectedFileEntry()
     } catch (cancellation: CancellationException) {
         throw cancellation
     } catch (_: Exception) {
         return@withContext CertificateLoadResult.Failure(
             CertificateErrorCode.REFERENCE_STORAGE_FAILURE,
         )
-    }?.let(bind) ?: return@withContext CertificateLoadResult.Failure(
-        CertificateErrorCode.NO_CERTIFICATE_SELECTED,
-    )
+    } ?: return@withContext CertificateLoadResult.Failure(CertificateErrorCode.NO_CERTIFICATE_SELECTED)
+    val reference = bind(requireNotNull(expected.reference))
     if (!isValidContentUri(reference.uri)) {
         return@withContext CertificateLoadResult.Failure(
             CertificateErrorCode.DOCUMENT_UNAVAILABLE,
@@ -76,7 +75,9 @@ internal suspend fun CertificateReferenceStore.unlockSaved(
     currentCoroutineContext().ensureActive()
     if (result is CertificateLoadResult.Success) {
         try {
-            write(reference.copy(summary = result.identity.summary))
+            if (!updateSelectedFile(expected, reference.copy(summary = result.identity.summary))) {
+                return@withContext CertificateLoadResult.Failure(CertificateErrorCode.NO_CERTIFICATE_SELECTED)
+            }
         } catch (cancellation: CancellationException) {
             throw cancellation
         } catch (_: Exception) {

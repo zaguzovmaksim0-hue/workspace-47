@@ -11,6 +11,9 @@ import java.net.InetAddress
 internal object PublicIpAddressPolicy {
     const val IANA_IPV6_REGISTRY_REVISION = "2025-10-09"
 
+    /** An IPv6 zone selects an interface; equal address bytes do not establish the same route. */
+    fun isUnscoped(address: InetAddress): Boolean = address !is Inet6Address || address.scopeId == 0
+
     fun isPublicRoutable(address: InetAddress): Boolean {
         if (address.isAnyLocalAddress ||
             address.isLoopbackAddress ||
@@ -29,7 +32,7 @@ internal object PublicIpAddressPolicy {
     }
 
     private fun isPublicIpv6(address: Inet6Address, raw: ByteArray): Boolean = when {
-        address.scopeId != 0 -> false
+        !isUnscoped(address) -> false
         IPV4_MAPPED.matches(raw) -> false
         WELL_KNOWN_NAT64.matches(raw) ->
             raw.copyOfRange(IPV6_BYTES - IPV4_BYTES, IPV6_BYTES).isGlobalIpv4()

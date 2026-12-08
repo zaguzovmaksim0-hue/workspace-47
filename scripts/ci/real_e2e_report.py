@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
+import stat
 import re
 import sys
 from collections import Counter
@@ -135,16 +137,48 @@ PROGRESS_STAGES = {
 INSTRUMENT_DONE_RE = re.compile(r"INSTRUMENT_DONE_[0-9]{1,3}")
 
 
+def evidence_bytes(path: Path, limit: int) -> bytes:
+    # Validate the opened object, not a byte count taken before opening it.
+    flags = os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW
+    with os.fdopen(os.open(path, flags), "rb") as handle:
+        if not stat.S_ISREG(os.fstat(handle.fileno()).st_mode):
+            raise ValueError("evidence must be a regular file")
+        data = handle.read(limit + 1)
+    if len(data) > limit:
+        raise ValueError("evidence exceeds its byte limit")
+    return data
+
+
+def unique_object(pairs: list) -> dict:
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("duplicate JSON field in evidence")
+        result[key] = value
+    return result
+
+
+def read_object(path: Path, limit: int, encoding: str) -> dict:
+    value = json.loads(evidence_bytes(path, limit).decode(encoding), object_pairs_hook=unique_object)
+    if not isinstance(value, dict):
+        raise ValueError("evidence must contain a JSON object")
+    return value
+
+
+def read_result(path: Path) -> dict:
+    return read_object(path, 65_536, "ascii")
+
+
 def read_catalog(path: Path) -> dict:
-    data = json.loads(path.read_text(encoding="utf-8"))
+    data = read_object(path, 4_194_304, "utf-8")
     entries = data.get("entries")
     if not isinstance(entries, list) or len(entries) < 150:
         raise ValueError("public portal catalog is unexpectedly small")
-    ids = [entry.get("portalId") for entry in entries]
-    if len(ids) != len(set(ids)):
-        raise ValueError("duplicate portal id")
+    ids = [entry.get("portalId") if isinstance(entry, dict) else None for entry in entries]
     if any(not isinstance(value, str) or not PORTAL_RE.fullmatch(value) for value in ids):
         raise ValueError("unsafe portal id")
+    if len(ids) != len(set(ids)):
+        raise ValueError("duplicate portal id")
     return data
 
 
@@ -191,13 +225,14 @@ def select(args: argparse.Namespace) -> None:
 def validate_result_data(data: dict, expected_portal: str) -> None:
     if set(data) != RESULT_FIELDS:
         raise ValueError("REAL_E2E result schema mismatch")
-    if data["schemaVersion"] != RESULT_SCHEMA_VERSION or data["portalId"] != expected_portal:
+    if (type(data["schemaVersion"]) is not int or data["schemaVersion"] != RESULT_SCHEMA_VERSION
+            or data["portalId"] != expected_portal):
         raise ValueError("REAL_E2E result identity mismatch")
     if not PORTAL_RE.fullmatch(data["portalId"]) or not PORTAL_RE.fullmatch(data["profileId"]):
         raise ValueError("unsafe result identity")
     if data["classification"] not in CLASSIFICATIONS:
         raise ValueError("unknown result classification")
-    if not isinstance(data["level"], int) or data["level"] not in range(0, 6):
+    if type(data["level"]) is not int or data["level"] not in range(0, 6):
         raise ValueError("invalid result level")
     if not isinstance(data["capabilities"], list) or any(
         not isinstance(value, str) or not TOKEN_RE.fullmatch(value) for value in data["capabilities"]
@@ -217,12 +252,12 @@ def validate_result_data(data: dict, expected_portal: str) -> None:
 
 
 def validate_result(args: argparse.Namespace) -> None:
-    data = json.loads(args.result.read_text(encoding="ascii"))
+    data = read_result(args.result)
     validate_result_data(data, args.portal)
 
 
 def describe_result(args: argparse.Namespace) -> None:
-    data = json.loads(args.result.read_text(encoding="ascii"))
+    data = read_result(args.result)
     validate_result_data(data, args.portal)
     infrastructure = data["infrastructureError"] or "NONE"
     signing = data["signingFailureCode"] or "NONE"
@@ -237,9 +272,7 @@ def describe_result(args: argparse.Namespace) -> None:
 
 
 def validate_log(args: argparse.Namespace) -> None:
-    raw = args.log.read_bytes()
-    if len(raw) > 65_536:
-        raise ValueError("sanitized navigation journal exceeds 64 KiB")
+    raw = evidence_bytes(args.log, 65_536)
     text = raw.decode("ascii")
     for number, line in enumerate(text.splitlines(), 1):
         if not line:
@@ -254,9 +287,7 @@ def validate_log(args: argparse.Namespace) -> None:
 
 
 def validate_progress(args: argparse.Namespace) -> None:
-    raw = args.progress.read_bytes()
-    if len(raw) > 262_144:
-        raise ValueError("REAL_E2E progress journal exceeds 256 KiB")
+    raw = evidence_bytes(args.progress, 262_144)
     text = raw.decode("ascii")
     for number, line in enumerate(text.splitlines(), 1):
         fields = line.split("\t")
@@ -294,13 +325,15 @@ def validate_partial_results(args: argparse.Namespace) -> None:
         portal = path.stem
         if portal not in allowed or not PORTAL_RE.fullmatch(portal):
             raise ValueError("unknown partial REAL_E2E portal")
-        data = json.loads(path.read_text(encoding="ascii"))
+        data = read_result(path)
         validate_result_data(data, portal)
 
 
 def synthetic(args: argparse.Namespace) -> None:
     catalog = read_catalog(args.catalog)
-    entry = next(item for item in catalog["entries"] if item["portalId"] == args.portal)
+    entry = next((item for item in catalog["entries"] if item["portalId"] == args.portal), None)
+    if entry is None:
+        raise ValueError("unknown synthetic result portal")
     host = urlsplit(entry["entryUrl"]).hostname
     data = {
         "schemaVersion": RESULT_SCHEMA_VERSION,
@@ -327,7 +360,7 @@ def summary(args: argparse.Namespace) -> None:
         path = args.results / f"{portal}.json"
         if not path.is_file():
             raise ValueError(f"missing result for {portal}")
-        data = json.loads(path.read_text(encoding="ascii"))
+        data = read_result(path)
         validate_result_data(data, portal)
         results.append(data)
     if len(results) != len(expected) or len({result["portalId"] for result in results}) != len(expected):
@@ -802,7 +835,7 @@ def main() -> None:
     args = parser().parse_args()
     try:
         args.func(args)
-    except (OSError, ValueError, KeyError, TypeError) as error:
+    except (OSError, ValueError, KeyError, TypeError, RecursionError) as error:
         # Validation failures are expected for missing or partial device files; report the reviewed
         # message without a traceback and fail the command.
         print(f"real_e2e_report {args.command}: {type(error).__name__}: {error}", file=sys.stderr)

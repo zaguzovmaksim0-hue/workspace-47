@@ -4,6 +4,8 @@ import dev.junta.firmamobile.browser.PublicBrowserAddress
 import dev.junta.firmamobile.network.PublicIpAddressPolicy
 import java.io.File
 import java.io.IOException
+import java.io.InputStream
+import java.io.OutputStream
 import java.net.Proxy
 import java.net.UnknownHostException
 import java.security.KeyStore
@@ -81,6 +83,8 @@ internal class DocumentDownloadTransport(
             throw DocumentDownloadException(DocumentDownloadProblem.AUTHENTICATION)
         }
         try {
+            // Consuming a reservation is not sufficient authorization to start a request.
+            requireActive(plan)
             val result = fetchClaimed(plan, directory, progress)
             if (identity?.finish() == false) {
                 result.close()
@@ -122,6 +126,7 @@ internal class DocumentDownloadTransport(
         repeat(MAX_REDIRECTS + 1) { hop ->
             requireActive(plan)
             checkDestination(start, url, post)
+            // Browser cookies are looked up for each destination, not copied from the previous hop.
             sameSiteChain = sameSiteChain && isSameSiteStandardPort(plan.referrer, url)
             val request = request(plan, url, post, sameSiteChain, received)
             sameOriginChain = sameOriginChain && sameOrigin(start, url)
@@ -243,7 +248,7 @@ internal class DocumentDownloadTransport(
                             }
                             if (!continuation.isActive) throw DocumentDownloadException(DocumentDownloadProblem.CANCELLED)
                             val receipt = body.byteStream().use { input -> file.outputStream().use { output ->
-                                BoundedDocumentCopy.copy(input, output, DocumentDownloadPlan.MAX_BYTES, length,
+                                copyReceipt(input, output, length,
                                     active = {
                                         continuation.isActive && !call.isCanceled() &&
                                             plan.clientIdentity?.isAuthorized() != false
@@ -276,16 +281,26 @@ internal class DocumentDownloadTransport(
 
     /** Cookies set by servers within this one download chain; never written back to the browser. */
     private class ResponseCookies {
-        private val byPort = mutableMapOf<Int, MutableList<Cookie>>()
+        private val cookies = mutableListOf<Cookie>()
+        private var origin = ""
+
+        // Domain cookies are valid for subdomains in a general cookie jar. A receipt
+        // transfer is narrower: leaving the issuing origin permanently drops its jar.
+        private fun moveTo(url: HttpUrl) {
+            val next = "${url.scheme}://${url.host}:${url.port}"
+            if (next != origin) { cookies.clear(); origin = next }
+        }
         @Synchronized fun save(url: HttpUrl, headers: List<String>) {
-            val cookies = byPort.getOrPut(url.port) { mutableListOf() }
+            moveTo(url)
             for (cookie in headers.take(64).mapNotNull { Cookie.parse(url, it) }) {
                 cookies.removeAll { it.name == cookie.name && it.domain == cookie.domain && it.path == cookie.path }
                 if (cookie.expiresAt > System.currentTimeMillis() && cookies.size < 64) cookies.add(cookie)
             }
         }
-        @Synchronized fun forUrl(url: HttpUrl): List<Cookie> =
-            byPort[url.port].orEmpty().filter { it.matches(url) && it.expiresAt > System.currentTimeMillis() }
+        @Synchronized fun forUrl(url: HttpUrl): List<Cookie> {
+            moveTo(url)
+            return cookies.filter { it.matches(url) && it.expiresAt > System.currentTimeMillis() }
+        }
     }
 
     companion object {
@@ -294,7 +309,7 @@ internal class DocumentDownloadTransport(
         private val REDIRECT_CODES = setOf(301, 302, 303, 307, 308)
 
         private fun isSameSiteStandardPort(page: java.net.URI, url: HttpUrl): Boolean =
-            url.port == DOWNLOAD_HTTPS_PORT &&
+            url.isHttps && url.port == DOWNLOAD_HTTPS_PORT &&
                 DocumentDownloadPlan.site(page.host) == DocumentDownloadPlan.site(url.host)
 
         private fun sameOrigin(first: HttpUrl, second: HttpUrl): Boolean =
@@ -327,6 +342,19 @@ internal class DocumentDownloadTransport(
             }
         }
     }
+}
+
+/** A successful response must contain at least one byte, even when the length is unknown. */
+internal fun copyReceipt(
+    input: InputStream, output: OutputStream, expectedLength: Long,
+    active: () -> Boolean = { true }, progress: (Long) -> Unit = {},
+): BoundedDocumentCopy.Receipt {
+    if (expectedLength == 0L) throw DocumentDownloadException(DocumentDownloadProblem.NOT_DOCUMENT)
+    val receipt = BoundedDocumentCopy.copy(
+        input, output, DocumentDownloadPlan.MAX_BYTES, expectedLength, active, progress,
+    )
+    if (receipt.bytes == 0L) throw DocumentDownloadException(DocumentDownloadProblem.NOT_DOCUMENT)
+    return receipt
 }
 
 private fun stageFile(directory: File): File = try {

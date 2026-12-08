@@ -25,16 +25,24 @@ internal object VerifiedAfirmaFrameSource {
     fun parseMessage(raw: String): AfirmaFrameMessage? {
         if (!hasMessagePrefix(raw)) return null
         val documentId = raw.substring(0, DOCUMENT_ID_CHARS)
-        val payload = raw.substring(MESSAGE_PREFIX_CHARS)
-        val requestId = payload.substringBefore('\n').takeIf {
-            payload.indexOf('\n') == REQUEST_ID_CHARS && requestIdPattern.matches(it)
-        }.orEmpty()
-        val uri = if (requestId.isEmpty()) payload else payload.substring(REQUEST_ID_CHARS + 1)
-        val validUri = uri.length <= NativeAfirmaLimits.URI_CHARS &&
-            uri.startsWith("afirma://", ignoreCase = true) && !uri.any(Char::isISOControl)
-        return if (documentIdPattern.matches(documentId) && validUri) {
-            AfirmaFrameMessage(documentId, uri, requestId)
-        } else null
+        return if (documentIdPattern.matches(documentId)) readEnvelope(raw, documentId) else null
+    }
+
+    private fun readEnvelope(raw: String, documentId: String): AfirmaFrameMessage? {
+        // Only the fixed-width prefix is an envelope. Do not copy or split a
+        // potentially multi-megabyte URI to locate a request number.
+        val tagged = raw.getOrNull(MESSAGE_PREFIX_CHARS + REQUEST_ID_CHARS) == '\n'
+        val uriStart = if (tagged) MESSAGE_PREFIX_CHARS + REQUEST_ID_CHARS + 1 else MESSAGE_PREFIX_CHARS
+        val requestId = if (tagged) raw.substring(MESSAGE_PREFIX_CHARS, uriStart - 1) else ""
+        val validTag = !tagged || requestIdPattern.matches(requestId)
+        val validUri = raw.length - uriStart <= NativeAfirmaLimits.URI_CHARS &&
+            raw.startsWith("afirma://", uriStart, ignoreCase = true) && hasNoControls(raw, uriStart)
+        return if (validTag && validUri) AfirmaFrameMessage(documentId, raw.substring(uriStart), requestId) else null
+    }
+
+    private fun hasNoControls(raw: String, start: Int): Boolean {
+        for (index in start until raw.length) if (raw[index].isISOControl()) return false
+        return true
     }
 
     private fun hasMessagePrefix(raw: String): Boolean =
@@ -43,7 +51,7 @@ internal object VerifiedAfirmaFrameSource {
             raw[DOCUMENT_ID_CHARS] == '\n'
 
     fun permitsSource(sourceOrigin: String, isMainFrame: Boolean, document: AfirmaFrameDocument): Boolean {
-        if (!isMainFrame || document.navigationEpoch < 0 ||
+        if (!isMainFrame || document.navigationEpoch !in 0L until Long.MAX_VALUE ||
             !documentIdPattern.matches(document.documentId)
         ) return false
         val page = PublicBrowserAddress.parseNavigation(document.pageUrl)
@@ -57,7 +65,8 @@ internal object VerifiedAfirmaFrameSource {
     }
 
     fun isCurrent(expected: AfirmaFrameDocument, actual: AfirmaFrameDocument): Boolean =
-        expected == actual && documentIdPattern.matches(actual.documentId)
+        actual.navigationEpoch in 0L until Long.MAX_VALUE &&
+            expected == actual && documentIdPattern.matches(actual.documentId)
 
     fun documentIdFromJavascript(result: String?): String? =
         result?.takeIf(::isQuotedDocumentId)?.let { it.substring(1, it.lastIndex) }
