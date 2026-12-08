@@ -577,7 +577,7 @@ class BrowserSecurityRegressionTest {
         val stateCollector = source.substringAfter("fun operationState(", missingDelimiterValue = "")
             .substringBefore("var nativeRetrievalPrompt")
         val pendingOperations = listOf(
-            BrowserOperation.NATIVE_AFIRMA to "nativeAfirma.hasPending",
+            BrowserOperation.NATIVE_AFIRMA to "nativeAfirma.hasPending || nativeSave.hasPending",
             BrowserOperation.NATIVE_FALLBACK to "nativeFallback.hasPending",
             BrowserOperation.RETRIEVAL to "retrievalPending",
         )
