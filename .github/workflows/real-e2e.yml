@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       portal_id:
-        description: Optional exact portalId or comma-separated portalIds; blank runs the entire catalog
+        description: Optional exact portalId or comma-separated portalIds; blank reports the entire catalog (profileless cards are CATALOG_ONLY)
         required: false
         type: string
       deep_auth_signing:
@@ -109,7 +109,8 @@ jobs:
           set -euo pipefail
           if [[ -f build/reports/real-e2e/progress.tsv ]]; then
             scripts/ci/real_e2e_report.py validate-progress \
-              --progress build/reports/real-e2e/progress.tsv
+              --progress build/reports/real-e2e/progress.tsv \
+              --catalog app/src/main/res/raw/public_portal_catalog_v1.json
           fi
           scripts/ci/real_e2e_report.py validate-partial-results \
             --catalog app/src/main/res/raw/public_portal_catalog_v1.json \

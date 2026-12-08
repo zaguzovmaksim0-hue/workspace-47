@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "catalogVersion": 2,
-  "sourceRevision": "cc85ff8658c4535feb5957f8a6218d68dd7de9113ce13276f0c5aa1ca65caf3b",
+  "sourceRevision": "ffcd1970f8c272c31d4ec5c16c18c47b563240a23186a23860f6bedd971055c6",
   "entries": [
     {
       "portalId": "age-pag-reg",
@@ -5341,6 +5341,236 @@
       ],
       "reviewedOn": "2026-08-09",
       "limitations": "Contrato AutoScript/MiniApplet CAdES SHA1 implementado solo para QA; E2E pendiente y sin FORMPROC.submit, presentación administrativa, autenticación ni sesión."
+    },
+    {
+      "portalId": "age-mi-carpeta-ciudadana",
+      "inventoryId": "ES-PUB-0184",
+      "profileId": null,
+      "displayName": "Mi Carpeta Ciudadana",
+      "organization": "Administración General del Estado (AGE)",
+      "governmentLevel": "STATE",
+      "regionCode": "ES",
+      "territory": "España",
+      "purpose": "Consulta de datos personales, expedientes y notificaciones de la AGE y otras administraciones.",
+      "entryUrl": "https://carpetaciudadana.gob.es/",
+      "observedMechanisms": [],
+      "observedSignatureFormats": [],
+      "protocolFamily": "NO_VERIFICADO",
+      "catalogStatus": "CATALOGED",
+      "inventoryStatus": "BROWSE_ONLY",
+      "discoveryState": "REVIEWED",
+      "evidenceIds": [
+        "SPAIN-CATALOG-184-2026-12-07"
+      ],
+      "reviewedOn": "2026-12-07",
+      "limitations": "Entrada pública oficial HTTPS; revisión de navegación únicamente, sin autenticación, firma ni aceptación E2E verificadas. No concede perfil ni capacidades."
+    },
+    {
+      "portalId": "age-muface-sede",
+      "inventoryId": "ES-PUB-0185",
+      "profileId": null,
+      "displayName": "MUFACE — Sede electrónica",
+      "organization": "Mutualidad General de Funcionarios Civiles del Estado (MUFACE)",
+      "governmentLevel": "STATE",
+      "regionCode": "ES",
+      "territory": "España",
+      "purpose": "Trámites de mutualidad para funcionarios: talonario de recetas, prestaciones sanitarias y sociales.",
+      "entryUrl": "https://sede.muface.gob.es/",
+      "observedMechanisms": [],
+      "observedSignatureFormats": [],
+      "protocolFamily": "NO_VERIFICADO",
+      "catalogStatus": "CATALOGED",
+      "inventoryStatus": "BROWSE_ONLY",
+      "discoveryState": "REVIEWED",
+      "evidenceIds": [
+        "SPAIN-CATALOG-185-2026-12-07"
+      ],
+      "reviewedOn": "2026-12-07",
+      "limitations": "Entrada pública oficial HTTPS; revisión de navegación únicamente, sin autenticación, firma ni aceptación E2E verificadas. No concede perfil ni capacidades."
+    },
+    {
+      "portalId": "age-sepe-sede-directa",
+      "inventoryId": "ES-PUB-0186",
+      "profileId": null,
+      "displayName": "SEPE — Sede electrónica directa",
+      "organization": "Servicio Público de Empleo Estatal (SEPE)",
+      "governmentLevel": "STATE",
+      "regionCode": "ES",
+      "territory": "España",
+      "purpose": "Solicitud y consulta de prestación o subsidio por desempleo (paro, antiguo INEM); acceso directo, distinto del registro general REG-AGE.",
+      "entryUrl": "https://sede.sepe.gob.es/",
+      "observedMechanisms": [],
+      "observedSignatureFormats": [],
+      "protocolFamily": "NO_VERIFICADO",
+      "catalogStatus": "CATALOGED",
+      "inventoryStatus": "BROWSE_ONLY",
+      "discoveryState": "REVIEWED",
+      "evidenceIds": [
+        "SPAIN-CATALOG-186-2026-12-07"
+      ],
+      "reviewedOn": "2026-12-07",
+      "limitations": "Entrada pública oficial HTTPS; revisión de navegación únicamente, sin autenticación, firma ni aceptación E2E verificadas. No concede perfil ni capacidades."
+    },
+    {
+      "portalId": "age-clave-portal",
+      "inventoryId": "ES-PUB-0187",
+      "profileId": null,
+      "displayName": "Cl@ve — Portal oficial",
+      "organization": "Administración General del Estado (AGE)",
+      "governmentLevel": "STATE",
+      "regionCode": "ES",
+      "territory": "España",
+      "purpose": "Información y registro del sistema de identificación electrónica: Cl@ve Móvil, Clave PIN y Clave Permanente.",
+      "entryUrl": "https://clave.gob.es/",
+      "observedMechanisms": [],
+      "observedSignatureFormats": [],
+      "protocolFamily": "NO_VERIFICADO",
+      "catalogStatus": "CATALOGED",
+      "inventoryStatus": "BROWSE_ONLY",
+      "discoveryState": "REVIEWED",
+      "evidenceIds": [
+        "SPAIN-CATALOG-187-2026-12-07"
+      ],
+      "reviewedOn": "2026-12-07",
+      "limitations": "Entrada pública oficial HTTPS; revisión de navegación únicamente, sin autenticación, firma ni aceptación E2E verificadas. No concede perfil ni capacidades."
+    },
+    {
+      "portalId": "murcia-sede-general",
+      "inventoryId": "ES-PUB-0188",
+      "profileId": null,
+      "displayName": "Murcia — Sede electrónica general",
+      "organization": "Comunidad Autónoma de la Región de Murcia",
+      "governmentLevel": "AUTONOMOUS_COMMUNITY",
+      "regionCode": "ES-MC",
+      "territory": "Región de Murcia",
+      "purpose": "Buscador de trámites y acceso a carpeta ciudadana, expedientes y notificaciones.",
+      "entryUrl": "https://sede.carm.es/",
+      "observedMechanisms": [],
+      "observedSignatureFormats": [],
+      "protocolFamily": "NO_VERIFICADO",
+      "catalogStatus": "CATALOGED",
+      "inventoryStatus": "BROWSE_ONLY",
+      "discoveryState": "REVIEWED",
+      "evidenceIds": [
+        "SPAIN-CATALOG-188-2026-12-07"
+      ],
+      "reviewedOn": "2026-12-07",
+      "limitations": "Entrada pública oficial HTTPS; revisión de navegación únicamente, sin autenticación, firma ni aceptación E2E verificadas. No concede perfil ni capacidades."
+    },
+    {
+      "portalId": "navarra-sede-general",
+      "inventoryId": "ES-PUB-0189",
+      "profileId": null,
+      "displayName": "Navarra — Sede electrónica y trámites",
+      "organization": "Gobierno de Navarra",
+      "governmentLevel": "AUTONOMOUS_COMMUNITY",
+      "regionCode": "ES-NC",
+      "territory": "Comunidad Foral de Navarra",
+      "purpose": "Catálogo de trámites de la administración foral; acceso a Mi carpeta, expedientes, avisos y pagos.",
+      "entryUrl": "https://www.navarra.es/es/tramites",
+      "observedMechanisms": [],
+      "observedSignatureFormats": [],
+      "protocolFamily": "NO_VERIFICADO",
+      "catalogStatus": "CATALOGED",
+      "inventoryStatus": "BROWSE_ONLY",
+      "discoveryState": "REVIEWED",
+      "evidenceIds": [
+        "SPAIN-CATALOG-189-2026-12-07"
+      ],
+      "reviewedOn": "2026-12-07",
+      "limitations": "Entrada pública oficial HTTPS; revisión de navegación únicamente, sin autenticación, firma ni aceptación E2E verificadas. No concede perfil ni capacidades."
+    },
+    {
+      "portalId": "la-rioja-oficina-general",
+      "inventoryId": "ES-PUB-0190",
+      "profileId": null,
+      "displayName": "La Rioja — Oficina electrónica general",
+      "organization": "Gobierno de La Rioja",
+      "governmentLevel": "AUTONOMOUS_COMMUNITY",
+      "regionCode": "ES-RI",
+      "territory": "La Rioja",
+      "purpose": "Consulta de trámites y servicios de la oficina electrónica del Gobierno de La Rioja.",
+      "entryUrl": "https://web.larioja.org/oficina-electronica/",
+      "observedMechanisms": [],
+      "observedSignatureFormats": [],
+      "protocolFamily": "NO_VERIFICADO",
+      "catalogStatus": "CATALOGED",
+      "inventoryStatus": "BROWSE_ONLY",
+      "discoveryState": "REVIEWED",
+      "evidenceIds": [
+        "SPAIN-CATALOG-190-2026-12-07"
+      ],
+      "reviewedOn": "2026-12-07",
+      "limitations": "Entrada pública oficial HTTPS; revisión de navegación únicamente, sin autenticación, firma ni aceptación E2E verificadas. No concede perfil ni capacidades."
+    },
+    {
+      "portalId": "ceuta-sede-general",
+      "inventoryId": "ES-PUB-0191",
+      "profileId": null,
+      "displayName": "Ceuta — Sede electrónica general",
+      "organization": "Ciudad Autónoma de Ceuta",
+      "governmentLevel": "AUTONOMOUS_COMMUNITY",
+      "regionCode": "ES-CE",
+      "territory": "Ciudad Autónoma de Ceuta",
+      "purpose": "Entrada general a la sede electrónica de la Ciudad Autónoma de Ceuta.",
+      "entryUrl": "https://sede.ceuta.es/",
+      "observedMechanisms": [],
+      "observedSignatureFormats": [],
+      "protocolFamily": "NO_VERIFICADO",
+      "catalogStatus": "CATALOGED",
+      "inventoryStatus": "BROWSE_ONLY",
+      "discoveryState": "REVIEWED",
+      "evidenceIds": [
+        "SPAIN-CATALOG-191-2026-12-07"
+      ],
+      "reviewedOn": "2026-12-07",
+      "limitations": "Entrada pública oficial HTTPS; revisión de navegación únicamente, sin autenticación, firma ni aceptación E2E verificadas. No concede perfil ni capacidades."
+    },
+    {
+      "portalId": "melilla-sede-general",
+      "inventoryId": "ES-PUB-0192",
+      "profileId": null,
+      "displayName": "Melilla — Sede electrónica general",
+      "organization": "Ciudad Autónoma de Melilla",
+      "governmentLevel": "AUTONOMOUS_COMMUNITY",
+      "regionCode": "ES-ML",
+      "territory": "Ciudad Autónoma de Melilla",
+      "purpose": "Entrada general a la sede electrónica y catálogo de trámites de la Ciudad Autónoma de Melilla.",
+      "entryUrl": "https://sede.melilla.es/",
+      "observedMechanisms": [],
+      "observedSignatureFormats": [],
+      "protocolFamily": "NO_VERIFICADO",
+      "catalogStatus": "CATALOGED",
+      "inventoryStatus": "BROWSE_ONLY",
+      "discoveryState": "REVIEWED",
+      "evidenceIds": [
+        "SPAIN-CATALOG-192-2026-12-07"
+      ],
+      "reviewedOn": "2026-12-07",
+      "limitations": "Entrada pública oficial HTTPS; revisión de navegación únicamente, sin autenticación, firma ni aceptación E2E verificadas. No concede perfil ni capacidades."
+    },
+    {
+      "portalId": "asturias-miprincipado-general",
+      "inventoryId": "ES-PUB-0193",
+      "profileId": null,
+      "displayName": "Asturias — miPrincipado, sede electrónica general",
+      "organization": "Gobierno del Principado de Asturias",
+      "governmentLevel": "AUTONOMOUS_COMMUNITY",
+      "regionCode": "ES-AS",
+      "territory": "Principado de Asturias",
+      "purpose": "Entrada general a miPrincipado, sede electrónica y servicios y trámites del Principado de Asturias.",
+      "entryUrl": "https://miprincipado.asturias.es/",
+      "observedMechanisms": [],
+      "observedSignatureFormats": [],
+      "protocolFamily": "NO_VERIFICADO",
+      "catalogStatus": "CATALOGED",
+      "inventoryStatus": "BROWSE_ONLY",
+      "discoveryState": "REVIEWED",
+      "evidenceIds": [
+        "SPAIN-CATALOG-193-2026-12-07"
+      ],
+      "reviewedOn": "2026-12-07",
+      "limitations": "Entrada pública oficial HTTPS; revisión de navegación únicamente, sin autenticación, firma ni aceptación E2E verificadas. No concede perfil ni capacidades."
     }
   ]
 }

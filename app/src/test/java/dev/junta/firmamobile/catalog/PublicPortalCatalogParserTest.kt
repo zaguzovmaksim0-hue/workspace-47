@@ -230,7 +230,12 @@ class PublicPortalCatalogParserTest {
             catalog.entries.mapNotNull { it.profileId }.toSet(),
         )
         assertTrue(catalog.entries.none { it.catalogStatus == PublicCatalogStatus.BLOCKED })
-        assertTrue(catalog.entries.none { it.inventoryStatus == PortalInventoryStatus.BROWSE_ONLY })
+        val browseOnly = catalog.entries.filter { it.inventoryStatus == PortalInventoryStatus.BROWSE_ONLY }
+        assertEquals(10, browseOnly.size)
+        assertTrue(browseOnly.all {
+            it.profileId == null && it.launchUrl == null && it.catalogStatus == PublicCatalogStatus.CATALOGED &&
+                it.observedMechanisms.isEmpty() && it.observedSignatureFormats.isEmpty()
+        })
     }
 
     @Test

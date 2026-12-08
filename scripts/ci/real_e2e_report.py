@@ -20,6 +20,7 @@ HOST_RE = re.compile(
 )
 CLASSIFICATIONS = {
     "PENDING",
+    "CATALOG_ONLY",
     "PASS_BROWSE",
     "PASS_MECHANISM_BOUNDARY",
     "PASS_CLIENT_TLS",
@@ -179,6 +180,14 @@ def read_catalog(path: Path) -> dict:
         raise ValueError("unsafe portal id")
     if len(ids) != len(set(ids)):
         raise ValueError("duplicate portal id")
+    for entry in entries:
+        if "profileId" not in entry:
+            raise ValueError("missing catalog profile id")
+        profile = entry["profileId"]
+        if profile is not None and (not isinstance(profile, str) or not PORTAL_RE.fullmatch(profile)):
+            raise ValueError("unsafe catalog profile id")
+        if profile is None and entry.get("inventoryStatus") != "BROWSE_ONLY":
+            raise ValueError("profileless portal must be BROWSE_ONLY")
     return data
 
 
@@ -187,6 +196,7 @@ def selected_ids(
     portal: str = "",
     shard_index: int | None = None,
     shard_total: int | None = None,
+    profiled_only: bool = False,
 ) -> list[str]:
     ids = [entry["portalId"] for entry in catalog["entries"]]
     requested: list[str] | None = None
@@ -212,12 +222,15 @@ def selected_ids(
     if requested is not None:
         shard_ids = set(ids)
         ids = [value for value in requested if value in shard_ids]
+    if profiled_only:
+        profiled = {entry["portalId"] for entry in catalog["entries"] if entry["profileId"] is not None}
+        ids = [value for value in ids if value in profiled]
     return ids
 
 
 def select(args: argparse.Namespace) -> None:
     catalog = read_catalog(args.catalog)
-    ids = selected_ids(catalog, args.portal, args.shard_index, args.shard_total)
+    ids = selected_ids(catalog, args.portal, args.shard_index, args.shard_total, args.profiled_only)
     if ids:
         print("\n".join(ids))
 
@@ -228,9 +241,11 @@ def validate_result_data(data: dict, expected_portal: str) -> None:
     if (type(data["schemaVersion"]) is not int or data["schemaVersion"] != RESULT_SCHEMA_VERSION
             or data["portalId"] != expected_portal):
         raise ValueError("REAL_E2E result identity mismatch")
-    if not PORTAL_RE.fullmatch(data["portalId"]) or not PORTAL_RE.fullmatch(data["profileId"]):
+    portal, profile = data["portalId"], data["profileId"]
+    if (not isinstance(portal, str) or not PORTAL_RE.fullmatch(portal)
+            or (profile is not None and (not isinstance(profile, str) or not PORTAL_RE.fullmatch(profile)))):
         raise ValueError("unsafe result identity")
-    if data["classification"] not in CLASSIFICATIONS:
+    if not isinstance(data["classification"], str) or data["classification"] not in CLASSIFICATIONS:
         raise ValueError("unknown result classification")
     if type(data["level"]) is not int or data["level"] not in range(0, 6):
         raise ValueError("invalid result level")
@@ -250,10 +265,33 @@ def validate_result_data(data: dict, expected_portal: str) -> None:
         if value is not None and (not isinstance(value, str) or not TOKEN_RE.fullmatch(value)):
             raise ValueError(f"unsafe token field: {field}")
 
+    # CATALOG_ONLY is metadata coverage, never proof of a browser or certificate action.
+    catalog_only = data["classification"] == "CATALOG_ONLY"
+    if catalog_only != (profile is None):
+        raise ValueError("CATALOG_ONLY must have a null profile, and vice versa")
+    if catalog_only and (
+        data["level"] != 0 or data["capabilities"] or any(data[field] for field in BOOLEAN_FIELDS)
+        or any(data[field] is not None for field in ("currentHost", "signingFailureCode", "infrastructureError"))
+    ):
+        raise ValueError("CATALOG_ONLY cannot claim probe evidence")
+
+
+def validate_catalog_result(data: dict, entry: dict) -> None:
+    validate_result_data(data, entry["portalId"])
+    if data["profileId"] != entry["profileId"]:
+        raise ValueError("result profile does not match catalog binding")
+
 
 def validate_result(args: argparse.Namespace) -> None:
     data = read_result(args.result)
-    validate_result_data(data, args.portal)
+    if getattr(args, "catalog", None) is not None:
+        catalog = read_catalog(args.catalog)
+        entry = next((item for item in catalog["entries"] if item["portalId"] == args.portal), None)
+        if entry is None:
+            raise ValueError("unknown result portal")
+        validate_catalog_result(data, entry)
+    else:
+        validate_result_data(data, args.portal)
 
 
 def describe_result(args: argparse.Namespace) -> None:
@@ -289,6 +327,7 @@ def validate_log(args: argparse.Namespace) -> None:
 def validate_progress(args: argparse.Namespace) -> None:
     raw = evidence_bytes(args.progress, 262_144)
     text = raw.decode("ascii")
+    max_total = len(read_catalog(args.catalog)["entries"]) if getattr(args, "catalog", None) else 999
     for number, line in enumerate(text.splitlines(), 1):
         fields = line.split("\t")
         if len(fields) != 6:
@@ -301,7 +340,7 @@ def validate_progress(args: argparse.Namespace) -> None:
         if not PROGRESS_INDEX_RE.fullmatch(index):
             raise ValueError(f"progress record {number} has invalid index")
         current, total = (int(value) for value in index.split("/"))
-        if current > 183 or total > 183 or current > total:
+        if total > max_total or current > total:
             raise ValueError(f"progress record {number} has impossible index")
         if portal != "-" and not PORTAL_RE.fullmatch(portal):
             raise ValueError(f"progress record {number} has unsafe portal id")
@@ -313,7 +352,7 @@ def validate_progress(args: argparse.Namespace) -> None:
 
 def validate_partial_results(args: argparse.Namespace) -> None:
     catalog = read_catalog(args.catalog)
-    allowed = {entry["portalId"] for entry in catalog["entries"]}
+    allowed = {entry["portalId"]: entry for entry in catalog["entries"]}
     if not args.results.exists():
         return
     paths = sorted(args.results.iterdir())
@@ -326,7 +365,7 @@ def validate_partial_results(args: argparse.Namespace) -> None:
         if portal not in allowed or not PORTAL_RE.fullmatch(portal):
             raise ValueError("unknown partial REAL_E2E portal")
         data = read_result(path)
-        validate_result_data(data, portal)
+        validate_catalog_result(data, allowed[portal])
 
 
 def synthetic(args: argparse.Namespace) -> None:
@@ -335,33 +374,37 @@ def synthetic(args: argparse.Namespace) -> None:
     if entry is None:
         raise ValueError("unknown synthetic result portal")
     host = urlsplit(entry["entryUrl"]).hostname
+    catalog_only = entry["profileId"] is None
+    if args.reason == "CATALOG_ONLY" and not catalog_only:
+        raise ValueError("profiled portal cannot be skipped as CATALOG_ONLY")
     data = {
         "schemaVersion": RESULT_SCHEMA_VERSION,
         "portalId": args.portal,
         "profileId": entry["profileId"],
-        "classification": "INFRASTRUCTURE_ERROR",
+        "classification": "CATALOG_ONLY" if catalog_only else "INFRASTRUCTURE_ERROR",
         "level": 0,
         "capabilities": [],
         "expectedStartHost": host,
         "currentHost": None,
         **{field: False for field in BOOLEAN_FIELDS},
         "signingFailureCode": None,
-        "infrastructureError": args.reason,
+        "infrastructureError": None if catalog_only else args.reason,
     }
-    validate_result_data(data, args.portal)
+    validate_catalog_result(data, entry)
     args.output.write_text(json.dumps(data, separators=(",", ":"), sort_keys=True), encoding="ascii")
 
 
 def summary(args: argparse.Namespace) -> None:
     catalog = read_catalog(args.catalog)
     expected = selected_ids(catalog, args.portal, args.shard_index, args.shard_total)
+    entries = {entry["portalId"]: entry for entry in catalog["entries"]}
     results = []
     for portal in expected:
         path = args.results / f"{portal}.json"
         if not path.is_file():
             raise ValueError(f"missing result for {portal}")
         data = read_result(path)
-        validate_result_data(data, portal)
+        validate_catalog_result(data, entries[portal])
         results.append(data)
     if len(results) != len(expected) or len({result["portalId"] for result in results}) != len(expected):
         raise ValueError("REAL_E2E result coverage mismatch")
@@ -398,7 +441,7 @@ def summary(args: argparse.Namespace) -> None:
         ]
     )
     lines.extend(
-        f"| `{result['portalId']}` | `{result['profileId']}` | {result['level']} | "
+        f"| `{result['portalId']}` | `{result['profileId'] or '-'}` | {result['level']} | "
         f"`{result['classification']}` |"
         for result in results
     )
@@ -772,11 +815,13 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--portal", default="")
     p.add_argument("--shard-index", type=int)
     p.add_argument("--shard-total", type=int)
+    p.add_argument("--profiled-only", action="store_true")
     p.set_defaults(func=select)
 
     p = sub.add_parser("validate-result")
     p.add_argument("--result", type=Path, required=True)
     p.add_argument("--portal", required=True)
+    p.add_argument("--catalog", type=Path)
     p.set_defaults(func=validate_result)
 
     p = sub.add_parser("describe-result")
@@ -790,6 +835,7 @@ def parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("validate-progress")
     p.add_argument("--progress", required=True, type=Path)
+    p.add_argument("--catalog", type=Path)
     p.set_defaults(func=validate_progress)
 
     p = sub.add_parser("validate-partial-results")
@@ -801,7 +847,7 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--catalog", type=Path, required=True)
     p.add_argument("--portal", required=True)
     p.add_argument("--output", type=Path, required=True)
-    p.add_argument("--reason", required=True, choices=("TIMEOUT", "RESULT_MISSING", "EMULATOR_LOST"))
+    p.add_argument("--reason", required=True, choices=("TIMEOUT", "RESULT_MISSING", "EMULATOR_LOST", "CATALOG_ONLY"))
     p.set_defaults(func=synthetic)
 
     p = sub.add_parser("describe-instrumentation")

@@ -81,18 +81,24 @@ class CatalogSmokeControllerTest {
     @Test
     fun `metadata only entries stay catalog only even when certificate is unlocked`() {
         val opened = mutableListOf<PortalLaunchTarget>()
-        val metadataOnly = metadataOnlyRepository.portals().single { it.profileId == null }
-        val outcome = controller(
+        val metadataOnly = metadataOnlyRepository.portals().filter { it.profileId == null }
+        val published = loadBundledPublicPortalCatalog().entries.filter { it.profileId == null }
+        assertTrue(published.isNotEmpty())
+        assertEquals(
+            published.map { it.portalId }.toSet() + PortalId("catalog-only-fixture"),
+            metadataOnly.map { it.portalId }.toSet(),
+        )
+        val controller = controller(
             catalogRepository = metadataOnlyRepository,
             unlocked = true,
             opened = opened,
-        ).execute(
-            CatalogSmokeRequest("run-2", metadataOnly.portalId.value, "OPEN"),
         )
-
-        assertEquals(CatalogSmokeResultCode.CATALOG_ONLY, outcome.result)
-        assertEquals(metadataOnly.portalId, outcome.portalId)
-        assertNull(outcome.profileId)
+        metadataOnly.forEach { entry ->
+            val outcome = controller.execute(CatalogSmokeRequest("run-2", entry.portalId.value, "OPEN"))
+            assertEquals(CatalogSmokeResultCode.CATALOG_ONLY, outcome.result)
+            assertEquals(entry.portalId, outcome.portalId)
+            assertNull(outcome.profileId)
+        }
         assertTrue(opened.isEmpty())
     }
 

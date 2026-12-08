@@ -650,6 +650,19 @@ class RealE2ePolicyTest(unittest.TestCase):
         self.assertIn('"PASSWORD_MISSING"', source)
         self.assertIn("safeInfrastructureCode(throwable, probeStage)", source)
 
+    def test_direct_profileless_probe_reports_before_any_certificate_or_browser_access(self) -> None:
+        source = self.read(ROOT / "app/src/androidTest/java/dev/junta/firmamobile/RealE2eInstrumentedTest.kt")
+        probe = source.split("fun probeOneCatalogPortalWithRealCertificate()", 1)[1].split(
+            "private fun enterCatalog", 1)[0]
+        self.assertIn("val profileId = entry.profileId?.value", probe)
+        self.assertNotIn("requireNotNull(entry.profileId)", probe)
+        self.assertLess(probe.index("try {"), probe.index("if (profileId == null)"))
+        self.assertLess(probe.index("ProbeClassification.CATALOG_ONLY"), probe.index("require(certificateFile.isFile)"))
+        self.assertLess(probe.index("ProbeClassification.CATALOG_ONLY"), probe.index("resetBrowserState()"))
+        self.assertIn("return", probe.split("if (profileId == null) {", 1)[1].split("}", 1)[0])
+        self.assertIn("writeResult(result)", probe.split("finally {", 1)[1])
+        self.assertIn('.put("profileId", result.profileId ?: JSONObject.NULL)', source)
+
     def test_runner_streams_credentials_without_remote_shell_redirection(self) -> None:
         runner = self.read(RUNNER)
         self.assertIn('adb_bounded shell run-as "$PACKAGE_NAME" mkdir -p "$FIXTURE_DIR"', runner)
@@ -779,10 +792,10 @@ class RealE2ePolicyTest(unittest.TestCase):
             )
             self.assertEqual(0, completed.returncode, completed.stderr)
             shard = completed.stdout.splitlines()
-            self.assertIn(len(shard), {30, 31})
+            self.assertIn(len(shard), {32, 33})
             shards.extend(shard)
         expected = {row["portalId"] for row in json.loads(CATALOG.read_text())["entries"]}
-        self.assertEqual(182, len(shards))
+        self.assertEqual(192, len(shards))
         self.assertEqual(expected, set(shards))
 
     def test_carne_joven_recipe_is_exact_and_same_origin_only(self) -> None:
@@ -2064,7 +2077,7 @@ class RealE2ePolicyTest(unittest.TestCase):
         self.assertEqual(0, completed.returncode, completed.stderr)
         actual = completed.stdout.splitlines()
         self.assertEqual(expected, actual)
-        self.assertEqual(182, len(actual))
+        self.assertEqual(192, len(actual))
 
     def test_report_helper_single_portal_filter_is_exact(self) -> None:
         selected = "junta-andalucia-carne-joven"

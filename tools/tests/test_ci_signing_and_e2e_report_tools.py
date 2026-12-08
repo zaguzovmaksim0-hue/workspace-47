@@ -2,6 +2,7 @@
 import argparse
 import contextlib
 import importlib.util
+import io
 import json
 import os
 from pathlib import Path
@@ -60,6 +61,147 @@ class EvidenceContractTest(unittest.TestCase):
             path.write_bytes(invalid)
             with self.assertRaises(ValueError):
                 REPORT.validate_result(args)
+
+    def test_all_published_profileless_portals_report_catalog_only(self):
+        catalog = ROOT / "app/src/main/res/raw/public_portal_catalog_v1.json"
+        entries = REPORT.read_catalog(catalog)["entries"]
+        profileless = [entry for entry in entries if entry["profileId"] is None]
+        self.assertTrue(profileless)
+        for entry in profileless:
+            portal = entry["portalId"]
+            path = self.root / f"{portal}.json"
+            with self.subTest(portal=portal):
+                for reason in ("CATALOG_ONLY", "RESULT_MISSING", "EMULATOR_LOST"):
+                    REPORT.synthetic(argparse.Namespace(
+                        catalog=catalog, portal=portal, reason=reason, output=path))
+                    data = REPORT.read_result(path)
+                    self.assertIsNone(data["profileId"])
+                    self.assertEqual("CATALOG_ONLY", data["classification"])
+                    self.assertEqual(0, data["level"])
+                    self.assertEqual([], data["capabilities"])
+                    self.assertIsNone(data["infrastructureError"])
+                    self.assertFalse(any(data[field] for field in REPORT.BOOLEAN_FIELDS))
+                    REPORT.validate_result_data(data, portal)
+
+    def test_seeded_mixed_catalog_selection_and_evidence_binding(self):
+        rng = random.Random(677)
+        catalog_path = ROOT / "app/src/main/res/raw/public_portal_catalog_v1.json"
+        catalog = REPORT.read_catalog(catalog_path)
+        entries = catalog["entries"]
+        by_id = {entry["portalId"]: entry for entry in entries}
+        for _ in range(24):
+            rng.shuffle(entries)
+            shards = rng.randint(1, 16)
+            all_ids = []
+            profiled_ids = []
+            for index in range(shards):
+                all_ids.extend(REPORT.selected_ids(catalog, shard_index=index, shard_total=shards))
+                profiled_ids.extend(REPORT.selected_ids(
+                    catalog, shard_index=index, shard_total=shards, profiled_only=True))
+            self.assertEqual([entry["portalId"] for entry in entries], all_ids)
+            self.assertEqual([entry["portalId"] for entry in entries if entry["profileId"] is not None],
+                             profiled_ids)
+            batch = rng.sample(all_ids, 12)
+            self.assertEqual(batch, REPORT.selected_ids(catalog, portal=",".join(batch)))
+            self.assertEqual([portal for portal in batch if by_id[portal]["profileId"] is not None],
+                             REPORT.selected_ids(catalog, portal=",".join(batch), profiled_only=True))
+
+        path = self.root / "result.json"
+        for entry in entries:
+            portal = entry["portalId"]
+            REPORT.synthetic(argparse.Namespace(
+                catalog=catalog_path, portal=portal, reason="RESULT_MISSING", output=path))
+            data = REPORT.read_result(path)
+            REPORT.validate_catalog_result(data, entry)
+            invalid = dict(data, profileId=None if entry["profileId"] else "forged-profile",
+                           classification="CATALOG_ONLY" if entry["profileId"] else "PENDING",
+                           infrastructureError=None)
+            with self.subTest(portal=portal), self.assertRaises(ValueError):
+                REPORT.validate_catalog_result(invalid, entry)
+            if entry["profileId"] is None:
+                for mutation in ({"level": 1}, {"capabilities": ["SIGN"]},
+                                 {"currentHost": "example.org"}, {"infrastructureError": "ERROR"},
+                                 {"signingFailureCode": "ERROR"}, {rng.choice(sorted(REPORT.BOOLEAN_FIELDS)): True},
+                                 {"classification": "PASS_BROWSE"}, {"profileId": []}):
+                    with self.subTest(mutation=mutation), self.assertRaises(ValueError):
+                        REPORT.validate_result_data(dict(data, **mutation), portal)
+
+    def test_profileless_explicit_target_and_full_summary(self):
+        catalog = ROOT / "app/src/main/res/raw/public_portal_catalog_v1.json"
+        entries = REPORT.read_catalog(catalog)["entries"]
+        results = self.root / "results"
+        results.mkdir()
+        for entry in entries:
+            portal = entry["portalId"]
+            REPORT.synthetic(argparse.Namespace(
+                catalog=catalog, portal=portal, reason="RESULT_MISSING",
+                output=results / f"{portal}.json"))
+        args = argparse.Namespace(catalog=catalog, results=results, portal="",
+                                  shard_index=None, shard_total=None,
+                                  json_output=self.root / "summary.json",
+                                  markdown_output=self.root / "summary.md")
+        REPORT.validate_partial_results(args)
+        with contextlib.redirect_stdout(io.StringIO()):
+            REPORT.summary(args)
+            data = json.loads(args.json_output.read_text())
+            self.assertEqual(len(entries), data["total"])
+            profileless = [entry for entry in entries if entry["profileId"] is None]
+            self.assertEqual(len(profileless), data["classifications"]["CATALOG_ONLY"])
+            for entry in profileless:
+                args.portal = entry["portalId"]
+                self.assertEqual([], REPORT.selected_ids(
+                    {"entries": entries}, portal=args.portal, profiled_only=True))
+                REPORT.summary(args)
+                targeted = json.loads(args.json_output.read_text())
+                self.assertEqual({"CATALOG_ONLY": 1}, targeted["classifications"])
+                self.assertIsNone(targeted["results"][0]["profileId"])
+
+    def test_runner_profileless_only_needs_no_certificate_apk_or_adb(self):
+        catalog = ROOT / "app/src/main/res/raw/public_portal_catalog_v1.json"
+        entries = REPORT.read_catalog(catalog)["entries"]
+        portals = [entry["portalId"] for entry in entries if entry["profileId"] is None]
+        runner_dir = self.root / "scripts/ci"
+        runner_dir.mkdir(parents=True)
+        for name in ("run-real-e2e.sh", "real_e2e_report.py"):
+            shutil.copy2(ROOT / "scripts/ci" / name, runner_dir / name)
+        destination = self.root / "app/src/main/res/raw/public_portal_catalog_v1.json"
+        destination.parent.mkdir(parents=True)
+        shutil.copyfile(catalog, destination)
+        fake_bin = self.root / "bin"
+        fake_bin.mkdir()
+        adb = fake_bin / "adb"
+        marker = self.root / "unexpected-adb"
+        adb.write_text(f'#!{shutil.which("sh")}\ntouch "$ADB_MARKER"\nexit 1\n')
+        adb.chmod(0o755)
+        env = dict(os.environ, PATH=f"{fake_bin}{os.pathsep}{os.environ['PATH']}",
+                   ADB_MARKER=str(marker), RUNNER_TEMP=str(self.root),
+                   REAL_E2E_SHARD_INDEX="0", REAL_E2E_SHARD_TOTAL="1",
+                   PORTAL_ID_FILTER=",".join(portals), PYTHONDONTWRITEBYTECODE="1")
+        for secret in ("REAL_E2E_CERT_P12_B64", "REAL_E2E_CERT_PASSWORD"):
+            env.pop(secret, None)
+        completed = subprocess.run(["bash", str(runner_dir / "run-real-e2e.sh")],
+                                   env=env, capture_output=True, text=True, timeout=60)
+        self.assertEqual(0, completed.returncode, completed.stderr)
+        self.assertFalse(marker.exists())
+        report = self.root / "build/reports/real-e2e"
+        summary = json.loads((report / "summary.json").read_text())
+        self.assertEqual({"CATALOG_ONLY": len(portals)}, summary["classifications"])
+        REPORT.validate_partial_results(argparse.Namespace(catalog=catalog, results=report / "results"))
+        REPORT.validate_progress(argparse.Namespace(catalog=catalog, progress=report / "progress.tsv"))
+        self.assertTrue(all(path.stat().st_size == 0 for path in (report / "navigation").iterdir()))
+
+    def test_progress_bound_tracks_current_catalog_size(self):
+        catalog = ROOT / "app/src/main/res/raw/public_portal_catalog_v1.json"
+        total = len(REPORT.read_catalog(catalog)["entries"])
+        path = self.root / "progress.tsv"
+        args = argparse.Namespace(catalog=catalog, progress=path)
+        for count in (total, total + 1):
+            path.write_text(f"2026-12-08T04:00:00Z\t0\t{count}/{count}\t-\tSUMMARY_DONE\t2\n")
+            if count == total:
+                REPORT.validate_progress(args)
+            else:
+                with self.assertRaises(ValueError):
+                    REPORT.validate_progress(args)
 
     def test_journal_limit_is_inclusive_and_links_are_not_evidence(self):
         path = self.root / "journal"

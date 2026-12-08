@@ -101,20 +101,26 @@ class RealE2eInstrumentedTest {
             .use { PublicPortalCatalogParser.parse(it.readText()) }
         val entry = catalog.entries.singleOrNull { it.portalId.value == portalId }
             ?: error("Unknown catalog portal id")
-        val profileId = requireNotNull(entry.profileId).value
-        val profile = BuiltInSiteProfiles.catalog.profiles.single { it.profileId.value == profileId }
-        val capabilities = profile.capabilities.map { it.name }.sorted()
+        val profileId = entry.profileId?.value
         val result = ProbeResult(
             portalId = portalId,
             profileId = profileId,
-            capabilities = capabilities,
-            expectedStartHost = profile.startUrl.host,
+            capabilities = emptyList(),
+            expectedStartHost = entry.entryUrl.host,
         )
 
         var password: CharArray? = null
         var unlockCache: RealE2eUnlockCache? = null
         var probeStage = ProbeStage.INIT
         try {
+            // Profileless catalog entries must not load a certificate or launch a profiled browser.
+            if (profileId == null) {
+                result.classification = ProbeClassification.CATALOG_ONLY
+                return
+            }
+            val profile = BuiltInSiteProfiles.catalog.profiles.single { it.profileId.value == profileId }
+            result.capabilities = profile.capabilities.map { it.name }.sorted()
+            result.expectedStartHost = profile.startUrl.host
             require(certificateFile.isFile) { "REAL_E2E_CERTIFICATE_MISSING" }
             require(passwordFile.isFile) { "REAL_E2E_PASSWORD_MISSING" }
 
@@ -3165,7 +3171,7 @@ class RealE2eInstrumentedTest {
             }
         } else {
             result.classification = if (
-                result.profileId in CONSEQ_RECIPE_PROFILES &&
+                result.profileId != null && result.profileId in CONSEQ_RECIPE_PROFILES &&
                 result.webViewActive &&
                 (result.pageStarted || result.pageFinished) &&
                 // Everything before the consequential step must be proven, including the certificate login.
@@ -3271,7 +3277,7 @@ class RealE2eInstrumentedTest {
         val json = JSONObject()
             .put("schemaVersion", RESULT_SCHEMA_VERSION)
             .put("portalId", result.portalId)
-            .put("profileId", result.profileId)
+            .put("profileId", result.profileId ?: JSONObject.NULL)
             .put("classification", result.classification.name)
             .put("level", result.level)
             .put("capabilities", JSONArray(result.capabilities))
@@ -3418,9 +3424,9 @@ class RealE2eInstrumentedTest {
 
     private data class ProbeResult(
         val portalId: String,
-        val profileId: String,
-        val capabilities: List<String>,
-        val expectedStartHost: String,
+        val profileId: String?,
+        var capabilities: List<String>,
+        var expectedStartHost: String,
         var classification: ProbeClassification = ProbeClassification.PENDING,
         var level: Int = 0,
         var currentHost: String? = null,
@@ -3472,6 +3478,7 @@ class RealE2eInstrumentedTest {
 
     private enum class ProbeClassification {
         PENDING,
+        CATALOG_ONLY,
         PASS_BROWSE,
         PASS_MECHANISM_BOUNDARY,
         PASS_CLIENT_TLS,

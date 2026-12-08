@@ -247,10 +247,10 @@ class PortalCatalogScreenTest {
         }
         val byKind = primary.associateBy { it.kind }
 
-        assertEquals(182, items.size)
+        assertEquals(192, items.size)
         assertEquals(15, byKind.getValue(PortalCatalogSectionKind.SELECTED_REGION).items.size)
-        assertEquals(82, byKind.getValue(PortalCatalogSectionKind.NATIONAL).items.size)
-        assertEquals(85, byKind.getValue(PortalCatalogSectionKind.OTHER_REGIONS).items.size)
+        assertEquals(86, byKind.getValue(PortalCatalogSectionKind.NATIONAL).items.size)
+        assertEquals(91, byKind.getValue(PortalCatalogSectionKind.OTHER_REGIONS).items.size)
 
         val visiblePortalIds = primary.flatMap { it.items }.map { it.portalId }
         assertEquals(items.size, visiblePortalIds.size)
@@ -295,7 +295,7 @@ class PortalCatalogScreenTest {
 
         rule.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Otros territorios de España"))
         rule.onNodeWithText("Otros territorios de España").assertIsDisplayed()
-        rule.onNodeWithText("85 servicios").assertIsDisplayed()
+        rule.onNodeWithText("91 servicios").assertIsDisplayed()
         rule.onNodeWithText(otherPortal.displayName).assertDoesNotExist()
 
         rule.onNodeWithText("Otros territorios de España").performClick()

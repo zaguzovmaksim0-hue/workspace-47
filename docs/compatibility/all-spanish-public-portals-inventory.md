@@ -189,31 +189,31 @@ secundarias quedan diferidas. D05 sigue capturado pero pendiente de ingestión.
 | Entradas D06 materializadas | 41/41 del snapshot 2026-07-16 |
 | Entradas D06 ya presentes por exact origin | 1 |
 | Registros nuevos creados desde D06 | 40 |
-| Registros totales del snapshot | 183 |
-| Origins primarios distintos | 180 |
+| Registros totales del snapshot | 193 |
+| Origins primarios distintos | 184 |
 | Fuentes enumeradoras oficiales registradas | 12 |
 | Colas enumeradoras ingeridas de extremo a extremo | 4/12 |
 | Colas enumeradoras pendientes de ingestión | 8/12 |
-| Fuentes oficiales portal-specific registradas | 281 |
-| Fuentes oficiales totales registradas | 293 |
+| Fuentes oficiales portal-specific registradas | 291 |
+| Fuentes oficiales totales registradas | 303 |
 | Entradas `VERIFIED_E2E` | 4 |
 | Entradas `IMPLEMENTED_NOT_E2E` | 179 |
 | Entradas implementadas (`VERIFIED_E2E` + `IMPLEMENTED_NOT_E2E`) | 183 |
-| Entradas restantes fuera de ambos estados | 0 |
+| Entradas restantes fuera de ambos estados | 10 |
 | Evidencia exacta de `ClientCertRequest` | 7 |
 
 Por nivel administrativo:
 
 | Nivel | Registros |
 | --- | ---: |
-| `ESTATAL` | 82 |
-| `AUTONOMICO` | 32 |
+| `ESTATAL` | 86 |
+| `AUTONOMICO` | 38 |
 | `PROVINCIAL` | 41 |
 | `INSULAR` | 22 |
 | `MUNICIPAL` | 2 |
 | `UNIVERSIDAD_PUBLICA` | 4 |
 | `OTRA_INSTITUCION_PUBLICA` | 0 |
-| **Total** | **183** |
+| **Total** | **193** |
 
 Por estado del inventario:
 
@@ -223,21 +223,21 @@ Por estado del inventario:
 | `IMPLEMENTED_NOT_E2E` | 179 |
 | `VERIFIED_CONTRACT` | 0 |
 | `REQUIRES_AUTHENTICATED_RESEARCH` | 0 |
-| `BROWSE_ONLY` | 0 |
+| `BROWSE_ONLY` | 10 |
 | `UNSUPPORTED_PROTOCOL` | 0 |
 | `INACCESSIBLE` | 0 |
 | `DEPRECATED` | 0 |
-| **Total** | **183** |
+| **Total** | **193** |
 
 Por mantenimiento del inventario:
 
 | Estado | Registros |
 | --- | ---: |
-| `REVIEWED` | 183 |
+| `REVIEWED` | 193 |
 | `RECHECK_REQUIRED` | 0 |
 | `DISCOVERED` | 0 |
 | `CANDIDATE`, `RETIRED` | 0 |
-| **Total** | **183** |
+| **Total** | **193** |
 
 ## 5. Método de descubrimiento reproducible
 
@@ -6220,6 +6220,304 @@ records:
 
 ```
 
+### 7.10. Portales ciudadanos nacionales y entradas generales autonómicas
+
+Entradas públicas de navegación sin perfil ni capacidades. Cantabria conserva su sede general ya inventariada (ES-PUB-0100).
+
+```yaml
+records:
+  - inventory_id: "ES-PUB-0184"
+    surface_key: "age-mi-carpeta-ciudadana"
+    administrative_level: "ESTATAL"
+    autonomous_community: "NO_APLICA"
+    province_or_municipality: "NO_APLICA"
+    institution_name: "Administración General del Estado (AGE)"
+    surface_name: "Mi Carpeta Ciudadana"
+    surface_type: "PORTAL_SERVICIO"
+    origin: "https://carpetaciudadana.gob.es"
+    official_site: "https://carpetaciudadana.gob.es/"
+    e_sede: "NO_VERIFICADO"
+    entry_url: "https://carpetaciudadana.gob.es/"
+    procedure_page: "NO_VERIFICADO"
+    certificate_required: "NO_VERIFICADO"
+    signature_required: "NO_VERIFICADO"
+    js_client: "NO_VERIFICADO"
+    protocol_family: "NO_VERIFICADO"
+    signature_format: "NO_VERIFICADO"
+    signature_algorithm: "NO_VERIFICADO"
+    endpoint: "NO_VERIFICADO"
+    discovery_state: "REVIEWED"
+    inventory_status: "BROWSE_ONLY"
+    operation_summary: "Consulta de datos personales, expedientes y notificaciones de la AGE y otras administraciones."
+    protocol_evidence: "NO_VERIFICADO"
+    client_tls_auth: "NO_VERIFICADO"
+    evidence_ids: ["SPAIN-CATALOG-184-2026-12-07"]
+    reason: "Entrada pública oficial HTTPS; revisión de navegación únicamente, sin autenticación, firma ni aceptación E2E verificadas. No concede perfil ni capacidades."
+    reviewed_at: "2026-12-07"
+    next_gate: "Investigar un flujo exacto con autorización y evidencia portal-specific antes de habilitar capacidades."
+  - inventory_id: "ES-PUB-0185"
+    surface_key: "age-muface-sede"
+    administrative_level: "ESTATAL"
+    autonomous_community: "NO_APLICA"
+    province_or_municipality: "NO_APLICA"
+    institution_name: "Mutualidad General de Funcionarios Civiles del Estado (MUFACE)"
+    surface_name: "MUFACE — Sede electrónica"
+    surface_type: "SEDE"
+    origin: "https://sede.muface.gob.es"
+    official_site: "https://sede.muface.gob.es/"
+    e_sede: "https://sede.muface.gob.es/"
+    entry_url: "https://sede.muface.gob.es/"
+    procedure_page: "NO_VERIFICADO"
+    certificate_required: "NO_VERIFICADO"
+    signature_required: "NO_VERIFICADO"
+    js_client: "NO_VERIFICADO"
+    protocol_family: "NO_VERIFICADO"
+    signature_format: "NO_VERIFICADO"
+    signature_algorithm: "NO_VERIFICADO"
+    endpoint: "NO_VERIFICADO"
+    discovery_state: "REVIEWED"
+    inventory_status: "BROWSE_ONLY"
+    operation_summary: "Trámites de mutualidad para funcionarios: talonario de recetas, prestaciones sanitarias y sociales."
+    protocol_evidence: "NO_VERIFICADO"
+    client_tls_auth: "NO_VERIFICADO"
+    evidence_ids: ["SPAIN-CATALOG-185-2026-12-07"]
+    reason: "Entrada pública oficial HTTPS; revisión de navegación únicamente, sin autenticación, firma ni aceptación E2E verificadas. No concede perfil ni capacidades."
+    reviewed_at: "2026-12-07"
+    next_gate: "Investigar un flujo exacto con autorización y evidencia portal-specific antes de habilitar capacidades."
+  - inventory_id: "ES-PUB-0186"
+    surface_key: "age-sepe-sede-directa"
+    administrative_level: "ESTATAL"
+    autonomous_community: "NO_APLICA"
+    province_or_municipality: "NO_APLICA"
+    institution_name: "Servicio Público de Empleo Estatal (SEPE)"
+    surface_name: "SEPE — Sede electrónica directa"
+    surface_type: "SEDE"
+    origin: "https://sede.sepe.gob.es"
+    official_site: "https://sede.sepe.gob.es/"
+    e_sede: "https://sede.sepe.gob.es/"
+    entry_url: "https://sede.sepe.gob.es/"
+    procedure_page: "NO_VERIFICADO"
+    certificate_required: "NO_VERIFICADO"
+    signature_required: "NO_VERIFICADO"
+    js_client: "NO_VERIFICADO"
+    protocol_family: "NO_VERIFICADO"
+    signature_format: "NO_VERIFICADO"
+    signature_algorithm: "NO_VERIFICADO"
+    endpoint: "NO_VERIFICADO"
+    discovery_state: "REVIEWED"
+    inventory_status: "BROWSE_ONLY"
+    operation_summary: "Solicitud y consulta de prestación o subsidio por desempleo (paro, antiguo INEM); acceso directo, distinto del registro general REG-AGE."
+    protocol_evidence: "NO_VERIFICADO"
+    client_tls_auth: "NO_VERIFICADO"
+    evidence_ids: ["SPAIN-CATALOG-186-2026-12-07"]
+    reason: "Entrada pública oficial HTTPS; revisión de navegación únicamente, sin autenticación, firma ni aceptación E2E verificadas. No concede perfil ni capacidades."
+    reviewed_at: "2026-12-07"
+    next_gate: "Investigar un flujo exacto con autorización y evidencia portal-specific antes de habilitar capacidades."
+  - inventory_id: "ES-PUB-0187"
+    surface_key: "age-clave-portal"
+    administrative_level: "ESTATAL"
+    autonomous_community: "NO_APLICA"
+    province_or_municipality: "NO_APLICA"
+    institution_name: "Administración General del Estado (AGE)"
+    surface_name: "Cl@ve — Portal oficial"
+    surface_type: "PORTAL_SERVICIO"
+    origin: "https://clave.gob.es"
+    official_site: "https://clave.gob.es/"
+    e_sede: "NO_VERIFICADO"
+    entry_url: "https://clave.gob.es/"
+    procedure_page: "NO_VERIFICADO"
+    certificate_required: "NO_VERIFICADO"
+    signature_required: "NO_VERIFICADO"
+    js_client: "NO_VERIFICADO"
+    protocol_family: "NO_VERIFICADO"
+    signature_format: "NO_VERIFICADO"
+    signature_algorithm: "NO_VERIFICADO"
+    endpoint: "NO_VERIFICADO"
+    discovery_state: "REVIEWED"
+    inventory_status: "BROWSE_ONLY"
+    operation_summary: "Información y registro del sistema de identificación electrónica: Cl@ve Móvil, Clave PIN y Clave Permanente."
+    protocol_evidence: "NO_VERIFICADO"
+    client_tls_auth: "NO_VERIFICADO"
+    evidence_ids: ["SPAIN-CATALOG-187-2026-12-07"]
+    reason: "Entrada pública oficial HTTPS; revisión de navegación únicamente, sin autenticación, firma ni aceptación E2E verificadas. No concede perfil ni capacidades."
+    reviewed_at: "2026-12-07"
+    next_gate: "Investigar un flujo exacto con autorización y evidencia portal-specific antes de habilitar capacidades."
+  - inventory_id: "ES-PUB-0188"
+    surface_key: "murcia-sede-general"
+    administrative_level: "AUTONOMICO"
+    autonomous_community: "Región de Murcia"
+    province_or_municipality: "NO_APLICA"
+    institution_name: "Comunidad Autónoma de la Región de Murcia"
+    surface_name: "Murcia — Sede electrónica general"
+    surface_type: "SEDE"
+    origin: "https://sede.carm.es"
+    official_site: "https://sede.carm.es/"
+    e_sede: "https://sede.carm.es/"
+    entry_url: "https://sede.carm.es/"
+    procedure_page: "NO_VERIFICADO"
+    certificate_required: "NO_VERIFICADO"
+    signature_required: "NO_VERIFICADO"
+    js_client: "NO_VERIFICADO"
+    protocol_family: "NO_VERIFICADO"
+    signature_format: "NO_VERIFICADO"
+    signature_algorithm: "NO_VERIFICADO"
+    endpoint: "NO_VERIFICADO"
+    discovery_state: "REVIEWED"
+    inventory_status: "BROWSE_ONLY"
+    operation_summary: "Buscador de trámites y acceso a carpeta ciudadana, expedientes y notificaciones."
+    protocol_evidence: "NO_VERIFICADO"
+    client_tls_auth: "NO_VERIFICADO"
+    evidence_ids: ["SPAIN-CATALOG-188-2026-12-07"]
+    reason: "Entrada pública oficial HTTPS; revisión de navegación únicamente, sin autenticación, firma ni aceptación E2E verificadas. No concede perfil ni capacidades."
+    reviewed_at: "2026-12-07"
+    next_gate: "Investigar un flujo exacto con autorización y evidencia portal-specific antes de habilitar capacidades."
+  - inventory_id: "ES-PUB-0189"
+    surface_key: "navarra-sede-general"
+    administrative_level: "AUTONOMICO"
+    autonomous_community: "Comunidad Foral de Navarra"
+    province_or_municipality: "NO_APLICA"
+    institution_name: "Gobierno de Navarra"
+    surface_name: "Navarra — Sede electrónica y trámites"
+    surface_type: "SEDE"
+    origin: "https://www.navarra.es"
+    official_site: "https://www.navarra.es/es/tramites"
+    e_sede: "https://www.navarra.es/es/tramites"
+    entry_url: "https://www.navarra.es/es/tramites"
+    procedure_page: "NO_VERIFICADO"
+    certificate_required: "NO_VERIFICADO"
+    signature_required: "NO_VERIFICADO"
+    js_client: "NO_VERIFICADO"
+    protocol_family: "NO_VERIFICADO"
+    signature_format: "NO_VERIFICADO"
+    signature_algorithm: "NO_VERIFICADO"
+    endpoint: "NO_VERIFICADO"
+    discovery_state: "REVIEWED"
+    inventory_status: "BROWSE_ONLY"
+    operation_summary: "Catálogo de trámites de la administración foral; acceso a Mi carpeta, expedientes, avisos y pagos."
+    protocol_evidence: "NO_VERIFICADO"
+    client_tls_auth: "NO_VERIFICADO"
+    evidence_ids: ["SPAIN-CATALOG-189-2026-12-07"]
+    reason: "Entrada pública oficial HTTPS; revisión de navegación únicamente, sin autenticación, firma ni aceptación E2E verificadas. No concede perfil ni capacidades."
+    reviewed_at: "2026-12-07"
+    next_gate: "Investigar un flujo exacto con autorización y evidencia portal-specific antes de habilitar capacidades."
+  - inventory_id: "ES-PUB-0190"
+    surface_key: "la-rioja-oficina-general"
+    administrative_level: "AUTONOMICO"
+    autonomous_community: "La Rioja"
+    province_or_municipality: "NO_APLICA"
+    institution_name: "Gobierno de La Rioja"
+    surface_name: "La Rioja — Oficina electrónica general"
+    surface_type: "SEDE"
+    origin: "https://web.larioja.org"
+    official_site: "https://web.larioja.org/oficina-electronica/"
+    e_sede: "https://web.larioja.org/oficina-electronica/"
+    entry_url: "https://web.larioja.org/oficina-electronica/"
+    procedure_page: "NO_VERIFICADO"
+    certificate_required: "NO_VERIFICADO"
+    signature_required: "NO_VERIFICADO"
+    js_client: "NO_VERIFICADO"
+    protocol_family: "NO_VERIFICADO"
+    signature_format: "NO_VERIFICADO"
+    signature_algorithm: "NO_VERIFICADO"
+    endpoint: "NO_VERIFICADO"
+    discovery_state: "REVIEWED"
+    inventory_status: "BROWSE_ONLY"
+    operation_summary: "Consulta de trámites y servicios de la oficina electrónica del Gobierno de La Rioja."
+    protocol_evidence: "NO_VERIFICADO"
+    client_tls_auth: "NO_VERIFICADO"
+    evidence_ids: ["SPAIN-CATALOG-190-2026-12-07"]
+    reason: "Entrada pública oficial HTTPS; revisión de navegación únicamente, sin autenticación, firma ni aceptación E2E verificadas. No concede perfil ni capacidades."
+    reviewed_at: "2026-12-07"
+    next_gate: "Investigar un flujo exacto con autorización y evidencia portal-specific antes de habilitar capacidades."
+  - inventory_id: "ES-PUB-0191"
+    surface_key: "ceuta-sede-general"
+    administrative_level: "AUTONOMICO"
+    autonomous_community: "Ciudad Autónoma de Ceuta"
+    province_or_municipality: "NO_APLICA"
+    institution_name: "Ciudad Autónoma de Ceuta"
+    surface_name: "Ceuta — Sede electrónica general"
+    surface_type: "SEDE"
+    origin: "https://sede.ceuta.es"
+    official_site: "https://sede.ceuta.es/"
+    e_sede: "https://sede.ceuta.es/"
+    entry_url: "https://sede.ceuta.es/"
+    procedure_page: "NO_VERIFICADO"
+    certificate_required: "NO_VERIFICADO"
+    signature_required: "NO_VERIFICADO"
+    js_client: "NO_VERIFICADO"
+    protocol_family: "NO_VERIFICADO"
+    signature_format: "NO_VERIFICADO"
+    signature_algorithm: "NO_VERIFICADO"
+    endpoint: "NO_VERIFICADO"
+    discovery_state: "REVIEWED"
+    inventory_status: "BROWSE_ONLY"
+    operation_summary: "Entrada general a la sede electrónica de la Ciudad Autónoma de Ceuta."
+    protocol_evidence: "NO_VERIFICADO"
+    client_tls_auth: "NO_VERIFICADO"
+    evidence_ids: ["SPAIN-CATALOG-191-2026-12-07"]
+    reason: "Entrada pública oficial HTTPS; revisión de navegación únicamente, sin autenticación, firma ni aceptación E2E verificadas. No concede perfil ni capacidades."
+    reviewed_at: "2026-12-07"
+    next_gate: "Investigar un flujo exacto con autorización y evidencia portal-specific antes de habilitar capacidades."
+  - inventory_id: "ES-PUB-0192"
+    surface_key: "melilla-sede-general"
+    administrative_level: "AUTONOMICO"
+    autonomous_community: "Ciudad Autónoma de Melilla"
+    province_or_municipality: "NO_APLICA"
+    institution_name: "Ciudad Autónoma de Melilla"
+    surface_name: "Melilla — Sede electrónica general"
+    surface_type: "SEDE"
+    origin: "https://sede.melilla.es"
+    official_site: "https://sede.melilla.es/"
+    e_sede: "https://sede.melilla.es/"
+    entry_url: "https://sede.melilla.es/"
+    procedure_page: "NO_VERIFICADO"
+    certificate_required: "NO_VERIFICADO"
+    signature_required: "NO_VERIFICADO"
+    js_client: "NO_VERIFICADO"
+    protocol_family: "NO_VERIFICADO"
+    signature_format: "NO_VERIFICADO"
+    signature_algorithm: "NO_VERIFICADO"
+    endpoint: "NO_VERIFICADO"
+    discovery_state: "REVIEWED"
+    inventory_status: "BROWSE_ONLY"
+    operation_summary: "Entrada general a la sede electrónica y catálogo de trámites de la Ciudad Autónoma de Melilla."
+    protocol_evidence: "NO_VERIFICADO"
+    client_tls_auth: "NO_VERIFICADO"
+    evidence_ids: ["SPAIN-CATALOG-192-2026-12-07"]
+    reason: "Entrada pública oficial HTTPS; revisión de navegación únicamente, sin autenticación, firma ni aceptación E2E verificadas. No concede perfil ni capacidades."
+    reviewed_at: "2026-12-07"
+    next_gate: "Investigar un flujo exacto con autorización y evidencia portal-specific antes de habilitar capacidades."
+  - inventory_id: "ES-PUB-0193"
+    surface_key: "asturias-miprincipado-general"
+    administrative_level: "AUTONOMICO"
+    autonomous_community: "Principado de Asturias"
+    province_or_municipality: "NO_APLICA"
+    institution_name: "Gobierno del Principado de Asturias"
+    surface_name: "Asturias — miPrincipado, sede electrónica general"
+    surface_type: "SEDE"
+    origin: "https://miprincipado.asturias.es"
+    official_site: "https://miprincipado.asturias.es/"
+    e_sede: "https://miprincipado.asturias.es/"
+    entry_url: "https://miprincipado.asturias.es/"
+    procedure_page: "NO_VERIFICADO"
+    certificate_required: "NO_VERIFICADO"
+    signature_required: "NO_VERIFICADO"
+    js_client: "NO_VERIFICADO"
+    protocol_family: "NO_VERIFICADO"
+    signature_format: "NO_VERIFICADO"
+    signature_algorithm: "NO_VERIFICADO"
+    endpoint: "NO_VERIFICADO"
+    discovery_state: "REVIEWED"
+    inventory_status: "BROWSE_ONLY"
+    operation_summary: "Entrada general a miPrincipado, sede electrónica y servicios y trámites del Principado de Asturias."
+    protocol_evidence: "NO_VERIFICADO"
+    client_tls_auth: "NO_VERIFICADO"
+    evidence_ids: ["SPAIN-CATALOG-193-2026-12-07"]
+    reason: "Entrada pública oficial HTTPS; revisión de navegación únicamente, sin autenticación, firma ni aceptación E2E verificadas. No concede perfil ni capacidades."
+    reviewed_at: "2026-12-07"
+    next_gate: "Investigar un flujo exacto con autorización y evidencia portal-specific antes de habilitar capacidades."
+```
+
 ## 8. Relación con el catálogo de producto
 
 Este archivo es documentación de investigación, no configuración ejecutable:
@@ -6795,3 +7093,14 @@ availability, certificado, firma ni contrato técnico.
 [SEDESS-APODERAMIENTO-2026-08-25]: https://sede.seg-social.gob.es/wps/portal/sede/sede/Inicio/RegistroElectronicoApod/NREASS_3?changeLanguage=es
 [SEDESS-AUTOFIRMA-MANUAL-2026-08-25]: https://sede.seg-social.gob.es/binarios/es/1503Autofirma
 [SEDESS-AUTOFIRMA-ANDROID-2026-08-25]: https://github.com/ctt-gob-es/firma-android/blob/master/afirma-ui-android/app/src/main/AndroidManifest.xml
+
+[SPAIN-CATALOG-184-2026-12-07]: https://masinformacioncarpeta.carpetaciudadana.gob.es/infocc/condiciones-uso-carpeta-ciudadana
+[SPAIN-CATALOG-185-2026-12-07]: https://sede.muface.gob.es/
+[SPAIN-CATALOG-186-2026-12-07]: https://sede.sepe.gob.es/portalSede/es/procedimientos-y-servicios/personas/proteccion-por-desempleo/
+[SPAIN-CATALOG-187-2026-12-07]: https://clave.gob.es/
+[SPAIN-CATALOG-188-2026-12-07]: https://sede.carm.es/web/pagina?IDCONTENIDO=11&IDTIPO=180
+[SPAIN-CATALOG-189-2026-12-07]: https://www.navarra.es/es/tramites/titularidad-de-la-sede-electronica
+[SPAIN-CATALOG-190-2026-12-07]: https://web.larioja.org/oficina-electronica/
+[SPAIN-CATALOG-191-2026-12-07]: https://sede.ceuta.es/controlador/controlador?cmd=info&modulo=info
+[SPAIN-CATALOG-192-2026-12-07]: https://sede.melilla.es/sta/CarpetaPublic/doEvent?APP_CODE=STA&PAGE_CODE=PTS2_TITULARSEDE
+[SPAIN-CATALOG-193-2026-12-07]: https://miprincipado.asturias.es/sobre-miprincipado/identificacion-sede-electronica

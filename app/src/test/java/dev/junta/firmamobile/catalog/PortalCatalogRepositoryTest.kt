@@ -275,7 +275,7 @@ class PortalCatalogRepositoryTest {
         assertTrue(metadataOnly.all { !it.isEnabled })
         assertTrue(metadataOnly.all { it.capabilities.isEmpty() && it.signatureFormats.isEmpty() })
         assertTrue(metadataOnly.all { qaRepository.resolveLaunch(it) == null })
-        assertTrue(metadataOnly.isEmpty())
+        assertEquals(10, metadataOnly.size)
 
         val verifiedIds = setOf(
             ProfileId("carne-joven-andalucia"),

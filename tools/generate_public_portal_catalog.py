@@ -352,9 +352,14 @@ def main() -> int:
     parser.add_argument("--source", type=Path, required=True)
     parser.add_argument("--profiles", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--check", action="store_true", help="Check that the output is byte-for-byte current.")
     args = parser.parse_args()
     catalog = generate(args.source, args.profiles)
     output = (json.dumps(catalog, ensure_ascii=False, indent=2, sort_keys=False) + "\n").encode("utf-8")
+    if args.check:
+        if not args.output.is_file() or args.output.read_bytes() != output:
+            parser.exit(1, f"catalog is missing or stale: {args.output}\n")
+        return 0
     args.output.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile(dir=args.output.parent, delete=False) as temporary:
         temporary.write(output)
