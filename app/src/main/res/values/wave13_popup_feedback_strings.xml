@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave13_popup_title">No se ha abierto la ventana</string>
+    <string name="wave13_popup_depth">Cierra una de las ventanas abiertas.</string>
+    <string name="wave13_popup_busy">Espera a que termine la operación.</string>
+    <string name="wave13_popup_owner">Vuelve a la ventana activa del portal.</string>
+    <string name="wave13_popup_page">Espera a que se cargue la página y toca el enlace.</string>
+    <string name="wave13_popup_lease">Espera un momento y vuelve a abrir el enlace.</string>
+    <string name="wave13_popup_unknown">Comprueba si el portal ya abrió otra ventana.</string>
+</resources>

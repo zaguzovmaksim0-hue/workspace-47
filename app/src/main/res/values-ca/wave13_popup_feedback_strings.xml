@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave13_popup_title">La finestra no s’ha obert</string>
+    <string name="wave13_popup_depth">Tanca una de les finestres obertes.</string>
+    <string name="wave13_popup_busy">Espera que acabi l’operació.</string>
+    <string name="wave13_popup_owner">Torna a la finestra activa del portal.</string>
+    <string name="wave13_popup_page">Espera que es carregui la pàgina i toca l’enllaç.</string>
+    <string name="wave13_popup_lease">Espera un moment i torna a obrir l’enllaç.</string>
+    <string name="wave13_popup_unknown">Comprova si el portal ja ha obert una altra finestra.</string>
+</resources>
