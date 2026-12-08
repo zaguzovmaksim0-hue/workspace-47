@@ -1988,6 +1988,7 @@ fun BrowserScreen(
                 ),
                 onRecoverClientCertPreferences = { beginClientCertPreferenceRecovery() },
                 onRetrySlowLoad = ::retryBrowser,
+                diagnosticUrl = loadFeedback.retryTarget(navigationEpoch.longValue) ?: currentUrl,
                 onRetryBrowserError = {
                     dismissClearNoticesForExplicitNavigation()
                     onCancelSigning(SigningCancelReason.RELOAD, null)
