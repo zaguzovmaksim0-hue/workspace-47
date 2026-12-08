@@ -13,6 +13,7 @@ import java.time.Clock
 import java.time.Instant
 import java.time.ZoneId
 import java.time.ZoneOffset
+import kotlin.random.Random
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
@@ -363,6 +364,40 @@ class CertificateExpiryRemindersTest {
             Instant.parse("2026-11-23T00:00:00Z").toEpochMilli(),
             shadowOf(alarms).scheduledAlarms.single().triggerAtTime,
         )
+    }
+
+    @Test
+    fun wrongReminderHistoryTypeWithdrawsNotificationButKeepsCommittedCertificate() = runBlocking {
+        verifyCorruptReminder("delivered", 7)
+    }
+
+    @Test
+    fun seededCorruptReminderPreferencesNeverDeliverOrBreakSelection() = runBlocking {
+        val random = Random(0xD1A5)
+        for (key in listOf("enabled", "reference_key", "delivered")) {
+            repeat(4) { verifyCorruptReminder(key, random.nextInt()) }
+        }
+    }
+
+    private suspend fun verifyCorruptReminder(key: String, n: Int) {
+        val prefs = context.getSharedPreferences("certificate_expiry_reminders", Context.MODE_PRIVATE)
+        prefs.edit().clear().commit()
+        val reminders = reminders()
+        val store = ReminderCertificateReferenceStore(context, references, reminders)
+        assertTrue(reminders.setEnabled(true))
+        reminders.refresh(deliver = true)
+        assertEquals(1, shadowOf(notifications).allNotifications.size)
+        val expected = checkNotNull(store.read()).copy(displayName = "synthetic-$n.p12")
+        val editor = prefs.edit()
+        if (n % 2 == 0) editor.putInt(key, n) else editor.putFloat(key, n.toFloat())
+        assertTrue(editor.commit())
+
+        store.write(expected)
+        reminders.refresh(deliver = true)
+        assertEquals(expected, store.read())
+        assertFalse(reminders.isEnabled())
+        assertTrue(shadowOf(alarms).scheduledAlarms.isEmpty())
+        assertTrue(shadowOf(notifications).allNotifications.isEmpty())
     }
 
     private fun reminders(at: Instant = now) = CertificateExpiryReminders(

@@ -28,7 +28,7 @@ internal class CertificateExpiryReminders(
 ) {
     private val preferences = context.applicationContext.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
 
-    fun isEnabled(): Boolean = preferences.getBoolean(ENABLED, false)
+    fun isEnabled(): Boolean = preferences.all[ENABLED] == true
 
     suspend fun setEnabled(enabled: Boolean): Boolean = withContext(Dispatchers.IO) {
         mutex.withLock {
@@ -61,8 +61,16 @@ internal class CertificateExpiryReminders(
     }
 
     private suspend fun refreshSafely(deliver: Boolean) {
+        if (!isEnabled()) {
+            cancel()
+            return
+        }
         try {
             reconcile(deliver)
+        } catch (_: ClassCastException) {
+            // An unreadable reminder ledger cannot authorize delivery. Never touch the certificate.
+            preferences.edit().putBoolean(ENABLED, false).remove(REFERENCE_KEY).remove(DELIVERED).apply()
+            cancel()
         } catch (_: IOException) {
             cancel() // A metadata/storage failure must not notify or fail certificate selection.
         } catch (_: SecurityException) {
@@ -83,7 +91,7 @@ internal class CertificateExpiryReminders(
             persist(preferences.edit().putString(REFERENCE_KEY, key).remove(DELIVERED))
             cancel()
         }
-        if (!isEnabled() || validUntil == null || !notifications.ensureAvailable()) {
+        if (validUntil == null || !notifications.ensureAvailable()) {
             cancel()
             return
         }

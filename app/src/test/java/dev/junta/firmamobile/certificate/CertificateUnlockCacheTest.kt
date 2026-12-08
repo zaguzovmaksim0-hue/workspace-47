@@ -7,8 +7,10 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
+import kotlin.random.Random
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -471,6 +473,51 @@ class CertificateUnlockCacheTest {
         assertTrue(job.isCancelled)
         val allocated = checkNotNull(captured.get())
         assertTrue(allocated.password.all { it == '\u0000' })
+    }
+
+    @Test
+    fun replacementRejectsAndWipesAnAlreadyAllocatedOlderPassword() = runTest {
+        checkReplacement("nuevo-ñ", failRead = false)
+    }
+
+    @Test
+    fun lateFailureFromAnOlderReadCannotEraseAnAlreadyStoredReplacement() = runTest {
+        checkReplacement("reemplazo", failRead = true)
+    }
+
+    @Test
+    fun seededCacheReplacementsGiveThePasswordOnlyToTheCurrentGeneration() = runTest {
+        val random = Random(0x1EA5E)
+        repeat(24) { checkReplacement("nuevo-${random.nextInt()}-á", random.nextBoolean()) }
+    }
+
+    private suspend fun checkReplacement(replacement: String, failRead: Boolean) {
+        val storage = MemoryRecordStorage()
+        var beforeRead: (() -> Unit)? = null
+        val wrapped = object : CertificateUnlockRecordStorage by storage {
+            override fun read(): ByteArray? {
+                val once = beforeRead
+                beforeRead = null
+                once?.invoke()
+                return storage.read()
+            }
+        }
+        val cache = cache(wrapped)
+        val end = now.plusSeconds(300)
+        val elapsed = 1_000_000_000L
+        assertTrue(cache.store(reference, "anterior".toCharArray(), now, end, elapsed))
+        val replace = {
+            runBlocking { assertTrue(cache.store(reference, replacement.toCharArray(), now, end, elapsed)) }
+        }
+        if (failRead) beforeRead = { replace(); throw java.io.IOException("synthetic read failure") }
+        var old: CachedCertificateUnlock? = null
+        val result = cache.restoreObserved(reference, now) {
+            old = it
+            replace()
+        }
+        result.use { assertNull(it) }
+        if (!failRead) assertTrue(checkNotNull(old).password.all { it == '\u0000' })
+        cache.restore(reference, now).use { assertArrayEquals(replacement.toCharArray(), it?.password) }
     }
 
     private class FailedDeletionStorage(private val throwOnClear: Boolean) : CertificateUnlockRecordStorage {
