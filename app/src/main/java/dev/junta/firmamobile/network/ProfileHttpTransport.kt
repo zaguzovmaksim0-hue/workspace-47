@@ -158,23 +158,36 @@ class ProfileHttpCancellation internal constructor() {
     private val cancelled = AtomicBoolean(false)
     private val attempt = AtomicReference<ProfileHttpCallPhaseTracker?>(null)
     private var routeFallbackBound = false
-    private val cancelActions = IdentityHashMap<() -> Unit, Unit>()
+    private val cancelActions = IdentityHashMap<() -> Unit, Int>()
 
     fun register(action: () -> Unit): Closeable {
         val invokeNow = synchronized(this) {
             if (cancelled.get()) {
                 true
             } else {
-                cancelActions[action] = Unit
+                cancelActions[action] = (cancelActions[action] ?: 0) + 1
                 false
             }
         }
-        if (invokeNow) action()
-        return Closeable {
-            synchronized(this) {
-                cancelActions.remove(action)
-            }
+        if (invokeNow) {
+            runCleanup(action)
+            return Closeable { }
         }
+        val released = AtomicBoolean(false)
+        return Closeable {
+            if (released.compareAndSet(false, true)) release(action)
+        }
+    }
+
+    @Synchronized
+    private fun release(action: () -> Unit) {
+        val count = cancelActions[action] ?: return
+        if (count == 1) cancelActions.remove(action) else cancelActions[action] = count - 1
+    }
+
+    // Closing a socket must not prevent cancelling the call or DNS lookup that owns it.
+    private fun runCleanup(action: () -> Unit) {
+        runCatching(action).onFailure { if (it !is Exception) throw it }
     }
 
     fun cancel() {
@@ -185,7 +198,7 @@ class ProfileHttpCancellation internal constructor() {
                 cancelActions.keys.toList().also { cancelActions.clear() }
             }
         }
-        actions.forEach { action -> action() }
+        actions.forEach(::runCleanup)
     }
 
     fun isCancelled(): Boolean = cancelled.get()
@@ -305,9 +318,10 @@ class HttpsProfileHttpTransport internal constructor(
             bodyCopy.fill(0)
         }
 
+        // The returned HTTP response is write evidence even if the executor did not emit listener callbacks.
+        tracker.responseHeadersObserved()
         fun fail(code: ProfileHttpFailure): ProfileHttpResult.Failure {
             raw.body.fill(0)
-            tracker.responseHeadersObserved()
             return ProfileHttpResult.Failure(tracker.failure(code), raw.statusCode)
         }
 
