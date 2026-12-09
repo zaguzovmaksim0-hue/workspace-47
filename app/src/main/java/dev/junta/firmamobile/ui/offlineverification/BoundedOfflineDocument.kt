@@ -5,6 +5,7 @@ import dev.junta.firmamobile.verification.OFFLINE_CMS_MAX_BYTES
 import dev.junta.firmamobile.verification.OFFLINE_CMS_MAX_CONTENT_BYTES
 import dev.junta.firmamobile.verification.OfflinePadesVerifier
 import java.io.Closeable
+import java.io.IOException
 import java.io.InputStream
 
 internal enum class OfflineInputKind(val maxBytes: Int) {
@@ -44,11 +45,13 @@ internal object BoundedOfflineDocument {
                 val limit = buffer.documentLimit(kind, document.stream, checkActive)
                 checkSize(declared, limit)
                 checkSize(document.declaredSize, limit)
+                val expected = document.declaredSize?.takeIf { it >= 0 } ?: declared
+                buffer.preferKnownLength(expected, document.stream, checkActive)
                 buffer.readTo(document.stream, limit + 1, checkActive)
                 checkSize(buffer.size.toLong(), limit)
             }
             checkActive()
-            return buffer.snapshotAndClear()
+            return buffer.takeSnapshot()
         } finally {
             buffer.clear()
         }
@@ -57,10 +60,13 @@ internal object BoundedOfflineDocument {
     private const val SNIFF_BYTES = 4096
     private const val INITIAL_CHUNK_BYTES = DEFAULT_BUFFER_SIZE
     private const val MAX_CHUNK_BYTES = 64 * 1024
+    private const val MAX_UNSIGNED_BYTE = 0xff
 
     private class ReadBuffer {
         private val chunks = ArrayList<ByteArray>()
         private var chunkUsed = 0
+        private var reachedEnd = false
+        private var knownOutput: ByteArray? = null
         var size = 0
             private set
 
@@ -77,34 +83,64 @@ internal object BoundedOfflineDocument {
             } finally { header.fill(0) }
         }
 
+        // Metadata is only a hint. Never give the stream a reference to the returned bytes.
+        // A size-matched large document needs one private output and a reusable read page.
+        fun preferKnownLength(expected: Long?, input: InputStream, checkActive: () -> Unit) {
+            if (expected == null || expected < MAX_CHUNK_BYTES) return
+            // Confirm that the source is not a small or empty file with stale metadata.
+            readTo(input, SNIFF_BYTES, checkActive)
+            if (reachedEnd || expected < size) return
+            val destination = ByteArray(expected.toInt())
+            copyChunksInto(destination, 0)
+            clearChunks()
+            knownOutput = destination
+        }
+
         fun readTo(input: InputStream, end: Int, checkActive: () -> Unit) {
-            while (size < end) {
+            while (size < end && !reachedEnd) {
                 checkActive()
-                val buffer = activeChunk(end - size)
-                val count = readProgress(input, buffer, chunkUsed, minOf(end - size, buffer.size - chunkUsed))
-                if (count < 0) break
-                chunkUsed += count
-                size += count
+                val known = knownOutput?.takeIf { size < it.size }
+                val remaining = minOf(end, known?.size ?: end) - size
+                val scratch = activeChunk(remaining)
+                val count = readProgress(input, scratch, chunkUsed, minOf(remaining, scratch.size - chunkUsed))
+                if (count < 0) {
+                    reachedEnd = true
+                } else {
+                    if (known == null) chunkUsed += count else scratch.copyInto(known, size, 0, count)
+                    size += count
+                }
             }
         }
 
-        fun snapshotAndClear(): ByteArray {
-            val result = ByteArray(size)
-            var offset = 0
-            for (chunk in chunks) {
-                val length = minOf(chunk.size, size - offset)
-                if (length > 0) {
-                    chunk.copyInto(result, destinationOffset = offset, startIndex = 0, endIndex = length)
-                }
-                chunk.fill(0)
-                offset += length
+        // Called only after both the close and final cancellation check succeed.
+        fun takeSnapshot(): ByteArray {
+            val known = knownOutput
+            if (known != null && known.size == size) {
+                knownOutput = null
+                return known
             }
-            chunks.clear()
-            chunkUsed = 0
+            val result = ByteArray(size)
+            val prefix = minOf(result.size, known?.size ?: 0)
+            known?.copyInto(result, endIndex = prefix)
+            copyChunksInto(result, prefix)
             return result
         }
 
+        private fun copyChunksInto(result: ByteArray, start: Int) {
+            var offset = start
+            for (chunk in chunks) {
+                val length = minOf(chunk.size, size - offset)
+                chunk.copyInto(result, destinationOffset = offset, endIndex = length)
+                offset += length
+            }
+        }
+
         fun clear() {
+            knownOutput?.fill(0)
+            clearChunks()
+        }
+
+        private fun clearChunks() {
             for (chunk in chunks) chunk.fill(0)
             chunks.clear()
             chunkUsed = 0
@@ -126,8 +162,10 @@ internal object BoundedOfflineDocument {
 
         private fun readProgress(input: InputStream, buffer: ByteArray, offset: Int, count: Int): Int {
             val received = input.read(buffer, offset, count)
+            if (received !in -1..count) throw IOException()
             if (received != 0) return received
             val byte = input.read()
+            if (byte !in -1..MAX_UNSIGNED_BYTE) throw IOException()
             if (byte >= 0) buffer[offset] = byte.toByte()
             return if (byte < 0) -1 else 1
         }

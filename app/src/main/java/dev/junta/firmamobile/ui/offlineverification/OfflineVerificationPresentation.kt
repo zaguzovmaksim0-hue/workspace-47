@@ -13,10 +13,12 @@ internal class OfflineVerificationPresentation private constructor(
     val nextStep: OfflineVerificationOutcome,
     val cmsCount: Int?,
     val pdfCount: OfflinePdfSignerCount?,
-    val isPdf: Boolean,
     val document: OfflineDocumentVerification?,
-    val showUnsignedChanges: Boolean,
+    state: OfflineVerificationState,
 ) {
+    val isPdf: Boolean = state.document != null
+    val showUnsignedChanges: Boolean = state.document?.unsignedChanges == true
+    private val originalSelected: Boolean = state.originalSelected
     val tone: OfflineVerdictTone get() = OfflineVerdictTone.from(nextStep)
     val requiresOriginal: Boolean get() = tone == OfflineVerdictTone.ACTION_REQUIRED
     val positive: Boolean get() = nextStep == OfflineVerificationOutcome.VERIFIED
@@ -36,12 +38,16 @@ internal class OfflineVerificationPresentation private constructor(
 
     @get:StringRes
     val hintRes: Int get() = when (nextStep) {
-        OfflineVerificationOutcome.VERIFIED -> R.string.offline_verification_next_verified
-        OfflineVerificationOutcome.INVALID -> R.string.offline_verification_next_invalid
-        OfflineVerificationOutcome.UNSUPPORTED -> R.string.offline_verification_next_unsupported
-        OfflineVerificationOutcome.LIMIT_EXCEEDED -> R.string.offline_verification_next_limit
+        OfflineVerificationOutcome.VERIFIED -> R.string.astra10_verify_integrity_hint
+        OfflineVerificationOutcome.INVALID -> if (originalSelected) {
+            R.string.astra10_verify_original_hint
+        } else {
+            R.string.offline_verification_next_invalid
+        }
+        OfflineVerificationOutcome.UNSUPPORTED -> R.string.astra10_verify_format_hint
+        OfflineVerificationOutcome.LIMIT_EXCEEDED -> R.string.astra10_verify_limits_hint
         OfflineVerificationOutcome.DETACHED_CONTENT_REQUIRED -> R.string.offline_verification_next_detached
-        OfflineVerificationOutcome.READ_FAILED -> R.string.offline_verification_next_read_failed
+        OfflineVerificationOutcome.READ_FAILED -> R.string.astra10_verify_read_hint
     }
 
     companion object {
@@ -58,9 +64,8 @@ internal class OfflineVerificationPresentation private constructor(
                     state.document == null && outcome == OfflineVerificationOutcome.VERIFIED
                 },
                 pdfCount = count,
-                isPdf = state.document != null,
                 document = document,
-                showUnsignedChanges = state.document?.unsignedChanges == true,
+                state = state,
             )
         }
 

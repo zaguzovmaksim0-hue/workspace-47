@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="astra10_verify_integrity_hint">Se precisas saber se o certificado segue vixente ou foi revogado, consúltao con quen o emitiu.</string>
+    <string name="astra10_verify_original_hint">Comproba que escolliches o mesmo ficheiro que se asinou. Se o documento xa inclúe o contido asinado, quita o orixinal adicional.</string>
+    <string name="astra10_verify_format_hint">Esta aplicación non pode comprobar este tipo de sinatura. Pregúntalle ao organismo que a emitiu que verificador podes usar.</string>
+    <string name="astra10_verify_limits_hint">Usa un verificador que admita ficheiros máis grandes ou sinaturas máis complexas. Non edites nin comprimas o documento asinado.</string>
+    <string name="astra10_verify_read_hint">Garda unha copia no dispositivo e volve seleccionala. Se aínda non se pode ler, pide outra copia asinada.</string>
+</resources>
