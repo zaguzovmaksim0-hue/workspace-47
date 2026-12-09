@@ -2,17 +2,25 @@ package dev.junta.firmamobile.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.SecureFlagPolicy
@@ -29,8 +37,12 @@ internal fun ExternalAfirmaFetchDialog(
 ) {
     val armed = rememberConsentArmed(prompt.token)
     val reviewing = !prompt.loading && prompt.problem == null
-    AlertDialog(
-        onDismissRequest = onDismiss,
+    val decision = key(prompt.token, prompt.loading, prompt.problem) { rememberDialogDecision() }
+    val dismiss = { decision.deliver(onDismiss) }
+    val compact = compactConsentLayout()
+    val top = remember { BringIntoViewRequester() }
+    AccessibleConsentDialog(
+        onDismissRequest = dismiss,
         modifier = Modifier.testTag("external-afirma-fetch"),
         properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
         title = {
@@ -39,49 +51,100 @@ internal fun ExternalAfirmaFetchDialog(
                 prompt.loading -> R.string.wave13_afirma_loading
                 else -> R.string.wave13_afirma_stopped
             }
-            Text(stringResource(title))
+            Text(
+                AnnotatedString(stringResource(title)),
+                Modifier.fillMaxWidth().then(if (compact) Modifier.bringIntoViewRequester(top) else Modifier),
+            )
         },
         text = {
             ExternalOwnerWindow(owner?.generation, owner?.onWindow)
             FilterObscuredTouches()
-            ExternalFetchSummary(prompt)
+            ExternalFetchSummary(prompt, if (compact) Modifier else Modifier.bringIntoViewRequester(top))
+            // Reset the shared scroll without disposing the actual owner-bound dialog window.
+            LaunchedEffect(prompt.token, prompt.loading, prompt.problem) {
+                withFrameNanos { }
+                top.bringIntoView(Rect(0f, 0f, 1f, 1f))
+            }
         },
         confirmButton = {
             if (reviewing) {
-                TextButton(
-                    onClick = externalOwnerClick(owner?.generation, owner?.canConfirm, onConfirm),
-                    enabled = armed,
-                    modifier = Modifier.testTag("external-afirma-fetch-confirm")) {
-                    Text(stringResource(R.string.external_afirma_fetch_confirm))
-                }
+                ExternalFetchConfirm(owner, armed, decision, onConfirm)
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss, modifier = Modifier.testTag("external-afirma-fetch-dismiss")) {
-                Text(stringResource(if (prompt.problem == null) R.string.cancel else R.string.native_afirma_close))
+            TextButton(
+                onClick = dismiss,
+                enabled = decision.open,
+                modifier = consentActionModifier(Modifier.testTag("external-afirma-fetch-dismiss")),
+            ) {
+                val label = if (prompt.problem == null) R.string.cancel else R.string.native_afirma_close
+                ExternalFetchActionLabel(stringResource(label))
             }
         },
     )
 }
 
 @Composable
-private fun ExternalFetchSummary(prompt: ExternalAfirmaFetchPrompt) {
+private fun ExternalFetchConfirm(
+    owner: ExternalOwnerBinding?,
+    armed: Boolean,
+    decision: DialogDecision,
+    onConfirm: () -> Unit,
+) {
+    TextButton(
+        onClick = externalOwnerClick(owner?.generation, owner?.canConfirm) {
+            if (armed) decision.deliver(onConfirm)
+        },
+        enabled = armed && decision.open,
+        modifier = consentActionModifier(Modifier.testTag("external-afirma-fetch-confirm")),
+    ) { ExternalFetchActionLabel(stringResource(R.string.external_afirma_fetch_confirm)) }
+}
+
+@Composable
+private fun ExternalFetchActionLabel(label: String) {
+    Text(
+        AnnotatedString(label),
+        modifier = if (compactConsentLayout()) Modifier.fillMaxWidth() else Modifier,
+        textAlign = TextAlign.Center,
+        softWrap = true,
+    )
+}
+
+@Composable
+private fun ExternalFetchSummary(prompt: ExternalAfirmaFetchPrompt, modifier: Modifier) {
     val server = remember(prompt.retrieval) { afirmaReviewAddress(prompt.retrieval) }
     val destination = remember(prompt.destination) { afirmaReviewAddress(prompt.destination) }
     val reviewing = !prompt.loading && prompt.problem == null
-    val scrollState = key(prompt.token, prompt.loading, prompt.problem) { rememberScrollState() }
-    Column(Modifier.verticalScroll(scrollState), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (reviewing) {
-            Text(stringResource(R.string.wave20_retrieval_review))
-            Text(stringResource(R.string.external_afirma_fetch_warning))
+            Text(stringResource(R.string.wave20_retrieval_review), Modifier.fillMaxWidth())
+            Text(stringResource(R.string.external_afirma_fetch_warning), Modifier.fillMaxWidth())
             ExternalFetchDetails(prompt, server, destination)
         } else {
             RetrievalStatus(prompt.loading, prompt.problem)
-            RetrievalDetails(prompt.token, prompt.loading, prompt.problem) {
+            ExternalFetchTechnicalDetails(prompt) {
                 ExternalFetchDetails(prompt, server, destination)
-                Text(stringResource(R.string.external_afirma_fetch_warning))
+                Text(stringResource(R.string.external_afirma_fetch_warning), Modifier.fillMaxWidth())
             }
         }
+    }
+}
+
+@Composable
+private fun ExternalFetchTechnicalDetails(prompt: ExternalAfirmaFetchPrompt, content: @Composable () -> Unit) {
+    var expanded by remember(prompt.token, prompt.loading, prompt.problem) { mutableStateOf(false) }
+    TextButton(
+        onClick = { expanded = !expanded },
+        modifier = consentActionModifier(Modifier.testTag("afirma-retrieval-details-toggle")),
+    ) {
+        val label = if (expanded) R.string.wave20_retrieval_hide_details else R.string.wave20_retrieval_show_details
+        ExternalFetchActionLabel(stringResource(label))
+    }
+    if (expanded) {
+        Column(
+            Modifier.fillMaxWidth().testTag("afirma-retrieval-details"),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) { content() }
     }
 }
 
@@ -92,16 +155,18 @@ private fun ExternalFetchDetails(
     destination: okhttp3.HttpUrl?,
 ) {
     val unknown = stringResource(R.string.wave13_afirma_unknown)
-    Text(stringResource(operationLabel(prompt.operation)))
-    Text(stringResource(R.string.wave13_afirma_download_from, server?.afirmaSite ?: unknown))
+    Text(stringResource(operationLabel(prompt.operation)), Modifier.fillMaxWidth())
+    Text(stringResource(R.string.wave13_afirma_download_from, server?.afirmaSite ?: unknown), Modifier.fillMaxWidth())
     val recipient = destination?.afirmaSite ?: if (prompt.destination == null) {
         stringResource(R.string.external_afirma_fetch_unknown_destination)
     } else {
         unknown
     }
-    Text(stringResource(R.string.wave13_afirma_result_to, recipient))
-    server?.let { Text(stringResource(R.string.afirma_retrieval_server, it.toString())) }
-    destination?.let { Text(stringResource(R.string.native_afirma_destination, it.toString())) }
+    Text(stringResource(R.string.wave13_afirma_result_to, recipient), Modifier.fillMaxWidth())
+    server?.let { Text(stringResource(R.string.afirma_retrieval_server, it.toString()), Modifier.fillMaxWidth()) }
+    destination?.let {
+        Text(stringResource(R.string.native_afirma_destination, it.toString()), Modifier.fillMaxWidth())
+    }
 }
 
 private fun operationLabel(operation: AfirmaServletOperation): Int = when (operation) {
