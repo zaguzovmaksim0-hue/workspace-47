@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave22_help_contents">What do you need to do?</string>
+    <string name="wave22_help_identify_action">Sign in or sign</string>
+    <string name="wave22_help_autofirma_action">After AutoFirma</string>
+    <string name="wave22_help_receipts_action">Find a receipt</string>
+    <string name="wave22_help_offline_action">Check offline</string>
+    <string name="wave22_help_identify_steps">1. If the portal asks you to identify yourself, use your certificate to gain access.\n\n2. If asked to sign, review the document or procedure before authorising the signature.\n\n3. Check that you have submitted the application: signing in does not submit it.</string>
+    <string name="wave22_help_autofirma_steps">1. Review the AutoFirma signing request before accepting it.\n\n2. Afterwards, return to the portal and check whether the procedure is complete and registered.\n\n3. Save the filing receipt if available. A successful signature does not guarantee registration.</string>
+    <string name="wave22_help_receipts_steps">1. When saving the PDF or receipt, choose its name and folder in the Android file picker.\n\n2. Open that folder in the Files app (Downloads, if you chose it).\n\n3. Keep the filing receipt with its date and registration number, if included.</string>
+    <string name="wave22_help_offline_steps">1. Check the integrity of a supported signature locally and view certificate information.\n\n2. Offline, you cannot confirm revocation status or trust according to current official lists.\n\n3. If you need that confirmation, consult an official service.</string>
+</resources>

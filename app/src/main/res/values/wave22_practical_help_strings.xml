@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave22_help_contents">¿Qué necesitas hacer?</string>
+    <string name="wave22_help_identify_action">Entrar o firmar</string>
+    <string name="wave22_help_autofirma_action">Después de AutoFirma</string>
+    <string name="wave22_help_receipts_action">Encontrar un justificante</string>
+    <string name="wave22_help_offline_action">Comprobar sin conexión</string>
+    <string name="wave22_help_identify_steps">1. Si la sede te pide identificarte, usa el certificado para acceder.\n\n2. Si te pide firmar, revisa el documento o trámite antes de autorizar la firma.\n\n3. Comprueba que has presentado la solicitud: acceder no equivale a presentarla.</string>
+    <string name="wave22_help_autofirma_steps">1. Revisa la petición de firma de AutoFirma antes de aceptarla.\n\n2. Al terminar, vuelve a la sede y comprueba si el trámite se ha completado y registrado.\n\n3. Guarda el justificante de registro si está disponible. Una firma correcta no garantiza el registro.</string>
+    <string name="wave22_help_receipts_steps">1. Al guardar el PDF o justificante, elige el nombre y la carpeta en el selector de Android.\n\n2. Abre esa carpeta con la aplicación Archivos (Descargas, si la elegiste).\n\n3. Conserva el justificante de registro con su fecha y número de entrada, si los incluye.</string>
+    <string name="wave22_help_offline_steps">1. Comprueba localmente la integridad de una firma compatible y consulta los datos del certificado.\n\n2. Sin conexión no puedes confirmar la revocación ni la confianza según las listas oficiales vigentes.\n\n3. Si necesitas esa confirmación, consulta un servicio oficial.</string>
+</resources>
