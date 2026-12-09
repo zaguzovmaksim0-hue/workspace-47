@@ -113,7 +113,7 @@ internal fun verificationJournalContent(
     var filters by remember { mutableStateOf(JournalFilters()) }
     val dates = remember(state.snapshot, zone) { journalAvailableDates(state.snapshot, zone) }
     val list = remember(state.snapshot, filters, zone, today) {
-        presentJournalList(state.snapshot, filters.outcome, zone, filters.day, today)
+        presentJournalList(state.snapshot, filters, zone, today)
     }
     val scrollState = rememberLazyListState()
     val scope = rememberCoroutineScope()
@@ -194,9 +194,10 @@ private object JournalReadingSections {
             Text(stringResource(R.string.wave21_journal_short_scope), color = JuntaMutedInk,
                 style = MaterialTheme.typography.bodySmall)
             journalDaySelector(filters.day, dates) { onChange(filters.copy(day = it)) }
+            JournalKindSelector.render(filters.kind) { onChange(filters.copy(kind = it)) }
             journalCount(list.view)
             journalFilters(filters.outcome, list.counts) { onChange(filters.copy(outcome = it)) }
-            journalEmptyState(list.view, filters.day) { onChange(JournalFilters()) }
+            journalEmptyState(list.view, filters.day, filters != JournalFilters()) { onChange(JournalFilters()) }
         }
     }
 
@@ -305,6 +306,11 @@ private fun journalRow(row: JournalDatedRow) {
             Text(stringResource(R.string.wave11_journal_entry_title, row.entry.sequence),
                 color = JuntaInk, style = MaterialTheme.typography.titleSmall)
         }
+        Text(
+            stringResource(journalKindResource(row.entry.kind)),
+            color = JuntaInk, style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.fillMaxWidth().testTag("verification-journal-row-kind-${row.entry.sequence}"),
+        )
         FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(stringResource(outcomeResource(row.entry.outcome)),
                 color = JuntaInk, style = MaterialTheme.typography.bodyMedium)

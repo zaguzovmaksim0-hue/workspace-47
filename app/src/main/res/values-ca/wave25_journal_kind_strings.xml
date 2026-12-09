@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave25_journal_kind_label">Tipus: %1$s</string>
+    <string name="wave25_journal_kind_all">Totes les operacions</string>
+    <string name="wave25_journal_kind_sign">Signatura</string>
+    <string name="wave25_journal_kind_cosign">Cosignatura</string>
+    <string name="wave25_journal_kind_countersign">Contrasignatura</string>
+    <string name="wave25_journal_kind_batch">Signatura per lots</string>
+    <string name="wave25_journal_kind_verify">Verificació</string>
+    <string name="wave25_journal_kind_identify">Identificació</string>
+</resources>

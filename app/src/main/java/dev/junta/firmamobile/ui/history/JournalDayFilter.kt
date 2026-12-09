@@ -2,6 +2,7 @@ package dev.junta.firmamobile.ui.history
 
 import dev.junta.firmamobile.history.OperationJournalEntry
 import dev.junta.firmamobile.history.OperationJournalSnapshot
+import dev.junta.firmamobile.history.OperationKind
 import java.time.DateTimeException
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -25,6 +26,7 @@ internal sealed interface JournalDayFilter {
 internal data class JournalFilters(
     val outcome: VerificationJournalFilter = VerificationJournalFilter.ALL,
     val day: JournalDayFilter = JournalDayFilter.All,
+    val kind: OperationKind? = null,
 )
 
 internal fun journalLocalTime(entry: OperationJournalEntry, zone: ZoneId): LocalDateTime? =

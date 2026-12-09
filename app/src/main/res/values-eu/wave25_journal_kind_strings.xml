@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave25_journal_kind_label">Mota: %1$s</string>
+    <string name="wave25_journal_kind_all">Eragiketa guztiak</string>
+    <string name="wave25_journal_kind_sign">Sinadura</string>
+    <string name="wave25_journal_kind_cosign">Baterako sinadura</string>
+    <string name="wave25_journal_kind_countersign">Kontrasinadura</string>
+    <string name="wave25_journal_kind_batch">Sortakako sinadura</string>
+    <string name="wave25_journal_kind_verify">Egiaztapena</string>
+    <string name="wave25_journal_kind_identify">Identifikazioa</string>
+</resources>
