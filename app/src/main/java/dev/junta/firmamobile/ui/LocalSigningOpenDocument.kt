@@ -15,6 +15,8 @@ import dev.junta.firmamobile.signing.LocalSigningDestination
 import kotlinx.coroutines.CancellationException
 
 private const val LOCAL_SIGNING_NAME_MAX_CHARS = 160
+// Reserve five UTF-8 bytes for the .csig suffix appended by the document picker.
+private const val LOCAL_SIGNING_NAME_MAX_BYTES = 255 - 5
 
 internal object LocalSigningOpenDocument : ActivityResultContracts.OpenDocument() {
     override fun createIntent(context: Context, input: Array<String>): Intent =
@@ -32,26 +34,47 @@ internal fun localSigningName(context: Context, uri: Uri, fallback: String): Str
     }
 }.getOrNull() ?: fallback
 
-private fun sanitizeLocalSigningName(name: String?): String? =
-    name?.take(LOCAL_SIGNING_NAME_MAX_CHARS)?.filter {
-        !it.isISOControl() && Character.getType(it) != Character.FORMAT.toInt()
-    }?.replace('/', '_')?.replace('\\', '_')?.trim()?.ifBlank { null }
+private fun sanitizeLocalSigningName(name: String?): String? {
+    val raw = name.orEmpty()
+    val result = StringBuilder()
+    var index = 0
+    var bytes = 0
+    while (index < raw.length && result.length < LOCAL_SIGNING_NAME_MAX_CHARS) {
+        val codePoint = raw.codePointAt(index)
+        index += Character.charCount(codePoint)
+        val type = Character.getType(codePoint)
+        if (!Character.isISOControl(codePoint) && type != Character.FORMAT.toInt() &&
+            type != Character.SURROGATE.toInt()
+        ) {
+            val part =
+                if (codePoint == '/'.code || codePoint == '\\'.code) "_" else String(Character.toChars(codePoint))
+            val partBytes = part.toByteArray(Charsets.UTF_8).size
+            if (result.length + part.length > LOCAL_SIGNING_NAME_MAX_CHARS ||
+                bytes + partBytes > LOCAL_SIGNING_NAME_MAX_BYTES
+            ) break
+            result.append(part)
+            bytes += partBytes
+        }
+    }
+    return result.toString().trimStart().trimEnd { it == '.' || it.isWhitespace() }.ifBlank { null }
+}
 
 internal data class LocalSigningMetadata(val name: String, val size: Long?)
 
 internal fun localSigningMetadata(context: Context, uri: Uri, fallback: String): LocalSigningMetadata {
-    val unknown = LocalSigningMetadata(fallback, null)
+    val safeFallback = sanitizeLocalSigningName(fallback) ?: "unnamed"
+    val unknown = LocalSigningMetadata(safeFallback, null)
     if (uri.scheme != "content") return unknown
     val resolver = context.contentResolver
     return runCatching {
         try {
             resolver.queryLocalSigningMetadata(
-                uri, fallback, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE),
+                uri, safeFallback, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE),
             )
         } catch (_: IllegalArgumentException) {
-            resolver.queryLocalSigningMetadata(uri, fallback, arrayOf(OpenableColumns.DISPLAY_NAME))
+            resolver.queryLocalSigningMetadata(uri, safeFallback, arrayOf(OpenableColumns.DISPLAY_NAME))
         } catch (_: UnsupportedOperationException) {
-            resolver.queryLocalSigningMetadata(uri, fallback, arrayOf(OpenableColumns.DISPLAY_NAME))
+            resolver.queryLocalSigningMetadata(uri, safeFallback, arrayOf(OpenableColumns.DISPLAY_NAME))
         } ?: unknown
     }.getOrElse { error ->
         when (error) {
