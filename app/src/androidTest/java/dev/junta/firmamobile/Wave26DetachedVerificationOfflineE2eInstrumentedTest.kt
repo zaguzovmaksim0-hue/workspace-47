@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.res.Resources
 import android.net.Uri
+import android.os.Bundle
 import android.os.ParcelFileDescriptor
 import android.provider.MediaStore
 import android.util.Base64
@@ -278,7 +279,20 @@ class Wave26DetachedVerificationOfflineE2eInstrumentedTest {
 
         override fun close() {
             val failures = owned.mapNotNull { uri ->
-                runCatching { check(resolver.delete(uri, null, null) == 1) }.exceptionOrNull()
+                runCatching {
+                    val args = Bundle().apply {
+                        putInt(MediaStore.QUERY_ARG_MATCH_PENDING, MediaStore.MATCH_INCLUDE)
+                    }
+                    when (resolver.delete(uri, args)) {
+                        0 -> checkNotNull(
+                            resolver.query(uri, arrayOf(MediaStore.MediaColumns._ID), args, null),
+                        ) { "Cannot verify cleanup of $uri" }.use { cursor ->
+                            check(!cursor.moveToFirst()) { "Temporary document still exists: $uri" }
+                        }
+                        1 -> Unit
+                        else -> error("Unexpected deletion count for $uri")
+                    }
+                }.exceptionOrNull()
             }
             if (failures.isNotEmpty()) {
                 val error = IllegalStateException("Failed to remove owned Wave26 documents")
