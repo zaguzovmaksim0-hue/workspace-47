@@ -30,6 +30,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -41,7 +42,10 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import dev.junta.firmamobile.R
 import dev.junta.firmamobile.certificate.CertificateExpiryReminders
+import dev.junta.firmamobile.certificate.ReminderReadiness
 import dev.junta.firmamobile.certificate.ReminderSettingsSnapshot
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -102,6 +106,7 @@ internal data class CertificateReminderSettingsUiState(
     val failed: Boolean = false,
     val isLoaded: Boolean = false,
     val needsPermission: Boolean = false,
+    val readiness: ReminderReadiness = ReminderReadiness.UnreadableMetadata,
 )
 
 @Composable
@@ -157,11 +162,27 @@ private fun ReminderStatusCard(state: CertificateReminderSettingsUiState, onTogg
             }
             Switch(checked = state.enabled, onCheckedChange = null, enabled = state.isLoaded && !state.busy)
         }
-        if (!state.blocked) Text(
-            stringResource(R.string.wave12_cert_life_reminder_schedule),
-            modifier = Modifier.padding(start = 12.dp, end = 12.dp, bottom = 10.dp),
+        if (!state.blocked && !state.failed) Text(
+            if (state.enabled && state.isLoaded && !state.busy) readinessHint(state.readiness)
+            else stringResource(R.string.wave12_cert_life_reminder_schedule),
+            modifier = Modifier.padding(start = 12.dp, end = 12.dp, bottom = 10.dp)
+                .testTag("certificate-reminder-readiness"),
             style = MaterialTheme.typography.bodySmall,
         )
+    }
+}
+
+@Composable
+private fun readinessHint(readiness: ReminderReadiness): String = when (readiness) {
+    ReminderReadiness.NoCertificateMetadata -> stringResource(R.string.wave18_reminder_no_metadata)
+    ReminderReadiness.UnreadableMetadata -> stringResource(R.string.wave18_reminder_unreadable)
+    ReminderReadiness.NoUpcomingWindow -> stringResource(R.string.wave18_reminder_no_window)
+    is ReminderReadiness.NextScheduled -> {
+        val locale = LocalConfiguration.current.locales[0]
+        val date = remember(locale, readiness) {
+            readiness.localDate.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale))
+        }
+        stringResource(R.string.wave18_reminder_next_date, date)
     }
 }
 
@@ -219,6 +240,7 @@ internal class ReminderSettingsState(
             failed = failed || snapshot.failed,
             isLoaded = true,
             needsPermission = snapshot.needsPermission,
+            readiness = snapshot.readiness,
         )
     }
 }
