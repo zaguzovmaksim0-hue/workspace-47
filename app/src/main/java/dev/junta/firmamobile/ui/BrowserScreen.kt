@@ -57,6 +57,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -201,6 +202,7 @@ fun BrowserScreen(
     onExternalAppRequest: ((WebView, dev.junta.firmamobile.browser.ExternalAppLink) -> Boolean)? = null,
 ) {
     val context = LocalContext.current
+    val resources by rememberUpdatedState(LocalResources.current)
     val lifecycleOwner = LocalLifecycleOwner.current
     val selectedServiceId = profileId
     val currentIdentityProvider by rememberUpdatedState(clientCertificateIdentityProvider)
@@ -941,7 +943,7 @@ fun BrowserScreen(
 
     fun rejectIneligibleCertificateSelection(profileId: String, certificate: X509Certificate): Boolean {
         val problem = certificateSelectionProblem(profileId, certificate, Instant.now()) ?: return false
-        interactionNotice = context.getString(problem.hintRes())
+        interactionNotice = resources.getString(problem.hintRes())
         return true
     }
 
@@ -2273,15 +2275,15 @@ fun BrowserScreen(
                             if (isTopOwner(webView)) {
                                 UploadChooserFeedback.from(outcome)?.let { feedback ->
                                     interactionNotice = feedback.maxFiles?.let { max ->
-                                        context.getString(feedback.messageRes, max)
-                                    } ?: context.getString(feedback.messageRes)
+                                        resources.getString(feedback.messageRes, max)
+                                    } ?: resources.getString(feedback.messageRes)
                                 }
                             }
                         }
                         webView.popupBlockListener = { owner, reason ->
                             if (isTopOwner(owner)) {
-                                interactionNotice = context.getString(R.string.wave13_popup_title) + "\n" +
-                                    context.getString(popupBlockNextStep(reason))
+                                interactionNotice = resources.getString(R.string.wave13_popup_title) + "\n" +
+                                    resources.getString(popupBlockNextStep(reason))
                             }
                         }
                         onShowFileChooser?.let { chooser ->
