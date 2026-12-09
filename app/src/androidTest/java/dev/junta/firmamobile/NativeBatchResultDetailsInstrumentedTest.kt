@@ -2,6 +2,7 @@ package dev.junta.firmamobile
 
 import android.content.Context
 import android.content.res.Configuration
+import android.os.ParcelFileDescriptor
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Column
@@ -10,17 +11,25 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onChildren
@@ -35,11 +44,16 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.filters.SdkSuppress
+import androidx.test.platform.app.InstrumentationRegistry
 import dev.junta.firmamobile.afirma.servlet.NativeBatchReceipt
 import dev.junta.firmamobile.afirma.servlet.NativeBatchReceipt.Entry
 import dev.junta.firmamobile.afirma.servlet.NativeBatchReceipt.Origin
 import dev.junta.firmamobile.ui.NativeBatchResultDetails
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicReference
+import kotlin.random.Random
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -211,6 +225,237 @@ class NativeBatchResultDetailsInstrumentedTest {
                 assertFullText(context, R.string.native_batch_status, entry.statusCode)
                 assertFullText(context, R.string.native_batch_description, checkNotNull(entry.description))
             }
+        }
+    }
+
+    @Test
+    @SdkSuppress(minSdkVersion = 36)
+    fun reviewFilterAndPageDepthSurviveCollapseButResetOnFilterOrReceiptChange() {
+        val current = mutableStateOf(mixedReceipt(0))
+        val model = ReviewModel()
+        withDetails(current) { context ->
+            assertReview(context, model)
+            regressionSteps().forEach { action ->
+                applyReviewAction(current, model, action)
+                assertReview(context, model)
+            }
+        }
+    }
+
+    @Test
+    @SdkSuppress(minSdkVersion = 36)
+    fun seededReviewTransitionsAt320dpAndRealSystemFontScales() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = instrumentation.targetContext
+        val original = shell("settings get system font_scale").trim()
+        val originalScale = context.resources.configuration.fontScale
+        check(original == "null" || original.toFloatOrNull()?.isFinite() == true)
+        try {
+            for (scale in listOf(1f, 2f)) {
+                shell("settings put system font_scale $scale")
+                assertEquals(scale, shell("settings get system font_scale").trim().toFloat(), 0f)
+                composeRule.waitUntil(timeoutMillis = 10_000) {
+                    context.resources.configuration.fontScale == scale
+                }
+                exerciseSeededReview(scale)
+            }
+        } finally {
+            shell(
+                if (original == "null") "settings delete system font_scale"
+                else "settings put system font_scale $original",
+            )
+            assertEquals(original, shell("settings get system font_scale").trim())
+            composeRule.waitUntil(timeoutMillis = 10_000) {
+                context.resources.configuration.fontScale == originalScale
+            }
+        }
+    }
+
+    private fun exerciseSeededReview(scale: Float) {
+        val current = mutableStateOf(mixedReceipt(0))
+        val model = ReviewModel()
+        val random = Random(3004)
+        withNativeDetails(current, scale) { context ->
+            assertReview(context, model)
+            regressionSteps().forEach { action ->
+                applyReviewAction(current, model, action)
+                assertReview(context, model)
+            }
+            repeat(40) { step ->
+                val choices = mutableListOf(ReviewAction.TOGGLE, ReviewAction.REPLACE)
+                if (model.expanded) {
+                    choices += listOf(ReviewAction.ALL, ReviewAction.ATTENTION)
+                    if (model.limit < model.eligible().size) choices += ReviewAction.MORE
+                }
+                val action = choices[random.nextInt(choices.size)]
+                try {
+                    applyReviewAction(current, model, action)
+                    assertReview(context, model)
+                } catch (error: AssertionError) {
+                    throw AssertionError("seed=3004 scale=$scale step=$step action=$action model=$model", error)
+                }
+            }
+        }
+    }
+
+    private enum class ReviewAction { TOGGLE, ALL, ATTENTION, MORE, REPLACE }
+
+    // Explicit coverage before the random walk: retain both filters, reset in both
+    // directions, reselect an active filter, exhaust a page list, replace while open/closed.
+    private fun regressionSteps() = listOf(
+        ReviewAction.TOGGLE,
+        ReviewAction.ALL,
+        ReviewAction.MORE,
+        ReviewAction.TOGGLE,
+        ReviewAction.TOGGLE,
+        ReviewAction.ALL,
+        ReviewAction.MORE,
+        ReviewAction.ATTENTION,
+        ReviewAction.MORE,
+        ReviewAction.MORE,
+        ReviewAction.TOGGLE,
+        ReviewAction.TOGGLE,
+        ReviewAction.ALL,
+        ReviewAction.MORE,
+        ReviewAction.REPLACE,
+        ReviewAction.TOGGLE,
+        ReviewAction.MORE,
+        ReviewAction.TOGGLE,
+        ReviewAction.REPLACE,
+        ReviewAction.TOGGLE,
+    )
+
+    private data class ReviewModel(
+        var generation: Int = 0,
+        var expanded: Boolean = false,
+        var attention: Boolean = true,
+        var limit: Int = 8,
+    ) {
+        // Independent oracle: fixtures have one completed row in every group of four.
+        fun eligible() = (0 until 24).filter { !attention || (it + generation) % 4 != 0 }
+
+        fun select(value: Boolean) {
+            if (value != attention) limit = 8
+            attention = value
+        }
+
+        fun replace() {
+            generation++
+            expanded = false
+            attention = true
+            limit = 8
+        }
+    }
+
+    private fun mixedReceipt(generation: Int) = NativeBatchReceipt(
+        if (generation % 2 == 0) Origin.SERVICE else Origin.LOCAL,
+        List(24) { index ->
+            val status = listOf("OK", "ERROR_PRE", "CUSTOM_STATUS", "SKIPPED")[(index + generation) % 4]
+            Entry("Receipt $generation / Document $index.pdf", status, null)
+        },
+    )
+
+    private fun applyReviewAction(
+        current: MutableState<NativeBatchReceipt>,
+        model: ReviewModel,
+        action: ReviewAction,
+    ) {
+        when (action) {
+            ReviewAction.TOGGLE -> {
+                toggle.performScrollTo().performClick()
+                model.expanded = !model.expanded
+            }
+            ReviewAction.ALL, ReviewAction.ATTENTION -> {
+                val attention = action == ReviewAction.ATTENTION
+                val tag = if (attention) "native-batch-filter-attention" else "native-batch-filter-all"
+                composeRule.onNodeWithTag(tag).performScrollTo().performClick()
+                model.select(attention)
+            }
+            ReviewAction.MORE -> {
+                composeRule.onNodeWithTag("native-batch-show-more").performScrollTo().performClick()
+                model.limit += 8
+            }
+            ReviewAction.REPLACE -> {
+                model.replace()
+                val replacement = mixedReceipt(model.generation)
+                composeRule.runOnIdle { current.value = replacement }
+            }
+        }
+    }
+
+    private fun assertReview(context: Context, model: ReviewModel) {
+        val toggleResource = if (model.expanded) R.string.native_batch_details_hide
+        else R.string.native_batch_details_show
+        toggle.assertTextEquals(context.getString(toggleResource))
+        val expected = if (model.expanded) model.eligible().take(model.limit) else emptyList()
+        val row = SemanticsMatcher("batch result row") {
+            it.config.getOrNull(SemanticsProperties.TestTag)?.startsWith("native-batch-result-") == true
+        }
+        val tags = composeRule.onAllNodes(row, useUnmergedTree = true).fetchSemanticsNodes()
+            .map { it.config[SemanticsProperties.TestTag] }.sorted()
+        assertEquals(model.toString(), expected.map { "native-batch-result-$it" }.sorted(), tags)
+        val attention = composeRule.onNodeWithTag("native-batch-filter-attention")
+        val all = composeRule.onNodeWithTag("native-batch-filter-all")
+        val more = composeRule.onNodeWithTag("native-batch-show-more")
+        if (!model.expanded) {
+            details.assertDoesNotExist()
+            attention.assertDoesNotExist()
+            all.assertDoesNotExist()
+            more.assertDoesNotExist()
+        } else {
+            details.assertExists()
+            if (model.attention) {
+                attention.assertIsSelected()
+                all.assertIsNotSelected()
+            } else {
+                all.assertIsSelected()
+                attention.assertIsNotSelected()
+            }
+            if (model.eligible().size > model.limit) more.assertExists() else more.assertDoesNotExist()
+            val first = expected.first()
+            val label = "Receipt ${model.generation} / Document $first.pdf"
+            assertText(context, R.string.native_batch_id, first + 1, label)
+        }
+    }
+
+    private fun shell(command: String): String = ParcelFileDescriptor.AutoCloseInputStream(
+        InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand(command),
+    ).bufferedReader().use { it.readText() }
+
+    private fun withNativeDetails(
+        receipt: State<NativeBatchReceipt>,
+        scale: Float,
+        check: (Context) -> Unit,
+    ) {
+        val nativeScale = AtomicReference<Float>()
+        ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
+            composeRule.waitUntil(timeoutMillis = 10_000) {
+                var actual = 0f
+                scenario.onActivity { actual = it.resources.configuration.fontScale }
+                actual == scale
+            }
+            lateinit var context: Context
+            scenario.onActivity { activity ->
+                context = activity
+                // No synthetic density/configuration: retain Android's native font conversion.
+                activity.setContent {
+                    val actual = LocalDensity.current.fontScale
+                    SideEffect { nativeScale.set(actual) }
+                    MaterialTheme {
+                        Column(
+                            Modifier.widthIn(max = 320.dp).testTag("batch-review-host")
+                                .verticalScroll(rememberScrollState()),
+                        ) {
+                            NativeBatchResultDetails(receipt.value)
+                        }
+                    }
+                }
+            }
+            composeRule.waitForIdle()
+            assertEquals(scale, checkNotNull(nativeScale.get()), 0f)
+            val bounds = composeRule.onNodeWithTag("batch-review-host").getUnclippedBoundsInRoot()
+            assertEquals(320f, bounds.width.value, 1f)
+            check(context)
         }
     }
 

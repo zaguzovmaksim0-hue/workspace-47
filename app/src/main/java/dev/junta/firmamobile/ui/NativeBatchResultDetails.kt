@@ -82,10 +82,29 @@ internal val AfirmaResultSummary.Batch.progressLabel: Int get() = when (positive
     else -> R.string.wave13_afirma_batch_some
 }
 
+private class BatchReviewState(defaultAttentionOnly: Boolean) {
+    var attentionOnly by mutableStateOf(defaultAttentionOnly)
+        private set
+    var visibleCount by mutableStateOf(BATCH_RESULT_PAGE_SIZE)
+        private set
+
+    fun selectFilter(value: Boolean) {
+        if (attentionOnly != value) {
+            attentionOnly = value
+            visibleCount = BATCH_RESULT_PAGE_SIZE
+        }
+    }
+
+    fun showMore() {
+        visibleCount += BATCH_RESULT_PAGE_SIZE
+    }
+}
+
 @Composable
 internal fun NativeBatchResultDetails(receipt: NativeBatchReceipt) {
     var expanded by remember(receipt) { mutableStateOf(false) }
     val summary = remember(receipt) { NativeBatchSummary(receipt) }
+    val review = remember(receipt) { BatchReviewState(summary.defaultAttentionOnly) }
     val progress = remember(receipt) { afirmaBatchProgress(receipt) }
     Column(modifier = Modifier.fillMaxWidth()) {
         Text(stringResource(progress.progressLabel, progress.positive, progress.documents))
@@ -103,17 +122,19 @@ internal fun NativeBatchResultDetails(receipt: NativeBatchReceipt) {
         }
         if (expanded) {
             key(receipt) {
-                ExpandedBatchResults(receipt.origin, summary)
+                ExpandedBatchResults(receipt.origin, summary, review)
             }
         }
     }
 }
 
 @Composable
-private fun ExpandedBatchResults(origin: NativeBatchReceipt.Origin, summary: NativeBatchSummary) {
-    var attentionOnly by remember { mutableStateOf(summary.defaultAttentionOnly) }
-    var visibleCount by remember(attentionOnly) { mutableStateOf(BATCH_RESULT_PAGE_SIZE) }
-    val filtered = remember(summary, attentionOnly) { summary.filteredRows(attentionOnly) }
+private fun ExpandedBatchResults(
+    origin: NativeBatchReceipt.Origin,
+    summary: NativeBatchSummary,
+    review: BatchReviewState,
+) {
+    val filtered = remember(summary, review.attentionOnly) { summary.filteredRows(review.attentionOnly) }
     Column(
         modifier = Modifier.fillMaxWidth().testTag("native-batch-details"),
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -123,16 +144,16 @@ private fun ExpandedBatchResults(origin: NativeBatchReceipt.Origin, summary: Nat
             NativeBatchReceipt.Origin.SERVICE -> R.string.native_batch_origin_service
         }
         Text(text = stringResource(originResource))
-        BatchResultFilters(attentionOnly) { attentionOnly = it }
+        BatchResultFilters(review.attentionOnly, review::selectFilter)
         if (filtered.isEmpty()) {
             Text(stringResource(R.string.wave20_batch_attention_empty))
         }
-        filtered.take(visibleCount).forEach { (index, row) ->
+        filtered.take(review.visibleCount).forEach { (index, row) ->
             key(index) { BatchResultRow(index, row) }
         }
-        if (filtered.size > visibleCount) {
+        if (filtered.size > review.visibleCount) {
             TextButton(
-                onClick = { visibleCount += BATCH_RESULT_PAGE_SIZE },
+                onClick = review::showMore,
                 modifier = Modifier.testTag("native-batch-show-more"),
             ) {
                 Text(stringResource(R.string.wave20_batch_show_more))
