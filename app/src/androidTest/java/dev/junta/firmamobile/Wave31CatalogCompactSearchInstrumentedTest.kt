@@ -56,12 +56,13 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.junit.runners.Parameterized
 
-/** A real catalog screen at 320dp, with the API 36 system font scaling pipeline. */
+/** A real catalog screen at narrow and wide widths, using API 36 system font scaling. */
 @RunWith(Parameterized::class)
 @SdkSuppress(minSdkVersion = 36, maxSdkVersion = 36)
 class Wave31CatalogCompactSearchInstrumentedTest(
     private val language: String,
     private val fontScale: Float,
+    private val widthDp: Int,
 ) {
     @get:Rule val rule = createEmptyComposeRule()
 
@@ -78,7 +79,7 @@ class Wave31CatalogCompactSearchInstrumentedTest(
                 assertEquals(fontScale, activity.resources.configuration.fontScale, 0f)
                 val config = Configuration(activity.resources.configuration).apply {
                     setLocale(Locale.forLanguageTag(language))
-                    screenWidthDp = 320
+                    screenWidthDp = widthDp
                 }
                 val localized = activity.createConfigurationContext(config)
                 hint = localized.getString(R.string.catalog_search_or_address) + "\n" +
@@ -93,7 +94,7 @@ class Wave31CatalogCompactSearchInstrumentedTest(
                         LocalResources provides localized.resources,
                     ) {
                         JuntaFirmaTheme {
-                            Box(Modifier.width(320.dp)) {
+                            Box(Modifier.width(widthDp.dp)) {
                                 PortalCatalogScreen(
                                     state = state.value,
                                     onSearchTextChange = { state.value = state.value.copy(searchText = it) },
@@ -124,7 +125,7 @@ class Wave31CatalogCompactSearchInstrumentedTest(
                 assertReadable(hintNode, hint)
                 field.performScrollTo().assertIsDisplayed().assertWidthIsAtLeast(260.dp)
                 assertEquals(fontScale, field.fetchSemanticsNode().layoutInfo.density.fontScale, 0f)
-                assertEquals(320f, rule.onNodeWithTag("catalog-list").getUnclippedBoundsInRoot().width.value, 1f)
+                assertEquals(widthDp.toFloat(), rule.onNodeWithTag("catalog-list").getUnclippedBoundsInRoot().width.value, 1f)
                 clear.assertDoesNotExist()
                 error.assertDoesNotExist()
                 confirm.assertDoesNotExist()
@@ -233,10 +234,10 @@ class Wave31CatalogCompactSearchInstrumentedTest(
 
     companion object {
         @JvmStatic
-        @Parameterized.Parameters(name = "{0}, fontScale={1}")
+        @Parameterized.Parameters(name = "{0}, fontScale={1}, widthDp={2}")
         fun parameters(): List<Array<Any>> =
             listOf("es", "en", "ca", "eu", "gl").flatMap { language ->
-                listOf(1f, 2f).map { scale -> arrayOf<Any>(language, scale) }
-            }
+                listOf(1f, 2f).map { scale -> arrayOf<Any>(language, scale, 320) }
+            } + listOf(arrayOf<Any>("es", 1.5f, 400))
     }
 }
