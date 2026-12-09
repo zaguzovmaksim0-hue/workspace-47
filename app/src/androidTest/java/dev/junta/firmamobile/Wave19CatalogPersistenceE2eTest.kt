@@ -4,6 +4,7 @@ import android.util.Log
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.WebView
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
@@ -21,6 +22,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.test.core.app.ActivityScenario
@@ -196,7 +198,10 @@ class Wave19CatalogPersistenceE2eTest {
 
         selectFilter("FAVORITES")
         assertOnlyRows(setOf(AEAT, SOCIAL))
-        showFavoriteAction(SOCIAL, R.string.catalog_favorite_remove_description).performClick()
+        // Exercise the displayed star's real accessibility action, not a coordinate
+        // tap that can miss while the restored lazy viewport is settling.
+        showFavoriteAction(SOCIAL, R.string.catalog_favorite_remove_description)
+            .performSemanticsAction(SemanticsActions.OnClick)
         // Wait until the removed card leaves the filtered collection.
         awaitPreferences(store, setOf(PortalId(AEAT)))
         assertFavorites(setOf(AEAT))
