@@ -9,6 +9,8 @@ import android.webkit.WebView
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
@@ -195,12 +197,7 @@ class UniversalCatalogBrowserInstrumentedTest {
             rule.onNodeWithTag("public-browsing-notice").assertDoesNotExist()
             assertBrowserBinding(scenario, expectedBinding, initialUrl)
             assertCommonConsentNotice(strings, expectedTitle)
-            var current: WebView? = null
-            rule.waitUntil(timeoutMillis = 15_000) {
-                scenario.onActivity { current = findWebView(it.window.decorView) }
-                current != null
-            }
-            val view = checkNotNull(current)
+            val view = awaitBrowserView(scenario, strings)
             lateinit var originalClient: android.webkit.WebViewClient
             val fixture =
                 URI("https",
@@ -326,6 +323,39 @@ class UniversalCatalogBrowserInstrumentedTest {
         rule.waitUntil(timeoutMillis = 10_000) {
             evaluate(view, "window.relayAnswer") == "\"200:OK\""
         }
+    }
+
+    private fun awaitBrowserView(
+        scenario: ActivityScenario<MainActivity>,
+        strings: android.content.res.Resources,
+    ): WebView {
+        var current: WebView? = null
+        var barrier = ClientCertPreferenceBarrierState.CLEARING
+        val retry = hasContentDescription(strings.getString(R.string.browser_retry)) and
+            hasAnyAncestor(hasTestTag("browser_notice"))
+        fun observe(): Boolean {
+            scenario.onActivity {
+                current = findWebView(it.window.decorView)
+                barrier = (it.application as JuntaFirmaApplication).clientCertPreferenceCoordinator.state.value
+            }
+            return current != null && barrier == ClientCertPreferenceBarrierState.IDLE
+        }
+        try {
+            // A previous scenario's disposal can leave a process-scoped clear pending or failed.
+            // Exercise the real recovery action if necessary; never bypass the admission barrier.
+            rule.waitUntil(timeoutMillis = 15_000) {
+                observe() || (barrier == ClientCertPreferenceBarrierState.FAILED &&
+                    rule.onAllNodes(retry).fetchSemanticsNodes().size == 1)
+            }
+            if (!observe()) {
+                rule.onNode(retry).assertIsDisplayed().performClick()
+                rule.waitUntil(timeoutMillis = 15_000) { observe() }
+            }
+        } catch (failure: Throwable) {
+            throw AssertionError("Browser admission failed: barrier=$barrier; viewPresent=${current != null}", failure)
+        }
+        assertEquals(ClientCertPreferenceBarrierState.IDLE, barrier)
+        return checkNotNull(current)
     }
 
     private fun assertBrowserBinding(

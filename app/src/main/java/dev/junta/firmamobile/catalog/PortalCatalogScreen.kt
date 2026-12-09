@@ -520,7 +520,7 @@ private fun CatalogScreenContent(
     }
     LazyColumn(
         state = listState,
-        modifier = Modifier.fillMaxSize().safeDrawingPadding().imePadding().testTag("catalog-list"),
+        modifier = Modifier.fillMaxSize().safeDrawingPadding().imePadding().catalogViewportPosition(listState),
         contentPadding = PaddingValues(start = 20.dp, top = 14.dp, end = 20.dp, bottom = 88.dp),
         content = listContent,
     )

@@ -35,6 +35,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import dev.junta.firmamobile.catalog.CatalogLocationState
 import dev.junta.firmamobile.catalog.CatalogUserMessage
 import dev.junta.firmamobile.catalog.CatalogViewportEffect
+import dev.junta.firmamobile.catalog.catalogViewportPositionKey
 import dev.junta.firmamobile.catalog.CatalogViewportState
 import dev.junta.firmamobile.catalog.PortalCatalogFilter
 import dev.junta.firmamobile.catalog.PortalCatalogRegionScope
@@ -108,10 +109,10 @@ class Wave24CatalogReturnViewportInstrumentedTest {
                 enterCatalog()
                 rule.waitUntil(TIMEOUT) {
                     index(anchor) > beforeIndex &&
-                        kotlin.math.abs(scrollPosition() - (index(anchor) + beforeOffset / OFFSET_SCALE)) < AXIS_TOLERANCE
+                        scrollPosition() == CatalogViewportState.Position(index(anchor), beforeOffset)
                 }
                 assertTrue(index(anchor) > beforeIndex)
-                assertEquals(beforeOffset, intraItemOffset(index(anchor)), 1f)
+                assertEquals(CatalogViewportState.Position(index(anchor), beforeOffset), scrollPosition())
                 list.assertIsDisplayed()
             }
         } finally {
@@ -197,19 +198,19 @@ class Wave24CatalogReturnViewportInstrumentedTest {
                 }
             }
             rule.waitUntil(TIMEOUT) { exists("catalog-list") && index(anchor) >= 0 }
-            rule.waitUntil(TIMEOUT) { kotlin.math.abs(intraItemOffset(index(anchor)) - 23f) < 1f }
+            rule.waitUntil(TIMEOUT) { scrollPosition() == CatalogViewportState.Position(index(anchor), 23) }
             list.performScrollToIndex(index(anchor))
             val offset = scrollWithinItem(index(anchor))
             val current = scrollPosition()
             rule.runOnIdle { state.value = state.value.copy(userMessage = CatalogUserMessage.OPEN_FAILED) }
             rule.waitForIdle()
-            assertEquals(current, scrollPosition(), AXIS_TOLERANCE)
+            assertEquals(current, scrollPosition())
             rule.runOnIdle { state.value = state.value.copy(locationState = CatalogLocationState.LOADING) }
             rule.waitForIdle()
-            assertEquals(current, scrollPosition(), AXIS_TOLERANCE)
+            assertEquals(current, scrollPosition())
             rule.runOnIdle { state.value = state.value.copy(locationState = CatalogLocationState.IDLE) }
             rule.waitForIdle()
-            assertEquals(offset, intraItemOffset(index(anchor)), 1f)
+            assertEquals(CatalogViewportState.Position(index(anchor), offset), scrollPosition())
 
             rule.runOnIdle { visible.value = false }
             rule.waitUntil(TIMEOUT) { !exists("catalog-list") }
@@ -219,7 +220,7 @@ class Wave24CatalogReturnViewportInstrumentedTest {
                 visible.value = true
             }
             rule.waitUntil(TIMEOUT) { exists("catalog-list") && index(anchor) == -1 }
-            assertEquals(0f, scrollPosition(), AXIS_TOLERANCE)
+            assertEquals(CatalogViewportState.Position(0, 0), scrollPosition())
             list.assertIsDisplayed()
         }
     }
@@ -244,18 +245,21 @@ class Wave24CatalogReturnViewportInstrumentedTest {
             .portals().filter { it.regionCode == PortalRegionCode.ANDALUSIA }
     }
 
-    private fun scrollWithinItem(index: Int): Float {
+    private fun scrollWithinItem(index: Int): Int {
+        assertEquals(CatalogViewportState.Position(index, 0), scrollPosition())
         list.performSemanticsAction(SemanticsActions.ScrollBy) { scrollBy ->
             assertTrue(scrollBy(0f, 37f))
         }
+        rule.waitUntil(TIMEOUT) {
+            val position = scrollPosition()
+            position.index == index && position.offset > 0
+        }
         rule.waitForIdle()
-        val offset = intraItemOffset(index)
-        assertTrue("Expected the same first visible item with a positive offset", offset in 1f..100f)
-        return offset
+        val position = scrollPosition()
+        assertEquals(index, position.index)
+        assertTrue("Expected a positive intra-item offset", position.offset in 1..100)
+        return position.offset
     }
-
-    // Lazy layout accessibility represents index + offset / 100000; use a sub-pixel tolerance.
-    private fun intraItemOffset(index: Int): Float = (scrollPosition() - index) * OFFSET_SCALE
 
     private fun enterCatalog() {
         // Deferred signing warmup exposes the same tag on a non-scrollable screen.
@@ -277,9 +281,9 @@ class Wave24CatalogReturnViewportInstrumentedTest {
         return rule.runOnIdle { indexForKey(key) }
     }
 
-    private fun scrollPosition(): Float {
-        val axis = list.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange]
-        return rule.runOnIdle { axis.value() }
+    private fun scrollPosition(): CatalogViewportState.Position {
+        val position = list.fetchSemanticsNode().config[catalogViewportPositionKey]
+        return rule.runOnIdle { position() }
     }
 
     private fun shell(command: String): String =
@@ -305,8 +309,6 @@ class Wave24CatalogReturnViewportInstrumentedTest {
 
     private companion object {
         const val TIMEOUT = 20_000L
-        const val OFFSET_SCALE = 100_000f
-        const val AXIS_TOLERANCE = 0.000005f
         val viewportContext = CatalogViewportState.Context(
             "", PortalCatalogFilter.ALL, PortalCatalogRegionScope.ALL, PortalRegionCode.SPAIN,
         )

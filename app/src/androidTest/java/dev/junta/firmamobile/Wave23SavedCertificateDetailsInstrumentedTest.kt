@@ -2,6 +2,8 @@ package dev.junta.firmamobile
 
 import android.net.Uri
 import android.os.ParcelFileDescriptor
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -32,6 +34,7 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
+import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
@@ -45,6 +48,7 @@ import dev.junta.firmamobile.ui.LocalSavedCertificates
 import dev.junta.firmamobile.ui.SavedCertificatesActions
 import dev.junta.firmamobile.ui.SavedCertificatesUiState
 import dev.junta.firmamobile.ui.savedCertificatesSection
+import dev.junta.firmamobile.ui.theme.JuntaFirmaTheme
 import java.time.Instant
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -60,35 +64,42 @@ class Wave23SavedCertificateDetailsInstrumentedTest {
 
     @Test
     fun collapsedCardsExposeWarningsAndActionsAndExpansionFollowsOnlyTheId() {
-        val context = InstrumentationRegistry.getInstrumentation().targetContext
         val previous = shell("settings get system font_scale").trim()
-        val previousScale = context.resources.configuration.fontScale
         check(previous == "null" || previous.toFloatOrNull()?.isFinite() == true)
-        var primary: Throwable? = null
-        try {
-            shell("settings put system font_scale 2.0")
-            assertEquals(2f, shell("settings get system font_scale").trim().toFloat(), 0.01f)
-            rule.waitUntil(timeoutMillis = 25_000L) {
-                context.resources.configuration.fontScale >= 1.99f
-            }
-            exerciseCards()
-        } catch (failure: Throwable) {
-            primary = failure
-            throw failure
-        } finally {
+        ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
+            var originalScale = 1f
+            scenario.onActivity { originalScale = it.resources.configuration.fontScale }
+            var primary: Throwable? = null
             try {
-                if (previous == "null") shell("settings delete system font_scale")
-                else shell("settings put system font_scale $previous")
-                val restored = shell("settings get system font_scale").trim()
-                if (previous == "null") assertEquals("null", restored)
-                else assertEquals(previous.toFloat(), restored.toFloat(), 0f)
-                rule.waitUntil(timeoutMillis = 25_000L) {
-                    context.resources.configuration.fontScale == previousScale
-                }
+                // Keep a real Activity alive while Android delivers the configuration change.
+                shell("settings put system font_scale 2.0")
+                assertEquals(2f, shell("settings get system font_scale").trim().toFloat(), 0.01f)
+                awaitFontScale(scenario, 2f)
+                exerciseCards(scenario)
             } catch (failure: Throwable) {
-                if (primary == null) throw failure
-                if (primary !== failure) primary.addSuppressed(failure)
+                primary = failure
+                throw failure
+            } finally {
+                try {
+                    if (previous == "null") shell("settings delete system font_scale")
+                    else shell("settings put system font_scale $previous")
+                    val restored = shell("settings get system font_scale").trim()
+                    if (previous == "null") assertEquals("null", restored)
+                    else assertEquals(previous.toFloat(), restored.toFloat(), 0f)
+                    awaitFontScale(scenario, previous.toFloatOrNull() ?: originalScale)
+                } catch (failure: Throwable) {
+                    if (primary == null) throw failure
+                    if (primary !== failure) primary.addSuppressed(failure)
+                }
             }
+        }
+    }
+
+    private fun awaitFontScale(scenario: ActivityScenario<ComponentActivity>, expected: Float) {
+        rule.waitUntil(timeoutMillis = 25_000L) {
+            var ready = false
+            scenario.onActivity { ready = kotlin.math.abs(it.resources.configuration.fontScale - expected) < 0.01f }
+            ready
         }
     }
 
@@ -97,7 +108,7 @@ class Wave23SavedCertificateDetailsInstrumentedTest {
             InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand(command),
         ).bufferedReader().use { it.readText() }
 
-    private fun exerciseCards() {
+    private fun exerciseCards(scenario: ActivityScenario<ComponentActivity>) {
         val owner = "Certificado de representante de una organización"
         val file = StoredCertificateEntry("file", 1, StoredCertificateReference(
             Uri.parse("content://fixture/file"), "file.p12", "application/x-pkcs12", 100,
@@ -110,21 +121,28 @@ class Wave23SavedCertificateDetailsInstrumentedTest {
         ))
         val entries = mutableStateOf(listOf(file, key))
         val active = mutableStateOf<StoredCertificateEntry?>(null)
-        withWave14Content({
-            val actions = SavedCertificatesActions(
-                SavedCertificatesUiState(entries.value, activeKey = active.value),
-                onAdd = {}, onSwitch = { active.value = it },
-                onRemove = { removed ->
-                    entries.value = entries.value.filterNot { it.id == removed.id }
-                    if (active.value == removed) active.value = null
-                },
-            )
-            CompositionLocalProvider(LocalSavedCertificates provides actions) {
-                Column(Modifier.width(320.dp).verticalScroll(rememberScrollState())) {
-                    savedCertificatesSection(CertificateUiState.NoCertificate())
+        lateinit var activity: ComponentActivity
+        scenario.onActivity {
+            activity = it
+            it.setContent {
+                JuntaFirmaTheme {
+                    val actions = SavedCertificatesActions(
+                        SavedCertificatesUiState(entries.value, activeKey = active.value),
+                        onAdd = {}, onSwitch = { active.value = it },
+                        onRemove = { removed ->
+                            entries.value = entries.value.filterNot { it.id == removed.id }
+                            if (active.value == removed) active.value = null
+                        },
+                    )
+                    CompositionLocalProvider(LocalSavedCertificates provides actions) {
+                        Column(Modifier.width(320.dp).verticalScroll(rememberScrollState())) {
+                            savedCertificatesSection(CertificateUiState.NoCertificate())
+                        }
+                    }
                 }
             }
-        }) { activity ->
+        }
+        run {
             assertTrue(activity.resources.configuration.fontScale >= 1.99f)
             assertDoubleFontScale(rule.onNodeWithTag("saved-certificates", useUnmergedTree = true))
             val collapsed = activity.getString(R.string.wave23_saved_details_collapsed)

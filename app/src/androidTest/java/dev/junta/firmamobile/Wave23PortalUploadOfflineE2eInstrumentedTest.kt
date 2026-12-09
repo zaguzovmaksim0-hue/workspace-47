@@ -12,8 +12,11 @@ import android.os.Bundle
 import android.os.Environment
 import android.provider.MediaStore
 import android.provider.OpenableColumns
+import android.view.Gravity
 import android.view.ViewGroup
+import android.widget.FrameLayout
 import android.webkit.ValueCallback
+import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
@@ -31,10 +34,16 @@ import androidx.test.espresso.matcher.ViewMatchers.isAssignableFrom
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.webkit.ProxyConfig
+import androidx.webkit.ProxyController
+import androidx.webkit.WebViewFeature
 import dev.junta.firmamobile.browser.BrowserFileChooser
+import dev.junta.firmamobile.browser.SessionThirdPartyCookies
 import dev.junta.firmamobile.browser.TrustedJuntaWebView
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
+import java.net.InetAddress
+import java.net.ServerSocket
 import java.security.MessageDigest
 import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
@@ -66,21 +75,18 @@ class Wave23PortalUploadOfflineE2eInstrumentedTest {
     @Test
     fun cancelledAndSuccessfulAttachmentsStayScopedToTheirDocumentAtBothFontScales() {
         val original = shell("settings get system font_scale").trim()
-        val originalScale = context.resources.configuration.fontScale
+        val originalScale = original.toFloatOrNull() ?: context.resources.configuration.fontScale
         check(original == "null" || original.toFloatOrNull()?.isFinite() == true)
         withCleanup({
             shell(if (original == "null") "settings delete system font_scale"
                 else "settings put system font_scale $original")
-            rule.waitUntil(timeoutMillis = TIMEOUT) {
-                context.resources.configuration.fontScale == originalScale
-            }
+            assertEquals(original, shell("settings get system font_scale").trim())
+            ActivityScenario.launch(ComponentActivity::class.java).use { awaitFontScale(it, originalScale) }
         }) {
-            for (scale in listOf(1f, 2f)) {
-                shell("settings put system font_scale $scale")
-                rule.waitUntil(timeoutMillis = TIMEOUT) {
-                    context.resources.configuration.fontScale == scale
+            withOfflineProxy {
+                for (scale in listOf(1f, 2f)) {
+                    exercise(scale)
                 }
-                exercise(scale)
             }
         }
     }
@@ -93,17 +99,33 @@ class Wave23PortalUploadOfflineE2eInstrumentedTest {
             withCleanup({ Intents.release() }) {
                 val scenario = ActivityScenario.launch(ComponentActivity::class.java)
                 withCleanup({ scenario.close() }) {
+                    shell("settings put system font_scale $scale")
+                    assertEquals(scale, shell("settings get system font_scale").trim().toFloat(), 0f)
+                    awaitFontScale(scenario, scale)
                     val host = PortalHost()
                     withCleanup({ scenario.onActivity { host.close() } }) {
                         scenario.onActivity {
                             assertEquals(scale, it.resources.configuration.fontScale, 0f)
                             host.attach(it)
                         }
+                        rule.waitUntil(timeoutMillis = TIMEOUT) {
+                            var ready = false
+                            scenario.onActivity { ready = SessionThirdPartyCookies.admitsNetwork() }
+                            ready
+                        }
                         exercisePages(scenario, host, files)
                     }
                     assertEquals(0, host.externalRequests.get())
                 }
             }
+        }
+    }
+
+    private fun awaitFontScale(scenario: ActivityScenario<ComponentActivity>, expected: Float) {
+        rule.waitUntil(timeoutMillis = TIMEOUT) {
+            var ready = false
+            scenario.onActivity { ready = kotlin.math.abs(it.resources.configuration.fontScale - expected) < 0.01f }
+            ready
         }
     }
 
@@ -140,10 +162,21 @@ class Wave23PortalUploadOfflineE2eInstrumentedTest {
         multiple: Boolean,
     ) {
         scenario.onActivity { host.navigate(page, multiple) }
-        rule.waitUntil(timeoutMillis = TIMEOUT) {
-            val state = snapshot(host)
-            state?.optString("page") == page
+        try {
+            rule.waitUntil(timeoutMillis = TIMEOUT) {
+                host.client.finished.get() == "$ORIGIN/$page" || host.client.failure.get() != null
+            }
+        } catch (failure: Throwable) {
+            var diagnostic = ""
+            scenario.onActivity {
+                diagnostic = "url=${host.web().url};progress=${host.web().progress};" +
+                    "intercepted=${host.client.intercepted.get()};networkAllowed=${SessionThirdPartyCookies.admitsNetwork()}"
+            }
+            throw AssertionError("Offline document $page did not finish: $diagnostic", failure)
         }
+        assertEquals("Local navigation error", null, host.client.failure.get())
+        assertEquals("$ORIGIN/$page", host.client.intercepted.get())
+        rule.waitUntil(timeoutMillis = TIMEOUT) { snapshot(host)?.optString("page") == page }
         // The same native WebView has a new document; neither FileList nor JS events may survive.
         awaitDom(host, clicks = 0, changes = 0, cancels = 0, files = emptyList())
         val state = checkNotNull(snapshot(host))
@@ -247,18 +280,25 @@ class Wave23PortalUploadOfflineE2eInstrumentedTest {
         val requests = AtomicInteger()
         val replies = CopyOnWriteArrayList<Reply>()
         val externalRequests = AtomicInteger()
+        val client = OfflineClient(externalRequests)
 
         fun web(): TrustedJuntaWebView = checkNotNull(view)
 
         fun attach(activity: ComponentActivity) {
             val web = TrustedJuntaWebView(activity)
             view = web
-            activity.setContentView(web)
+            // Bound the Chromium surface: API 36's 1440x3120 AVD exceeded its tile budget.
+            // A real, visible, clickable WebView still runs at the actual system font scale.
+            val density = activity.resources.displayMetrics.density
+            val frame = FrameLayout(activity)
+            frame.addView(web, FrameLayout.LayoutParams(
+                (320 * density).toInt(), (240 * density).toInt(), Gravity.CENTER,
+            ))
+            activity.setContentView(frame)
             web.settings.safeBrowsingEnabled = false
-            // loadDataWithBaseURL is local; network access is disabled even if
-            // a later change accidentally adds a remote subresource.
-            web.settings.blockNetworkLoads = true
-            web.webViewClient = OfflineClient(externalRequests)
+            // Only intercepted local HTTPS responses can succeed; the process proxy
+            // additionally traps every unexpected network request on loopback.
+            web.webViewClient = client
             val fileChooser = BrowserFileChooser(
                 navigationEpoch = { epoch },
                 isCurrentView = { it === view },
@@ -289,7 +329,8 @@ class Wave23PortalUploadOfflineE2eInstrumentedTest {
             checkNotNull(chooser).cancel()
             epoch++
             val url = "$ORIGIN/$page"
-            web().loadDataWithBaseURL(url, fixtureHtml(page, multiple), "text/html", "UTF-8", url)
+            client.prepare(url, fixtureHtml(page, multiple))
+            web().loadUrl(url)
         }
 
         fun close() {
@@ -306,21 +347,70 @@ class Wave23PortalUploadOfflineE2eInstrumentedTest {
     }
 
     private class OfflineClient(private val external: AtomicInteger) : WebViewClient() {
+        private val document = AtomicReference<Pair<String, String>>()
+        val intercepted = AtomicReference<String?>()
+        val finished = AtomicReference<String?>()
+        val failure = AtomicReference<String?>()
+
+        fun prepare(url: String, html: String) {
+            intercepted.set(null)
+            finished.set(null)
+            failure.set(null)
+            document.set(url to html)
+        }
+
         override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse {
-            // Favicon discovery is local housekeeping; all other intercepted
-            // resource attempts are unexpected, including same-origin requests.
-            if (request.url.toString() != "$ORIGIN/favicon.ico" || request.method != "GET") {
-                external.incrementAndGet()
+            val url = request.url.toString()
+            val fixture = document.get()
+            if (fixture != null && request.isForMainFrame && request.method == "GET" && url == fixture.first) {
+                intercepted.set(url)
+                return WebResourceResponse(
+                    "text/html", "UTF-8", 200, "OK", mapOf("Cache-Control" to "no-store"),
+                    ByteArrayInputStream(fixture.second.toByteArray(Charsets.UTF_8)),
+                )
             }
+            // Favicon discovery is local housekeeping; deny every other resource.
+            if (url != "$ORIGIN/favicon.ico" || request.method != "GET") external.incrementAndGet()
             return WebResourceResponse(
                 "text/plain", "UTF-8", 404, "Not Found",
                 mapOf("Cache-Control" to "no-store"), ByteArrayInputStream(byteArrayOf()),
             )
         }
 
+        override fun onPageFinished(view: WebView, url: String) {
+            if (url == document.get()?.first) finished.set(url)
+        }
+
+        override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
+            if (request.isForMainFrame) failure.set("code=${error.errorCode};url=${request.url}")
+        }
+
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
             external.incrementAndGet()
             return true
+        }
+    }
+
+    private fun withOfflineProxy(block: () -> Unit) {
+        assertTrue(WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE))
+        ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).use { sink ->
+            val applied = CountDownLatch(1)
+            instrumentation.runOnMainSync {
+                ProxyController.getInstance().setProxyOverride(
+                    ProxyConfig.Builder().addProxyRule("127.0.0.1:${sink.localPort}").build(),
+                    { it.run() }, { applied.countDown() },
+                )
+            }
+            withCleanup({
+                val cleared = CountDownLatch(1)
+                instrumentation.runOnMainSync {
+                    ProxyController.getInstance().clearProxyOverride({ it.run() }, { cleared.countDown() })
+                }
+                assertTrue("Offline proxy was not cleared", cleared.await(5, TimeUnit.SECONDS))
+            }) {
+                assertTrue("Offline proxy was not applied", applied.await(5, TimeUnit.SECONDS))
+                block()
+            }
         }
     }
 
