@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave15_afirma_unavailable">Desbloquea el dispositivo y abre la solicitud de nuevo desde el portal.</string>
+    <string name="wave15_afirma_download">Para descargar el documento y continuar, abre el portal en Firma Mobile.</string>
+    <string name="wave15_afirma_certificate">El portal pide un tipo de certificado que esta app no puede seleccionar. No se ha usado ningún certificado.</string>
+    <string name="wave15_afirma_requirements">Esta app no puede comprobar todas las condiciones que pide el portal. No se ha firmado nada.</string>
+    <string name="wave15_afirma_confirm">El portal pide una firma automática. En Firma Mobile tú decides si firmas cada solicitud.</string>
+    <string name="wave15_afirma_review_failed">No se ha podido preparar la solicitud. No se ha firmado ni enviado nada. Vuelve al portal para abrirla de nuevo.</string>
+</resources>
