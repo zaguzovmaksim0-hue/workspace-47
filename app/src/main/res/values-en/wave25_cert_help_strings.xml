@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave25_cert_help_search">Search help</string>
+    <string name="wave25_cert_help_clear">Clear search · Common solutions</string>
+    <string name="wave25_cert_help_empty">No results. Try another word or clear the search.</string>
+</resources>

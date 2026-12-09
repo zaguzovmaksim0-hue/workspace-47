@@ -5,19 +5,34 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import dev.junta.firmamobile.R
 import dev.junta.firmamobile.certificate.CertificateErrorCode
+import java.text.Normalizer
+import java.util.Locale
 
 /** Typed display mapping only; no failure details or certificate state enter this boundary. */
 internal object CertificateErrorPresentation {
@@ -77,19 +92,97 @@ enum class CertificateUiError(
     CERTIFICATE_NOT_USABLE(R.string.error_not_usable, R.string.wave13_dialogs_other),
 }
 
-private val certificateHelpOrder = listOf(
+internal val certificateHelpOrder = listOf(
     CertificateUiError.INVALID_PASSWORD, CertificateUiError.INVALID_PKCS12_FILE, CertificateUiError.CERTIFICATE_EXPIRED,
 ).let { common -> common + CertificateUiError.entries.filterNot { it in common } }
 
+internal data class CertificateHelpEntry(val error: CertificateUiError, val title: String, val guidance: String)
+
+private val certificateHelpMarks = Regex("\\p{M}+")
+
+internal fun normalizeCertificateHelpSearch(value: String): String =
+    Normalizer.normalize(value.lowercase(Locale.ROOT), Normalizer.Form.NFD)
+        .replace(certificateHelpMarks, "").trim()
+
+internal fun filterCertificateHelp(entries: List<CertificateHelpEntry>, query: String): List<CertificateHelpEntry> {
+    val needle = normalizeCertificateHelpSearch(query)
+    return if (needle.isEmpty()) entries else entries.filter { entry ->
+        normalizeCertificateHelpSearch(entry.title).contains(needle) ||
+            normalizeCertificateHelpSearch(entry.guidance).contains(needle)
+    }
+}
+
 @Composable
 internal fun ColumnScope.certificateHelpList() {
-    LazyColumn(Modifier.weight(1f).testTag("certificate-help-list"), contentPadding = PaddingValues(20.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        items(certificateHelpOrder, key = { it.name }) { error ->
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(stringResource(error.helpTitleRes), style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.semantics { heading() })
-                Text(stringResource(error.recoveryHintRes), style = MaterialTheme.typography.bodyLarge)
+    var query by remember { mutableStateOf("") }
+    val entries = certificateHelpOrder.map { error ->
+        CertificateHelpEntry(error, stringResource(error.helpTitleRes), stringResource(error.recoveryHintRes))
+    }
+    val matches = remember(entries, query) { filterCertificateHelp(entries, query) }
+    val listState = rememberLazyListState()
+    LaunchedEffect(query) { listState.scrollToItem(0) }
+    LazyColumn(
+        modifier = Modifier.weight(1f).fillMaxWidth().testTag("certificate-help-list"),
+        state = listState,
+        contentPadding = PaddingValues(20.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        item(key = "search") {
+            certificateHelpSearch(query, onQueryChange = { query = it })
+        }
+        if (matches.isEmpty()) {
+            item(key = "empty") {
+                Text(
+                    stringResource(R.string.wave25_cert_help_empty),
+                    modifier = Modifier.fillMaxWidth().testTag("certificate-help-empty"),
+                    style = MaterialTheme.typography.bodyLarge,
+                    softWrap = true,
+                )
+            }
+        }
+        items(matches, key = { it.error.name }) { entry ->
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    entry.title,
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.fillMaxWidth()
+                        .testTag("certificate-help-${entry.error.name}")
+                        .semantics { heading() },
+                    softWrap = true,
+                )
+                Text(
+                    entry.guidance,
+                    modifier = Modifier.fillMaxWidth(),
+                    style = MaterialTheme.typography.bodyLarge,
+                    softWrap = true,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun certificateHelpSearch(query: String, onQueryChange: (String) -> Unit) {
+    val focusManager = LocalFocusManager.current
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        OutlinedTextField(
+            value = query,
+            onValueChange = onQueryChange,
+            modifier = Modifier.fillMaxWidth().testTag("certificate-help-search"),
+            label = { Text(stringResource(R.string.wave25_cert_help_search), softWrap = true) },
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
+            maxLines = 3,
+        )
+        if (query.isNotEmpty()) {
+            TextButton(
+                onClick = {
+                    focusManager.clearFocus()
+                    onQueryChange("")
+                },
+                modifier = Modifier.fillMaxWidth().testTag("certificate-help-clear"),
+            ) {
+                Text(stringResource(R.string.wave25_cert_help_clear), softWrap = true)
             }
         }
     }

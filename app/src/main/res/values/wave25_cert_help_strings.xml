@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave25_cert_help_search">Buscar en la ayuda</string>
+    <string name="wave25_cert_help_clear">Borrar búsqueda · Soluciones habituales</string>
+    <string name="wave25_cert_help_empty">No hay resultados. Prueba con otra palabra o borra la búsqueda.</string>
+</resources>
