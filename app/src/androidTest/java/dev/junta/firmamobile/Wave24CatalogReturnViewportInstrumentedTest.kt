@@ -18,6 +18,8 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
@@ -256,9 +258,14 @@ class Wave24CatalogReturnViewportInstrumentedTest {
     private fun intraItemOffset(index: Int): Float = (scrollPosition() - index) * OFFSET_SCALE
 
     private fun enterCatalog() {
-        rule.waitUntil(TIMEOUT) { exists("catalog-list") || exists("browse-without-certificate") }
+        // Deferred signing warmup exposes the same tag on a non-scrollable screen.
+        // Wait for the ordinary home button so warmup cannot replace it during scrolling.
+        val homeBrowse = hasTestTag("browse-without-certificate") and hasAnyAncestor(hasScrollAction())
+        rule.waitUntil(TIMEOUT) {
+            exists("catalog-list") || rule.onAllNodes(homeBrowse).fetchSemanticsNodes().isNotEmpty()
+        }
         if (!exists("catalog-list")) {
-            rule.onNodeWithTag("browse-without-certificate").performScrollTo().performClick()
+            rule.onNode(homeBrowse).performScrollTo().performClick()
         }
         rule.waitUntil(TIMEOUT) { exists("catalog-list") && !exists("catalog-loading") }
     }
