@@ -13,6 +13,8 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assert.assertThrows
+import org.junit.Assume.assumeTrue
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -42,7 +44,7 @@ import org.robolectric.shadows.ShadowResources
 import org.robolectric.util.ReflectionHelpers.ClassParameter
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], qualifiers = "es-rES-w400dp-h1200dp", shadows = [CatalogReadFailureResources::class])
+@Config(sdk = [35], qualifiers = "es-rES-w400dp-h1200dp")
 @ConscryptMode(ConscryptMode.Mode.OFF)
 @GraphicsMode(GraphicsMode.Mode.LEGACY)
 @SQLiteMode(SQLiteMode.Mode.LEGACY)
@@ -60,6 +62,7 @@ class MainActivityCatalogStartupTest {
         }
     }
 
+    @Config(shadows = [CatalogReadFailureResources::class])
     @Test fun failedBundledCatalogReadShowsRetryAndRetryReachesCertificateHome() {
         val app = ApplicationProvider.getApplicationContext<JuntaFirmaApplication>()
         // Match the manifest-declared normal permission before the real Activity starts.
@@ -70,6 +73,8 @@ class MainActivityCatalogStartupTest {
         )
         val failure = app.getString(R.string.catalog_open_failed)
         val retry = app.getString(R.string.browser_retry)
+        // Custom shadow counters are test-owned; do not rely on sandbox reset ordering.
+        CatalogReadFailureResources.resetCatalogReadFault()
         CatalogReadFailureResources.failuresRemaining.set(1)
         ActivityScenario.launch(MainActivity::class.java).use {
             rule.waitUntil(20_000) {
@@ -78,12 +83,14 @@ class MainActivityCatalogStartupTest {
             rule.onNodeWithText(retry).assertIsDisplayed()
             rule.onNodeWithTag("jfm-home-background").assertDoesNotExist()
             rule.onNodeWithTag("catalog-list").assertDoesNotExist()
+            assertEquals(0, CatalogReadFailureResources.failuresRemaining.get())
             assertEquals(1, CatalogReadFailureResources.reads.get())
 
             rule.onNodeWithText(retry).performClick()
-            rule.waitUntil(20_000) {
-                rule.onAllNodesWithTag("browse-without-certificate").fetchSemanticsNodes().size == 1
-            }
+            // The pending-provider home also exposes browse-without-certificate.
+            // Wait for the real certificate home before asserting recovery.
+            awaitTag("jfm-certificate-card")
+            rule.onNodeWithTag("browse-without-certificate").assertIsDisplayed()
             rule.onNodeWithText(failure).assertDoesNotExist()
             rule.onNodeWithText(retry).assertDoesNotExist()
             rule.onNodeWithTag("jfm-home-background").assertIsDisplayed()
@@ -92,6 +99,7 @@ class MainActivityCatalogStartupTest {
         }
     }
     @Test fun delayedProviderAllowsCatalogSearchAndPreservesQueryOnReadiness() {
+        assumeTrue("Signing warmup injection is debuggable-only", BuildConfig.DEBUG)
         val app = ApplicationProvider.getApplicationContext<JuntaFirmaApplication>()
         shadowOf(app).grantPermissions(Manifest.permission.HIDE_OVERLAY_WINDOWS)
         val release = CompletableDeferred<Unit>()
@@ -128,6 +136,7 @@ class MainActivityCatalogStartupTest {
     }
 
     @Test fun providerFailureAllowsBrowsingAndExplicitRetry() {
+        assumeTrue("Signing warmup injection is debuggable-only", BuildConfig.DEBUG)
         val app = ApplicationProvider.getApplicationContext<JuntaFirmaApplication>()
         shadowOf(app).grantPermissions(Manifest.permission.HIDE_OVERLAY_WINDOWS)
         val attempts = AtomicInteger()
@@ -153,6 +162,7 @@ class MainActivityCatalogStartupTest {
     }
 
     @Test fun recreatedActivityKeepsExternalDeliveryParkedUntilProviderReady() {
+        assumeTrue("Signing warmup injection is debuggable-only", BuildConfig.DEBUG)
         val app = ApplicationProvider.getApplicationContext<JuntaFirmaApplication>()
         shadowOf(app).grantPermissions(Manifest.permission.HIDE_OVERLAY_WINDOWS)
         val release = CompletableDeferred<Unit>()
@@ -180,6 +190,23 @@ class MainActivityCatalogStartupTest {
             release.complete(Unit)
             app.beforeSigningWarmupForTest = null
             app.externalAfirmaInbox.take()
+        }
+    }
+
+    @Test fun signingWarmupInjectionRespectsBuildVariantBoundary() {
+        val app = ApplicationProvider.getApplicationContext<JuntaFirmaApplication>()
+        try {
+            if (BuildConfig.DEBUG) {
+                app.beforeSigningWarmupForTest = {}
+                assertNotNull(app.beforeSigningWarmupForTest)
+            } else {
+                assertThrows(IllegalStateException::class.java) {
+                    app.beforeSigningWarmupForTest = {}
+                }
+                assertNull(app.beforeSigningWarmupForTest)
+            }
+        } finally {
+            app.beforeSigningWarmupForTest = null
         }
     }
 

@@ -189,7 +189,11 @@ class CatalogSearchIndexTest {
             assertEquals(query, "https://", canonicalCatalogSearch(query))
             assertTrue(query, index.find(canonicalCatalogSearch(query), null).isEmpty())
         }
-        assertEquals(listOf(aeat), index.find("AGENCIA TRIBUTARIA", null))
+        // Ordinary text retains substring matching, with the exact name ranked first.
+        // The decoy is excluded only by address/host queries, not by free text.
+        val textQuery = "AGENCIA TRIBUTARIA"
+        assertEquals(listOf(aeat, decoy), index.find(textQuery, null))
+        assertEquals(listOf(aeat, decoy), index.find(canonicalCatalogSearch(textQuery), null))
         assertEquals("agencia tributaria / sede", canonicalCatalogSearch("Agéncia Tributaria / sede"))
         assertEquals("registro/cadiz", canonicalCatalogSearch("Registro/Cádiz"))
         assertEquals("$AEAT_HOST: oficina", canonicalCatalogSearch("$AEAT_HOST: oficina"))
