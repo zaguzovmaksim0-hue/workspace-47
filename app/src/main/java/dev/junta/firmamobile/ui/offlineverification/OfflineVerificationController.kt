@@ -26,7 +26,11 @@ internal class OfflineVerificationController(
     private var cms: OfflineDocumentSource? = null
     private var original: OfflineDocumentSource? = null
     private val committedInputs: OfflineVerificationState
-        get() = OfflineVerificationState(cmsSelected = cms != null, originalSelected = original != null)
+        get() = OfflineVerificationState(
+            cmsSelected = cms != null,
+            originalSelected = original != null,
+            verdictGeneration = state.value.verdictGeneration,
+        )
     private var operation: Job? = null
     private var generation = 0L
     private var activeGeneration: Long? = null
@@ -87,6 +91,8 @@ internal class OfflineVerificationController(
                     outcome = result.outcome,
                     verifiedSigners = result.verifiedSigners,
                     document = result.document,
+                    // A new accepted verdict is distinct even when every display value is identical.
+                    verdictGeneration = state.value.verdictGeneration + 1,
                 )
                 notifyTerminal(if (result.outcome == OfflineVerificationOutcome.VERIFIED) {
                     LocalOutcome.COMPLETED
@@ -108,6 +114,8 @@ internal class OfflineVerificationController(
     override fun close() {
         cancel()
         closed = true
+        // The display generation belongs only to this live dialog session.
+        mutableState.value = OfflineVerificationState()
     }
 
     private fun invalidate() {

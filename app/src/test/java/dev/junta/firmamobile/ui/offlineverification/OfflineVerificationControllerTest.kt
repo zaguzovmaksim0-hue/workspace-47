@@ -97,7 +97,7 @@ class OfflineVerificationControllerTest {
                     controller.cancel()
                     cms = null
                     original = null
-                    assertEquals(OfflineVerificationState(), controller.state.value)
+                    assertEquals(OfflineVerificationState(verdictGeneration = before.verdictGeneration), controller.state.value)
                 }
             }
             val committed = controller.state.value
@@ -146,13 +146,14 @@ class OfflineVerificationControllerTest {
                 advanceUntilIdle()
                 assertEquals(60 to (if (hasOriginal) 7 else null), observed.last())
                 assertEquals(OfflineVerificationOutcome.VERIFIED, controller.state.value.outcome)
+                val generation = controller.state.value.verdictGeneration
                 val pending = controller.beginSelection(kind)!!
                 controller.clearOriginal()
-                assertEquals(OfflineVerificationState(cmsSelected = true), controller.state.value)
+                assertEquals(OfflineVerificationState(cmsSelected = true, verdictGeneration = generation), controller.state.value)
                 val rejected = syntheticCms(99)
                 controller.completeSelection(pending, rejected)
                 assertFalse(controller.selectionFailed(pending))
-                assertEquals(OfflineVerificationState(cmsSelected = true), controller.state.value)
+                assertEquals(OfflineVerificationState(cmsSelected = true, verdictGeneration = generation), controller.state.value)
                 controller.verify()
                 advanceUntilIdle()
                 assertEquals(60 to null, observed.last())
@@ -161,6 +162,126 @@ class OfflineVerificationControllerTest {
             }
         }
         assertEquals(8, observed.size)
+        controller.close()
+    }
+
+    @Test
+    fun identicalRepeatVerdictsAdvanceGenerationExactlyOnce() = runTest {
+        val controller = OfflineVerificationController(this, StandardTestDispatcher(testScheduler)) { _, _ ->
+            OfflineCmsResult(OfflineCmsStatus.VERIFIED, 1)
+        }
+        controller.completeSelection(controller.beginSelection(OfflineInputKind.CMS)!!, syntheticCms(7))
+        assertEquals(0L, controller.state.value.verdictGeneration)
+        controller.verify()
+        advanceUntilIdle()
+        val first = controller.state.value
+        assertEquals(1L, first.verdictGeneration)
+        controller.verify()
+        assertEquals(first.verdictGeneration, controller.state.value.verdictGeneration)
+        advanceUntilIdle()
+        assertEquals(first.copy(verdictGeneration = 2L), controller.state.value)
+        controller.close()
+    }
+
+    @Test
+    fun cancelledPickerAndSupersededCryptoCannotAdvanceGeneration() = runTest {
+        lateinit var controller: OfflineVerificationController
+        var supersede = false
+        var verifierCalls = 0
+        controller = OfflineVerificationController(this, StandardTestDispatcher(testScheduler)) { _, _ ->
+            verifierCalls++
+            if (supersede) {
+                controller.completeSelection(controller.beginSelection(OfflineInputKind.CMS)!!, null)
+            }
+            OfflineCmsResult(OfflineCmsStatus.VERIFIED, 1)
+        }
+        controller.completeSelection(controller.beginSelection(OfflineInputKind.CMS)!!, syntheticCms(7))
+        controller.verify()
+        advanceUntilIdle()
+        val first = controller.state.value
+        assertEquals(1L, first.verdictGeneration)
+        controller.completeSelection(controller.beginSelection(OfflineInputKind.ORIGINAL)!!, null)
+        assertEquals(first, controller.state.value)
+        supersede = true
+        controller.verify()
+        advanceUntilIdle()
+        assertEquals(2, verifierCalls)
+        assertEquals(1L, controller.state.value.verdictGeneration)
+        assertNull(controller.state.value.outcome)
+        supersede = false
+        controller.verify()
+        advanceUntilIdle()
+        assertEquals(first.copy(verdictGeneration = 2L), controller.state.value)
+        controller.close()
+    }
+
+    @Test
+    fun seededOperationsAdvanceOnlyForAcceptedTerminalVerdicts() = runTest {
+        val random = Random(3203)
+        lateinit var controller: OfflineVerificationController
+        var supersede = false
+        var status = OfflineCmsStatus.VERIFIED
+        controller = OfflineVerificationController(this, StandardTestDispatcher(testScheduler)) { _, _ ->
+            if (supersede) {
+                controller.completeSelection(controller.beginSelection(OfflineInputKind.ORIGINAL)!!, null)
+            }
+            OfflineCmsResult(status, if (status == OfflineCmsStatus.VERIFIED) 1 else 0)
+        }
+        fun selectCms() {
+            controller.completeSelection(controller.beginSelection(OfflineInputKind.CMS)!!, syntheticCms(7))
+        }
+        selectCms()
+        var accepted = 0L
+        repeat(240) {
+            when (random.nextInt(8)) {
+                0, 1, 2 -> {
+                    if (random.nextBoolean()) {
+                        status = if (random.nextBoolean()) OfflineCmsStatus.VERIFIED else OfflineCmsStatus.INVALID
+                    }
+                    controller.verify()
+                    assertEquals(accepted, controller.state.value.verdictGeneration)
+                    advanceUntilIdle()
+                    accepted++
+                    assertEquals(
+                        if (status == OfflineCmsStatus.VERIFIED) OfflineVerificationOutcome.VERIFIED
+                        else OfflineVerificationOutcome.INVALID,
+                        controller.state.value.outcome,
+                    )
+                }
+                3 -> {
+                    val before = controller.state.value
+                    controller.completeSelection(controller.beginSelection(OfflineInputKind.CMS)!!, null)
+                    assertEquals(before, controller.state.value)
+                }
+                4 -> {
+                    val stale = controller.beginSelection(OfflineInputKind.CMS)!!
+                    val current = controller.beginSelection(OfflineInputKind.ORIGINAL)!!
+                    controller.completeSelection(stale, syntheticCms(99))
+                    assertFalse(controller.selectionFailed(stale))
+                    controller.completeSelection(current, null)
+                }
+                5 -> {
+                    supersede = true
+                    controller.verify()
+                    advanceUntilIdle()
+                    supersede = false
+                    assertNull(controller.state.value.outcome)
+                }
+                6 -> {
+                    controller.verify()
+                    controller.cancel()
+                    advanceUntilIdle()
+                    selectCms()
+                }
+                else -> {
+                    controller.clearOriginal()
+                    selectCms()
+                }
+            }
+            advanceUntilIdle()
+            assertEquals("operation $it", accepted, controller.state.value.verdictGeneration)
+        }
+        assertTrue(accepted > 0L)
         controller.close()
     }
 

@@ -59,7 +59,7 @@ internal fun OfflineVerificationContent(
     val presentation = OfflineVerificationPresentation.from(state)
     val scroll = rememberScrollState()
     // Keep the current viewport while choosing inputs; only a new verdict takes focus.
-    LaunchedEffect(presentation != null) {
+    LaunchedEffect(presentation?.let { state.verdictGeneration }) {
         if (presentation != null) scroll.scrollTo(0)
     }
     Column(
