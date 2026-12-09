@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave19_save_return">Itzuli atarira</string>
+    <string name="wave19_save_location">Tokiko helmuga: jarraitzean aukeratuko duzu kokapena.</string>
+    <string name="wave19_save_working">Gordetzea eta haren jakinarazpena prozesatzen ari dira. Itxaron une batez.</string>
+    <string name="wave19_save_show_details">Erakutsi xehetasun teknikoak</string>
+    <string name="wave19_save_hide_details">Ezkutatu xehetasun teknikoak</string>
+    <string name="wave19_save_local_heading">Tokiko gordetzea</string>
+    <string name="wave19_save_portal_heading">Atarirako jakinarazpena</string>
+    <string name="wave19_save_next_step">Itzuli atarira eta egiaztatu izapidearen egoera eragiketa errepikatu aurretik.</string>
+    <string name="wave19_save_saved">Fitxategia aukeratutako kokapenean gorde da.</string>
+    <string name="wave19_save_not_sent">Ez da hasi gordetzearen egoera bidaltzen.</string>
+    <string name="wave19_save_uncertain">Ezin izan da baieztatu gordetzearen egoera atarira iritsi denik.</string>
+    <string name="wave19_save_no_reply">Ez da erantzun-zerbitzaririk zehaztu gordetze honetarako. Ez dago atariak jaso izanaren baieztapenik.</string>
+    <string name="wave19_save_unknown">Ezin izan da gordetzea baieztatu. Kokapen bat aukeratu baduzu, fitxategi huts edo osatugabe bat egon daiteke bertan. Ez da fitxategirik ezabatu, eta eragiketa ez da automatikoki errepikatuko.</string>
+    <string name="wave19_save_saved_name">Gordetako fitxategia: %1$s</string>
+</resources>
