@@ -2,8 +2,11 @@ package dev.junta.firmamobile.browser
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.net.Uri
 import android.view.ViewGroup
 import android.webkit.CookieManager
+import android.webkit.ValueCallback
+import android.webkit.WebChromeClient
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -40,18 +43,27 @@ class TrustedJuntaWebView internal constructor(
             client,
             downloads::observe,
             downloads::observePopup,
-            downloads::invalidatePopup,
+            ::invalidatePopupDownload,
             downloads::popupPageStarted,
         )
         httpAuthClient = wrapped
         super.setWebViewClient(wrapped)
     }
 
+    private fun invalidatePopupDownload() {
+        // HttpAuthWebViewClient marks the renderer gone before calling this invalidation.
+        if (isCookieRetired) retireChromeCallbacks()
+        downloads.invalidatePopup()
+    }
+
+    internal fun retireChromeCallbacks() = chrome.retireCallbacks()
+
     private var nativeReleaseScheduled = false
 
     internal fun beginNativeRelease(): Boolean {
         if (nativeReleaseScheduled || isNativeReleased) return false
         nativeReleaseScheduled = true
+        retireChromeCallbacks()
         thirdPartyCookies.retirementActions.revokeNativeCookieLease()
         downloads.invalidatePopup()
         return true
@@ -59,14 +71,12 @@ class TrustedJuntaWebView internal constructor(
 
     override fun destroy() {
         if (isNativeReleased) return
+        retireChromeCallbacks()
         thirdPartyCookies.release()
         onCookieCleanupRetired = null
         isNativeReleased = true
         val auth = httpAuthClient
         httpAuthClient = null
-        chrome.createWindow = null
-        chrome.closeWindow = null
-        chrome.onPopupBlocked = { _, _ -> }
         uploadChooserOutcomeListener = {}
         try {
             runPopupCleanup({ downloads.close(rendererGone) }, { auth?.close() })
@@ -102,6 +112,7 @@ class TrustedJuntaWebView internal constructor(
         close: ((WebView) -> Unit)?,
         allowScriptedWindows: Boolean = false,
     ) {
+        if (!chrome.acceptsOwnerCallbacks(this)) return
         chrome.createWindow = create
         chrome.closeWindow = close
         settings.setSupportMultipleWindows(create != null)
@@ -111,7 +122,7 @@ class TrustedJuntaWebView internal constructor(
 
     internal var popupBlockListener: (WebView, PopupBlockReason?) -> Unit
         get() = chrome.onPopupBlocked
-        set(value) { chrome.onPopupBlocked = value }
+        set(value) { if (chrome.acceptsOwnerCallbacks(this)) chrome.onPopupBlocked = value }
 
     fun setDocumentDownloadLauncher(canRespond: () -> Boolean, launch: ((WebView, android.content.Intent) -> Boolean)?) {
         downloads.configure(canRespond, launch)
@@ -129,11 +140,13 @@ class TrustedJuntaWebView internal constructor(
     }
 
     fun setPageProgressListener(listener: (Int) -> Unit) {
-        chrome.progressListener = listener
+        if (chrome.acceptsOwnerCallbacks(this)) chrome.progressListener = listener
     }
 
-    fun setFileChooserListener(listener: (WebView, android.webkit.ValueCallback<Array<android.net.Uri>>, android.webkit.WebChromeClient.FileChooserParams) -> Boolean) {
-        chrome.fileChooser = listener
+    fun setFileChooserListener(
+        listener: (WebView, ValueCallback<Array<Uri>>, WebChromeClient.FileChooserParams) -> Boolean,
+    ) {
+        if (chrome.acceptsOwnerCallbacks(this)) chrome.fileChooser = listener
     }
 }
 
@@ -158,6 +171,7 @@ private fun WebSettings.configureTrustedBrowserSettings() {
 
 internal fun TrustedJuntaWebView.destroyForCookieCleanup(): Boolean {
     if (nativeDestroyed) return true
+    retireChromeCallbacks()
     val listener = onCookieCleanupRetired
     onCookieCleanupRetired = null
     val released = runCatching { listener?.invoke() }.isSuccess
