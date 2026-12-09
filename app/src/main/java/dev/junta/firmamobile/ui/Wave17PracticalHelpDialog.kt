@@ -2,6 +2,7 @@ package dev.junta.firmamobile.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -67,6 +68,7 @@ internal fun Wave17PracticalHelpLink() {
     if (visible) Wave17PracticalHelpDialog(onDismiss = { visible = false })
     TextButton(
         onClick = { visible = true },
+        contentPadding = PaddingValues(0.dp),
         modifier = Modifier.heightIn(min = 48.dp).widthIn(min = 48.dp).testTag("home-practical-help-button"),
     ) {
         Text(stringResource(R.string.wave17_help_link), color = JuntaInk)

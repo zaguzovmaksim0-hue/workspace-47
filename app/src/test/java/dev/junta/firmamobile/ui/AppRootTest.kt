@@ -219,7 +219,7 @@ class AppRootTest {
         rule.onNodeWithText("CA de Prueba", substring = true)
             .performScrollTo()
             .assertIsDisplayed()
-        rule.onNodeWithText("Continuar").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithTag("home-open-portals").performScrollTo().assertIsDisplayed()
         rule.onNodeWithText("Elegir otro").assertDoesNotExist()
         rule.onNodeWithText("Bloquear certificado").assertDoesNotExist()
         rule.onNodeWithContentDescription("Opciones del certificado").performScrollTo().performClick()
@@ -262,7 +262,7 @@ class AppRootTest {
         rule.onNodeWithContentDescription("Certificado caducado", substring = true).assertExists()
         rule.onNodeWithTag("certificate-expiration-notice")
             .assertTextContains("Tu certificado ha caducado")
-        rule.onNodeWithText("Continuar").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithTag("home-open-portals").performScrollTo().assertIsDisplayed()
     }
 
     @Test

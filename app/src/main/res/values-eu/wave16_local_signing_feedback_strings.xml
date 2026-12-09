@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="wave16_local_picker_caption">sinatu\n≤ 512 KiB</string>
+    <string name="wave16_local_picker_caption">sinatu</string>
     <string name="wave16_local_limit">Tokiko sinadurarako gehieneko tamaina: 512 KiB (524 288 byte).</string>
     <string name="wave16_local_too_large">Fitxategiak 512 KiB gainditzen ditu. Aukeratu fitxategi txikiago bat.</string>
     <string name="wave16_local_read_failed">Ezin izan da fitxategia irakurri. Egiaztatu ireki daitekeela eta aukeratu berriro.</string>

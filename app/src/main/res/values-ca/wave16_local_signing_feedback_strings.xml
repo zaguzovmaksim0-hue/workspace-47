@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="wave16_local_picker_caption">signar\n≤ 512 KiB</string>
+    <string name="wave16_local_picker_caption">signar</string>
     <string name="wave16_local_limit">Mida màxima per a la signatura local: 512 KiB (524 288 bytes).</string>
     <string name="wave16_local_too_large">El fitxer supera els 512 KiB. Tria un fitxer més petit.</string>
     <string name="wave16_local_read_failed">No s’ha pogut llegir el fitxer. Comprova que es pot obrir i torna’l a triar.</string>

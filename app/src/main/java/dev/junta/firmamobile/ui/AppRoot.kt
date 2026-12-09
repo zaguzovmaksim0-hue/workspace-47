@@ -125,7 +125,8 @@ fun AppRoot(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .verticalScroll(rememberScrollState()),
+                    .verticalScroll(rememberScrollState())
+                    .testTag("home-scroll"),
             ) {
                 Column(
                     modifier = Modifier
@@ -133,9 +134,9 @@ fun AppRoot(
                         .heightIn(min = viewport)
                         .padding(horizontal = HomeGutter),
                 ) {
-                    Spacer(modifier = Modifier.height(14.dp))
+                    Spacer(modifier = Modifier.height(8.dp))
                     HomeHeader(state, snapshot)
-                    Spacer(modifier = Modifier.height(18.dp))
+                    Spacer(modifier = Modifier.height(10.dp))
                     CertificateReader(state, snapshot)
                     CertificatePlate(state, options)
                     Spacer(modifier = Modifier.height(10.dp))
@@ -147,14 +148,14 @@ fun AppRoot(
                         ),
                     )
                     if (state !is CertificateUiState.Unlocked) BrowseWithoutCertificate(onContinue)
-                    Spacer(modifier = Modifier.height(24.dp))
+                    Spacer(modifier = Modifier.height(12.dp))
                     JuntaTileGrid {
                         localFileSigningEntry(state is CertificateUiState.Unlocked)
                         verificationJournalHome(verificationJournal)
                         certificateReminderSettings()
                     }
                     savedCertificatesSection(state)
-                    Spacer(modifier = Modifier.height(24.dp))
+                    Spacer(modifier = Modifier.height(8.dp))
                     Spacer(modifier = Modifier.weight(1f))
                     HomeFooter(state = state, onLegalInformation = { legalInformationVisible = true })
                     Spacer(modifier = Modifier.height(10.dp))
@@ -229,7 +230,10 @@ private fun HomeHeader(state: CertificateUiState, snapshot: CertificateClockSnap
             }
         }
         state.currentSummary()?.let { summary ->
-            CertificateValidityLabel(snapshot.validity(summary).status, Modifier.align(Alignment.End))
+            val status = snapshot.validity(summary).status
+            if (state !is CertificateUiState.Unlocked || status != CertificateValidityStatus.VALID) {
+                CertificateValidityLabel(status, Modifier.align(Alignment.End))
+            }
         }
     }
 }
@@ -386,7 +390,10 @@ private fun CertificatePlate(state: CertificateUiState, options: CertificateOpti
         is CertificateUiState.Unlocking -> state.reference.displayName
         is CertificateUiState.Unlocked -> state.reference.displayName
     }?.let { certificateDisplayNameText(it) } ?: return
-    val spoken = stringResource(R.string.certificate_selected, name)
+    val plateLabel = if (state.currentSummary()?.ownerName?.isNotBlank() == true) {
+        stringResource(R.string.home_active_certificate)
+    } else name
+    val spoken = if (plateLabel != name) plateLabel else stringResource(R.string.certificate_selected, name)
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -407,7 +414,7 @@ private fun CertificatePlate(state: CertificateUiState, options: CertificateOpti
                 .clearAndSetSemantics { text = AnnotatedString(spoken) },
         ) {
             Text(
-                text = name,
+                text = plateLabel,
                 color = JuntaMutedInk,
                 style = firmaMono(13.sp),
                 maxLines = 1,
@@ -760,16 +767,26 @@ private fun UnlockedCertificate(
     snapshot: CertificateClockSnapshot,
     onContinue: () -> Unit,
 ) {
-    FirmaValidityDisplay(summary = state.summary, snapshot = snapshot)
+    var expanded by remember(state.reference.uri, state.reference.selectedCertificateSha256) { mutableStateOf(false) }
+    val validity = snapshot.validity(state.summary)
+    val eligible = compactValidityEligible(validity.status, validity.daysRemaining)
+    FirmaValidityDisplay(
+        summary = state.summary,
+        snapshot = snapshot,
+        mode = if (eligible && !expanded) ValidityDisplayMode.COMPACT else ValidityDisplayMode.EXPANDED,
+        onToggle = if (eligible) { { expanded = !expanded } } else null,
+        home = true,
+    )
     CertificateExpirationNotice(
         summary = state.summary,
         snapshot = snapshot,
         modifier = Modifier.padding(top = 12.dp),
     )
-    Spacer(modifier = Modifier.height(22.dp))
+    Spacer(modifier = Modifier.height(10.dp))
     JuntaMainKey(
-        text = stringResource(R.string.continue_to_portal),
+        text = stringResource(R.string.home_open_portals),
         onClick = onContinue,
+        modifier = Modifier.testTag("home-open-portals"),
         trailingIconRes = R.drawable.ic_ui_arrow_forward,
     )
 }
@@ -782,7 +799,7 @@ private fun HomeFooter(state: CertificateUiState, onLegalInformation: () -> Unit
     val versionSpoken = stringResource(R.string.legal_version_value, version)
     Column(modifier = Modifier.fillMaxWidth()) {
         FirmaDivider()
-        Spacer(modifier = Modifier.height(10.dp))
+        Spacer(modifier = Modifier.height(4.dp))
         Row(verticalAlignment = Alignment.Top) {
             Text(
                 text = stringResource(
@@ -820,7 +837,7 @@ private fun HomeFooter(state: CertificateUiState, onLegalInformation: () -> Unit
                     text = "v$version",
                     color = JuntaMutedInk,
                     style = firmaMono(13.sp),
-                    modifier = Modifier.clearAndSetSemantics { text = AnnotatedString(versionSpoken) },
+                    modifier = Modifier.testTag("home-version").clearAndSetSemantics { text = AnnotatedString(versionSpoken) },
                 )
             }
         }
@@ -886,7 +903,7 @@ private fun CertificateUiError.message(): String = stringResource(
 )
 
 @Composable
-private fun currentLocale(): Locale = LocalConfiguration.current.locales[0]
+private fun currentLocale(): Locale = effectiveHomeLocale(LocalConfiguration.current)
 
 private val ISO_DATE: DateTimeFormatter = DateTimeFormatter.ISO_LOCAL_DATE
 private val CARD_EXPIRY: DateTimeFormatter = DateTimeFormatter.ofPattern("MM/yy")

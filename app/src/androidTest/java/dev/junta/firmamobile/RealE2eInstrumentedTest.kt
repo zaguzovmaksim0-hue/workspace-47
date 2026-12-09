@@ -184,7 +184,7 @@ class RealE2eInstrumentedTest {
         var continueLabel = ""
         var catalogTitle = ""
         scenario.onActivity { activity ->
-            continueLabel = activity.getString(R.string.continue_to_portal)
+            continueLabel = activity.getString(R.string.home_open_portals)
             catalogTitle = activity.getString(R.string.catalog_title)
         }
         waitUntil(UI_TIMEOUT_MILLIS) {

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="wave16_local_picker_caption">asinar\n≤ 512 KiB</string>
+    <string name="wave16_local_picker_caption">asinar</string>
     <string name="wave16_local_limit">Tamaño máximo para a sinatura local: 512 KiB (524 288 bytes).</string>
     <string name="wave16_local_too_large">O ficheiro supera os 512 KiB. Escolle un ficheiro máis pequeno.</string>
     <string name="wave16_local_read_failed">Non se puido ler o ficheiro. Comproba que se pode abrir e vólveo escoller.</string>

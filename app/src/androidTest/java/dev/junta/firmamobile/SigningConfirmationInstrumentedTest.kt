@@ -88,8 +88,8 @@ class SigningConfirmationInstrumentedTest {
                     rule.onNodeWithContentDescription(strings.getString(R.string.certificate_password))
                         .performScrollTo().performSemanticsAction(SemanticsActions.SetText) { it(AnnotatedString(TEST_PASSPHRASE)) }
                     rule.onNodeWithText(strings.getString(R.string.unlock_certificate)).performScrollTo().performClick()
-                    waitForText(strings.getString(R.string.continue_to_portal))
-                    rule.onNodeWithText(strings.getString(R.string.continue_to_portal)).performScrollTo().performClick()
+                    waitForText(strings.getString(R.string.home_open_portals))
+                    rule.onNodeWithText(strings.getString(R.string.home_open_portals)).performScrollTo().performClick()
                     waitForText(strings.getString(R.string.catalog_title))
                     openOvorionPortal(portalId = "diputacion-badajoz-portal")
                     waitForWebView(scenario)
@@ -186,8 +186,8 @@ val strings = checkNotNull(activityContext).resources
                     rule.onNodeWithText(strings.getString(R.string.unlock_certificate))
                         .performScrollTo()
                         .performClick()
-                    waitForText(strings.getString(R.string.continue_to_portal))
-                    rule.onNodeWithText(strings.getString(R.string.continue_to_portal)).performScrollTo().performClick()
+                    waitForText(strings.getString(R.string.home_open_portals))
+                    rule.onNodeWithText(strings.getString(R.string.home_open_portals)).performScrollTo().performClick()
                     waitForText(strings.getString(R.string.catalog_title))
                     openOvorionPortal()
 
@@ -370,14 +370,14 @@ val strings = checkNotNull(activityContext).resources
                     rule.onNodeWithContentDescription(strings.getString(R.string.certificate_password))
                         .performScrollTo().performSemanticsAction(SemanticsActions.SetText) { it(AnnotatedString(TEST_PASSPHRASE)) }
                     rule.onNodeWithText(strings.getString(R.string.unlock_certificate)).performScrollTo().performClick()
-                    waitForText(strings.getString(R.string.continue_to_portal))
+                    waitForText(strings.getString(R.string.home_open_portals))
                     scenario.onActivity { activity ->
                         assertTrue(original === findWebView(activity.window.decorView))
                         assertEquals("TLS_FIXTURE_READY", original?.title)
                         assertEquals(0, proceeded)
                         assertEquals(0, ignored)
                     }
-                    rule.onNodeWithText(strings.getString(R.string.continue_to_portal)).performScrollTo().performClick()
+                    rule.onNodeWithText(strings.getString(R.string.home_open_portals)).performScrollTo().performClick()
                     rule.waitUntil(timeoutMillis = 5_000) {
                         rule.onAllNodes(hasTestTag("interactive-client-auth-confirm") and isEnabled())
                             .fetchSemanticsNodes().isNotEmpty()
@@ -541,12 +541,12 @@ val strings = checkNotNull(activityContext).resources
                     rule.onNodeWithContentDescription(strings.getString(R.string.certificate_password))
                         .performScrollTo().performSemanticsAction(SemanticsActions.SetText) { it(AnnotatedString(TEST_PASSPHRASE)) }
                     rule.onNodeWithText(strings.getString(R.string.unlock_certificate)).performScrollTo().performClick()
-                    waitForText(strings.getString(R.string.continue_to_portal))
+                    waitForText(strings.getString(R.string.home_open_portals))
                     scenario.onActivity { activity ->
                         assertTrue(original === findWebView(activity.window.decorView))
                         assertEquals("NATIVE_AFIRMA_READY", original?.title)
                     }
-                    rule.onNodeWithText(strings.getString(R.string.continue_to_portal)).performScrollTo().performClick()
+                    rule.onNodeWithText(strings.getString(R.string.home_open_portals)).performScrollTo().performClick()
                     rule.onNodeWithTag("native-afirma-confirm").assertIsDisplayed()
                     // Explicit REVIEW cancellation now notifies storage. This
                     // lifecycle test intentionally exercises the purely local
@@ -600,8 +600,8 @@ val strings = checkNotNull(activityContext).resources
                     rule.onNodeWithText(strings.getString(R.string.unlock_certificate))
                         .performScrollTo()
                         .performClick()
-                    waitForText(strings.getString(R.string.continue_to_portal))
-                    rule.onNodeWithText(strings.getString(R.string.continue_to_portal)).performScrollTo().performClick()
+                    waitForText(strings.getString(R.string.home_open_portals))
+                    rule.onNodeWithText(strings.getString(R.string.home_open_portals)).performScrollTo().performClick()
                     waitForText(strings.getString(R.string.catalog_title))
                     openOvorionPortal()
                     waitForWebView(scenario)

@@ -141,7 +141,7 @@ class CertificateExpirationNoticeTest {
             }
         }
         rule.onNodeWithTag("certificate-expiration-notice").performScrollTo().assertIsDisplayed()
-        rule.onNodeWithText("Continuar").performScrollTo().performClick()
+        rule.onNodeWithTag("home-open-portals").performScrollTo().performClick()
         rule.runOnIdle { check(continued) }
     }
 

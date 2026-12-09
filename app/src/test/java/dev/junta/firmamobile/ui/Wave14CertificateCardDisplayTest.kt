@@ -50,7 +50,7 @@ import org.robolectric.annotation.SQLiteMode
 class Wave14CertificateCardDisplayTest {
     @get:Rule val rule = createComposeRule()
     private val clock = CertificateClockSnapshot(Instant.parse("2026-12-08T12:00:00Z"), ZoneOffset.UTC)
-    private val printedDate = DateTimeFormatter.ofPattern("dd.MM.uuuu").withZone(clock.zone)
+    private val printedDate = DateTimeFormatter.ofPattern("d MMM uuuu", java.util.Locale.forLanguageTag("es-ES")).withZone(clock.zone)
 
     @Test fun wideReaderShowsOnlyTheTrueCountFromTheVeryFirstFrame() {
         rule.mainClock.autoAdvance = false
