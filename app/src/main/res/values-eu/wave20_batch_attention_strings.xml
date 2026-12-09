@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave20_batch_attention_filter">Arreta behar dute</string>
+    <string name="wave20_batch_all_filter">Guztiak</string>
+    <string name="wave20_batch_attention_empty">Ez dago arreta behar duen dokumenturik.</string>
+    <string name="wave20_batch_show_more">Erakutsi gehiago</string>
+    <string name="wave20_batch_technical_show">Erakutsi xehetasun teknikoak</string>
+    <string name="wave20_batch_technical_hide">Ezkutatu xehetasun teknikoak</string>
+</resources>
