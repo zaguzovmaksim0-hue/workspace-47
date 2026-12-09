@@ -10,6 +10,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -128,7 +129,10 @@ class Wave22OfflineSigningE2eInstrumentedTest {
                             strings = it.resources
                             expectedFontScale?.let { scale -> assertEquals(scale, it.resources.configuration.fontScale, 0f) }
                         }
-                        val tile = rule.onNodeWithContentDescription(strings.getString(R.string.local_signing_title))
+                        // Compose can be idle while deferred provider warmup still shows the waiting home.
+                        val tileDescription = strings.getString(R.string.local_signing_title)
+                        waitForContentDescription(tileDescription)
+                        val tile = rule.onNodeWithContentDescription(tileDescription)
                         tile.performScrollTo().assertIsNotEnabled()
                         enterPassword(strings, "wrong-password")
                         waitForText(strings.getString(R.string.error_password_or_file))
@@ -151,10 +155,14 @@ class Wave22OfflineSigningE2eInstrumentedTest {
     }
 
     private fun enterPassword(strings: Resources, password: String) {
-        rule.onNodeWithContentDescription(strings.getString(R.string.certificate_password))
+        val passwordDescription = strings.getString(R.string.certificate_password)
+        waitForContentDescription(passwordDescription)
+        rule.onNodeWithContentDescription(passwordDescription)
             .performScrollTo()
             .performSemanticsAction(SemanticsActions.SetText) { it(AnnotatedString(password)) }
-        rule.onNodeWithText(strings.getString(R.string.unlock_certificate)).performScrollTo().performClick()
+        val unlockText = strings.getString(R.string.unlock_certificate)
+        waitForText(unlockText)
+        rule.onNodeWithText(unlockText).performScrollTo().performClick()
     }
 
     private fun openReview(strings: Resources, name: String) {
@@ -223,6 +231,10 @@ class Wave22OfflineSigningE2eInstrumentedTest {
 
     private fun waitForText(text: String) = rule.waitUntil(timeoutMillis = TIMEOUT) {
         rule.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
+    }
+
+    private fun waitForContentDescription(description: String) = rule.waitUntil(timeoutMillis = TIMEOUT) {
+        rule.onAllNodesWithContentDescription(description).fetchSemanticsNodes().isNotEmpty()
     }
 
     private fun waitForTag(tag: String) = rule.waitUntil(timeoutMillis = TIMEOUT) {
