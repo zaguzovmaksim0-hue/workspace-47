@@ -3,24 +3,28 @@ package dev.junta.firmamobile.ui
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.SecureFlagPolicy
@@ -50,41 +54,64 @@ private const val HTTPS_PORT = 443
 
 @Composable
 internal fun AfirmaRetrievalDialog(prompt: AfirmaRetrievalPrompt, onCancel: () -> Unit, onClose: () -> Unit) {
-    val source = remember(prompt.sourceOrigin) { afirmaReviewAddress(prompt.sourceOrigin) }
-    val server = remember(prompt.retrievalEndpoint) { afirmaReviewAddress(prompt.retrievalEndpoint) }
-    AlertDialog(
-        onDismissRequest = if (prompt.loading) onCancel else onClose,
+    val onDismiss = if (prompt.loading) onCancel else onClose
+    val heading = remember { BringIntoViewRequester() }
+    val body = remember { BringIntoViewRequester() }
+    val review = retrievalReviewId(prompt.token, prompt.loading, prompt.problem)
+    AccessibleConsentDialog(
+        onDismissRequest = onDismiss,
         modifier = Modifier.testTag("afirma-retrieval-dialog"),
         properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
+        bodyModifier = Modifier.fillMaxWidth(),
         title = {
             val label = if (prompt.loading) R.string.wave13_afirma_loading else R.string.wave13_afirma_stopped
-            Text(stringResource(label))
+            RetrievalText(stringResource(label), Modifier.bringIntoViewRequester(heading))
         },
         text = {
-            val scrollState = key(prompt.token, prompt.loading, prompt.problem) { rememberScrollState() }
-            Column(Modifier.verticalScroll(scrollState), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                source?.let {
-                    Text(stringResource(R.string.wave13_afirma_portal, it.afirmaSite), Modifier.fillMaxWidth())
-                }
-                RetrievalStatus(prompt.loading, prompt.problem)
-                if (source != null || server != null) RetrievalDetails(prompt.token, prompt.loading, prompt.problem) {
-                    source?.let {
-                        Text(stringResource(R.string.afirma_retrieval_source, it.toString()), Modifier.fillMaxWidth())
-                    }
-                    server?.let {
-                        Text(stringResource(R.string.afirma_retrieval_server, it.toString()), Modifier.fillMaxWidth())
-                    }
+            RetrievalSummary(prompt, Modifier.bringIntoViewRequester(body))
+            // Restore the scroll only for the same review. Do not replace the live status node on a phase change.
+            var previous by rememberSaveable { mutableStateOf(review) }
+            LaunchedEffect(review) {
+                if (previous != review) {
+                    withFrameNanos { }
+                    val top = Rect(0f, 0f, 1f, 1f)
+                    body.bringIntoView(top)
+                    heading.bringIntoView(top)
+                    previous = review
                 }
             }
         },
         confirmButton = {
-            TextButton(
-                onClick = if (prompt.loading) onCancel else onClose,
-                modifier = Modifier.testTag(
-                    if (prompt.loading) "afirma-retrieval-cancel" else "afirma-retrieval-close",
-                ),
-            ) { Text(stringResource(if (prompt.loading) R.string.cancel else R.string.native_afirma_close)) }
+            val action = if (prompt.loading) "afirma-retrieval-cancel" else "afirma-retrieval-close"
+            TextButton(onClick = onDismiss, modifier = consentActionModifier(Modifier.testTag(action))) {
+                val label = if (prompt.loading) R.string.cancel else R.string.native_afirma_close
+                RetrievalText(stringResource(label), actionLabel = true)
+            }
         },
+        dismissButton = {},
+    )
+}
+
+@Composable
+private fun RetrievalSummary(prompt: AfirmaRetrievalPrompt, modifier: Modifier) {
+    val source = remember(prompt.sourceOrigin) { afirmaReviewAddress(prompt.sourceOrigin) }
+    val server = remember(prompt.retrievalEndpoint) { afirmaReviewAddress(prompt.retrievalEndpoint) }
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        source?.let { RetrievalText(stringResource(R.string.wave13_afirma_portal, it.afirmaSite)) }
+        RetrievalStatus(prompt.loading, prompt.problem)
+        if (source != null || server != null) RetrievalDetails(prompt.token, prompt.loading, prompt.problem) {
+            source?.let { RetrievalText(stringResource(R.string.afirma_retrieval_source, it.toString())) }
+            server?.let { RetrievalText(stringResource(R.string.afirma_retrieval_server, it.toString())) }
+        }
+    }
+}
+
+@Composable
+private fun RetrievalText(text: String, modifier: Modifier = Modifier, actionLabel: Boolean = false) {
+    Text(
+        AnnotatedString(text),
+        modifier = if (!actionLabel || compactConsentLayout()) modifier.fillMaxWidth() else modifier,
+        textAlign = if (actionLabel) TextAlign.Center else TextAlign.Unspecified,
     )
 }
 
@@ -100,16 +127,16 @@ internal fun AfirmaTechnicalDetails(token: UUID, content: @Composable () -> Unit
 @Composable
 internal fun RetrievalStatus(loading: Boolean, problem: AfirmaRetrievalProblem?) {
     val label = if (loading) R.string.afirma_retrieval_loading else retrievalProblemLabel(problem)
-    Text(
+    RetrievalText(
         stringResource(label),
-        Modifier.fillMaxWidth().testTag("afirma-retrieval-status").semantics { liveRegion = LiveRegionMode.Polite },
+        Modifier.testTag("afirma-retrieval-status").semantics { liveRegion = LiveRegionMode.Polite },
     )
     if (loading) {
         LinearProgressIndicator(modifier = Modifier.testTag("afirma-retrieval-progress"))
     } else {
-        Text(
+        RetrievalText(
             stringResource(retrievalNextStep(problem)),
-            Modifier.fillMaxWidth().testTag("afirma-retrieval-next-step"),
+            Modifier.testTag("afirma-retrieval-next-step"),
         )
     }
 }
@@ -128,6 +155,9 @@ private fun retrievalNextStep(problem: AfirmaRetrievalProblem?): Int = when (pro
     else -> R.string.wave20_retrieval_failed_next
 }
 
+private fun retrievalReviewId(token: Any, loading: Boolean, problem: AfirmaRetrievalProblem?): String =
+    "$token/$loading/$problem"
+
 @Composable
 internal fun RetrievalDetails(
     token: Any,
@@ -135,17 +165,20 @@ internal fun RetrievalDetails(
     problem: AfirmaRetrievalProblem?,
     content: @Composable () -> Unit,
 ) {
-    var expanded by remember(token, loading, problem) { mutableStateOf(false) }
+    // Save the local prompt identity and phase, never request URLs, document data or callbacks.
+    val review = retrievalReviewId(token, loading, problem)
+    var expandedReview by rememberSaveable(review) { mutableStateOf<String?>(null) }
+    val expanded = expandedReview == review
     TextButton(
-        onClick = { expanded = !expanded },
-        modifier = Modifier.testTag("afirma-retrieval-details-toggle"),
+        onClick = { expandedReview = if (expandedReview == review) null else review },
+        modifier = consentActionModifier(Modifier.testTag("afirma-retrieval-details-toggle")),
     ) {
         val label = if (expanded) R.string.wave20_retrieval_hide_details else R.string.wave20_retrieval_show_details
-        Text(stringResource(label))
+        RetrievalText(stringResource(label), actionLabel = true)
     }
     if (expanded) {
         Column(
-            Modifier.testTag("afirma-retrieval-details"),
+            Modifier.fillMaxWidth().testTag("afirma-retrieval-details"),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) { content() }
     }
