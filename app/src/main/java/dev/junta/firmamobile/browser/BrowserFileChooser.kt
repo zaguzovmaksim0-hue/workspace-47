@@ -24,6 +24,7 @@ class BrowserFileChooser(
     private val permissionDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) {
     private data class Pending(
+        val id: Long,
         val owner: WebView,
         val epoch: Long,
         val multiple: Boolean,
@@ -36,6 +37,7 @@ class BrowserFileChooser(
     }
     // Activity navigation/teardown cancels the pending child; only permission checks leave Main.
     private val mainScope = CoroutineScope(Dispatchers.Main.immediate)
+    private var nextRequestId = 0L
     private var pending: Pending? = null
     private var pickerOutstanding = false
     @get:MainThread
@@ -87,7 +89,7 @@ class BrowserFileChooser(
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
         val multiple = params.mode == WebChromeClient.FileChooserParams.MODE_OPEN_MULTIPLE
-        val request = Pending(view, epoch, multiple, callback)
+        val request = Pending(++nextRequestId, view, epoch, multiple, callback)
         pending = request
         pickerOutstanding = true
         if (!dispatchBrowserFilePicker { launch(intent) }) {
@@ -110,27 +112,30 @@ class BrowserFileChooser(
             Selection(outcome = UploadChooserOutcome.UnreadableProviderFile)
         }
         val uris = selection.uris
-        if (uris == null) finish(request, selection) else validate(request, uris)
+        if (uris == null) {
+            finish(request, selection)
+        } else {
+            request.validation = validate(request.id, uris)
+        }
     }
 
-    private fun validate(request: Pending, uris: Array<Uri>) {
-        request.validation = mainScope.launch {
-            val readable = try {
-                withContext(permissionDispatcher) {
-                    uris.all { uri ->
-                        ensureActive()
-                        readableUri(uri)
-                    }
+    // Never capture Pending: a synchronous provider may outlive cancellation indefinitely.
+    private fun validate(requestId: Long, uris: List<Uri>): Job = mainScope.launch {
+        val readable = try {
+            withContext(permissionDispatcher) {
+                uris.all { uri ->
+                    ensureActive()
+                    readableUri(uri)
                 }
-            } catch (_: RuntimeException) {
-                // A cancelled job must not publish a provider failure.
-                ensureActive()
-                false
             }
-            val selection = if (readable) Selection(uris = uris)
-                else Selection(outcome = UploadChooserOutcome.UnreadableProviderFile)
-            finish(request, selection)
+        } catch (_: RuntimeException) {
+            // A cancelled job must not publish a provider failure.
+            ensureActive()
+            false
         }
+        val selection = if (readable) Selection(uris = uris)
+            else Selection(outcome = UploadChooserOutcome.UnreadableProviderFile)
+        pending?.takeIf { it.id == requestId }?.let { finish(it, selection) }
     }
 
     private fun finish(request: Pending, selection: Selection) {
@@ -140,14 +145,14 @@ class BrowserFileChooser(
             if (stillOwned) selection.outcome?.takeUnless { it == UploadChooserOutcome.Cancelled }?.let {
                 onOutcome(request.owner, it)
             }
-            request.reply.onReceiveValue(selection.uris.takeIf { stillOwned })
+            request.reply.onReceiveValue(selection.uris?.takeIf { stillOwned }?.toTypedArray())
         }
     }
 
     private fun owns(request: Pending): Boolean =
         isCurrentView(request.owner) && navigationEpoch() == request.epoch && pending === request
 
-    private class Selection(val uris: Array<Uri>? = null, val outcome: UploadChooserOutcome? = null)
+    private class Selection(val uris: List<Uri>? = null, val outcome: UploadChooserOutcome? = null)
 
     private fun snapshotSelection(data: Intent?, multiple: Boolean): Selection {
         var invalidSelection = false
@@ -167,7 +172,7 @@ class BrowserFileChooser(
             exceedsLimit || uris.size > limit -> Selection(outcome = UploadChooserOutcome.TooManyFiles(limit))
             invalidSelection || uris.isEmpty() ->
                 Selection(outcome = UploadChooserOutcome.UnreadableProviderFile)
-            else -> Selection(uris = uris.toTypedArray())
+            else -> Selection(uris = uris)
         }
     }
 

@@ -5,8 +5,10 @@ import android.content.ClipData
 import android.content.Intent
 import android.net.Uri
 import android.os.Looper
+import android.webkit.ValueCallback
 import android.webkit.WebChromeClient.FileChooserParams
 import android.webkit.WebView
+import java.lang.ref.WeakReference
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.FutureTask
@@ -87,7 +89,44 @@ class BrowserUploadOwnershipTest {
     }
 
     @Test fun cancellationDuringProviderCheckRepliesOnceAndNeverReturnsTheDocument() {
-        withView { view -> checkValidationTransition(view, 3) }
+        withView { view ->
+            val entered = CountDownLatch(1)
+            val release = CountDownLatch(1)
+            val replies = mutableListOf<List<Uri>?>()
+            val outcomes = mutableListOf<UploadChooserOutcome>()
+            val worker = UploadPermissionGate()
+            val chooser = BrowserFileChooser({ 2L }, { it === view }, {
+                entered.countDown()
+                check(release.await(15, TimeUnit.SECONDS)) { "permission gate timed out" }
+                true
+            }, {}, worker)
+            chooser.onOutcome = { _, outcome -> outcomes += outcome }
+            val reply = openWeakReply(chooser, view, replies)
+            chooser.deliver(Activity.RESULT_OK, Intent().setData(first))
+            val running = worker.start()
+            try {
+                assertTrue(entered.await(5, TimeUnit.SECONDS))
+                assertTrue(chooser.pickerBusy)
+                chooser.cancel()
+                assertTrue(!chooser.pickerBusy)
+                assertEquals(listOf<List<Uri>?>(null), replies)
+                repeat(100) {
+                    if (reply.get() != null) {
+                        System.gc()
+                        Thread.sleep(10)
+                    }
+                }
+                assertNull("cancelled callback retained by blocked worker", reply.get())
+                assertTrue("provider must still be blocked", !running.isDone)
+            } finally {
+                release.countDown()
+                running.get(5, TimeUnit.SECONDS)
+                worker.drain()
+                chooser.cancel()
+            }
+            assertEquals(listOf<List<Uri>?>(null), replies)
+            assertTrue(outcomes.isEmpty())
+        }
     }
 
     @Test fun seededSelectionsBelongOnlyToTheirStillCurrentDocument() {
@@ -302,6 +341,17 @@ class BrowserUploadOwnershipTest {
         chooser.cancel()
         assertEquals(listOf(expected), old)
         assertEquals(listOf(listOf(second)), next)
+    }
+
+    // Keep the callback's strong reference out of the test's waiting stack frame.
+    private fun openWeakReply(
+        chooser: BrowserFileChooser,
+        view: WebView,
+        replies: MutableList<List<Uri>?>,
+    ): WeakReference<ValueCallback<Array<Uri>>> {
+        val callback = ValueCallback<Array<Uri>> { replies.add(it?.toList()) }
+        chooser.open(view, callback, params(false))
+        return WeakReference(callback)
     }
 
     private fun params(multiple: Boolean, mode: Int? = null) = object : FileChooserParams() {
