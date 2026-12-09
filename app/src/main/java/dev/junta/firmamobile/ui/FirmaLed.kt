@@ -1,8 +1,6 @@
 package dev.junta.firmamobile.ui
 
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -11,8 +9,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
@@ -27,17 +23,16 @@ import dev.junta.firmamobile.ui.theme.Firma
 
 private const val LED_GLOW_ALPHA = 0.42f
 private const val LED_GLOW_REACH = 1.25f
-private const val LED_PULSE_MILLIS = 900
-private const val LED_BLINK_MILLIS = 640
-private const val LED_BLINK_LOW = 0.28f
+private const val LED_PULSE_MILLIS = 1600
+private const val LED_PULSE_LOW = 0.82f
 private const val LED_SPECULAR_ALPHA = 0.55f
 
 /** Status LEDs; decorative, the state is always written next to them. */
 internal enum class FirmaLedState { OFF, ON, WARN, BUSY, ALERT }
 
 /**
- * A small LED with a lens highlight. ON, WARN and ALERT glow and pulse once when they light up,
- * BUSY blinks, OFF is a dull, unlit lens.
+ * A steady LED with a lens highlight. Only explicitly animated BUSY indicators breathe;
+ * OFF is a dull, unlit lens.
  */
 @Suppress("FunctionNaming")
 @Composable
@@ -45,28 +40,25 @@ internal fun FirmaLed(
     state: FirmaLedState,
     modifier: Modifier = Modifier,
     size: Dp = 9.dp,
-    animate: Boolean = true,
+    animate: Boolean = false,
 ) {
     val color = when (state) {
         FirmaLedState.OFF -> Firma.ledOff
         FirmaLedState.ON -> Firma.led
-        FirmaLedState.WARN, FirmaLedState.BUSY -> Firma.ledBusy
+        FirmaLedState.WARN -> Firma.ledWarn
+        FirmaLedState.BUSY -> Firma.ledBusy
         FirmaLedState.ALERT -> Firma.ledAlert
     }
-    val pulse = remember { Animatable(1f) }
-    LaunchedEffect(state) {
-        if (animate && state.flashes) {
-            pulse.snapTo(0f)
-            pulse.animateTo(1f, tween(durationMillis = LED_PULSE_MILLIS, easing = FastOutSlowInEasing))
-        }
-    }
-    val blink = if (animate && state == FirmaLedState.BUSY) {
-        val transition = rememberInfiniteTransition(label = "led-blink")
+    val brightness = if (animate && state == FirmaLedState.BUSY) {
+        val transition = rememberInfiniteTransition(label = "led-pulse")
         transition.animateFloat(
             initialValue = 1f,
-            targetValue = LED_BLINK_LOW,
-            animationSpec = infiniteRepeatable(tween(LED_BLINK_MILLIS, easing = LinearEasing), RepeatMode.Reverse),
-            label = "led-blink-alpha",
+            targetValue = LED_PULSE_LOW,
+            animationSpec = infiniteRepeatable(
+                tween(LED_PULSE_MILLIS, easing = FastOutSlowInEasing),
+                RepeatMode.Reverse,
+            ),
+            label = "led-pulse-alpha",
         ).value
     } else {
         1f
@@ -76,23 +68,19 @@ internal fun FirmaLed(
         modifier = modifier
             .size(size)
             .clearAndSetSemantics {}
-            .drawBehind { drawLed(color, lit, blink, pulse.value) },
+            .drawBehind { drawLed(color, lit, brightness) },
     )
 }
 
-/** Lit states flash once when they come on; BUSY blinks instead and OFF stays dark. */
-private val FirmaLedState.flashes: Boolean
-    get() = this == FirmaLedState.ON || this == FirmaLedState.WARN || this == FirmaLedState.ALERT
-
 @Suppress("MagicNumber") // Lens proportions of the drawn LED.
-private fun DrawScope.drawLed(color: Color, lit: Boolean, brightness: Float, pulse: Float) {
+private fun DrawScope.drawLed(color: Color, lit: Boolean, brightness: Float) {
     val radius = size.minDimension / 2
     if (lit) {
-        val glow = radius * (LED_GLOW_REACH + 1.6f * (1f - pulse)) + radius
-        val alpha = LED_GLOW_ALPHA * brightness * (1f + (1f - pulse))
+        val glow = radius * (LED_GLOW_REACH + 1f)
+        val alpha = LED_GLOW_ALPHA * brightness
         drawCircle(
             Brush.radialGradient(
-                listOf(color.copy(alpha = alpha.coerceAtMost(0.8f)), color.copy(alpha = 0f)),
+                listOf(color.copy(alpha = alpha), color.copy(alpha = 0f)),
                 center = center,
                 radius = glow,
             ),

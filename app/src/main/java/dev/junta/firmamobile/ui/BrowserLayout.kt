@@ -1,5 +1,23 @@
 package dev.junta.firmamobile.ui
 
+import android.content.res.Configuration
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.windowInsetsBottomHeight
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import dev.junta.firmamobile.ui.theme.JuntaPaperElevated
+import dev.junta.firmamobile.ui.theme.JuntaTealDark
 import android.net.Uri
 import android.view.ViewGroup
 import android.webkit.ClientCertRequest
@@ -10,6 +28,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.core.view.doOnAttach
@@ -127,6 +146,7 @@ import java.util.concurrent.atomic.AtomicReference
 
 // Compose entry point: one slot per browser action keeps BrowserScreen wiring explicit.
 @Suppress("FunctionNaming", "LongMethod", "LongParameterList")
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun BrowserLayout(
     certificateOwner: String,
@@ -150,67 +170,84 @@ internal fun BrowserLayout(
     cookieCompatibility: dev.junta.firmamobile.browser.SessionThirdPartyCookies? = null,
     cookieConsentAllowed: () -> Boolean = { true },
     cookieNavigationEpoch: () -> Long = { 0L },
+    imeVisible: Boolean = WindowInsets.isImeVisible,
     content: @Composable (Modifier) -> Unit,
 ) {
-    var showSiteInformation by remember(currentUrl) { mutableStateOf(false) }
+    val configuration = LocalConfiguration.current
+    val compact = BrowserViewportPolicy.compact(
+        configuration.screenHeightDp, LocalDensity.current.fontScale,
+        configuration.orientation == Configuration.ORIENTATION_LANDSCAPE, imeVisible,
+    )
+    // Keep the certificate explanation if opening the dialog dismisses the IME.
+    var siteInfoWithCertificate by remember(currentUrl) { mutableStateOf<Boolean?>(null) }
+    val showInfo: () -> Unit = {
+        cookieCompatibility?.invalidatePending()
+        siteInfoWithCertificate = compact
+    }
+    val showCertificateInfo: () -> Unit = {
+        cookieCompatibility?.invalidatePending()
+        siteInfoWithCertificate = true
+    }
     var confirmClearCurrentSite by remember { mutableStateOf(false) }
     var confirmClearSession by remember { mutableStateOf(false) }
     var confirmDeleteAllData by remember { mutableStateOf(false) }
 
     val cookieMenu = rememberCookieCompatibilityMenu(cookieCompatibility, cookieNavigationEpoch) {
-        cookieConsentAllowed() && !showSiteInformation && !confirmClearCurrentSite &&
+        cookieConsentAllowed() && siteInfoWithCertificate == null && !confirmClearCurrentSite &&
             !confirmClearSession && !confirmDeleteAllData
     }
 
     Scaffold(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
-            IndustrialBrowserTopBar(
-                host = BrowserAddressPresentation.hostOf(
-                    currentUrl,
-                    unavailableAddress = stringResource(R.string.browser_address_unavailable),
-                ),
-                onBack = onBack,
-                onHome = onHome,
-                onReload = onReload,
-                desktopSite = desktopSite,
-                onToggleDesktopSite = onToggleDesktopSite,
-                onChangeCertificate = onChangeCertificate,
-                onLockCertificate = onLockCertificate,
-                onClearCurrentSiteRequested = {
-                    cookieCompatibility?.invalidatePending()
-                    confirmClearCurrentSite = true
-                },
-                onClearSessionRequested = {
-                    cookieCompatibility?.invalidatePending()
-                    confirmClearSession = true
-                },
-                onDeleteAllBrowserDataRequested = {
-                    cookieCompatibility?.invalidatePending()
-                    confirmDeleteAllData = true
-                },
-                onOpenInBrowser = onOpenInBrowser,
-                onShowSiteInformation = {
-                    cookieCompatibility?.invalidatePending()
-                    showSiteInformation = true
-                },
-                cookieMenu = cookieMenu,
-                windowInsets = browserInsets.only(
-                    WindowInsetsSides.Top + WindowInsetsSides.Horizontal,
-                ),
-                modifier = Modifier.testTag(BROWSER_TOOLBAR_TAG),
-            )
+            viewportToolbar(compact, browserInsets, showCertificateInfo) { toolbarModifier ->
+                IndustrialBrowserTopBar(
+                    host = BrowserAddressPresentation.hostOf(
+                        currentUrl,
+                        unavailableAddress = stringResource(R.string.browser_address_unavailable),
+                    ),
+                    onBack = onBack,
+                    onHome = onHome,
+                    onReload = onReload,
+                    desktopSite = desktopSite,
+                    onToggleDesktopSite = onToggleDesktopSite,
+                    onChangeCertificate = onChangeCertificate,
+                    onLockCertificate = onLockCertificate,
+                    onClearCurrentSiteRequested = {
+                        cookieCompatibility?.invalidatePending()
+                        confirmClearCurrentSite = true
+                    },
+                    onClearSessionRequested = {
+                        cookieCompatibility?.invalidatePending()
+                        confirmClearSession = true
+                    },
+                    onDeleteAllBrowserDataRequested = {
+                        cookieCompatibility?.invalidatePending()
+                        confirmDeleteAllData = true
+                    },
+                    onOpenInBrowser = onOpenInBrowser,
+                    onShowSiteInformation = showInfo,
+                    cookieMenu = cookieMenu,
+                    modifier = toolbarModifier,
+                )
+            }
         },
         bottomBar = {
-            BrowserCertificateStrip(
-                certificateOwner = certificateOwner,
-                certificateAvailable = certificateAvailable,
-                modifier = Modifier
-                    .testTag(BROWSER_BOTTOM_BAR_TAG),
-                windowInsets = browserInsets.only(
-                    WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal,
-                ),
-            )
+            if (compact) {
+                // Transfer only the remaining bottom inset, never IME plus navigation-bar heights.
+                Spacer(Modifier.windowInsetsBottomHeight(browserInsets))
+            } else {
+                BrowserCertificateStrip(
+                    certificateOwner = certificateOwner,
+                    certificateAvailable = certificateAvailable,
+                    modifier = Modifier.testTag(BROWSER_BOTTOM_BAR_TAG).clickable(
+                        role = Role.Button,
+                        onClickLabel = stringResource(R.string.browser_site_information),
+                        onClick = showCertificateInfo,
+                    ),
+                    windowInsets = browserInsets.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal),
+                )
+            }
         },
     ) { padding ->
         content(
@@ -224,12 +261,20 @@ internal fun BrowserLayout(
         )
     }
 
-    if (showSiteInformation) {
+    siteInfoWithCertificate?.let { includeCertificate ->
+        val summary = if (includeCertificate || compact) {
+            val status = if (certificateAvailable) {
+                stringResource(R.string.browser_certificate_status, certificateDisplayNameText(certificateOwner))
+            } else {
+                stringResource(R.string.browser_no_unlocked_certificate)
+            }
+            "$trustLabel\n$status"
+        } else trustLabel
         BrowserSiteInformationDialog(
             profileName = profileName,
             host = BrowserAddressPresentation.exactHostOf(currentUrl).orEmpty(),
-            trustLabel = trustLabel,
-            onDismiss = { showSiteInformation = false },
+            trustLabel = summary,
+            onDismiss = { siteInfoWithCertificate = null },
         )
     }
 
@@ -305,5 +350,37 @@ internal fun BrowserLayout(
                 }
             },
         )
+    }
+}
+
+/** The toolbar keeps its original width in regular layouts; only its decorative strip moves when compact. */
+@Composable
+private fun viewportToolbar(
+    compact: Boolean,
+    insets: WindowInsets,
+    onCertificateInfo: () -> Unit,
+    controls: @Composable (Modifier) -> Unit,
+) {
+    BoxWithConstraints(
+        modifier = Modifier.fillMaxWidth().testTag(BROWSER_TOOLBAR_TAG)
+            .background(JuntaPaperElevated)
+            .windowInsetsPadding(insets.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)),
+    ) {
+        val showSiteInfo = BrowserViewportPolicy.showCompactSiteInfoButton(compact, maxWidth)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            controls(Modifier.weight(1f))
+            if (showSiteInfo) {
+                IconButton(
+                    onClick = onCertificateInfo,
+                    modifier = Modifier.size(48.dp).testTag("browser-certificate-site-information"),
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_ui_shield),
+                        contentDescription = stringResource(R.string.browser_site_information),
+                        tint = JuntaTealDark,
+                    )
+                }
+            }
+        }
     }
 }

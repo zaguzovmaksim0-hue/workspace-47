@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave11_verdict_checked">Integrity checked</string>
+    <string name="wave11_verdict_invalid">Integrity check failed</string>
+    <string name="wave11_verdict_action">Original file needed</string>
+    <string name="wave11_verdict_unavailable">Could not check the signature</string>
+    <string name="wave11_verdict_choose_original">Choose the original file</string>
+    <string name="wave11_verdict_show_details">Show details for this signature</string>
+    <string name="wave11_verdict_hide_details">Hide details for this signature</string>
+    <string name="wave11_verdict_offline_note">This device checks the signature offline. It does not check whether the certificate has been revoked.</string>
+</resources>

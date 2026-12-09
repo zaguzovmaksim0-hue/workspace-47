@@ -22,7 +22,8 @@ internal data class BrowserPageStatusState(
     val dedicatedClientAuth: Boolean = false,
 ) {
     val hasTerminalLoadNotice: Boolean
-        get() = compatibilityError || blockedReason != null || browserError != null
+        get() = compatibilityError || blockedReason != null || browserError != null ||
+            clientCertPreferenceState == ClientCertPreferenceBarrierState.FAILED
 }
 
 /** Returning to a portal entry is not replaying the failed document or form. */

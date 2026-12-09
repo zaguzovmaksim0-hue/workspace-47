@@ -1,5 +1,6 @@
 package dev.junta.firmamobile.ui.offlineverification
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -21,24 +22,27 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import dev.junta.firmamobile.R
 import dev.junta.firmamobile.ui.JuntaFieldShape
-import dev.junta.firmamobile.verification.OfflineDocumentVerification
+import dev.junta.firmamobile.verification.OfflineDocumentSignature
 
 @Suppress("FunctionNaming") // Unit-returning Compose UI follows the framework naming convention.
 @Composable
@@ -57,6 +61,11 @@ internal fun OfflineVerificationContent(
             text = stringResource(R.string.offline_verification_intro),
             style = MaterialTheme.typography.bodyMedium,
         )
+        if (presentation != null) {
+            OfflineVerificationResult(presentation, onPickOriginal)
+        } else {
+            OfflineVerificationNote(stringResource(R.string.wave11_verdict_offline_note))
+        }
         OfflineVerificationInputs(state, onPickCms, onPickOriginal, controller::clearOriginal)
         if (state.busy) {
             Text(
@@ -66,7 +75,6 @@ internal fun OfflineVerificationContent(
                 },
             )
         }
-        if (presentation != null) OfflineVerificationResult(presentation)
         if (state.hasSelection || state.busy || state.picking != null) {
             TextButton(onClick = controller::cancel, modifier = Modifier.testTag("offline-verification-cancel")) {
                 Text(stringResource(R.string.offline_verification_cancel))
@@ -129,6 +137,8 @@ private fun OfflineVerificationInputs(
         onClick = onPickCms,
         testTag = "offline-verification-pick-cms",
     )
+    // The result supplies the one primary picker action when an original is required.
+    if (state.outcome == OfflineVerificationOutcome.DETACHED_CONTENT_REQUIRED) return
     val originalLabel = if (state.originalSelected) {
         R.string.offline_verification_original_selected
     } else {
@@ -200,16 +210,31 @@ private fun OfflineFileChoice(
 
 @Suppress("FunctionNaming") // Unit-returning Compose UI follows the framework naming convention.
 @Composable
-private fun OfflineVerificationResult(presentation: OfflineVerificationPresentation) {
+private fun OfflineVerificationResult(presentation: OfflineVerificationPresentation, onPickOriginal: () -> Unit) {
     val resultModifier = if (presentation.isPdf) {
         Modifier.testTag("offline-verification-document-result")
     } else {
         Modifier
     }
     Column(modifier = resultModifier) {
-        OfflineResultSurface(positive = presentation.positive) {
+        OfflineResultSurface(presentation.tone) {
             OfflineVerificationSummary(presentation)
-            presentation.document?.let { offlineDocumentDetails(it) }
+            if (presentation.requiresOriginal) {
+                OutlinedButton(
+                    onClick = onPickOriginal,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                        .testTag("offline-verification-pick-original"),
+                ) { Text(stringResource(R.string.wave11_verdict_choose_original)) }
+            }
+            if (presentation.showUnsignedChanges) {
+                Text(stringResource(R.string.signature_verification_unsigned_changes), fontWeight = FontWeight.Medium)
+            }
+            // Scope and any unsigned-revision warning stay outside every collapsible signer row.
+            Text(stringResource(presentation.scopeRes), style = MaterialTheme.typography.bodySmall)
+            presentation.document?.let { document ->
+                if (document.signatures.isEmpty()) Text(stringResource(R.string.signature_verification_no_signatures))
+                document.signatures.forEachIndexed { i, signature -> OfflineSignerRow(i + 1, signature) }
+            }
         }
     }
 }
@@ -217,6 +242,11 @@ private fun OfflineVerificationResult(presentation: OfflineVerificationPresentat
 @Suppress("FunctionNaming")
 @Composable
 private fun OfflineVerificationSummary(presentation: OfflineVerificationPresentation) {
+    Text(
+        text = stringResource(presentation.tone.titleRes),
+        style = MaterialTheme.typography.titleMedium,
+        modifier = Modifier.semantics { heading() },
+    )
     Text(
         text = stringResource(presentation.headlineRes),
         fontWeight = FontWeight.Medium,
@@ -237,21 +267,18 @@ private fun OfflineVerificationSummary(presentation: OfflineVerificationPresenta
             style = MaterialTheme.typography.bodySmall,
         )
     }
-    Text(stringResource(presentation.scopeRes), style = MaterialTheme.typography.bodySmall)
     Text(stringResource(presentation.hintRes), fontWeight = FontWeight.Medium)
 }
 
 @Suppress("FunctionNaming") // Unit-returning Compose UI follows the framework naming convention.
 @Composable
-private fun OfflineResultSurface(positive: Boolean, content: @Composable ColumnScope.() -> Unit) {
-    val container: Color
-    val onContainer: Color
-    if (positive) {
-        container = MaterialTheme.colorScheme.primaryContainer
-        onContainer = MaterialTheme.colorScheme.onPrimaryContainer
-    } else {
-        container = MaterialTheme.colorScheme.errorContainer
-        onContainer = MaterialTheme.colorScheme.onErrorContainer
+private fun OfflineResultSurface(tone: OfflineVerdictTone, content: @Composable ColumnScope.() -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val (container, onContainer) = when (tone) {
+        OfflineVerdictTone.VERIFIED -> colors.primaryContainer to colors.onPrimaryContainer
+        OfflineVerdictTone.INVALID -> colors.errorContainer to colors.onErrorContainer
+        OfflineVerdictTone.ACTION_REQUIRED -> colors.tertiaryContainer to colors.onTertiaryContainer
+        OfflineVerdictTone.NOT_CHECKED -> colors.surfaceVariant to colors.onSurfaceVariant
     }
     CompositionLocalProvider(LocalContentColor provides onContainer) {
         Column(
@@ -266,24 +293,30 @@ private fun OfflineResultSurface(positive: Boolean, content: @Composable ColumnS
 }
 
 @Composable
-private fun offlineDocumentDetails(document: OfflineDocumentVerification) {
-    if (document.signatures.isEmpty()) Text(stringResource(R.string.signature_verification_no_signatures))
-    if (document.unsignedChanges) {
+private fun OfflineSignerRow(number: Int, signature: OfflineDocumentSignature) {
+    // Do not persist signer identities or disclosure state across documents or process recreation.
+    var expanded by remember(signature, number) { mutableStateOf(false) }
+    val action = stringResource(
+        if (expanded) R.string.wave11_verdict_hide_details else R.string.wave11_verdict_show_details,
+    )
+    Row(
+        modifier = Modifier.fillMaxWidth()
+            .clickable(role = Role.Button, onClickLabel = action) { expanded = !expanded }
+            .heightIn(min = 48.dp)
+            .testTag("offline-verification-signer-$number"),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         Text(
-            stringResource(R.string.signature_verification_unsigned_changes),
+            stringResource(R.string.signature_verification_signer, number, signature.signer),
+            modifier = Modifier.weight(1f),
             fontWeight = FontWeight.Medium,
+        )
+        Icon(
+            painterResource(R.drawable.ic_ui_expand_more), contentDescription = null,
+            modifier = Modifier.size(24.dp).rotate(if (expanded) EXPANDED_ROTATION else 0f),
         )
     }
-    document.signatures.forEachIndexed { index, signature ->
-        val result = if (signature.verified) {
-            R.string.signature_verification_valid
-        } else {
-            R.string.offline_verification_revision_invalid
-        }
-        Text(
-            stringResource(R.string.signature_verification_signer, index + 1, signature.signer),
-            fontWeight = FontWeight.Medium,
-        )
+    if (expanded) {
         Text(
             stringResource(
                 R.string.signature_verification_date,
@@ -291,7 +324,12 @@ private fun offlineDocumentDetails(document: OfflineDocumentVerification) {
             ),
             style = MaterialTheme.typography.bodySmall,
         )
-        Text(stringResource(result), style = MaterialTheme.typography.bodySmall)
+        val statusRes = if (signature.verified) {
+            R.string.signature_verification_valid
+        } else {
+            R.string.offline_verification_revision_invalid
+        }
+        Text(stringResource(statusRes), style = MaterialTheme.typography.bodySmall)
         if (signature.laterChanges) {
             Text(
                 stringResource(R.string.signature_verification_later_changes),
@@ -300,3 +338,5 @@ private fun offlineDocumentDetails(document: OfflineDocumentVerification) {
         }
     }
 }
+
+private const val EXPANDED_ROTATION = 180f

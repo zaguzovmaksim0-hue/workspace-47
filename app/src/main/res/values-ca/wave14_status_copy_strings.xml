@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave14_status_checked">Revisat; falta provar-ho al portal</string>
+    <string name="wave14_status_trial">En proves</string>
+    <string name="wave14_status_browse">Per a consultes; signatura no comprovada</string>
+    <string name="wave14_status_sign_fuerteventura">Signar una sol·licitud al Cabildo de Fuerteventura</string>
+    <string name="wave14_status_sign_gran_canaria">Signar una sol·licitud al Cabildo de Gran Canaria</string>
+    <string name="wave14_status_sign_mineco">Signar una sol·licitud general al Ministeri d’Economia, Comerç i Empresa</string>
+    <string name="wave14_status_sign_transparencia">Signar amb certificat al Portal de la Transparència</string>
+    <string name="wave14_status_sign_xunta">Signar una sol·licitud general a la Xunta de Galícia</string>
+    <string name="wave14_status_unspecified">El portal no indica què demana. Revisa el tràmit abans de signar.</string>
+    <string name="wave14_status_cancelled">Sol·licitud cancel·lada</string>
+    <string name="wave14_status_review">No s’ha pogut comprovar la sol·licitud. Revisa al portal què signaràs.</string>
+    <string name="wave14_status_too_large">Aquesta sol·licitud és massa gran per a l’aplicació. Consulta les opcions de signatura del portal.</string>
+    <string name="wave14_status_unavailable">Aquesta sol·licitud no es pot signar aquí. Consulta les opcions de signatura del portal.</string>
+    <string name="wave14_status_session">La pàgina o la sessió ha canviat. Comprova l’estat del tràmit al portal.</string>
+    <string name="wave14_status_locked">Desbloqueja el certificat i revisa el tràmit al portal.</string>
+    <string name="wave14_status_key">Aquest certificat no serveix per a aquesta signatura. Consulta quins certificats admet el portal.</string>
+    <string name="wave14_status_return">Pots tornar al portal per consultar el tràmit.</string>
+</resources>

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave12_catalog_address_example">Adibidez: %1$s</string>
+    <string name="wave12_catalog_address_invalid">Egiaztatu helbidea edo kopiatu esteka atariaren webgunetik.</string>
+    <string name="wave12_catalog_address_too_long">Esteka luzeegia da. Saiatu atariaren hasierako orriaren helbidearekin.</string>
+</resources>

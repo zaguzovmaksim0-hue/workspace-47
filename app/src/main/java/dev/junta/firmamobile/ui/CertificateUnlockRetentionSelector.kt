@@ -5,6 +5,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -48,6 +49,7 @@ import kotlin.math.roundToInt
 private const val RETENTION_DISABLED_ALPHA = 0.5f
 private const val RETENTION_STACK_FONT_SCALE = 1.3f
 private const val THUMB_DAMPING = 0.78f
+private val MinRetentionTrackWidth = 280.dp
 private val TrackShape = RoundedCornerShape(15.dp)
 private val ThumbShape = RoundedCornerShape(11.dp)
 
@@ -63,42 +65,58 @@ internal fun CertificateUnlockRetentionSelector(
     enabled: Boolean,
     onSelected: (CertificateUnlockRetention) -> Unit,
 ) {
+    val haptics = LocalHapticFeedback.current
+    val pick: (CertificateUnlockRetention) -> Unit = {
+        haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+        onSelected(it)
+    }
+    Column(modifier = Modifier.fillMaxWidth().alpha(if (enabled) 1f else RETENTION_DISABLED_ALPHA)) {
+        Text(
+            text = stringResource(R.string.certificate_retention_label, stringResource(selected.labelResource())),
+            color = JuntaInk,
+            style = MaterialTheme.typography.titleSmall,
+        )
+        Text(
+            text = stringResource(R.string.wave12_cert_life_retention),
+            color = JuntaMutedInk,
+            style = MaterialTheme.typography.bodySmall,
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            if (LocalDensity.current.fontScale >= RETENTION_STACK_FONT_SCALE || maxWidth < MinRetentionTrackWidth) {
+                RetentionRadioList(selected, enabled, pick)
+            } else {
+                RetentionTrack(selected, enabled, pick)
+            }
+        }
+    }
+}
+
+@Composable
+private fun RetentionTrack(
+    selected: CertificateUnlockRetention,
+    enabled: Boolean,
+    onSelected: (CertificateUnlockRetention) -> Unit,
+) {
     val choices = CertificateUnlockRetention.entries
     val position by animateFloatAsState(
         targetValue = choices.indexOf(selected).toFloat(),
         animationSpec = spring(dampingRatio = THUMB_DAMPING, stiffness = Spring.StiffnessMediumLow),
         label = "retention-thumb",
     )
-    val haptics = LocalHapticFeedback.current
-    Column(modifier = Modifier.fillMaxWidth().alpha(if (enabled) 1f else RETENTION_DISABLED_ALPHA)) {
-        Text(
-            text = stringResource(R.string.certificate_retention_label, stringResource(selected.labelResource())),
-            color = JuntaMutedInk,
-            style = MaterialTheme.typography.bodyMedium,
-        )
-        Spacer(modifier = Modifier.height(8.dp))
-        if (LocalDensity.current.fontScale >= RETENTION_STACK_FONT_SCALE) {
-            RetentionRadioList(selected, enabled) {
-                haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                onSelected(it)
-            }
-        } else Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(56.dp)
-                .firmaBodyRecess(TrackShape, depth = 3.dp)
-                .padding(4.dp)
-                .selectableGroup()
-                .testTag("certificate-retention-menu"),
-        ) {
-            RetentionThumb(position = position, cells = choices.size, enabled = enabled)
-            Row(modifier = Modifier.fillMaxSize()) {
-                choices.forEach { option ->
-                    RetentionPosition(option = option, chosen = option == selected, enabled = enabled) {
-                        haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                        onSelected(option)
-                    }
-                }
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(56.dp)
+            .firmaBodyRecess(TrackShape, depth = 3.dp)
+            .padding(4.dp)
+            .selectableGroup()
+            .testTag("certificate-retention-menu"),
+    ) {
+        RetentionThumb(position = position, cells = choices.size, enabled = enabled)
+        Row(modifier = Modifier.fillMaxSize()) {
+            choices.forEach { option ->
+                RetentionPosition(option, chosen = option == selected, enabled = enabled) { onSelected(option) }
             }
         }
     }

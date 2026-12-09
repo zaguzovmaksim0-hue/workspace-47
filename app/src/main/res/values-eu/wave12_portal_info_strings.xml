@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave12_portal_info_copy">Kopiatu helbidea</string>
+    <string name="wave12_portal_info_copied">Kopiatuta</string>
+    <string name="wave12_portal_info_copy_failed">Ezin izan da kopiatu</string>
+    <string name="wave12_portal_info_sign_in">Atariak adierazten du ziurtagiriarekin edo Cl@ve bidez sar zaitezkeen. Baliteke Cl@ve beste leiho batean irekitzea. Informazio hau ikustean ez da zure ziurtagiria bidaltzen.</string>
+</resources>

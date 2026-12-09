@@ -50,7 +50,8 @@ class DocumentDownloadActivity : ComponentActivity() {
             dev.junta.firmamobile.ui.theme.JuntaFirmaTheme {
                 dev.junta.firmamobile.ui.FilterObscuredTouches()
                 DocumentDownloadScreen(
-                    model.plan, DownloadPresentation(model.state, model.received, model.problem, model.fileName),
+                    model.plan,
+                    DownloadPresentation(model.state, model.received, model.problem, model.fileName, model.saved),
                     onStart = model::start,
                     onSave = {
                         if (model.beginPicker()) try {
@@ -107,6 +108,8 @@ internal class DocumentDownloadModel(
         private set
     var fileName by mutableStateOf(plan?.fileName)
         private set
+    var saved by mutableStateOf<SavedDownloadActions?>(null)
+        private set
     private var staged: StagedDocument? = plan?.inline
     private var job: Job? = null
 
@@ -152,24 +155,29 @@ internal class DocumentDownloadModel(
     fun save(uri: Uri, resolver: android.content.ContentResolver) {
         val source = staged ?: return
         if (state != DocumentDownloadState.PICKING) return
-        if (uri.scheme != "content") { state = DocumentDownloadState.SAVE_FAILED; return }
+        if (!SavedDownloadActions.isDocumentUri(uri)) { state = DocumentDownloadState.SAVE_FAILED; return }
         state = DocumentDownloadState.COPYING
         job = viewModelScope.launch {
             val exportingJob = coroutineContext[Job]!!
             var committed = false
             var recoverableFailure = false
             try {
-                val receipt = withContext(Dispatchers.IO) {
-                    source.file.inputStream().use { input ->
+                val finished = withContext(Dispatchers.IO) {
+                    val receipt = source.file.inputStream().use { input ->
                         (resolver.openOutputStream(uri, "w") ?: throw java.io.IOException("Destination unavailable")).use { output ->
                             BoundedDocumentCopy.copy(input, output, DocumentDownloadPlan.MAX_BYTES, source.bytes,
                                 active = { exportingJob.isActive })
                         }
                     }
+                    check(receipt.bytes == source.bytes && receipt.sha256 == source.sha256)
+                    // The file is complete. A cancellation during optional provider metadata lookup
+                    // must not delete a verified document the user already saved.
+                    committed = true
+                    checkNotNull(SavedDownloadActions.read(resolver, uri, receipt.bytes))
                 }
-                check(receipt.bytes == source.bytes && receipt.sha256 == source.sha256)
-                committed = true
-                source.close(); staged = null; state = DocumentDownloadState.SAVED
+                source.close(); staged = null
+                saved = finished
+                state = DocumentDownloadState.SAVED
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (_: Exception) { recoverableFailure = true }
             finally {
@@ -188,6 +196,7 @@ internal class DocumentDownloadModel(
     }
     fun cancel() {
         state = DocumentDownloadState.EXPIRED
+        saved = null
         job?.cancel(); staged?.close(); staged = null
         plan?.discard()
     }

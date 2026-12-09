@@ -21,6 +21,7 @@ import dev.junta.firmamobile.browser.InteractiveClientAuthPrompt
 import dev.junta.firmamobile.profile.CompatibilityStatus
 import dev.junta.firmamobile.signing.ActualDocumentMetadata
 import dev.junta.firmamobile.signing.LocalFileSigningState
+import dev.junta.firmamobile.signing.PdfPreviewSource
 import dev.junta.firmamobile.signing.SensitiveSigningCopyObserver
 import dev.junta.firmamobile.signing.SigningUiState
 import dev.junta.firmamobile.testing.createComposeRule
@@ -100,6 +101,21 @@ class ConsentFontScaleTest {
                 text(R.string.local_signing_name, name), text(R.string.signing_certificate, OWNER),
             ), events)
         } finally {
+            document.close()
+        }
+    }
+
+    @Test fun localPdfReviewKeepsScopeAndDetachedFormatReachable() {
+        val document = ActualDocumentMetadata(128, ByteArray(32), SensitiveSigningCopyObserver {})
+        val preview = PdfPreviewSource.copyOf("%PDF-1.7\n".encodeToByteArray(), 512 * 1024)
+        try {
+            val state = LocalFileSigningState.Review(1L, "input.pdf", document, OWNER, preview)
+            show { localFileSigningDialog(state, false, {}, {}, {}) }
+            rule.onNodeWithText(text(R.string.local_signing_scope)).performScrollTo().assertIsDisplayed()
+            rule.onNodeWithText(text(R.string.ux_w11_02_pdf_format)).performScrollTo().assertIsDisplayed()
+            rule.onNodeWithTag("pdf-preview-show").assertExists()
+        } finally {
+            preview.close()
             document.close()
         }
     }

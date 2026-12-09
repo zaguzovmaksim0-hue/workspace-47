@@ -330,7 +330,9 @@ class MainActivity : ComponentActivity() {
         catalogRepository = repository
         catalogViewModel = ViewModelProvider(
             this,
-            app.appContainer.catalogViewModelFactory(applicationContext, catalogRepository),
+            app.appContainer.catalogViewModelFactory(
+                applicationContext, catalogRepository, app.catalogPreferencesStoreForTest,
+            ),
         )[PortalCatalogViewModel::class.java]
         catalogSmokeHook = CatalogSmokeHook(
             activity = this,

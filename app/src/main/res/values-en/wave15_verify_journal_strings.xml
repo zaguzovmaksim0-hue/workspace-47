@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave15_offline_picker_failed">Could not open the file picker. You can try again.</string>
+    <string name="wave15_journal_export_all">Export all (%1$d)</string>
+    <string name="wave15_journal_clear_all">Clear all (%1$d)</string>
+    <string name="wave15_journal_filtered_scope">Export and clear apply to all records (%1$d), even with a filter active.</string>
+    <string name="wave15_journal_clear_warning">Clear all records (%1$d) from this session’s journal? Already exported copies will remain.</string>
+</resources>

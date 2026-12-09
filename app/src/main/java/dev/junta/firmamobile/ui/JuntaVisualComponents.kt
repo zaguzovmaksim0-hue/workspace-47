@@ -26,7 +26,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.junta.firmamobile.ui.theme.JuntaHairline
@@ -34,8 +33,11 @@ import dev.junta.firmamobile.ui.theme.JuntaInk
 import dev.junta.firmamobile.ui.theme.JuntaMutedInk
 import dev.junta.firmamobile.ui.theme.JuntaPaperElevated
 
-/** Dialogs, sheets and plates share one moderate corner radius. */
+/** Larger dialog and sheet surfaces retain their original radius. */
 internal val JuntaPanelShape = RoundedCornerShape(22.dp)
+
+/** Ordinary panels and lists use a tighter radius than dialogs. */
+internal val JuntaPlateShape = RoundedCornerShape(16.dp)
 
 /** Fields, keys and compact surfaces use the key radius of the device. */
 internal val JuntaFieldShape = RoundedCornerShape(14.dp)
@@ -60,12 +62,12 @@ internal fun JuntaElevatedPanel(
         modifier = modifier
             .fillMaxWidth()
             .testTag(testTag)
-            .clip(JuntaPanelShape)
+            .clip(JuntaPlateShape)
             .background(JuntaPaperElevated)
-            .border(1.dp, JuntaHairline, JuntaPanelShape)
+            .border(1.dp, JuntaHairline, JuntaPlateShape)
             .then(
                 if (padded) {
-                    Modifier.padding(start = 18.dp, end = 18.dp, top = if (ribbon) 20.dp else 18.dp, bottom = 18.dp)
+                    Modifier.padding(start = 16.dp, end = 16.dp, top = if (ribbon) 20.dp else 16.dp, bottom = 16.dp)
                 } else {
                     Modifier
                 },
@@ -92,7 +94,7 @@ internal fun JuntaPrimaryButton(
         enabled = enabled,
         iconRes = iconRes,
         depth = 4.dp,
-        minHeight = 54.dp,
+        minHeight = 56.dp,
     )
 }
 
@@ -122,7 +124,7 @@ internal fun JuntaMainKey(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = 60.dp)
-                .padding(start = 24.dp, end = 22.dp, top = 12.dp, bottom = 12.dp),
+                .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
@@ -132,8 +134,6 @@ internal fun JuntaMainKey(
                 style = MaterialTheme.typography.titleLarge,
                 fontSize = 19.sp,
                 fontWeight = FontWeight.Medium,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
             )
             Spacer(modifier = Modifier.width(12.dp))
             Icon(
@@ -194,7 +194,7 @@ private fun FirmaWideKey(
         Row(
             modifier = Modifier
                 .heightIn(min = minHeight)
-                .padding(horizontal = 20.dp, vertical = 12.dp),
+                .padding(horizontal = 16.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center,
         ) {
@@ -205,7 +205,7 @@ private fun FirmaWideKey(
                     tint = ink,
                     modifier = Modifier.size(20.dp),
                 )
-                Spacer(modifier = Modifier.width(10.dp))
+                Spacer(modifier = Modifier.width(8.dp))
             }
             Text(
                 text = text,
@@ -213,8 +213,6 @@ private fun FirmaWideKey(
                 style = MaterialTheme.typography.labelLarge,
                 fontSize = 16.sp,
                 fontWeight = FontWeight.Medium,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
                 textAlign = TextAlign.Center,
             )
         }

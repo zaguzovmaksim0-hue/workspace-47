@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="home_onboarding_export">Et caldrà la contrasenya que vas triar en exportar la còpia amb la clau privada.</string>
+    <string name="home_onboarding_browse">Sense certificat pots consultar pàgines públiques o entrar amb Cl@ve si la seu ho permet.</string>
+    <string name="home_recovery_password">Prova amb la contrasenya que vas triar en exportar aquest fitxer, no amb la de Cl@ve.</string>
+    <string name="home_recovery_export">Des del dispositiu on fas servir el certificat, exporta només aquest certificat amb la seva clau privada.</string>
+    <string name="home_recovery_encryption">Demana a l’entitat emissora com pots exportar una còpia compatible amb el teu mòbil.</string>
+    <string name="home_recovery_signing">Tria un altre certificat de signatura o consulta l’entitat que el va emetre.</string>
+    <string name="home_recovery_renew">Demana la renovació a l’entitat emissora o tria un altre certificat vigent.</string>
+    <string name="home_recovery_wait">Comprova la data del mòbil. Si és correcta, espera que comenci el període de validesa.</string>
+    <string name="home_recovery_reselect_file">Torna a triar el fitxer des de la carpeta on el vas desar.</string>
+    <string name="home_recovery_saved">Pots fer servir un certificat de la llista sense tornar-lo a afegir.</string>
+    <string name="home_recovery_storage">Comprova que queda espai lliure al mòbil i torna-ho a provar.</string>
+</resources>

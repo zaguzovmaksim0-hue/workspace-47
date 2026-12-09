@@ -7,6 +7,21 @@ internal data class CertificateExpiryReminder(val thresholdDays: Int, val at: In
 
 /** Calendar-day thresholds shared with the in-app notice. A missed older window is not replayed. */
 internal object CertificateExpiryReminderPolicy {
+    /** A short-lived certificate may not be valid yet when its renewal window opens. Pick the
+     * window at its first possible delivery, not the older window at the time it was saved. */
+    fun next(
+        summary: CertificateSummary,
+        now: Instant,
+        zoneId: ZoneId,
+        delivered: Set<Int> = emptySet(),
+    ): CertificateExpiryReminder? {
+        if (now !in ALARM_RANGE || summary.validFrom > summary.validUntil) return null
+        val firstValid = maxOf(now, summary.validFrom)
+        return next(summary.validUntil, firstValid, zoneId, delivered)?.let { reminder ->
+            reminder.copy(at = maxOf(reminder.at, summary.validFrom))
+        }
+    }
+
     fun next(
         validUntil: Instant,
         now: Instant,

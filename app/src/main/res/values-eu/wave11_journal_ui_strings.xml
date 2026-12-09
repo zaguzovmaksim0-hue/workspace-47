@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave11_journal_reset">Kendu iragazkia</string>
+    <string name="wave11_journal_entry_title">%1$d. egiaztapena</string>
+    <string name="wave11_journal_chip_count">(%1$d)</string>
+    <string name="wave11_journal_date_time">%1$s · %2$s</string>
+    <string name="wave11_journal_unknown_time">Ordua ez dago eskuragarri</string>
+</resources>

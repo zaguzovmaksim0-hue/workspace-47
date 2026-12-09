@@ -9,7 +9,7 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -26,7 +26,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -34,6 +33,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -62,7 +62,8 @@ internal val FirmaDisplayShape = RoundedCornerShape(16.dp)
 private const val SEGMENTS = CertificateValidityPresentation.SEGMENT_COUNT
 private val SegmentGap = 3.dp
 private val SegmentHeight = 17.dp
-private const val COUNT_UP_MILLIS = 760
+private val InlineFactsWidth = 300.dp
+private const val GAUGE_SWEEP_MILLIS = 760
 private const val SCAN_MILLIS = 1_100
 private const val SCAN_WIDTH = 5
 private const val FUTURE_ALPHA = 0.94f
@@ -82,17 +83,11 @@ internal fun FirmaValidityDisplay(
 ) {
     val zone = snapshot.zone
     val validity = snapshot.validity(summary)
-    val boot = remember(summary) { Animatable(0f) }
-    LaunchedEffect(summary) {
-        boot.animateTo(1f, tween(durationMillis = COUNT_UP_MILLIS, easing = FastOutSlowInEasing))
-    }
-    val days = validity.daysRemaining.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+    val days = validity.daysRemaining
     val status = stringResource(validity.status.labelRes())
     val expiry = DISPLAY_DATE.withZone(zone).format(summary.validUntil)
     val spoken = validityDescription(summary, zone, status, days)
-    val text = Firma.displayText
-    val muted = Firma.displayMuted
-    Column(
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
             .firmaDisplay(FirmaDisplayShape)
@@ -103,32 +98,51 @@ internal fun FirmaValidityDisplay(
             }
             .padding(start = 20.dp, end = 18.dp, top = 12.dp, bottom = 12.dp),
     ) {
-        Text(status, color = text, style = MaterialTheme.typography.bodyMedium)
+        val stacked = maxWidth < InlineFactsWidth * LocalDensity.current.fontScale ||
+            days.toString().length > WIDE_DIGITS
+        Column {
+            Text(status, color = Firma.displayText, style = MaterialTheme.typography.bodyMedium)
+            ValidityFigures(days, expiry, stacked)
+            ValidityGauge(summary, zone, validity, showScaleLabels = !stacked)
+        }
+    }
+}
+
+/** Only the gauge animates. Both the printed facts and their spoken description use the same snapshot. */
+@Composable
+private fun ValidityFigures(days: Long, expiry: String, stacked: Boolean) {
+    val ink = Firma.displayText
+    val muted = Firma.displayMuted
+    val quantity = days.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+    if (stacked) {
+        Text(
+            text = pluralStringResource(R.plurals.certificate_validity_days_left, quantity, days),
+            color = ink,
+            style = MaterialTheme.typography.headlineMedium.copy(fontFeatureSettings = "tnum"),
+        )
+        DisplayUntil(expiry, ink, muted, Alignment.Start)
+    } else {
         Row(verticalAlignment = Alignment.Bottom) {
             val digits = if (days.toString().length >= WIDE_DIGITS) 50.sp else 62.sp
-            Box {
-                // The final number reserves the width so the counting digits never shift the row.
-                DisplayNumber(days.toString(), digits, text, Modifier.alpha(0f))
-                DisplayNumber((days * boot.value).roundToInt().toString(), digits, text)
-            }
+            DisplayNumber(days.toString(), digits, ink)
             Spacer(modifier = Modifier.width(12.dp))
             Text(
-                text = pluralStringResource(R.plurals.display_days_left, days),
+                text = pluralStringResource(R.plurals.display_days_left, quantity),
                 modifier = Modifier.weight(1f).padding(bottom = 8.dp),
                 color = muted,
                 style = MaterialTheme.typography.bodyMedium,
                 fontSize = 13.sp,
                 lineHeight = 16.sp,
             )
-            DisplayUntil(date = expiry, ink = text, muted = muted)
+            DisplayUntil(expiry, ink, muted, Alignment.End)
         }
-        ValidityGauge(summary, zone, validity, boot.value)
     }
 }
 
 @Composable
-private fun validityDescription(summary: CertificateSummary, zone: ZoneId, status: String, days: Int): String {
-    val spokenDays = pluralStringResource(R.plurals.certificate_validity_days_left, days, days)
+private fun validityDescription(summary: CertificateSummary, zone: ZoneId, status: String, days: Long): String {
+    val quantity = days.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+    val spokenDays = pluralStringResource(R.plurals.certificate_validity_days_left, quantity, days)
     val spokenDates = stringResource(
         R.string.certificate_validity,
         SPOKEN_DATE.withZone(zone).format(summary.validFrom),
@@ -142,8 +156,12 @@ private fun ValidityGauge(
     summary: CertificateSummary,
     zone: ZoneId,
     validity: CertificateValidityPresentation,
-    boot: Float,
+    showScaleLabels: Boolean,
 ) {
+    val sweep = remember(summary) { Animatable(0f) }
+    LaunchedEffect(summary) {
+        sweep.animateTo(1f, tween(durationMillis = GAUGE_SWEEP_MILLIS, easing = FastOutSlowInEasing))
+    }
     val locale = LocalConfiguration.current.locales[0]
     val expired = validity.status == CertificateValidityStatus.EXPIRED
     val off = Firma.displayOff
@@ -151,23 +169,24 @@ private fun ValidityGauge(
     val lit = Firma.displayText
     Spacer(modifier = Modifier.height(6.dp))
     Canvas(modifier = Modifier.fillMaxWidth().height(SegmentHeight)) {
-        drawSegments(validity.segmentIndex, boot, off, accent, lit)
+        drawSegments(validity.segmentIndex, sweep.value, off, accent, lit)
     }
-    Spacer(modifier = Modifier.height(6.dp))
-    DisplayScale(
-        start = summary.validFrom.scaleLabel(zone, locale),
-        today = stringResource(R.string.display_today),
-        end = summary.validUntil.scaleLabel(zone, locale),
-        todayIndex = validity.segmentIndex.takeUnless { expired },
-    )
+    if (showScaleLabels) {
+        Spacer(modifier = Modifier.height(6.dp))
+        DisplayScale(
+            start = summary.validFrom.scaleLabel(zone, locale),
+            today = stringResource(R.string.display_today),
+            end = summary.validUntil.scaleLabel(zone, locale),
+            todayIndex = validity.segmentIndex.takeUnless { expired },
+        )
+    }
 }
 
 @Suppress("FunctionNaming")
 @Composable
-private fun DisplayNumber(value: String, size: TextUnit, color: Color, modifier: Modifier = Modifier) {
+private fun DisplayNumber(value: String, size: TextUnit, color: Color) {
     Text(
         text = value,
-        modifier = modifier,
         color = color,
         style = MaterialTheme.typography.displayLarge.copy(
             fontSize = size,
@@ -178,14 +197,14 @@ private fun DisplayNumber(value: String, size: TextUnit, color: Color, modifier:
     )
 }
 
-/** "hasta" over the expiry date, right-aligned in the display. */
+/** Keep the full expiry date readable in either arrangement. */
 @Suppress("FunctionNaming")
 @Composable
-private fun DisplayUntil(date: String, ink: Color, muted: Color) {
-    Column(horizontalAlignment = Alignment.End, modifier = Modifier.padding(start = 8.dp, bottom = 8.dp)) {
+private fun DisplayUntil(date: String, ink: Color, muted: Color, alignment: Alignment.Horizontal) {
+    Column(horizontalAlignment = alignment, modifier = Modifier.padding(bottom = 4.dp)) {
         Text(stringResource(R.string.display_until), color = muted, style = firmaMono(12.sp))
         Spacer(modifier = Modifier.height(2.dp))
-        Text(text = date, color = ink, style = firmaMono(13.sp), fontWeight = FontWeight.Medium, maxLines = 1)
+        Text(text = date, color = ink, style = firmaMono(15.sp), fontWeight = FontWeight.Medium)
     }
 }
 

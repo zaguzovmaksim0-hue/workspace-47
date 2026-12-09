@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave12_portal_info_copy">Copiar o enderezo</string>
+    <string name="wave12_portal_info_copied">Copiado</string>
+    <string name="wave12_portal_info_copy_failed">Non se puido copiar</string>
+    <string name="wave12_portal_info_sign_in">O portal indica se podes acceder con certificado ou con Cl@ve. Cl@ve pode abrirse noutra xanela. Consultar esta información non envía o teu certificado.</string>
+</resources>

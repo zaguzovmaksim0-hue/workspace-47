@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="saved_receipt_title">Dokumentua gorde da</string>
+    <string name="saved_receipt_open">Ireki</string>
+    <string name="saved_receipt_share">Partekatu</string>
+    <string name="saved_receipt_return">Itzuli atarira</string>
+    <string name="saved_receipt_size">Tamaina: %1$s</string>
+    <string name="saved_receipt_suggested_name">Proposatutako izena: %1$s</string>
+    <string name="saved_receipt_open_failed">Ezin izan da fitxategia ireki. Aukeratu duzun tokian gordeta dago.</string>
+    <string name="saved_receipt_share_failed">Ezin izan da partekatzeko menua ireki. Fitxategia gordeta dago.</string>
+</resources>
