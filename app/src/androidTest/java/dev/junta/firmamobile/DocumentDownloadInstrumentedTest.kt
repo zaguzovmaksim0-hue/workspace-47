@@ -1,7 +1,7 @@
 package dev.junta.firmamobile
 
 import android.content.Intent
-import android.graphics.Bitmap
+import android.view.ViewGroup
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
@@ -25,8 +25,12 @@ import dev.junta.firmamobile.browser.download.DocumentDownloadState
 import dev.junta.firmamobile.browser.download.DocumentDownloadTickets
 import java.io.ByteArrayInputStream
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
-import org.junit.Assert.*
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -79,42 +83,35 @@ class DocumentDownloadInstrumentedTest {
     }
 
     @Test fun actualChromiumAttachmentCallbackCreatesOneOfferWithoutFetchingAgain() {
-        val offer = AtomicReference<Intent?>()
-        val ready = AtomicBoolean(false)
-        val responses = java.util.concurrent.atomic.AtomicInteger(0)
-        lateinit var view: TrustedJuntaWebView
-        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-            scenario.onActivity { activity ->
-                view = TrustedJuntaWebView(activity)
-                activity.setContentView(view)
-                view.setDocumentDownloadLauncher({ true }) { _, request ->
-                    check(offer.compareAndSet(null, request)); true
-                }
-                view.webViewClient = object : WebViewClient() {
-                    override fun shouldInterceptRequest(v: WebView, request: WebResourceRequest): WebResourceResponse {
-                        val document = request.url.path == "/attachment"
-                        if (document) responses.incrementAndGet()
-                        val body = if (document) "%PDF-synthetic" else
-                            "<html><head><title>DOWNLOAD_FIXTURE</title></head><body><a id='file' href='/attachment'>Save</a></body></html>"
-                        return WebResourceResponse(if (document) "application/pdf" else "text/html", "UTF-8", 200, "OK",
-                            if (document) mapOf("Content-Disposition" to "attachment; filename=fixture.pdf", "Cache-Control" to "no-store") else emptyMap(),
-                            ByteArrayInputStream(body.toByteArray()))
-                    }
-                    override fun onPageFinished(v: WebView, url: String) {
-                        if (url.endsWith("/start")) ready.set(true)
-                    }
-                }
-                view.loadUrl("https://download.synthetic.example/start")
-            }
-            rule.waitUntil(timeoutMillis = 15_000) { ready.get() }
-            scenario.onActivity { view.evaluateJavascript("document.getElementById('file').click()", null) }
-            rule.waitUntil(timeoutMillis = 15_000) { offer.get() != null }
+        val responses = AtomicInteger()
+        val html = "<html><head><title>DOWNLOAD_FIXTURE</title></head>" +
+            "<body><a id='file' href='/attachment'>Save</a></body></html>"
+        withDownloadFixture(html, "GET", responses) { scenario, view, offer ->
+            triggerOffer(scenario, view, offer, "document.getElementById('file').click()")
             assertEquals(1, responses.get())
-            assertEquals(setOf("download-ticket"), checkNotNull(offer.get()!!.extras).keySet())
-            DocumentDownloadActivity.revoke(offer.get()!!)
-            scenario.onActivity { (view.parent as? android.view.ViewGroup)?.removeView(view); view.destroy() }
+            assertEquals(setOf("download-ticket"), checkNotNull(offer.get()?.extras).keySet())
         }
     }
+
+    @Test fun failedFixtureReleasesNativeRootBeforeNextSession() {
+        val failure = IllegalStateException("synthetic fixture failure")
+        var released: TrustedJuntaWebView? = null
+        val caught = runCatching {
+            withDownloadFixture<Unit>("<html>Fixture</html>", null, AtomicInteger()) { _, view, _ ->
+                released = view
+                throw failure
+            }
+        }.exceptionOrNull()
+        assertSame(failure, caught)
+        assertTrue(checkNotNull(released).nativeDestroyed)
+
+        withDownloadFixture("<html>Next fixture</html>", null, AtomicInteger()) { scenario, view, _ ->
+            scenario.onActivity {
+                assertTrue("Previous fixture must not retain cookie ownership", view.thirdPartyCookies.available)
+            }
+        }
+    }
+
     @Test fun formPostAttachmentOffersToResubmitTheSameFields() {
         val page = """<html><head><title>FORM_FIXTURE</title></head><body>
             <form id='f' method='post' action='/attachment'><input name='field' value='valor 1'>
@@ -142,40 +139,136 @@ class DocumentDownloadInstrumentedTest {
         } finally { plan.discard() }
     }
 
-    /** Loads [html] at a synthetic HTTPS address, runs [trigger] and returns the plan of the launched offer. */
+    /** Returns the real Chromium offer, transferring ownership of the claimed ticket to the caller. */
     private fun offeredPlan(html: String, documentMethod: String?, trigger: String): DocumentDownloadPlan {
-        val offer = AtomicReference<Intent?>()
-        val ready = AtomicBoolean(false)
-        lateinit var view: TrustedJuntaWebView
-        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-            scenario.onActivity { activity ->
-                view = TrustedJuntaWebView(activity)
-                activity.setContentView(view)
-                view.setDocumentDownloadLauncher({ true }) { _, request -> offer.compareAndSet(null, request) }
-                view.webViewClient = object : WebViewClient() {
-                    override fun shouldInterceptRequest(v: WebView, request: WebResourceRequest): WebResourceResponse? {
-                        if (request.url.host != "download.synthetic.example") return null
-                        val document = documentMethod != null && request.url.path == "/attachment" && request.method == documentMethod
-                        val body = if (document) "%PDF-synthetic" else html
-                        return WebResourceResponse(if (document) "application/pdf" else "text/html", "UTF-8", 200, "OK",
-                            if (document) mapOf("Content-Disposition" to "attachment; filename=fixture.pdf") else emptyMap(),
-                            ByteArrayInputStream(body.toByteArray()))
-                    }
-                    override fun onPageFinished(v: WebView, url: String) { if (url.endsWith("/start")) ready.set(true) }
-                }
-                view.loadUrl("https://download.synthetic.example/start")
+        val responses = AtomicInteger()
+        var claimed: DocumentDownloadPlan? = null
+        return runCatching {
+            withDownloadFixture(html, documentMethod, responses) { scenario, view, offer ->
+                triggerOffer(scenario, view, offer, trigger)
+                assertEquals(if (documentMethod == null) 0 else 1, responses.get())
+                val ticket = checkNotNull(offer.get()?.getStringExtra("download-ticket"))
+                checkNotNull(DocumentDownloadTickets.store.take(ticket)).also { claimed = it }
             }
-            rule.waitUntil(timeoutMillis = 15_000) { ready.get() }
-            scenario.onActivity { view.evaluateJavascript(trigger, null) }
-            rule.waitUntil(timeoutMillis = 20_000) { offer.get() != null }
-            val ticket = checkNotNull(offer.get()!!.getStringExtra("download-ticket"))
-            val plan = checkNotNull(DocumentDownloadTickets.store.take(ticket))
-            scenario.onActivity { (view.parent as? android.view.ViewGroup)?.removeView(view); view.destroy() }
-            return plan
+        }.getOrElse { failure ->
+            claimed?.discard()
+            throw failure
+        }
+    }
+
+    private fun <T> withDownloadFixture(
+        html: String,
+        documentMethod: String?,
+        responses: AtomicInteger,
+        block: (ActivityScenario<ComponentActivity>, TrustedJuntaWebView, AtomicReference<Intent?>) -> T,
+    ): T {
+        val offer = AtomicReference<Intent?>()
+        val ready = AtomicBoolean()
+        var owned: TrustedJuntaWebView? = null
+        return ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
+            wave22WithCleanup({ releaseDownloadFixture(scenario, owned, offer) }) {
+                scenario.onActivity { activity ->
+                    val view = TrustedJuntaWebView(activity)
+                    owned = view
+                    // A bounded, standalone window avoids unrelated app UI and oversized Chromium tiles.
+                    activity.setContentView(view, ViewGroup.LayoutParams(480, 640))
+                    view.settings.safeBrowsingEnabled = false
+                    view.webViewClient = DownloadFixtureClient(html, documentMethod, responses, ready)
+                    view.setDocumentDownloadLauncher({ true }) { _, request ->
+                        offer.compareAndSet(null, request)
+                    }
+                }
+                val view = checkNotNull(owned)
+                awaitBrowserFixtureCookieCleanup(scenario)
+                scenario.onActivity { view.loadUrl(START) }
+                rule.waitUntil(timeoutMillis = 15_000) {
+                    var focusedPage = false
+                    scenario.onActivity {
+                        focusedPage = view.isAttachedToWindow && view.isShown && view.hasWindowFocus() &&
+                            view.url == START && view.progress == 100
+                    }
+                    ready.get() && focusedPage
+                }
+                block(scenario, view, offer)
+            }
+        }
+    }
+
+    private fun releaseDownloadFixture(
+        scenario: ActivityScenario<ComponentActivity>,
+        view: TrustedJuntaWebView?,
+        offer: AtomicReference<Intent?>,
+    ) {
+        wave22WithCleanup({ awaitBrowserFixtureCookieCleanup(scenario) }) {
+            // Stop callbacks before revoking the ticket, including a late offer after a test timeout.
+            wave22WithCleanup({ offer.get()?.let(DocumentDownloadActivity::revoke) }) {
+                scenario.onActivity {
+                    view?.let {
+                        (it.parent as? ViewGroup)?.removeView(it)
+                        it.destroy()
+                    }
+                }
+            }
+        }
+    }
+
+    private fun triggerOffer(
+        scenario: ActivityScenario<ComponentActivity>,
+        view: TrustedJuntaWebView,
+        offer: AtomicReference<Intent?>,
+        script: String,
+    ) {
+        scenario.onActivity {
+            assertTrue("The download gate requires a focused page", view.hasWindowFocus() && view.isShown)
+            view.evaluateJavascript(script, null)
+        }
+        rule.waitUntil(timeoutMillis = 20_000) { offer.get() != null }
+    }
+
+    /** Every request is answered locally; attachment metadata models a real HTTP response. */
+    private class DownloadFixtureClient(
+        private val html: String,
+        private val documentMethod: String?,
+        private val responses: AtomicInteger,
+        private val ready: AtomicBoolean,
+    ) : WebViewClient() {
+        override fun shouldInterceptRequest(v: WebView, request: WebResourceRequest): WebResourceResponse {
+            val url = request.url.toString()
+            return when {
+                url == START && request.method == "GET" ->
+                    response("text/html", html, emptyMap())
+                url == ATTACHMENT && request.method == documentMethod -> {
+                    responses.incrementAndGet()
+                    response("application/pdf", "%PDF-synthetic", mapOf(
+                        "Content-Disposition" to "attachment; filename=fixture.pdf",
+                    ))
+                }
+                else -> WebResourceResponse(
+                    "text/plain", "UTF-8", 404, "Not Found", emptyMap(), ByteArrayInputStream(byteArrayOf()),
+                )
+            }
+        }
+
+        override fun onPageFinished(v: WebView, url: String) {
+            if (url == START) ready.set(true)
+        }
+
+        private fun response(type: String, body: String, headers: Map<String, String>): WebResourceResponse {
+            val bytes = body.toByteArray(Charsets.UTF_8)
+            return WebResourceResponse(
+                type, "UTF-8", 200, "OK",
+                headers + mapOf("Cache-Control" to "no-store", "Content-Length" to bytes.size.toString()),
+                ByteArrayInputStream(bytes),
+            )
         }
     }
 
     private fun plan() = checkNotNull(DocumentDownloadPlan.create(
         "https://download.synthetic.example/page", "https://download.synthetic.example/document?token=synthetic",
         "Comprobante.pdf", "application/pdf", 123, "Synthetic", CookieLookup { "sid=not-real" }))
+
+    private companion object {
+        const val START = "https://download.synthetic.example/start"
+        const val ATTACHMENT = "https://download.synthetic.example/attachment"
+    }
 }

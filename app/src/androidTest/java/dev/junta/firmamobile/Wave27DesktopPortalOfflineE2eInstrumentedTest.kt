@@ -39,6 +39,7 @@ import androidx.webkit.ProxyController
 import androidx.webkit.WebViewFeature
 import dev.junta.firmamobile.browser.BrowserUserAgentPolicy
 import dev.junta.firmamobile.browser.DesktopSitePreferences
+import dev.junta.firmamobile.browser.TrustedJuntaWebView
 import dev.junta.firmamobile.catalog.CatalogPreferences
 import dev.junta.firmamobile.catalog.CatalogPreferencesStore
 import dev.junta.firmamobile.catalog.CatalogRegionSelectionSource
@@ -268,13 +269,27 @@ class Wave27DesktopPortalOfflineE2eInstrumentedTest {
             assertTrue((0 until history.size).all { history.getItemAtIndex(it).url == page.url })
             if (page.view.canGoBack()) page.view.clearHistory()
         }
-        instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+        rule.waitUntil(TIMEOUT) {
+            var ready = false
+            scenario.onActivity {
+                ready = !page.view.canGoBack() && page.view.isShown && page.view.hasWindowFocus()
+            }
+            ready
+        }
+        // The system BACK may be consumed by the IME after the catalogue search.
+        // Use the actual browser toolbar action, not a retry that could skip an unrelated page.
+        rule.onNodeWithContentDescription(app.getString(R.string.browser_action_back))
+            .assertIsDisplayed().performClick()
         awaitCatalog()
         rule.waitUntil(TIMEOUT) {
             var exited = false
-            scenario.onActivity { exited = it.activeBrowserSession == null }
+            scenario.onActivity {
+                exited = it.activeBrowserSession == null &&
+                    (page.view as TrustedJuntaWebView).nativeDestroyed
+            }
             exited && !exists("browser_address_label")
         }
+        awaitBrowserFixtureCookieCleanup(scenario)
     }
 
     private fun show(tag: String): androidx.compose.ui.test.SemanticsNodeInteraction {

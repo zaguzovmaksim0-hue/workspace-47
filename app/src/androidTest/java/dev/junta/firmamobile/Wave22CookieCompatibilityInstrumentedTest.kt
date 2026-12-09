@@ -44,40 +44,50 @@ class Wave22CookieCompatibilityInstrumentedTest {
         val admitted = mutableStateOf(true)
         val epoch = mutableStateOf(5L)
         ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
-            lateinit var view: TrustedJuntaWebView
+            var owned: TrustedJuntaWebView? = null
             lateinit var activity: ComponentActivity
-            scenario.onActivity {
-                activity = it
-                view = TrustedJuntaWebView(it)
-                // A real local session without loading a page or making any network requests.
-                it.setContent {
-                    val compact = Configuration(LocalConfiguration.current).apply {
-                        screenWidthDp = 320
-                        fontScale = 2f
-                    }
-                    CompositionLocalProvider(
-                        LocalConfiguration provides compact,
-                        LocalDensity provides Density(LocalDensity.current.density, 2f),
-                    ) {
-                        JuntaFirmaTheme {
-                            rememberCookieCompatibilityMenu(
-                                view.thirdPartyCookies, { epoch.value }, { admitted.value },
-                            )?.let { menu ->
-                                TextButton(menu.onClick, modifier = Modifier.testTag("cookie-menu-fixture")) {
-                                    Text(stringResource(menu.label))
+            wave22WithCleanup({
+                scenario.onActivity { owned?.destroy() }
+                awaitBrowserFixtureCookieCleanup(scenario)
+            }) {
+                scenario.onActivity {
+                    activity = it
+                    owned = TrustedJuntaWebView(it)
+                }
+                val view = checkNotNull(owned)
+                awaitBrowserFixtureCookieCleanup(scenario)
+                scenario.onActivity {
+                    assertTrue(
+                        "The local root must be available before composing the menu",
+                        view.thirdPartyCookies.available,
+                    )
+                    it.setContent {
+                        val compact = Configuration(LocalConfiguration.current).apply {
+                            screenWidthDp = 320
+                            fontScale = 2f
+                        }
+                        CompositionLocalProvider(
+                            LocalConfiguration provides compact,
+                            LocalDensity provides Density(LocalDensity.current.density, 2f),
+                        ) {
+                            JuntaFirmaTheme {
+                                rememberCookieCompatibilityMenu(
+                                    view.thirdPartyCookies, { epoch.value }, { admitted.value },
+                                )?.let { menu ->
+                                    TextButton(menu.onClick, modifier = Modifier.testTag("cookie-menu-fixture")) {
+                                        Text(stringResource(menu.label))
+                                    }
                                 }
                             }
                         }
                     }
                 }
-            }
-            try {
                 val menu = rule.onNodeWithTag("cookie-menu-fixture")
                 val confirm = rule.onNodeWithTag("cookie-compatibility-confirm")
                 val cancel = rule.onNodeWithTag("cookie-compatibility-cancel")
                 val details = rule.onNodeWithTag("cookie-compatibility-details")
                 val toggle = rule.onNodeWithTag("cookie-compatibility-details-toggle")
-                menu.performClick()
+                menu.assertIsDisplayed().performClick()
                 details.assertDoesNotExist()
                 for (id in listOf(R.string.wave22_cookie_purpose, R.string.wave22_cookie_effect)) {
                     rule.onNodeWithText(activity.getString(id)).performScrollTo().assertIsDisplayed()
@@ -102,8 +112,6 @@ class Wave22CookieCompatibilityInstrumentedTest {
                 rule.runOnIdle { admitted.value = false }
                 confirm.assertDoesNotExist()
                 rule.runOnIdle { assertFalse(view.thirdPartyCookies.enabled) }
-            } finally {
-                scenario.onActivity { view.destroy() }
             }
         }
     }
