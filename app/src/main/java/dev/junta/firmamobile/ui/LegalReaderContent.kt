@@ -34,6 +34,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import dev.junta.firmamobile.R
 import dev.junta.firmamobile.ui.theme.JuntaHairline
@@ -109,10 +110,10 @@ private fun ColumnScope.legalDocumentContent(title: String, content: String?, ch
     ) {
         item {
             Text(
-                title,
+                text = AnnotatedString(title),
                 color = JuntaInk,
                 style = MaterialTheme.typography.titleLarge,
-                modifier = Modifier.testTag("legal-document-title").semantics { heading() },
+                modifier = Modifier.fillMaxWidth().testTag("legal-document-title").semantics { heading() },
             )
         }
         if (content == null) {

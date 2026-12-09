@@ -42,7 +42,9 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import dev.junta.firmamobile.R
 import dev.junta.firmamobile.ui.JuntaFieldShape
@@ -68,7 +70,10 @@ internal fun OfflineVerificationContent(
     ) {
         OfflineVerificationStage(state)
         if (state.busy) {
-            TextButton(onClick = controller::cancel, modifier = Modifier.testTag("offline-verification-cancel")) {
+            TextButton(
+                onClick = controller::cancel,
+                modifier = Modifier.heightIn(min = 48.dp).testTag("offline-verification-cancel"),
+            ) {
                 Text(stringResource(R.string.offline_verification_cancel))
             }
         }
@@ -87,11 +92,20 @@ internal fun OfflineVerificationContent(
             TextButton(
                 onClick = controller::verify,
                 enabled = state.canVerify,
-                modifier = Modifier.testTag("offline-verification-verify"),
-            ) { Text(stringResource(R.string.wave20_offline_verify_again)) }
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("offline-verification-verify"),
+            ) {
+                Text(
+                    text = AnnotatedString(stringResource(R.string.wave20_offline_verify_again)),
+                    modifier = Modifier.fillMaxWidth(),
+                    textAlign = TextAlign.Center,
+                )
+            }
         }
         if (!state.busy && (state.hasSelection || state.picking != null)) {
-            TextButton(onClick = controller::cancel, modifier = Modifier.testTag("offline-verification-cancel")) {
+            TextButton(
+                onClick = controller::cancel,
+                modifier = Modifier.heightIn(min = 48.dp).testTag("offline-verification-cancel"),
+            ) {
                 Text(stringResource(R.string.offline_verification_cancel))
             }
         }
@@ -105,7 +119,7 @@ private fun OfflineVerificationDetails(showScope: Boolean) {
     var visible by rememberSaveable { mutableStateOf(false) }
     TextButton(
         onClick = { visible = !visible },
-        modifier = Modifier.testTag("offline-verification-details"),
+        modifier = Modifier.heightIn(min = 48.dp).testTag("offline-verification-details"),
     ) {
         Text(
             stringResource(
@@ -171,7 +185,7 @@ private fun OfflineVerificationInputs(
         TextButton(
             onClick = onClearOriginal,
             enabled = state.picking == null && !state.busy,
-            modifier = Modifier.testTag("offline-verification-clear-original"),
+            modifier = Modifier.heightIn(min = 48.dp).testTag("offline-verification-clear-original"),
         ) { Text(stringResource(R.string.offline_verification_clear_original)) }
     }
 }

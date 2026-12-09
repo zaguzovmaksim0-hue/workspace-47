@@ -274,18 +274,23 @@ class Wave20CertificateRemovalInstrumentedTest {
         val (dialog, safe) = checkNotNull(settled)
         val margins = listOf(
             Rect(safe.left, safe.top, safe.right, minOf(safe.bottom, dialog.top)),
-            Rect(safe.left, maxOf(safe.top, dialog.bottom + 1), safe.right, safe.bottom),
+            Rect(safe.left, maxOf(safe.top, dialog.bottom), safe.right, safe.bottom),
             Rect(safe.left, safe.top, minOf(safe.right, dialog.left), safe.bottom),
-            Rect(maxOf(safe.left, dialog.right + 1), safe.top, safe.right, safe.bottom),
+            Rect(maxOf(safe.left, dialog.right), safe.top, safe.right, safe.bottom),
         )
-        val margin = checkNotNull(margins.filterNot { it.isEmpty }.maxByOrNull { it.width() * it.height() }) {
-            "No safe outside-tap margin: dialog=$dialog, safe=$safe"
+        val margin = margins.filterNot { it.isEmpty }.maxByOrNull { it.width() * it.height() }
+        if (margin == null) {
+            // The compact dialog may cover every safe pixel. Back is the only safe
+            // terminal gesture in this case; never tap through a destructive action.
+            assertTrue("Expected the dialog to cover the safe area", dialog.contains(safe))
+            instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+            return
         }
         val x = margin.centerX()
         val y = margin.centerY()
         assertTrue("Tap ($x, $y) must be inside safe screen bounds $safe", safe.contains(x, y))
         assertTrue("Tap ($x, $y) must be strictly outside dialog $dialog",
-            x < dialog.left || x > dialog.right || y < dialog.top || y > dialog.bottom)
+            !dialog.contains(x, y))
         shell("input tap $x $y")
     }
 
