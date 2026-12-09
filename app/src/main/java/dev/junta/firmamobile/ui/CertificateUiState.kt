@@ -1,6 +1,7 @@
 package dev.junta.firmamobile.ui
 
 import dev.junta.firmamobile.certificate.CertificateEntryChoice
+import dev.junta.firmamobile.certificate.CertificateRestoreFailure
 import dev.junta.firmamobile.certificate.CertificateSummary
 import dev.junta.firmamobile.certificate.StoredCertificateEntry
 import dev.junta.firmamobile.certificate.StoredCertificateReference
@@ -19,11 +20,13 @@ sealed interface CertificateUiState {
         val revocationPending: Boolean = false,
         /** Entries of a multi-key file awaiting the user's choice; the typed password is held until then. */
         val choices: List<CertificateEntryChoice> = emptyList(),
+        val restoreFailure: CertificateRestoreFailure? = null,
     ) : CertificateUiState
 
     data class Unlocking(
         val reference: StoredCertificateReference,
         val summary: CertificateSummary?,
+        val restoringSavedUnlock: Boolean = false,
     ) : CertificateUiState
 
     data class Unlocked(

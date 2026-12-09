@@ -9,6 +9,8 @@ import dev.junta.firmamobile.certificate.CertificateUnlockCache
 import dev.junta.firmamobile.certificate.CertificateUnlockLease
 import dev.junta.firmamobile.certificate.CertificateLoadResult
 import dev.junta.firmamobile.certificate.CertificateRepository
+import dev.junta.firmamobile.certificate.CertificateRestoreFailure
+import dev.junta.firmamobile.certificate.CertificateRestoreResult
 import dev.junta.firmamobile.certificate.CertificateSelectionResult
 import dev.junta.firmamobile.certificate.CertificateSession
 import dev.junta.firmamobile.certificate.Pkcs12Loader
@@ -640,6 +642,50 @@ class CertificateViewModelTest {
         assertNull(session.identityForSigning()); assertNull(gateway.receivedPassword)
     }
 
+    @Test
+    fun recoveryAdviceIsExplicitAttemptScopedAndClearedOnNavigation() = runTest(dispatcher) {
+        val gateway = FakeCertificateGateway().apply { current = reference() }
+        val cache = FakeCertificateUnlockCache().apply { requiresExplicitRestore = true }
+        val model = viewModel(gateway, cache = cache)
+        advanceUntilIdle()
+        assertNull((model.state.value as CertificateUiState.Locked).restoreFailure)
+        for (reason in CertificateRestoreFailure.entries) {
+            cache.restoreFailure = reason
+            model.restoreSavedUnlock()
+            advanceUntilIdle()
+            assertEquals(reason, (model.state.value as CertificateUiState.Locked).restoreFailure)
+            model.onCertificateSurfaceLeft()
+            assertNull((model.state.value as CertificateUiState.Locked).restoreFailure)
+        }
+    }
+
+    @Test
+    fun leavingSurfaceCancelsPendingExplicitRestoreWithoutPublishingOldAdvice() = runTest(dispatcher) {
+        val approval = CompletableDeferred<Unit>()
+        val gateway = FakeCertificateGateway().apply { current = reference() }
+        val cache = FakeCertificateUnlockCache().apply {
+            requiresExplicitRestore = true
+            restoreFailure = CertificateRestoreFailure.UserCancelled
+            beforeRestore = { withContext(NonCancellable) { approval.await() } }
+        }
+        val model = viewModel(gateway, cache = cache)
+        advanceUntilIdle()
+        model.restoreSavedUnlock()
+        runCurrent()
+        model.onCertificateSurfaceLeft()
+        approval.complete(Unit)
+        advanceUntilIdle()
+        assertNull((model.state.value as CertificateUiState.Locked).restoreFailure)
+        cache.beforeRestore = {}
+        cache.restoreFailure = CertificateRestoreFailure.TemporarilyUnavailable
+        model.restoreSavedUnlock()
+        advanceUntilIdle()
+        assertEquals(
+            CertificateRestoreFailure.TemporarilyUnavailable,
+            (model.state.value as CertificateUiState.Locked).restoreFailure,
+        )
+    }
+
     private fun viewModel(
         gateway: FakeCertificateGateway,
         session: CertificateSession = CertificateSession(clock = Clock.fixed(TestCertificateFactory.now, ZoneOffset.UTC)),
@@ -704,6 +750,7 @@ class CertificateViewModelTest {
     }
 
     private class FakeCertificateUnlockCache : CertificateUnlockCache {
+        var restoreFailure: CertificateRestoreFailure? = null
         override var requiresExplicitRestore = false
         var storeAllowed = true
         override var isAwaitingAuthentication = false
@@ -736,6 +783,17 @@ class CertificateViewModelTest {
             restoredPassword = password.copyOf()
             restoredExpiry = expiresAt
             return true
+        }
+
+        override suspend fun restoreResult(
+            reference: StoredCertificateReference,
+            now: Instant,
+        ): CertificateRestoreResult {
+            val failure = restoreFailure
+            if (failure == null) return super<CertificateUnlockCache>.restoreResult(reference, now)
+            restoreCalls++
+            beforeRestore()
+            return CertificateRestoreResult.Unavailable(failure)
         }
 
         override suspend fun restore(

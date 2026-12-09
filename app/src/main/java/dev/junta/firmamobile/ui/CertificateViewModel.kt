@@ -4,12 +4,15 @@ import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import dev.junta.firmamobile.certificate.CachedCertificateUnlock
 import dev.junta.firmamobile.certificate.CertificateEntryChoice
 import dev.junta.firmamobile.certificate.CertificateErrorCode
 import dev.junta.firmamobile.certificate.CertificateGateway
 import dev.junta.firmamobile.certificate.CertificateLoadResult
 import dev.junta.firmamobile.certificate.CertificateSelectionErrorCode
 import dev.junta.firmamobile.certificate.CertificateSelectionResult
+import dev.junta.firmamobile.certificate.CertificateRestoreFailure
+import dev.junta.firmamobile.certificate.CertificateRestoreResult
 import dev.junta.firmamobile.certificate.CertificateSession
 import dev.junta.firmamobile.certificate.CertificateUnlockRetention
 import dev.junta.firmamobile.certificate.CertificateUnlockCache
@@ -223,7 +226,7 @@ class CertificateViewModel(
             password.fill('\u0000')
             return
         }
-        var locked = current.copy(choices = emptyList())
+        var locked = current.copy(choices = emptyList(), restoreFailure = null)
         cancelCurrentOperation()
         mutableState.value = CertificateUiState.Unlocking(locked.reference, locked.summary)
         val unlockJob = viewModelScope.launch {
@@ -363,7 +366,10 @@ class CertificateViewModel(
         session.onAppBackgrounded()
         if (session.identityForSigning() != null) return
         val current = mutableState.value
-        if (current is CertificateUiState.Locked) return
+        if (current is CertificateUiState.Locked) {
+            mutableState.value = current.copy(restoreFailure = null)
+            return
+        }
         val reference = current.referenceOrNull() ?: return
         mutableState.value = reference.toLockedState(current.summaryOrNull())
     }
@@ -373,7 +379,10 @@ class CertificateViewModel(
         cancelUnlockOperation()
         session.onMemoryPressure()
         val current = mutableState.value
-        if (current is CertificateUiState.Locked) return
+        if (current is CertificateUiState.Locked) {
+            mutableState.value = current.copy(restoreFailure = null)
+            return
+        }
         val reference = current.referenceOrNull() ?: return
         mutableState.value = reference.toLockedState(current.summaryOrNull())
         restoreFromCache(reference)
@@ -432,44 +441,84 @@ class CertificateViewModel(
         if (restoreSuppressed || revocationJob?.isActive == true) return
         if (unlockCache.requiresExplicitRestore && !explicit) return
         cancelCurrentOperation()
-        if (explicit) mutableState.value = CertificateUiState.Unlocking(reference, reference.summary)
+        if (explicit) {
+            mutableState.value = CertificateUiState.Unlocking(reference, reference.summary, restoringSavedUnlock = true)
+        }
         operationJob = viewModelScope.launch {
-            mutableState.value = restore(reference)
+            val restored = restore(reference, explicit)
+            currentCoroutineContext().ensureActive()
+            mutableState.value = restored
         }
     }
 
-    private suspend fun restore(reference: StoredCertificateReference): CertificateUiState {
-        val cached = try {
-            unlockCache.restore(reference, clock.instant())
+    private suspend fun restore(
+        reference: StoredCertificateReference,
+        explicit: Boolean = false,
+    ): CertificateUiState {
+        val result = try {
+            unlockCache.restoreResult(reference, clock.instant())
         } catch (cancellation: CancellationException) {
             throw cancellation
         } catch (_: Exception) {
+            currentCoroutineContext().ensureActive()
             clearCache()
             session.lock()
-            return reference.toLockedState(CertificateUiError.STORAGE_FAILURE)
-        } ?: return reference.toLockedState()
-
-        return cached.use { owned ->
-            try {
-                when (val result = gateway.unlock(owned.password)) {
-                    is CertificateLoadResult.Success -> {
-                        currentCoroutineContext().ensureActive()
-                        session.unlock(result.identity, owned.lease)
-                        CertificateUiState.Unlocked(reference, result.identity.summary)
-                    }
-                    is CertificateLoadResult.Failure -> {
-                        clearCache()
-                        session.lock()
-                        reference.toLockedState()
-                    }
-                }
-            } catch (cancellation: CancellationException) {
-                throw cancellation
-            } catch (_: Exception) {
-                clearCache()
-                session.lock()
-                reference.toLockedState()
+            return if (explicit) reference.restoreFailed(CertificateRestoreFailure.GenericFailure)
+            else reference.toLockedState(CertificateUiError.STORAGE_FAILURE)
+        }
+        return when (result) {
+            is CertificateRestoreResult.Unavailable -> {
+                currentCoroutineContext().ensureActive()
+                if (explicit) reference.restoreFailed(result.reason) else reference.toLockedState()
             }
+            is CertificateRestoreResult.Restored -> restoreOwned(reference, result.unlock, explicit)
+        }
+    }
+
+    private suspend fun restoreOwned(
+        reference: StoredCertificateReference,
+        cached: CachedCertificateUnlock,
+        explicit: Boolean,
+    ): CertificateUiState = cached.use { owned ->
+        currentCoroutineContext().ensureActive()
+        try {
+            when (val result = gateway.unlock(owned.password)) {
+                is CertificateLoadResult.Success -> {
+                    currentCoroutineContext().ensureActive()
+                    session.unlock(result.identity, owned.lease)
+                    CertificateUiState.Unlocked(reference, result.identity.summary)
+                }
+                is CertificateLoadResult.Failure -> {
+                    currentCoroutineContext().ensureActive()
+                    clearCache()
+                    session.lock()
+                    if (explicit) reference.restoreFailed(CertificateRestoreFailure.GenericFailure)
+                    else reference.toLockedState()
+                }
+            }
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (_: Exception) {
+            currentCoroutineContext().ensureActive()
+            clearCache()
+            session.lock()
+            if (explicit) reference.restoreFailed(CertificateRestoreFailure.GenericFailure)
+            else reference.toLockedState()
+        }
+    }
+
+    private fun StoredCertificateReference.restoreFailed(
+        reason: CertificateRestoreFailure,
+    ): CertificateUiState.Locked = toLockedState().copy(restoreFailure = reason)
+
+    fun onCertificateSurfaceLeft() {
+        when (val current = mutableState.value) {
+            is CertificateUiState.Locked -> mutableState.value = current.copy(restoreFailure = null)
+            is CertificateUiState.Unlocking -> if (current.restoringSavedUnlock) {
+                cancelCurrentOperation()
+                mutableState.value = current.reference.toLockedState(current.summary)
+            }
+            else -> Unit
         }
     }
 

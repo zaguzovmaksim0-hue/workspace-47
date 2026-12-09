@@ -45,6 +45,7 @@ import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
@@ -73,6 +74,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.junta.firmamobile.BuildConfig
 import dev.junta.firmamobile.R
+import dev.junta.firmamobile.certificate.CertificateRestoreFailure
 import dev.junta.firmamobile.certificate.CertificateSummary
 import dev.junta.firmamobile.certificate.CertificateUnlockRetention
 import dev.junta.firmamobile.certificate.CertificateValidityStatus
@@ -104,7 +106,10 @@ fun AppRoot(
     onForget: () -> Unit = {},
     onContinue: () -> Unit = {},
     verificationJournal: InMemoryOperationJournal = remember { InMemoryOperationJournal() },
+    onLeaveCertificateSurface: () -> Unit = {},
 ) {
+    val onLeave by rememberUpdatedState(onLeaveCertificateSurface)
+    DisposableEffect(Unit) { onDispose { onLeave() } }
     var legalInformationVisible by remember { mutableStateOf(false) }
     if (legalInformationVisible) LegalInformationDialog(onDismiss = { legalInformationVisible = false })
     val snapshot = rememberCertificateForegroundClock(state.currentSummary())
@@ -654,6 +659,28 @@ private fun LockedCertificate(
         enabled = canUnlock,
     )
     SavedCertificateUnlockAction(actions.onRestoreSavedUnlock, active && !state.revocationPending)
+    state.restoreFailure?.let { failure ->
+        SavedUnlockRecoveryNote(failure)
+    }
+}
+
+@Composable
+internal fun SavedUnlockRecoveryNote(failure: CertificateRestoreFailure) {
+    val message = when (failure) {
+        CertificateRestoreFailure.UserCancelled -> R.string.wave15_unlock_cancelled
+        CertificateRestoreFailure.TemporarilyUnavailable -> R.string.wave16_unlock_temporarily_unavailable
+        CertificateRestoreFailure.ExpiredOrMissing -> R.string.wave16_unlock_expired_or_missing
+        CertificateRestoreFailure.ReauthenticationRequired -> R.string.wave16_unlock_reauthentication_required
+        CertificateRestoreFailure.GenericFailure -> R.string.wave16_unlock_generic_failure
+    }
+    Text(
+        stringResource(message),
+        color = JuntaMutedInk,
+        style = MaterialTheme.typography.bodyMedium,
+        modifier = Modifier.padding(top = 8.dp)
+            .testTag("saved-unlock-recovery-note")
+            .semantics { liveRegion = LiveRegionMode.Polite },
+    )
 }
 
 @Composable

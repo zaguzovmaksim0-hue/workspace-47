@@ -7,6 +7,7 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
+import android.content.SharedPreferences
 import android.net.Uri
 import java.io.IOException
 import java.time.Clock
@@ -57,6 +58,46 @@ class CertificateExpiryRemindersTest {
         shadowOf(notifications).setNotificationsEnabled(true)
         ShadowAlarmManager.setAutoSchedule(false)
         references = MemoryReferenceStore(reference())
+    }
+
+    @Test
+    fun settingsReadIsLazyAndWrongTypeIsOff() = runBlocking {
+        val prefs = context.getSharedPreferences("certificate_expiry_reminders", Context.MODE_PRIVATE)
+        var opens = 0
+        val reminders = CertificateExpiryReminders(
+            context, references, preferencesSource = { opens++; prefs },
+        )
+        assertEquals(0, opens)
+        for (enabled in listOf(true, false)) {
+            prefs.edit().putBoolean("enabled", enabled).commit()
+            assertEquals(enabled, reminders.refreshSettings().enabled)
+        }
+        prefs.edit().putString("enabled", "true").commit()
+        assertFalse(reminders.refreshSettings().enabled)
+        assertEquals(1, opens)
+    }
+
+    @Test
+    fun failedCommitReturnsSafeOffSnapshot() = runBlocking {
+        val prefs = context.getSharedPreferences("certificate_expiry_reminders", Context.MODE_PRIVATE)
+        val failedPrefs = object : SharedPreferences by prefs {
+            override fun edit(): SharedPreferences.Editor {
+                val editor = prefs.edit()
+                return object : SharedPreferences.Editor by editor {
+                    override fun putBoolean(key: String?, value: Boolean): SharedPreferences.Editor {
+                        editor.putBoolean(key, value)
+                        return this
+                    }
+
+                    override fun commit(): Boolean = false
+                }
+            }
+        }
+        val reminders = CertificateExpiryReminders(context, references, preferencesSource = { failedPrefs })
+        val snapshot = reminders.saveSettings(true)
+        assertTrue(snapshot.failed)
+        assertFalse(snapshot.enabled)
+        assertTrue(shadowOf(alarms).scheduledAlarms.isEmpty())
     }
 
     @Test

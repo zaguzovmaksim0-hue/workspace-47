@@ -467,6 +467,7 @@ class MainActivity : ComponentActivity() {
                             onSelectCertificate = ::launchCertificatePicker,
                             onUnlock = certificateViewModel::unlock,
                             onRestoreSavedUnlock = certificateViewModel::restoreSavedUnlock,
+                            onLeaveCertificateSurface = certificateViewModel::onCertificateSurfaceLeft,
                             onLock = certificateViewModel::lock,
                             onForget = certificateViewModel::forget,
                             onContinue = { navigation.showCatalog() },
@@ -761,7 +762,8 @@ class MainActivity : ComponentActivity() {
                             state = certificateState.value,
                             onSelectCertificate = ::launchCertificatePicker,
                             onUnlock = certificateViewModel::unlock,
-                        onRestoreSavedUnlock = certificateViewModel::restoreSavedUnlock,
+                            onRestoreSavedUnlock = certificateViewModel::restoreSavedUnlock,
+                            onLeaveCertificateSurface = certificateViewModel::onCertificateSurfaceLeft,
                             onLock = certificateViewModel::lock,
                             onForget = certificateViewModel::forget,
                             onContinue = {

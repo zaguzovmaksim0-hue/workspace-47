@@ -13,6 +13,7 @@ enum class CertificateUnlockOutcome(@get:StringRes val message: Int) {
     BiometricLockout(R.string.wave15_unlock_lockout),
     KeyInvalidated(R.string.wave15_unlock_key_invalidated),
     HardwareUnavailable(R.string.wave15_unlock_unavailable),
+    TemporarilyUnavailable(R.string.wave15_unlock_unavailable),
     UnexpectedFailure(R.string.wave15_unlock_retry);
 
     internal companion object {
@@ -20,12 +21,13 @@ enum class CertificateUnlockOutcome(@get:StringRes val message: Int) {
             BiometricPrompt.BIOMETRIC_ERROR_USER_CANCELED -> UserCancelled
             BiometricPrompt.BIOMETRIC_ERROR_NO_BIOMETRICS,
             BiometricPrompt.BIOMETRIC_ERROR_NO_DEVICE_CREDENTIAL -> BiometricNotEnrolled
+            BiometricPrompt.BIOMETRIC_ERROR_TIMEOUT -> TemporarilyUnavailable
             BiometricPrompt.BIOMETRIC_ERROR_LOCKOUT,
             BiometricPrompt.BIOMETRIC_ERROR_LOCKOUT_PERMANENT -> BiometricLockout
             BiometricPrompt.BIOMETRIC_ERROR_HW_NOT_PRESENT,
             BiometricPrompt.BIOMETRIC_ERROR_HW_UNAVAILABLE,
             BiometricPrompt.BIOMETRIC_ERROR_SECURITY_UPDATE_REQUIRED -> HardwareUnavailable
-            // System cancellation, timeout, vendor and unknown codes do not imply a user cancellation.
+            // System cancellation, vendor and unknown codes do not imply a user cancellation.
             else -> UnexpectedFailure
         }
 
