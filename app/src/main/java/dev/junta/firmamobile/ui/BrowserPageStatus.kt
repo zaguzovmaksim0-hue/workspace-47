@@ -42,8 +42,9 @@ internal enum class BrowserPageNoticeAction { RECOVER, RETRY, RETRY_SLOW }
 
 private fun BrowserPageStatusState.retryAction(): BrowserPageNoticeAction? = when {
     clientCertPreferenceState == ClientCertPreferenceBarrierState.CLEARING -> null
-    clientCertPreferenceState == ClientCertPreferenceBarrierState.FAILED ||
-        browserError == BrowserErrorCode.CLIENT_CERT_PREFERENCES -> BrowserPageNoticeAction.RECOVER
+    clientCertPreferenceState == ClientCertPreferenceBarrierState.FAILED -> BrowserPageNoticeAction.RECOVER
+    compatibilityError -> null
+    browserError == BrowserErrorCode.CLIENT_CERT_PREFERENCES -> BrowserPageNoticeAction.RECOVER
     browserError != null && (permitsRetry() || canReturnToPortalStart(browserError, dedicatedClientAuth)) ->
         BrowserPageNoticeAction.RETRY
     else -> null
@@ -102,9 +103,10 @@ internal fun browserPageNoticePresentation(
 ): BrowserPageNoticePresentation? {
     val showSlow = state.shouldShowSlow()
     val primary = if (state.shouldShowRecovery()) recoveryMessage ?: notice else notice
-    // A terminal failure owns the banner. Stale upload feedback must not obscure its recovery.
-    // The existing certificate CLEARING notice still takes precedence over stale load errors.
-    val interaction = state.interactionNotice.takeUnless { state.hasTerminalLoadNotice }
+    // Certificate clearing and terminal failures own the banner, including supplemental feedback.
+    val interaction = state.interactionNotice.takeUnless {
+        state.hasTerminalLoadNotice || state.clientCertPreferenceState == ClientCertPreferenceBarrierState.CLEARING
+    }
     val message = listOfNotNull(
         primary,
         (recoveryMessage ?: slowMessage).takeIf { showSlow },
