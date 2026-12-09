@@ -8,20 +8,51 @@ import kotlin.math.sqrt
 /** Local document capability, revoked with its consent owner; never a URL or a digest. */
 class PdfPreviewSource internal constructor(
     private val maxBytes: Int,
-    private val release: () -> Unit = {},
+    release: () -> Unit = {},
     private val allowLeadingPrefix: Boolean = false,
     private var load: (() -> ByteArray)?,
 ) : Closeable {
+    private val lock = Any()
+    private var readerActive = false
+    private var cleanup: (() -> Unit)? = if (load != null) release else null
+
     internal fun <T> withBytes(block: (ByteArray) -> T): T {
-        val bytes = synchronized(this) { checkNotNull(load).invoke() }
-        return try {
-            require(bytes.size <= maxBytes && validHeader(bytes, allowLeadingPrefix))
-            block(bytes)
-        } finally { bytes.fill(0) }
+        val loader = synchronized(lock) {
+            val current = checkNotNull(load)
+            // The preview renderer serializes requests; never queue a second borrower here.
+            check(!readerActive)
+            readerActive = true
+            current
+        }
+        try {
+            val bytes = loader()
+            try {
+                require(bytes.size <= maxBytes && validHeader(bytes, allowLeadingPrefix))
+                // Publication linearizes here: a close during loading revokes this borrow.
+                synchronized(lock) { check(load != null) }
+                return block(bytes)
+            } finally { bytes.fill(0) }
+        } finally { finishRead() }
     }
 
-    @Synchronized override fun close() {
-        if (load != null) { load = null; release() }
+    private fun finishRead() {
+        val action = synchronized(lock) {
+            readerActive = false
+            takeCleanupIfClosedAndIdle()
+        }
+        action?.invoke()
+    }
+
+    // Called only under lock. Claim the cleanup once, but execute it outside the lock.
+    private fun takeCleanupIfClosedAndIdle(): (() -> Unit)? =
+        if (load == null && !readerActive) cleanup.also { cleanup = null } else null
+
+    override fun close() {
+        val action = synchronized(lock) {
+            load = null
+            takeCleanupIfClosedAndIdle()
+        }
+        action?.invoke()
     }
 
     override fun toString(): String = "PdfPreviewSource(redacted)"

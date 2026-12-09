@@ -1,5 +1,9 @@
 package dev.junta.firmamobile.signing
 
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -42,6 +46,44 @@ class PdfPreviewSourceTest {
         val source = PdfPreviewSource(input.size) { input }
         assertThrows(IllegalStateException::class.java) { source.withBytes { error("test") } }
         assertTrue(input.all { it == 0.toByte() })
+    }
+
+    @Test fun closeReturnsBeforePinnedReloadFinishesAndRevokesItsBytes() {
+        val approved = "%PDF-1.7\nfirst".encodeToByteArray()
+        val entered = CountDownLatch(1)
+        val resume = CountDownLatch(1)
+        val calls = AtomicInteger()
+        lateinit var reloaded: ByteArray
+        val source = checkNotNull(PdfPreviewSource.fromLocalInput(approved.size) {
+            approved.copyOf().also {
+                if (calls.incrementAndGet() == 2) {
+                    reloaded = it
+                    entered.countDown()
+                    check(resume.await(10, TimeUnit.SECONDS))
+                }
+            }
+        })
+        val pool = Executors.newFixedThreadPool(2)
+        try {
+            val read = pool.submit {
+                assertThrows(IllegalStateException::class.java) {
+                    source.withBytes { fail("Revoked bytes reached the consumer") }
+                }
+            }
+            assertTrue(entered.await(5, TimeUnit.SECONDS))
+            pool.submit { source.close() }.get(5, TimeUnit.SECONDS)
+            assertEquals(1L, resume.count)
+            assertArrayEquals(approved, reloaded)
+            assertThrows(IllegalStateException::class.java) { source.withBytes {} }
+            assertEquals(2, calls.get())
+            resume.countDown()
+            read.get(5, TimeUnit.SECONDS)
+            assertTrue(reloaded.all { it == 0.toByte() })
+        } finally {
+            resume.countDown()
+            pool.shutdownNow()
+            source.close()
+        }
     }
 
     @Test fun replacementWithAnEquallySizedPdfIsNeverRendered() {
