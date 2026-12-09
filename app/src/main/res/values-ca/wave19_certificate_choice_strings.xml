@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave19_choice_count">Certificats trobats: %1$d</string>
+    <string name="wave19_choice_guidance">Compara el titular, l\'emissor i la data de caducitat. Per identificar-te o signar, tria normalment un certificat del titular correcte que estigui dins del seu període de validesa. L\'estat només indica la validesa per dates.</string>
+    <string name="wave19_choice_expired_hint">Ha caducat. Normalment necessitaràs un certificat vigent.</string>
+    <string name="wave19_choice_future_hint">El seu període de validesa encara no ha començat.</string>
+</resources>

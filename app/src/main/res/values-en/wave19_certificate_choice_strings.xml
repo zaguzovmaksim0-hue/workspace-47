@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave19_choice_count">Certificates found: %1$d</string>
+    <string name="wave19_choice_guidance">Compare the holder, issuer and expiry date. For identification or signing, normally choose a certificate for the correct holder that is within its validity period. The status only describes date validity.</string>
+    <string name="wave19_choice_expired_hint">It has expired. You will normally need a current certificate.</string>
+    <string name="wave19_choice_future_hint">Its validity period has not started yet.</string>
+</resources>
