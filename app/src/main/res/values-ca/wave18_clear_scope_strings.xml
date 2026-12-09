@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave18_clear_scope_host">Lloc actual: %1$s</string>
+    <string name="wave18_clear_scope_unknown">Lloc actual: adreça no disponible</string>
+    <string name="wave18_clear_scope_all">Tots els llocs i sessions web d’aquesta aplicació</string>
+    <string name="wave18_clear_scope_shared">S’intentaran netejar les dades del portal associat al perfil i les galetes temporals d’altres llocs.</string>
+    <string name="wave18_clear_scope_local_limit">La neteja és local; no garanteix el tancament de sessió ni la supressió de dades al servidor.</string>
+</resources>

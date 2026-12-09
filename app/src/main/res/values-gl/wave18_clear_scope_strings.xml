@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave18_clear_scope_host">Sitio actual: %1$s</string>
+    <string name="wave18_clear_scope_unknown">Sitio actual: enderezo non dispoñible</string>
+    <string name="wave18_clear_scope_all">Todos os sitios e sesións web desta aplicación</string>
+    <string name="wave18_clear_scope_shared">Tentarase limpar os datos do portal asociado ao perfil e as cookies temporais doutros sitios.</string>
+    <string name="wave18_clear_scope_local_limit">A limpeza é local; non garante o peche da sesión nin a eliminación de datos no servidor.</string>
+</resources>
