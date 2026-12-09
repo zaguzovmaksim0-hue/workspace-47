@@ -150,7 +150,10 @@ class Wave19BrowserNoticeLayoutInstrumentedTest {
             val itemLayouts = mutableListOf<TextLayoutResult>()
             item.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(itemLayouts) }
             val layout = itemLayouts.single()
-            assertTrue(!layout.hasVisualOverflow)
+            assertTrue(
+                "Menu overflow: $menuLabel (width=${layout.didOverflowWidth}, height=${layout.didOverflowHeight})",
+                !layout.hasVisualOverflow,
+            )
             assertEquals(menuLabel.length, layout.getLineEnd(layout.lineCount - 1))
             if (scale == 2f) assertTrue(layout.lineCount > 1)
             rule.onNodeWithText(menuLabel).assertHeightIsAtLeast(48.dp).performClick()

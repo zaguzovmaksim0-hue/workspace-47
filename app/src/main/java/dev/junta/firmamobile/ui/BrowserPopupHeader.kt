@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.MaterialTheme
@@ -22,6 +23,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import dev.junta.firmamobile.R
 
@@ -42,12 +45,12 @@ internal fun BrowserPopupHeader(host: String? = null, onClose: () -> Unit) {
             if (outerWidth < CompactPopupWidth || LocalDensity.current.fontScale >= COMPACT_POPUP_FONT_SCALE) {
                 Column(contentModifier) {
                     PopupIdentity(displayHost, Modifier.fillMaxWidth())
-                    PopupCloseButton(onClose, Modifier.align(Alignment.End))
+                    PopupCloseButton(onClose, Modifier.fillMaxWidth())
                 }
             } else {
                 Row(contentModifier, verticalAlignment = Alignment.CenterVertically) {
                     PopupIdentity(displayHost, Modifier.weight(1f))
-                    PopupCloseButton(onClose, Modifier.widthIn(max = availableWidth * WIDE_CLOSE_WIDTH_FRACTION))
+                    PopupCloseButton(onClose, Modifier.width(availableWidth * WIDE_CLOSE_WIDTH_FRACTION))
                 }
             }
         }
@@ -73,7 +76,15 @@ private fun PopupCloseButton(onClose: () -> Unit, modifier: Modifier) {
     TextButton(
         onClick = onClose,
         modifier = modifier.widthIn(min = 48.dp).heightIn(min = 48.dp).testTag("browser-popup-close"),
-    ) { Text(stringResource(R.string.browser_popup_close), softWrap = true) }
+    ) {
+        // Use the same measured paragraph for rendering and accessibility layout inspection.
+        Text(
+            text = AnnotatedString(stringResource(R.string.browser_popup_close)),
+            modifier = Modifier.fillMaxWidth(),
+            textAlign = TextAlign.End,
+            softWrap = true,
+        )
+    }
 }
 
 /** The popup container owns top/cutout insets; descendants consume them once. */

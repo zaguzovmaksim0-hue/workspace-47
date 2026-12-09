@@ -46,6 +46,7 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -342,7 +343,9 @@ private fun BrowserMenuItem(
     DropdownMenuItem(
         text = {
             Text(
-                text = text,
+                // Keep the rendered paragraph and its accessibility layout identical.
+                text = AnnotatedString(text),
+                modifier = Modifier.fillMaxWidth(),
                 color = contentColor,
                 style = MaterialTheme.typography.bodyMedium,
                 softWrap = true,
@@ -393,7 +396,9 @@ internal fun BrowserCertificateStrip(
             )
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = stringResource(if (certificateAvailable) R.string.browser_certificate_active else R.string.certificate_title),
+                    text = stringResource(
+                        if (certificateAvailable) R.string.browser_certificate_active else R.string.certificate_title,
+                    ),
                     color = JuntaInk,
                     style = MaterialTheme.typography.titleSmall,
                     maxLines = 1,
