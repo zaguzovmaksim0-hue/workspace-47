@@ -56,7 +56,7 @@ class TrustedJuntaWebView internal constructor(
         downloads.invalidatePopup()
     }
 
-    internal fun retireChromeCallbacks() = chrome.retireCallbacks()
+    internal override fun retireChromeCallbacks() = chrome.retireCallbacks()
 
     private var nativeReleaseScheduled = false
 
@@ -124,7 +124,10 @@ class TrustedJuntaWebView internal constructor(
         get() = chrome.onPopupBlocked
         set(value) { if (chrome.acceptsOwnerCallbacks(this)) chrome.onPopupBlocked = value }
 
-    fun setDocumentDownloadLauncher(canRespond: () -> Boolean, launch: ((WebView, android.content.Intent) -> Boolean)?) {
+    fun setDocumentDownloadLauncher(
+        canRespond: () -> Boolean,
+        launch: ((WebView, android.content.Intent) -> Boolean)?,
+    ) {
         downloads.configure(canRespond, launch)
     }
 

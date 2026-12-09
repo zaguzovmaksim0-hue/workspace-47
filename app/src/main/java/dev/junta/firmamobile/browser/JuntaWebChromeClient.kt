@@ -86,7 +86,7 @@ class JuntaWebChromeClient(
     ): Boolean {
         if (!acceptsOwnerCallbacks(view)) return false
         val decision = when (val handler = createWindow) {
-            null -> return false
+            null -> null
             is PopupWindowRequest -> handler.request(view, isDialog, isUserGesture, resultMsg)
             else -> if (handler(view, isDialog, isUserGesture, resultMsg)) {
                 PopupWindowDecision.Handled

@@ -18,6 +18,7 @@ abstract class CookieNetworkWebView(context: Context) : WebView(context) {
     }
 
     internal abstract val thirdPartyCookies: SessionThirdPartyCookies
+    internal abstract fun retireChromeCallbacks()
 
     override fun loadUrl(url: String) {
         if (admitNetwork() && thirdPartyCookies.admitTopLevelNavigation(url, restartable = true)) super.loadUrl(url)
@@ -51,6 +52,7 @@ abstract class CookieNetworkWebView(context: Context) : WebView(context) {
 
     internal fun blockForCookieRetirement(): Boolean {
         retiredForCleanup = true
+        retireChromeCallbacks()
         if (rendererGone) return true
         val stopped = runCatching { stopLoading() }.isSuccess
         val blocked = runCatching { settings.blockNetworkLoads = true }.isSuccess
@@ -59,6 +61,7 @@ abstract class CookieNetworkWebView(context: Context) : WebView(context) {
 
     override fun destroy() {
         retiredForCleanup = true
+        retireChromeCallbacks()
         super.destroy()
     }
 }

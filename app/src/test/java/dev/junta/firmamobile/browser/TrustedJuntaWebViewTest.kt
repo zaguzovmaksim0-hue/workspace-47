@@ -108,6 +108,31 @@ class TrustedJuntaWebViewTest {
     }
 
     @Test
+    fun cookieRetirementClearsChromeBeforeDestroyOrLateEvents() {
+        val view = TrustedJuntaWebView(ApplicationProvider.getApplicationContext<Context>())
+        val scenario = RetirementScenario(view)
+        try {
+            scenario.bind()
+            scenario.route(0, 42)
+            scenario.route(1, 1)
+            assertTrue(view.blockForCookieRetirement())
+            assertFalse(view.nativeDestroyed)
+            scenario.active = false
+            scenario.assertRetired()
+            scenario.route(0, 75)
+            scenario.route(1, 1)
+            scenario.route(2, 1)
+            scenario.route(3, 0)
+            assertTrue(view.blockForCookieRetirement())
+            scenario.assertRetired()
+            view.destroy()
+            scenario.assertRetired()
+        } finally {
+            scenario.close()
+        }
+    }
+
+    @Test
     fun seededChromeLifecycleRoutingMatchesReferenceAcross400Sequences() {
         val random = Random(2705)
         repeat(400) { sequence ->
@@ -200,7 +225,9 @@ class TrustedJuntaWebViewTest {
                 }
                 else -> {
                     assertTrue(view.blockForCookieRetirement())
+                    assertFalse(view.nativeDestroyed)
                     active = false
+                    assertRetired()
                     route(0, 100)
                 }
             }
