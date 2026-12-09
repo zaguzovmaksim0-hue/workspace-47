@@ -4,6 +4,7 @@ import android.os.Handler
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -62,22 +63,22 @@ private fun CookieCompatibilityDialog(onConfirm: () -> Unit, onDismiss: () -> Un
     var detailsExpanded by remember { mutableStateOf(false) }
     AccessibleConsentDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.browser_cookie_enable)) },
+        title = { Text(stringResource(R.string.browser_cookie_enable), Modifier.fillMaxWidth()) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(stringResource(R.string.wave22_cookie_purpose))
-                Text(stringResource(R.string.wave22_cookie_effect))
+                Text(stringResource(R.string.wave22_cookie_purpose), Modifier.fillMaxWidth())
+                Text(stringResource(R.string.wave22_cookie_effect), Modifier.fillMaxWidth())
                 TextButton(
                     onClick = { detailsExpanded = !detailsExpanded },
                     modifier = consentActionModifier(Modifier.testTag("cookie-compatibility-details-toggle")),
                 ) {
                     val label = if (detailsExpanded) R.string.wave22_cookie_less else R.string.wave22_cookie_more
-                    Text(stringResource(label))
+                    ConsentActionLabel(stringResource(label))
                 }
                 if (detailsExpanded) {
                     Text(
                         stringResource(R.string.wave22_cookie_details),
-                        modifier = Modifier.testTag("cookie-compatibility-details"),
+                        modifier = Modifier.fillMaxWidth().testTag("cookie-compatibility-details"),
                     )
                 }
             }
@@ -87,7 +88,7 @@ private fun CookieCompatibilityDialog(onConfirm: () -> Unit, onDismiss: () -> Un
                 onClick = onConfirm,
                 modifier = consentActionModifier(Modifier.testTag("cookie-compatibility-confirm")),
             ) {
-                Text(stringResource(R.string.browser_cookie_confirm))
+                ConsentActionLabel(stringResource(R.string.browser_cookie_confirm))
             }
         },
         dismissButton = {
@@ -95,7 +96,7 @@ private fun CookieCompatibilityDialog(onConfirm: () -> Unit, onDismiss: () -> Un
                 onClick = onDismiss,
                 modifier = consentActionModifier(Modifier.testTag("cookie-compatibility-cancel")),
             ) {
-                Text(stringResource(R.string.cancel))
+                ConsentActionLabel(stringResource(R.string.cancel))
             }
         },
     )

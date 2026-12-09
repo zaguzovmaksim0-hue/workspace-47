@@ -1,5 +1,6 @@
 package dev.junta.firmamobile.ui
 
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -31,12 +32,12 @@ internal fun NativeAfirmaFallbackDialog(
                 prompt.invalid -> R.string.wave13_afirma_check_request
                 else -> R.string.wave13_afirma_other_app
             }
-            Text(stringResource(title))
+            Text(stringResource(title), Modifier.fillMaxWidth())
         },
         text = {
             FilterObscuredTouches()
-            Text(stringResource(messageResource))
-            Text(stringResource(presentation.guidanceResource))
+            Text(stringResource(messageResource), Modifier.fillMaxWidth())
+            Text(stringResource(presentation.guidanceResource), Modifier.fillMaxWidth())
             prompt.reason?.takeUnless {
                 messageResource == R.string.external_afirma_websocket_unsupported ||
                     it == "signandsave_not_implemented"
@@ -49,7 +50,7 @@ internal fun NativeAfirmaFallbackDialog(
                 onClick = if (presentation.primary == Wave23FallbackAction.OPEN_OFFICIAL) onOpenOfficial else onClose,
                 modifier = consentActionModifier(Modifier.testTag("wave23-fallback-primary")),
             ) {
-                Text(stringResource(presentation.primary.labelResource))
+                ConsentActionLabel(stringResource(presentation.primary.labelResource))
             }
         },
         dismissButton = {
@@ -58,7 +59,7 @@ internal fun NativeAfirmaFallbackDialog(
                     onClick = if (action == Wave23FallbackAction.OPEN_OFFICIAL) onOpenOfficial else onClose,
                     modifier = consentActionModifier(Modifier.testTag("wave23-fallback-secondary")),
                 ) {
-                    Text(stringResource(action.labelResource))
+                    ConsentActionLabel(stringResource(action.labelResource))
                 }
             }
         },

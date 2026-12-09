@@ -146,36 +146,46 @@ internal fun certificateReminderSettingsDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         icon = { JuntaIconBubble(iconRes = R.drawable.ic_ui_bell, tone = JuntaTone.SAFFRON) },
-        title = { Text(stringResource(R.string.certificate_reminder_settings), textAlign = TextAlign.Center) },
+        title = {
+            Text(stringResource(R.string.certificate_reminder_settings), Modifier.fillMaxWidth(),
+                textAlign = TextAlign.Center)
+        },
         text = {
             Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
+                modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 ReminderStatusCard(state, onToggle)
                 if (state.isLoaded && !state.busy && state.blocked) {
-                    Text(stringResource(R.string.certificate_reminder_blocked))
+                    Text(stringResource(R.string.certificate_reminder_blocked), Modifier.fillMaxWidth())
                     TextButton(
                         onClick = onOpenSettings,
-                        modifier = Modifier.testTag("certificate-reminder-system-settings"),
+                        modifier = consentActionModifier(Modifier.testTag("certificate-reminder-system-settings")),
                     ) {
-                        Text(stringResource(R.string.certificate_reminder_system_settings))
+                        ConsentActionLabel(stringResource(R.string.certificate_reminder_system_settings))
                     }
                 }
                 if (presentation == Wave23ReminderStatusPresentation.Failed) {
                     Text(
                         stringResource(R.string.certificate_reminder_save_failed),
+                        modifier = Modifier.fillMaxWidth(),
                         color = MaterialTheme.colorScheme.error,
                     )
-                    TextButton(onClick = onRetry, modifier = Modifier.testTag("certificate-reminder-retry")) {
-                        Text(stringResource(R.string.wave23_reminder_retry))
+                    TextButton(
+                        onClick = onRetry,
+                        modifier = consentActionModifier(Modifier.testTag("certificate-reminder-retry")),
+                    ) {
+                        ConsentActionLabel(stringResource(R.string.wave23_reminder_retry))
                     }
                 }
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss, modifier = Modifier.testTag("certificate-reminder-close")) {
-                Text(stringResource(R.string.certificate_reminder_done))
+            TextButton(
+                onClick = onDismiss,
+                modifier = consentActionModifier(Modifier.testTag("certificate-reminder-close")),
+            ) {
+                ConsentActionLabel(stringResource(R.string.certificate_reminder_done))
             }
         },
     )
@@ -195,14 +205,18 @@ private fun ReminderStatusCard(state: CertificateReminderSettingsUiState, onTogg
         ) {
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(stringResource(R.string.certificate_reminder_toggle), style = MaterialTheme.typography.bodyMedium)
-                Text(stringResource(state.statusLabel()), style = MaterialTheme.typography.labelLarge)
+                Text(
+                    stringResource(state.statusLabel()),
+                    Modifier.fillMaxWidth(),
+                    style = MaterialTheme.typography.labelLarge,
+                )
             }
             Switch(checked = state.enabled, onCheckedChange = null, enabled = state.isLoaded && !state.busy)
         }
         if (state.showsSchedule()) Text(
             if (state.enabled) readinessHint(state.readiness)
             else stringResource(R.string.wave12_cert_life_reminder_schedule),
-            modifier = Modifier.padding(start = 12.dp, end = 12.dp, bottom = 10.dp)
+            modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 10.dp)
                 .testTag("certificate-reminder-readiness"),
             style = MaterialTheme.typography.bodySmall,
         )

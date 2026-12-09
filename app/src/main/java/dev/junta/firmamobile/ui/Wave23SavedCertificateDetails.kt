@@ -98,11 +98,11 @@ internal fun wave23SavedDetails(
     )
     TextButton(
         onClick = onToggle,
-        modifier = Modifier.heightIn(min = 48.dp).testTag("saved-details-toggle-$id").semantics {
+        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("saved-details-toggle-$id").semantics {
             contentDescription = description
             stateDescription = state
         },
-    ) { Text(label) }
+    ) { ConsentActionLabel(label) }
     if (expanded) {
         Column(
             Modifier.fillMaxWidth().padding(bottom = 8.dp).testTag("saved-details-content-$id"),
@@ -128,6 +128,7 @@ internal fun wave23SavedDetails(
 private fun wave23DetailText(text: String, warning: Boolean = false) {
     Text(
         text,
+        modifier = Modifier.fillMaxWidth(),
         color = if (warning) MaterialTheme.colorScheme.error else JuntaMutedInk,
         style = MaterialTheme.typography.bodySmall,
     )
