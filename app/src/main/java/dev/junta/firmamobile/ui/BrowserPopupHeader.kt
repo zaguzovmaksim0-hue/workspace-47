@@ -1,6 +1,7 @@
 // BrowserPopupHeader.kt
 package dev.junta.firmamobile.ui
 
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
@@ -9,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -17,31 +19,58 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import dev.junta.firmamobile.R
 
+private val CompactPopupWidth = 400.dp
+private const val COMPACT_POPUP_FONT_SCALE = 1.5f
+private const val WIDE_CLOSE_WIDTH_FRACTION = 0.55f
+
 /** Only show a host supplied by the popup owner; a parent or guessed destination is not its identity. */
 @Composable
 internal fun BrowserPopupHeader(host: String? = null, onClose: () -> Unit) {
     Surface(modifier = Modifier.fillMaxWidth().testTag("browser-popup-header")) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text(stringResource(R.string.browser_popup_title), style = MaterialTheme.typography.titleSmall)
-                ConsentDisplayText.host(host)?.let {
-                    Text(it, style = MaterialTheme.typography.bodySmall)
+        BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
+            val availableWidth = maxWidth
+            val displayHost = ConsentDisplayText.host(host)
+            if (availableWidth < CompactPopupWidth || LocalDensity.current.fontScale >= COMPACT_POPUP_FONT_SCALE) {
+                Column(Modifier.fillMaxWidth()) {
+                    PopupIdentity(displayHost, Modifier.fillMaxWidth())
+                    PopupCloseButton(onClose, Modifier.align(Alignment.End))
+                }
+            } else {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    PopupIdentity(displayHost, Modifier.weight(1f))
+                    PopupCloseButton(onClose, Modifier.widthIn(max = availableWidth * WIDE_CLOSE_WIDTH_FRACTION))
                 }
             }
-            TextButton(
-                onClick = onClose,
-                modifier = Modifier.weight(1.5f).heightIn(min = 48.dp).testTag("browser-popup-close"),
-            ) { Text(stringResource(R.string.browser_popup_close), softWrap = true) }
         }
     }
+}
+
+@Composable
+private fun PopupIdentity(host: String?, modifier: Modifier) {
+    Column(modifier) {
+        Text(
+            stringResource(R.string.browser_popup_title),
+            modifier = Modifier.fillMaxWidth(),
+            style = MaterialTheme.typography.titleSmall,
+        )
+        host?.let {
+            Text(it, modifier = Modifier.fillMaxWidth(), style = MaterialTheme.typography.bodySmall)
+        }
+    }
+}
+
+@Composable
+private fun PopupCloseButton(onClose: () -> Unit, modifier: Modifier) {
+    TextButton(
+        onClick = onClose,
+        modifier = modifier.widthIn(min = 48.dp).heightIn(min = 48.dp).testTag("browser-popup-close"),
+    ) { Text(stringResource(R.string.browser_popup_close), softWrap = true) }
 }
 
 /** The popup container owns top/cutout insets; descendants consume them once. */
