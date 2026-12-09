@@ -1,11 +1,8 @@
 package dev.junta.firmamobile.ui
 
-import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -18,7 +15,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.style.TextAlign
 import dev.junta.firmamobile.R
 
 /** A key deletion is irreversible; opening or dismissing this dialog never removes a record. */
@@ -31,29 +29,30 @@ internal fun savedCertificateKeyDeletionDialog(
 ) {
     val decision = rememberDialogDecision()
     val dismiss = { decision.deliver(onDismiss) }
-    AlertDialog(
+    AccessibleConsentDialog(
         onDismissRequest = dismiss,
         title = {
-            Text(stringResource(if (certificateName == null) R.string.wave14_cert_delete_title
-                else R.string.wave20_cert_removal_title))
+            val title = if (certificateName == null) R.string.wave14_cert_delete_title
+                else R.string.wave20_cert_removal_title
+            Text(AnnotatedString(stringResource(title)), Modifier.fillMaxWidth())
         },
         text = { certificateDeletionBody(certificateName, withKey) },
         confirmButton = {
             TextButton(
                 onClick = { decision.deliver(onConfirm) },
                 enabled = decision.open,
-                modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp).testTag("confirm-key-deletion"),
+                modifier = consentActionModifier(Modifier.testTag("confirm-key-deletion")),
             ) {
-                Text(stringResource(R.string.wave14_cert_delete_action))
+                certificateDeletionActionLabel(stringResource(R.string.wave14_cert_delete_action))
             }
         },
         dismissButton = {
             TextButton(
                 onClick = dismiss,
                 enabled = decision.open,
-                modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp).testTag("cancel-key-deletion"),
+                modifier = consentActionModifier(Modifier.testTag("cancel-key-deletion")),
             ) {
-                Text(stringResource(R.string.cancel))
+                certificateDeletionActionLabel(stringResource(R.string.cancel))
             }
         },
     )
@@ -67,15 +66,32 @@ private fun certificateDeletionBody(certificateName: String?, withKey: Boolean) 
         else -> R.string.wave20_cert_removal_record_warning
     }
     Column(
-        modifier = Modifier.verticalScroll(rememberScrollState()),
+        modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         certificateName?.let {
-            Text(it, style = MaterialTheme.typography.titleMedium,
-                modifier = Modifier.testTag("certificate-removal-name"))
+            Text(
+                AnnotatedString(it),
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.fillMaxWidth().testTag("certificate-removal-name"),
+            )
         }
-        Text(stringResource(warning), modifier = Modifier.testTag("certificate-removal-warning"))
+        Text(
+            AnnotatedString(stringResource(warning)),
+            modifier = Modifier.fillMaxWidth().testTag("certificate-removal-warning"),
+        )
     }
+}
+
+/** Bounded labels avoid intrinsic-width rounding at nonlinear Android font scales. */
+@Composable
+private fun certificateDeletionActionLabel(label: String) {
+    Text(
+        AnnotatedString(label),
+        modifier = if (compactConsentLayout()) Modifier.fillMaxWidth() else Modifier,
+        textAlign = TextAlign.Center,
+        softWrap = true,
+    )
 }
 
 /** One terminal choice per visible dialog, consumed before user code (including re-entrant callbacks) runs. */
