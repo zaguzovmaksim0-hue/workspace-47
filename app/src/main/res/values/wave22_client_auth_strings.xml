@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave22_client_auth_owner">Titular: %1$s</string>
+    <string name="wave22_client_auth_session">Al confirmar, tu elección puede recordarse para este servidor durante un máximo de 10 minutos.</string>
+</resources>

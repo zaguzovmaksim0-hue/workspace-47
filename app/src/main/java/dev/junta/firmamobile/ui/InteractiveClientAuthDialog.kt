@@ -47,8 +47,9 @@ internal fun InteractiveClientAuthDialog(
                     "interactive-client-auth-details-toggle",
                     "interactive-client-auth-details",
                 ) {
-                    Text(stringResource(R.string.interactive_tls_server, prompt.server))
+                    Text(stringResource(R.string.interactive_tls_server, "https://${prompt.server}"))
                     Text(stringResource(R.string.interactive_tls_page, prompt.pageOrigin))
+                    Text(stringResource(R.string.interactive_tls_cache_notice))
                     Text(stringResource(R.string.interactive_tls_rsa_boundary))
                     Text(stringResource(R.string.compatibility_operation_notice))
                 }
@@ -78,20 +79,23 @@ internal fun InteractiveClientAuthDialog(
 
 @Composable
 private fun ClientAuthSummary(prompt: InteractiveClientAuthPrompt) {
+    Text(stringResource(R.string.interactive_tls_operation))
     SigningSummaryCard {
         Text(stringResource(R.string.interactive_tls_server, prompt.server))
         val page = consentEndpointSummary(prompt.pageOrigin)
-        if (page != prompt.server) Text(stringResource(R.string.interactive_tls_page, page))
+        // The controller supplies canonical DNS endpoints. Ports remain visible
+        // on the requesting server and in the full technical origins.
+        if (!page.substringBefore(':').equals(prompt.server.substringBefore(':'), ignoreCase = true)) {
+            Text(stringResource(R.string.interactive_tls_page, page))
+        }
         prompt.certificateOwner?.let {
             Text(stringResource(
-                R.string.interactive_tls_certificate, certificateDisplayNameText(it),
+                R.string.wave22_client_auth_owner, certificateDisplayNameText(it),
             ))
         }
     }
-    Text(stringResource(R.string.interactive_tls_operation))
-    Text(stringResource(R.string.signing_clean_compatibility_notice))
     ClientAuthProblemNotice(prompt)
-    Text(stringResource(R.string.interactive_tls_cache_notice))
+    if (prompt.canConfirm) Text(stringResource(R.string.wave22_client_auth_session))
 }
 
 @Composable
