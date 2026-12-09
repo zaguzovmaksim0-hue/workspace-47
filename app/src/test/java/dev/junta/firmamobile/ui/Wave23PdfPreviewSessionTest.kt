@@ -20,6 +20,7 @@ import org.junit.Test
 
 class Wave23PdfPreviewSessionTest {
     private class Fixture(val generation: Int) {
+        var materializations = 0
         var opens = 0
         var renders = 0
         var closes = 0
@@ -28,6 +29,7 @@ class Wave23PdfPreviewSessionTest {
         var bytes = 1024L
         var beforeRender: () -> Unit = {}
         fun open(): PreviewDocument<Pair<Int, Int>> {
+            materializations++
             if (failOpen) error("open")
             opens++
             return object : PreviewDocument<Pair<Int, Int>> {
@@ -59,6 +61,7 @@ class Wave23PdfPreviewSessionTest {
             assertEquals(1 to 1, session.read(1).image)
             assertEquals(1 to 0, session.read(0).image)
             assertEquals(1, fixture.opens)
+            assertEquals(1, fixture.materializations)
             assertEquals(2, fixture.renders)
         } finally {
             session.close()
@@ -151,6 +154,8 @@ class Wave23PdfPreviewSessionTest {
                                 permit.release()
                             }
                             assertEquals(fixture.opens, fixture.closes)
+                            assertTerminal(session, fixture)
+                            session = fresh()
                         }
                         2 -> {
                             session.close()
@@ -158,6 +163,8 @@ class Wave23PdfPreviewSessionTest {
                             fixture.failOpen = true
                             assertTrue(runCatching { session.read(0) }.isFailure)
                             fixture.failOpen = false
+                            assertTerminal(session, fixture)
+                            session = fresh()
                             assertEquals(generation to 0, session.read(0).image)
                         }
                         3 -> {
@@ -166,6 +173,8 @@ class Wave23PdfPreviewSessionTest {
                             fixture.failRender = true
                             assertTrue(runCatching { session.read(0) }.isFailure)
                             fixture.failRender = false
+                            assertTerminal(session, fixture)
+                            session = fresh()
                             assertEquals(generation to 0, session.read(0).image)
                         }
                         else -> {
@@ -241,32 +250,97 @@ class Wave23PdfPreviewSessionTest {
         }
     }
 
-    @Test fun timeoutAndOpenOrRenderErrorReleaseBeforeRetry() = runBlocking {
+    private suspend fun assertTerminal(session: PdfPreviewSession<Pair<Int, Int>>, fixture: Fixture) {
+        val materializations = fixture.materializations
+        assertTrue(session.isClosed)
+        for (page in listOf(0, 1, 19)) {
+            assertTrue(runCatching { session.read(page) }.exceptionOrNull() is IllegalStateException)
+        }
+        session.close()
+        assertEquals(materializations, fixture.materializations)
+        assertEquals(fixture.opens, fixture.closes)
+    }
+
+    @Test fun timeoutAndOpenOrRenderErrorReleaseBeforeRetry() = runTest {
         val fixture = Fixture(1)
         val permit = Semaphore(1)
-        val session = PdfPreviewSession(fixture::open, timeoutMs = 500, renderPermit = permit)
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        fun fresh() = PdfPreviewSession(fixture::open, dispatcher, 500, permit)
+        val failedOpen = fresh()
+        fixture.failOpen = true
+        assertTrue(runCatching { failedOpen.read(0) }.isFailure)
+        fixture.failOpen = false
+        assertTerminal(failedOpen, fixture)
+
+        val timedOut = fresh()
+        timedOut.read(0)
+        permit.acquire()
         try {
-            fixture.failOpen = true
-            assertTrue(runCatching { session.read(0) }.isFailure)
-            fixture.failOpen = false
-            session.read(0)
-            permit.acquire()
-            try {
-                assertEquals(1 to 0, session.read(0).image)
-                assertTrue(runCatching { session.read(19) }.exceptionOrNull() is TimeoutCancellationException)
-                assertEquals(1, fixture.closes)
-            } finally {
-                permit.release()
-            }
-            fixture.failRender = true
-            assertTrue(runCatching { session.read(19) }.isFailure)
-            assertEquals(2, fixture.closes)
-            fixture.failRender = false
-            assertEquals(1 to 19, session.read(19).image)
-            assertEquals(1 to 0, session.read(0).image)
+            assertEquals(1 to 0, timedOut.read(0).image)
+            assertTrue(runCatching { timedOut.read(19) }.exceptionOrNull() is TimeoutCancellationException)
         } finally {
-            session.close()
+            permit.release()
         }
-        assertEquals(fixture.opens, fixture.closes)
+        assertTerminal(timedOut, fixture)
+
+        val failedRender = fresh()
+        fixture.failRender = true
+        assertTrue(runCatching { failedRender.read(19) }.isFailure)
+        fixture.failRender = false
+        assertTerminal(failedRender, fixture)
+        val retry = fresh()
+        try {
+            assertEquals(1 to 19, retry.read(19).image)
+            assertEquals(1 to 0, retry.read(0).image)
+            assertEquals(4, fixture.materializations)
+        } finally {
+            retry.close()
+        }
+        assertTerminal(retry, fixture)
+    }
+
+    @Test fun navigationAfterNonInitialFailureStartsFreshAttempt() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        for (jump in listOf(false, true)) {
+            val fixture = Fixture(1)
+            val session = PdfPreviewSession(fixture::open, dispatcher)
+            var navigation = PdfPreviewPagePolicy.initial()
+            navigation = navigation.withPageCount(session.read(navigation.page).pageCount)
+            navigation = navigation.move(PdfPreviewPageAction.NEXT, session.isClosed)
+            assertEquals(0L, navigation.attempt)
+            session.read(navigation.page)
+            navigation = navigation.move(PdfPreviewPageAction.PREVIOUS, session.isClosed)
+            assertEquals(1 to 0, session.read(navigation.page).image)
+            assertEquals(1, fixture.materializations)
+            assertEquals(0L, navigation.attempt)
+
+            // An uncached non-initial page fails. Both controls must replace the dead session.
+            navigation = checkNotNull(navigation.jumpToPage("3", session.isClosed))
+            fixture.failRender = true
+            assertTrue(runCatching { session.read(navigation.page) }.isFailure)
+            fixture.failRender = false
+            assertTerminal(session, fixture)
+            assertEquals(navigation, navigation.jumpToPage("3", session.isClosed))
+            val retry = navigation.retry()
+            assertEquals(1L, retry.attempt)
+            assertEquals(navigation.page, retry.page)
+            assertEquals(navigation.pageCount, retry.pageCount)
+            val recovered = if (jump) {
+                checkNotNull(navigation.jumpToPage("4", session.isClosed))
+            } else {
+                navigation.move(PdfPreviewPageAction.NEXT, session.isClosed)
+            }
+            assertEquals(1L, recovered.attempt)
+            assertEquals(3, recovered.page)
+            assertEquals(20, recovered.pageCount)
+            val fresh = PdfPreviewSession(fixture::open, dispatcher)
+            try {
+                assertEquals(1 to 3, fresh.read(recovered.page).image)
+                assertEquals(2, fixture.materializations)
+            } finally {
+                fresh.close()
+            }
+            assertEquals(fixture.opens, fixture.closes)
+        }
     }
 }

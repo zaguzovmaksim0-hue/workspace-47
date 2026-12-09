@@ -95,10 +95,12 @@ internal class PdfPreviewSession<T>(
 ) {
     private val mutex = Mutex()
     private val store = PreviewSessionStore(open)
-    private var closed = false
+    @Volatile
+    var isClosed = false
+        private set
 
     suspend fun read(page: Int): SessionPage<T> = mutex.withLock {
-        check(!closed)
+        check(!isClosed)
         currentCoroutineContext().ensureActive()
         store.cached(page)?.let { return@withLock it }
         var preserve = false
@@ -118,7 +120,10 @@ internal class PdfPreviewSession<T>(
             preserve = true
             throw cancelled
         } finally {
-            if (!preserve) reset()
+            if (!preserve) {
+                isClosed = true
+                reset()
+            }
         }
     }
 
@@ -126,8 +131,8 @@ internal class PdfPreviewSession<T>(
 
     suspend fun close() = withContext(NonCancellable + dispatcher) {
         mutex.withLock {
-            if (!closed) {
-                closed = true
+            if (!isClosed) {
+                isClosed = true
                 store.reset()
             }
         }
