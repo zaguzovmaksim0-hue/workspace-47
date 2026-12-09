@@ -1,5 +1,6 @@
 package dev.junta.firmamobile
 
+import android.util.Log
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.WebView
@@ -44,6 +45,7 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.first
@@ -82,7 +84,11 @@ class Wave19CatalogPersistenceE2eTest {
         val directory = File(app.cacheDir, "wave19-catalog-${UUID.randomUUID()}")
         check(directory.mkdir())
         val job = SupervisorJob()
-        try {
+        withCleanup(
+            { app.catalogPreferencesStoreForTest = previousStore },
+            { closeStoreAndDeleteDirectory(job, directory) },
+            { restoreFontScale(previousScale) },
+        ) {
             val dataStore = PreferenceDataStoreFactory.create(scope = CoroutineScope(job + Dispatchers.IO)) {
                 File(directory, "catalog.preferences_pb")
             }
@@ -93,28 +99,75 @@ class Wave19CatalogPersistenceE2eTest {
             assertEquals(fontScale, shell("settings get system font_scale").trim().toFloat(), 0.01f)
             assertTrue(WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE))
             ServerSocket(0, 50, InetAddress.getByName("127.0.0.1")).use { sink ->
-                try {
+                withCleanup({ clearProxy() }) {
                     trapTraffic(sink)
                     ActivityScenario.launch(MainActivity::class.java).use { scenario ->
                         exerciseCatalog(scenario, store, fontScale)
                     }
-                } finally {
-                    clearProxy()
                 }
             }
+        }
+    }
+
+    // Run every cleanup independently, preserving the original test failure.
+    private fun withCleanup(vararg cleanup: () -> Unit, block: () -> Unit) {
+        var failure: Throwable? = null
+        try {
+            block()
+        } catch (error: Throwable) {
+            failure = error
         } finally {
-            app.catalogPreferencesStoreForTest = previousStore
-            try {
-                runBlocking { withTimeout(TIMEOUT) { job.cancelAndJoin() } }
-                check(directory.deleteRecursively())
-            } finally {
-                if (previousScale == "null") shell("settings delete system font_scale")
-                else shell("settings put system font_scale ${previousScale.toFloat()}")
-                val restored = shell("settings get system font_scale").trim()
-                if (previousScale == "null") assertEquals("null", restored)
-                else assertEquals(previousScale.toFloat(), restored.toFloat(), 0.01f)
+            cleanup.forEach { action ->
+                try {
+                    action()
+                } catch (error: Throwable) {
+                    val primary = failure
+                    if (primary == null) failure = error
+                    else if (primary !== error) primary.addSuppressed(error)
+                }
             }
         }
+        failure?.let { throw it }
+    }
+
+    private fun closeStoreAndDeleteDirectory(job: Job, directory: File) {
+        try {
+            runBlocking { withTimeout(TIMEOUT) { job.cancelAndJoin() } }
+        } catch (error: Throwable) {
+            val diagnostic = IllegalStateException(
+                "DataStore shutdown failed for ${directory.absolutePath}; " +
+                    "directory deletion deferred until owner completion",
+                error,
+            )
+            // The owner may still be writing. Completion includes all its children,
+            // so the callback never deletes a directory belonging to an active owner.
+            try {
+                job.invokeOnCompletion {
+                    runCatching { deleteStoreDirectory(directory) }.onFailure {
+                        Log.e("Wave19CatalogE2e", "Deferred DataStore directory cleanup failed", it)
+                    }
+                }
+                job.cancel()
+            } catch (fallbackError: Throwable) {
+                diagnostic.addSuppressed(fallbackError)
+            }
+            throw diagnostic
+        }
+        deleteStoreDirectory(directory)
+    }
+
+    private fun deleteStoreDirectory(directory: File) {
+        check(directory.deleteRecursively()) {
+            "Failed to delete DataStore directory ${directory.absolutePath}"
+        }
+    }
+
+    private fun restoreFontScale(previousScale: String) {
+        if (previousScale == "null") shell("settings delete system font_scale")
+        else shell("settings put system font_scale ${previousScale.toFloat()}")
+        val restored = shell("settings get system font_scale").trim()
+        if (previousScale == "null") assertEquals("null", restored)
+        else assertEquals(previousScale.toFloat(), restored.toFloat(), 0.01f)
     }
 
     private fun exerciseCatalog(
