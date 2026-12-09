@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave20_signing_connecting">Preparando la firma…</string>
+    <string name="wave20_signing_wait">Espera sin cerrar la aplicación ni cambiar de página.</string>
+    <string name="wave20_signing_receipt">Consulta el resultado en el portal y guarda el justificante si está disponible.</string>
+    <string name="wave20_signing_uncertain">Resultado sin confirmar</string>
+    <string name="wave20_signing_later">Vuelve a intentarlo más tarde solo si el portal confirma que la operación no se completó.</string>
+    <string name="wave20_signing_review">Revisa la solicitud en el portal antes de volver a firmar.</string>
+    <string name="wave20_signing_options">Consulta las alternativas de firma que ofrece el portal.</string>
+    <string name="wave20_signing_unlock">Desbloquea el certificado y comprueba el estado del trámite antes de firmar.</string>
+    <string name="wave20_signing_key">Selecciona un certificado compatible después de comprobar el trámite en el portal.</string>
+    <string name="wave20_signing_return">Vuelve al portal para consultar el estado del trámite.</string>
+    <string name="wave20_signing_check">Comprueba tu expediente o justificante en el portal antes de volver a firmar.</string>
+    <string name="wave20_signing_next_step">Siguiente paso</string>
+</resources>

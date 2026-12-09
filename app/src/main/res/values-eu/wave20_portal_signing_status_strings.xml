@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave20_signing_connecting">Sinadura prestatzen…</string>
+    <string name="wave20_signing_wait">Itxaron aplikazioa itxi edo orriz aldatu gabe.</string>
+    <string name="wave20_signing_receipt">Kontsultatu emaitza atarian eta gorde egiaztagiria, eskuragarri badago.</string>
+    <string name="wave20_signing_uncertain">Emaitza baieztatu gabe</string>
+    <string name="wave20_signing_later">Saiatu berriro geroago, atariak eragiketa osatu ez dela baieztatzen badu soilik.</string>
+    <string name="wave20_signing_review">Berrikusi eskaera atarian berriro sinatu aurretik.</string>
+    <string name="wave20_signing_options">Kontsultatu atariak eskaintzen dituen sinadura-aukerak.</string>
+    <string name="wave20_signing_unlock">Desblokeatu ziurtagiria eta egiaztatu izapidearen egoera sinatu aurretik.</string>
+    <string name="wave20_signing_key">Hautatu ziurtagiri bateragarri bat atarian izapidea egiaztatu ondoren.</string>
+    <string name="wave20_signing_return">Itzuli atarira izapidearen egoera kontsultatzeko.</string>
+    <string name="wave20_signing_check">Egiaztatu zure espedientea edo egiaztagiria atarian berriro sinatu aurretik.</string>
+    <string name="wave20_signing_next_step">Hurrengo urratsa</string>
+</resources>

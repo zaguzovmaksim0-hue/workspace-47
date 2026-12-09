@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave20_signing_connecting">Preparant la signatura…</string>
+    <string name="wave20_signing_wait">Espera sense tancar l’aplicació ni canviar de pàgina.</string>
+    <string name="wave20_signing_receipt">Consulta el resultat al portal i desa el justificant si està disponible.</string>
+    <string name="wave20_signing_uncertain">Resultat sense confirmar</string>
+    <string name="wave20_signing_later">Torna-ho a provar més tard només si el portal confirma que no s’ha completat l’operació.</string>
+    <string name="wave20_signing_review">Revisa la sol·licitud al portal abans de tornar a signar.</string>
+    <string name="wave20_signing_options">Consulta les alternatives de signatura que ofereix el portal.</string>
+    <string name="wave20_signing_unlock">Desbloqueja el certificat i comprova l’estat del tràmit abans de signar.</string>
+    <string name="wave20_signing_key">Selecciona un certificat compatible després de comprovar el tràmit al portal.</string>
+    <string name="wave20_signing_return">Torna al portal per consultar l’estat del tràmit.</string>
+    <string name="wave20_signing_check">Comprova el teu expedient o justificant al portal abans de tornar a signar.</string>
+    <string name="wave20_signing_next_step">Pas següent</string>
+</resources>

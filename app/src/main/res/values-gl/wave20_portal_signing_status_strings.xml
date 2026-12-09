@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave20_signing_connecting">Preparando a sinatura…</string>
+    <string name="wave20_signing_wait">Agarda sen pechar a aplicación nin cambiar de páxina.</string>
+    <string name="wave20_signing_receipt">Consulta o resultado no portal e garda o xustificante se está dispoñible.</string>
+    <string name="wave20_signing_uncertain">Resultado sen confirmar</string>
+    <string name="wave20_signing_later">Téntao máis tarde só se o portal confirma que a operación non se completou.</string>
+    <string name="wave20_signing_review">Revisa a solicitude no portal antes de volver asinar.</string>
+    <string name="wave20_signing_options">Consulta as alternativas de sinatura que ofrece o portal.</string>
+    <string name="wave20_signing_unlock">Desbloquea o certificado e comproba o estado do trámite antes de asinar.</string>
+    <string name="wave20_signing_key">Selecciona un certificado compatible despois de comprobar o trámite no portal.</string>
+    <string name="wave20_signing_return">Volta ao portal para consultar o estado do trámite.</string>
+    <string name="wave20_signing_check">Comproba o teu expediente ou xustificante no portal antes de volver asinar.</string>
+    <string name="wave20_signing_next_step">Seguinte paso</string>
+</resources>

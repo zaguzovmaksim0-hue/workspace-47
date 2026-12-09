@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave20_signing_connecting">Preparing the signature…</string>
+    <string name="wave20_signing_wait">Wait without closing the app or leaving the page.</string>
+    <string name="wave20_signing_receipt">Check the result on the portal and save the receipt if available.</string>
+    <string name="wave20_signing_uncertain">Result not confirmed</string>
+    <string name="wave20_signing_later">Try again later only if the portal confirms the operation was not completed.</string>
+    <string name="wave20_signing_review">Review the request on the portal before signing again.</string>
+    <string name="wave20_signing_options">Check the alternative signing options offered by the portal.</string>
+    <string name="wave20_signing_unlock">Unlock the certificate and check the procedure status before signing.</string>
+    <string name="wave20_signing_key">Select a compatible certificate after checking the procedure on the portal.</string>
+    <string name="wave20_signing_return">Return to the portal to check the procedure status.</string>
+    <string name="wave20_signing_check">Check your case or receipt on the portal before signing again.</string>
+    <string name="wave20_signing_next_step">Next step</string>
+</resources>
