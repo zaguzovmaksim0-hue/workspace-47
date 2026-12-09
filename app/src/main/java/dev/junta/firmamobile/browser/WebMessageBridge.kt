@@ -273,13 +273,14 @@ class WebMessageBridge internal constructor(
 
         val scriptHandler = runCatching {
             installBridgeScript(webView, originRules, logger) {
-                AfirmaJavascriptShim.load(
+                val script = AfirmaJavascriptShim.load(
                     webView.context,
                     miniAppletMode,
                     qaDiagnosticsEnabled,
                     flags = shimFlags,
                     staBatchOrigin = batchRuntime?.sourceOrigin ?: MelillaBatchBridgeAdapter.SOURCE_ORIGIN,
-                ).replace("window.$BRIDGE_NAME", "window.$bridgeName")
+                )
+                AfirmaJavascriptShim.forBridgeName(script, bridgeName)
             }
         }.getOrElse { failure ->
             WebViewCompat.removeWebMessageListener(webView, bridgeName)

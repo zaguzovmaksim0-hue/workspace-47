@@ -24,6 +24,36 @@ internal object CatalogTaskAliases {
         addAll(tasks("age-sepe-sede-directa", phrases = "paro|prestación|prestaciones|desempleo|subsidio|inem"))
         addAll(tasks("tgss-importass", phrases = "vida laboral|cotización|cotizaciones|importass"))
         addAll(tasks("age-mi-carpeta-ciudadana", phrases = "carpeta ciudadana|expedientes|notificaciones"))
+        addAll(
+            tasks(
+                "age-sepe-sede-directa",
+                phrases = "atur|prestació d'atur|langabezia|langabezia-prestazioa|desemprego|subsidio de desemprego",
+            ),
+        )
+        addAll(
+            tasks(
+                "age-mi-carpeta-ciudadana",
+                phrases = "notificacions|jakinarazpenak|expedients|espedienteak",
+            ),
+        )
+        addAll(
+            tasks(
+                "age-muface-sede",
+                phrases = "talonari de receptes",
+            ),
+        )
+        addAll(
+            tasks(
+                "aeat-sede",
+                phrases = "dades censals|datos censuais|zentsu-datuak",
+            ),
+        )
+        addAll(
+            tasks(
+                "age-direccion-general-del-catastro",
+                phrases = "cadastre|katastroa|discrepàncies cadastrals|discrepancias catastrais",
+            ),
+        )
     }
 
     private val byAnchor = taskIntents.groupBy { it.words.first() }

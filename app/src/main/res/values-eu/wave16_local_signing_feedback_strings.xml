@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave16_local_picker_caption">sinatu\n≤ 512 KiB</string>
+    <string name="wave16_local_limit">Tokiko sinadurarako gehieneko tamaina: 512 KiB (524 288 byte).</string>
+    <string name="wave16_local_too_large">Fitxategiak 512 KiB gainditzen ditu. Aukeratu fitxategi txikiago bat.</string>
+    <string name="wave16_local_read_failed">Ezin izan da fitxategia irakurri. Egiaztatu ireki daitekeela eta aukeratu berriro.</string>
+    <string name="wave16_local_certificate_unavailable">Ziurtagiria ez dago erabilgarri. Itxi elkarrizketa-koadro hau, desblokeatu ziurtagiria eta aukeratu fitxategia berriro.</string>
+    <string name="wave16_local_sign_failed">Ezin izan da sinadura sortu edo egiaztatu. Aukeratu fitxategia berriro eta saiatu berriz.</string>
+    <string name="wave16_local_save_failed">Ezin izan da sinadura gorde. Osatu gabeko fitxategi bat gera daiteke; aukeratu beste karpeta bat berriro saiatzean.</string>
+    <string name="wave16_local_unexpected">Ezin izan da eragiketa osatu. Itxi elkarrizketa-koadroa eta saiatu berriz.</string>
+</resources>

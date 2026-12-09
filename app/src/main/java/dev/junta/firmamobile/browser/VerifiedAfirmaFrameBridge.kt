@@ -9,8 +9,6 @@ import androidx.webkit.ScriptHandler
 import androidx.webkit.WebMessageCompat
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
-import dev.junta.firmamobile.R
-import dev.junta.firmamobile.afirma.servlet.NativeAfirmaLimits
 
 /** Offers parent-owned AutoScript iframe requests (setter or DOM insertion).
  * Every path uses the same top-frame, origin, document nonce and epoch checks. */
@@ -24,10 +22,7 @@ internal class VerifiedAfirmaFrameBridge(
         if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER) ||
             !WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)
         ) return AutoCloseable {}
-        val source = webView.context.resources.openRawResource(R.raw.afirma_frame).use {
-            it.readBytes().toString(Charsets.UTF_8)
-        }
-        val script = "(" + source + ")(" + NativeAfirmaLimits.URI_CHARS + ");"
+        val script = StaticBridgeJavascript.frame(webView.context.resources)
         return AfirmaFrameAttachment(webView, currentEpoch, isCurrent, onInvocation, onRejected).attach(script)
     }
 }

@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave17_download_network">No se pudo conectar con el servidor.</string>
+    <string name="wave17_download_server">El servidor no pudo entregar el documento.</string>
+    <string name="wave17_download_storage">No se pudo preparar la copia en el dispositivo.</string>
+    <string name="wave17_download_cancelled">La descarga se ha interrumpido.</string>
+    <string name="wave17_download_unknown">No se pudo obtener el documento.</string>
+    <string name="wave17_download_hint_network">Comprueba la conexión y vuelve al portal.</string>
+    <string name="wave17_download_hint_server">Vuelve al portal y consulta si el justificante ya está disponible.</string>
+    <string name="wave17_download_hint_auth">Vuelve al portal, identifícate de nuevo y busca el documento.</string>
+    <string name="wave17_download_hint_storage">Libera espacio en el dispositivo antes de volver al portal.</string>
+    <string name="wave17_download_hint_large">Busca una versión más pequeña del documento en el portal.</string>
+    <string name="wave17_download_hint_redirect">Vuelve al portal y busca el enlace oficial del documento.</string>
+    <string name="wave17_download_hint_expired">Vuelve al portal y busca un enlace de descarga vigente.</string>
+    <string name="wave17_download_hint_save">Libera espacio o elige otra carpeta con Guardar como. No necesitas descargarlo de nuevo.</string>
+    <string name="wave17_download_no_replay">Si enviaste una solicitud o un pago, comprueba su estado antes de repetirlo. La app no lo reenviará automáticamente.</string>
+    <string name="wave17_download_return_portal">Volver al portal</string>
+    <string name="wave17_download_expired">El enlace de descarga ya no está disponible.</string>
+    <string name="wave17_download_auth">No se pudo autorizar la descarga.</string>
+</resources>

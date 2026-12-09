@@ -5,8 +5,8 @@
     <string name="catalog_filter_all">All</string>
     <string name="catalog_filter_favorites">Favorites only</string>
     <string name="catalog_filter_recent">Recent only</string>
-    <string name="catalog_filter_favorites_empty">No matching favorites. Use the star to save sites.</string>
-    <string name="catalog_filter_recent_empty">No matching recent sites. Open one to add it.</string>
+    <string name="catalog_filter_favorites_empty">No matching favourites. Change your search or use the star to add a portal to your favourites.</string>
+    <string name="catalog_filter_recent_empty">No matching recent portals. Change your search or open a portal to add it to recent sites.</string>
     <string name="catalog_filter_reset">Show all portals</string>
     <string name="catalog_destination_host">Opens %1$s</string>
 </resources>

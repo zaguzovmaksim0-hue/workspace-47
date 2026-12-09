@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave17_batch_summary_title">Resum de les signatures</string>
+    <string name="wave17_batch_summary_completed">Signatures finalitzades segons el resultat: %1$d</string>
+    <string name="wave17_batch_summary_attention">Requereixen atenció: %1$d</string>
+    <string name="wave17_batch_summary_unknown">Resultat desconegut: %1$d</string>
+    <string name="wave17_batch_summary_caveat">Aquests estats no confirmen per si sols el desament, el lliurament ni l’acceptació administrativa.</string>
+    <string name="wave17_batch_status_ok">Signatura finalitzada segons el codi rebut; desament no confirmat.</string>
+    <string name="wave17_batch_status_unknown">Resultat desconegut; consulta els detalls rebuts.</string>
+</resources>

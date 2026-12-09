@@ -9,14 +9,14 @@
     <string name="offline_verification_cms_selected">Sinatura seleccionada</string>
     <string name="offline_verification_cms_missing">Ningunha sinatura seleccionada</string>
     <string name="offline_verification_pick_original">Seleccionar orixinal opcional</string>
-    <string name="offline_verification_original_selected">Orixinal seleccionado, aínda que estea baleiro</string>
+    <string name="offline_verification_original_selected">Ficheiro orixinal seleccionado</string>
     <string name="offline_verification_original_missing">Sen orixinal seleccionado</string>
     <string name="offline_verification_clear_original">Quitar orixinal</string>
     <string name="offline_verification_verify">Verificar</string>
     <string name="offline_verification_close">Pechar</string>
     <string name="offline_verification_cancel">Cancelar e borrar a selección</string>
     <string name="offline_verification_progress">Comprobando a integridade…</string>
-    <string name="offline_verification_cancellation_note">Cancelar descarta o resultado e borra os bytes propios ao rematar. Algúns provedores ou cálculos non se poden interromper de inmediato e poden atrasar a seguinte comprobación.</string>
+    <string name="offline_verification_cancellation_note">Ao cancelar descártase o resultado e elimínanse os datos temporais desta comprobación cando remate. Algunhas lecturas de ficheiros ou cálculos poden tardar en deterse e atrasar a seguinte comprobación.</string>
     <string name="offline_verification_verified">Integridade de sinatura comprobada. Non implica confianza nin validez do certificado.</string>
     <string name="offline_verification_signer_count">Sinaturas con integridade comprobada: %1$d</string>
     <string name="offline_verification_invalid">Integridade non comprobada: sinatura inválida, contido modificado ou orixinal incorrecto. Para PDF ou CMS con contido incluído, elimina o orixinal opcional.</string>

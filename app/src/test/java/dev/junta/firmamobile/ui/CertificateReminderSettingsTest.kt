@@ -18,11 +18,17 @@ import androidx.compose.ui.unit.height
 import androidx.compose.ui.unit.width
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.core.app.ActivityOptionsCompat
 import dev.junta.firmamobile.certificate.CertificateExpiryReminders
+import dev.junta.firmamobile.certificate.ReminderSettingsSnapshot
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runTest
 import dev.junta.firmamobile.testing.createComposeRule
 import dev.junta.firmamobile.ui.theme.JuntaFirmaTheme
 import org.junit.Assert.assertEquals
@@ -53,7 +59,9 @@ class CertificateReminderSettingsTest {
         val changes = mutableListOf<Boolean>()
         rule.setContent {
             JuntaFirmaTheme {
-                certificateReminderSettingsDialog(CertificateReminderSettingsUiState(), { changes += it }, {}, {})
+                certificateReminderSettingsDialog(
+                    CertificateReminderSettingsUiState(isLoaded = true), { changes += it }, {}, {},
+                )
             }
         }
         val toggle = rule.onNodeWithTag("certificate-reminder-toggle").assertIsOff()
@@ -69,7 +77,9 @@ class CertificateReminderSettingsTest {
     fun permissionOrPersistenceInProgressDisablesTheSwitch() {
         rule.setContent {
             JuntaFirmaTheme {
-                certificateReminderSettingsDialog(CertificateReminderSettingsUiState(busy = true), {}, {}, {})
+                certificateReminderSettingsDialog(
+                    CertificateReminderSettingsUiState(busy = true, isLoaded = true), {}, {}, {},
+                )
             }
         }
         rule.onNodeWithTag("certificate-reminder-toggle").assertIsNotEnabled()
@@ -81,7 +91,7 @@ class CertificateReminderSettingsTest {
         rule.setContent {
             JuntaFirmaTheme {
                 certificateReminderSettingsDialog(
-                    CertificateReminderSettingsUiState(blocked = true), {}, { opened++ }, {},
+                    CertificateReminderSettingsUiState(blocked = true, isLoaded = true), {}, { opened++ }, {},
                 )
             }
         }
@@ -117,11 +127,74 @@ class CertificateReminderSettingsTest {
         rule.waitForIdle()
         assertEquals(emptyList<Any?>(), requested)
         rule.onNodeWithTag("open-certificate-reminder-settings").performClick()
+        rule.waitUntil(timeoutMillis = 5_000) {
+            rule.onAllNodes(hasTestTag("certificate-reminder-toggle") and isEnabled())
+                .fetchSemanticsNodes().isNotEmpty()
+        }
         rule.onNodeWithTag("certificate-reminder-toggle").assertIsOff()
         assertEquals(emptyList<Any?>(), requested)
         rule.onNodeWithTag("certificate-reminder-toggle").performClick()
-        rule.waitForIdle()
+        rule.waitUntil(timeoutMillis = 5_000) { requested.isNotEmpty() }
+        rule.waitUntil(timeoutMillis = 5_000) {
+            rule.onAllNodes(hasTestTag("certificate-reminder-toggle") and isEnabled())
+                .fetchSemanticsNodes().isNotEmpty()
+        }
         assertEquals(listOf(Manifest.permission.POST_NOTIFICATIONS), requested)
         assertFalse(CertificateExpiryReminders(context).isEnabled())
+    }
+
+    @Test
+    fun unloadedSwitchCannotToggle() {
+        rule.setContent {
+            JuntaFirmaTheme {
+                certificateReminderSettingsDialog(CertificateReminderSettingsUiState(), { error("unloaded") }, {}, {})
+            }
+        }
+        rule.onNodeWithTag("certificate-reminder-toggle").assertIsNotEnabled()
+        rule.onNodeWithText("Cargando avisos…").assertExists()
+    }
+
+    @Test
+    fun initialStateDoesNotReadAndRefreshCannotOvertakeSave() = runTest {
+        var reads = 0
+        var enabled = false
+        val started = CompletableDeferred<Unit>()
+        val finish = CompletableDeferred<Unit>()
+        val settings = ReminderSettingsState(
+            load = { reads++; ReminderSettingsSnapshot(enabled, false, false, false) },
+            persist = {
+                started.complete(Unit)
+                finish.await()
+                enabled = it
+                ReminderSettingsSnapshot(enabled, false, false, false)
+            },
+        )
+        assertEquals(0, reads)
+        assertFalse(settings.state.isLoaded)
+        settings.loadIfNeeded()
+        assertTrue(settings.state.isLoaded)
+        assertFalse(settings.state.enabled)
+        val save = launch { settings.save(true) }
+        started.await()
+        val refresh = launch { settings.refresh() }
+        finish.complete(Unit)
+        save.join()
+        refresh.join()
+        assertTrue(settings.state.enabled)
+        assertFalse(settings.state.busy)
+        assertEquals(2, reads)
+    }
+
+    @Test
+    fun failedSaveAndDeniedPermissionArePublishedWithoutAnotherRead() = runTest {
+        val settings = ReminderSettingsState(
+            load = { error("unexpected re-read") },
+            persist = { ReminderSettingsSnapshot(false, true, false, true) },
+        )
+        settings.save(false, denied = true)
+        assertTrue(settings.state.isLoaded)
+        assertTrue(settings.state.blocked)
+        assertTrue(settings.state.failed)
+        assertFalse(settings.state.enabled)
     }
 }

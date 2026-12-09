@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave17_download_network">Could not connect to the server.</string>
+    <string name="wave17_download_server">The server could not provide the document.</string>
+    <string name="wave17_download_storage">Could not prepare the copy on this device.</string>
+    <string name="wave17_download_cancelled">The download was interrupted.</string>
+    <string name="wave17_download_unknown">Could not obtain the document.</string>
+    <string name="wave17_download_hint_network">Check your connection and return to the portal.</string>
+    <string name="wave17_download_hint_server">Return to the portal and check whether the receipt is already available.</string>
+    <string name="wave17_download_hint_auth">Return to the portal, sign in again and look for the document.</string>
+    <string name="wave17_download_hint_storage">Free up device storage before returning to the portal.</string>
+    <string name="wave17_download_hint_large">Look for a smaller version of the document on the portal.</string>
+    <string name="wave17_download_hint_redirect">Return to the portal and look for the official document link.</string>
+    <string name="wave17_download_hint_expired">Return to the portal and look for a valid download link.</string>
+    <string name="wave17_download_hint_save">Free up space or choose another folder with Save as. No new download is needed.</string>
+    <string name="wave17_download_no_replay">If you submitted an application or payment, check its status before repeating it. The app will not resubmit it automatically.</string>
+    <string name="wave17_download_return_portal">Return to the portal</string>
+    <string name="wave17_download_expired">The download link is no longer available.</string>
+    <string name="wave17_download_auth">The download could not be authorized.</string>
+</resources>

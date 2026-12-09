@@ -132,7 +132,7 @@ class SigningStatusDialogTest {
         }
         rule.onNodeWithText("Firma enviada al portal").assertIsDisplayed()
         rule.onNodeWithText(
-            "La aplicación entregó el resultado a la página. El acceso solo termina cuando el portal lo confirma.",
+            "Firma Mobile entregó el resultado a la página. Comprueba que el portal ha aceptado la operación y, si has presentado un trámite, guarda su justificante.",
         ).assertIsDisplayed()
         rule.onNodeWithText("Cerrar").performClick()
         rule.runOnIdle {

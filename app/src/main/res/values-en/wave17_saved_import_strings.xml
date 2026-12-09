@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave17_saved_import_unsupported">The file is not a supported certificate backup (.p12 or .pfx).</string>
+    <string name="wave17_saved_import_size_step">Choose a smaller backup containing only the certificate and its private key.</string>
+    <string name="wave17_saved_import_permission_step">Save a copy in a folder on your phone that you can access, then select it again.</string>
+    <string name="wave17_saved_import_other_step">Check the list of saved certificates and try the action again.</string>
+</resources>

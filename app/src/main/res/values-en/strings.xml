@@ -12,7 +12,7 @@
     <string name="certificate_status_locked_title">Protected certificate</string>
     <string name="certificate_status_locked_copy">Enter the password and choose how long to unlock it on this device.</string>
     <string name="certificate_status_unlocking_copy">The identity is being checked locally.</string>
-    <string name="certificate_status_unlocked_copy">The session closes when the chosen period ends.</string>
+    <string name="certificate_status_unlocked_copy">The certificate will lock when the chosen period ends. Your portal session may remain open.</string>
     <string name="certificate_loading">Loading certificate…</string>
     <string name="certificate_selected">Selected certificate: %1$s</string>
     <string name="certificate_password">Certificate password</string>
@@ -87,7 +87,7 @@
     <string name="browser_play_store_blocked">The attempt to open AutoFirma or Google Play was blocked.</string>
     <string name="browser_navigation_blocked">A disallowed navigation was blocked.</string>
     <string name="browser_afirma_frame_unsupported">The origin of the signing request inside an embedded frame cannot be verified. Open the procedure in the main page and try again.</string>
-    <string name="afirma_request_observed_title">Signing request intercepted</string>
+    <string name="afirma_request_observed_title">Signing request with AutoFirma</string>
     <string name="afirma_request_site">Site: %1$s</string>
     <string name="afirma_request_certificate">Certificate: %1$s</string>
     <string name="afirma_request_format">Format: %1$s</string>
@@ -112,12 +112,12 @@
     <string name="signing_in_progress_copy">Do not close the app.</string>
     <string name="signing_secure_connection_copy">Connecting securely to the signing service…</string>
     <string name="signing_service_unavailable_copy">Could not connect to the Junta signing service. Try again later.</string>
-    <string name="signing_unsupported_certificate_key_copy">This certificate uses an elliptic-curve (EC) key. For now, portals only support signing with RSA certificates.</string>
+    <string name="signing_unsupported_certificate_key_copy">This operation does not support this certificate key (EC). Choose a compatible RSA certificate and try again.</string>
     <string name="signing_network_result_uncertain_copy">We cannot confirm whether the portal received the result. Check your case or receipt on the portal before signing again.</string>
     <string name="signing_result_delivery_failed_copy">The result could not be handed to the page. We cannot confirm whether the portal received the result. Check your case or receipt on the portal before signing again.</string>
     <string name="signing_request_expired_copy">The request has expired. We cannot confirm whether the portal received the result. Check your case or receipt on the portal before signing again.</string>
     <string name="signing_completed_title">Signature sent to the portal</string>
-    <string name="signing_completed_copy">The app delivered the result to the page. Access is only complete when the portal confirms it.</string>
+    <string name="signing_completed_copy">Firma Mobile delivered the result to the page. Check that the portal accepted the operation and, if you submitted an application, keep its receipt.</string>
     <string name="signing_failed_title">Could not complete signing</string>
     <string name="signing_failed_copy">The operation could not be completed. Check the status of your procedure on the portal before signing again.</string>
     <string name="signing_closed_error_code">Code: %1$s</string>
@@ -335,7 +335,7 @@
     </plurals>
     <string name="certificate_auth_title">Protect saved unlock</string>
     <string name="certificate_auth_subtitle">Confirm with biometrics or the device PIN, pattern or password.</string>
-    <string name="certificate_auth_help">Saving and restoring the unlock requires device confirmation. If you cancel when saving, only the in-memory session is kept.</string>
+    <string name="certificate_auth_help">To save or restore the unlock, confirm your identity using biometrics or your device screen lock. If you cancel when saving, you can only use the certificate during the current session.</string>
     <string name="certificate_auth_unsupported">On Android 8–10 the unlock is not saved across app restarts. Enter the certificate password.</string>
     <string name="certificate_restore_saved">Restore saved unlock</string>
     <string name="error_catalog_full">The certificate catalogue is full. Remove a saved certificate to add another.</string>
@@ -358,7 +358,7 @@
     <string name="browser_desktop_site">Desktop site</string>
     <string name="connectivity_diagnose">Check connection</string>
     <string name="connectivity_port">Port %1$d</string>
-    <string name="connectivity_checking">Checking DNS, TCP and TLS…</string>
+    <string name="connectivity_checking">Checking whether your device can find the portal and connect securely…</string>
     <string name="connectivity_pass">✓ Passed · %1$d ms</string>
     <string name="connectivity_fail">✗ Failed · %1$d ms</string>
     <string name="connectivity_pending">— Pending</string>
@@ -367,9 +367,9 @@
     <string name="connectivity_tcp_timeout">The server did not respond in time on this port. Routing, firewall or VPN region may be involved. Try a VPN server in Spain or turn off the VPN.</string>
     <string name="connectivity_tcp_failed">The TCP connection could not be established. Check your network and firewall or try another connection.</string>
     <string name="connectivity_tls_failed">The TLS handshake did not complete securely. The server certificate may be at fault, or the portal may require a client certificate.</string>
-    <string name="connectivity_reachable">The server responded at DNS, TCP and TLS level. The issue may be with the portal or session. Return to the browser and try loading the page again.</string>
+    <string name="connectivity_reachable">The basic connection to the server works. This does not confirm that the page or service is available. Return to the browser and try again.</string>
     <string name="connectivity_cancelled">Check cancelled.</string>
     <string name="connectivity_again">Run again</string>
     <string name="connectivity_close">Close</string>
-    <string name="connectivity_scope">Direct test of one public address, without web requests or app client certificates. It may use a different route from the browser.</string>
+    <string name="connectivity_scope">This test checks the connection to a public address without opening the page or using your certificate. It may use a different route from the browser.</string>
 </resources>

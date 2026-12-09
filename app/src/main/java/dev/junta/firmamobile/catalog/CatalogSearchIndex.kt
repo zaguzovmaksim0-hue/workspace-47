@@ -38,14 +38,14 @@ internal class CatalogSearchIndex<T>(
     private val orders = ConcurrentHashMap<Int, List<Indexed<T>>>()
 
     fun find(search: String, selectedRegion: Int?, accepts: (T) -> Boolean = { true }): List<T> {
-        val tokens = normalize(search).split(catalogSearchWhitespace).filter(String::isNotEmpty)
+        val key = normalize(search).replace(catalogSearchWhitespace, " ").trim()
+        val tokens = key.split(' ').filter(String::isNotEmpty)
         val ordered = orderedRows(selectedRegion)
         val intents = CatalogTaskAliases.candidates(tokens)
-        val host = search.takeIf { '.' in it }?.trim()?.removeSuffix(".")?.lowercase(Locale.ROOT)
+        val host = key.takeIf { '.' in it }?.removeSuffix(".")
         if (intents.isEmpty() && host == null) {
             return ordered.filter { accepts(it.value) && it.matches(tokens) }.map { it.value }
         }
-        val key = tokens.joinToString(" ")
         val exact = mutableListOf<T>()
         val tasks = mutableListOf<T>()
         val other = mutableListOf<T>()
@@ -110,4 +110,9 @@ internal fun normalizeCatalogSearch(value: String): String = Normalizer.normaliz
     .replace("l·l", "ll")
     .replace("ŀl", "ll")
     .replace('’', '\'')
+    .trim()
+
+/** The same token spelling and spacing used by the index, including exact-host ranking. */
+internal fun canonicalCatalogSearch(value: String): String = normalizeCatalogSearch(value)
+    .replace(catalogSearchWhitespace, " ")
     .trim()

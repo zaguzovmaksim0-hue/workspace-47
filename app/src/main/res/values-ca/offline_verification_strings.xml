@@ -9,14 +9,14 @@
     <string name="offline_verification_cms_selected">Signatura seleccionada</string>
     <string name="offline_verification_cms_missing">Cap signatura seleccionada</string>
     <string name="offline_verification_pick_original">Seleccionar original opcional</string>
-    <string name="offline_verification_original_selected">Original seleccionat, encara que estigui buit</string>
+    <string name="offline_verification_original_selected">Fitxer original seleccionat</string>
     <string name="offline_verification_original_missing">Cap original seleccionat</string>
     <string name="offline_verification_clear_original">Treure l’original</string>
     <string name="offline_verification_verify">Verificar</string>
     <string name="offline_verification_close">Tancar</string>
     <string name="offline_verification_cancel">Cancel·lar i esborrar la selecció</string>
     <string name="offline_verification_progress">Comprovant la integritat…</string>
-    <string name="offline_verification_cancellation_note">Cancel·lar descarta el resultat i esborra els bytes propis quan acaba l’operació. Alguns proveïdors o càlculs no es poden interrompre immediatament i poden retardar la comprovació següent.</string>
+    <string name="offline_verification_cancellation_note">En cancel·lar es descarta el resultat i s’eliminen les dades temporals d’aquesta comprovació quan acabi. Algunes lectures de fitxers o càlculs poden trigar a aturar-se i retardar la comprovació següent.</string>
     <string name="offline_verification_verified">Integritat de signatura comprovada. No implica confiança ni validesa del certificat.</string>
     <string name="offline_verification_signer_count">Signatures amb integritat comprovada: %1$d</string>
     <string name="offline_verification_invalid">Integritat no comprovada: signatura invàlida, contingut modificat o original incorrecte. Per a PDF o CMS amb contingut inclòs, elimina l’original opcional.</string>

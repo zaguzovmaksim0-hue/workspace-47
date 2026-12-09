@@ -12,7 +12,7 @@
     <string name="certificate_status_locked_title">Ziurtagiri babestua</string>
     <string name="certificate_status_locked_copy">Sartu pasahitza eta aukeratu gailu honetan desblokeatuta egoteko epea.</string>
     <string name="certificate_status_unlocking_copy">Identitatea lokalean egiaztatzen ari da.</string>
-    <string name="certificate_status_unlocked_copy">Saioa hautatutako epea amaitzean ixten da.</string>
+    <string name="certificate_status_unlocked_copy">Ziurtagiria blokeatuko da hautatutako epea amaitzean. Atariko saioak irekita jarrai dezake.</string>
     <string name="certificate_loading">Ziurtagiria kargatzen…</string>
     <string name="certificate_selected">Hautatutako ziurtagiria: %1$s</string>
     <string name="certificate_password">Ziurtagiriaren pasahitza</string>
@@ -87,7 +87,7 @@
     <string name="browser_play_store_blocked">AutoFirma edo Google Play irekitzeko saiakera blokeatu da.</string>
     <string name="browser_navigation_blocked">Baimendu gabeko nabigazio bat blokeatu da.</string>
     <string name="browser_afirma_frame_unsupported">Ezin da egiaztatu marko txertatuaren barruko sinadura-eskaeraren jatorria. Ireki izapidea orri nagusian eta saiatu berriro.</string>
-    <string name="afirma_request_observed_title">Atzemandako sinadura-eskaera</string>
+    <string name="afirma_request_observed_title">AutoFirma bidezko sinadura-eskaera</string>
     <string name="afirma_request_site">Gunea: %1$s</string>
     <string name="afirma_request_certificate">Ziurtagiria: %1$s</string>
     <string name="afirma_request_format">Formatua: %1$s</string>
@@ -112,12 +112,12 @@
     <string name="signing_in_progress_copy">Ez itxi aplikazioa.</string>
     <string name="signing_secure_connection_copy">Sinadura-zerbitzuarekin modu seguruan konektatzen…</string>
     <string name="signing_service_unavailable_copy">Ezin izan da Juntaren sinadura-zerbitzuarekin konektatu. Saiatu berriro geroago.</string>
-    <string name="signing_unsupported_certificate_key_copy">Ziurtagiri honek kurba eliptikoko gako bat (EC) erabiltzen du. Oraingoz, atariek RSA ziurtagiriekin bakarrik onartzen dute sinatzea.</string>
+    <string name="signing_unsupported_certificate_key_copy">Eragiketa honek ez du ziurtagiri honen gakoa (EC) onartzen. Hautatu RSA ziurtagiri bateragarri bat eta saiatu berriro.</string>
     <string name="signing_network_result_uncertain_copy">Ezin dugu baieztatu atariak emaitza jaso duen. Egiaztatu zure espedientea edo egiaztagiria atarian berriro sinatu aurretik.</string>
     <string name="signing_result_delivery_failed_copy">Ezin izan da emaitza orrira bidali. Ezin dugu baieztatu atariak emaitza jaso duen. Egiaztatu zure espedientea edo egiaztagiria atarian berriro sinatu aurretik.</string>
     <string name="signing_request_expired_copy">Eskaera iraungi da. Ezin dugu baieztatu atariak emaitza jaso duen. Egiaztatu zure espedientea edo egiaztagiria atarian berriro sinatu aurretik.</string>
     <string name="signing_completed_title">Sinadura atarira bidali da</string>
-    <string name="signing_completed_copy">Aplikazioak emaitza orriari entregatu dio. Sarbidea atariak baieztatzen duenean soilik amaitzen da.</string>
+    <string name="signing_completed_copy">Firma Mobilek emaitza orriari entregatu dio. Egiaztatu atariak eragiketa onartu duela eta, izapide bat aurkeztu baduzu, gorde egiaztagiria.</string>
     <string name="signing_failed_title">Ezin izan da sinadura osatu</string>
     <string name="signing_failed_copy">Ezin izan da eragiketa osatu. Egiaztatu izapidearen egoera atarian berriro sinatu aurretik.</string>
     <string name="signing_closed_error_code">Kodea: %1$s</string>
@@ -335,7 +335,7 @@
     </plurals>
     <string name="certificate_auth_title">Babestu gordetako desblokeoa</string>
     <string name="certificate_auth_subtitle">Berretsi biometriarekin edo gailuaren PIN, eredu edo pasahitzarekin.</string>
-    <string name="certificate_auth_help">Desblokeoa gordetzeko eta berreskuratzeko gailuaren berrespena behar da. Gordetzean bertan behera uzten baduzu, memoriako saioa soilik gordeko da.</string>
+    <string name="certificate_auth_help">Desblokeoa gordetzeko edo berreskuratzeko, berretsi zure nortasuna biometria edo gailuko pantailaren blokeoa erabiliz. Gordetzean bertan behera uzten baduzu, uneko saioan bakarrik erabili ahal izango duzu ziurtagiria.</string>
     <string name="certificate_auth_unsupported">Android 8–10 bertsioetan desblokeoa ez da gordetzen aplikazioa berrabiaraztean. Idatzi ziurtagiriaren pasahitza.</string>
     <string name="certificate_restore_saved">Berreskuratu gordetako desblokeoa</string>
     <string name="error_catalog_full">Ziurtagirien katalogoa beteta dago. Kendu gordetako ziurtagiri bat beste bat gordetzeko.</string>
@@ -358,7 +358,7 @@
     <string name="browser_desktop_site">Mahaigaineko bertsioa</string>
     <string name="connectivity_diagnose">Diagnostikatu konexioa</string>
     <string name="connectivity_port">%1$d ataka</string>
-    <string name="connectivity_checking">DNS, TCP eta TLS egiaztatzen…</string>
+    <string name="connectivity_checking">Gailuak ataria aurkitu eta modu seguruan konekta daitekeen egiaztatzen…</string>
     <string name="connectivity_pass">✓ Ondo · %1$d ms</string>
     <string name="connectivity_fail">✗ Hutsegitea · %1$d ms</string>
     <string name="connectivity_pending">— Zain</string>
@@ -367,9 +367,9 @@
     <string name="connectivity_tcp_timeout">Zerbitzariak ez du garaiz erantzun ataka honetan. Bideratzearekin, suebakiarekin edo VPNaren eskualdearekin lotuta egon daiteke. Probatu Espainiako VPN zerbitzari batekin edo desgaitu VPNa.</string>
     <string name="connectivity_tcp_failed">Ezin izan da TCP konexioa ezarri. Egiaztatu sarea eta suebakia edo probatu beste konexio bat.</string>
     <string name="connectivity_tls_failed">TLS negoziazioa ez da modu seguruan osatu. Zerbitzariaren ziurtagiriaren arazoa izan daiteke, edo atariak bezeroaren ziurtagiria eska dezake.</string>
-    <string name="connectivity_reachable">Zerbitzariak DNS, TCP eta TLS mailetan erantzun du. Arazoa atarian edo saioan egon daiteke. Itzuli arakatzailera eta saiatu orria berriro kargatzen.</string>
+    <string name="connectivity_reachable">Zerbitzarirako oinarrizko konexioak funtzionatzen du. Horrek ez du baieztatzen orria edo izapidea erabilgarri dagoenik. Itzuli arakatzailera eta saiatu berriro.</string>
     <string name="connectivity_cancelled">Egiaztapena bertan behera utzi da.</string>
     <string name="connectivity_again">Egiaztatu berriro</string>
     <string name="connectivity_close">Itxi</string>
-    <string name="connectivity_scope">Helbide publiko baten zuzeneko proba, web eskaerarik eta aplikazioaren bezero-ziurtagiririk gabe. Arakatzailearenaz bestelako bidea erabil dezake.</string>
+    <string name="connectivity_scope">Proba honek helbide publiko baterako konexioa egiaztatzen du, orria ireki edo zure ziurtagiria erabili gabe. Arakatzailearenaz bestelako bidea erabil dezake.</string>
 </resources>

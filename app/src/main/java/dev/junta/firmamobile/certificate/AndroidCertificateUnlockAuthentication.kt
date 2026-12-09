@@ -94,7 +94,7 @@ class AndroidCertificateUnlockAuthentication private constructor(private val lau
         withTimeoutOrNull(AUTHENTICATION_TIMEOUT_MILLIS) {
             launch(activity, cipher, attempt.signal) { attempt.result.complete(it) }
             attempt.outcomeOnResumption(activity)
-        } ?: Outcome.UnexpectedFailure
+        } ?: Outcome.TemporarilyUnavailable
     }.getOrElse { failure ->
         // The OS can invalidate a key or withdraw the prompt after the capability check.
         when (failure) {
@@ -172,6 +172,9 @@ private fun launchPlatformPrompt(
             override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
                 finish(if (result.cryptoObject?.cipher === cipher) Outcome.Authenticated else Outcome.UnexpectedFailure)
             }
+            // A failed fingerprint touch leaves the system prompt open; only terminal callbacks finish.
+            override fun onAuthenticationFailed() = Unit
+
             override fun onAuthenticationError(errorCode: Int, errString: CharSequence) =
                 finish(Outcome.fromError(errorCode))
         })

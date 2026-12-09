@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave17_signer_local_checked">Integridad de la revisión comprobada localmente</string>
+    <string name="wave17_signer_local_not_verified">Integridad de la revisión no comprobada localmente</string>
+    <string name="wave17_signer_later_changes">Cambios posteriores a esta firma</string>
+    <string name="wave17_signer_expanded">Desplegado</string>
+    <string name="wave17_signer_collapsed">Plegado</string>
+</resources>

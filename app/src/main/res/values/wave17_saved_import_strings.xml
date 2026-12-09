@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave17_saved_import_unsupported">El archivo no es una copia de certificado compatible (.p12 o .pfx).</string>
+    <string name="wave17_saved_import_size_step">Elige una copia más pequeña que contenga solo el certificado y su clave privada.</string>
+    <string name="wave17_saved_import_permission_step">Guarda una copia en una carpeta del móvil a la que tengas acceso y vuelve a elegirla.</string>
+    <string name="wave17_saved_import_other_step">Comprueba la lista de certificados guardados y vuelve a intentar la acción.</string>
+</resources>

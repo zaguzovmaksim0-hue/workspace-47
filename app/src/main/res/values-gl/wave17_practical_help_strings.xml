@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave17_help_link">Axuda práctica</string>
+    <string name="wave17_help_close">Pechar</string>
+    <string name="wave17_help_identify_title">Identificarse ou asinar</string>
+    <string name="wave17_help_identify_body">Cando unha sede che pide que te identifiques co certificado, comproba quen es para darche acceso. Se che pide que asines, revisa o documento ou trámite antes de autorizar a sinatura. Entrar co certificado non significa que presentases unha solicitude.</string>
+    <string name="wave17_help_autofirma_title">AutoFirma e volta á sede</string>
+    <string name="wave17_help_autofirma_body">Se a sede inicia unha sinatura con AutoFirma, revisa a petición antes de aceptala. Ao rematar, volve á sede e comproba se o trámite se completou. Unha sinatura correcta non garante por si soa que a solicitude se rexistrase.</string>
+    <string name="wave17_help_receipts_title">Atopar xustificantes gardados</string>
+    <string name="wave17_help_receipts_body">Ao gardar un PDF ou xustificante co selector de ficheiros de Android, escolles o nome e a localización. Búscao nese cartafol coa aplicación Ficheiros; pode estar en Descargas se escolliches ese cartafol. Conserva o xustificante de rexistro coa data e o número de entrada, se os inclúe.</string>
+    <string name="wave17_help_offline_title">Verificación sen conexión</string>
+    <string name="wave17_help_offline_body">A comprobación local pode verificar a integridade dunha sinatura compatible e mostrar información do certificado. Sen conexión non confirma a revogación nin a confianza segundo as listas oficiais vixentes. Se precisas esa confirmación, consulta un servizo oficial.</string>
+    <string name="wave17_help_disclaimer">Firma Mobile é unha ferramenta local, non un organismo público. A compatibilidade e a aceptación dependen de cada sede e trámite.</string>
+</resources>

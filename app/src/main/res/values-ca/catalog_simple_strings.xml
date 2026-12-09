@@ -5,8 +5,8 @@
     <string name="catalog_filter_all">Tots</string>
     <string name="catalog_filter_favorites">Només preferits</string>
     <string name="catalog_filter_recent">Només recents</string>
-    <string name="catalog_filter_favorites_empty">Cap preferit coincideix. Utilitza l’estrella.</string>
-    <string name="catalog_filter_recent_empty">Cap recent coincideix. Obre un portal.</string>
+    <string name="catalog_filter_favorites_empty">No hi ha preferits que coincideixin. Canvia la cerca o afegeix un portal als preferits amb l’estrella.</string>
+    <string name="catalog_filter_recent_empty">No hi ha portals recents que coincideixin. Canvia la cerca o obre un portal per afegir-lo als recents.</string>
     <string name="catalog_filter_reset">Mostra tots els portals</string>
     <string name="catalog_destination_host">S’obrirà %1$s</string>
 </resources>

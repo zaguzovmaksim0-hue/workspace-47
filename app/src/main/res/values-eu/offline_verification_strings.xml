@@ -9,14 +9,14 @@
     <string name="offline_verification_cms_selected">Sinadura hautatuta</string>
     <string name="offline_verification_cms_missing">Ez da sinadurarik hautatu</string>
     <string name="offline_verification_pick_original">Aukerako jatorrizkoa hautatu</string>
-    <string name="offline_verification_original_selected">Jatorrizkoa hautatuta, hutsik egon arren</string>
+    <string name="offline_verification_original_selected">Jatorrizko fitxategia hautatuta</string>
     <string name="offline_verification_original_missing">Ez da jatorrizkorik hautatu</string>
     <string name="offline_verification_clear_original">Jatorrizkoa kendu</string>
     <string name="offline_verification_verify">Egiaztatu</string>
     <string name="offline_verification_close">Itxi</string>
     <string name="offline_verification_cancel">Utzi eta hautapena ezabatu</string>
     <string name="offline_verification_progress">Osotasuna egiaztatzen…</string>
-    <string name="offline_verification_cancellation_note">Bertan behera uzteak emaitza baztertu eta aplikazioaren byteak ezabatzen ditu eragiketa amaitzean. Hornitzaile edo kalkulu batzuk ezin dira berehala eten eta hurrengo egiaztapena atzera dezakete.</string>
+    <string name="offline_verification_cancellation_note">Bertan behera uztean, emaitza baztertzen da eta egiaztapen honetako aldi baterako datuak ezabatzen dira amaitzean. Fitxategi-irakurketa edo kalkulu batzuk gelditzeko denbora behar daiteke, eta hurrengo egiaztapena atzeratu.</string>
     <string name="offline_verification_verified">Sinaduraren osotasuna egiaztatuta. Horrek ez du ziurtagiriaren konfiantza edo baliozkotasuna bermatzen.</string>
     <string name="offline_verification_signer_count">Osotasuna egiaztatuta duten sinadurak: %1$d</string>
     <string name="offline_verification_invalid">Osotasuna ez da egiaztatu: sinadura baliogabea, aldatutako edukia edo jatorrizko okerra. PDFrako edo edukia duen CMSrako, kendu aukerako jatorrizkoa.</string>

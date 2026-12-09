@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave16_local_picker_caption">sign\n≤ 512 KiB</string>
+    <string name="wave16_local_limit">Maximum local signing file size: 512 KiB (524,288 bytes).</string>
+    <string name="wave16_local_too_large">The file exceeds 512 KiB. Choose a smaller file.</string>
+    <string name="wave16_local_read_failed">Could not read the file. Check that it opens and select it again.</string>
+    <string name="wave16_local_certificate_unavailable">The certificate is no longer available. Close this dialog, unlock the certificate and select the file again.</string>
+    <string name="wave16_local_sign_failed">Could not create or verify the signature. Select the file and try again.</string>
+    <string name="wave16_local_save_failed">Could not save the signature. An incomplete file may remain; choose another folder when trying again.</string>
+    <string name="wave16_local_unexpected">Could not complete the operation. Close the dialog and try again.</string>
+</resources>

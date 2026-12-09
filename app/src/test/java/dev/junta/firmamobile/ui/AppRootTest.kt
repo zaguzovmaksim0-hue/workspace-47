@@ -16,6 +16,11 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import android.net.Uri
 import dev.junta.firmamobile.certificate.CertificateSummary
+import dev.junta.firmamobile.certificate.CertificateRestoreFailure
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import dev.junta.firmamobile.certificate.StoredCertificateReference
 import dev.junta.firmamobile.history.InMemoryOperationJournal
 import dev.junta.firmamobile.history.LocalOutcome
@@ -37,6 +42,25 @@ import org.robolectric.annotation.SQLiteMode
 class AppRootTest {
     @get:Rule
     val rule = createComposeRule()
+
+    @Test
+    fun savedUnlockRecoveryNoteIsNeutralAndNotShownBeforeExplicitAttempt() {
+        val state = mutableStateOf(CertificateUiState.Locked(reference(), null, null))
+        rule.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale = 2f)) {
+                JuntaFirmaTheme { AppRoot(state = state.value, onRestoreSavedUnlock = {}) }
+            }
+        }
+        rule.onNodeWithTag("saved-unlock-recovery-note").assertDoesNotExist()
+        for (failure in CertificateRestoreFailure.entries) {
+            rule.runOnIdle { state.value = state.value.copy(restoreFailure = failure) }
+            rule.onNodeWithTag("saved-unlock-recovery-note").performScrollTo()
+                .assertIsDisplayed()
+                .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
+        }
+        rule.runOnIdle { state.value = state.value.copy(restoreFailure = null) }
+        rule.onNodeWithTag("saved-unlock-recovery-note").assertDoesNotExist()
+    }
 
     @Test
     fun legalInformationCanBeOpenedAndClosedWithoutCertificate() {

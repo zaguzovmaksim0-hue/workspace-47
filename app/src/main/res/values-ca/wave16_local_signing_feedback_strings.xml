@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave16_local_picker_caption">signar\n≤ 512 KiB</string>
+    <string name="wave16_local_limit">Mida màxima per a la signatura local: 512 KiB (524 288 bytes).</string>
+    <string name="wave16_local_too_large">El fitxer supera els 512 KiB. Tria un fitxer més petit.</string>
+    <string name="wave16_local_read_failed">No s’ha pogut llegir el fitxer. Comprova que es pot obrir i torna’l a triar.</string>
+    <string name="wave16_local_certificate_unavailable">El certificat ja no està disponible. Tanca aquest diàleg, desbloqueja el certificat i torna a triar el fitxer.</string>
+    <string name="wave16_local_sign_failed">No s’ha pogut crear o verificar la signatura. Torna a triar el fitxer i prova-ho de nou.</string>
+    <string name="wave16_local_save_failed">No s’ha pogut desar la signatura. Hi podria quedar un fitxer incomplet; tria una altra carpeta quan ho tornis a provar.</string>
+    <string name="wave16_local_unexpected">No s’ha pogut completar l’operació. Tanca el diàleg i prova-ho de nou.</string>
+</resources>

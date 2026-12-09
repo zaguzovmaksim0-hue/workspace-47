@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave15_afirma_unavailable">Desblokeatu gailua eta ireki eskaera berriro ataritik.</string>
+    <string name="wave15_afirma_download">Dokumentua deskargatu eta aurrera egiteko, ireki ataria Firma Mobile aplikazioan.</string>
+    <string name="wave15_afirma_certificate">Atariak eskatzen duen ziurtagiri mota ezin da aplikazio honetan hautatu. Ez da ziurtagiririk erabili.</string>
+    <string name="wave15_afirma_requirements">Aplikazio honek ezin ditu atariak eskatzen dituen baldintza guztiak egiaztatu. Ez da ezer sinatu.</string>
+    <string name="wave15_afirma_confirm">Atariak automatikoki sinatzeko eskatu du. Firma Mobile aplikazioan zuk erabakitzen duzu eskaera bakoitza sinatu ala ez.</string>
+    <string name="wave15_afirma_review_failed">Ezin izan da eskaera prestatu. Ez da ezer sinatu edo bidali. Itzuli atarira eskaera berriro irekitzeko.</string>
+</resources>

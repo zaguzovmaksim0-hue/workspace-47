@@ -6,13 +6,13 @@ import com.tom_roush.pdfbox.cos.COSName
 import com.tom_roush.pdfbox.io.MemoryUsageSetting
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.tom_roush.pdfbox.pdmodel.PDPage
-import com.tom_roush.pdfbox.pdmodel.common.PDRectangle
 import com.tom_roush.pdfbox.pdmodel.interactive.annotation.PDAnnotationWidget
 import com.tom_roush.pdfbox.pdmodel.interactive.annotation.PDAppearanceDictionary
 import com.tom_roush.pdfbox.pdmodel.interactive.digitalsignature.PDSignature
 import com.tom_roush.pdfbox.pdmodel.interactive.digitalsignature.SignatureOptions
+import java.security.cert.X509Certificate
 
-/** Fixed PDF appearance: no portal-controlled text, resources or actions. */
+/** Locally composed PDF appearance: no portal-controlled text, resources or actions. */
 internal object NativePadesVisibleWidget {
     private const val PDF_HEADER_BYTES = 5
     private const val SCRATCH_BYTES = 16L * 1024 * 1024
@@ -49,8 +49,9 @@ internal object NativePadesVisibleWidget {
         }
     }
 
+    @JvmOverloads
     fun addSignature(document: PDDocument, signature: PDSignature, options: SignatureOptions,
-        placement: NativePadesVisiblePlacement?) {
+        placement: NativePadesVisiblePlacement?, signer: X509Certificate? = null) {
         val resolved = placement?.let { geometry(document, it) }
         if (resolved != null) {
             rejectOverlap(document, resolved)
@@ -63,7 +64,7 @@ internal object NativePadesVisibleWidget {
             if (fields != null && page.cosObject.getDictionaryObject(COSName.ANNOTS) === fields) cloneAnnotations(page)
         }
         document.addSignature(signature, options)
-        if (resolved != null) attach(document, signature, resolved)
+        if (resolved != null) attach(document, signature, resolved, signer)
     }
 
     private fun cloneAnnotations(page: PDPage): COSArray {
@@ -77,12 +78,14 @@ internal object NativePadesVisibleWidget {
         return copy
     }
 
-    private fun attach(document: PDDocument, signature: PDSignature, resolved: NativePadesGeometry) {
+    private fun attach(document: PDDocument, signature: PDSignature, resolved: NativePadesGeometry,
+        signer: X509Certificate?) {
         val page = document.getPage(resolved.pageIndex)
         val widget = widget(document, signature)
         widget.rectangle = resolved.rect.pdf()
         widget.appearance = PDAppearanceDictionary().apply {
-            setNormalAppearance(NativePadesStamp.appearance(document, resolved))
+            val caption = NativePadesCaption.forSigner(signer, signature.signDate?.toInstant())
+            setNormalAppearance(NativePadesStamp.appearance(document, resolved, caption))
         }
         widget.page = page
         widget.cosObject.setInt(COSName.F, PRINT_FLAG)
@@ -99,16 +102,19 @@ internal object NativePadesVisibleWidget {
     private fun widget(document: PDDocument, signature: PDSignature): PDAnnotationWidget =
         document.signatureFields.single { it.signature.cosObject === signature.cosObject }.widgets.single()
 
-    fun matches(document: PDDocument, signature: PDSignature, placement: NativePadesVisiblePlacement?): Boolean {
+    @JvmOverloads
+    fun matches(document: PDDocument, signature: PDSignature, placement: NativePadesVisiblePlacement?,
+        signer: X509Certificate? = null): Boolean {
         val widget = widget(document, signature)
         val rectangle = widget.rectangle ?: return false
         return if (placement == null) rectangle.width == 0f && rectangle.height == 0f
         else {
             val resolved = geometry(document, placement)
+            val caption = NativePadesCaption.forSigner(signer, signature.signDate?.toInstant())
             NativePadesRect.from(rectangle) == resolved.rect &&
                 widget.page?.cosObject === document.getPage(resolved.pageIndex).cosObject &&
                 membership(document, widget) == listOf(resolved.pageIndex) &&
-                widget.cosObject.getInt(COSName.F) == PRINT_FLAG && NativePadesStamp.matches(widget, resolved)
+                widget.cosObject.getInt(COSName.F) == PRINT_FLAG && NativePadesStamp.matches(widget, resolved, caption)
         }
     }
 

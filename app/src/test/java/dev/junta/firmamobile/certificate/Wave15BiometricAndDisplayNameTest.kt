@@ -31,6 +31,7 @@ class Wave15BiometricAndDisplayNameTest {
     @Test fun promptErrorsCannotAuthorizeAndUnknownErrorsDoNotBlameTheUser() {
         val errors = mapOf(
             BiometricPrompt.BIOMETRIC_ERROR_USER_CANCELED to ResultKind.UserCancelled,
+            BiometricPrompt.BIOMETRIC_ERROR_TIMEOUT to ResultKind.TemporarilyUnavailable,
             BiometricPrompt.BIOMETRIC_ERROR_NO_BIOMETRICS to ResultKind.BiometricNotEnrolled,
             BiometricPrompt.BIOMETRIC_ERROR_NO_DEVICE_CREDENTIAL to ResultKind.BiometricNotEnrolled,
             BiometricPrompt.BIOMETRIC_ERROR_LOCKOUT to ResultKind.BiometricLockout,

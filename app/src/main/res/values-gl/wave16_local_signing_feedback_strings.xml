@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave16_local_picker_caption">asinar\n≤ 512 KiB</string>
+    <string name="wave16_local_limit">Tamaño máximo para a sinatura local: 512 KiB (524 288 bytes).</string>
+    <string name="wave16_local_too_large">O ficheiro supera os 512 KiB. Escolle un ficheiro máis pequeno.</string>
+    <string name="wave16_local_read_failed">Non se puido ler o ficheiro. Comproba que se pode abrir e vólveo escoller.</string>
+    <string name="wave16_local_certificate_unavailable">O certificado xa non está dispoñible. Pecha este diálogo, desbloquea o certificado e volve escoller o ficheiro.</string>
+    <string name="wave16_local_sign_failed">Non se puido crear ou verificar a sinatura. Volve escoller o ficheiro e téntao de novo.</string>
+    <string name="wave16_local_save_failed">Non se puido gardar a sinatura. Podería quedar un ficheiro incompleto; escolle outro cartafol ao tentalo de novo.</string>
+    <string name="wave16_local_unexpected">Non se puido completar a operación. Pecha o diálogo e téntao de novo.</string>
+</resources>

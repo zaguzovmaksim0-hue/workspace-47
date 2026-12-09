@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave17_batch_summary_title">Resumen de las firmas</string>
+    <string name="wave17_batch_summary_completed">Firmas finalizadas según el resultado: %1$d</string>
+    <string name="wave17_batch_summary_attention">Requieren atención: %1$d</string>
+    <string name="wave17_batch_summary_unknown">Resultado desconocido: %1$d</string>
+    <string name="wave17_batch_summary_caveat">Estos estados no confirman por sí solos el guardado, la entrega ni la aceptación administrativa.</string>
+    <string name="wave17_batch_status_ok">Firma finalizada según el código recibido; guardado no confirmado.</string>
+    <string name="wave17_batch_status_unknown">Resultado desconocido; consulta los detalles recibidos.</string>
+</resources>

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave16_reminder_loading">Abisuak kargatzen…</string>
+    <string name="wave16_unlock_temporarily_unavailable">Mugikorraren desblokeoa ez dago erabilgarri une honetan. Itxaron pixka bat edo erabili ziurtagiriaren pasahitza.</string>
+    <string name="wave16_unlock_expired_or_missing">Gordetako desblokeoa iraungi da edo ez dago erabilgarri. Erabili ziurtagiriaren pasahitza.</string>
+    <string name="wave16_unlock_reauthentication_required">Sartu berriro ziurtagiriaren pasahitza desblokeo berri bat gordetzeko.</string>
+    <string name="wave16_unlock_generic_failure">Ezin izan da gordetako desblokeoa berreskuratu. Saiatu berriro edo erabili ziurtagiriaren pasahitza.</string>
+</resources>

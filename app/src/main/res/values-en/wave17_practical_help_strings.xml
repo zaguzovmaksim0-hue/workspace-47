@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave17_help_link">Practical help</string>
+    <string name="wave17_help_close">Close</string>
+    <string name="wave17_help_identify_title">Identify yourself or sign</string>
+    <string name="wave17_help_identify_body">When a portal asks you to identify yourself with a certificate, it checks who you are to grant access. If it asks you to sign, review the document or procedure before authorising the signature. Logging in with a certificate does not mean you have submitted an application.</string>
+    <string name="wave17_help_autofirma_title">AutoFirma and returning to the portal</string>
+    <string name="wave17_help_autofirma_body">If the portal starts an AutoFirma signing request, review it before accepting. Afterwards, return to the portal and check whether the procedure is complete. A successful signature alone does not guarantee that your application has been registered.</string>
+    <string name="wave17_help_receipts_title">Finding saved receipts</string>
+    <string name="wave17_help_receipts_body">When saving a PDF or receipt through the Android file picker, you choose its name and location. Look in that folder using the Files app; it may be in Downloads if you chose that folder. Keep the filing receipt with its date and registration number, if included.</string>
+    <string name="wave17_help_offline_title">Offline verification</string>
+    <string name="wave17_help_offline_body">A local check can verify the integrity of a supported signature and show certificate information. Offline it cannot confirm revocation status or trust according to current official lists. If you need that confirmation, consult an official service.</string>
+    <string name="wave17_help_disclaimer">Firma Mobile is a local tool, not a government agency. Compatibility and acceptance depend on the portal and procedure.</string>
+</resources>

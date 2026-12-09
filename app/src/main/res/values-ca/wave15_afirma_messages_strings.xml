@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave15_afirma_unavailable">Desbloqueja el dispositiu i torna a obrir la sol·licitud des del portal.</string>
+    <string name="wave15_afirma_download">Per baixar el document i continuar, obre el portal a Firma Mobile.</string>
+    <string name="wave15_afirma_certificate">El portal demana un tipus de certificat que aquesta aplicació no pot seleccionar. No s’ha utilitzat cap certificat.</string>
+    <string name="wave15_afirma_requirements">Aquesta aplicació no pot comprovar totes les condicions que demana el portal. No s’ha signat res.</string>
+    <string name="wave15_afirma_confirm">El portal demana una signatura automàtica. A Firma Mobile decideixes si signes cada sol·licitud.</string>
+    <string name="wave15_afirma_review_failed">No s’ha pogut preparar la sol·licitud. No s’ha signat ni enviat res. Torna al portal per obrir-la de nou.</string>
+</resources>

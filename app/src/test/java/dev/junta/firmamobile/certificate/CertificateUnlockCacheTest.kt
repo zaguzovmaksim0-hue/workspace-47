@@ -439,6 +439,36 @@ class CertificateUnlockCacheTest {
     }
 
     @Test
+    fun restoreDependencyFailuresRetainFailClosedClassificationAndCancellation() = runTest {
+        val failures = listOf(
+            java.io.IOException("synthetic storage failure"),
+            IllegalArgumentException("synthetic malformed record"),
+            java.security.ProviderException("synthetic provider failure"),
+            Exception("synthetic unexpected collaborator failure"),
+            kotlinx.coroutines.CancellationException("synthetic cancellation"),
+        )
+        for (failure in failures) {
+            val storage = MemoryRecordStorage()
+            val wrapped = object : CertificateUnlockRecordStorage by storage {
+                override fun read(): ByteArray? = throw failure
+            }
+            val cache = cache(wrapped)
+            assertTrue(cache.store(reference, "secret".toCharArray(), now, now.plusSeconds(300), 1_000_000_000L))
+            if (failure is kotlinx.coroutines.CancellationException) {
+                val caught = runCatching { cache.restoreResult(reference, now) }.exceptionOrNull()
+                assertTrue(caught is kotlinx.coroutines.CancellationException)
+                assertTrue(storage.bytes != null)
+            } else {
+                assertEquals(
+                    CertificateRestoreResult.Unavailable(CertificateRestoreFailure.GenericFailure),
+                    cache.restoreResult(reference, now),
+                )
+                assertNull(storage.bytes)
+            }
+        }
+    }
+
+    @Test
     fun promptCancellationAcrossDispatcherHandoffZeroesRestoredPassword() = runTest {
         val storage = MemoryRecordStorage()
         val bootTime = MutableBootTimeSource()

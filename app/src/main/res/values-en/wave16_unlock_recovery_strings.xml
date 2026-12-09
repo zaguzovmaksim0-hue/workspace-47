@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave16_reminder_loading">Loading reminders…</string>
+    <string name="wave16_unlock_temporarily_unavailable">Device unlock is temporarily unavailable. Wait a moment or use the certificate password.</string>
+    <string name="wave16_unlock_expired_or_missing">The saved unlock has expired or is unavailable. Use the certificate password.</string>
+    <string name="wave16_unlock_reauthentication_required">Enter the certificate password again to save a new unlock.</string>
+    <string name="wave16_unlock_generic_failure">The saved unlock could not be restored. Try again or use the certificate password.</string>
+</resources>

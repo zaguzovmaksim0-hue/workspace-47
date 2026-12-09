@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave17_saved_import_unsupported">El fitxer no és una còpia de certificat compatible (.p12 o .pfx).</string>
+    <string name="wave17_saved_import_size_step">Tria una còpia més petita que contingui només el certificat i la seva clau privada.</string>
+    <string name="wave17_saved_import_permission_step">Desa una còpia en una carpeta del mòbil a la qual tinguis accés i torna-la a triar.</string>
+    <string name="wave17_saved_import_other_step">Comprova la llista de certificats desats i torna a provar l’acció.</string>
+</resources>
