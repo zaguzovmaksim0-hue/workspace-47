@@ -71,7 +71,21 @@ private const val SHORT_JOURNAL_ROWS = 3
 private const val MANAGEMENT_KEY = "management"
 
 @Composable
-internal fun verificationJournalContent(state: VerificationJournalState, onExport: () -> Unit, onClear: () -> Boolean) {
+internal fun verificationJournalContent(
+    state: VerificationJournalState,
+    onExport: () -> Unit,
+    onClear: () -> Boolean,
+) {
+    verificationJournalContent(state, onExport, onClear, JournalViewport.rememberViewport())
+}
+
+@Composable
+internal fun verificationJournalContent(
+    state: VerificationJournalState,
+    onExport: () -> Unit,
+    onClear: () -> Boolean,
+    viewport: JournalViewport,
+) {
     // Observe the calendar only while the journal is composed; keep relative filters selected.
     fun sampleJournalCalendar(): Pair<ZoneId, LocalDate> {
         val zone = ZoneId.systemDefault()
@@ -104,7 +118,7 @@ internal fun verificationJournalContent(state: VerificationJournalState, onExpor
         }
     }
     val (zone, today) = calendar
-    verificationJournalContent(state, zone, today, onExport, onClear)
+    viewport.render(state, zone, today, onExport, onClear)
 }
 
 @Composable
@@ -115,9 +129,7 @@ internal fun verificationJournalContent(
     onExport: () -> Unit,
     onClear: () -> Boolean,
 ) {
-    val scrollState = rememberLazyListState()
-    val viewport = rememberSaveable(saver = JournalViewport.saver(scrollState)) { JournalViewport(scrollState) }
-    viewport.render(state, zone, today, onExport, onClear)
+    JournalViewport.rememberViewport().render(state, zone, today, onExport, onClear)
 }
 
 /** Keep the selected filters and the lazy viewport together; only explicit changes request a reset. */
@@ -226,6 +238,13 @@ internal class JournalViewport(
     }
 
     companion object {
+        /** Save filters and scroll at the lifetime of the caller, not the rendered list. */
+        @Composable
+        fun rememberViewport(): JournalViewport {
+            val scrollState = rememberLazyListState()
+            return rememberSaveable(saver = saver(scrollState)) { JournalViewport(scrollState) }
+        }
+
         fun saver(scrollState: LazyListState) = listSaver<JournalViewport, String>(
             save = { listOf(it.filters.outcome.name, encodeDay(it.filters.day), it.filters.kind?.name.orEmpty()) },
             restore = {
@@ -340,8 +359,9 @@ internal class JournalClearConfirmation(private val requestedFor: VerificationJo
     }
 
     fun confirm(current: VerificationJournalState, onClear: () -> Unit) {
-        val valid = pending && current.canClear && current.snapshot === requestedFor.snapshot &&
+        val sameSnapshotAndStatus = current.snapshot === requestedFor.snapshot &&
             current.exportStatus == requestedFor.exportStatus
+        val valid = pending && current.canClear && sameSnapshotAndStatus
         cancel()
         if (valid) onClear()
     }
@@ -356,7 +376,15 @@ private fun journalScopeAndLimits() {
 
 @Composable
 private fun journalExportStatus(status: JournalExportStatus) {
-    journalExportStatusResource(status)?.let { resource ->
+    val resource = when (status) {
+        JournalExportStatus.IDLE -> null
+        JournalExportStatus.CHOOSING -> R.string.verification_journal_choosing
+        JournalExportStatus.WRITING -> R.string.verification_journal_writing
+        JournalExportStatus.EXPORTED -> R.string.verification_journal_exported
+        JournalExportStatus.CANCELLED -> R.string.verification_journal_export_cancelled
+        JournalExportStatus.FAILED -> R.string.verification_journal_export_failed
+    }
+    resource?.let {
         Text(
             stringResource(resource),
             color = JuntaMutedInk,
@@ -454,13 +482,4 @@ private fun journalLimits() {
             )
         }
     }
-}
-
-private fun journalExportStatusResource(status: JournalExportStatus): Int? = when (status) {
-    JournalExportStatus.IDLE -> null
-    JournalExportStatus.CHOOSING -> R.string.verification_journal_choosing
-    JournalExportStatus.WRITING -> R.string.verification_journal_writing
-    JournalExportStatus.EXPORTED -> R.string.verification_journal_exported
-    JournalExportStatus.CANCELLED -> R.string.verification_journal_export_cancelled
-    JournalExportStatus.FAILED -> R.string.verification_journal_export_failed
 }

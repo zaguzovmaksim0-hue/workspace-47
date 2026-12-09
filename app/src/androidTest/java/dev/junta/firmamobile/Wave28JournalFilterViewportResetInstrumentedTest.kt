@@ -4,18 +4,22 @@ import android.os.ParcelFileDescriptor
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.SaverScope
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToKey
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -30,8 +34,11 @@ import dev.junta.firmamobile.ui.history.JournalFilters
 import dev.junta.firmamobile.ui.history.JournalViewport
 import dev.junta.firmamobile.ui.history.VerificationJournalFilter
 import dev.junta.firmamobile.ui.history.VerificationJournalState
+import dev.junta.firmamobile.ui.history.verificationJournalHome
+import dev.junta.firmamobile.ui.theme.JuntaFirmaTheme
 import java.time.LocalDate
 import java.time.ZoneId
+import kotlin.math.roundToInt
 import kotlin.random.Random
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -58,6 +65,7 @@ class Wave28JournalFilterViewportResetInstrumentedTest {
                 assertEquals(scale, shell("settings get system font_scale").toFloat(), 0f)
                 awaitScale(scale)
                 exercise(scale)
+                exerciseHomeRestoration(scale)
             }
         } finally {
             shell(if (original == "null") "settings delete system font_scale"
@@ -94,7 +102,6 @@ class Wave28JournalFilterViewportResetInstrumentedTest {
             rule.runOnIdle { state.value = state.value.copy(exportStatus = JournalExportStatus.EXPORTED) }
             assertEquals(before, checks.position())
             checks.seededSequence()
-            checks.assertSavedFiltersAndPosition()
         }
     }
 
@@ -192,21 +199,115 @@ class Wave28JournalFilterViewportResetInstrumentedTest {
                 viewport.scrollState.firstVisibleItemIndex to viewport.scrollState.firstVisibleItemScrollOffset
             }
         }
+    }
 
-        fun assertSavedFiltersAndPosition() {
-            rule.runOnIdle { viewport.changeFilters(JournalFilters(kind = OperationKind.VERIFY)) }
-            scrollDeep(6)
-            val before = position()
-            rule.runOnIdle {
-                val restoredScroll = LazyListState(before.first, before.second)
-                val saver = JournalViewport.saver(restoredScroll)
-                val saved = with(saver) { SaverScope { true }.save(viewport) }
-                val restored = requireNotNull(saver.restore(requireNotNull(saved)))
-                assertEquals(viewport.filters, restored.filters)
-                assertEquals(before.first, restored.scrollState.firstVisibleItemIndex)
-                assertEquals(before.second, restored.scrollState.firstVisibleItemScrollOffset)
+    /**
+     * The real home owns the saveable state. No viewport or saved position is supplied by this test.
+     * Keep only the in-memory journal fixture across recreation, just as a configuration change
+     * can retain process-local data. Recreate while the dialog is absent to test the home registry.
+     */
+    private fun exerciseHomeRestoration(scale: Float) {
+        val journal = restorationJournal()
+        ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
+            installHome(scenario, journal, scale)
+            openJournal()
+            selectRestorationFilters()
+            assertRestorationFilters()
+            node("list").performScrollToIndex(6)
+            node("list").performSemanticsAction(SemanticsActions.ScrollBy) { scrollBy ->
+                assertTrue(scrollBy(0f, 37f))
+            }
+            val before = homePosition()
+            assertEquals(6, before.first)
+            assertTrue("Expected a nonzero intra-row offset: $before", before.second > 0)
+            node("row-41").assertIsDisplayed()
+
+            closeJournal()
+            openJournal()
+            assertRestoredHome(before)
+
+            closeJournal()
+            scenario.recreate()
+            installHome(scenario, journal, scale)
+            openJournal()
+            assertRestoredHome(before)
+        }
+    }
+
+    private fun restorationJournal(): InMemoryOperationJournal {
+        val date = today.atTime(12, 0).atZone(ZoneId.systemDefault())
+        return InMemoryOperationJournal(capacity = 64).apply {
+            repeat(16) {
+                append(OperationKind.VERIFY, LocalOutcome.COMPLETED, date.toInstant())
+                append(OperationKind.SIGN, LocalOutcome.COMPLETED, date.toInstant())
+                append(OperationKind.VERIFY, LocalOutcome.FAILED, date.toInstant())
+                append(OperationKind.VERIFY, LocalOutcome.COMPLETED, date.minusDays(1).toInstant())
             }
         }
+    }
+
+    private fun installHome(
+        scenario: ActivityScenario<ComponentActivity>,
+        journal: InMemoryOperationJournal,
+        scale: Float,
+    ) {
+        scenario.onActivity { activity ->
+            assertEquals(scale, activity.resources.configuration.fontScale, 0f)
+            activity.setContent {
+                JuntaFirmaTheme {
+                    Column { verificationJournalHome(journal) }
+                }
+            }
+        }
+        rule.waitForIdle()
+    }
+
+    private fun openJournal() {
+        rule.onNodeWithTag("open-verification-journal").assertIsDisplayed().performClick()
+        node("dialog").assertIsDisplayed()
+    }
+
+    private fun closeJournal() {
+        node("close").performClick()
+        node("dialog").assertDoesNotExist()
+    }
+
+    private fun selectRestorationFilters() {
+        node("day-selector").performScrollTo().performClick()
+        node("day-$today").performScrollTo().performClick()
+        node("kind-selector").performScrollTo().performClick()
+        node("kind-VERIFY").performScrollTo().performClick()
+        node("filter-COMPLETED").performScrollTo().performClick()
+        assertEquals(0 to 0, homePosition())
+    }
+
+    private fun assertRestoredHome(before: Pair<Int, Int>) {
+        assertEquals(before, homePosition())
+        assertRestorationFilters()
+        node("row-41").assertIsDisplayed()
+        assertEquals(before, homePosition())
+    }
+
+    private fun assertRestorationFilters() {
+        val indexForKey = node("list").fetchSemanticsNode().config[SemanticsProperties.IndexForKey]
+        rule.runOnIdle {
+            assertEquals(1, indexForKey(61L))
+            assertEquals(6, indexForKey(41L))
+            assertEquals(16, indexForKey(1L))
+            assertEquals(17, indexForKey("management"))
+            assertEquals("Kind filter", -1, indexForKey(62L))
+            assertEquals("Outcome filter", -1, indexForKey(63L))
+            assertEquals("Date filter", -1, indexForKey(64L))
+        }
+    }
+
+    private fun homePosition(): Pair<Int, Int> {
+        rule.waitForIdle()
+        val axis = node("list").fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange]
+        val position = rule.runOnIdle { axis.value() }
+        // Lazy list semantics encodes index + offset / 100000, with ample precision at index 6.
+        val index = position.toInt()
+        return index to ((position - index) * 100_000f).roundToInt()
     }
 
     private fun awaitScale(scale: Float) {
