@@ -147,14 +147,14 @@ private fun BatchResultFilters(attentionOnly: Boolean, onFilter: (Boolean) -> Un
         FilterChip(
             selected = attentionOnly,
             onClick = { onFilter(true) },
-            label = { Text(stringResource(R.string.wave20_batch_attention_filter)) },
-            modifier = Modifier.testTag("native-batch-filter-attention"),
+            label = { Text(stringResource(R.string.wave20_batch_attention_filter), Modifier.fillMaxWidth()) },
+            modifier = Modifier.fillMaxWidth().testTag("native-batch-filter-attention"),
         )
         FilterChip(
             selected = !attentionOnly,
             onClick = { onFilter(false) },
-            label = { Text(stringResource(R.string.wave20_batch_all_filter)) },
-            modifier = Modifier.testTag("native-batch-filter-all"),
+            label = { Text(stringResource(R.string.wave20_batch_all_filter), Modifier.fillMaxWidth()) },
+            modifier = Modifier.fillMaxWidth().testTag("native-batch-filter-all"),
         )
     }
 }

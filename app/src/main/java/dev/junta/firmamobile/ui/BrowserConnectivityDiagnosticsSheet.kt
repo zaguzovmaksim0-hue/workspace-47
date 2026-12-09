@@ -91,7 +91,7 @@ private fun ConnectivitySummaryBody(
     result: ConnectivityDiagnosticResult?,
 ) {
     Column(
-        modifier = Modifier.verticalScroll(rememberScrollState()),
+        modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         ConnectivitySummary(result)
@@ -109,12 +109,12 @@ private fun ConnectivitySummary(result: ConnectivityDiagnosticResult?) {
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-            Text(stringResource(R.string.connectivity_checking))
+            Text(stringResource(R.string.connectivity_checking), modifier = Modifier.weight(1f))
         }
     } else {
-        Text(stringResource(connectivityResultText(result)))
+        Text(stringResource(connectivityResultText(result)), modifier = Modifier.fillMaxWidth())
         if (result == ConnectivityDiagnosticResult.InvalidTarget) {
-            Text(stringResource(R.string.wave19_connectivity_invalid_advice))
+            Text(stringResource(R.string.wave19_connectivity_invalid_advice), modifier = Modifier.fillMaxWidth())
         }
     }
 }
@@ -149,8 +149,9 @@ private fun ConnectivityPhaseRow(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Text(stringResource(connectivityPhaseLabel(phase), phase.name), style = MaterialTheme.typography.labelLarge)
-        Text(status)
+        Text(stringResource(connectivityPhaseLabel(phase), phase.name),
+            modifier = Modifier.fillMaxWidth(), style = MaterialTheme.typography.labelLarge)
+        Text(status, modifier = Modifier.fillMaxWidth(), softWrap = true)
     }
 }
 

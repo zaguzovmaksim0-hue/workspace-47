@@ -76,6 +76,7 @@ class Wave19AfirmaSaveLayoutTest {
     @get:Rule val rule = createComposeRule()
 
     @Test fun compactReviewAndFinishedAtDoubleFontDoNotRepeatCallbacks() {
+        RuntimeEnvironment.setFontScale(2f)
         val filename = "justificante-" + "a".repeat(90) + ".pdf"
         val ledger = SavePickerLedger(mutableStateOf(null))
         val flow = NativeAfirmaSaveFlow(CoroutineScope(Dispatchers.Unconfined),
@@ -94,6 +95,7 @@ class Wave19AfirmaSaveLayoutTest {
         val pending = checkNotNull(flow.pending)
         val context = RuntimeEnvironment.getApplication()
         assertEquals(320, context.resources.configuration.screenWidthDp)
+        assertEquals(2f, context.resources.configuration.fontScale, 0.001f)
         rule.setContent {
             val density = LocalDensity.current
             CompositionLocalProvider(LocalDensity provides Density(density.density, 2f)) {

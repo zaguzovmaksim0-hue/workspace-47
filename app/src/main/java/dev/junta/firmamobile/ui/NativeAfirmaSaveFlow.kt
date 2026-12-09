@@ -365,7 +365,8 @@ internal fun NativeAfirmaSaveDialog(flow: NativeAfirmaSaveFlow, launch: (SavePic
 
 @Composable
 private fun SaveRequestSummary(pending: NativeAfirmaSaveFlow.Pending) {
-    Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(12.dp)) {
         when (pending.phase) {
             SavePhase.REVIEW -> SaveReview(pending)
             SavePhase.WORKING -> {
@@ -382,7 +383,7 @@ private fun SaveRequestSummary(pending: NativeAfirmaSaveFlow.Pending) {
 @Composable
 private fun SaveReview(pending: NativeAfirmaSaveFlow.Pending) {
     val details = pending.request.details
-    Text(stringResource(R.string.afirma_save_suggested_name, details.fileName))
+    Text(stringResource(R.string.afirma_save_suggested_name, details.fileName), Modifier.fillMaxWidth())
     Text(stringResource(R.string.wave19_save_location))
     Text(stringResource(R.string.native_afirma_source, details.sourceOrigin))
     details.destination?.let { Text(stringResource(R.string.native_afirma_destination, it)) }
@@ -407,7 +408,7 @@ private fun SaveFinished(pending: NativeAfirmaSaveFlow.Pending) {
     Text(stringResource(saveOutcomeText(pending.outcome)), Modifier.testTag("afirma-save-local-status"))
     val name = pending.selectedName
     if (pending.outcome == AfirmaSaveOutcome.SAVED && name != null) {
-        Text(stringResource(R.string.wave19_save_saved_name, name))
+        Text(stringResource(R.string.wave19_save_saved_name, name), Modifier.fillMaxWidth())
     } else if (pending.outcome != AfirmaSaveOutcome.CANCELLED || name != null) {
         SaveSelectedName(name)
     }

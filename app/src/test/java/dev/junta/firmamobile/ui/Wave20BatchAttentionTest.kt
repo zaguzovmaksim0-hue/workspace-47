@@ -134,14 +134,19 @@ class Wave20BatchAttentionTest {
     }
 
     private fun assertFullText(resource: Int, vararg args: Any) {
-        val node = rule.onNodeWithText(text(resource, *args), useUnmergedTree = true)
+        val label = text(resource, *args)
+        val node = rule.onNodeWithText(label, useUnmergedTree = true)
         node.performScrollTo().assertIsDisplayed()
         val layouts = mutableListOf<TextLayoutResult>()
         node.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { action ->
             assertTrue(action(layouts))
         }
-        assertTrue(layouts.isNotEmpty())
-        layouts.forEach { assertFalse(it.hasVisualOverflow) }
+        assertTrue("Missing text layout: $label", layouts.isNotEmpty())
+        layouts.forEach { layout ->
+            assertFalse("Clipped text: $label (size=${layout.size}, lines=${layout.lineCount})",
+                layout.hasVisualOverflow)
+            assertEquals(label, label.length, layout.getLineEnd(layout.lineCount - 1))
+        }
     }
 
     private fun text(resource: Int, vararg args: Any) =

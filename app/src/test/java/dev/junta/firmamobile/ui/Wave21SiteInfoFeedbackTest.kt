@@ -127,15 +127,19 @@ class Wave21SiteInfoFeedbackTest {
         feedback.assertTextEquals("")
         copy.performClick()
         rule.mainClock.advanceTimeBy(100)
+        feedback.assertTextEquals(copied)
+        // Dialog content is a separate Android window. Let the rule synchronize both
+        // compositions when changing the host, after the virtual-time assertions.
+        rule.mainClock.autoAdvance = true
         rule.runOnIdle { host.value = "other.example.es" }
-        rule.mainClock.advanceTimeBy(100)
+        rule.waitForIdle()
         feedback.assertTextEquals("")
         copy.assertTextEquals(label)
         rule.runOnIdle { host.value = "https://other.example.es/?private=1" }
-        rule.mainClock.advanceTimeBy(100)
+        rule.waitForIdle()
         copy.assertDoesNotExist()
         close.assertIsDisplayed().performClick()
-        rule.mainClock.advanceTimeBy(100)
+        rule.waitForIdle()
         rule.onNodeWithTag("browser-site-information").assertDoesNotExist()
         assertEquals("sede.example.es", clipboard.primaryClip!!.getItemAt(0).text.toString())
     }
