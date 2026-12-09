@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.res.Resources
 import android.net.Uri
+import android.os.Bundle
 import android.provider.MediaStore
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.LocalActivityResultRegistryOwner
@@ -312,7 +313,29 @@ class Wave20PdfJournalE2eTest {
         }
 
         override fun close() {
-            documents.forEach { resolver.delete(it, null, null) }
+            val failures = mutableListOf<Throwable>()
+            documents.forEach { uri ->
+                runCatching {
+                    if (resolver.delete(uri, null, null) == 0) {
+                        val args = Bundle().apply {
+                            putInt(MediaStore.QUERY_ARG_MATCH_PENDING, MediaStore.MATCH_INCLUDE)
+                        }
+                        checkNotNull(
+                            resolver.query(uri, arrayOf(MediaStore.MediaColumns._ID), args, null),
+                        ) { "Cannot verify cleanup of $uri" }.use { cursor ->
+                            check(!cursor.moveToFirst()) { "Temporary document still exists: $uri" }
+                        }
+                    }
+                }.onFailure { cause ->
+                    failures.add(IllegalStateException("Failed to clean up $uri", cause))
+                }
+            }
+            if (failures.isNotEmpty()) {
+                // Session.use suppresses this aggregate if the test body already failed.
+                val cleanup = IllegalStateException("Failed to clean up ${failures.size} temporary documents")
+                failures.forEach { cleanup.addSuppressed(it) }
+                throw cleanup
+            }
         }
     }
 
