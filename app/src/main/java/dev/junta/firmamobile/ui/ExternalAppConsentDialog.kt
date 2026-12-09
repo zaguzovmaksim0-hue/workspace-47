@@ -3,9 +3,15 @@ package dev.junta.firmamobile.ui
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialogDefaults
 import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ProvideTextStyle
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -13,7 +19,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.SecureFlagPolicy
 import dev.junta.firmamobile.R
@@ -25,19 +34,39 @@ internal fun ExternalAppConsentDialog(
     onOpenWeb: () -> Unit,
     onCancel: () -> Unit,
 ) {
-    AccessibleConsentDialog(
+    // One scroll owner keeps the review and every explicit action reachable even in a short window.
+    Dialog(
         onDismissRequest = onCancel,
-        modifier = Modifier.testTag("external-app-dialog"),
-        title = { Text(stringResource(R.string.external_app_title), Modifier.fillMaxWidth()) },
-        text = { ExternalHandoffBody(details) },
-        confirmButton = { ExternalHandoffActions(details, onOpenApp, onOpenWeb, onCancel) },
-        dismissButton = {},
         properties = DialogProperties(
             dismissOnBackPress = true,
             dismissOnClickOutside = true,
             securePolicy = SecureFlagPolicy.SecureOn,
         ),
-    )
+    ) {
+        Surface(
+            modifier = Modifier.widthIn(max = 560.dp).fillMaxWidth().testTag("external-app-dialog"),
+            shape = AlertDialogDefaults.shape,
+            color = AlertDialogDefaults.containerColor,
+            contentColor = AlertDialogDefaults.textContentColor,
+            tonalElevation = AlertDialogDefaults.TonalElevation,
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(24.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text(
+                    stringResource(R.string.external_app_title),
+                    modifier = Modifier.fillMaxWidth().semantics { heading() },
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = AlertDialogDefaults.titleContentColor,
+                )
+                ProvideTextStyle(MaterialTheme.typography.bodyMedium) {
+                    ExternalHandoffBody(details)
+                }
+                ExternalHandoffActions(details, onOpenApp, onOpenWeb, onCancel)
+            }
+        }
+    }
 }
 
 /** Primary action is always actionable; the unavailable app remains a disabled secondary action. */
@@ -51,7 +80,7 @@ private fun ExternalHandoffActions(
     val host = details.fallbackHost
     val closeOnly = !details.canOpenApp && host == null
     Column(
-        Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+        Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(4.dp),
         horizontalAlignment = Alignment.End,
     ) {
