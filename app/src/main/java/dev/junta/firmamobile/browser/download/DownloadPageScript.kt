@@ -7,23 +7,26 @@ package dev.junta.firmamobile.browser.download
 internal object DownloadPageScript {
     const val HANDLE = "window.__firmaMobileDownloads"
 
+    const val CHUNK_BYTES = 384 * 1024
+
     val SOURCE = """
 (function () {
   'use strict';
   try {
     if (window.top !== window || location.protocol !== 'https:' || window.__firmaMobileDownloads) return;
-    var MAX = ${DocumentDownloadPlan.MAX_BYTES}, MAX_FORM = ${FormSubmission.MAX_BODY}, AGE = 120000;
+    var MAX = ${DocumentDownloadPlan.MAX_BYTES}, MAX_FORM = ${FormSubmission.MAX_BODY}, AGE = 120000, CHUNK = ${CHUNK_BYTES};
     var blobs = new Map(), held = 0, names = new Map(), reads = new Map(), lastForm = null;
     function forget(url) {
       var blob = blobs.get(url);
-      if (blob) { held -= blob.size; blobs.delete(url); }
+      if (blob) { held -= blob instanceof Blob ? blob.size : 0; blobs.delete(url); }
     }
     var create = URL.createObjectURL;
     URL.createObjectURL = function (object) {
       var url = create.apply(this, arguments);
       try {
-        if (object instanceof Blob && object.size <= MAX) {
-          blobs.set(url, object); held += object.size;
+        if (object instanceof Blob) {
+          blobs.set(url, object.size <= MAX ? object : { tooLarge: true });
+          if (object.size <= MAX) held += object.size;
           while (blobs.size > 16 || held > 2 * MAX) forget(blobs.keys().next().value);
         }
       } catch (e) {}
@@ -73,6 +76,16 @@ internal object DownloadPageScript {
     window.addEventListener('submit', function (event) { remember(event.target, event.submitter); }, true);
     var submit = HTMLFormElement.prototype.submit;
     HTMLFormElement.prototype.submit = function () { remember(this, null); return submit.apply(this, arguments); };
+    function release(id) {
+      var state = reads.get(id);
+      if (!state) return;
+      reads.delete(id);
+      clearTimeout(state.timer);
+      state.controller.abort();
+      if (state.reader) state.reader.abort();
+      state.blob = null;
+      delete state.chunk;
+    }
     Object.defineProperty(window, '__firmaMobileDownloads', { enumerable: false, configurable: false, writable: false, value: Object.freeze({
       form: function (url) {
         var form = lastForm;
@@ -81,23 +94,19 @@ internal object DownloadPageScript {
         return JSON.stringify(form);
       },
       read: function (url, id) {
-        if (reads.size >= 2) return false;
-        var state = { state: 'pending' };
+        if (reads.size >= 2 || reads.has(id)) return false;
+        var state = { state: 'pending', next: 0, controller: new AbortController() };
         reads.set(id, state);
-        setTimeout(function () { reads.delete(id); }, 2 * AGE);
+        state.timer = setTimeout(function () { release(id); }, 2 * AGE);
         var blob = blobs.get(url);
-        var source = blob ? Promise.resolve(blob) : fetch(url).then(function (response) { return response.blob(); });
+        if (blob && blob.tooLarge) { state.state = 'too-large'; return true; }
+        var source = blob ? Promise.resolve(blob) : fetch(url, { signal: state.controller.signal })
+          .then(function (response) { return response.blob(); });
         source.then(function (value) {
+          if (reads.get(id) !== state) return;
           if (value.size > MAX) { state.state = 'too-large'; return; }
-          var reader = new FileReader();
-          reader.onload = function () {
-            var text = String(reader.result), comma = text.indexOf(',');
-            state.data = comma >= 0 ? text.substring(comma + 1) : '';
-            state.size = value.size; state.type = value.type || '';
-            state.state = 'ready';
-          };
-          reader.onerror = function () { state.state = 'error'; };
-          reader.readAsDataURL(value);
+          state.blob = value;
+          state.state = 'ready';
         }).catch(function () { state.state = 'error'; });
         return true;
       },
@@ -107,13 +116,35 @@ internal object DownloadPageScript {
         if (state.state !== 'ready') return state.state;
         var name = names.get(String(url).split('#')[0]);
         var label = name && Date.now() - name.at < AGE ? name.name : '';
-        return 'ready:' + state.size + ':' + state.data.length + ':' + encodeURIComponent(state.type) + ':' + encodeURIComponent(label);
+        return 'ready:' + state.blob.size + ':' + encodeURIComponent(state.blob.type || '') + ':' + encodeURIComponent(label);
       },
       chunk: function (id, offset, length) {
         var state = reads.get(id);
-        return state && state.state === 'ready' ? state.data.substr(offset, length) : null;
+        if (!state || state.state !== 'ready') return 'error';
+        if (!Number.isSafeInteger(offset) || offset !== state.next ||
+            length !== Math.min(CHUNK, state.blob.size - offset) || length <= 0) return 'error';
+        if (state.chunk !== undefined) {
+          var data = state.chunk;
+          delete state.chunk;
+          state.next += length;
+          return 'chunk:' + offset + ':' + length + ':' + data;
+        }
+        if (state.reader) return 'pending';
+        var reader = new FileReader();
+        state.reader = reader;
+        reader.onload = function () {
+          if (reads.get(id) !== state) return;
+          state.reader = null;
+          var text = String(reader.result), comma = text.indexOf(',');
+          if (comma < 0) { state.state = 'error'; return; }
+          state.chunk = text.substring(comma + 1);
+        };
+        reader.onerror = reader.onabort = function () { state.reader = null; state.state = 'error'; };
+        try { reader.readAsDataURL(state.blob.slice(offset, offset + length)); }
+        catch (e) { state.reader = null; state.state = 'error'; return 'error'; }
+        return 'pending';
       },
-      done: function (id) { reads.delete(id); }
+      done: release
     }) });
   } catch (e) {}
 })();

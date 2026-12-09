@@ -1,5 +1,6 @@
 package dev.junta.firmamobile.browser.download
 
+import android.content.Context
 import android.content.Intent
 import android.os.Handler
 import android.os.Looper
@@ -216,8 +217,6 @@ internal class BrowserDownloadCapture(private val view: WebView) {
         runCatching { Toast.makeText(view.context, message, duration).show() }
     }
 
-    private fun stagingDirectory() = File(view.context.cacheDir, "browser-documents").apply { mkdirs() }
-
     internal fun browserCookies(): CookieLookup = SessionThirdPartyCookies.captureNativeCookieLookup(
         (view as? TrustedJuntaWebView)?.thirdPartyCookies,
     ) { url -> runCatching { CookieManager.getInstance().getCookie(url) }.getOrNull() }
@@ -345,12 +344,10 @@ internal class BrowserDownloadCapture(private val view: WebView) {
     ) : PageRead(DownloadFailureReason.BLOB_OR_FRAME_UNAVAILABLE) {
         private val id = UUID.randomUUID().toString()
         private val quotedUrl = JSONArray(listOf(url)).toString().removeSurrounding("[", "]")
-        private val writer: ExecutorService = Executors.newSingleThreadExecutor()
-        private val digest = MessageDigest.getInstance("SHA-256")
+        private val writer = BlobWriter(view.context) {
+            main.post { if (!cancelled) fail(DownloadFailureReason.DOCUMENT_UNAVAILABLE) }
+        }
         private val deadline = System.nanoTime() + 60_000_000_000L
-        private var file: File? = null
-        private var output: java.io.OutputStream? = null
-        private var written = 0L
 
         override fun begin() {
             evaluate("$HANDLE_CHECK ? ${DownloadPageScript.HANDLE}.read($quotedUrl, '$id') : false") { started ->
@@ -358,11 +355,23 @@ internal class BrowserDownloadCapture(private val view: WebView) {
             }
         }
 
+        private fun withinDeadline(): Boolean {
+            val samePage = view.url?.substringBefore('#') == page.substringBefore('#')
+            val current = !cancelled && !closed && pending === this
+            if (current && samePage && System.nanoTime() - deadline < 0) return true
+            fail(DownloadFailureReason.DOCUMENT_UNAVAILABLE)
+            return false
+        }
+
+        private fun retry(delay: Long, action: () -> Unit) {
+            main.postAtTime({ if (!cancelled) action() }, this, android.os.SystemClock.uptimeMillis() + delay)
+        }
+
         private fun poll() {
-            if (System.nanoTime() - deadline > 0) { fail(DownloadFailureReason.DOCUMENT_UNAVAILABLE); return }
+            if (!withinDeadline()) return
             evaluate("$HANDLE_CHECK ? ${DownloadPageScript.HANDLE}.poll('$id', $quotedUrl) : 'missing'") { state ->
                 when {
-                    state == "pending" -> main.postDelayed({ if (!cancelled) poll() }, 150)
+                    state == "pending" -> retry(150, ::poll)
                     state == "too-large" -> fail(DownloadFailureReason.SIZE_LIMIT_EXCEEDED)
                     state != null && state.startsWith("ready:") -> ready(state)
                     else -> fail(unavailable)
@@ -371,96 +380,134 @@ internal class BrowserDownloadCapture(private val view: WebView) {
         }
 
         private fun ready(state: String) {
-            val parts = state.split(':')
-            val size = parts.getOrNull(1)?.toLongOrNull()?.takeIf { it >= 0 }
-            val encoded = parts.getOrNull(2)?.toIntOrNull()?.takeIf { it >= 0 }
-            val tooLarge = size != null && size > DocumentDownloadPlan.MAX_BYTES
-            if (size == null || encoded == null || tooLarge) {
-                fail(if (tooLarge) DownloadFailureReason.SIZE_LIMIT_EXCEEDED else unavailable)
+            val parts = state.split(':', limit = 4)
+            val size = parts.getOrNull(1)?.toLongOrNull()
+            if (size != null && size > DocumentDownloadPlan.MAX_BYTES) {
+                fail(DownloadFailureReason.SIZE_LIMIT_EXCEEDED)
                 return
             }
-            val type = parts.getOrNull(3)?.let { runCatching { URLDecoder.decode(it, "UTF-8") }.getOrNull() }
-                ?.takeIf { it.isNotEmpty() } ?: mimeType
-            val label = parts.getOrNull(4)?.let { runCatching { URLDecoder.decode(it, "UTF-8") }.getOrNull() }
-                ?.takeIf { it.isNotEmpty() }
-            val name = DownloadFileName.fromContentDisposition(disposition) ?: label ?: suggestedName(url, null, type)
-            try {
-                val created = StagedDocument.createFile(stagingDirectory())
-                file = created; output = created.outputStream()
-            } catch (_: Exception) { fail(DownloadFailureReason.DOCUMENT_UNAVAILABLE); return }
-            chunk(0, encoded, size, type, name)
+            if (parts.size != 4 || size == null || size <= 0) {
+                // Empty receipts cannot be presented by the existing ticket contract.
+                fail(DownloadFailureReason.DOCUMENT_UNAVAILABLE)
+                return
+            }
+            val type = decodeLabel(parts[2]) ?: mimeType
+            val name = DownloadFileName.fromContentDisposition(disposition) ?: decodeLabel(parts[3])
+                ?: suggestedName(url, null, type)
+            val metadata = BlobMetadata(size, type, name)
+            writer.submit {
+                writer.staging.open(size)
+                main.post { if (!cancelled) chunk(0, metadata) }
+            }
         }
 
-        private fun chunk(offset: Int, total: Int, size: Long, type: String?, name: String?) {
-            if (offset >= total) { complete(size, type, name); return }
-            if (System.nanoTime() - deadline > 0) { fail(DownloadFailureReason.DOCUMENT_UNAVAILABLE); return }
-            evaluate("$HANDLE_CHECK ? ${DownloadPageScript.HANDLE}.chunk('$id', $offset, $CHUNK) : null") { data ->
-                if (data.isNullOrEmpty()) { fail(unavailable); return@evaluate }
-                onWriter {
-                    val ok = try {
-                        val bytes = Base64.getDecoder().decode(data)
-                        if (written + bytes.size > size) throw IllegalStateException("Blob larger than announced")
-                        checkNotNull(output).write(bytes); digest.update(bytes); written += bytes.size
-                        true
-                    } catch (_: Exception) { false }
+        private fun chunk(offset: Long, metadata: BlobMetadata) {
+            if (!withinDeadline()) return
+            if (offset == metadata.size) {
+                writer.submit {
+                    val prepared = writer.prepare(page, metadata, userAgent)
                     main.post {
-                        if (cancelled) return@post
-                        if (ok) chunk(offset + data.length, total, size, type, name)
-                        else fail(DownloadFailureReason.DOCUMENT_UNAVAILABLE)
+                        if (!cancelled && !closed) {
+                            if (prepared == null) fail(DownloadFailureReason.DOWNLOAD_BUSY) else present(prepared)
+                        }
+                    }
+                }
+                return
+            }
+            val length = BlobChunkProtocol.length(offset, metadata.size)
+            evaluate("$HANDLE_CHECK ? ${DownloadPageScript.HANDLE}.chunk('$id', $offset, $length) : null") { data ->
+                when {
+                    data == "pending" -> retry(CHUNK_POLL_MILLIS) { chunk(offset, metadata) }
+                    data == null -> fail(unavailable)
+                    else -> writer.submit {
+                        writer.staging.append(data)
+                        main.post { if (!cancelled) chunk(offset + length, metadata) }
                     }
                 }
             }
         }
 
-        private fun complete(size: Long, type: String?, name: String?) {
-            onWriter {
-                val staged = try {
-                    checkNotNull(output).close(); output = null
-                    if (written != size) throw IllegalStateException("Blob length mismatch")
-                    StagedDocument(checkNotNull(file), written, digest.digest().joinToString("") { "%02x".format(it) })
-                } catch (_: Exception) { null }
-                main.post {
-                    if (staged != null) file = null
-                    release()
-                    when {
-                        staged == null -> fail(DownloadFailureReason.DOCUMENT_UNAVAILABLE)
-                        cancelled -> staged.close()
-                        else -> done(DocumentDownloadPlan.inline(page, staged, name, type, userAgent))
-                    }
-                }
+        private fun present(intent: Intent) {
+            if (cancelled || closed || !withinDeadline()) return
+            if (!view.isAttachedToWindow || !view.isShown || !runCatching(canRespond).getOrDefault(false)) {
+                fail(DownloadFailureReason.DOWNLOAD_BUSY)
+                return
             }
+            main.removeCallbacksAndMessages(this)
+            pending = null
+            releasePage()
+            val launch = launcher
+            val accepted = launch != null && runCatching { launch(view, intent) }.getOrDefault(false)
+            writer.stop(revoke = !accepted)
+            if (!accepted) notice(R.string.document_download_open_failed)
         }
 
-        private fun fail(reason: DownloadFailureReason) { discardFile(); release(); done(null, reason) }
-
-        override fun cancel() { super.cancel(); discardFile(); release() }
-
-        private fun discardFile() {
-            val target = file ?: return
-            file = null
-            onWriter { runCatching { output?.close() }; output = null; StagedDocument.abandon(target) }
+        private fun fail(reason: DownloadFailureReason) {
+            cancel()
+            done(null, reason)
         }
 
-        private fun release() {
-            if (writer.isShutdown) return
+        override fun cancel() {
+            if (cancelled) return
+            super.cancel()
+            writer.stop(revoke = true)
+            releasePage()
+        }
+
+        private fun releasePage() {
             runCatching { view.evaluateJavascript("$HANDLE_CHECK && ${DownloadPageScript.HANDLE}.done('$id')", null) }
-            writer.shutdown()
-        }
-
-        /** Keeps file writes ordered; after shutdown the remaining cleanup runs directly. */
-        private fun onWriter(block: () -> Unit) {
-            try { writer.execute(block) } catch (_: java.util.concurrent.RejectedExecutionException) { block() }
         }
     }
+
+    /** All staging and ticket preparation/abandonment happens on this serial executor. */
+    private class BlobWriter(private val context: Context, private val failed: () -> Unit) {
+        private val executor = Executors.newSingleThreadExecutor()
+        private val stopped = AtomicBoolean()
+        val staging by lazy { BlobChunkStaging(File(context.cacheDir, "browser-documents"), stopped) }
+        private var ticket: Intent? = null
+
+        fun submit(block: () -> Unit) {
+            if (stopped.get()) return
+            executor.execute {
+                if (!stopped.get()) runCatching(block).onFailure { failed() }
+            }
+        }
+
+        fun prepare(page: String, metadata: BlobMetadata, userAgent: String?): Intent? {
+            val staged = staging.finish()
+            val plan = runCatching {
+                DocumentDownloadPlan.inline(page, staged, metadata.name, metadata.type, userAgent)
+            }.getOrElse { staged.close(); throw it }
+            checkNotNull(plan)
+            if (stopped.get()) { plan.discard(); return null }
+            ticket = runCatching { DocumentDownloadActivity.prepare(context, plan) }
+                .getOrElse { plan.discard(); throw it }
+            if (ticket == null) plan.discard()
+            return ticket
+        }
+
+        fun stop(revoke: Boolean) {
+            if (!stopped.compareAndSet(false, true)) return
+            executor.execute {
+                staging.close()
+                if (revoke) ticket?.let(DocumentDownloadActivity::revoke)
+                ticket = null
+            }
+            executor.shutdown()
+        }
+    }
+
+    private class BlobMetadata(val size: Long, val type: String?, val name: String?)
 
     private companion object {
         fun suggestedName(url: String, disposition: String?, mimeType: String?): String? =
             DownloadFileName.fromContentDisposition(disposition)
                 ?: runCatching { URLUtil.guessFileName(url, null, mimeType) }.getOrNull()
 
+        const val CHUNK_POLL_MILLIS = 10L
         const val HANDLE_CHECK = "(typeof ${DownloadPageScript.HANDLE} === 'object')"
-        /** Base64 characters per evaluateJavascript round trip; a multiple of four. */
-        const val CHUNK = 512 * 1024
+        fun decodeLabel(value: String): String? = runCatching { URLDecoder.decode(value, "UTF-8") }
+            .getOrNull()?.takeIf { it.isNotEmpty() }
 
         /** evaluateJavascript reports a JSON value: a quoted string, null, or a literal. */
         fun jsString(value: String?): String? = runCatching {
@@ -469,5 +516,76 @@ internal class BrowserDownloadCapture(private val view: WebView) {
                 else -> decoded.toString()
             }
         }.getOrNull()
+    }
+}
+
+/** A callback is valid only for the next exact byte range of the announced Blob. */
+internal object BlobChunkProtocol {
+    fun length(offset: Long, size: Long): Int {
+        require(size in 0..DocumentDownloadPlan.MAX_BYTES && offset in 0..size)
+        return minOf(DownloadPageScript.CHUNK_BYTES.toLong(), size - offset).toInt()
+    }
+
+    private const val FIELD_COUNT = 4
+    private const val BASE64_INPUT_GROUP = 3
+    private const val BASE64_OUTPUT_GROUP = 4
+
+    fun decode(callback: String, offset: Long, size: Long): ByteArray {
+        val length = length(offset, size)
+        require(length > 0)
+        val parts = callback.split(':', limit = FIELD_COUNT)
+        require(parts.size == FIELD_COUNT && parts[0] == "chunk")
+        require(parts[1] == offset.toString() && parts[2] == length.toString())
+        val encoded = parts.last()
+        require(encoded.length == ((length + BASE64_INPUT_GROUP - 1) / BASE64_INPUT_GROUP) * BASE64_OUTPUT_GROUP)
+        val bytes = Base64.getDecoder().decode(encoded)
+        require(bytes.size == length && Base64.getEncoder().encodeToString(bytes) == encoded)
+        return bytes
+    }
+}
+
+/** Writer-confined ownership; cancellation is visible even while open/write is in flight. */
+internal class BlobChunkStaging(private val directory: File, private val stopped: AtomicBoolean) : AutoCloseable {
+    private val digest = MessageDigest.getInstance("SHA-256")
+    private var file: File? = null
+    private var output: java.io.OutputStream? = null
+    private var size = -1L
+    private var written = 0L
+
+    fun open(expected: Long) {
+        check(size == -1L && !stopped.get())
+        require(expected in 0..DocumentDownloadPlan.MAX_BYTES)
+        size = expected
+        if (!directory.isDirectory && !directory.mkdirs()) throw IOException("Staging unavailable")
+        val created = StagedDocument.createFile(directory)
+        file = created
+        output = created.outputStream().buffered()
+        check(!stopped.get())
+    }
+
+    fun append(callback: String) {
+        check(!stopped.get())
+        val bytes = BlobChunkProtocol.decode(callback, written, size)
+        checkNotNull(output).write(bytes)
+        digest.update(bytes)
+        written += bytes.size
+        check(!stopped.get())
+    }
+
+    fun finish(): StagedDocument {
+        check(!stopped.get() && written == size)
+        checkNotNull(output).close()
+        output = null
+        check(!stopped.get())
+        val staged = StagedDocument(checkNotNull(file), written, digest.digest().joinToString("") { "%02x".format(it) })
+        file = null
+        return staged
+    }
+
+    override fun close() {
+        runCatching { output?.close() }
+        output = null
+        file?.let(StagedDocument::abandon)
+        file = null
     }
 }
