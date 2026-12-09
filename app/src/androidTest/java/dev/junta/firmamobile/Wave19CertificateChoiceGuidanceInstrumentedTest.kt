@@ -38,6 +38,7 @@ import dev.junta.firmamobile.ui.CertificateUiState
 import dev.junta.firmamobile.ui.LocalCertificateEntryChoice
 import dev.junta.firmamobile.ui.Wave12CertificateChoicePresentation
 import dev.junta.firmamobile.ui.certificateEntryChooser
+import dev.junta.firmamobile.ui.effectiveHomeLocale
 import dev.junta.firmamobile.ui.labelRes
 import java.time.Instant
 import java.time.ZoneId
@@ -89,7 +90,7 @@ class Wave19CertificateChoiceGuidanceInstrumentedTest {
             show(activity.getString(R.string.wave19_choice_count, 2))
             show(activity.getString(R.string.wave19_choice_guidance))
             val rows = Wave12CertificateChoicePresentation(
-                activity.resources.configuration.locales[0], ZoneId.systemDefault(),
+                effectiveHomeLocale(activity.resources.configuration), ZoneId.systemDefault(),
             ).rows(choices, now)
             rows.forEach { row ->
                 val inside = hasAnyAncestor(hasTestTag("certificate-entry-${row.choice.number}"))
