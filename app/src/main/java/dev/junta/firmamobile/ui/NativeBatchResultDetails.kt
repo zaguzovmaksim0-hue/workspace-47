@@ -135,16 +135,20 @@ private fun BatchResultRow(index: Int, row: BatchSummaryRow) {
         modifier = Modifier.fillMaxWidth().testTag("native-batch-result-$index"),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Text(text = stringResource(R.string.native_batch_id, index + 1, entry.documentLabel))
-        Text(text = stringResource(row.status.textResource), style = MaterialTheme.typography.bodyLarge)
+        Text(text = stringResource(R.string.native_batch_id, index + 1, entry.documentLabel),
+            modifier = Modifier.fillMaxWidth())
+        Text(text = stringResource(row.status.textResource), modifier = Modifier.fillMaxWidth(),
+            style = MaterialTheme.typography.bodyLarge)
         Text(
             text = stringResource(R.string.native_batch_status, entry.statusCode),
+            modifier = Modifier.fillMaxWidth(),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         entry.description?.let { description ->
             Text(
                 text = stringResource(R.string.native_batch_description, description),
+                modifier = Modifier.fillMaxWidth(),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

@@ -33,6 +33,9 @@ import androidx.compose.ui.test.isEnabled
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.webkit.ProxyConfig
+import androidx.webkit.ProxyController
+import androidx.webkit.WebViewFeature
 import dev.junta.firmamobile.certificate.CertificateDocumentAccess
 import dev.junta.firmamobile.certificate.CertificateDocumentMetadata
 import dev.junta.firmamobile.certificate.CertificateReferenceStore
@@ -45,6 +48,8 @@ import dev.junta.firmamobile.ui.CONSENT_ARM_DELAY_MS
 import java.io.ByteArrayInputStream
 import java.io.FileInputStream
 import java.io.InputStream
+import java.net.InetAddress
+import java.net.ServerSocket
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
@@ -390,7 +395,7 @@ val strings = checkNotNull(activityContext).resources
     }
 
     @Test
-    fun inlineNativeAfirmaRequestUnlocksInTheRealBrowserAndBackgroundCancelsWithoutSending() {
+    fun inlineNativeAfirmaRequestUnlocksInTheRealBrowserAndBackgroundCancelsWithoutSending() = withLoopbackPortalTraffic {
         val uri = Uri.parse("content://dev.junta.firmamobile.tests/native-afirma-identity.p12")
         val bytes = syntheticPkcs12()
         try {
@@ -464,7 +469,7 @@ val strings = checkNotNull(activityContext).resources
                             // navigation, mTLS and error callbacks stay delegated.
                             webViewClient = PublicBrowserInstrumentedTest.LocalResponseClient(
                                 webViewClient, fixtureUrl, fixtureFinished, fixtureIntercepted,
-                                "<html><head><title>NATIVE_AFIRMA_READY</title></head><body><input value=retained-draft></body></html>",
+                                "<html><head><title>NATIVE_AFIRMA_READY</title></head><body>Local signing fixture<input value=retained-draft></body></html>",
                             )
                             loadUrl(fixtureUrl)
                         }
@@ -493,6 +498,7 @@ val strings = checkNotNull(activityContext).resources
                         throw AssertionError("Local AutoFirma fixture failed before issuing any protocol callback: " +
                             "$state;intercepted=${fixtureIntercepted.get()};finished=${fixtureFinished.get()}", failure)
                     }
+                    rule.waitForIdle()
                     val invocation = Uri.parse(
                         "afirma://sign?id=Synthetic-123&stservlet=https%3A%2F%2Fstore.synthetic.example%2Fput" +
                             "&format=CAdES&algorithm=SHA256withRSA&dat=c3ludGhldGlj",
@@ -505,15 +511,32 @@ val strings = checkNotNull(activityContext).resources
                         override fun getMethod() = "GET"
                         override fun getRequestHeaders(): MutableMap<String, String> = mutableMapOf()
                     }
-                    scenario.onActivity {
+                    scenario.onActivity { activity ->
                         val view = checkNotNull(original)
+                        assertTrue("Fixture must still own the foreground before the single request",
+                            view === findWebView(activity.window.decorView) && view.url == fixtureUrl &&
+                                view.hasWindowFocus() && view.isShown)
                         assertTrue(view.webViewClient.shouldOverrideUrlLoading(view, request))
                     }
                     // Android window callbacks and dialog composition are not synchronized by the Compose clock.
                     // Observe the original request once; never retry an AutoFirma invocation.
-                    rule.waitUntil(timeoutMillis = 10_000) {
-                        runCatching { rule.onNodeWithTag("native-afirma-unlock").assertIsDisplayed() }.isSuccess
+                    try {
+                        rule.waitUntil(timeoutMillis = 10_000) {
+                            rule.onAllNodesWithTag("native-afirma-unlock").fetchSemanticsNodes().size == 1
+                        }
+                    } catch (failure: androidx.compose.ui.test.ComposeTimeoutException) {
+                        var state = ""
+                        scenario.onActivity { activity ->
+                            val app = activity.application as JuntaFirmaApplication
+                            val view = findWebView(activity.window.decorView)
+                            state = "sameView=${view === original};focus=${view?.hasWindowFocus()};" +
+                                "title=${view?.title == "NATIVE_AFIRMA_READY"};barrier=" +
+                                "${app.clientCertPreferenceCoordinator.state.value};" +
+                                app.sanitizedLogger.snapshot().takeLast(12).joinToString(" | ")
+                        }
+                        throw AssertionError("One native request did not reach unlock: $state", failure)
                     }
+                    rule.onNodeWithTag("native-afirma-confirm").assertDoesNotExist()
                     rule.onNodeWithTag("native-afirma-unlock").assertIsDisplayed().performClick()
                     rule.onNodeWithContentDescription(strings.getString(R.string.certificate_password))
                         .performScrollTo().performSemanticsAction(SemanticsActions.SetText) { it(AnnotatedString(TEST_PASSPHRASE)) }
@@ -661,6 +684,32 @@ val strings = checkNotNull(activityContext).resources
             }
         } finally {
             bytes.fill(0)
+        }
+    }
+
+    // As in UniversalCatalogBrowserInstrumentedTest, prevent the initial live portal
+    // request from racing the locally intercepted navigation with remote redirects/errors.
+    private fun withLoopbackPortalTraffic(test: () -> Unit) {
+        assertTrue(WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE))
+        ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).use { sink ->
+            val instrumentation = InstrumentationRegistry.getInstrumentation()
+            val applied = CountDownLatch(1)
+            instrumentation.runOnMainSync {
+                ProxyController.getInstance().setProxyOverride(
+                    ProxyConfig.Builder().addProxyRule("127.0.0.1:${sink.localPort}").build(),
+                    { it.run() }, { applied.countDown() },
+                )
+            }
+            try {
+                assertTrue(applied.await(5, TimeUnit.SECONDS))
+                test()
+            } finally {
+                val cleared = CountDownLatch(1)
+                instrumentation.runOnMainSync {
+                    ProxyController.getInstance().clearProxyOverride({ it.run() }, { cleared.countDown() })
+                }
+                assertTrue(cleared.await(5, TimeUnit.SECONDS))
+            }
         }
     }
 

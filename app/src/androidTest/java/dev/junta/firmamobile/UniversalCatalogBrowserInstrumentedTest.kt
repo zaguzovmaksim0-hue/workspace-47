@@ -257,11 +257,13 @@ class UniversalCatalogBrowserInstrumentedTest {
                 }
                 // A recognized operation with an unsupported parameter reaches the native fallback.
                 offer(view, scenario, "afirma://sign?unsupportedfixture=1")
-                val refusal = strings.getString(R.string.native_afirma_unsupported)
+                // unknown_parameter has a dedicated Wave 16 explanation, not the generic fallback.
+                val refusal = strings.getString(R.string.wave16_afirma_fallback_parameters)
                 rule.waitUntil(timeoutMillis = 5_000) {
                     rule.onAllNodes(androidx.compose.ui.test.hasText(refusal)).fetchSemanticsNodes().isNotEmpty()
                 }
-                rule.onNodeWithText(refusal).assertIsDisplayed()
+                rule.onNodeWithText(refusal).performScrollTo().assertIsDisplayed()
+                rule.onNodeWithTag("native-afirma-confirm").assertDoesNotExist()
                 rule.onNodeWithText(strings.getString(R.string.native_afirma_close)).performClick()
                 assertEquals("\"undefined\"", evaluate(view, "typeof window.JuntaFirmaMobile"))
                 scenario.onActivity { assertSame(view, findWebView(it.window.decorView)) }
