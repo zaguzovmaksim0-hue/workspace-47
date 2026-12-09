@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="astra10_signing_page_range">%3$d dokumentutik, %1$d–%2$d</string>
+    <string name="astra10_signing_page_previous">Aurrekoa</string>
+    <string name="astra10_signing_page_next">Hurrengoa</string>
+</resources>

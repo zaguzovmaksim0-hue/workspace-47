@@ -223,6 +223,11 @@ class SigningConfirmationDialogTest {
             .assertTextEquals("128 documentos en el lote")
         rule.onNodeWithTag("signing-batch-documents-toggle").performScrollTo().performClick()
         rule.onNodeWithText("Documento 1 · ID: doc-1").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("Documento 128 · ID: doc-128").assertDoesNotExist()
+        repeat(15) { // Reach the 16th page of the 128-document batch.
+            rule.onNodeWithTag("signing-batch-page-next").performScrollTo().performClick()
+        }
+        rule.onNodeWithTag("signing-batch-page-next").assertIsNotEnabled()
         rule.onNodeWithText("Documento 128 · ID: doc-128").performScrollTo().assertIsDisplayed()
         rule.onNodeWithText(RAW_REFERENCE, substring = true).assertDoesNotExist()
         rule.onNodeWithText(RAW_PAYLOAD, substring = true).assertDoesNotExist()

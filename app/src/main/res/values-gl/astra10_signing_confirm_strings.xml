@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="astra10_signing_page_range">Documentos %1$d–%2$d de %3$d</string>
+    <string name="astra10_signing_page_previous">Anterior</string>
+    <string name="astra10_signing_page_next">Seguinte</string>
+</resources>
