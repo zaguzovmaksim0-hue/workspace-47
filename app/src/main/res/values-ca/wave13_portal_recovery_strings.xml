@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave13_recovery_access">Pot ser que la sessió hagi caducat o que no tinguis permís per fer aquest tràmit.</string>
+    <string name="wave13_recovery_sign_in">Torna a iniciar la sessió des de la pàgina d’inici del portal. Si ja hi has entrat, comprova si tens permís per fer aquest tràmit.</string>
+    <string name="wave13_recovery_busy">El portal no pot respondre ara mateix.</string>
+    <string name="wave13_recovery_later">Espera uns minuts abans de tornar a obrir la pàgina.</string>
+    <string name="wave13_recovery_http">El portal no ha pogut mostrar aquesta pàgina.</string>
+    <string name="wave13_recovery_find_page">Busca el tràmit des de la pàgina d’inici del portal.</string>
+    <string name="wave13_recovery_slow">La pàgina triga més del que és habitual.</string>
+    <string name="wave13_recovery_wait">Pots esperar una mica més o tornar a obrir la pàgina.</string>
+    <string name="wave13_recovery_timeout">El portal no ha respost a temps.</string>
+    <string name="wave13_recovery_connection_advice">Comprova la connexió. Quan estigui disponible, pots tornar a obrir la pàgina.</string>
+    <string name="wave13_recovery_connection">No s’ha pogut connectar amb el portal.</string>
+    <string name="wave13_recovery_check_receipt">Si estaves enviant un tràmit, comprova’n l’estat o busca el justificant al portal abans de tornar-lo a enviar.</string>
+</resources>

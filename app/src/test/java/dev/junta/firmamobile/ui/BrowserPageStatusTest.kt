@@ -71,6 +71,92 @@ class BrowserPageStatusTest {
     }
 
     @Test
+    fun liveRecoveryOffersRetryOnlyForConfirmedGetNetworkFailures() {
+        val url = "https://sede.example/"
+        fun recoveryState(status: Int?, method: String?, ticket: String?): BrowserPageStatusState {
+            val feedback = PortalErrorRecoveryPolicy.resolve(
+                status, PortalNetworkCondition.FAILED, method, ticket,
+            )
+            return BrowserPageStatusState(
+                browserError = if (status == null) BrowserErrorCode.NETWORK_ERROR else BrowserErrorCode.HTTP_ERROR,
+                recovery = feedback,
+                retryAllowed = feedback?.retryGetUrl != null,
+            )
+        }
+        val state = mutableStateOf(recoveryState(403, "GET", url))
+        val events = mutableListOf<String>()
+        showStatus(state, events)
+        rule.onNodeWithText("Puede que la sesión haya caducado", substring = true).assertIsDisplayed()
+        rule.onNodeWithContentDescription("Reintentar").assertDoesNotExist()
+        rule.runOnIdle { state.value = recoveryState(503, "GET", url) }
+        rule.onNodeWithText("El portal no puede responder por el momento.", substring = true).assertIsDisplayed()
+        rule.onNodeWithContentDescription("Reintentar").assertDoesNotExist()
+        rule.runOnIdle { state.value = recoveryState(null, "POST", url) }
+        rule.onNodeWithText("comprueba su estado", substring = true).assertIsDisplayed()
+        rule.onNodeWithContentDescription("Reintentar").assertDoesNotExist()
+        rule.runOnIdle { state.value = recoveryState(null, "GET", null) }
+        rule.onNodeWithContentDescription("Reintentar").assertDoesNotExist()
+        rule.runOnIdle { state.value = recoveryState(null, "GET", url) }
+        rule.onNodeWithContentDescription("Reintentar").performClick()
+        rule.runOnIdle { assertEquals(listOf("reload"), events) }
+    }
+
+    @Test
+    fun dedicatedClientAuthNetworkFailureOffersPortalResetWithoutGetTicket() {
+        val state = mutableStateOf(
+            BrowserPageStatusState(
+                browserError = BrowserErrorCode.NETWORK_ERROR,
+                retryAllowed = false,
+                dedicatedClientAuth = true,
+            ),
+        )
+        val events = mutableListOf<String>()
+        showStatus(state, events)
+        rule.onNodeWithContentDescription("Reintentar").performClick()
+        rule.runOnIdle {
+            assertEquals(listOf("reload"), events)
+            state.value = state.value.copy(dedicatedClientAuth = false)
+        }
+        rule.onNodeWithContentDescription("Reintentar").assertDoesNotExist()
+        rule.runOnIdle {
+            state.value = state.value.copy(
+                dedicatedClientAuth = true, browserError = BrowserErrorCode.HTTP_ERROR,
+            )
+        }
+        rule.onNodeWithContentDescription("Reintentar").assertDoesNotExist()
+    }
+
+    @Test
+    fun blankDocumentOffersPortalResetButHttpErrorsDoNotOfferImmediateRetry() {
+        val state = mutableStateOf(
+            BrowserPageStatusState(browserError = BrowserErrorCode.BLANK_DOCUMENT, retryAllowed = false),
+        )
+        val events = mutableListOf<String>()
+        showStatus(state, events)
+        rule.onNodeWithContentDescription("Reintentar").performClick()
+        rule.runOnIdle { assertEquals(listOf("reload"), events) }
+        for (status in listOf(401, 403, 429) + (500..599)) {
+            val recovery = PortalErrorRecoveryPolicy.resolve(
+                status, PortalNetworkCondition.FAILED, "GET", "https://sede.example/",
+            )
+            assertEquals(null, recovery?.retryGetUrl)
+            assertEquals(false, canReturnToPortalStart(BrowserErrorCode.HTTP_ERROR, true))
+            if (status in listOf(401, 403, 429, 500, 503, 599)) {
+                rule.runOnIdle {
+                    state.value = BrowserPageStatusState(
+                        browserError = BrowserErrorCode.HTTP_ERROR,
+                        recovery = recovery,
+                        retryAllowed = false,
+                        dedicatedClientAuth = true,
+                    )
+                }
+                rule.onNodeWithContentDescription("Reintentar").assertDoesNotExist()
+            }
+        }
+        rule.runOnIdle { assertEquals(listOf("reload"), events) }
+    }
+
+    @Test
     fun cleanupOutcomeRemovesPreviousErrorRetryAndUsesPoliteAnnouncement() {
         val state = mutableStateOf(BrowserPageStatusState(browserError = BrowserErrorCode.NETWORK_ERROR))
         val events = mutableListOf<String>()

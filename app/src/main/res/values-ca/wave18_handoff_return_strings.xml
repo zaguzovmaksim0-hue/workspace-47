@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave18_handoff_return">Després, torna a aquesta pàgina i comprova el resultat. Tornar no confirma que el tràmit hagi finalitzat.</string>
+    <string name="wave18_handoff_unavailable_web">No es pot obrir aquesta sol·licitud en una altra aplicació. Pots utilitzar l’alternativa web.</string>
+    <string name="wave18_handoff_unavailable_cancel">No es pot obrir aquesta sol·licitud en una altra aplicació. Cancel·la per tornar a la pàgina.</string>
+</resources>

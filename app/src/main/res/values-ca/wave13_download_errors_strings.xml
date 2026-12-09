@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave13_download_unknown_request">No es pot repetir la descàrrega amb seguretat. Consulta els justificants sense tornar a enviar la sol·licitud.</string>
+    <string name="wave13_download_form_unavailable">El justificant prové del formulari enviat. Busca’l als teus expedients sense tornar a enviar la sol·licitud.</string>
+    <string name="wave13_download_page_unavailable">Aquesta finestra no té accés al document. Busca el justificant als teus expedients.</string>
+    <string name="wave13_download_too_large">El document supera els 32 MiB. Descarrega’l des del portal amb el navegador del mòbil.</string>
+    <string name="wave13_download_busy">Hi ha una altra operació oberta. Acaba-la o tanca-la i torna a l’enllaç de descàrrega.</string>
+    <string name="wave13_download_invalid_address">Aquest enllaç no és una adreça de descàrrega vàlida. Obre el document des del portal.</string>
+    <string name="wave13_download_unavailable">No s’ha pogut preparar el fitxer. Busca’n una còpia als teus expedients.</string>
+</resources>

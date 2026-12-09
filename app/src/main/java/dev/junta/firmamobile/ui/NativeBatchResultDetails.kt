@@ -16,6 +16,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import dev.junta.firmamobile.R
+import dev.junta.firmamobile.afirma.servlet.AfirmaResultSummary
+import dev.junta.firmamobile.afirma.servlet.NativeBatchProtocol
 import dev.junta.firmamobile.afirma.servlet.NativeBatchReceipt
 
 internal enum class BatchOutcomeCategory { COMPLETED, ATTENTION, UNKNOWN }
@@ -59,11 +61,25 @@ private fun batchDisplayStatus(code: String): BatchDisplayStatus = when (code) {
     else -> BatchDisplayStatus.UNKNOWN
 }
 
+/** A completed item is not an acknowledgement of delivery or administrative acceptance. */
+internal fun afirmaBatchProgress(receipt: NativeBatchReceipt): AfirmaResultSummary.Batch {
+    val results = receipt.entries.map { NativeBatchProtocol.Outcome(it.documentLabel, it.statusCode) }
+    return NativeBatchProtocol.summary(results)
+}
+
+internal val AfirmaResultSummary.Batch.progressLabel: Int get() = when (positive) {
+    0 -> R.string.wave13_afirma_batch_none
+    documents -> R.string.wave13_afirma_batch_all
+    else -> R.string.wave13_afirma_batch_some
+}
+
 @Composable
 internal fun NativeBatchResultDetails(receipt: NativeBatchReceipt) {
     var expanded by remember(receipt) { mutableStateOf(false) }
     val summary = remember(receipt) { NativeBatchSummary(receipt) }
+    val progress = remember(receipt) { afirmaBatchProgress(receipt) }
     Column(modifier = Modifier.fillMaxWidth()) {
+        Text(stringResource(progress.progressLabel, progress.positive, progress.documents))
         BatchSummaryCounts(summary)
         TextButton(
             onClick = { expanded = !expanded },

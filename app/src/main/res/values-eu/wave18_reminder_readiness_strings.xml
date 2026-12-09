@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave18_reminder_no_metadata">Abisuak iraungitze-data duen ziurtagiri bat gordetzean programatuko dira.</string>
+    <string name="wave18_reminder_unreadable">Ezin izan da ziurtagiriaren edo abisuen informazioa irakurri. Ezin da hurrengo data baieztatu.</string>
+    <string name="wave18_reminder_next_date">Hurrengo abisuaren aurreikusitako data: %1$s. Androidek abisua atzeratu dezake eta ez du entrega bermatzen.</string>
+    <string name="wave18_reminder_no_window">Ez dago abisurik zain: ziurtagiria iraungi da edo ez da abisu-aldirik geratzen.</string>
+    <string name="wave18_reminder_due_pending">Abisu-aldia dagoeneko aktibo dago. Abisua bidaltzeke dago, eta Androidek atzeratu edo ez bidali dezake.</string>
+</resources>

@@ -1,5 +1,9 @@
 package dev.junta.firmamobile.ui.history
 
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -18,6 +22,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -27,6 +32,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -35,6 +41,10 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import dev.junta.firmamobile.R
 import dev.junta.firmamobile.history.LocalOutcome
 import dev.junta.firmamobile.ui.JuntaFieldShape
@@ -42,6 +52,7 @@ import dev.junta.firmamobile.ui.theme.JuntaHairline
 import dev.junta.firmamobile.ui.theme.JuntaInk
 import dev.junta.firmamobile.ui.theme.JuntaMutedInk
 import dev.junta.firmamobile.ui.theme.JuntaTeal
+import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
@@ -50,25 +61,67 @@ private const val SHORT_JOURNAL_ROWS = 3
 
 @Composable
 internal fun verificationJournalContent(state: VerificationJournalState, onExport: () -> Unit, onClear: () -> Boolean) {
-    var filter by remember { mutableStateOf(VerificationJournalFilter.ALL) }
-    val zone = ZoneId.systemDefault()
-    val list = remember(state.snapshot, filter, zone) { presentJournalList(state.snapshot, filter, zone) }
+    // Observe the calendar only while the journal is composed; keep relative filters selected.
+    fun sampleJournalCalendar(): Pair<ZoneId, LocalDate> {
+        val zone = ZoneId.systemDefault()
+        return zone to LocalDate.now(zone)
+    }
+
+    val context = LocalContext.current
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    var calendar by remember { mutableStateOf(sampleJournalCalendar()) }
+    DisposableEffect(context, lifecycle) {
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) {
+                calendar = sampleJournalCalendar()
+            }
+        }
+        val actions = IntentFilter().apply {
+            addAction(Intent.ACTION_DATE_CHANGED)
+            addAction(Intent.ACTION_TIMEZONE_CHANGED)
+            addAction(Intent.ACTION_TIME_CHANGED)
+        }
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) calendar = sampleJournalCalendar()
+        }
+        ContextCompat.registerReceiver(context, receiver, actions, ContextCompat.RECEIVER_NOT_EXPORTED)
+        lifecycle.addObserver(observer)
+        calendar = sampleJournalCalendar()
+        onDispose {
+            lifecycle.removeObserver(observer)
+            context.unregisterReceiver(receiver)
+        }
+    }
+    val (zone, today) = calendar
+    verificationJournalContent(state, zone, today, onExport, onClear)
+}
+
+@Composable
+internal fun verificationJournalContent(
+    state: VerificationJournalState,
+    zone: ZoneId,
+    today: LocalDate,
+    onExport: () -> Unit,
+    onClear: () -> Boolean,
+) {
+    var filters by remember { mutableStateOf(JournalFilters()) }
+    val dates = remember(state.snapshot, zone) { journalAvailableDates(state.snapshot, zone) }
+    val list = remember(state.snapshot, filters, zone, today) {
+        presentJournalList(state.snapshot, filters.outcome, zone, filters.day, today)
+    }
     LazyColumn(
         modifier = Modifier.fillMaxWidth().heightIn(max = 480.dp).testTag("verification-journal-list"),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         item(key = "controls", contentType = "controls") {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                journalFilters(filter, list.counts) { filter = it }
+                journalDaySelector(filters.day, dates) { filters = filters.copy(day = it) }
+                journalFilters(filters.outcome, list.counts) { filters = filters.copy(outcome = it) }
                 journalCount(list.view)
                 journalFilteredScope(list.view)
-                journalManagement(state, onExport) { if (onClear()) filter = VerificationJournalFilter.ALL }
+                journalManagement(state, onExport) { if (onClear()) filters = JournalFilters() }
                 journalScopeAndLimits()
-                if (list.rows.isEmpty()) {
-                    val message = if (list.view.isJournalEmpty) R.string.verification_journal_empty
-                        else R.string.verification_journal_filter_empty
-                    Text(stringResource(message), color = JuntaMutedInk, style = MaterialTheme.typography.bodyMedium)
-                }
+                journalEmptyState(list.view, filters.day) { filters = JournalFilters() }
                 // Keep a short summary together for accessibility traversal. Never eagerly compose a long journal.
                 if (list.rows.size <= SHORT_JOURNAL_ROWS) {
                     list.rows.forEach { row -> key(row.entry.sequence) { journalRow(row) } }

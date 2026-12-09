@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave15_desktop_reload_title">Cambiar o modo de escritorio?</string>
+    <string name="wave15_desktop_reload_message">A páxina volverá cargarse. Poderían perderse os datos do formulario que non gardases.</string>
+    <string name="wave15_afirma_prepare_title">Non se puido preparar a sinatura</string>
+    <string name="wave15_afirma_prepare_retry">Volve ao trámite no portal e téntao de novo.</string>
+</resources>

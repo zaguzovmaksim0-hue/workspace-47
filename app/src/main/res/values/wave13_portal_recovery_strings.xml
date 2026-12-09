@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave13_recovery_access">Puede que la sesión haya caducado o que no tengas permiso para este trámite.</string>
+    <string name="wave13_recovery_sign_in">Entra de nuevo desde la página de inicio del portal. Si ya has entrado, comprueba si tienes permiso para este trámite.</string>
+    <string name="wave13_recovery_busy">El portal no puede responder por el momento.</string>
+    <string name="wave13_recovery_later">Espera unos minutos antes de volver a abrir la página.</string>
+    <string name="wave13_recovery_http">El portal no ha podido mostrar esta página.</string>
+    <string name="wave13_recovery_find_page">Busca el trámite desde la página de inicio del portal.</string>
+    <string name="wave13_recovery_slow">La página está tardando más de lo habitual.</string>
+    <string name="wave13_recovery_wait">Puedes esperar un poco más o volver a abrir la página.</string>
+    <string name="wave13_recovery_timeout">El portal no ha respondido a tiempo.</string>
+    <string name="wave13_recovery_connection_advice">Comprueba tu conexión. Cuando esté disponible, puedes volver a abrir la página.</string>
+    <string name="wave13_recovery_connection">No se ha podido conectar con el portal.</string>
+    <string name="wave13_recovery_check_receipt">Si estabas enviando un trámite, comprueba su estado o busca el justificante en el portal antes de volver a enviarlo.</string>
+</resources>

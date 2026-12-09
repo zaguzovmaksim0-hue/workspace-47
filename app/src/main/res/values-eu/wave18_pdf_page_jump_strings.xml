@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pdf_preview_jump_open">Joan orrira</string>
+    <string name="pdf_preview_jump_number">Orri-zenbakia</string>
+    <string name="pdf_preview_jump_invalid">Idatzi 1 eta %1$d arteko zenbaki oso bat.</string>
+    <string name="pdf_preview_jump_go">Joan</string>
+    <string name="pdf_preview_jump_cancel">Utzi</string>
+</resources>

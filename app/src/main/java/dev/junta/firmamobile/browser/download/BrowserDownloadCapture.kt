@@ -13,7 +13,10 @@ import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import dev.junta.firmamobile.R
 import dev.junta.firmamobile.browser.PublicBrowserAddress
+import dev.junta.firmamobile.browser.SessionThirdPartyCookies
+import dev.junta.firmamobile.browser.TrustedJuntaWebView
 import java.io.File
+import java.io.IOException
 import java.net.URLDecoder
 import java.security.MessageDigest
 import java.util.Base64
@@ -97,10 +100,13 @@ internal class BrowserDownloadCapture(private val view: WebView) {
         }
     }
     fun clear() { invalidatePopup(); evidence.clear(); pending?.cancel(); pending = null }
-    fun close() {
+    fun close(rendererGone: Boolean = false) {
         closed = true; clear(); launcher = null; canRespond = { false }; clientIdentity = { _, _ -> null }
-        runCatching { pageScript?.remove() }; pageScript = null
-        view.setDownloadListener(null)
+        if (!rendererGone) {
+            runCatching { pageScript?.remove() }
+            view.setDownloadListener(null)
+        }
+        pageScript = null
     }
 
     internal fun offer(url: String?, userAgent: String?, disposition: String?, mimeType: String?, length: Long): Boolean =
@@ -109,8 +115,8 @@ internal class BrowserDownloadCapture(private val view: WebView) {
     private fun offerDownload(url: String?, userAgent: String?, disposition: String?, mimeType: String?, length: Long): Boolean {
         if (launcher == null || closed || !view.isAttachedToWindow) return false
         return when {
-            isDownloadBusy() -> { notice(R.string.document_download_busy); false }
-            url == null -> false
+            isDownloadBusy() -> reject(DownloadFailureReason.DOWNLOAD_BUSY)
+            url == null -> reject(DownloadFailureReason.INVALID_ADDRESS)
             else -> offerFromPage(url, userAgent, disposition, mimeType, length)
         }
     }
@@ -127,7 +133,7 @@ internal class BrowserDownloadCapture(private val view: WebView) {
         val pageUrl = view.url
         if (pageUrl != null && pageUrl.substringBefore('#') != "about:blank") invalidatePopup()
         val source = resolveBrowserDownloadSource(pageUrl, evidence.methodOf(raw)) { consumePopup(raw) }
-            ?: run { notice(R.string.document_download_unsupported); return false }
+            ?: return reject(unavailableDownloadSource(raw))
         // Popup provenance proves only GET and the exact origin, not a TLS grant.
         // identityFor still consults this child view's own independently authorized provider.
         val page = source.page
@@ -136,17 +142,21 @@ internal class BrowserDownloadCapture(private val view: WebView) {
             BrowserDownloadRoute.DATA -> start(DataRead(page, raw, disposition, mimeType, userAgent))
             BrowserDownloadRoute.BLOB -> start(BlobRead(page, raw, disposition, mimeType, userAgent))
             BrowserDownloadRoute.POST -> start(FormRead(page, raw, guessedName(), mimeType, length, userAgent))
-            BrowserDownloadRoute.UNSUPPORTED -> { notice(R.string.document_download_unsupported); false }
-            BrowserDownloadRoute.GET -> deliver(DocumentDownloadPlan.create(page, raw, guessedName(), mimeType, length,
-                userAgent, cookiesFor(source, raw), null, identityFor(raw, "GET")))
+            BrowserDownloadRoute.UNSUPPORTED -> reject(rejectedNetworkDownload(raw, source.method, length))
+            BrowserDownloadRoute.GET -> DocumentDownloadPlan.create(page, raw, guessedName(), mimeType, length,
+                userAgent, cookiesFor(source, raw), null, identityFor(raw, "GET"))?.let(::deliver)
+                ?: reject(rejectedNetworkDownload(raw, source.method, length))
         }
     }
 
-    private fun cookiesFor(source: BrowserDownloadSource, target: String): CookieLookup? = when {
-        !source.fromPopup -> browserCookies
-        !source.allowsBrowserCookiesAt(target) -> null
-        else -> CookieLookup { url ->
-            if (source.allowsBrowserCookiesAt(url)) browserCookies.cookieFor(url) else null
+    private fun cookiesFor(source: BrowserDownloadSource, target: String): CookieLookup? {
+        val lookup = browserCookies()
+        return when {
+            !source.fromPopup -> lookup
+            !source.allowsBrowserCookiesAt(target) -> null
+            else -> CookieLookup { url ->
+                if (source.allowsBrowserCookiesAt(url)) lookup.cookieFor(url) else null
+            }
         }
     }
 
@@ -159,13 +169,13 @@ internal class BrowserDownloadCapture(private val view: WebView) {
         notice(R.string.document_download_preparing, Toast.LENGTH_SHORT)
         // A renderer that disappears may never answer evaluateJavascript.
         main.postAtTime({
-            if (pending === read) { read.cancel(); finish(read, null, R.string.document_download_failed) }
+            if (pending === read) { read.cancel(); finish(read, null, read.unavailable) }
         }, read, android.os.SystemClock.uptimeMillis() + 75_000L)
         read.begin()
         return true
     }
 
-    private fun finish(read: PageRead, plan: DocumentDownloadPlan?, failure: Int?) {
+    private fun finish(read: PageRead, plan: DocumentDownloadPlan?, failure: DownloadFailureReason) {
         main.removeCallbacksAndMessages(read)
         if (pending !== read) { plan?.discard(); return }
         pending = null
@@ -173,25 +183,33 @@ internal class BrowserDownloadCapture(private val view: WebView) {
             closed -> plan?.discard()
             plan != null -> {
                 if (!view.isAttachedToWindow || !view.isShown || !runCatching(canRespond).getOrDefault(false)) {
-                    plan.discard(); notice(R.string.document_download_busy)
+                    plan.discard(); reject(DownloadFailureReason.DOWNLOAD_BUSY)
                 } else deliver(plan)
             }
-            failure != null -> notice(failure)
+            else -> reject(failure)
         }
     }
 
-    private fun deliver(plan: DocumentDownloadPlan?): Boolean {
+    private fun deliver(plan: DocumentDownloadPlan): Boolean {
         val launch = launcher
-        if (plan == null || launch == null || closed) {
-            plan?.discard()
-            if (!closed) notice(R.string.document_download_unsupported)
-            return false
+        return when {
+            launch == null || closed -> { plan.discard(); false }
+            !plan.canPresent() -> { plan.discard(); reject(DownloadFailureReason.DOCUMENT_UNAVAILABLE) }
+            else -> launchDownload(plan, launch)
         }
+    }
+
+    private fun launchDownload(plan: DocumentDownloadPlan, launch: (WebView, Intent) -> Boolean): Boolean {
         val intent = DocumentDownloadActivity.prepare(view.context, plan)
-            ?: run { plan.discard(); notice(R.string.document_download_busy); return false }
+            ?: run { plan.discard(); return reject(DownloadFailureReason.DOWNLOAD_BUSY) }
         val accepted = runCatching { launch(view, intent) }.getOrDefault(false)
         if (!accepted) { DocumentDownloadActivity.revoke(intent); notice(R.string.document_download_open_failed) }
         return accepted
+    }
+
+    private fun reject(reason: DownloadFailureReason): Boolean {
+        notice(DownloadFailurePresentation.message(reason))
+        return false
     }
 
     private fun notice(message: Int, duration: Int = Toast.LENGTH_LONG) {
@@ -200,10 +218,12 @@ internal class BrowserDownloadCapture(private val view: WebView) {
 
     private fun stagingDirectory() = File(view.context.cacheDir, "browser-documents").apply { mkdirs() }
 
-    private val browserCookies = CookieLookup { url -> runCatching { CookieManager.getInstance().getCookie(url) }.getOrNull() }
+    internal fun browserCookies(): CookieLookup = SessionThirdPartyCookies.captureNativeCookieLookup(
+        (view as? TrustedJuntaWebView)?.thirdPartyCookies,
+    ) { url -> runCatching { CookieManager.getInstance().getCookie(url) }.getOrNull() }
 
     /** Reads page state through evaluateJavascript; the main frame is the only one reachable. */
-    private abstract inner class PageRead {
+    private abstract inner class PageRead(val unavailable: DownloadFailureReason) {
         protected var cancelled = false
         abstract fun begin()
         open fun cancel() { cancelled = true; main.removeCallbacksAndMessages(this) }
@@ -211,14 +231,16 @@ internal class BrowserDownloadCapture(private val view: WebView) {
             if (cancelled || closed) return
             try {
                 view.evaluateJavascript(script) { value -> if (!cancelled && !closed) result(jsString(value)) }
-            } catch (_: Exception) { done(null, R.string.document_download_failed) }
+            } catch (_: Exception) { cancel(); done(null) }
         }
-        protected fun done(plan: DocumentDownloadPlan?, failure: Int?) { finish(this, plan, failure) }
+        protected fun done(plan: DocumentDownloadPlan?, failure: DownloadFailureReason = unavailable) {
+            finish(this, plan, failure)
+        }
     }
 
     private sealed interface DataOutcome {
         class Ready(val staged: StagedDocument, val name: String?, val type: String?) : DataOutcome
-        class Failed(val message: Int) : DataOutcome
+        class Failed(val reason: DownloadFailureReason) : DataOutcome
     }
 
     private inner class DataRead(
@@ -227,7 +249,7 @@ internal class BrowserDownloadCapture(private val view: WebView) {
         private val disposition: String?,
         private val mimeType: String?,
         private val userAgent: String?,
-    ) : PageRead() {
+    ) : PageRead(DownloadFailureReason.DOCUMENT_UNAVAILABLE) {
         private val worker: ExecutorService = Executors.newSingleThreadExecutor()
         private val cancelledFlag = AtomicBoolean(false)
         private val stagingDir = File(view.context.cacheDir, "browser-documents")
@@ -241,7 +263,7 @@ internal class BrowserDownloadCapture(private val view: WebView) {
             }.isSuccess
             if (!started) {
                 worker.shutdown()
-                done(null, R.string.document_download_failed)
+                done(null)
             }
         }
 
@@ -260,23 +282,22 @@ internal class BrowserDownloadCapture(private val view: WebView) {
                         cancelled || closed -> outcome.staged.close()
                         !stillSamePage -> {
                             outcome.staged.close()
-                            done(null, R.string.document_download_busy)
+                            done(null, DownloadFailureReason.BLOB_OR_FRAME_UNAVAILABLE)
                         }
                         else -> done(
                             DocumentDownloadPlan.inline(page, outcome.staged, outcome.name, outcome.type, userAgent),
-                            R.string.document_download_unsupported,
                         )
                     }
                 }
-                is DataOutcome.Failed -> if (!cancelled && !closed) done(null, outcome.message)
+                is DataOutcome.Failed -> if (!cancelled && !closed) done(null, outcome.reason)
             }
         }
 
         private fun prepare(): DataOutcome {
-            if (cancelledFlag.get()) return DataOutcome.Failed(R.string.document_download_failed)
+            if (cancelledFlag.get()) return DataOutcome.Failed(unavailable)
             var file: File? = null
             return try {
-                if (!stagingDir.isDirectory && !stagingDir.mkdirs()) throw java.io.IOException("Staging unavailable")
+                if (!stagingDir.isDirectory && !stagingDir.mkdirs()) throw IOException("Staging unavailable")
                 val created = StagedDocument.createFile(stagingDir)
                 file = created
                 val decoded = created.outputStream().buffered().use { output ->
@@ -287,10 +308,10 @@ internal class BrowserDownloadCapture(private val view: WebView) {
                 val staged = StagedDocument(created, decoded.receipt.bytes, decoded.receipt.sha256)
                 file = null
                 DataOutcome.Ready(staged, name, type)
-            } catch (_: IllegalArgumentException) {
-                DataOutcome.Failed(R.string.document_download_unsupported)
+            } catch (failure: IOException) {
+                DataOutcome.Failed(inlineReadFailure(failure))
             } catch (_: Exception) {
-                DataOutcome.Failed(R.string.document_download_failed)
+                DataOutcome.Failed(unavailable)
             } finally {
                 file?.let(StagedDocument::abandon)
             }
@@ -300,14 +321,19 @@ internal class BrowserDownloadCapture(private val view: WebView) {
     private inner class FormRead(
         private val page: String, private val url: String, private val name: String?,
         private val mimeType: String?, private val length: Long, private val userAgent: String?,
-    ) : PageRead() {
+    ) : PageRead(DownloadFailureReason.UNSUPPORTED_POST_OR_UPLOAD) {
+        private val formCookies = browserCookies()
+
         override fun begin() {
             evaluate("$HANDLE_CHECK ? ${DownloadPageScript.HANDLE}.form(${JSONArray(listOf(url)).toString().removeSurrounding("[", "]")}) : null") { json ->
                 when (val lookup = FormSubmission.fromPageRecord(json, url)) {
-                    is FormSubmission.Lookup.Found -> done(DocumentDownloadPlan.create(page, url, name, mimeType, length,
-                        userAgent, browserCookies, lookup.submission, identityFor(url, "POST")), R.string.document_download_unsupported)
-                    FormSubmission.Lookup.HasFiles -> done(null, R.string.document_download_form_files)
-                    FormSubmission.Lookup.Missing -> done(null, R.string.document_download_form_missing)
+                    is FormSubmission.Lookup.Found -> {
+                        val plan = DocumentDownloadPlan.create(page, url, name, mimeType, length, userAgent,
+                            formCookies, lookup.submission, identityFor(url, "POST"))
+                        if (plan == null) done(null, rejectedNetworkDownload(url, ObservedMethod.POST, length))
+                        else done(plan)
+                    }
+                    FormSubmission.Lookup.HasFiles, FormSubmission.Lookup.Missing -> done(null)
                 }
             }
         }
@@ -316,7 +342,7 @@ internal class BrowserDownloadCapture(private val view: WebView) {
     private inner class BlobRead(
         private val page: String, private val url: String, private val disposition: String?,
         private val mimeType: String?, private val userAgent: String?,
-    ) : PageRead() {
+    ) : PageRead(DownloadFailureReason.BLOB_OR_FRAME_UNAVAILABLE) {
         private val id = UUID.randomUUID().toString()
         private val quotedUrl = JSONArray(listOf(url)).toString().removeSurrounding("[", "]")
         private val writer: ExecutorService = Executors.newSingleThreadExecutor()
@@ -328,28 +354,30 @@ internal class BrowserDownloadCapture(private val view: WebView) {
 
         override fun begin() {
             evaluate("$HANDLE_CHECK ? ${DownloadPageScript.HANDLE}.read($quotedUrl, '$id') : false") { started ->
-                if (started == "true") poll() else fail(R.string.document_download_blob_unavailable)
+                if (started == "true") poll() else fail(unavailable)
             }
         }
 
         private fun poll() {
-            if (System.nanoTime() - deadline > 0) { fail(R.string.document_download_failed); return }
+            if (System.nanoTime() - deadline > 0) { fail(DownloadFailureReason.DOCUMENT_UNAVAILABLE); return }
             evaluate("$HANDLE_CHECK ? ${DownloadPageScript.HANDLE}.poll('$id', $quotedUrl) : 'missing'") { state ->
                 when {
                     state == "pending" -> main.postDelayed({ if (!cancelled) poll() }, 150)
-                    state == "too-large" -> fail(R.string.document_download_unsupported)
+                    state == "too-large" -> fail(DownloadFailureReason.SIZE_LIMIT_EXCEEDED)
                     state != null && state.startsWith("ready:") -> ready(state)
-                    else -> fail(R.string.document_download_blob_unavailable)
+                    else -> fail(unavailable)
                 }
             }
         }
 
         private fun ready(state: String) {
             val parts = state.split(':')
-            val size = parts.getOrNull(1)?.toLongOrNull()
-            val encoded = parts.getOrNull(2)?.toIntOrNull()
-            if (size == null || encoded == null || size > DocumentDownloadPlan.MAX_BYTES || encoded < 0) {
-                fail(R.string.document_download_unsupported); return
+            val size = parts.getOrNull(1)?.toLongOrNull()?.takeIf { it >= 0 }
+            val encoded = parts.getOrNull(2)?.toIntOrNull()?.takeIf { it >= 0 }
+            val tooLarge = size != null && size > DocumentDownloadPlan.MAX_BYTES
+            if (size == null || encoded == null || tooLarge) {
+                fail(if (tooLarge) DownloadFailureReason.SIZE_LIMIT_EXCEEDED else unavailable)
+                return
             }
             val type = parts.getOrNull(3)?.let { runCatching { URLDecoder.decode(it, "UTF-8") }.getOrNull() }
                 ?.takeIf { it.isNotEmpty() } ?: mimeType
@@ -359,15 +387,15 @@ internal class BrowserDownloadCapture(private val view: WebView) {
             try {
                 val created = StagedDocument.createFile(stagingDirectory())
                 file = created; output = created.outputStream()
-            } catch (_: Exception) { fail(R.string.document_download_failed); return }
+            } catch (_: Exception) { fail(DownloadFailureReason.DOCUMENT_UNAVAILABLE); return }
             chunk(0, encoded, size, type, name)
         }
 
         private fun chunk(offset: Int, total: Int, size: Long, type: String?, name: String?) {
             if (offset >= total) { complete(size, type, name); return }
-            if (System.nanoTime() - deadline > 0) { fail(R.string.document_download_failed); return }
+            if (System.nanoTime() - deadline > 0) { fail(DownloadFailureReason.DOCUMENT_UNAVAILABLE); return }
             evaluate("$HANDLE_CHECK ? ${DownloadPageScript.HANDLE}.chunk('$id', $offset, $CHUNK) : null") { data ->
-                if (data.isNullOrEmpty()) { fail(R.string.document_download_blob_unavailable); return@evaluate }
+                if (data.isNullOrEmpty()) { fail(unavailable); return@evaluate }
                 onWriter {
                     val ok = try {
                         val bytes = Base64.getDecoder().decode(data)
@@ -377,7 +405,8 @@ internal class BrowserDownloadCapture(private val view: WebView) {
                     } catch (_: Exception) { false }
                     main.post {
                         if (cancelled) return@post
-                        if (ok) chunk(offset + data.length, total, size, type, name) else fail(R.string.document_download_failed)
+                        if (ok) chunk(offset + data.length, total, size, type, name)
+                        else fail(DownloadFailureReason.DOCUMENT_UNAVAILABLE)
                     }
                 }
             }
@@ -394,15 +423,15 @@ internal class BrowserDownloadCapture(private val view: WebView) {
                     if (staged != null) file = null
                     release()
                     when {
-                        staged == null -> fail(R.string.document_download_failed)
+                        staged == null -> fail(DownloadFailureReason.DOCUMENT_UNAVAILABLE)
                         cancelled -> staged.close()
-                        else -> done(DocumentDownloadPlan.inline(page, staged, name, type, userAgent), R.string.document_download_unsupported)
+                        else -> done(DocumentDownloadPlan.inline(page, staged, name, type, userAgent))
                     }
                 }
             }
         }
 
-        private fun fail(message: Int) { discardFile(); release(); done(null, message) }
+        private fun fail(reason: DownloadFailureReason) { discardFile(); release(); done(null, reason) }
 
         override fun cancel() { super.cancel(); discardFile(); release() }
 

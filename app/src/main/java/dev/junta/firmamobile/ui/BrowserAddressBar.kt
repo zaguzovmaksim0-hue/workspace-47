@@ -18,6 +18,10 @@ object BrowserAddressPresentation {
     internal fun exactHostOf(url: String): String? =
         PublicBrowserAddress.parseNavigation(url)?.host?.lowercase(Locale.ROOT)
 
+    /** A consent names the exact destination, never a path, query or composite toolbar label. */
+    internal fun hostForConfirmation(value: String): String? =
+        ConsentDisplayText.host(value) ?: exactHostOf(value)
+
     private fun siteFirst(host: String): String? {
         if (host.count { it == '.' } < 2) return host
         // Use the actual public suffix list (including private suffixes), not "the last two labels".

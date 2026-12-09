@@ -2,6 +2,7 @@ package dev.junta.firmamobile.browser
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.WebSettings
 import android.webkit.WebView
@@ -10,15 +11,27 @@ import dev.junta.firmamobile.BuildConfig
 import dev.junta.firmamobile.browser.download.PopupDownloadProvenance
 
 @SuppressLint("SetJavaScriptEnabled")
-class TrustedJuntaWebView(context: Context) : WebView(context) {
+class TrustedJuntaWebView internal constructor(
+    context: Context,
+    parentCookies: SessionThirdPartyCookies?,
+    rootCookieHandoff: CookieRootHandoff? = null,
+    private val cookieAcceptance: (WebView, Boolean) -> Unit = { view, accept ->
+        CookieManager.getInstance().setAcceptThirdPartyCookies(view, accept)
+    },
+) : CookieNetworkWebView(context) {
+    constructor(context: Context) : this(context, null)
     private val defaultUserAgent = settings.userAgentString.orEmpty()
     private val chrome = JuntaWebChromeClient()
+    internal var uploadChooserOutcomeListener: (UploadChooserOutcome) -> Unit = {}
     private val downloads = dev.junta.firmamobile.browser.download.BrowserDownloadCapture(this)
     private var httpAuthClient: HttpAuthWebViewClient? = null
     internal var webAuthnEngineState: WebAuthnEngineState = WebAuthnEngineState.UNSUPPORTED
         private set
     internal var isNativeReleased: Boolean = false
         private set
+    internal var nativeDestroyed = false
+        private set
+    internal var onCookieCleanupRetired: (() -> Unit)? = null
 
     override fun setWebViewClient(client: WebViewClient) {
         httpAuthClient?.close()
@@ -39,23 +52,31 @@ class TrustedJuntaWebView(context: Context) : WebView(context) {
     internal fun beginNativeRelease(): Boolean {
         if (nativeReleaseScheduled || isNativeReleased) return false
         nativeReleaseScheduled = true
+        thirdPartyCookies.retirementActions.revokeNativeCookieLease()
         downloads.invalidatePopup()
         return true
     }
 
     override fun destroy() {
         if (isNativeReleased) return
+        thirdPartyCookies.release()
+        onCookieCleanupRetired = null
         isNativeReleased = true
         val auth = httpAuthClient
         httpAuthClient = null
         chrome.createWindow = null
         chrome.closeWindow = null
+        chrome.onPopupBlocked = { _, _ -> }
+        uploadChooserOutcomeListener = {}
         try {
-            runPopupCleanup({ downloads.close() }, { auth?.close() })
+            runPopupCleanup({ downloads.close(rendererGone) }, { auth?.close() })
         } finally {
             super.destroy()
+            nativeDestroyed = true
         }
     }
+
+    internal override val thirdPartyCookies: SessionThirdPartyCookies
 
     init {
         settings.configureTrustedBrowserSettings()
@@ -63,8 +84,9 @@ class TrustedJuntaWebView(context: Context) : WebView(context) {
         webChromeClient = chrome
         CookieManager.getInstance().apply {
             setAcceptCookie(true)
-            setAcceptThirdPartyCookies(this@TrustedJuntaWebView, false)
         }
+        cookieAcceptance(this, false)
+        thirdPartyCookies = SessionThirdPartyCookies(this, parentCookies, rootCookieHandoff, cookieAcceptance)
         setWebContentsDebuggingEnabled(BuildConfig.ENABLE_WEBVIEW_CONTENTS_DEBUGGING)
     }
 
@@ -86,6 +108,10 @@ class TrustedJuntaWebView(context: Context) : WebView(context) {
         // The caller must supply a native confirmation gate for non-gesture requests.
         settings.javaScriptCanOpenWindowsAutomatically = create != null && allowScriptedWindows
     }
+
+    internal var popupBlockListener: (WebView, PopupBlockReason?) -> Unit
+        get() = chrome.onPopupBlocked
+        set(value) { chrome.onPopupBlocked = value }
 
     fun setDocumentDownloadLauncher(canRespond: () -> Boolean, launch: ((WebView, android.content.Intent) -> Boolean)?) {
         downloads.configure(canRespond, launch)
@@ -128,4 +154,17 @@ private fun WebSettings.configureTrustedBrowserSettings() {
     setSupportMultipleWindows(false)
     setGeolocationEnabled(false)
     mediaPlaybackRequiresUserGesture = true
+}
+
+internal fun TrustedJuntaWebView.destroyForCookieCleanup(): Boolean {
+    if (nativeDestroyed) return true
+    val listener = onCookieCleanupRetired
+    onCookieCleanupRetired = null
+    val released = runCatching { listener?.invoke() }.isSuccess
+    val destroyed = runCatching {
+        (parent as? ViewGroup)?.removeView(this)
+        destroy()
+        nativeDestroyed
+    }.getOrDefault(false)
+    return released && destroyed
 }

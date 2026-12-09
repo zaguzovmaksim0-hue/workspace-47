@@ -15,12 +15,15 @@ internal data class BrowserLoadFeedbackState(
     val awaitingStart: Boolean = false,
     val failedRetryUrl: String? = null,
     val ownerEpoch: Long? = null,
+    val observationRevision: Long = 0L,
+    val recovery: PortalRecoveryFeedback? = null,
 ) {
     fun begin(
         retryUrl: String? = null,
         ownerEpoch: Long? = this.ownerEpoch,
     ): BrowserLoadFeedbackState = BrowserLoadFeedbackState(
         token = Math.incrementExact(token),
+        observationRevision = Math.incrementExact(observationRevision),
         pending = true,
         retryUrl = retryUrl,
         awaitingStart = true,
@@ -32,21 +35,49 @@ internal data class BrowserLoadFeedbackState(
         else begin(retryGetUrl).copy(awaitingStart = false)
 
     fun redirect(retryUrl: String?): BrowserLoadFeedbackState =
-        if (pending) copy(retryUrl = retryUrl, awaitingStart = true) else begin(retryUrl)
+        if (pending) copy(
+            retryUrl = retryUrl, awaitingStart = true,
+            observationRevision = Math.incrementExact(observationRevision), recovery = null,
+        ) else begin(retryUrl)
 
     fun timeout(expected: Long): BrowserLoadFeedbackState =
         if (pending && expected == token) copy(slow = true) else this
 
     // Only the active owner may replay a confirmed GET, never a retired ticket.
-    fun fail(expected: Long = token, failedRetryUrl: String? = retryUrl): BrowserLoadFeedbackState =
-        if (expected == token) settle(expected).copy(failedRetryUrl = failedRetryUrl, ownerEpoch = ownerEpoch) else this
+    fun fail(
+        expected: Long = token,
+        failedRetryUrl: String? = retryUrl,
+        expectedRevision: Long = observationRevision,
+    ): BrowserLoadFeedbackState =
+        if (expected == token && expectedRevision == observationRevision) {
+            settle(expected).copy(failedRetryUrl = failedRetryUrl, ownerEpoch = ownerEpoch)
+        } else this
 
     fun retryTarget(epoch: Long): String? =
         if (ownerEpoch == epoch) retryUrl ?: failedRetryUrl else null
 
     fun retire(expected: Long = token): BrowserLoadFeedbackState =
-        if (expected == token) BrowserLoadFeedbackState(token = Math.incrementExact(token)) else this
+        if (expected == token) BrowserLoadFeedbackState(
+            token = Math.incrementExact(token), observationRevision = Math.incrementExact(observationRevision),
+        ) else this
 
     fun settle(expected: Long = token): BrowserLoadFeedbackState =
-        if (expected == token) BrowserLoadFeedbackState(token = token) else this
+        if (expected == token) BrowserLoadFeedbackState(
+            token = token, observationRevision = observationRevision,
+        ) else this
+}
+
+/** A delayed observation must not offer advice for a replacement page in the same epoch. */
+internal fun BrowserLoadFeedbackState.recoveryFor(
+    expectedRevision: Long,
+    epoch: Long,
+    requestMethod: String?,
+    status: Int? = null,
+    network: PortalNetworkCondition = PortalNetworkCondition.NONE,
+): PortalRecoveryFeedback? {
+    if (expectedRevision != observationRevision || ownerEpoch != epoch) return null
+    val condition = if (network == PortalNetworkCondition.NONE && pending && slow) {
+        PortalNetworkCondition.SLOW
+    } else network
+    return PortalErrorRecoveryPolicy.resolve(status, condition, requestMethod, retryTarget(epoch))
 }

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave14_cert_delete_title">Vols eliminar la còpia de la clau?</string>
+    <string name="wave14_cert_delete_body">Només s’eliminarà la clau desada en aquesta aplicació. El fitxer original .p12 o .pfx no s’esborrarà. Conserva’l per poder tornar a importar-lo.</string>
+    <string name="wave14_cert_delete_action">Elimina</string>
+    <string name="wave14_cert_expired_hint">Aquest certificat ha caducat. Tria’n un de vigent o demana a l’entitat emissora com renovar-lo.</string>
+    <string name="wave14_cert_not_yet_hint">Aquest certificat encara no és vàlid. Comprova la data del telèfon o tria’n un que ja sigui vigent.</string>
+    <string name="wave14_cert_key_hint">El portal no admet aquest tipus de clau per a aquest accés. Tria un altre certificat.</string>
+    <string name="wave14_cert_login_hint">Aquest certificat no et permet identificar-te aquí. Tria’n un que permeti iniciar sessió.</string>
+    <string name="wave14_cert_sign_hint">Aquest certificat no permet la signatura que demana el portal. Tria’n un que la permeti.</string>
+    <string name="wave14_cert_issuer_hint">Tria un certificat d’una entitat que el portal accepti.</string>
+    <string name="wave14_cert_unreadable_hint">No s’han pogut comprovar les dades del certificat. Prova-ho amb una altra còpia o tria un altre certificat.</string>
+</resources>

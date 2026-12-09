@@ -1,6 +1,7 @@
 package dev.junta.firmamobile.browser
 
 import android.content.Context
+import android.os.Looper
 import android.net.Uri
 import android.net.http.SslCertificate
 import android.net.http.SslError
@@ -44,6 +45,35 @@ class InteractiveClientAuthWiringTest {
         assertEquals(0, f.synthetic.encodedReads.get())
         assertNull(f.view.url)
         f.view.destroy()
+    }
+
+    @Test fun consentedIdpSessionStillRequiresExplicitCertificateConsentWithoutReload() {
+        val view = TrustedJuntaWebView(ApplicationProvider.getApplicationContext<Context>())
+        val f = Fixture(view)
+        try {
+            view.loadUrl("https://idp.example/")
+            val cookies = view.thirdPartyCookies
+            cookies.confirm(checkNotNull(cookies.request(f.epoch)), f.epoch)
+            assertTrue(cookies.enabled)
+            view.webViewClient = f.client
+            val before = view.url
+            view.webViewClient.onReceivedClientCertRequest(view, f.request)
+            assertNotNull(f.prompt)
+            assertEquals(0, f.request.proceeds)
+            assertEquals(0, f.request.ignores)
+            assertTrue(cookies.enabled)
+            assertTrue(cookies.admitCertificateOrPopup())
+            assertTrue(f.controller.confirm(f.prompt!!.token))
+            assertEquals(1, f.request.proceeds)
+            assertEquals(0, f.synthetic.encodedReads.get())
+            assertTrue(cookies.enabled)
+            assertFalse(view.isNativeReleased)
+            assertEquals(before, view.url)
+        } finally {
+            f.controller.close()
+            view.destroy()
+            shadowOf(Looper.getMainLooper()).idle()
+        }
     }
 
     @Test fun postAndXhrRequestsReachOnlyTheActualTlsCallbackConsentWithoutReplay() {
@@ -127,8 +157,9 @@ class InteractiveClientAuthWiringTest {
         f.controller.close(); f.view.destroy()
     }
 
-    private class Fixture {
-        val view = WebView(ApplicationProvider.getApplicationContext<Context>())
+    private class Fixture(
+        val view: WebView = WebView(ApplicationProvider.getApplicationContext<Context>()),
+    ) {
         val synthetic = nonExportableSyntheticIdentity()
         var epoch = 1L
         var current = true

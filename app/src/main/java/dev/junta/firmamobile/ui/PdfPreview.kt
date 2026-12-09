@@ -61,6 +61,15 @@ internal fun pdfPreview(source: PdfPreviewSource?) {
         Text(stringResource(R.string.pdf_preview_visual_only))
         if (navigation.pageCount > 0) {
             PreviewNavigation(navigation) { navigation = navigation.move(it) }
+            if (navigation.pageCount > 1) {
+                key(source, navigation.page) {
+                    PdfPreviewJumpControls(navigation.pageCount) { input ->
+                        val target = navigation.jumpToPage(input)
+                        if (target != null) navigation = target
+                        target != null
+                    }
+                }
+            }
         }
         key(source, navigation.page, navigation.attempt) {
             PreviewPage(context, source, navigation.page, { navigation = navigation.withPageCount(it) }) {

@@ -1,5 +1,8 @@
 package dev.junta.firmamobile.ui
 
+import androidx.annotation.StringRes
+import dev.junta.firmamobile.browser.ClientCertificateProblem
+import dev.junta.firmamobile.browser.certificateValidityProblem
 import android.net.Uri
 import android.view.ViewGroup
 import android.webkit.ClientCertRequest
@@ -119,7 +122,6 @@ import java.util.UUID
 import java.net.URI
 import java.security.cert.X509Certificate
 import java.time.Instant
-import java.util.Date
 import java.util.concurrent.atomic.AtomicReference
 
 internal class BrowserPopupState(
@@ -168,13 +170,37 @@ internal fun certificateEligibleForSelection(
     profileId: String,
     certificate: X509Certificate,
     now: Instant = Instant.now(),
-): Boolean {
-    if (profileId != ValenciaCertificateSelectionBridgeAdapter.PROFILE_ID &&
-        profileId != XuntaCertificateSelectionBridgeAdapter.PROFILE_ID
-    ) return true
-    if (!certificate.publicKey.algorithm.equals("RSA", ignoreCase = true)) return false
-    if (runCatching { certificate.checkValidity(Date.from(now)) }.isFailure) return false
-    if (profileId == XuntaCertificateSelectionBridgeAdapter.PROFILE_ID) return true
-    val keyUsage = certificate.keyUsage ?: return false
-    return keyUsage.size > 1 && keyUsage[1]
+): Boolean = certificateSelectionProblem(profileId, certificate, now) == null
+
+internal fun certificateSelectionProblem(
+    profileId: String,
+    certificate: X509Certificate,
+    now: Instant,
+): ClientCertificateProblem? {
+    val valencia = profileId == ValenciaCertificateSelectionBridgeAdapter.PROFILE_ID
+    return when {
+        !valencia && profileId != XuntaCertificateSelectionBridgeAdapter.PROFILE_ID -> null
+        !certificate.publicKey.algorithm.equals("RSA", ignoreCase = true) -> ClientCertificateProblem.UNSUPPORTED_KEY
+        else -> certificateValidityProblem(certificate) { now } ?: selectionUsageProblem(valencia, certificate)
+    }
+}
+
+private fun selectionUsageProblem(needsCommitment: Boolean, certificate: X509Certificate): ClientCertificateProblem? {
+    return if (needsCommitment && certificate.keyUsage?.getOrNull(1) != true) {
+        ClientCertificateProblem.COMMITMENT_NOT_ALLOWED
+    } else null
+}
+
+@StringRes
+internal fun ClientCertificateProblem.hintRes(): Int = when (this) {
+    ClientCertificateProblem.EXPIRED -> R.string.wave14_cert_expired_hint
+    ClientCertificateProblem.NOT_YET_VALID -> R.string.wave14_cert_not_yet_hint
+    ClientCertificateProblem.UNSUPPORTED_KEY,
+    ClientCertificateProblem.KEY_NOT_REQUESTED -> R.string.wave14_cert_key_hint
+    ClientCertificateProblem.LOGIN_NOT_ALLOWED -> R.string.wave14_cert_login_hint
+    ClientCertificateProblem.SIGNATURE_NOT_ALLOWED,
+    ClientCertificateProblem.COMMITMENT_NOT_ALLOWED -> R.string.wave14_cert_sign_hint
+    ClientCertificateProblem.ISSUER_NOT_ACCEPTED -> R.string.wave14_cert_issuer_hint
+    ClientCertificateProblem.UNKNOWN_VALIDITY,
+    ClientCertificateProblem.UNREADABLE_PURPOSE -> R.string.wave14_cert_unreadable_hint
 }

@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave13_afirma_loading">Preparando la solicitud…</string>
+    <string name="wave13_afirma_stopped">La solicitud no está lista</string>
+    <string name="wave13_afirma_portal">Portal: %1$s</string>
+    <string name="wave13_afirma_show_details">Ver detalles técnicos</string>
+    <string name="wave13_afirma_hide_details">Ocultar detalles técnicos</string>
+    <string name="wave13_afirma_download_question">¿Descargar la solicitud?</string>
+    <string name="wave13_afirma_external_notice">No podemos comprobar quién la envió. Descargarla no firma nada ni envía tu certificado. El servidor puede borrarla al leerla: si cancelas después, quizá necesites pedir otra en el portal.</string>
+    <string name="wave13_afirma_download_from">Descarga desde: %1$s</string>
+    <string name="wave13_afirma_unknown">No se puede mostrar</string>
+    <string name="wave13_afirma_result_to">Destino del resultado: %1$s</string>
+    <string name="wave13_afirma_check_request">Revisa la solicitud</string>
+    <string name="wave13_afirma_other_app">Continuar con AutoFirma</string>
+    <string name="wave13_afirma_batch_none">Documentos con resultado positivo: %1$d de %2$d. Revisa el detalle antes de volver a intentarlo.</string>
+    <string name="wave13_afirma_batch_all">Firmas completadas: %1$d de %2$d. Comprueba el justificante en el portal.</string>
+    <string name="wave13_afirma_batch_some">Resultado parcial: %1$d de %2$d documentos completados. Revisa los demás antes de repetir.</string>
+    <string name="wave13_afirma_check_document">No se ha podido leer el documento que envió el portal. Revisa el archivo en tu expediente. No se ha usado tu certificado.</string>
+    <string name="wave13_afirma_other_format">El portal pide un tipo de firma que esta aplicación no admite. No se ha usado tu certificado.</string>
+    <string name="wave13_afirma_batch_request">Faltan datos para completar el lote. Revisa los documentos en el portal. No se ha usado tu certificado.</string>
+</resources>

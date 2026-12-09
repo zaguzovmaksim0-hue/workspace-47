@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave18_journal_day_label">Día: %1$s</string>
+    <string name="wave18_journal_all_days">Todos os días</string>
+    <string name="wave18_journal_today">Hoxe</string>
+    <string name="wave18_journal_yesterday">Onte</string>
+    <string name="wave18_journal_pick_date">Escoller data</string>
+    <string name="wave18_journal_day_empty">Non hai operacións que coincidan con estes filtros.</string>
+    <string name="wave18_journal_reset_filters">Restablecer os filtros</string>
+</resources>

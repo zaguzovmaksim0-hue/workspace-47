@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave16_afirma_fallback_operation">El portal solicita una operación que esta aplicación no admite. No se ha usado tu certificado; esto no indica un fallo del certificado.</string>
+    <string name="wave16_afirma_fallback_format">El portal solicita un formato de firma o una variante de documento que esta aplicación no puede procesar. No se ha usado tu certificado; esto no indica un fallo del certificado.</string>
+    <string name="wave16_afirma_fallback_facturae">El portal solicita firmar una factura electrónica en formato Facturae, que esta aplicación aún no admite. No se ha usado tu certificado; esto no indica un fallo del certificado.</string>
+    <string name="wave16_afirma_fallback_certificate">El portal solicita una regla especial para seleccionar el certificado que esta aplicación no admite. No se ha usado tu certificado; esto no indica un fallo del certificado.</string>
+    <string name="wave16_afirma_fallback_parameters">El portal solicita parámetros especiales de firma o de comunicación que esta aplicación no admite. No se ha usado tu certificado; esto no indica un fallo del certificado.</string>
+</resources>

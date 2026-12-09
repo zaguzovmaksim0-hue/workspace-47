@@ -530,6 +530,72 @@ class SiteDataCleanerTest {
         }
     }
 
+    @Test
+    fun compatibilityPurgeDoesNotReleaseEarlyOrFlushDuplicateCallbacks() {
+        val timer = FakeTimeoutScheduler()
+        var provider: ((Boolean) -> Unit)? = null
+        val cookies = FakeCookieStore(deferAll = { provider = it })
+        val results = mutableListOf<Boolean>()
+        testCleaner(cookies, FakeSiteWebStorage(), timer).compatibility.clearCompatibilityCookies { results += it }
+        assertTrue(results.isEmpty())
+        assertTrue(timer.tasks.isEmpty())
+        checkNotNull(provider).invoke(false)
+        checkNotNull(provider).invoke(true)
+        assertEquals(listOf(true), results)
+        assertEquals(1, cookies.flushCalls)
+    }
+
+    @Test
+    fun compatibilityPurgeRequiresVerifiedEmptyJar() {
+        for (remaining in listOf(true, null)) {
+            val cookies = FakeCookieStore(jarHasCookies = remaining)
+            val results = mutableListOf<Boolean>()
+            testCleaner(cookies, FakeSiteWebStorage()).compatibility.clearCompatibilityCookies { results += it }
+            assertEquals(listOf(false), results)
+            assertEquals(1, cookies.flushCalls)
+        }
+    }
+
+    @Test
+    fun profileCleanupInTransactionWaitsForActualProviderCompletion() {
+        val timer = FakeTimeoutScheduler()
+        var provider: ((Boolean) -> Unit)? = null
+        val cookies = FakeCookieStore(deferSession = { provider = it })
+        val profile = checkNotNull(dev.junta.firmamobile.profile.BuiltInSiteProfiles.qaRegistry
+            .profile(dev.junta.firmamobile.profile.ProfileId("carne-joven-andalucia")))
+        val results = mutableListOf<SiteClearResult>()
+        testCleaner(cookies, FakeSiteWebStorage(), timer)
+            .compatibility.clearProfileSessionInTransaction(profile, capabilities(false)) { results += it }
+        assertTrue(timer.tasks.isEmpty())
+        assertTrue(results.isEmpty())
+        checkNotNull(provider).invoke(false)
+        checkNotNull(provider).invoke(true)
+        assertEquals(listOf(SiteClearResult.WEB_STORAGE_CLEARED_COOKIE_CLEAR_UNAVAILABLE), results)
+        assertEquals(1, cookies.flushCalls)
+    }
+
+    @Test
+    fun alreadyPurgedGlobalClearRequiresProviderConfirmationAndNeverPurgesAgainOnLegacy() {
+        val random = Random(202612082)
+        repeat(30) {
+            val modern = random.nextBoolean()
+            var provider: (() -> Unit)? = null
+            val storage = FakeSiteWebStorage(modernDelete = { provider = it; modern })
+            val cookies = FakeCookieStore()
+            val timer = FakeTimeoutScheduler()
+            val results = mutableListOf<Boolean>()
+            testCleaner(cookies, storage, timer).compatibility.clearAfterCompatibilityPurge { results += it }
+            if (modern) {
+                assertTrue(results.isEmpty())
+                checkNotNull(provider).invoke()
+            }
+            assertEquals(listOf(modern), results)
+            assertEquals(if (modern) 0 else 1, storage.deleteAllCalls)
+            assertEquals(0, cookies.removeAllCalls)
+            assertTrue(timer.tasks.isEmpty())
+        }
+    }
+
     private fun testCleaner(
         cookies: WebCookieStore,
         storage: SiteWebStorage,
@@ -594,6 +660,7 @@ class SiteDataCleanerTest {
         private val failRemoveAll: Boolean = false,
         private val deferAll: (((Boolean) -> Unit) -> Unit)? = null,
         private val deferSession: (((Boolean) -> Unit) -> Unit)? = null,
+        private val jarHasCookies: Boolean? = false,
     ) : WebCookieStore {
         val infoUrls = mutableListOf<String>()
         val writes = mutableListOf<Pair<String, String>>()
@@ -602,6 +669,8 @@ class SiteDataCleanerTest {
         var removeAllCalls = 0
 
         override fun getCookie(url: String): String? = null
+
+        override fun hasCookies(): Boolean? = jarHasCookies
 
         override fun getCookieInfo(url: String): List<String> {
             infoUrls += url

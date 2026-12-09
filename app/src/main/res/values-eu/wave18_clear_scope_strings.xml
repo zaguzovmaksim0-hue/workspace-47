@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave18_clear_scope_host">Uneko gunea: %1$s</string>
+    <string name="wave18_clear_scope_unknown">Uneko gunea: helbidea ez dago erabilgarri</string>
+    <string name="wave18_clear_scope_all">Aplikazio honetako webgune eta web-saio guztiak</string>
+    <string name="wave18_clear_scope_shared">Profilari lotutako atariko datuak eta beste guneetako aldi baterako cookieak ezabatzen saiatuko da aplikazioa.</string>
+    <string name="wave18_clear_scope_local_limit">Garbiketa lokala da; ez du bermatzen zerbitzariko saioa ixtea edo datuak ezabatzea.</string>
+</resources>

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave18_journal_day_label">Dia: %1$s</string>
+    <string name="wave18_journal_all_days">Tots els dies</string>
+    <string name="wave18_journal_today">Avui</string>
+    <string name="wave18_journal_yesterday">Ahir</string>
+    <string name="wave18_journal_pick_date">Tria una data</string>
+    <string name="wave18_journal_day_empty">No hi ha operacions que coincideixin amb aquests filtres.</string>
+    <string name="wave18_journal_reset_filters">Restableix els filtres</string>
+</resources>

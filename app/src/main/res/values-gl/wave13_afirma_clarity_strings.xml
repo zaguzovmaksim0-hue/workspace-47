@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave13_afirma_loading">Preparando a solicitude…</string>
+    <string name="wave13_afirma_stopped">A solicitude non está lista</string>
+    <string name="wave13_afirma_portal">Portal: %1$s</string>
+    <string name="wave13_afirma_show_details">Ver detalles técnicos</string>
+    <string name="wave13_afirma_hide_details">Agochar detalles técnicos</string>
+    <string name="wave13_afirma_download_question">Queres descargar a solicitude?</string>
+    <string name="wave13_afirma_external_notice">Non podemos comprobar quen a enviou. Descargala non asina nada nin envía o teu certificado. O servidor pode borrala ao lela. Se cancelas despois, quizais teñas que pedir outra no portal.</string>
+    <string name="wave13_afirma_download_from">Descarga desde: %1$s</string>
+    <string name="wave13_afirma_unknown">Non se pode mostrar</string>
+    <string name="wave13_afirma_result_to">Destino do resultado: %1$s</string>
+    <string name="wave13_afirma_check_request">Revisa a solicitude</string>
+    <string name="wave13_afirma_other_app">Continuar con AutoFirma</string>
+    <string name="wave13_afirma_batch_none">Documentos con resultado positivo: %1$d de %2$d. Revisa os detalles antes de tentalo de novo.</string>
+    <string name="wave13_afirma_batch_all">Sinaturas completadas: %1$d de %2$d. Comproba o xustificante no portal.</string>
+    <string name="wave13_afirma_batch_some">Resultado parcial: completáronse %1$d de %2$d documentos. Revisa os demais antes de tentalo de novo.</string>
+    <string name="wave13_afirma_check_document">Non se puido ler o documento que enviou o portal. Revisa o ficheiro no teu expediente. Non se usou o teu certificado.</string>
+    <string name="wave13_afirma_other_format">O portal pide un tipo de sinatura que esta aplicación non admite. Non se usou o teu certificado.</string>
+    <string name="wave13_afirma_batch_request">Faltan datos para completar o lote. Revisa os documentos no portal. Non se usou o teu certificado.</string>
+</resources>

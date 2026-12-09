@@ -16,8 +16,17 @@ internal data class BrowserPageStatusState(
     val clientAuthPreparing: Boolean = false,
     val pageLoading: Boolean = false,
     val slowLoad: Boolean = false,
+    val recovery: PortalRecoveryFeedback? = null,
+    val retryAllowed: Boolean = true,
+    val interactionNotice: String? = null,
+    val dedicatedClientAuth: Boolean = false,
 ) {
     val hasTerminalLoadNotice: Boolean
         get() = compatibilityError || blockedReason != null || browserError != null ||
             clientCertPreferenceState == ClientCertPreferenceBarrierState.FAILED
 }
+
+/** Returning to a portal entry is not replaying the failed document or form. */
+internal fun canReturnToPortalStart(error: BrowserErrorCode?, dedicatedClientAuth: Boolean): Boolean =
+    error == BrowserErrorCode.BLANK_DOCUMENT ||
+        (dedicatedClientAuth && error == BrowserErrorCode.NETWORK_ERROR)

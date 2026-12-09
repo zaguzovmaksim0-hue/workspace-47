@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave13_afirma_loading">S’està preparant la sol·licitud…</string>
+    <string name="wave13_afirma_stopped">La sol·licitud no està a punt</string>
+    <string name="wave13_afirma_portal">Portal: %1$s</string>
+    <string name="wave13_afirma_show_details">Mostra els detalls tècnics</string>
+    <string name="wave13_afirma_hide_details">Amaga els detalls tècnics</string>
+    <string name="wave13_afirma_download_question">Vols descarregar la sol·licitud?</string>
+    <string name="wave13_afirma_external_notice">No podem comprovar qui l’ha enviada. Descarregar-la no signa res ni envia el teu certificat. El servidor pot esborrar-la quan es llegeixi. Si després cancel·les l’operació, potser n’hauràs de demanar una altra al portal.</string>
+    <string name="wave13_afirma_download_from">Descarrega des de: %1$s</string>
+    <string name="wave13_afirma_unknown">No es pot mostrar</string>
+    <string name="wave13_afirma_result_to">Destinació del resultat: %1$s</string>
+    <string name="wave13_afirma_check_request">Revisa la sol·licitud</string>
+    <string name="wave13_afirma_other_app">Continua amb AutoFirma</string>
+    <string name="wave13_afirma_batch_none">Documents amb resultat positiu: %1$d de %2$d. Revisa els detalls abans de tornar-ho a provar.</string>
+    <string name="wave13_afirma_batch_all">Signatures completades: %1$d de %2$d. Comprova el justificant al portal.</string>
+    <string name="wave13_afirma_batch_some">Resultat parcial: s’han completat %1$d de %2$d documents. Revisa els altres abans de tornar-ho a provar.</string>
+    <string name="wave13_afirma_check_document">No s’ha pogut llegir el document enviat pel portal. Revisa el fitxer al teu expedient. No s’ha utilitzat el teu certificat.</string>
+    <string name="wave13_afirma_other_format">El portal demana un tipus de signatura que aquesta aplicació no admet. No s’ha utilitzat el teu certificat.</string>
+    <string name="wave13_afirma_batch_request">Falten dades per completar el lot. Revisa els documents al portal. No s’ha utilitzat el teu certificat.</string>
+</resources>

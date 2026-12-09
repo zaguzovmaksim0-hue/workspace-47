@@ -1,0 +1,12 @@
+<resources>
+    <string name="browser_cookie_enable">Permet les galetes d’altres llocs</string>
+    <string name="browser_cookie_disable">Desactiva les galetes d’altres llocs</string>
+    <string name="browser_cookie_consent">Durant aquesta sessió, el navegador permetrà galetes d’altres llocs per facilitar l’accés amb Cl@ve o altres serveis d’accés. També poden seguir la teva activitat entre llocs. Les finestres d’accés d’aquesta sessió poden fer servir aquestes galetes; l’ús del certificat continua requerint confirmació. En desactivar l’opció, tancar o esborrar la sessió, canviar de portal o sortir de l’aplicació sense un retorn autoritzat, s’esborraran totes les galetes de l’aplicació, inclosos els accessos recordats. Potser hauràs de tornar a iniciar sessió en altres portals. Això no tanca necessàriament les sessions a Internet.</string>
+    <string name="browser_cookie_confirm">Permet-ho durant aquesta sessió</string>
+    <string name="browser_cookie_cleanup_failed">No s’ha pogut completar l’esborrament. La navegació està en pausa. Torna a provar d’esborrar totes les dades del navegador; si falla, reinicia l’aplicació.</string>
+    <string name="browser_cookie_clear_site_copy">Es desactivaran les galetes d’altres llocs i s’esborraran totes les galetes de l’aplicació, inclosos els accessos recordats. També s’intentaran esborrar les dades del lloc actual. Potser hauràs de tornar a iniciar sessió en altres portals.</string>
+    <string name="browser_cookie_enable_failed">No s’han pogut permetre les galetes d’altres llocs.</string>
+    <string name="browser_cookie_clear_session_copy">Es bloquejarà el certificat i s’intentaran esborrar les dades del portal. Si has permès galetes d’altres llocs, s’esborraran totes les galetes de l’aplicació, inclosos els accessos recordats. El portal es tancarà quan acabi l’esborrament. Això no tanca necessàriament les sessions a Internet.</string>
+    <string name="browser_cookie_retry_guidance">Torna a iniciar l’accés amb el botó del portal. No tornis a enviar un formulari ni un pagament si no saps si ja s’ha fet.</string>
+    <string name="browser_cookie_restart_guidance">S’han desactivat les galetes d’altres llocs. Quan acabi l’esborrament, torna a l’inici del portal i inicia l’accés de nou. No repeteixis enviaments ni pagaments.</string>
+</resources>

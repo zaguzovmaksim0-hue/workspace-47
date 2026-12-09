@@ -42,10 +42,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import kotlinx.coroutines.delay
@@ -167,6 +164,9 @@ internal fun BrowserLayout(
     clearCurrentOriginOnly: Boolean = false,
     desktopSite: Boolean = false,
     onToggleDesktopSite: (() -> Unit)? = null,
+    cookieCompatibility: dev.junta.firmamobile.browser.SessionThirdPartyCookies? = null,
+    cookieConsentAllowed: () -> Boolean = { true },
+    cookieNavigationEpoch: () -> Long = { 0L },
     imeVisible: Boolean = WindowInsets.isImeVisible,
     content: @Composable (Modifier) -> Unit,
 ) {
@@ -177,11 +177,23 @@ internal fun BrowserLayout(
     )
     // Keep the certificate explanation if opening the dialog dismisses the IME.
     var siteInfoWithCertificate by remember(currentUrl) { mutableStateOf<Boolean?>(null) }
-    val showInfo: () -> Unit = { siteInfoWithCertificate = compact }
-    val showCertificateInfo: () -> Unit = { siteInfoWithCertificate = true }
-    var confirmClearCurrentSite by remember { mutableStateOf(false) }
-    var confirmClearSession by remember { mutableStateOf(false) }
+    val showInfo: () -> Unit = {
+        cookieCompatibility?.invalidatePending()
+        siteInfoWithCertificate = compact
+    }
+    val showCertificateInfo: () -> Unit = {
+        cookieCompatibility?.invalidatePending()
+        siteInfoWithCertificate = true
+    }
+    var confirmClearCurrentSite by remember(currentUrl) { mutableStateOf(false) }
+    var confirmClearSession by remember(currentUrl, clearCurrentOriginOnly) { mutableStateOf(false) }
     var confirmDeleteAllData by remember { mutableStateOf(false) }
+
+    val cookieMenu = rememberCookieCompatibilityMenu(cookieCompatibility, cookieNavigationEpoch) {
+        cookieConsentAllowed() && !browserLayoutDialogOpen(
+            siteInfoWithCertificate, confirmClearCurrentSite, confirmClearSession, confirmDeleteAllData,
+        )
+    }
 
     Scaffold(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
@@ -199,11 +211,21 @@ internal fun BrowserLayout(
                     onToggleDesktopSite = onToggleDesktopSite,
                     onChangeCertificate = onChangeCertificate,
                     onLockCertificate = onLockCertificate,
-                    onClearCurrentSiteRequested = { confirmClearCurrentSite = true },
-                    onClearSessionRequested = { confirmClearSession = true },
-                    onDeleteAllBrowserDataRequested = { confirmDeleteAllData = true },
+                    onClearCurrentSiteRequested = {
+                        cookieCompatibility?.invalidatePending()
+                        confirmClearCurrentSite = true
+                    },
+                    onClearSessionRequested = {
+                        cookieCompatibility?.invalidatePending()
+                        confirmClearSession = true
+                    },
+                    onDeleteAllBrowserDataRequested = {
+                        cookieCompatibility?.invalidatePending()
+                        confirmDeleteAllData = true
+                    },
                     onOpenInBrowser = onOpenInBrowser,
                     onShowSiteInformation = showInfo,
+                    cookieMenu = cookieMenu,
                     modifier = toolbarModifier,
                 )
             }
@@ -238,14 +260,9 @@ internal fun BrowserLayout(
     }
 
     siteInfoWithCertificate?.let { includeCertificate ->
-        val summary = if (includeCertificate || compact) {
-            val status = if (certificateAvailable) {
-                stringResource(R.string.browser_certificate_status, certificateDisplayNameText(certificateOwner))
-            } else {
-                stringResource(R.string.browser_no_unlocked_certificate)
-            }
-            "$trustLabel\n$status"
-        } else trustLabel
+        val summary = browserLayoutTrustSummary(
+            includeCertificate || compact, certificateAvailable, certificateOwner, trustLabel,
+        )
         BrowserSiteInformationDialog(
             profileName = profileName,
             host = BrowserAddressPresentation.exactHostOf(currentUrl).orEmpty(),
@@ -255,69 +272,46 @@ internal fun BrowserLayout(
     }
 
     if (confirmClearCurrentSite) {
-        AlertDialog(
-            onDismissRequest = { confirmClearCurrentSite = false },
-            title = { Text(stringResource(R.string.browser_clear_current_site_title)) },
-            text = { Text(stringResource(R.string.browser_clear_current_site_copy)) },
-            confirmButton = {
-                TextButton(onClick = {
-                    confirmClearCurrentSite = false
-                    onClearCurrentSite()
-                }) {
-                    Text(stringResource(R.string.browser_clear_current_site_confirm))
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { confirmClearCurrentSite = false }) {
-                    Text(stringResource(R.string.cancel))
-                }
+        BrowserClearScopeDialog(
+            mode = BrowserClearScopeMode.CURRENT_SITE,
+            currentUrl = currentUrl,
+            options = BrowserClearScopeOptions(
+                consequenceOverride = if (cookieCompatibility?.sessionEnabled == true)
+                    R.string.browser_cookie_clear_site_copy else null,
+            ),
+            onDismiss = { confirmClearCurrentSite = false },
+            onConfirm = {
+                confirmClearCurrentSite = false
+                onClearCurrentSite()
             },
         )
     }
 
     if (confirmClearSession) {
-        AlertDialog(
-            onDismissRequest = { confirmClearSession = false },
-            title = { Text(stringResource(R.string.browser_clear_session_title)) },
-            text = {
-                Text(stringResource(
-                    if (clearCurrentOriginOnly) R.string.browser_clear_current_origin_session_copy
-                    else R.string.browser_clear_session_copy,
-                ))
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    confirmClearSession = false
-                    onClearSession()
-                }) {
-                    Text(stringResource(R.string.browser_clear_session_confirm))
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { confirmClearSession = false }) {
-                    Text(stringResource(R.string.cancel))
-                }
+        BrowserClearScopeDialog(
+            mode = BrowserClearScopeMode.SESSION,
+            currentUrl = currentUrl,
+            options = BrowserClearScopeOptions(
+                currentOriginOnly = clearCurrentOriginOnly,
+                consequenceOverride = if (cookieCompatibility?.sessionEnabled == true)
+                    R.string.browser_cookie_clear_session_copy else null,
+            ),
+            onDismiss = { confirmClearSession = false },
+            onConfirm = {
+                confirmClearSession = false
+                onClearSession()
             },
         )
     }
 
     if (confirmDeleteAllData) {
-        AlertDialog(
-            onDismissRequest = { confirmDeleteAllData = false },
-            title = { Text(stringResource(R.string.browser_delete_all_data_title)) },
-            text = { Text(stringResource(R.string.browser_delete_all_data_copy)) },
-            confirmButton = {
-                TextButton(onClick = {
-                    confirmDeleteAllData = false
-                    onDeleteAllBrowserData()
-                }) {
-                    Text(stringResource(R.string.browser_delete_all_data_confirm))
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { confirmDeleteAllData = false }) {
-                    Text(stringResource(R.string.cancel))
-                }
+        BrowserClearScopeDialog(
+            mode = BrowserClearScopeMode.ALL_DATA,
+            currentUrl = currentUrl,
+            onDismiss = { confirmDeleteAllData = false },
+            onConfirm = {
+                confirmDeleteAllData = false
+                onDeleteAllBrowserData()
             },
         )
     }
@@ -354,3 +348,26 @@ private fun viewportToolbar(
         }
     }
 }
+
+@Composable
+private fun browserLayoutTrustSummary(
+    includeCertificate: Boolean,
+    certificateAvailable: Boolean,
+    certificateOwner: String,
+    trustLabel: String,
+): String {
+    if (!includeCertificate) return trustLabel
+    val status = if (certificateAvailable) {
+        stringResource(R.string.browser_certificate_status, certificateDisplayNameText(certificateOwner))
+    } else {
+        stringResource(R.string.browser_no_unlocked_certificate)
+    }
+    return "$trustLabel\n$status"
+}
+
+private fun browserLayoutDialogOpen(
+    siteInfoWithCertificate: Boolean?,
+    confirmClearCurrentSite: Boolean,
+    confirmClearSession: Boolean,
+    confirmDeleteAllData: Boolean,
+): Boolean = siteInfoWithCertificate != null || confirmClearCurrentSite || confirmClearSession || confirmDeleteAllData

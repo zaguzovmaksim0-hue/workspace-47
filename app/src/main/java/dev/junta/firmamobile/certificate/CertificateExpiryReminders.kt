@@ -111,6 +111,7 @@ private class ReminderReconciliation(
     preferencesSource: () -> SharedPreferences,
 ) {
     private val preferences by lazy(preferencesSource)
+    private var readiness: ReminderReadiness = ReminderReadiness.UnreadableMetadata
 
     fun isEnabled(): Boolean = try {
         preferences.getBoolean(ENABLED, false)
@@ -124,6 +125,7 @@ private class ReminderReconciliation(
             refreshSafely(deliver = false)
         } else {
             preferences.edit().putBoolean(ENABLED, false).apply()
+            readiness = ReminderReadiness.UnreadableMetadata
             cancel()
         }
         return saved
@@ -137,10 +139,12 @@ private class ReminderReconciliation(
             needsPermission = needsPermission,
             blocked = enabled && !notifications.ensureAvailable(),
             failed = failed,
+            readiness = readiness,
         )
     }
 
     suspend fun refreshSafely(deliver: Boolean) {
+        readiness = ReminderReadiness.UnreadableMetadata
         if (!isEnabled()) {
             cancel()
             return
@@ -177,13 +181,18 @@ private class ReminderReconciliation(
             persist(preferences.edit().putString(REFERENCE_KEY, key).remove(DELIVERED))
             cancel()
         }
-        if (summary == null || !notifications.ensureAvailable()) {
-            cancel()
-            return
-        }
         val now = clock.instant()
         val zone = zoneId()
-        val next = CertificateExpiryReminderPolicy.next(summary, now, zone, delivered)
+        val next = summary?.let { CertificateExpiryReminderPolicy.next(it, now, zone, delivered) }
+        if (summary == null || !notifications.ensureAvailable()) {
+            cancel()
+            readiness = if (summary == null) {
+                ReminderReadiness.NoCertificateMetadata
+            } else {
+                reminderReadiness(next, now, zone)
+            }
+            return
+        }
         if (deliver && next != null && !now.isBefore(next.at)) {
             val days = CertificateExpirationPolicy.warning(summary.validUntil, now, zone)?.daysRemaining ?: 0L
             if (!showNotification(days.toInt())) {
@@ -201,6 +210,7 @@ private class ReminderReconciliation(
     private fun scheduleNext(summary: CertificateSummary, now: Instant, zone: ZoneId, delivered: Set<Int>) {
         val next = CertificateExpiryReminderPolicy.next(summary, now, zone, delivered)
         if (next == null) notifications.cancelAlarm() else notifications.schedule(next.at)
+        readiness = reminderReadiness(next, now, zone)
     }
 
     private fun cancel() {
@@ -252,4 +262,5 @@ internal data class ReminderSettingsSnapshot(
     val needsPermission: Boolean,
     val blocked: Boolean,
     val failed: Boolean,
+    val readiness: ReminderReadiness = ReminderReadiness.UnreadableMetadata,
 )

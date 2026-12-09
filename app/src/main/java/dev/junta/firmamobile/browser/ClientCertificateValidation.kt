@@ -3,8 +3,11 @@ package dev.junta.firmamobile.browser
 import android.webkit.ClientCertRequest
 import dev.junta.firmamobile.certificate.UnlockedIdentity
 import java.security.MessageDigest
+import java.security.cert.CertificateExpiredException
+import java.security.cert.CertificateNotYetValidException
 import java.security.cert.X509Certificate
 import java.time.Clock
+import java.time.Instant
 import java.util.Date
 import java.util.Locale
 import javax.security.auth.x500.X500Principal
@@ -22,20 +25,41 @@ internal data class ClientAuthMaterialPolicy(
     val allowEmptyIssuerList: Boolean = true,
 )
 
+/** User-facing reason without exception text, host, key material or certificate subject. */
+internal enum class ClientCertificateProblem(val diagnostic: ClientAuthRequestDiagnostic) {
+    UNSUPPORTED_KEY(ClientAuthRequestDiagnostic.REJECTED_ALGORITHM),
+    KEY_NOT_REQUESTED(ClientAuthRequestDiagnostic.REJECTED_KEY_TYPE),
+    EXPIRED(ClientAuthRequestDiagnostic.REJECTED_VALIDITY),
+    NOT_YET_VALID(ClientAuthRequestDiagnostic.REJECTED_VALIDITY),
+    UNKNOWN_VALIDITY(ClientAuthRequestDiagnostic.REJECTED_VALIDITY),
+    SIGNATURE_NOT_ALLOWED(ClientAuthRequestDiagnostic.REJECTED_KEY_USAGE),
+    COMMITMENT_NOT_ALLOWED(ClientAuthRequestDiagnostic.REJECTED_KEY_USAGE),
+    LOGIN_NOT_ALLOWED(ClientAuthRequestDiagnostic.REJECTED_EKU),
+    UNREADABLE_PURPOSE(ClientAuthRequestDiagnostic.REJECTED_EKU),
+    ISSUER_NOT_ACCEPTED(ClientAuthRequestDiagnostic.REJECTED_ISSUER),
+}
+
 /** Profiles can select RSA or the supported EC family; interactive consent defaults to RSA. */
 internal fun clientCertificateRejection(
     request: ClientCertRequest,
     identity: UnlockedIdentity,
     policy: ClientAuthMaterialPolicy = ClientAuthMaterialPolicy(),
     clock: Clock = Clock.systemUTC(),
-): ClientAuthRequestDiagnostic? {
+): ClientAuthRequestDiagnostic? = clientCertificateProblem(request, identity, policy, clock)?.diagnostic
+
+internal fun clientCertificateProblem(
+    request: ClientCertRequest,
+    identity: UnlockedIdentity,
+    policy: ClientAuthMaterialPolicy = ClientAuthMaterialPolicy(),
+    clock: Clock = Clock.systemUTC(),
+): ClientCertificateProblem? {
     val certificate = identity.certificate
     val algorithm = certificate.publicKey.algorithm.uppercase(Locale.ROOT)
     val allowed = policy.allowedKeyAlgorithms.intersect(setOf("RSA", "EC"))
     return when {
-        algorithm !in allowed -> ClientAuthRequestDiagnostic.REJECTED_ALGORITHM
+        algorithm !in allowed -> ClientCertificateProblem.UNSUPPORTED_KEY
         policy.requireOfferedKeyTypeMatch && !offeredKeyTypeMatches(request, algorithm) ->
-            ClientAuthRequestDiagnostic.REJECTED_KEY_TYPE
+            ClientCertificateProblem.KEY_NOT_REQUESTED
         else -> certificateUsageRejection(certificate, policy, clock)
             ?: issuerRejection(request, identity, policy.allowEmptyIssuerList)
     }
@@ -51,35 +75,49 @@ private fun certificateUsageRejection(
     certificate: X509Certificate,
     policy: ClientAuthMaterialPolicy,
     clock: Clock,
-): ClientAuthRequestDiagnostic? {
-    val validity = runCatching { certificate.checkValidity(Date.from(clock.instant())) }
-    val keyUsage = if (validity.isSuccess) certificate.keyUsage else null
+): ClientCertificateProblem? {
+    certificateValidityProblem(certificate, clock::instant)?.let { return it }
+    val keyUsage = certificate.keyUsage
     val invalidKeyUsage = keyUsage != null && (keyUsage.isEmpty() || !keyUsage[0])
     return when {
-        validity.isFailure -> ClientAuthRequestDiagnostic.REJECTED_VALIDITY
-        policy.requireDigitalSignatureKeyUsage && invalidKeyUsage -> ClientAuthRequestDiagnostic.REJECTED_KEY_USAGE
+        policy.requireDigitalSignatureKeyUsage && invalidKeyUsage -> ClientCertificateProblem.SIGNATURE_NOT_ALLOWED
         else -> extendedUsageRejection(certificate, policy.requireTlsClientAuthExtendedKeyUsage)
     }
+}
+
+/** Preserve X.509's inclusive endpoints and the provider's validity check (including other failures). */
+internal fun certificateValidityProblem(
+    certificate: X509Certificate,
+    now: () -> Instant,
+): ClientCertificateProblem? = when (
+    runCatching { certificate.checkValidity(Date.from(now())) }.exceptionOrNull()
+) {
+    null -> null
+    is CertificateExpiredException -> ClientCertificateProblem.EXPIRED
+    is CertificateNotYetValidException -> ClientCertificateProblem.NOT_YET_VALID
+    else -> ClientCertificateProblem.UNKNOWN_VALIDITY
 }
 
 private fun extendedUsageRejection(
     certificate: X509Certificate,
     required: Boolean,
-): ClientAuthRequestDiagnostic? {
+): ClientCertificateProblem? {
     val usageResult = runCatching { certificate.extendedKeyUsage }
     val usage = usageResult.getOrNull()
     val missingClientAuth = usage != null &&
         TLS_CLIENT_AUTH_OID !in usage && ANY_EXTENDED_KEY_USAGE_OID !in usage
-    return if (usageResult.isFailure || (required && missingClientAuth)) {
-        ClientAuthRequestDiagnostic.REJECTED_EKU
-    } else null
+    return when {
+        usageResult.isFailure -> ClientCertificateProblem.UNREADABLE_PURPOSE
+        required && missingClientAuth -> ClientCertificateProblem.LOGIN_NOT_ALLOWED
+        else -> null
+    }
 }
 
 private fun issuerRejection(
     request: ClientCertRequest,
     identity: UnlockedIdentity,
     allowEmptyIssuerList: Boolean,
-): ClientAuthRequestDiagnostic? {
+): ClientCertificateProblem? {
     val principals = request.principals?.toList().orEmpty()
     val acceptableIssuerDer = principals.mapNotNull { (it as? X500Principal)?.encoded }
     val accepted = when {
@@ -87,7 +125,7 @@ private fun issuerRejection(
         acceptableIssuerDer.size != principals.size -> false
         else -> issuerMatches(identity, acceptableIssuerDer)
     }
-    return if (accepted) null else ClientAuthRequestDiagnostic.REJECTED_ISSUER
+    return if (accepted) null else ClientCertificateProblem.ISSUER_NOT_ACCEPTED
 }
 
 private fun issuerMatches(identity: UnlockedIdentity, acceptableIssuerDer: List<ByteArray>): Boolean {

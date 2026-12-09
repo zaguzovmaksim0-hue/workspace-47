@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave13_afirma_loading">Preparing the request…</string>
+    <string name="wave13_afirma_stopped">The request is not ready</string>
+    <string name="wave13_afirma_portal">Portal: %1$s</string>
+    <string name="wave13_afirma_show_details">Show technical details</string>
+    <string name="wave13_afirma_hide_details">Hide technical details</string>
+    <string name="wave13_afirma_download_question">Download this request?</string>
+    <string name="wave13_afirma_external_notice">We cannot check who sent it. Downloading it does not sign anything or send your certificate. The server may delete the request once read. If you cancel later, you may need to request it again on the portal.</string>
+    <string name="wave13_afirma_download_from">Download from: %1$s</string>
+    <string name="wave13_afirma_unknown">Not available</string>
+    <string name="wave13_afirma_result_to">Result destination: %1$s</string>
+    <string name="wave13_afirma_check_request">Review the request</string>
+    <string name="wave13_afirma_other_app">Continue with AutoFirma</string>
+    <string name="wave13_afirma_batch_none">Documents with a positive result: %1$d of %2$d. Check the details before trying again.</string>
+    <string name="wave13_afirma_batch_all">Signatures completed: %1$d of %2$d. Check the receipt on the portal.</string>
+    <string name="wave13_afirma_batch_some">Partial result: %1$d of %2$d documents completed. Check the others before trying again.</string>
+    <string name="wave13_afirma_check_document">The document from the portal could not be read. Check the file in your case on the portal. Your certificate has not been used.</string>
+    <string name="wave13_afirma_other_format">The portal asks for a type of signature this app does not support. Your certificate has not been used.</string>
+    <string name="wave13_afirma_batch_request">Information needed to complete the batch is missing or incomplete. Check the documents on the portal. Your certificate has not been used.</string>
+</resources>

@@ -15,6 +15,9 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -72,6 +75,7 @@ internal fun LegalInformationDialog(onDismiss: () -> Unit) {
     val loadError = stringResource(R.string.legal_load_error)
     val privacyTitle = stringResource(R.string.legal_privacy)
     val aboutTitle = stringResource(R.string.legal_about)
+    val licenseListState = rememberLazyListState()
     var section by remember { mutableStateOf("menu") }
     var document by remember { mutableStateOf<LegalDocument?>(null) }
     fun back() {
@@ -81,7 +85,11 @@ internal fun LegalInformationDialog(onDismiss: () -> Unit) {
             else -> onDismiss()
         }
     }
-    val titleRes = if (section == "licenses") R.string.legal_licenses else R.string.legal_information
+    val titleRes = when (section) {
+        "licenses" -> R.string.legal_licenses
+        "help" -> R.string.wave13_dialogs_help_title
+        else -> R.string.legal_information
+    }
     val title = document?.localizedTitle() ?: stringResource(titleRes)
     Dialog(onDismissRequest = { back() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         BackHandler { back() }
@@ -104,17 +112,19 @@ internal fun LegalInformationDialog(onDismiss: () -> Unit) {
                         val chunks = remember(content) { content?.let(::legalTextChunks).orEmpty() }
                         legalDocumentContent(content, chunks)
                     }
+                    section == "help" -> certificateHelpList()
                     section == "licenses" -> {
                         val documents by produceState<List<LegalDocument>?>(null) {
                             value = withContext(Dispatchers.IO) {
                                 readLegalDocuments(context)
                             }
                         }
-                        legalLicenseList(documents, onSelect = { document = it })
+                        legalLicenseList(documents, licenseListState, onSelect = { document = it })
                     }
                     else -> {
                         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp)) {
                             legalMenuItems(
+                                onHelp = { section = "help" },
                                 onPrivacy = { document = LegalDocument(privacyTitle, "legal/privacy.txt") },
                                 onLicenses = { section = "licenses" },
                                 onAbout = { document = LegalDocument(aboutTitle, "legal/about.txt") },
@@ -134,7 +144,10 @@ private fun legalDialogHeader(title: String, atMenu: Boolean, onBack: () -> Unit
         modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(start = 4.dp, end = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        IconButton(onClick = if (atMenu) onDismiss else onBack) {
+        IconButton(
+            onClick = if (atMenu) onDismiss else onBack,
+            modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
+        ) {
             Icon(
                 painter = painterResource(if (atMenu) R.drawable.ic_ui_close else R.drawable.ic_ui_arrow_back),
                 contentDescription = stringResource(if (atMenu) R.string.close else R.string.legal_back),
@@ -189,17 +202,24 @@ private fun ColumnScope.legalDocumentContent(content: String?, chunks: List<Stri
         contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
         items(chunks.size) { index ->
-            Text(chunks[index], color = JuntaInk, style = MaterialTheme.typography.bodyMedium)
+            Text(chunks[index], color = JuntaInk, style = MaterialTheme.typography.bodyLarge)
         }
     }
 }
 
 @Composable
-private fun ColumnScope.legalLicenseList(list: List<LegalDocument>?, onSelect: (LegalDocument) -> Unit) {
+private fun ColumnScope.legalLicenseList(
+    list: List<LegalDocument>?,
+    state: LazyListState,
+    onSelect: (LegalDocument) -> Unit,
+) {
     if (list == null) legalLoading()
     else if (list.isEmpty()) {
         Text(stringResource(R.string.legal_load_error), color = JuntaMutedInk, modifier = Modifier.padding(20.dp))
-    } else LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(vertical = 8.dp)) {
+    } else LazyColumn(
+        Modifier.weight(1f).testTag("legal-license-list"), state = state,
+        contentPadding = PaddingValues(vertical = 8.dp),
+    ) {
         items(list, key = { it.asset }) { item ->
             Row(
                 modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
@@ -210,7 +230,6 @@ private fun ColumnScope.legalLicenseList(list: List<LegalDocument>?, onSelect: (
                 Text(
                     item.localizedTitle(), modifier = Modifier.weight(1f).padding(end = 12.dp),
                     color = JuntaInk, style = MaterialTheme.typography.bodyLarge,
-                    maxLines = 3, overflow = TextOverflow.Ellipsis,
                 )
                 Icon(painterResource(R.drawable.ic_ui_chevron_right), contentDescription = null,
                     tint = JuntaMutedInk, modifier = Modifier.size(20.dp))
@@ -221,7 +240,7 @@ private fun ColumnScope.legalLicenseList(list: List<LegalDocument>?, onSelect: (
 }
 
 @Composable
-private fun legalMenuItems(onPrivacy: () -> Unit, onLicenses: () -> Unit, onAbout: () -> Unit) {
+private fun legalMenuItems(onPrivacy: () -> Unit, onLicenses: () -> Unit, onAbout: () -> Unit, onHelp: () -> Unit) {
     JuntaListPanel {
         JuntaToolRow(iconRes = R.drawable.ic_ui_lock, title = stringResource(R.string.legal_privacy),
             onClick = onPrivacy, tone = JuntaTone.MINT)
@@ -236,5 +255,8 @@ private fun legalMenuItems(onPrivacy: () -> Unit, onLicenses: () -> Unit, onAbou
             subtitle = stringResource(R.string.legal_version_value, BuildConfig.VERSION_NAME),
             tone = JuntaTone.SAFFRON,
         )
+        JuntaListDivider()
+        JuntaToolRow(iconRes = R.drawable.ic_ui_info, title = stringResource(R.string.wave13_dialogs_help_title),
+            onClick = onHelp, tone = JuntaTone.SKY)
     }
 }

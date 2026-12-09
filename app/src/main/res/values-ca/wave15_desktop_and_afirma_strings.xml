@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave15_desktop_reload_title">Vols canviar el mode d’escriptori?</string>
+    <string name="wave15_desktop_reload_message">La pàgina es tornarà a carregar. Es podrien perdre les dades del formulari que no hagis desat.</string>
+    <string name="wave15_afirma_prepare_title">No s’ha pogut preparar la signatura</string>
+    <string name="wave15_afirma_prepare_retry">Torna al tràmit del portal i torna-ho a provar.</string>
+</resources>

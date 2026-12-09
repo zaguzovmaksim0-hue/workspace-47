@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave18_reminder_no_metadata">Els avisos es programaran quan desis un certificat amb la data de caducitat.</string>
+    <string name="wave18_reminder_unreadable">No s’ha pogut llegir la informació del certificat o dels avisos. No es pot confirmar la propera data.</string>
+    <string name="wave18_reminder_next_date">Data prevista del proper avís: %1$s. Android pot retardar el lliurament i no el garanteix.</string>
+    <string name="wave18_reminder_no_window">No hi ha avisos pendents: el certificat ha caducat o ja no queden períodes d’avís.</string>
+    <string name="wave18_reminder_due_pending">El període d’avís ja està actiu. El lliurament està pendent i Android pot retardar-lo o no efectuar-lo.</string>
+</resources>

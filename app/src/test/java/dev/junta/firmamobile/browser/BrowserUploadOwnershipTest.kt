@@ -25,6 +25,52 @@ class BrowserUploadOwnershipTest {
     private val first = Uri.parse("content://documents.example/item/1")
     private val second = Uri.parse("content://documents.example/item/2")
 
+    @Test fun typedFailuresAreDeliveredOnlyForTheCurrentPickerAndCancellationIsSilent() {
+        withView { view ->
+            val outcomes = mutableListOf<UploadChooserOutcome>()
+            val replies = mutableListOf<List<Uri>?>()
+            var readable = false
+            var pickerAvailable = true
+            val chooser = BrowserFileChooser({ 2L }, { it === view }, { readable }, {
+                if (!pickerAvailable) throw android.content.ActivityNotFoundException()
+            })
+            chooser.onOutcome = { owner, outcome ->
+                assertEquals(view, owner)
+                outcomes += outcome
+            }
+            fun open(multiple: Boolean = false, mode: Int? = null) {
+                chooser.open(view, { replies.add(it?.toList()) }, params(multiple, mode))
+            }
+            open()
+            chooser.deliver(Activity.RESULT_CANCELED, null)
+            assertEquals(emptyList<UploadChooserOutcome>(), outcomes)
+            open()
+            open()
+            chooser.deliver(Activity.RESULT_OK, Intent().setData(first))
+            assertEquals(
+                listOf(UploadChooserOutcome.Busy, UploadChooserOutcome.UnreadableProviderFile),
+                outcomes,
+            )
+            readable = true
+            open()
+            chooser.deliver(Activity.RESULT_OK, Intent().apply {
+                clipData = ClipData.newRawUri("", first).apply { addItem(ClipData.Item(second)) }
+            })
+            open(mode = FileChooserParams.MODE_SAVE)
+            pickerAvailable = false
+            open()
+            assertEquals(
+                listOf(
+                    UploadChooserOutcome.Busy, UploadChooserOutcome.UnreadableProviderFile,
+                    UploadChooserOutcome.TooManyFiles(1), UploadChooserOutcome.UnsupportedMode,
+                    UploadChooserOutcome.PickerUnavailable,
+                ),
+                outcomes,
+            )
+            assertEquals(List<List<Uri>?>(6) { null }, replies)
+        }
+    }
+
     @Test fun cancellationDuringProviderCheckRepliesOnceAndNeverReturnsTheDocument() {
         withView { view ->
             val replies = mutableListOf<List<Uri>?>()
@@ -114,8 +160,8 @@ class BrowserUploadOwnershipTest {
         assertEquals(listOf(listOf(second)), next)
     }
 
-    private fun params(multiple: Boolean) = object : FileChooserParams() {
-        override fun getMode(): Int = if (multiple) MODE_OPEN_MULTIPLE else MODE_OPEN
+    private fun params(multiple: Boolean, mode: Int? = null) = object : FileChooserParams() {
+        override fun getMode(): Int = mode ?: if (multiple) MODE_OPEN_MULTIPLE else MODE_OPEN
         override fun getAcceptTypes() = arrayOf(".pdf,.jpg,.xml,.xsig")
         override fun isCaptureEnabled() = false
         override fun getTitle(): CharSequence? = null

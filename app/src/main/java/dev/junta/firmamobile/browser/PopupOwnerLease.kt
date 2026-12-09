@@ -2,6 +2,11 @@ package dev.junta.firmamobile.browser
 
 import java.util.UUID
 
+internal sealed interface PopupReservation {
+    data class Granted(val token: UUID) : PopupReservation
+    data class Blocked(val reason: PopupBlockReason) : PopupReservation
+}
+
 /** One UI-thread-owned slot; the timeout applies only before attachment. */
 internal class PopupOwnerLease<Owner : Any>(
     private val isCurrent: (Owner, Long) -> Boolean,
@@ -13,14 +18,20 @@ internal class PopupOwnerLease<Owner : Any>(
     }
     private var slot: Slot<Owner>? = null
     val hasWindow: Boolean get() = slot != null
-    fun reserve(owner: Owner, epoch: Long, requiresConfirmation: Boolean = false): UUID? {
-        if (epoch !in 0L until Long.MAX_VALUE || slot != null ||
-            !runCatching { isCurrent(owner, epoch) }.getOrDefault(false)
-        ) return null
-        return runCatching(nowNanos).getOrNull()?.takeIf { slot == null }?.let { born ->
-            Slot(owner, epoch, born, confirmed = !requiresConfirmation).also { slot = it }.token
-        }
+    fun reserve(owner: Owner, epoch: Long, requiresConfirmation: Boolean = false): UUID? =
+        (reserveWithReason(owner, epoch, requiresConfirmation) as? PopupReservation.Granted)?.token
+
+    fun reserveWithReason(owner: Owner, epoch: Long, requiresConfirmation: Boolean = false): PopupReservation = when {
+        slot != null -> PopupReservation.Blocked(PopupBlockReason.LEASE_UNAVAILABLE)
+        epoch !in 0L until Long.MAX_VALUE || !runCatching { isCurrent(owner, epoch) }.getOrDefault(false) ->
+            PopupReservation.Blocked(PopupBlockReason.OWNER_NOT_ACTIVE)
+        else -> runCatching(nowNanos).getOrNull()?.takeIf { slot == null }?.let { born ->
+            val current = Slot(owner, epoch, born, confirmed = !requiresConfirmation)
+            slot = current
+            PopupReservation.Granted(current.token)
+        } ?: PopupReservation.Blocked(PopupBlockReason.LEASE_UNAVAILABLE)
     }
+
     fun isCurrent(token: UUID): Boolean {
         val current = slot?.takeIf { it.token == token } ?: return false
         val live = runCatching {

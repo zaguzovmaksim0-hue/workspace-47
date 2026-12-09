@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave13_afirma_loading">Eskaera prestatzen…</string>
+    <string name="wave13_afirma_stopped">Eskaera ez dago prest</string>
+    <string name="wave13_afirma_portal">Ataria: %1$s</string>
+    <string name="wave13_afirma_show_details">Erakutsi xehetasun teknikoak</string>
+    <string name="wave13_afirma_hide_details">Ezkutatu xehetasun teknikoak</string>
+    <string name="wave13_afirma_download_question">Eskaera deskargatu nahi duzu?</string>
+    <string name="wave13_afirma_external_notice">Ezin dugu egiaztatu nork bidali duen. Deskargatzean ez da ezer sinatzen eta ez da zure ziurtagiria bidaltzen. Zerbitzariak eskaera ezaba dezake irakurritakoan. Gero bertan behera uzten baduzu, baliteke atarian beste bat eskatu behar izatea.</string>
+    <string name="wave13_afirma_download_from">Deskargaren jatorria: %1$s</string>
+    <string name="wave13_afirma_unknown">Ezin da erakutsi</string>
+    <string name="wave13_afirma_result_to">Emaitzaren helmuga: %1$s</string>
+    <string name="wave13_afirma_check_request">Berrikusi eskaera</string>
+    <string name="wave13_afirma_other_app">Jarraitu AutoFirma erabiliz</string>
+    <string name="wave13_afirma_batch_none">Emaitza positiboa duten dokumentuak: %1$d/%2$d. Berrikusi xehetasunak berriro saiatu aurretik.</string>
+    <string name="wave13_afirma_batch_all">Osatutako sinadurak: %1$d/%2$d. Egiaztatu frogagiria atarian.</string>
+    <string name="wave13_afirma_batch_some">Emaitza partziala: %1$d/%2$d dokumentu osatu dira. Berrikusi gainerakoak berriro saiatu aurretik.</string>
+    <string name="wave13_afirma_check_document">Ezin izan da irakurri atariak bidalitako dokumentua. Berrikusi fitxategia zure espedientean. Ez da zure ziurtagiria erabili.</string>
+    <string name="wave13_afirma_other_format">Atariak eskatzen duen sinadura mota ez da onartzen aplikazio honetan. Ez da zure ziurtagiria erabili.</string>
+    <string name="wave13_afirma_batch_request">Datuak falta dira dokumentu multzoa osatzeko. Berrikusi dokumentuak atarian. Ez da zure ziurtagiria erabili.</string>
+</resources>

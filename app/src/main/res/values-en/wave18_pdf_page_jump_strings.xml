@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pdf_preview_jump_open">Go to page</string>
+    <string name="pdf_preview_jump_number">Page number</string>
+    <string name="pdf_preview_jump_invalid">Enter a whole number from 1 to %1$d.</string>
+    <string name="pdf_preview_jump_go">Go</string>
+    <string name="pdf_preview_jump_cancel">Cancel</string>
+</resources>
