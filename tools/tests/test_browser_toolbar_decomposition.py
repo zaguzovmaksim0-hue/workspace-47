@@ -16,7 +16,7 @@ PREFIX_SHA256 = "9dbddb0539fe24a38cc557bfc972e353c6bb720b81466194d40c48b01a1e770
 # PR #695 adds the informational slow-load style; W19-01 (7f546e2d)
 # intentionally updates imports, menu wrapping and adaptive notice layout.
 # The toolbar owner and its adjacent helpers remain byte-identical.
-SUFFIX_SHA256 = "a96d8ea371f8c7f609d32f8be3931a10e7f0537ea52d6646147db4b5ee3f929e"
+SUFFIX_SHA256 = "e5be69cc870f1c9ab7d8f7de98e571527c6868c58b21a2edab0b6b8d0e64e00e"
 TOOLBAR_BASELINE_IDS_SHA256 = "9ca0193c52e0b4cf91c6d0be793d7f0df36f816a068a0abcb6c00261f6a0d06a"
 OWNER = "IndustrialBrowserTopBar"
 HELPERS = ("browserToolbarSurface", "browserToolbarControls")

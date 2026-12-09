@@ -483,12 +483,13 @@ internal fun BrowserNoticeBanner(
 
 internal object BrowserNoticeLayoutPolicy {
     private const val LARGE_FONT_SCALE = 1.3f
-    private const val COMPACT_WIDTH_DP = 320f
+    // Width after the banner's outer and inner horizontal padding.
+    private const val MIN_INLINE_CONTENT_WIDTH_DP = 280f
     private const val PREVIEW_LINES = 2
     private const val EXPANDED_HEIGHT_DIVISOR = 3
 
     fun useStacked(fontScale: Float, contentWidthDp: Float, fitsPreview: Boolean): Boolean =
-        fontScale >= LARGE_FONT_SCALE || contentWidthDp < COMPACT_WIDTH_DP || !fitsPreview
+        fontScale >= LARGE_FONT_SCALE || contentWidthDp < MIN_INLINE_CONTENT_WIDTH_DP || !fitsPreview
 
     fun fitsPreview(measurer: TextMeasurer, style: TextStyle, message: String, widthPx: Int): Boolean =
         !measurer.measure(

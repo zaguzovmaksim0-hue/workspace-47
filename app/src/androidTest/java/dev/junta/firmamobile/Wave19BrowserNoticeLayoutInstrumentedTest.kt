@@ -6,16 +6,21 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -68,6 +73,8 @@ class Wave19BrowserNoticeLayoutInstrumentedTest {
                 labels = listOf(
                     R.string.browser_retry, R.string.browser_action_more, R.string.browser_clear_current_site,
                     R.string.wave19_browser_notice_expand, R.string.wave19_browser_notice_collapse,
+                    R.string.browser_change_certificate, R.string.browser_lock_certificate,
+                    R.string.browser_clear_session, R.string.browser_delete_all_data,
                 ).associateWith { activity.getString(it) }
                 activity.setContent {
                     val density = LocalDensity.current
@@ -79,7 +86,9 @@ class Wave19BrowserNoticeLayoutInstrumentedTest {
                         LocalDensity provides Density(density.density, scale),
                     ) {
                         JuntaFirmaTheme {
-                            Box(Modifier.width(if (landscape) 600.dp else 320.dp)) {
+                            val viewport = if (landscape) Modifier.width(640.dp).height(320.dp)
+                            else Modifier.width(320.dp)
+                            Box(viewport.clipToBounds().testTag("wave19-notice-viewport")) {
                                 Column {
                                     IndustrialBrowserTopBar(
                                         host = "sede.example",
@@ -105,11 +114,36 @@ class Wave19BrowserNoticeLayoutInstrumentedTest {
             messageNode.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
             assertTrue(layouts.isNotEmpty() && layouts.none { it.hasVisualOverflow })
             assertEquals(message.length, layouts.single().let { it.getLineEnd(it.lineCount - 1) })
+            if (landscape) {
+                val viewport = rule.onNodeWithTag("wave19-notice-viewport").fetchSemanticsNode().boundsInRoot
+                val maxHeightPx = rule.density.run { 320.dp.toPx() }
+                assertTrue(viewport.height > 0f && viewport.height <= maxHeightPx + 1f)
+                val range = messageNode.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange]
+                val end = range.maxValue()
+                assertTrue(end > 0f)
+                messageNode.performSemanticsAction(SemanticsActions.ScrollBy) { scrollBy ->
+                    assertTrue(scrollBy(0f, end))
+                }
+                rule.waitUntil(timeoutMillis = 5_000) { range.value() >= end - 1f }
+                val retryBounds = retry.fetchSemanticsNode().boundsInRoot
+                assertTrue(retryBounds.top >= viewport.top && retryBounds.bottom <= viewport.bottom)
+                assertTrue(retryBounds.left >= viewport.left && retryBounds.right <= viewport.right)
+            }
             retry.assertIsDisplayed().assertHeightIsAtLeast(48.dp).performClick()
             rule.runOnIdle { assertEquals(1, retries) }
             rule.onNodeWithText(labels.getValue(R.string.wave19_browser_notice_collapse)).performClick()
 
             rule.onNodeWithContentDescription(labels.getValue(R.string.browser_action_more)).performClick()
+            if (landscape) {
+                for (id in listOf(
+                    R.string.browser_change_certificate, R.string.browser_lock_certificate,
+                    R.string.browser_clear_current_site, R.string.browser_clear_session,
+                    R.string.browser_delete_all_data,
+                )) {
+                    rule.onNodeWithText(labels.getValue(id)).performScrollTo()
+                        .assertIsDisplayed().assertHeightIsAtLeast(48.dp)
+                }
+            }
             val menuLabel = labels.getValue(R.string.browser_clear_current_site)
             val item = rule.onNodeWithText(menuLabel, useUnmergedTree = true)
             item.performScrollTo().assertIsDisplayed()

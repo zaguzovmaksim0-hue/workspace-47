@@ -40,15 +40,34 @@ class Wave19BrowserNoticeLayoutTest {
     @Test
     fun layoutPolicyMatrixAndBoundary() {
         for (scale in listOf(1f, 1.3f, 1.5f, 2f)) {
-            for (width in listOf(288f, 319f, 320f, 600f)) {
+            for (width in listOf(279f, 280f, 288f, 320f, 600f)) {
                 for (fits in listOf(true, false)) {
                     assertEquals(
-                        scale != 1f || width < 320f || !fits,
+                        scale != 1f || width < 280f || !fits,
                         BrowserNoticeLayoutPolicy.useStacked(scale, width, fits),
                     )
                 }
             }
         }
+    }
+
+    @Test
+    fun shortNoticeAt320DpKeepsRetryBesideText() {
+        rule.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1f)) {
+                JuntaFirmaTheme {
+                    Box(Modifier.width(320.dp)) {
+                        BrowserNoticeBanner("Error.", {})
+                    }
+                }
+            }
+        }
+        val text = rule.onNodeWithText("Error.").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val retry = rule.onNodeWithContentDescription(label(R.string.browser_retry))
+            .assertIsDisplayed().assertHeightIsAtLeast(48.dp).fetchSemanticsNode().boundsInRoot
+        assertTrue(text.right <= retry.left)
+        assertTrue(text.top >= retry.top && text.bottom <= retry.bottom)
+        assertEquals(0, rule.onAllNodesWithText(label(R.string.wave19_browser_notice_expand)).fetchSemanticsNodes().size)
     }
 
     @Test
