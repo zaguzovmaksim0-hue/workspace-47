@@ -60,11 +60,11 @@ internal object CatalogTaskAliases {
         addAll(
             tasks(
                 "aeat-sede",
-                phrases = "datos fiscales|certificado tributario|" +
-                    "tax data|tax certificate|" +
-                    "dades fiscals|certificat tributari|" +
-                    "zerga datuak|zerga-ziurtagiria|" +
-                    "datos fiscais|certificado de situación censual",
+                phrases = "datos censales|mis datos censales|" +
+                    "census data|tax census|" +
+                    "les meves dades censals|cens tributari|" +
+                    "errolda datuak|zerga errolda|" +
+                    "os meus datos censuais|censo tributario",
             ),
         )
         addAll(
