@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave17_download_network">No s’ha pogut connectar amb el servidor.</string>
+    <string name="wave17_download_server">El servidor no ha pogut lliurar el document.</string>
+    <string name="wave17_download_storage">No s’ha pogut preparar la còpia al dispositiu.</string>
+    <string name="wave17_download_cancelled">La baixada s’ha interromput.</string>
+    <string name="wave17_download_unknown">No s’ha pogut obtenir el document.</string>
+    <string name="wave17_download_hint_network">Comprova la connexió i torna al portal.</string>
+    <string name="wave17_download_hint_server">Torna al portal i comprova si el justificant ja està disponible.</string>
+    <string name="wave17_download_hint_auth">Torna al portal, identifica’t de nou i cerca el document.</string>
+    <string name="wave17_download_hint_storage">Allibera espai al dispositiu abans de tornar al portal.</string>
+    <string name="wave17_download_hint_large">Cerca una versió més petita del document al portal.</string>
+    <string name="wave17_download_hint_redirect">Torna al portal i cerca l’enllaç oficial del document.</string>
+    <string name="wave17_download_hint_expired">Torna al portal i cerca un enllaç de baixada vigent.</string>
+    <string name="wave17_download_hint_save">Allibera espai o tria una altra carpeta amb Anomena i desa. No cal tornar a baixar-lo.</string>
+    <string name="wave17_download_no_replay">Si has enviat una sol·licitud o un pagament, comprova’n l’estat abans de repetir-lo. L’aplicació no ho reenviarà automàticament.</string>
+    <string name="wave17_download_return_portal">Torna al portal</string>
+    <string name="wave17_download_expired">L’enllaç de baixada ja no està disponible.</string>
+    <string name="wave17_download_auth">No s’ha pogut autoritzar la baixada.</string>
+</resources>

@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave17_download_network">Non se puido conectar co servidor.</string>
+    <string name="wave17_download_server">O servidor non puido entregar o documento.</string>
+    <string name="wave17_download_storage">Non se puido preparar a copia no dispositivo.</string>
+    <string name="wave17_download_cancelled">A descarga interrompeuse.</string>
+    <string name="wave17_download_unknown">Non se puido obter o documento.</string>
+    <string name="wave17_download_hint_network">Comproba a conexión e volve ao portal.</string>
+    <string name="wave17_download_hint_server">Volve ao portal e comproba se o xustificante xa está dispoñible.</string>
+    <string name="wave17_download_hint_auth">Volve ao portal, identifícate de novo e busca o documento.</string>
+    <string name="wave17_download_hint_storage">Libera espazo no dispositivo antes de volver ao portal.</string>
+    <string name="wave17_download_hint_large">Busca unha versión máis pequena do documento no portal.</string>
+    <string name="wave17_download_hint_redirect">Volve ao portal e busca a ligazón oficial do documento.</string>
+    <string name="wave17_download_hint_expired">Volve ao portal e busca unha ligazón de descarga vixente.</string>
+    <string name="wave17_download_hint_save">Libera espazo ou escolle outro cartafol con Gardar como. Non tes que descargalo de novo.</string>
+    <string name="wave17_download_no_replay">Se enviaches unha solicitude ou un pagamento, comproba o seu estado antes de repetilo. A aplicación non o reenviará automaticamente.</string>
+    <string name="wave17_download_return_portal">Volver ao portal</string>
+    <string name="wave17_download_expired">A ligazón de descarga xa non está dispoñible.</string>
+    <string name="wave17_download_auth">Non se puido autorizar a descarga.</string>
+</resources>

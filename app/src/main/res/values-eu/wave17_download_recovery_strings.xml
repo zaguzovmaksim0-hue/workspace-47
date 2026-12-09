@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave17_download_network">Ezin izan da zerbitzariarekin konektatu.</string>
+    <string name="wave17_download_server">Zerbitzariak ezin izan du dokumentua eman.</string>
+    <string name="wave17_download_storage">Ezin izan da kopia gailuan prestatu.</string>
+    <string name="wave17_download_cancelled">Deskarga eten egin da.</string>
+    <string name="wave17_download_unknown">Ezin izan da dokumentua eskuratu.</string>
+    <string name="wave17_download_hint_network">Egiaztatu konexioa eta itzuli atarira.</string>
+    <string name="wave17_download_hint_server">Itzuli atarira eta egiaztatu egiaztagiria eskuragarri dagoen.</string>
+    <string name="wave17_download_hint_auth">Itzuli atarira, identifikatu berriro eta bilatu dokumentua.</string>
+    <string name="wave17_download_hint_storage">Askatu lekua gailuan atarira itzuli aurretik.</string>
+    <string name="wave17_download_hint_large">Bilatu dokumentuaren bertsio txikiago bat atarian.</string>
+    <string name="wave17_download_hint_redirect">Itzuli atarira eta bilatu dokumentuaren esteka ofiziala.</string>
+    <string name="wave17_download_hint_expired">Itzuli atarira eta bilatu indarrean dagoen deskarga-esteka.</string>
+    <string name="wave17_download_hint_save">Askatu lekua edo aukeratu beste karpeta bat Gorde honela aukerarekin. Ez da berriro deskargatu behar.</string>
+    <string name="wave17_download_no_replay">Eskaera edo ordainketa bidali baduzu, egiaztatu haren egoera errepikatu aurretik. Aplikazioak ez du automatikoki berriz bidaliko.</string>
+    <string name="wave17_download_return_portal">Itzuli atarira</string>
+    <string name="wave17_download_expired">Deskarga-esteka ez dago eskuragarri.</string>
+    <string name="wave17_download_auth">Ezin izan da deskarga baimendu.</string>
+</resources>

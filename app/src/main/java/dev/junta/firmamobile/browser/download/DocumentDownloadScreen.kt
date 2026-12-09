@@ -53,8 +53,7 @@ internal fun DocumentDownloadScreen(
                 ))
                 if (!plan.sameSite) Text(stringResource(R.string.document_download_foreign))
             }
-            Text(stringResource(statusMessage(state, plan?.replaysForm == true, presentation.problem)),
-                modifier = Modifier.testTag("download-status"))
+            DownloadStatus(state, plan?.replaysForm == true, presentation.problem)
             if (state == DocumentDownloadState.OFFER && plan?.sendsSession == true) {
                 Text(stringResource(R.string.document_download_session))
             }
@@ -73,7 +72,7 @@ internal fun DocumentDownloadScreen(
     }
 }
 
-private fun statusMessage(state: DocumentDownloadState, replaysForm: Boolean, problem: DocumentDownloadProblem?): Int =
+internal fun statusMessage(state: DocumentDownloadState, replaysForm: Boolean, problem: DocumentDownloadProblem?): Int =
     when (state) {
         DocumentDownloadState.OFFER -> if (replaysForm) R.string.document_download_offer_form
             else R.string.document_download_offer
@@ -84,15 +83,59 @@ private fun statusMessage(state: DocumentDownloadState, replaysForm: Boolean, pr
         DocumentDownloadState.SAVED -> R.string.document_download_saved
         DocumentDownloadState.SAVE_FAILED -> R.string.document_download_save_failed
         DocumentDownloadState.FAILED -> failureMessage(problem)
-        DocumentDownloadState.EXPIRED -> R.string.document_download_expired
+        DocumentDownloadState.EXPIRED -> R.string.wave17_download_expired
     }
 
 private fun failureMessage(problem: DocumentDownloadProblem?): Int = when (problem) {
-    DocumentDownloadProblem.AUTHENTICATION -> R.string.document_download_failed_authentication
+    DocumentDownloadProblem.AUTHENTICATION -> R.string.wave17_download_auth
     DocumentDownloadProblem.NOT_DOCUMENT -> R.string.document_download_failed_not_document
     DocumentDownloadProblem.TOO_LARGE -> R.string.document_download_failed_too_large
     DocumentDownloadProblem.REDIRECT -> R.string.document_download_failed_redirect
-    else -> R.string.document_download_failed
+    DocumentDownloadProblem.NETWORK -> R.string.wave17_download_network
+    DocumentDownloadProblem.SERVER -> R.string.wave17_download_server
+    DocumentDownloadProblem.STORAGE -> R.string.wave17_download_storage
+    DocumentDownloadProblem.CANCELLED -> R.string.wave17_download_cancelled
+    null -> R.string.wave17_download_unknown
+}
+
+internal fun recoveryHint(state: DocumentDownloadState, problem: DocumentDownloadProblem?): Int? = when (state) {
+    DocumentDownloadState.FAILED -> when (problem) {
+        DocumentDownloadProblem.NETWORK -> R.string.wave17_download_hint_network
+        DocumentDownloadProblem.AUTHENTICATION, DocumentDownloadProblem.NOT_DOCUMENT ->
+            R.string.wave17_download_hint_auth
+        DocumentDownloadProblem.STORAGE -> R.string.wave17_download_hint_storage
+        DocumentDownloadProblem.TOO_LARGE -> R.string.wave17_download_hint_large
+        DocumentDownloadProblem.REDIRECT -> R.string.wave17_download_hint_redirect
+        DocumentDownloadProblem.SERVER, DocumentDownloadProblem.CANCELLED, null -> R.string.wave17_download_hint_server
+    }
+    DocumentDownloadState.EXPIRED -> R.string.wave17_download_hint_expired
+    DocumentDownloadState.SAVE_FAILED -> R.string.wave17_download_hint_save
+    else -> null
+}
+
+internal fun canStartDownload(state: DocumentDownloadState, hasPlan: Boolean): Boolean =
+    state == DocumentDownloadState.OFFER && hasPlan
+
+internal fun canSaveDownload(state: DocumentDownloadState): Boolean =
+    state == DocumentDownloadState.READY || state == DocumentDownloadState.SAVE_FAILED
+
+internal fun downloadCloseLabel(state: DocumentDownloadState): Int? = when (state) {
+    DocumentDownloadState.PICKING -> null
+    DocumentDownloadState.SAVED -> R.string.document_download_done
+    DocumentDownloadState.FAILED, DocumentDownloadState.EXPIRED -> R.string.wave17_download_return_portal
+    else -> R.string.document_download_cancel
+}
+
+@Composable
+private fun DownloadStatus(state: DocumentDownloadState, replaysForm: Boolean, problem: DocumentDownloadProblem?) {
+    Text(stringResource(statusMessage(state, replaysForm, problem)),
+        modifier = Modifier.testTag("download-status").semantics { liveRegion = LiveRegionMode.Polite })
+    recoveryHint(state, problem)?.let { hint ->
+        Text(stringResource(hint), modifier = Modifier.testTag("download-recovery-hint"))
+    }
+    if (state == DocumentDownloadState.FAILED || state == DocumentDownloadState.EXPIRED) {
+        Text(stringResource(R.string.wave17_download_no_replay))
+    }
 }
 
 @Composable
@@ -100,20 +143,20 @@ private fun DownloadActions(
     plan: DocumentDownloadPlan?, state: DocumentDownloadState,
     onStart: () -> Unit, onSave: () -> Unit, onClose: () -> Unit,
 ) {
-    if (state == DocumentDownloadState.OFFER && plan != null) Button(
+    if (canStartDownload(state, plan != null) && plan != null) Button(
         onClick = onStart, modifier = Modifier.fillMaxWidth().testTag("download-start"),
     ) {
         Text(stringResource(if (plan.replaysForm) R.string.document_download_start_form
             else R.string.document_download_start))
     }
-    if (state in setOf(DocumentDownloadState.READY, DocumentDownloadState.SAVE_FAILED)) Button(
+    if (canSaveDownload(state)) Button(
         onClick = onSave, modifier = Modifier.fillMaxWidth().testTag("download-save"),
     ) { Text(stringResource(R.string.document_download_save)) }
-    if (state != DocumentDownloadState.PICKING) OutlinedButton(
+    val closeLabel = downloadCloseLabel(state)
+    if (closeLabel != null) OutlinedButton(
         onClick = onClose, modifier = Modifier.fillMaxWidth().testTag("download-close"),
     ) {
-        Text(stringResource(if (state == DocumentDownloadState.SAVED) R.string.document_download_done
-            else R.string.document_download_cancel))
+        Text(stringResource(closeLabel))
     }
 }
 
@@ -123,7 +166,7 @@ private fun SavedReceiptContent(saved: SavedDownloadActions, suggestedName: Stri
     var failure by remember(saved) { mutableStateOf<SavedDownloadAction?>(null) }
     val name = saved.displayName ?: suggestedName?.let { stringResource(R.string.saved_receipt_suggested_name, it) }
     Text(stringResource(R.string.saved_receipt_title), style = MaterialTheme.typography.headlineSmall,
-        modifier = Modifier.testTag("download-status"))
+        modifier = Modifier.testTag("download-status").semantics { liveRegion = LiveRegionMode.Polite })
     if (name != null) Text(name, style = MaterialTheme.typography.titleMedium,
         modifier = Modifier.testTag("download-file-name"))
     val size = android.text.format.Formatter.formatShortFileSize(context, saved.bytes)
