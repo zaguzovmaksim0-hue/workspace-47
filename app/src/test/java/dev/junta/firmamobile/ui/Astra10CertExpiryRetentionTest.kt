@@ -58,20 +58,38 @@ class Astra10CertExpiryRetentionTest {
     private val summary = CertificateSummary("Titular", "Emisor", until.minusSeconds(86400), until)
 
     @Test
-    fun narrowBannerAndRadioLabelsFitAllLocalesAtEachScale() {
+    fun narrowBannerAndRadioLabelsFitAllLocalesAtDefaultScale() = checkAllLocales(1f)
+
+    @Test
+    fun narrowBannerAndRadioLabelsFitAllLocalesAt125Percent() = checkAllLocales(1.25f)
+
+    @Test
+    fun narrowBannerAndRadioLabelsFitAllLocalesAt200Percent() = checkAllLocales(2f)
+
+    private fun checkAllLocales(size: Float) {
+        val app = RuntimeEnvironment.getApplication()
+        val originalScale = app.resources.configuration.fontScale
+        try {
+            RuntimeEnvironment.setFontScale(size)
+            assertEquals(size, app.resources.configuration.fontScale, 0f)
+            verifyLocalizedLabels(size)
+        } finally {
+            RuntimeEnvironment.setFontScale(originalScale)
+        }
+    }
+
+    private fun verifyLocalizedLabels(size: Float) {
         val app = RuntimeEnvironment.getApplication()
         var locale by mutableStateOf(locales.first())
-        var scale by mutableStateOf(1f)
-        fun configuration(lang: Locale, size: Float) = Configuration(app.resources.configuration).apply {
+        fun configuration(lang: Locale) = Configuration(app.resources.configuration).apply {
             setLocale(lang)
-            fontScale = size
         }
         rule.setContent {
-            val config = configuration(locale, scale)
+            val config = configuration(locale)
             CompositionLocalProvider(
                 LocalConfiguration provides config,
                 LocalContext provides app.createConfigurationContext(config),
-                LocalDensity provides Density(LocalDensity.current.density, scale),
+                LocalDensity provides Density(LocalDensity.current.density, config.fontScale),
             ) {
                 JuntaFirmaTheme {
                     Column(Modifier.width(320.dp).verticalScroll(rememberScrollState())) {
@@ -81,16 +99,17 @@ class Astra10CertExpiryRetentionTest {
                 }
             }
         }
-        for (size in listOf(1f, 1.25f, 2f)) for (lang in locales) {
-            rule.runOnIdle { locale = lang; scale = size }
+        for (lang in locales) {
+            rule.runOnIdle { locale = lang }
             val results = visibleLabels()
             val expectedTime = Wave12CertLifecyclePresentation.Today.displayTimestamp(until, madrid, lang)
-            val context = app.createConfigurationContext(configuration(lang, size))
+            val context = app.createConfigurationContext(configuration(lang))
             val expected = context.getString(R.string.wave12_cert_life_renewal, expectedTime)
             assertTrue("Missing localized banner: $expected", results.any { it.layoutInput.text.text == expected })
             assertTrue("Missing choice", results.any {
                 it.layoutInput.text.text == context.getString(R.string.certificate_retention_fifteen_minutes)
             })
+            assertTrue("$lang at $size: wrong text scale", results.all { it.layoutInput.density.fontScale == size })
             assertTrue("$lang at $size: clipped label", results.none { it.hasVisualOverflow })
             assertChoiceGeometry(stacked = size > 1f)
         }
