@@ -7,7 +7,9 @@ import android.os.ParcelFileDescriptor
 import android.view.accessibility.AccessibilityWindowInfo
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
@@ -24,7 +26,9 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.text.AnnotatedString
@@ -101,7 +105,9 @@ class Wave35RegionSearchRecoveryInstrumentedTest {
             restore { assertEquals(originalScale, shell("settings get system font_scale").trim()) }
             restore { assertEquals(originalSize, overrideValue("wm size", "Override size", Regex("[0-9]+x[0-9]+"))) }
             restore { assertEquals(originalDensity, overrideValue("wm density", "Override density", Regex("[0-9]+"))) }
-            restore { assertEquals(originalHardKeyboard, shell("settings get secure show_ime_with_hard_keyboard").trim()) }
+            restore {
+                assertEquals(originalHardKeyboard, shell("settings get secure show_ime_with_hard_keyboard").trim())
+            }
             restore { assertEquals(originalFlags, automation.serviceInfo.flags) }
             val failure = primary ?: cleanup.firstOrNull()
             if (failure != null) {
@@ -158,20 +164,22 @@ class Wave35RegionSearchRecoveryInstrumentedTest {
         }
         rule.onNodeWithTag("catalog-list").performScrollToNode(hasText(change))
         rule.onNodeWithText(change).performClick()
-        scrollTo(hasTestTag(SEARCH))
+        val list = rule.onNodeWithTag("region-picker-list")
+        // Start with the search item at the viewport origin (heading and location precede it).
+        list.performScrollToIndex(2)
         val search = rule.onNodeWithTag(SEARCH)
         search.assertIsDisplayed().performClick()
         awaitIme(true)
-        // Scroll to the end without dismissing the keyboard or scrolling back to the search.
-        scrollTo(regionOption(melilla))
-        rule.onNode(regionOption(melilla)).assertIsDisplayed()
+        // Move only forward, checking the pinned search and actual unobscured target geometry.
+        scrollForwardTo(list, search, regionOption(melilla))
+        assertVisibleRow(list, search, rule.onNode(regionOption(melilla)))
         search.assertIsFocused().assertIsDisplayed()
-        assertFullBounds(search)
         awaitIme(true)
         search.performTextReplacement("Euskadi")
         search.assert(SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString("Euskadi")))
         search.assertIsFocused()
-        assertFullBounds(search)
+        awaitIme(true)
+        assertVisibleRow(list, search, rule.onNode(regionOption(basque)))
         rule.runOnIdle { assertTrue(selections.isEmpty()) }
 
         search.performTextReplacement("xyz-no-region")
@@ -181,7 +189,7 @@ class Wave35RegionSearchRecoveryInstrumentedTest {
         // The message and selection can be inspected with the IME dismissed on very short displays.
         search.performImeAction()
         awaitIme(false)
-        scrollTo(hasTestTag("region-picker-empty"))
+        list.performScrollToNode(hasTestTag("region-picker-empty"))
         rule.onNodeWithText(noMatches, useUnmergedTree = true)
             .assertIsDisplayed()
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
@@ -189,16 +197,17 @@ class Wave35RegionSearchRecoveryInstrumentedTest {
         rule.onNodeWithTag("region-picker-search-clear").assertIsDisplayed().performClick()
         search.assert(SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString("")))
         rule.onNodeWithTag("region-picker-empty").assertDoesNotExist()
-        scrollTo(regionOption(madrid))
-        rule.onNode(regionOption(madrid)).assertIsSelected()
+        val recovered = rule.onNode(regionOption(madrid))
+        assertVisibleRow(list, search, recovered)
+        recovered.assertIsSelected()
         rule.runOnIdle { assertTrue(selections.isEmpty()) }
 
-        scrollTo(hasTestTag(SEARCH))
         search.performClick().performTextReplacement("Euskadi")
         search.performImeAction()
         awaitIme(false)
-        scrollTo(regionOption(basque))
-        rule.onNode(regionOption(basque)).assertIsDisplayed().performTouchInput { click() }
+        val filtered = rule.onNode(regionOption(basque))
+        assertVisibleRow(list, search, filtered)
+        filtered.performTouchInput { click() }
         rule.runOnIdle { assertEquals(listOf(PortalRegionCode.BASQUE_COUNTRY), selections) }
     }
 
@@ -208,17 +217,85 @@ class Wave35RegionSearchRecoveryInstrumentedTest {
         }
     }
 
-    private fun assertFullBounds(node: SemanticsNodeInteraction) {
-        val full = node.getUnclippedBoundsInRoot()
-        val clipped = node.fetchSemanticsNode().boundsInRoot
-        val density = rule.density
-        assertTrue(clipped.width > 0f && clipped.height > 0f)
-        assertEquals(density.run { (full.right - full.left).toPx() }, clipped.width, 1f)
-        assertEquals(density.run { (full.bottom - full.top).toPx() }, clipped.height, 1f)
+    private fun scrollForwardTo(
+        list: SemanticsNodeInteraction,
+        search: SemanticsNodeInteraction,
+        target: SemanticsMatcher,
+    ) {
+        val anchor = assertPinnedHeader(list, search).top
+        val range = list.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange]
+        val initial = rule.runOnIdle { range.value() }
+        repeat(120) {
+            val header = assertPinnedHeader(list, search)
+            assertEquals("Search moved during forward scrolling", anchor, header.top, 1f)
+            awaitIme(true)
+            val viewport = list.fetchSemanticsNode().boundsInRoot
+            val available = viewport.bottom - header.bottom
+            assertTrue("No visible list area below search", available > 0f)
+            val matches = rule.onAllNodes(target).fetchSemanticsNodes()
+            val distance = if (matches.isEmpty()) {
+                available
+            } else {
+                val row = rule.onNode(target)
+                val bounds = unclippedBoundsPx(row)
+                if (bounds.top >= header.bottom && bounds.bottom <= viewport.bottom) {
+                    assertTrue("Target reached without forward scrolling", rule.runOnIdle { range.value() } > initial)
+                    return
+                }
+                assertTrue("Target already behind the sticky search: $bounds", bounds.top >= header.bottom)
+                bounds.bottom - viewport.bottom
+            }
+            val before = rule.runOnIdle { range.value() }
+            list.performSemanticsAction(SemanticsActions.ScrollBy) { scrollBy ->
+                assertTrue(scrollBy(0f, distance.coerceAtLeast(1f)))
+            }
+            rule.waitUntil(timeoutMillis = TIMEOUT) { range.value() > before }
+            rule.waitForIdle()
+        }
+        error("Target never became visible below the pinned search after forward scrolling")
     }
 
-    private fun scrollTo(matcher: SemanticsMatcher) =
-        rule.onNodeWithTag("region-picker-list").performScrollToNode(matcher)
+    private fun assertPinnedHeader(list: SemanticsNodeInteraction, search: SemanticsNodeInteraction): Rect {
+        search.assertIsFocused().assertIsDisplayed()
+        val header = assertFullBounds(search)
+        val viewport = list.fetchSemanticsNode().boundsInRoot
+        assertEquals("Search is not pinned to the viewport top", viewport.top, header.top, 1f)
+        return header
+    }
+
+    private fun assertVisibleRow(
+        list: SemanticsNodeInteraction,
+        search: SemanticsNodeInteraction,
+        row: SemanticsNodeInteraction,
+    ) {
+        search.assertIsDisplayed()
+        row.assertIsDisplayed()
+        val viewport = list.fetchSemanticsNode().boundsInRoot
+        val headerBounds = assertFullBounds(search)
+        val rowBounds = assertFullBounds(row)
+        assertTrue("Row overlaps sticky search: $rowBounds / $headerBounds", rowBounds.top >= headerBounds.bottom)
+        assertTrue("Row outside vertical viewport: $rowBounds / $viewport", rowBounds.bottom <= viewport.bottom)
+        assertTrue(
+            "Row outside horizontal viewport",
+            rowBounds.left >= viewport.left && rowBounds.right <= viewport.right,
+        )
+    }
+
+    private fun unclippedBoundsPx(node: SemanticsNodeInteraction): Rect {
+        val full = node.getUnclippedBoundsInRoot()
+        return node.fetchSemanticsNode().layoutInfo.density.run {
+            Rect(full.left.toPx(), full.top.toPx(), full.right.toPx(), full.bottom.toPx())
+        }
+    }
+
+    private fun assertFullBounds(node: SemanticsNodeInteraction): Rect {
+        val full = unclippedBoundsPx(node)
+        val clipped = node.fetchSemanticsNode().boundsInRoot
+        assertTrue(clipped.width > 0f && clipped.height > 0f)
+        assertEquals(full.width, clipped.width, 1f)
+        assertEquals(full.height, clipped.height, 1f)
+        return clipped
+    }
 
     private fun regionOption(name: String) =
         hasText(name) and SemanticsMatcher.keyIsDefined(SemanticsProperties.Selected)
