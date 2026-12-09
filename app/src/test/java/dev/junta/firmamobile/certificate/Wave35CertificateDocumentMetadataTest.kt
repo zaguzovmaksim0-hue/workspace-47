@@ -216,7 +216,7 @@ class Wave35CertificateDocumentMetadataTest {
             selectionArgs: Array<out String>?,
             sortOrder: String?,
         ) = MatrixCursor(columns.toTypedArray()).apply {
-            addRow(columns.map { column ->
+            addRow(columns.map<String, Any?> { column ->
                 when (column) {
                     OpenableColumns.DISPLAY_NAME -> name
                     OpenableColumns.SIZE -> size
