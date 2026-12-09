@@ -15,6 +15,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import dev.junta.firmamobile.R
 import dev.junta.firmamobile.certificate.CertificateValidityStatus
@@ -149,7 +150,8 @@ internal fun wave23SavedDetailsContent(row: SavedCertificateRowPresentation) {
 @Composable
 private fun wave23DetailText(text: String, warning: Boolean = false) {
     Text(
-        text,
+        text = AnnotatedString(text),
+        modifier = Modifier.fillMaxWidth(),
         color = if (warning) MaterialTheme.colorScheme.error else JuntaMutedInk,
         style = MaterialTheme.typography.bodySmall,
     )

@@ -226,7 +226,10 @@ class Wave23SavedCertificateDetailsInstrumentedTest {
         node.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(results) }
         assertTrue(results.isNotEmpty())
         results.forEach {
-            assertFalse(it.hasVisualOverflow)
+            assertFalse(
+                "Text overflow: $expected (width=${it.didOverflowWidth}, height=${it.didOverflowHeight})",
+                it.hasVisualOverflow,
+            )
             assertEquals(expected.length, it.getLineEnd(it.lineCount - 1))
         }
     }

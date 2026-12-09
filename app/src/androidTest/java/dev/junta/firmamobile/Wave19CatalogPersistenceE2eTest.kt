@@ -9,14 +9,17 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextReplacement
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
@@ -47,6 +50,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -191,8 +195,8 @@ class Wave19CatalogPersistenceE2eTest {
         assertCollections(setOf(AEAT, SOCIAL))
 
         selectFilter("FAVORITES")
-        val star = show("catalog-favorite-$SOCIAL")
-        star.assertIsDisplayed().performClick()
+        assertOnlyRows(setOf(AEAT, SOCIAL))
+        showFavoriteAction(SOCIAL, R.string.catalog_favorite_remove_description).performClick()
         // Wait until the removed card leaves the filtered collection.
         awaitPreferences(store, setOf(PortalId(AEAT)))
         assertFavorites(setOf(AEAT))
@@ -213,11 +217,14 @@ class Wave19CatalogPersistenceE2eTest {
             scenario.onActivity { actual = it.resources.configuration.fontScale }
             kotlin.math.abs(actual - fontScale) < 0.01f
         }
+        // Warmup and the ordinary home can expose the same tag; only the latter
+        // has a scrolling parent and remains mounted while the catalogue opens.
+        val homeBrowse = hasTestTag("browse-without-certificate") and hasAnyAncestor(hasScrollAction())
         rule.waitUntil(TIMEOUT) {
-            exists("browse-without-certificate") || exists("catalog-list")
+            exists("catalog-list") || rule.onAllNodes(homeBrowse).fetchSemanticsNodes().isNotEmpty()
         }
         if (!exists("catalog-list")) {
-            rule.onNodeWithTag("browse-without-certificate").performScrollTo().performClick()
+            rule.onNode(homeBrowse).performScrollTo().assertIsDisplayed().performClick()
         }
         rule.waitUntil(TIMEOUT) { exists("catalog-list") && !exists("catalog-loading") }
         rule.onNodeWithTag("catalog-list").assertIsDisplayed()
@@ -249,17 +256,22 @@ class Wave19CatalogPersistenceE2eTest {
     private fun addFavorite(id: String, query: String) {
         selectFilter("ALL")
         show("public-web-address").performTextReplacement(query)
-        val star = show("catalog-favorite-$id")
-        // The selected state is represented by the real localized remove action.
-        val name = repository.portals().single { it.portalId.value == id }.displayName
-        val tag = "catalog-favorite-$id"
-        val add = app.getString(R.string.catalog_favorite_add_description, name)
-        val remove = app.getString(R.string.catalog_favorite_remove_description, name)
-        rule.onNode(hasTestTag(tag) and hasContentDescription(add)).assertIsDisplayed()
-        star.performClick()
+        // Wait for the search result, not a matching card in the pre-search
+        // favourites/recent sections. Both fixture portals are national.
+        val list = rule.onNodeWithTag("catalog-list")
+        val key = "portal-NATIONAL-$id"
         rule.waitUntil(TIMEOUT) {
-            rule.onAllNodes(hasTestTag(tag) and hasContentDescription(remove)).fetchSemanticsNodes().size == 1
+            val indexForKey = list.fetchSemanticsNode().config[SemanticsProperties.IndexForKey]
+            rule.runOnIdle {
+                indexForKey(key) >= 0 && indexForKey("section-FAVORITES") == -1 &&
+                    indexForKey("section-RECENT") == -1
+            }
         }
+        val indexForKey = list.fetchSemanticsNode().config[SemanticsProperties.IndexForKey]
+        list.performScrollToIndex(rule.runOnIdle { indexForKey(key) })
+        showFavoriteAction(id, R.string.catalog_favorite_add_description).performClick()
+        // The selected state is represented by the real localized remove action.
+        showFavoriteAction(id, R.string.catalog_favorite_remove_description)
         show("public-web-address").performTextReplacement("")
     }
 
@@ -304,12 +316,26 @@ class Wave19CatalogPersistenceE2eTest {
         chip.assertIsSelected()
     }
 
-    private fun show(tag: String): androidx.compose.ui.test.SemanticsNodeInteraction {
+    private fun showFavoriteAction(id: String, descriptionRes: Int): androidx.compose.ui.test.SemanticsNodeInteraction {
+        val name = repository.portals().single { it.portalId.value == id }.displayName
+        val description = app.getString(descriptionRes, name)
+        return show(hasTestTag("catalog-favorite-$id") and hasContentDescription(description))
+    }
+
+    private fun show(tag: String) = show(hasTestTag(tag))
+
+    private fun show(matcher: SemanticsMatcher): androidx.compose.ui.test.SemanticsNodeInteraction {
         val list = rule.onNodeWithTag("catalog-list")
+        val node = rule.onNode(matcher)
         rule.waitUntil(TIMEOUT) {
-            runCatching { list.performScrollToNode(hasTestTag(tag)) }.isSuccess
+            // A lazy item can be composed while its target descendant is still
+            // outside the viewport (especially the top-aligned star at 200%).
+            runCatching {
+                list.performScrollToNode(matcher)
+                node.performScrollTo().assertIsDisplayed()
+            }.isSuccess
         }
-        return rule.onNodeWithTag(tag)
+        return node.assertIsDisplayed()
     }
 
     private fun exists(tag: String) = rule.onAllNodes(hasTestTag(tag)).fetchSemanticsNodes().isNotEmpty()
@@ -374,19 +400,31 @@ class Wave19CatalogPersistenceE2eTest {
     }
 
     private fun awaitPreferences(store: PreferencesCatalogPreferencesStore, favorites: Set<PortalId>) {
-        runBlocking {
+        awaitPersistedPreferences(store, favorites, "remove favourite")
+    }
+
+    private fun awaitPersistedPreferences(
+        store: PreferencesCatalogPreferencesStore,
+        favorites: Set<PortalId>,
+        stage: String,
+    ): CatalogPreferences = runBlocking {
+        var latest: CatalogPreferences? = null
+        try {
             withTimeout(TIMEOUT) {
-                store.preferences(repository.portalIds).first { it.favoritePortalIds == favorites }
+                store.preferences(repository.portalIds).first {
+                    latest = it
+                    it.favoritePortalIds == favorites && it.recentPortalIds == listOf(PortalId(AEAT)) &&
+                        it.selectedRegion == PortalRegionCode.ANDALUSIA &&
+                        it.selectionSource == CatalogRegionSelectionSource.MANUAL
+                }
             }
+        } catch (failure: TimeoutCancellationException) {
+            throw AssertionError("Catalogue persistence at $stage: expected favourites=$favorites; observed=$latest", failure)
         }
     }
 
     private fun assertPreferences(store: PreferencesCatalogPreferencesStore, favorites: Set<PortalId>) {
-        val actual = runBlocking {
-            withTimeout(TIMEOUT) {
-                store.preferences(repository.portalIds).first { it.recentPortalIds == listOf(PortalId(AEAT)) }
-            }
-        }
+        val actual = awaitPersistedPreferences(store, favorites, "verify persisted catalogue")
         assertEquals(PortalRegionCode.ANDALUSIA, actual.selectedRegion)
         assertEquals(CatalogRegionSelectionSource.MANUAL, actual.selectionSource)
         assertEquals(favorites, actual.favoritePortalIds)

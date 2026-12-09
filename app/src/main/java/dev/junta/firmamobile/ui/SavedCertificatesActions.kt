@@ -37,6 +37,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import dev.junta.firmamobile.R
 import dev.junta.firmamobile.certificate.StoredCertificateEntry
@@ -293,7 +294,8 @@ private fun savedCertificateUseButton(selected: Boolean, description: String, on
                 Spacer(modifier = Modifier.width(7.dp))
             }
             Text(
-                label,
+                text = AnnotatedString(label),
+                modifier = Modifier.weight(1f, fill = false),
                 color = if (selected) JuntaInk else Firma.keyLightInk,
                 style = MaterialTheme.typography.labelLarge,
             )
