@@ -263,12 +263,25 @@ private class Wave29ReminderPreferences(
     }
 
     private fun restoreState(snapshot: Wave29ReminderSnapshot, reconcile: Boolean) {
-        // Catalog before the ledger: reconciliation must see the original certificate identity.
+        // Restore channel -> permission -> catalog -> preferences -> refresh -> repair raw snapshot drift.
         wave22WithCleanup({ restorePreferences(snapshot.preferences) }) { setCatalog(snapshot.catalog) }
         // An originally absent channel must stay absent; reset already withdrew test alarms.
         if (reconcile && snapshot.channelImportance != null) {
-            runBlocking { withTimeout(TIMEOUT) { CertificateExpiryReminders(context).refresh(deliver = false) } }
+            wave22WithCleanup({ restoreRawSnapshots(snapshot) }) {
+                runBlocking { withTimeout(TIMEOUT) { CertificateExpiryReminders(context).refresh(deliver = false) } }
+            }
         }
+    }
+
+    private fun restoreRawSnapshots(snapshot: Wave29ReminderSnapshot) {
+        wave22WithCleanup({
+            if (preferences.all != snapshot.preferences) restorePreferences(snapshot.preferences)
+        }) {
+            val catalog = runBlocking { withTimeout(TIMEOUT) { dataStore.data.first() } }
+            if (catalog != snapshot.catalog) setCatalog(snapshot.catalog)
+        }
+        assertEquals(snapshot.catalog, runBlocking { withTimeout(TIMEOUT) { dataStore.data.first() } })
+        assertEquals(snapshot.preferences, preferences.all)
     }
 
     private fun restorePreferences(initial: Map<String, *>) {
