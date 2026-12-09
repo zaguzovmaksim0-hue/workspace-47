@@ -3,6 +3,7 @@ package dev.junta.firmamobile
 import android.app.Application
 import android.content.Context
 import dev.junta.firmamobile.catalog.AndroidRegionDetector
+import dev.junta.firmamobile.catalog.CatalogPreferencesStore
 import dev.junta.firmamobile.catalog.PortalCatalogRepository
 import dev.junta.firmamobile.catalog.PortalCatalogViewModel
 import dev.junta.firmamobile.catalog.PreferencesCatalogPreferencesStore
@@ -39,9 +40,11 @@ internal class AppContainer(
     fun catalogViewModelFactory(
         context: Context,
         repository: PortalCatalogRepository,
+        preferencesStore: CatalogPreferencesStore? = null,
     ) = PortalCatalogViewModel.Factory(
         repository = repository,
-        preferencesStore = PreferencesCatalogPreferencesStore(context.applicationContext.catalogPreferencesDataStore),
+        preferencesStore = preferencesStore
+            ?: PreferencesCatalogPreferencesStore(context.applicationContext.catalogPreferencesDataStore),
         regionDetector = AndroidRegionDetector(context.applicationContext),
     )
 

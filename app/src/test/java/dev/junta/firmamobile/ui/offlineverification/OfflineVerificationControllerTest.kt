@@ -54,7 +54,7 @@ class OfflineVerificationControllerTest {
         val random = Random(1504)
         val observed = mutableListOf<Pair<Int, Int?>>()
         val controller = OfflineVerificationController(this, StandardTestDispatcher(testScheduler)) { cms, original ->
-            observed.add(cms[0].toInt() to original?.get(0)?.toInt())
+            observed.add(cms.last().toInt() to original?.get(0)?.toInt())
             OfflineCmsResult(OfflineCmsStatus.VERIFIED, 1)
         }
         var cms: Int? = null
@@ -75,7 +75,11 @@ class OfflineVerificationControllerTest {
             assertEquals(before.copy(picking = kind), controller.state.value)
 
             val replacement = random.nextInt(1, 90)
-            val source = SyntheticOfflineDocument(byteArrayOf(replacement.toByte()))
+            val source = if (kind == OfflineInputKind.CMS) {
+                syntheticCms(replacement)
+            } else {
+                SyntheticOfflineDocument(byteArrayOf(replacement.toByte()))
+            }
             when (random.nextInt(6)) {
                 0 -> controller.completeSelection(current, null)
                 1 -> assertTrue(controller.selectionFailed(current))
@@ -120,6 +124,51 @@ class OfflineVerificationControllerTest {
         }
         controller.close()
     }
+
+    @Test
+    fun clearingOriginalRevokesPendingPickerAndVerdictEvenWithoutCommittedOriginal() = runTest {
+        val observed = mutableListOf<Pair<Int, Int?>>()
+        val controller = OfflineVerificationController(this, StandardTestDispatcher(testScheduler)) { cms, original ->
+            observed.add(cms.last().toInt() to original?.first()?.toInt())
+            OfflineCmsResult(OfflineCmsStatus.VERIFIED, 1)
+        }
+        // Seed 1504 commits value 60 on iteration 41: a bare '<' would select the XML path.
+        controller.completeSelection(controller.beginSelection(OfflineInputKind.CMS)!!, syntheticCms(60))
+        for (hasOriginal in listOf(false, true)) {
+            for (kind in OfflineInputKind.entries) {
+                if (hasOriginal) {
+                    controller.completeSelection(
+                        controller.beginSelection(OfflineInputKind.ORIGINAL)!!,
+                        SyntheticOfflineDocument(byteArrayOf(7)),
+                    )
+                }
+                controller.verify()
+                advanceUntilIdle()
+                assertEquals(60 to (if (hasOriginal) 7 else null), observed.last())
+                assertEquals(OfflineVerificationOutcome.VERIFIED, controller.state.value.outcome)
+                val pending = controller.beginSelection(kind)!!
+                controller.clearOriginal()
+                assertEquals(OfflineVerificationState(cmsSelected = true), controller.state.value)
+                val rejected = syntheticCms(99)
+                controller.completeSelection(pending, rejected)
+                assertFalse(controller.selectionFailed(pending))
+                assertEquals(OfflineVerificationState(cmsSelected = true), controller.state.value)
+                controller.verify()
+                advanceUntilIdle()
+                assertEquals(60 to null, observed.last())
+                assertEquals(OfflineVerificationOutcome.VERIFIED, controller.state.value.outcome)
+                assertEquals(0, rejected.opens)
+            }
+        }
+        assertEquals(8, observed.size)
+        controller.close()
+    }
+
+    // A DER sequence containing an integer, not a bare random byte that could look like XML.
+    // The injected CMS verifier observes the payload; real format routing remains exercised.
+    private fun syntheticCms(value: Int) = SyntheticOfflineDocument(
+        byteArrayOf(0x30, 0x03, 0x02, 0x01, value.toByte()),
+    )
 
     @Test
     fun cancelledOrFailedReplacementRetainsPriorVerdictAndBothFiles() = runTest {

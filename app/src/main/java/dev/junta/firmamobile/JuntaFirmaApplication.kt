@@ -5,6 +5,7 @@ import android.os.Trace
 import android.util.Log
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import dev.junta.firmamobile.browser.ClientCertPreferenceCoordinator
+import dev.junta.firmamobile.catalog.CatalogPreferencesStore
 import dev.junta.firmamobile.certificate.CertificateGateway
 import dev.junta.firmamobile.certificate.CertificateUnlockCache
 import dev.junta.firmamobile.certificate.CertificateSession
@@ -87,6 +88,10 @@ class JuntaFirmaApplication : Application() {
 
     lateinit var clientCertPreferenceCoordinator: ClientCertPreferenceCoordinator
         internal set
+
+    /** Allows an Activity test to own a real DataStore with its own file and lifetime. */
+    @androidx.annotation.VisibleForTesting
+    internal var catalogPreferencesStoreForTest: CatalogPreferencesStore? = null
 
     internal lateinit var appContainer: AppContainer
         private set

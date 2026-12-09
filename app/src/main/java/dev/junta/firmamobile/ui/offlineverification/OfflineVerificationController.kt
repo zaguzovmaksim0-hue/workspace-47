@@ -25,6 +25,8 @@ internal class OfflineVerificationController(
     val state: StateFlow<OfflineVerificationState> = mutableState.asStateFlow()
     private var cms: OfflineDocumentSource? = null
     private var original: OfflineDocumentSource? = null
+    private val committedInputs: OfflineVerificationState
+        get() = OfflineVerificationState(cmsSelected = cms != null, originalSelected = original != null)
     private var operation: Job? = null
     private var generation = 0L
     private var activeGeneration: Long? = null
@@ -48,7 +50,7 @@ internal class OfflineVerificationController(
             OfflineInputKind.CMS -> cms = source
             OfflineInputKind.ORIGINAL -> original = source
         }
-        mutableState.value = OfflineVerificationState(cms != null, original != null)
+        mutableState.value = committedInputs
     }
 
     /** True only for the current picker, so stale launch failures cannot show a notice. */
@@ -58,11 +60,12 @@ internal class OfflineVerificationController(
         return true
     }
 
+    /** Explicit reset: revoke the picker/verify ticket and verdict, even if no original is committed. */
     fun clearOriginal() {
         if (closed) return
         invalidate()
         original = null
-        mutableState.value = OfflineVerificationState(cmsSelected = cms != null)
+        mutableState.value = committedInputs
     }
 
     fun verify() {
@@ -99,7 +102,7 @@ internal class OfflineVerificationController(
         invalidate()
         cms = null
         original = null
-        mutableState.value = OfflineVerificationState()
+        mutableState.value = committedInputs
     }
 
     override fun close() {

@@ -1,8 +1,8 @@
 package dev.junta.firmamobile
 
 import android.Manifest
-import android.net.Uri
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.WebView
@@ -21,10 +21,14 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextReplacement
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import dev.junta.firmamobile.browser.ClientCertPreferenceClearer
 import dev.junta.firmamobile.browser.ClientCertPreferenceCoordinator
+import dev.junta.firmamobile.catalog.CatalogPreferences
+import dev.junta.firmamobile.catalog.PortalId
+import dev.junta.firmamobile.catalog.PreferencesCatalogPreferencesStore
 import dev.junta.firmamobile.certificate.CertificateEntryChoice
 import dev.junta.firmamobile.certificate.CertificateErrorCode
 import dev.junta.firmamobile.certificate.CertificateGateway
@@ -34,7 +38,18 @@ import dev.junta.firmamobile.certificate.CertificateSummary
 import dev.junta.firmamobile.certificate.StoredCertificateReference
 import dev.junta.firmamobile.profile.BuiltInSiteProfiles
 import dev.junta.firmamobile.profile.ProfileId
+import java.io.File
 import java.time.Instant
+import java.util.UUID
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -63,6 +78,9 @@ import org.robolectric.shadows.ShadowDialog
 class MainActivityRootNavigationTest {
     @get:Rule val rule = createEmptyComposeRule()
     private lateinit var scenario: ActivityScenario<MainActivity>
+    private val catalogStoreJob = SupervisorJob()
+    private lateinit var catalogStoreFile: File
+    private val persistedCatalog = MutableStateFlow<CatalogPreferences?>(null)
 
     @Before fun launch() {
         val app = ApplicationProvider.getApplicationContext<JuntaFirmaApplication>()
@@ -79,12 +97,29 @@ class MainActivityRootNavigationTest {
         app.clientCertPreferenceCoordinator = ClientCertPreferenceCoordinator(
             clearer = ClientCertPreferenceClearer { onCleared -> onCleared() },
         )
+        // The process-wide preferences delegate can outlive a Robolectric Application/files directory.
+        // Keep the real disk-backed store and VM, but give each test its own file and cancellable scope.
+        catalogStoreFile = File(app.cacheDir, "root-navigation-${UUID.randomUUID()}.preferences_pb")
+        val storeScope = CoroutineScope(catalogStoreJob + Dispatchers.IO)
+        val dataStore = PreferenceDataStoreFactory.create(scope = storeScope) { catalogStoreFile }
+        val store = PreferencesCatalogPreferencesStore(dataStore)
+        app.catalogPreferencesStoreForTest = store
+        val preferences = store.preferences(setOf(PortalId(PAG_PORTAL_ID)))
+        persistedCatalog.value = runBlocking { withTimeout(20_000) { preferences.first() } }
+        assertEquals(CatalogPreferences(), persistedCatalog.value)
+        storeScope.launch { preferences.collect { persistedCatalog.value = it } }
         scenario = ActivityScenario.launch(MainActivity::class.java)
         awaitHome()
     }
 
     @After fun close() {
-        if (::scenario.isInitialized) scenario.close()
+        try {
+            if (::scenario.isInitialized) scenario.close()
+        } finally {
+            ApplicationProvider.getApplicationContext<JuntaFirmaApplication>().catalogPreferencesStoreForTest = null
+            runBlocking { withTimeout(20_000) { catalogStoreJob.cancelAndJoin() } }
+            if (::catalogStoreFile.isInitialized) catalogStoreFile.delete()
+        }
     }
 
     @Test fun freshStartupShowsCertificateHomeNotCatalogOrBrowser() {
@@ -166,16 +201,16 @@ class MainActivityRootNavigationTest {
     }
 
     @Test fun favoriteFilterOpensTheSameBrowserWithOneTap() {
-        val id = "age-pag-reg"
+        val id = PAG_PORTAL_ID
         findPortal("Punto de Acceso General", id)
         val context = ApplicationProvider.getApplicationContext<JuntaFirmaApplication>()
         val portalName = "Punto de Acceso General / Registro Electrónico General"
         val addDescription = context.getString(R.string.catalog_favorite_add_description, portalName)
         val removeDescription = context.getString(R.string.catalog_favorite_remove_description, portalName)
         val star = rule.onNodeWithTag("catalog-favorite-$id")
-        if (star.fetchSemanticsNode().config[SemanticsProperties.ContentDescription].contains(addDescription)) {
-            star.performClick()
-        }
+        assertTrue(star.fetchSemanticsNode().config[SemanticsProperties.ContentDescription].contains(addDescription))
+        star.performScrollTo().assertIsDisplayed().performClick()
+        rule.waitUntil(20_000) { PortalId(id) in checkNotNull(persistedCatalog.value).favoritePortalIds }
         rule.waitUntil(20_000) {
             star.fetchSemanticsNode().config[SemanticsProperties.ContentDescription].contains(removeDescription)
         }
@@ -185,12 +220,13 @@ class MainActivityRootNavigationTest {
     }
 
     @Test fun recentFilterReopensTheSameBrowserWithOneTap() {
-        val id = "age-pag-reg"
+        val id = PAG_PORTAL_ID
         findPortal("Punto de Acceso General", id)
         rule.onNodeWithTag("catalog-open-$id").performClick()
         awaitBrowser()
         rule.onNodeWithContentDescription("Atrás").performClick()
         rule.onNodeWithTag("catalog-list").assertIsDisplayed()
+        rule.waitUntil(20_000) { checkNotNull(persistedCatalog.value).recentPortalIds.firstOrNull() == PortalId(id) }
         openFromFilter("RECENT", id)
         assertLoadedUrl("https://reg.redsara.es/es/")
         assertBoundProfile("reg-age-redsara")
@@ -481,6 +517,7 @@ class MainActivityRootNavigationTest {
     }
 
     private companion object {
+        const val PAG_PORTAL_ID = "age-pag-reg"
         const val PUBLIC_URL = "https://public.example/characterization"
         const val OVORION_URL = "https://www.juntadeandalucia.es/empleoformacionytrabajoautonomo/o" +
             "vorion/auth/signInAutcertjs"
