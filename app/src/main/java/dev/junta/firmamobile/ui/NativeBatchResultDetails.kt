@@ -3,15 +3,22 @@ package dev.junta.firmamobile.ui
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.MutableIntState
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -21,6 +28,8 @@ import dev.junta.firmamobile.R
 import dev.junta.firmamobile.afirma.servlet.AfirmaResultSummary
 import dev.junta.firmamobile.afirma.servlet.NativeBatchProtocol
 import dev.junta.firmamobile.afirma.servlet.NativeBatchReceipt
+import java.util.UUID
+import java.util.WeakHashMap
 
 internal enum class BatchOutcomeCategory { COMPLETED, ATTENTION, UNKNOWN }
 
@@ -82,49 +91,73 @@ internal val AfirmaResultSummary.Batch.progressLabel: Int get() = when (positive
     else -> R.string.wave13_afirma_batch_some
 }
 
-private class BatchReviewState(defaultAttentionOnly: Boolean) {
-    var attentionOnly by mutableStateOf(defaultAttentionOnly)
+// The protocol has no receipt ID: equal-looking results can belong to different operations.
+private object BatchReviewIds {
+    private val ids = WeakHashMap<NativeBatchReceipt, String>()
+
+    @Synchronized
+    fun forReceipt(receipt: NativeBatchReceipt): String = ids.getOrPut(receipt) { UUID.randomUUID().toString() }
+}
+
+private class BatchReviewState(filter: MutableState<Boolean>, count: MutableIntState, private val total: Int) {
+    var attentionOnly by filter
         private set
-    var visibleCount by mutableStateOf(BATCH_RESULT_PAGE_SIZE)
+    var visibleCount by count
         private set
 
     fun selectFilter(value: Boolean) {
         if (attentionOnly != value) {
             attentionOnly = value
-            visibleCount = BATCH_RESULT_PAGE_SIZE
+            visibleCount = minOf(BATCH_RESULT_PAGE_SIZE, total)
         }
     }
 
     fun showMore() {
-        visibleCount += BATCH_RESULT_PAGE_SIZE
+        visibleCount = minOf(visibleCount + BATCH_RESULT_PAGE_SIZE, total)
     }
 }
 
 @Composable
+private fun rememberBatchReview(summary: NativeBatchSummary): BatchReviewState {
+    val filter = rememberSaveable { mutableStateOf(summary.defaultAttentionOnly) }
+    val count = rememberSaveable { mutableIntStateOf(minOf(BATCH_RESULT_PAGE_SIZE, summary.rows.size)) }
+    return remember(summary, filter, count) { BatchReviewState(filter, count, summary.rows.size) }
+}
+
+@Composable
 internal fun NativeBatchResultDetails(receipt: NativeBatchReceipt) {
-    var expanded by remember(receipt) { mutableStateOf(false) }
+    val id = remember(receipt) { BatchReviewIds.forReceipt(receipt) }
+    val holder = rememberSaveableStateHolder()
+    var previousId by rememberSaveable { mutableStateOf(id) }
+    if (previousId != id) SideEffect {
+        holder.removeState(previousId)
+        previousId = id
+    }
+    // Only presentation flags are saved, never document labels, IDs or status descriptions.
+    holder.SaveableStateProvider(id) { BatchReceiptReview(receipt) }
+}
+
+@Composable
+private fun BatchReceiptReview(receipt: NativeBatchReceipt) {
+    var expanded by rememberSaveable { mutableStateOf(false) }
     val summary = remember(receipt) { NativeBatchSummary(receipt) }
-    val review = remember(receipt) { BatchReviewState(summary.defaultAttentionOnly) }
+    val review = rememberBatchReview(summary)
     val progress = remember(receipt) { afirmaBatchProgress(receipt) }
     Column(modifier = Modifier.fillMaxWidth()) {
-        Text(stringResource(progress.progressLabel, progress.positive, progress.documents))
+        Text(stringResource(progress.progressLabel, progress.positive, progress.documents), Modifier.fillMaxWidth())
         BatchSummaryCounts(summary)
         TextButton(
             onClick = { expanded = !expanded },
-            modifier = Modifier.testTag("native-batch-details-toggle"),
+            modifier = consentActionModifier(Modifier.testTag("native-batch-details-toggle")),
         ) {
-            Text(
-                text = stringResource(
+            ConsentActionLabel(
+                stringResource(
                     if (expanded) R.string.native_batch_details_hide
                     else R.string.native_batch_details_show,
                 ),
             )
         }
-        if (expanded) {
-            key(receipt) {
-                ExpandedBatchResults(receipt.origin, summary, review)
-            }
-        }
+        if (expanded) ExpandedBatchResults(receipt.origin, summary, review)
     }
 }
 
@@ -143,10 +176,10 @@ private fun ExpandedBatchResults(
             NativeBatchReceipt.Origin.LOCAL -> R.string.native_batch_origin_local
             NativeBatchReceipt.Origin.SERVICE -> R.string.native_batch_origin_service
         }
-        Text(text = stringResource(originResource))
+        Text(stringResource(originResource), Modifier.fillMaxWidth())
         BatchResultFilters(review.attentionOnly, review::selectFilter)
         if (filtered.isEmpty()) {
-            Text(stringResource(R.string.wave20_batch_attention_empty))
+            Text(stringResource(R.string.wave20_batch_attention_empty), Modifier.fillMaxWidth())
         }
         filtered.take(review.visibleCount).forEach { (index, row) ->
             key(index) { BatchResultRow(index, row) }
@@ -154,9 +187,9 @@ private fun ExpandedBatchResults(
         if (filtered.size > review.visibleCount) {
             TextButton(
                 onClick = review::showMore,
-                modifier = Modifier.testTag("native-batch-show-more"),
+                modifier = consentActionModifier(Modifier.testTag("native-batch-show-more")),
             ) {
-                Text(stringResource(R.string.wave20_batch_show_more))
+                ConsentActionLabel(stringResource(R.string.wave20_batch_show_more))
             }
         }
     }
@@ -169,13 +202,13 @@ private fun BatchResultFilters(attentionOnly: Boolean, onFilter: (Boolean) -> Un
             selected = attentionOnly,
             onClick = { onFilter(true) },
             label = { Text(stringResource(R.string.wave20_batch_attention_filter), Modifier.fillMaxWidth()) },
-            modifier = Modifier.fillMaxWidth().testTag("native-batch-filter-attention"),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("native-batch-filter-attention"),
         )
         FilterChip(
             selected = !attentionOnly,
             onClick = { onFilter(false) },
             label = { Text(stringResource(R.string.wave20_batch_all_filter), Modifier.fillMaxWidth()) },
-            modifier = Modifier.fillMaxWidth().testTag("native-batch-filter-all"),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("native-batch-filter-all"),
         )
     }
 }
@@ -186,12 +219,14 @@ private fun BatchSummaryCounts(summary: NativeBatchSummary) {
         modifier = Modifier.fillMaxWidth().testTag("native-batch-summary"),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Text(stringResource(R.string.wave17_batch_summary_title), style = MaterialTheme.typography.titleSmall)
-        Text(stringResource(R.string.wave17_batch_summary_completed, summary.completedCount))
-        Text(stringResource(R.string.wave17_batch_summary_attention, summary.attentionCount))
-        Text(stringResource(R.string.wave17_batch_summary_unknown, summary.unknownCount))
+        Text(stringResource(R.string.wave17_batch_summary_title), Modifier.fillMaxWidth(),
+            style = MaterialTheme.typography.titleSmall)
+        Text(stringResource(R.string.wave17_batch_summary_completed, summary.completedCount), Modifier.fillMaxWidth())
+        Text(stringResource(R.string.wave17_batch_summary_attention, summary.attentionCount), Modifier.fillMaxWidth())
+        Text(stringResource(R.string.wave17_batch_summary_unknown, summary.unknownCount), Modifier.fillMaxWidth())
         Text(
             stringResource(R.string.wave17_batch_summary_caveat),
+            modifier = Modifier.fillMaxWidth(),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -201,7 +236,7 @@ private fun BatchSummaryCounts(summary: NativeBatchSummary) {
 @Composable
 private fun BatchResultRow(index: Int, row: BatchSummaryRow) {
     val entry = row.entry
-    var technicalExpanded by remember { mutableStateOf(false) }
+    var technicalExpanded by rememberSaveable { mutableStateOf(false) }
     Column(
         modifier = Modifier.fillMaxWidth().testTag("native-batch-result-$index"),
         verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -215,9 +250,9 @@ private fun BatchResultRow(index: Int, row: BatchSummaryRow) {
         )
         TextButton(
             onClick = { technicalExpanded = !technicalExpanded },
-            modifier = Modifier.testTag("native-batch-technical-$index"),
+            modifier = consentActionModifier(Modifier.testTag("native-batch-technical-$index")),
         ) {
-            Text(stringResource(
+            ConsentActionLabel(stringResource(
                 if (technicalExpanded) R.string.wave20_batch_technical_hide
                 else R.string.wave20_batch_technical_show,
             ))
