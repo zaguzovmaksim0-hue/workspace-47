@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -43,11 +44,13 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -70,6 +73,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.flow.collect
 import dev.junta.firmamobile.R
 import dev.junta.firmamobile.ui.FirmaCompactKey
 import dev.junta.firmamobile.ui.FirmaKeyStyle
@@ -108,8 +112,10 @@ fun PortalCatalogScreen(
     val snackbarHostState = remember { SnackbarHostState() }
 
     BackHandler(onBack = onBackToCertificate)
-    DisposableEffect(Unit) {
-        onDispose { onSearchTextChange("") }
+    if (state.viewport == null) {
+        DisposableEffect(Unit) {
+            onDispose { onSearchTextChange("") }
+        }
     }
     CatalogUserMessageEffect(state.userMessage, snackbarHostState, onUserMessageShown)
 
@@ -468,10 +474,7 @@ private fun CatalogScreenContent(
     val focusManager = LocalFocusManager.current
     val listState = rememberLazyListState()
     val snapshot = CatalogListSnapshot.from(state)
-    val expandedSections = rememberSaveable(
-        state.selectedRegion.wireValue,
-        snapshot.searching,
-    ) { mutableStateOf(setOf<String>()) }
+    val expandedSections = rememberCatalogViewport(state, snapshot, listState)
     val syncedAddress = rememberSyncedCatalogAddressInput(state, onSearchTextChange)
     val actions = remember(expandedSections, onToggleFavorite, onOpenPortal) {
         CatalogSectionActions(
@@ -521,6 +524,74 @@ private fun CatalogScreenContent(
         contentPadding = PaddingValues(start = 20.dp, top = 14.dp, end = 20.dp, bottom = 88.dp),
         content = listContent,
     )
+}
+
+@Composable
+private fun rememberCatalogViewport(
+    state: PortalCatalogUiState,
+    snapshot: CatalogListSnapshot,
+    listState: LazyListState,
+): androidx.compose.runtime.MutableState<Set<String>> {
+    val context = CatalogViewportState.Context(
+        state.searchText.takeUnless(::looksLikeCatalogAddress).orEmpty(),
+        state.filter, state.regionScope, state.selectedRegion,
+    )
+    val viewport = state.viewport
+    val expanded = if (viewport == null) {
+        rememberSaveable(state.selectedRegion.wireValue, snapshot.searching) { mutableStateOf(setOf<String>()) }
+    } else {
+        remember(viewport, context) { mutableStateOf(viewport.peek(context)?.expanded.orEmpty()) }
+    }
+    CatalogViewportEffect(viewport, context, snapshot, expanded, listState)
+    return expanded
+}
+
+private fun PortalCatalogSection.viewportKey(): String =
+    kind.name + (regionCode?.let { "-${it.wireValue}" } ?: "")
+
+private fun CatalogListSnapshot.viewportKeys(expanded: Set<String>): List<String> = buildList {
+    addAll(listOf("catalog-header", "catalog-search", "catalog-filters"))
+    when {
+        catalogLoading -> add("catalog-loading")
+        sections.isEmpty() -> add("catalog-empty")
+        filters.filter != PortalCatalogFilter.ALL -> sections.forEach { section ->
+            section.items.forEach { add("filtered-portal-${it.portalId.value}") }
+        }
+        else -> sections.forEach { section ->
+            val key = section.viewportKey()
+            add("section-$key")
+            if (searching || section.kind !in collapsibleSectionKinds || key in expanded) {
+                section.items.forEach { add("portal-$key-${it.portalId.value}") }
+            }
+        }
+    }
+    add("catalog-footer-copy")
+}
+
+@Composable
+private fun CatalogViewportEffect(
+    viewport: CatalogViewportState?,
+    context: CatalogViewportState.Context,
+    snapshot: CatalogListSnapshot,
+    expanded: State<Set<String>>,
+    listState: LazyListState,
+) {
+    LaunchedEffect(viewport, context, snapshot.catalogLoading) {
+        if (viewport == null || snapshot.catalogLoading) return@LaunchedEffect
+        val session = viewport.begin(context)
+        session.restore?.anchor?.resolve(snapshot.viewportKeys(expanded.value))?.let { position ->
+            listState.scrollToItem(position.index, position.offset)
+        }
+        snapshotFlow {
+            val first = listState.firstVisibleItemIndex
+            val key = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == first }?.key as? String
+            key?.let { CatalogViewportState.Snapshot(
+                CatalogViewportState.Anchor(it, listState.firstVisibleItemScrollOffset), expanded.value,
+            ) }
+        }.collect { current ->
+            if (current != null) viewport.record(session, current.anchor, current.expanded)
+        }
+    }
 }
 
 private data class CatalogListSnapshot(
@@ -645,13 +716,7 @@ private fun LazyListScope.CatalogSection(
     favoritePortalIds: Set<PortalId>,
     actions: CatalogSectionActions,
 ) {
-    val sectionKey = buildString {
-        append(section.kind.name)
-        section.regionCode?.let { region ->
-            append('-')
-            append(region.wireValue)
-        }
-    }
+    val sectionKey = section.viewportKey()
     val collapsible = !searching && section.kind in collapsibleSectionKinds
     val expanded = !collapsible || sectionKey in expandedSectionKeys
 
