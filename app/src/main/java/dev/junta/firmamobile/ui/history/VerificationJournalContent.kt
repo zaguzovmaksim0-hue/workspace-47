@@ -1,5 +1,9 @@
 package dev.junta.firmamobile.ui.history
 
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -18,6 +22,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -27,6 +32,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -35,6 +41,10 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import dev.junta.firmamobile.R
 import dev.junta.firmamobile.history.LocalOutcome
 import dev.junta.firmamobile.ui.JuntaFieldShape
@@ -51,8 +61,39 @@ private const val SHORT_JOURNAL_ROWS = 3
 
 @Composable
 internal fun verificationJournalContent(state: VerificationJournalState, onExport: () -> Unit, onClear: () -> Boolean) {
-    val zone = ZoneId.systemDefault()
-    verificationJournalContent(state, zone, LocalDate.now(zone), onExport, onClear)
+    // Observe the calendar only while the journal is composed; keep relative filters selected.
+    fun sampleJournalCalendar(): Pair<ZoneId, LocalDate> {
+        val zone = ZoneId.systemDefault()
+        return zone to LocalDate.now(zone)
+    }
+
+    val context = LocalContext.current
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    var calendar by remember { mutableStateOf(sampleJournalCalendar()) }
+    DisposableEffect(context, lifecycle) {
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) {
+                calendar = sampleJournalCalendar()
+            }
+        }
+        val actions = IntentFilter().apply {
+            addAction(Intent.ACTION_DATE_CHANGED)
+            addAction(Intent.ACTION_TIMEZONE_CHANGED)
+            addAction(Intent.ACTION_TIME_CHANGED)
+        }
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) calendar = sampleJournalCalendar()
+        }
+        ContextCompat.registerReceiver(context, receiver, actions, ContextCompat.RECEIVER_NOT_EXPORTED)
+        lifecycle.addObserver(observer)
+        calendar = sampleJournalCalendar()
+        onDispose {
+            lifecycle.removeObserver(observer)
+            context.unregisterReceiver(receiver)
+        }
+    }
+    val (zone, today) = calendar
+    verificationJournalContent(state, zone, today, onExport, onClear)
 }
 
 @Composable

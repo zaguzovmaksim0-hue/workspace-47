@@ -3,6 +3,7 @@ package dev.junta.firmamobile.ui.history
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertIsSelected
@@ -134,6 +135,56 @@ class JournalDayFilterComposeTest {
         node("row-1").performScrollTo().assertExists()
         node("row-2").performScrollTo().assertExists()
         assertEquals(2, journal.snapshot().entries.size)
+    }
+
+    @Test
+    fun todaySelectionTracksMidnightAndTimeZoneChanges() {
+        assertRelativeDayRefresh("today", setOf(2), setOf(3), setOf(2, 3))
+    }
+
+    @Test
+    fun yesterdaySelectionTracksMidnightAndTimeZoneChanges() {
+        assertRelativeDayRefresh("yesterday", setOf(1), setOf(2), setOf(1))
+    }
+
+    private fun assertRelativeDayRefresh(
+        dayTag: String,
+        beforeMidnight: Set<Int>,
+        afterMidnight: Set<Int>,
+        afterZoneChange: Set<Int>,
+    ) {
+        val utc = ZoneId.of("UTC")
+        val date = LocalDate.of(2026, 10, 25)
+        val calendar = mutableStateOf(utc to date)
+        val journal = InMemoryOperationJournal().apply {
+            for (stamp in listOf("2026-10-24T12:00:00Z", "2026-10-25T12:00:00Z", "2026-10-26T00:10:00Z")) {
+                append(OperationKind.VERIFY, LocalOutcome.COMPLETED, Instant.parse(stamp))
+            }
+        }
+        val state = VerificationJournalState(journal.snapshot())
+        rule.setContent {
+            val (zone, today) = calendar.value
+            JuntaFirmaTheme {
+                verificationJournalContent(state, zone, today, {}, { false })
+            }
+        }
+        node("day-selector").performScrollTo().performClick()
+        node("day-$dayTag").performScrollTo().performClick()
+        assertVisibleRows(beforeMidnight)
+
+        rule.runOnIdle { calendar.value = utc to date.plusDays(1) }
+        assertVisibleRows(afterMidnight)
+
+        // At 00:15 UTC on the 26th, New York is still on the 25th.
+        rule.runOnIdle { calendar.value = ZoneId.of("America/New_York") to date }
+        assertVisibleRows(afterZoneChange)
+    }
+
+    private fun assertVisibleRows(expected: Set<Int>) {
+        for (sequence in 1..3) {
+            val row = node("row-$sequence")
+            if (sequence in expected) row.performScrollTo().assertExists() else row.assertDoesNotExist()
+        }
     }
 
     private fun node(suffix: String) = rule.onNodeWithTag("verification-journal-$suffix")
