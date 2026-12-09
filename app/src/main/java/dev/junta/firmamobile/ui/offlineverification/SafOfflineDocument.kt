@@ -1,6 +1,7 @@
 package dev.junta.firmamobile.ui.offlineverification
 
 import android.content.ContentResolver
+import android.database.Cursor
 import android.net.Uri
 import android.provider.OpenableColumns
 import java.io.IOException
@@ -12,9 +13,22 @@ internal class SafOfflineDocument(
 ) : OfflineDocumentSource {
     override fun declaredSize(): Long? {
         require(uri.scheme == ContentResolver.SCHEME_CONTENT)
-        return resolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { cursor ->
-            val column = cursor.getColumnIndex(OpenableColumns.SIZE)
-            if (column >= 0 && cursor.moveToFirst() && !cursor.isNull(column)) cursor.getLong(column) else null
+        // SIZE is optional; unsupported metadata must not prevent a bounded stream read.
+        return try {
+            resolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { cursor ->
+                val column = cursor.getColumnIndex(OpenableColumns.SIZE)
+                if (column >= 0 && cursor.moveToFirst() && !cursor.isNull(column) &&
+                    cursor.getType(column) == Cursor.FIELD_TYPE_INTEGER
+                ) {
+                    cursor.getLong(column).takeIf { it >= 0L }
+                } else {
+                    null
+                }
+            }
+        } catch (_: IllegalArgumentException) {
+            null
+        } catch (_: UnsupportedOperationException) {
+            null
         }
     }
 
