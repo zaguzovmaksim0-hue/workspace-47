@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave33_popup_depth">Itxi irekitako leiho bat.</string>
+    <string name="wave33_popup_busy">Itxaron eragiketa amaitu arte.</string>
+    <string name="wave33_popup_owner">Itzuli leiho aktibora.</string>
+    <string name="wave33_popup_page">Orria kargatzean, sakatu esteka.</string>
+    <string name="wave33_popup_lease">Itxaron pixka bat eta ireki berriro esteka.</string>
+    <string name="wave33_popup_unknown">Begiratu beste leiho bat ireki den.</string>
+</resources>
