@@ -63,15 +63,18 @@ class BrowserPopupConfirmationDialogTest {
             ),
             "en" to listOf(
                 "you did not tap to open it", "We do not yet know which page will open.",
-                "will open separately", "will not apply to the new one", "does not give permission to use your certificate",
+                "will open separately", "will not apply to the new one",
+                "does not give permission to use your certificate",
             ),
             "ca" to listOf(
                 "no heu premut per obrir-la", "Encara no sabem quina pàgina s’obrirà.",
-                "s’obrirà per separat", "no s’apliquen a la nova", "no dona permís per utilitzar el vostre certificat",
+                "s’obrirà per separat", "no s’apliquen a la nova",
+                "no dona permís per utilitzar el vostre certificat",
             ),
             "eu" to listOf(
                 "ezer sakatu ez baduzu ere", "Oraindik ez dakigu zein orri irekiko den.",
-                "bereiz irekiko da", "ez dute balio leiho berrian", "ez du zure ziurtagiria erabiltzeko baimenik ematen",
+                "bereiz irekiko da", "ez dute balio leiho berrian",
+                "ez du zure ziurtagiria erabiltzeko baimenik ematen",
             ),
             "gl" to listOf(
                 "non premeches para abrila", "Aínda non sabemos que páxina se abrirá.",
@@ -106,7 +109,10 @@ class BrowserPopupConfirmationDialogTest {
         rule.setContent {
             CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 2f)) {
                 JuntaFirmaTheme {
-                    BrowserPopupConfirmationDialog(onConfirm = { events += "confirm" }, onCancel = { events += "cancel" })
+                    BrowserPopupConfirmationDialog(
+                        onConfirm = { events += "confirm" },
+                        onCancel = { events += "cancel" }
+                    )
                 }
             }
         }
