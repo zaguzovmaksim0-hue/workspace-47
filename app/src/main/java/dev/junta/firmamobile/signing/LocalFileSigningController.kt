@@ -1,5 +1,6 @@
 package dev.junta.firmamobile.signing
 
+import dev.junta.firmamobile.certificate.BoundedClearingAccumulator
 import dev.junta.firmamobile.certificate.CertificateSession
 import dev.junta.firmamobile.certificate.CertificateSigningSnapshot
 import dev.junta.firmamobile.certificate.UnlockedIdentity
@@ -82,15 +83,16 @@ internal class LocalFileSigningController(
             fail(token, LocalSigningFailure.FileTooLarge)
             return
         }
-        val buffer = ByteArray(BouncyCastleCadesSigner.MAX_INPUT_BYTES + 1)
         var loaded: ByteArray? = null
         var reason = LocalSigningFailure.ReadFailed
         try {
             checkCurrent(token, currentToken)
-            val size = open().use { input -> readBounded(input, buffer) { checkCurrent(token, currentToken) } }
+            // Own the exact copy before use closes the stream: close() can also fail.
+            open().use { input ->
+                loaded = readLocalSigningBytes(input) { checkCurrent(token, currentToken) }
+            }
             reason = LocalSigningFailure.FileTooLarge
-            require(size <= BouncyCastleCadesSigner.MAX_INPUT_BYTES)
-            loaded = buffer.copyOf(size)
+            val bytes = requireNotNull(loaded)
             reason = LocalSigningFailure.CertificateUnavailable
             synchronized(this) {
                 checkCurrent(token, currentToken)
@@ -99,9 +101,8 @@ internal class LocalFileSigningController(
                 certificate = snapshot
                 check(snapshot.generation == selectionOwner)
                 reason = LocalSigningFailure.Unexpected
-                val bytes = checkNotNull(loaded)
                 val metadata = ActualDocumentMetadata(
-                    size,
+                    bytes.size,
                     MessageDigest.getInstance("SHA-256").digest(bytes),
                     SensitiveSigningCopyObserver {},
                 )
@@ -115,7 +116,6 @@ internal class LocalFileSigningController(
         } catch (_: Exception) {
             fail(token, reason)
         } finally {
-            buffer.fill(0)
             loaded?.fill(0)
         }
     }
@@ -360,16 +360,36 @@ private fun signLocalDetached(
     return LocalSignature(result.cmsDer)
 }
 
-private fun readBounded(input: InputStream, buffer: ByteArray, authorize: () -> Unit): Int {
-    var size = 0
-    while (size < buffer.size) {
-        authorize()
-        val count = input.read(buffer, size, minOf(DEFAULT_BUFFER_SIZE, buffer.size - size))
-        if (count < 0) break
-        check(count > 0)
-        size += count
+/**
+ * Null denotes an oversized stream. Keep the original cap-plus-one read boundary and
+ * reject zero-byte reads, without allocating a maximum-sized buffer for small inputs.
+ */
+internal fun readLocalSigningBytes(
+    input: InputStream,
+    allocate: (Int) -> ByteArray = ::ByteArray,
+    authorize: () -> Unit,
+): ByteArray? {
+    val limit = BouncyCastleCadesSigner.MAX_INPUT_BYTES
+    val accumulator = BoundedClearingAccumulator(limit, allocate = allocate)
+    try {
+        val chunk = allocate(DEFAULT_BUFFER_SIZE)
+        try {
+            var size = 0
+            while (size <= limit) {
+                authorize()
+                val count = input.read(chunk, 0, minOf(chunk.size, limit + 1 - size))
+                if (count < 0) return accumulator.toByteArray()
+                check(count > 0)
+                size += count
+                if (size <= limit) accumulator.write(chunk, 0, count)
+            }
+            return null
+        } finally {
+            chunk.fill(0)
+        }
+    } finally {
+        accumulator.clear()
     }
-    return size
 }
 
 private fun writeSignatureChunks(

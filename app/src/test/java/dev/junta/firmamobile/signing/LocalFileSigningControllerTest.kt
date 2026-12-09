@@ -356,6 +356,29 @@ class LocalFileSigningControllerTest {
     }
 
     @Test
+    fun zeroReadAndCloseFailureRemainReadFailuresEvenAtTheSizeBoundary() {
+        val limit = BouncyCastleCadesSigner.MAX_INPUT_BYTES
+        for (size in listOf(4096, limit, limit + 1)) {
+            val token = controller.begin()
+            controller.load(token, "close-failure") {
+                object : java.io.ByteArrayInputStream(ByteArray(size)) {
+                    override fun close() { throw IOException("provider close") }
+                }
+            }
+            assertFailure(LocalSigningFailure.ReadFailed)
+        }
+        val token = controller.begin()
+        controller.load(token, "zero-read") {
+            object : InputStream() {
+                override fun read(): Int = error("Unexpected single-byte read")
+                override fun read(b: ByteArray, off: Int, len: Int): Int = 0
+            }
+        }
+        assertFailure(LocalSigningFailure.ReadFailed)
+        controller.close()
+    }
+
+    @Test
     fun staleSizeHintCannotInvalidateCurrentSelectionAndReadErrorIsTyped() {
         val stale = controller.begin()
         val current = controller.begin()
