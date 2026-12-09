@@ -58,6 +58,9 @@ class Wave36PracticalHelpRecreationInstrumentedTest {
             dialog.assertDoesNotExist()
 
             openHelp(fontScale)
+            // Closing and reopening must reset the dialog to its first topic, not retain receipts.
+            rule.onNodeWithTag("wave17-help-identify-title").assertIsDisplayed()
+                .assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
             rule.onNodeWithTag("wave22-help-jump-offline").performScrollTo().performClick()
             assertTopic(scenario, "offline", R.string.wave22_help_offline_steps)
             rule.onNodeWithTag("wave22-help-jump-identify").performScrollTo()
