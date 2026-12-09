@@ -1,0 +1,245 @@
+package dev.junta.firmamobile
+
+import android.accessibilityservice.AccessibilityServiceInfo
+import android.content.pm.ActivityInfo
+import android.content.res.Configuration
+import android.os.ParcelFileDescriptor
+import android.view.accessibility.AccessibilityWindowInfo
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.text.AnnotatedString
+import androidx.test.core.app.ActivityScenario
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.filters.SdkSuppress
+import androidx.test.platform.app.InstrumentationRegistry
+import dev.junta.firmamobile.catalog.PortalCatalogScreen
+import dev.junta.firmamobile.catalog.PortalCatalogUiState
+import dev.junta.firmamobile.catalog.PortalRegionCode
+import dev.junta.firmamobile.ui.theme.JuntaFirmaTheme
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/** Real API 36 display metrics, system font scaling and IME; synthetic local catalog callbacks. */
+@RunWith(AndroidJUnit4::class)
+@SdkSuppress(minSdkVersion = 36, maxSdkVersion = 36)
+class Wave35RegionSearchRecoveryInstrumentedTest {
+    @get:Rule val rule = createEmptyComposeRule()
+    private val instrumentation = InstrumentationRegistry.getInstrumentation()
+
+    @Test fun portraitNormal() = exercise(1f, false)
+    @Test fun portraitDouble() = exercise(2f, false)
+    @Test fun landscapeNormal() = exercise(1f, true)
+    @Test fun landscapeDouble() = exercise(2f, true)
+
+    private fun exercise(scale: Float, landscape: Boolean) {
+        val originalScale = shell("settings get system font_scale").trim()
+        val originalSize = overrideValue("wm size", "Override size", Regex("[0-9]+x[0-9]+"))
+        val originalDensity = overrideValue("wm density", "Override density", Regex("[0-9]+"))
+        val originalHardKeyboard = shell("settings get secure show_ime_with_hard_keyboard").trim()
+        val automation = instrumentation.uiAutomation
+        val originalFlags = automation.serviceInfo.flags
+        check(originalScale == "null" || originalScale.toFloatOrNull()?.isFinite() == true)
+        check(originalHardKeyboard in listOf("null", "0", "1"))
+        var primary: Throwable? = null
+        try {
+            shell("wm density 160")
+            shell("wm size 320x720")
+            shell("settings put system font_scale $scale")
+            shell("settings put secure show_ime_with_hard_keyboard 1")
+            automation.serviceInfo = automation.serviceInfo.apply {
+                flags = flags or AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
+            }
+            assertEquals("320x720", overrideValue("wm size", "Override size", Regex("[0-9]+x[0-9]+")))
+            assertEquals("160", overrideValue("wm density", "Override density", Regex("[0-9]+")))
+            assertEquals(scale, shell("settings get system font_scale").trim().toFloat(), 0f)
+            assertEquals("1", shell("settings get secure show_ime_with_hard_keyboard").trim())
+            ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
+                configure(scenario, scale, landscape)
+                exercisePicker(scenario)
+            }
+        } catch (failure: Throwable) {
+            primary = failure
+            throw failure
+        } finally {
+            val cleanup = mutableListOf<Throwable>()
+            // Every restoration and every readback runs independently, even if a sibling fails.
+            fun restore(action: () -> Unit) {
+                try {
+                    action()
+                } catch (failure: Throwable) {
+                    cleanup += failure
+                }
+            }
+            restore { restoreSetting("system", "font_scale", originalScale) }
+            restore { shell("wm size ${originalSize ?: "reset"}") }
+            restore { shell("wm density ${originalDensity ?: "reset"}") }
+            restore { restoreSetting("secure", "show_ime_with_hard_keyboard", originalHardKeyboard) }
+            restore { automation.serviceInfo = automation.serviceInfo.apply { flags = originalFlags } }
+            restore { assertEquals(originalScale, shell("settings get system font_scale").trim()) }
+            restore { assertEquals(originalSize, overrideValue("wm size", "Override size", Regex("[0-9]+x[0-9]+"))) }
+            restore { assertEquals(originalDensity, overrideValue("wm density", "Override density", Regex("[0-9]+"))) }
+            restore { assertEquals(originalHardKeyboard, shell("settings get secure show_ime_with_hard_keyboard").trim()) }
+            restore { assertEquals(originalFlags, automation.serviceInfo.flags) }
+            val failure = primary ?: cleanup.firstOrNull()
+            if (failure != null) {
+                cleanup.filter { it !== failure }.forEach { failure.addSuppressed(it) }
+                if (primary == null) throw failure
+            }
+        }
+    }
+
+    private fun configure(scenario: ActivityScenario<ComponentActivity>, scale: Float, landscape: Boolean) {
+        val orientation = if (landscape) Configuration.ORIENTATION_LANDSCAPE
+        else Configuration.ORIENTATION_PORTRAIT
+        scenario.onActivity {
+            it.requestedOrientation = if (landscape) ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+            else ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        }
+        rule.waitUntil(timeoutMillis = TIMEOUT) {
+            var ready = false
+            scenario.onActivity {
+                val config = it.resources.configuration
+                ready = config.orientation == orientation && config.fontScale == scale &&
+                    config.densityDpi == 160 && minOf(config.screenWidthDp, config.screenHeightDp) <= 320
+            }
+            ready
+        }
+    }
+
+    private fun exercisePicker(scenario: ActivityScenario<ComponentActivity>) {
+        val selections = mutableListOf<PortalRegionCode>()
+        lateinit var change: String
+        lateinit var madrid: String
+        lateinit var melilla: String
+        lateinit var basque: String
+        lateinit var noMatches: String
+        scenario.onActivity { activity ->
+            change = activity.getString(R.string.catalog_region_change)
+            madrid = activity.getString(R.string.region_madrid)
+            melilla = activity.getString(R.string.region_melilla)
+            basque = activity.getString(R.string.region_basque_country)
+            noMatches = activity.getString(R.string.wave18_region_picker_no_matches)
+            activity.setContent {
+                JuntaFirmaTheme {
+                    PortalCatalogScreen(
+                        state = PortalCatalogUiState(selectedRegion = PortalRegionCode.MADRID),
+                        onSearchTextChange = {},
+                        onSelectRegion = { selections += it },
+                        onUseLocation = { error("Unexpected location request") },
+                        onOpenLocationSettings = {}, onOpenAppSettings = {}, onDismissLocationMessage = {},
+                        onToggleFavorite = {}, onOpenPortal = { error("Unexpected portal request") },
+                        onBackToCertificate = {}, onUserMessageShown = {},
+                    )
+                }
+            }
+        }
+        rule.onNodeWithTag("catalog-list").performScrollToNode(hasText(change))
+        rule.onNodeWithText(change).performClick()
+        scrollTo(hasTestTag(SEARCH))
+        val search = rule.onNodeWithTag(SEARCH)
+        search.assertIsDisplayed().performClick()
+        awaitIme(true)
+        // Scroll to the end without dismissing the keyboard or scrolling back to the search.
+        scrollTo(regionOption(melilla))
+        rule.onNode(regionOption(melilla)).assertIsDisplayed()
+        search.assertIsFocused().assertIsDisplayed()
+        assertFullBounds(search)
+        awaitIme(true)
+        search.performTextReplacement("Euskadi")
+        search.assert(SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString("Euskadi")))
+        search.assertIsFocused()
+        assertFullBounds(search)
+        rule.runOnIdle { assertTrue(selections.isEmpty()) }
+
+        search.performTextReplacement("xyz-no-region")
+        search.assertIsFocused()
+        assertFullBounds(search)
+        awaitIme(true)
+        // The message and selection can be inspected with the IME dismissed on very short displays.
+        search.performImeAction()
+        awaitIme(false)
+        scrollTo(hasTestTag("region-picker-empty"))
+        rule.onNodeWithText(noMatches, useUnmergedTree = true)
+            .assertIsDisplayed()
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
+        search.assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.LiveRegion))
+        rule.onNodeWithTag("region-picker-search-clear").assertIsDisplayed().performClick()
+        search.assert(SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString("")))
+        rule.onNodeWithTag("region-picker-empty").assertDoesNotExist()
+        scrollTo(regionOption(madrid))
+        rule.onNode(regionOption(madrid)).assertIsSelected()
+        rule.runOnIdle { assertTrue(selections.isEmpty()) }
+
+        scrollTo(hasTestTag(SEARCH))
+        search.performClick().performTextReplacement("Euskadi")
+        search.performImeAction()
+        awaitIme(false)
+        scrollTo(regionOption(basque))
+        rule.onNode(regionOption(basque)).assertIsDisplayed().performTouchInput { click() }
+        rule.runOnIdle { assertEquals(listOf(PortalRegionCode.BASQUE_COUNTRY), selections) }
+    }
+
+    private fun awaitIme(visible: Boolean) {
+        rule.waitUntil(timeoutMillis = TIMEOUT) {
+            instrumentation.uiAutomation.windows.any { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD } == visible
+        }
+    }
+
+    private fun assertFullBounds(node: SemanticsNodeInteraction) {
+        val full = node.getUnclippedBoundsInRoot()
+        val clipped = node.fetchSemanticsNode().boundsInRoot
+        val density = rule.density
+        assertTrue(clipped.width > 0f && clipped.height > 0f)
+        assertEquals(density.run { (full.right - full.left).toPx() }, clipped.width, 1f)
+        assertEquals(density.run { (full.bottom - full.top).toPx() }, clipped.height, 1f)
+    }
+
+    private fun scrollTo(matcher: SemanticsMatcher) =
+        rule.onNodeWithTag("region-picker-list").performScrollToNode(matcher)
+
+    private fun regionOption(name: String) =
+        hasText(name) and SemanticsMatcher.keyIsDefined(SemanticsProperties.Selected)
+
+    private fun restoreSetting(namespace: String, key: String, value: String) {
+        shell(if (value == "null") "settings delete $namespace $key" else "settings put $namespace $key $value")
+    }
+
+    private fun overrideValue(command: String, prefix: String, pattern: Regex): String? {
+        val value = shell(command).lineSequence().firstOrNull { it.startsWith("$prefix:") }
+            ?.substringAfter(':')?.trim()
+        check(value == null || pattern.matches(value))
+        return value
+    }
+
+    private fun shell(command: String): String = ParcelFileDescriptor.AutoCloseInputStream(
+        instrumentation.uiAutomation.executeShellCommand(command),
+    ).bufferedReader().use { it.readText() }
+
+    private companion object {
+        const val SEARCH = "region-picker-search"
+        const val TIMEOUT = 25_000L
+    }
+}

@@ -1,6 +1,8 @@
 package dev.junta.firmamobile.catalog
 
 import android.content.res.Configuration
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -8,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Icon
@@ -28,9 +31,13 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import dev.junta.firmamobile.R
+import dev.junta.firmamobile.ui.theme.JuntaPaper
 import java.text.Normalizer
 import java.util.Locale
 
@@ -104,7 +111,8 @@ private fun regionPickerSpanishNames(nameResources: Map<PortalRegionCode, Int>):
     }
 }
 
-/** A single scroll surface keeps every action reachable even with a short IME viewport. */
+/** A pinned search header stays available while the other sheet content scrolls. */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun RegionPickerSearchContent(
     selectedRegion: PortalRegionCode,
@@ -119,16 +127,25 @@ internal fun RegionPickerSearchContent(
     val regions = remember(selectedRegion, query, localizedNames, spanishNames) {
         filterRegionPickerRegions(selectedRegion, query, localizedNames, spanishNames)
     }
+    val listState = rememberLazyListState()
+    val updateQuery: (String) -> Unit = { value ->
+        query = value
+        // Start the new result set at the search header, after heading and location.
+        listState.requestScrollToItem(2)
+    }
     LazyColumn(
+        state = listState,
         modifier = Modifier.fillMaxWidth().imePadding().testTag("region-picker-list"),
         contentPadding = PaddingValues(start = 18.dp, end = 18.dp, bottom = 30.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         item(key = "heading") { heading() }
         item(key = "location") { location() }
-        item(key = "search") { RegionPickerSearchField(query, { query = it }) }
+        stickyHeader(key = "search") {
+            RegionPickerSearchField(query, updateQuery)
+        }
         if (regions.isEmpty()) {
-            item(key = "empty") { RegionPickerNoMatches { query = "" } }
+            item(key = "empty") { RegionPickerNoMatches { updateQuery("") } }
         }
         items(regions, key = { it.wireValue }, contentType = { "region-option" }) { region ->
             option(region, localizedNames.getValue(region))
@@ -142,7 +159,7 @@ private fun RegionPickerSearchField(query: String, onQueryChange: (String) -> Un
     OutlinedTextField(
         value = query,
         onValueChange = onQueryChange,
-        modifier = Modifier.fillMaxWidth().testTag("region-picker-search"),
+        modifier = Modifier.fillMaxWidth().background(JuntaPaper).testTag("region-picker-search"),
         label = { Text(stringResource(R.string.wave18_region_picker_search)) },
         singleLine = true,
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
@@ -166,7 +183,10 @@ private fun RegionPickerSearchField(query: String, onQueryChange: (String) -> Un
 @Composable
 private fun RegionPickerNoMatches(onClear: () -> Unit) {
     Column(modifier = Modifier.fillMaxWidth().testTag("region-picker-empty")) {
-        Text(stringResource(R.string.wave18_region_picker_no_matches))
+        Text(
+            stringResource(R.string.wave18_region_picker_no_matches),
+            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+        )
         TextButton(onClick = onClear, modifier = Modifier.testTag("region-picker-empty-clear")) {
             Text(stringResource(R.string.wave18_region_picker_clear))
         }
