@@ -11,7 +11,10 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import java.time.Instant
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
 
 data class StoredCertificateReference(
     val uri: Uri,
@@ -56,19 +59,36 @@ val Context.certificateReferenceDataStore: DataStore<Preferences> by preferences
 
 class PreferencesCertificateReferenceStore(
     private val dataStore: DataStore<Preferences>,
+    private val workerDispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) : CertificateReferenceCatalogStore {
     override suspend fun readCatalog(): StoredCertificateCatalog {
         val preferences = dataStore.data.first()
         if (Keys.CATALOG in preferences || Keys.LEGACY.none { it in preferences }) {
-            return readSnapshot(preferences)
+            return withContext(workerDispatcher) { readSnapshot(preferences) }
         }
-        val migrated = dataStore.edit { current -> persist(current, readSnapshot(current)) }
-        return CertificateReferenceCatalogCodec.decode(checkNotNull(migrated[Keys.CATALOG]))
+        // A writer may have migrated the legacy data since first(). Reuse only the exact decoded
+        // bytes of this transaction's returned snapshot, never a catalog from an earlier read.
+        var decoded: Pair<String, StoredCertificateCatalog>? = null
+        val migrated = editOnWorker { current ->
+            val raw = current[Keys.CATALOG]
+            val catalog = readSnapshot(current)
+            persist(current, catalog)
+            decoded = raw?.let { it to catalog }
+        }
+        return withContext(workerDispatcher) {
+            val raw = checkNotNull(migrated[Keys.CATALOG])
+            decoded?.takeIf { it.first == raw }?.second ?: CertificateReferenceCatalogCodec.decode(raw)
+        }
     }
+
+    // DataStore executes its transform in the caller's context. Keep the entire read/modify/write
+    // transformation inside edit while moving codec work away from the caller's Main dispatcher.
+    private suspend fun editOnWorker(transform: (MutablePreferences) -> Unit): Preferences =
+        dataStore.edit { preferences -> withContext(workerDispatcher) { transform(preferences) } }
 
     override suspend fun add(reference: StoredCertificateReference): StoredCertificateEntry {
         val entry = CertificateReferenceCatalogCodec.entry(reference)
-        dataStore.edit { preferences ->
+        editOnWorker { preferences ->
             val catalog = readSnapshot(preferences)
             if (catalog.entries.any { it.reference?.uri == reference.uri }) {
                 throw CertificateCatalogException(CertificateSelectionErrorCode.ALREADY_SAVED)
@@ -83,7 +103,7 @@ class PreferencesCertificateReferenceStore(
 
     override suspend fun selectEntry(id: String, revision: Long): Boolean {
         var selected = false
-        dataStore.edit { preferences ->
+        editOnWorker { preferences ->
             val catalog = readSnapshot(preferences)
             selected = catalog.entries.any { it.id == id && it.revision == revision && it.reference != null }
             if (selected) persist(preferences, catalog.copy(activeId = id))
@@ -93,7 +113,7 @@ class PreferencesCertificateReferenceStore(
 
     override suspend fun selectKeyEntry(expected: StoredCertificateEntry): Boolean {
         var selected = false
-        dataStore.edit { preferences ->
+        editOnWorker { preferences ->
             val catalog = readSnapshot(preferences)
             selected = expected.signingKey != null && catalog.entries.singleOrNull { it.id == expected.id } == expected
             if (selected) persist(preferences, catalog.copy(activeId = expected.id))
@@ -102,7 +122,7 @@ class PreferencesCertificateReferenceStore(
     }
 
     override suspend fun write(reference: StoredCertificateReference) {
-        dataStore.edit { preferences ->
+        editOnWorker { preferences ->
             val catalog = readSnapshot(preferences)
             persist(preferences, catalog.withFile(reference))
         }
@@ -114,7 +134,7 @@ class PreferencesCertificateReferenceStore(
     ): Boolean {
         require(update == null || update.uri == expected.reference?.uri)
         var changed = false
-        dataStore.edit { preferences ->
+        editOnWorker { preferences ->
             val catalog = readSnapshot(preferences)
             if (expected.reference != null && expected.signingKey == null && catalog.active == expected) {
                 val next = if (update == null) catalog.withoutActive() else catalog.withFile(update)
@@ -126,12 +146,12 @@ class PreferencesCertificateReferenceStore(
     }
 
     override suspend fun clear() {
-        dataStore.edit { preferences -> persist(preferences, readSnapshot(preferences).withoutActive()) }
+        editOnWorker { preferences -> persist(preferences, readSnapshot(preferences).withoutActive()) }
     }
 
     override suspend fun replace(expected: StoredCertificateEntry, replacement: StoredCertificateEntry) {
         require(replacement.id == expected.id && replacement.revision == Math.addExact(expected.revision, 1))
-        dataStore.edit { preferences ->
+        editOnWorker { preferences ->
             val catalog = readSnapshot(preferences)
             check(catalog.entries.singleOrNull { it.id == expected.id } == expected) { "Stale certificate entry" }
             val retired = listOfNotNull(expected.signingKey?.alias).filterNot { it == replacement.signingKey?.alias }
@@ -143,7 +163,7 @@ class PreferencesCertificateReferenceStore(
     }
 
     override suspend fun remove(expected: StoredCertificateEntry, onlyIfInactive: Boolean) {
-        dataStore.edit { preferences ->
+        editOnWorker { preferences ->
             val catalog = readSnapshot(preferences)
             check(catalog.entries.singleOrNull { it.id == expected.id } == expected) { "Stale certificate entry" }
             check(!onlyIfInactive || catalog.activeId != expected.id) { "Active certificate entry" }
@@ -156,7 +176,7 @@ class PreferencesCertificateReferenceStore(
     }
 
     override suspend fun acknowledgeKeyDeletion(alias: String) {
-        dataStore.edit { preferences ->
+        editOnWorker { preferences ->
             val catalog = readSnapshot(preferences)
             persist(preferences, catalog.copy(tombstones = catalog.tombstones - alias))
         }
