@@ -41,6 +41,7 @@ private fun BrowserPageStatusState.shouldShowRecovery(): Boolean =
 internal enum class BrowserPageNoticeAction { RECOVER, RETRY, RETRY_SLOW }
 
 private fun BrowserPageStatusState.retryAction(): BrowserPageNoticeAction? = when {
+    clientCertPreferenceState == ClientCertPreferenceBarrierState.CLEARING -> null
     clientCertPreferenceState == ClientCertPreferenceBarrierState.FAILED ||
         browserError == BrowserErrorCode.CLIENT_CERT_PREFERENCES -> BrowserPageNoticeAction.RECOVER
     browserError != null && (permitsRetry() || canReturnToPortalStart(browserError, dedicatedClientAuth)) ->

@@ -396,7 +396,6 @@ class BrowserPageStatusTest {
     fun seededNoticePriorityAcrossTerminalAndLoadingStates() {
         val cases = listOf(
             BrowserPageStatusState(),
-            BrowserPageStatusState(pageLoading = true),
             BrowserPageStatusState(compatibilityError = true),
             BrowserPageStatusState(clientCertPreferenceState = ClientCertPreferenceBarrierState.FAILED),
         ) + BrowserErrorCode.entries.map { BrowserPageStatusState(browserError = it) } +
@@ -408,7 +407,11 @@ class BrowserPageStatusTest {
         )
         val flags = listOf(false, true)
         val interactions = listOf(null, "upload", "primary", "slow", "recovery")
-        val matrix = cases
+        val clearingCases = cases
+            .filter { it.clientCertPreferenceState == ClientCertPreferenceBarrierState.IDLE }
+            .map { it.copy(clientCertPreferenceState = ClientCertPreferenceBarrierState.CLEARING) }
+        val matrix = (cases + clearingCases)
+            .flatMap { base -> flags.map { base.copy(pageLoading = it) } }
             .flatMap { base -> flags.map { base.copy(slowLoad = it) } }
             .flatMap { base -> flags.map { base.copy(retryAllowed = it) } }
             .flatMap { base -> flags.map { base.copy(dedicatedClientAuth = it) } }
@@ -424,6 +427,10 @@ class BrowserPageStatusTest {
         val slow = state.pageLoading && state.slowLoad && !terminal
         val confirmedRetry = state.retryAllowed && (state.recovery == null || state.recovery.retryGetUrl != null)
         val recoveryText = if (state.recovery != null) "recovery" else null
+        if (state.clientCertPreferenceState == ClientCertPreferenceBarrierState.CLEARING) {
+            assertClearingNoticeCase(state, terminal, recoveryText)
+            return
+        }
         val primary = if (terminal) "primary" else null
         val expectedPrimary = if (error in listOf(BrowserErrorCode.NETWORK_ERROR, BrowserErrorCode.HTTP_ERROR) &&
             recoveryText != null
@@ -453,6 +460,20 @@ class BrowserPageStatusTest {
             )
             assertEquals(state.toString(), expectedAction, actual?.action)
         }
+    }
+
+    private fun assertClearingNoticeCase(
+        state: BrowserPageStatusState,
+        terminal: Boolean,
+        recoveryText: String?,
+    ) {
+        val expectedMessage = listOfNotNull("clearing", state.interactionNotice.takeUnless { terminal })
+            .distinct().joinToString("\n")
+        val actual = browserPageNoticePresentation(state, "clearing", recoveryText, "slow")
+        assertEquals(state.toString(), expectedMessage, actual?.message)
+        assertEquals(state.toString(), true, actual?.informational)
+        assertEquals(state.toString(), LiveRegionMode.Polite, actual?.liveRegionMode)
+        assertEquals(state.toString(), null, actual?.action)
     }
 
     @Test
