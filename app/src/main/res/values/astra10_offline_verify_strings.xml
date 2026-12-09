@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="astra10_verify_integrity_hint">Si necesitas saber si el certificado sigue vigente o ha sido revocado, consúltalo con quien lo emitió.</string>
+    <string name="astra10_verify_original_hint">Comprueba que es el mismo archivo que se firmó. Si el documento ya incluye el contenido firmado, quita el original adicional.</string>
+    <string name="astra10_verify_format_hint">Esta aplicación no puede comprobar este tipo de firma. Pide al organismo que la emitió un verificador compatible.</string>
+    <string name="astra10_verify_limits_hint">Usa un verificador que admita archivos más grandes o firmas más complejas. No edites ni comprimas el documento firmado.</string>
+    <string name="astra10_verify_read_hint">Guarda una copia en el dispositivo y vuelve a elegirla. Si tampoco se puede leer, pide otra copia firmada.</string>
+</resources>

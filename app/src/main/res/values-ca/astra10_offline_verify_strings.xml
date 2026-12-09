@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="astra10_verify_integrity_hint">Si necessites saber si el certificat continua vigent o s’ha revocat, consulta-ho amb qui el va emetre.</string>
+    <string name="astra10_verify_original_hint">Comprova que és el mateix fitxer que es va signar. Si el document ja inclou el contingut signat, treu l’original addicional.</string>
+    <string name="astra10_verify_format_hint">Aquesta aplicació no pot comprovar aquest tipus de signatura. Pregunta a l’organisme que la va emetre quin verificador pots fer servir.</string>
+    <string name="astra10_verify_limits_hint">Fes servir un verificador que admeti fitxers més grans o signatures més complexes. No editis ni comprimeixis el document signat.</string>
+    <string name="astra10_verify_read_hint">Desa una còpia al dispositiu i torna-la a seleccionar. Si encara no es pot llegir, demana una altra còpia signada.</string>
+</resources>
