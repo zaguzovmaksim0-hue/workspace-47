@@ -157,7 +157,7 @@ private fun absoluteCatalogHost(value: String): String? = runCatching {
     val uri = URI(value)
     uri.host?.takeIf {
         uri.scheme.equals("http", ignoreCase = true) || uri.scheme.equals("https", ignoreCase = true)
-    }?.takeIf { uri.port in -1..MAX_URL_PORT }?.lowercase(Locale.ROOT)?.removeSuffix(".")
+    }?.takeIf { uri.port == -1 || uri.port in 1..MAX_URL_PORT }?.lowercase(Locale.ROOT)?.removeSuffix(".")
 }.getOrNull()
 
 private fun catalogAddressHost(value: String): String? {
@@ -166,7 +166,8 @@ private fun catalogAddressHost(value: String): String? {
     // In particular, a URL embedded in the path/query cannot override the leading host.
     return when {
         isDomainLikeAuthority(authority) ->
-            authority.takeIf(bareCatalogAuthority::matches)?.let { absoluteCatalogHost("https://$it") }
+            authority.takeIf { value.none(Char::isWhitespace) && bareCatalogAuthority.matches(it) }
+                ?.let { absoluteCatalogHost("https://$it") }
         isCatalogUrlQuery(value) -> absoluteCatalogHost(value)
         else -> null
     }

@@ -195,6 +195,25 @@ class CatalogSearchIndexTest {
         assertEquals("$AEAT_HOST: oficina", canonicalCatalogSearch("$AEAT_HOST: oficina"))
     }
 
+    @Test fun pastedAddressRejectsZeroPortAndInteriorWhitespaceWithoutChangingTextSearch() {
+        val item = portal("dgt", "Sede electrónica Cádiz", DGT_HOST)
+        val index = portalIndex(listOf(item))
+        for (prefix in listOf("", "https://")) {
+            for (suffix in listOf(":0/path", "/bad path", "?q=bad\tpath", "#bad\u00a0path")) {
+                val query = "$prefix$DGT_HOST$suffix"
+                assertTrue(query, index.find(query, null).isEmpty())
+                assertEquals(query, "https://", canonicalCatalogSearch(query))
+                assertTrue(query, index.find(canonicalCatalogSearch(query), null).isEmpty())
+            }
+            for (suffix in listOf("/path", ":1/path", ":65535/path", "/bad%20path")) {
+                val query = "  $prefix$DGT_HOST$suffix  "
+                assertEquals(query, listOf(item), index.find(query, null))
+                assertEquals(query, "https://$DGT_HOST", canonicalCatalogSearch(query))
+            }
+        }
+        assertEquals(listOf(item), index.find("  SEDE\tELECTRÓNICA Cádiz  ", null))
+    }
+
     @Test fun seededSchemeLessAuthorityVariantsMatchBundledHostsAndCanonicalKeys() {
         val random = Random(220506)
         val hosts = listOf(AEAT_HOST, DGT_HOST, "sede.seg-social.gob.es")

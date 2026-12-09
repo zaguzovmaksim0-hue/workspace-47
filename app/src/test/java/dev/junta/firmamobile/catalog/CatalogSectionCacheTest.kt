@@ -137,6 +137,33 @@ class CatalogSectionCacheTest {
         assertEquals(first, cache.sections(base, VERSION))
     }
 
+    @Test
+    fun malformedPastedAddressesDoNotReuseValidHostSections() {
+        val fixture = Fixture()
+        val cache = CatalogSectionCache(fixture::portals)
+        val base = PortalCatalogQuery(searchText = "sede.dgt.gob.es")
+        val valid = cache.sections(base, VERSION)
+        assertTrue(valid.isNotEmpty())
+        val invalid = listOf(
+            "sede.dgt.gob.es:0/path", "https://sede.dgt.gob.es:0/path",
+            "sede.dgt.gob.es/bad path", "https://sede.dgt.gob.es/bad path",
+            "sede.dgt.gob.es?q=bad\tpath", "sede.dgt.gob.es#bad\u00a0path",
+        )
+        val rejected = cache.sections(base.copy(searchText = invalid.first()), VERSION)
+        assertTrue(rejected != valid)
+        val calls = fixture.calls
+        for (address in invalid) {
+            val query = base.copy(searchText = address)
+            assertEquals(address, "https://", canonicalCatalogSearch(address))
+            assertEquals(address, catalogDiscoverySections(query, Fixture()::portals), rejected)
+            assertSame(rejected, cache.sections(query, VERSION))
+            assertEquals(calls, fixture.calls)
+        }
+        assertEquals(valid, cache.sections(base.copy(searchText = "  sede.dgt.gob.es:1/path  "), VERSION))
+        val text = base.copy(searchText = "  SEDE\tELECTRÓNICA  ")
+        assertEquals(catalogDiscoverySections(text, Fixture()::portals), cache.sections(text, VERSION))
+    }
+
     private fun keyboardVariant(text: String, random: Random): String {
         val words = text.split(' ').map { word ->
             val spelling = if (random.nextBoolean()) normalizeCatalogSearch(word)
