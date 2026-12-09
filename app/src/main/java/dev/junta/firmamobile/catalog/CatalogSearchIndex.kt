@@ -48,12 +48,11 @@ internal class CatalogSearchIndex<T>(
     fun find(search: String, selectedRegion: Int?, accepts: (T) -> Boolean = { true }): List<T> {
         val ordered = orderedRows(selectedRegion)
         val raw = search.trim()
-        if (isCatalogUrlQuery(raw)) {
-            return matchingHost(absoluteCatalogHost(raw), ordered, accepts)
+        return if (isCatalogAddressQuery(raw)) {
+            matchingHost(catalogAddressHost(raw), ordered, accepts)
+        } else {
+            matchingText(normalize(search).collapseSearchWhitespace(), ordered, accepts)
         }
-        val key = normalize(search).collapseSearchWhitespace()
-        return bareCatalogHost(key)?.let { matchingHost(it, ordered, accepts) }
-            ?: matchingText(key, ordered, accepts)
     }
 
     // A pasted address only selects cards with the very same bundled host.
@@ -133,10 +132,15 @@ internal fun normalizeCatalogSearch(value: String): String = Normalizer.normaliz
 private fun String.collapseSearchWhitespace(): String = replace(catalogSearchWhitespace, " ").trim()
 
 private const val MAX_URL_PORT = 65535
-private val bareCatalogDomain = Regex("[a-z0-9-]+(?:\\.[a-z0-9-]+)+\\.?")
+private val bareCatalogDomain = Regex("[A-Za-z0-9-]+(?:\\.[A-Za-z0-9-]+)+\\.?")
+// Include non-ASCII letters/marks in detection, but never in the accepted DNS spelling.
+private val domainLikeQuery = Regex("[\\p{L}\\p{M}0-9.·-]+")
 
 private fun isCatalogUrlQuery(value: String): Boolean =
     "://" in value || value.startsWith("http:", ignoreCase = true) || value.startsWith("https:", ignoreCase = true)
+
+private fun isCatalogAddressQuery(value: String): Boolean =
+    isCatalogUrlQuery(value) || ('.' in value.removeSuffix(".") && domainLikeQuery.matches(value))
 
 /** Parsing only: never resolve DNS, visit the address or derive launch authority from it. */
 private fun absoluteCatalogHost(value: String): String? = runCatching {
@@ -146,15 +150,18 @@ private fun absoluteCatalogHost(value: String): String? = runCatching {
     }?.takeIf { uri.port in -1..MAX_URL_PORT }?.lowercase(Locale.ROOT)?.removeSuffix(".")
 }.getOrNull()
 
-private fun bareCatalogHost(key: String): String? =
-    key.takeIf(bareCatalogDomain::matches)?.let { absoluteCatalogHost("https://$it") }
+private fun catalogAddressHost(value: String): String? =
+    if (isCatalogUrlQuery(value)) {
+        absoluteCatalogHost(value)
+    } else {
+        value.takeIf(bareCatalogDomain::matches)?.let { absoluteCatalogHost("https://$it") }
+    }
 
-/** Preserve URL syntax before text folding; the existing section cache needs only the host. */
+/** Preserve the address/text distinction when the section cache replays its canonical query. */
 internal fun canonicalCatalogSearch(value: String): String {
     val trimmed = value.trim()
-    return if (isCatalogUrlQuery(trimmed)) {
-        "https://${absoluteCatalogHost(trimmed).orEmpty()}"
-    } else {
-        normalizeCatalogSearch(value).collapseSearchWhitespace()
-    }
+    if (isCatalogAddressQuery(trimmed)) return "https://${catalogAddressHost(trimmed).orEmpty()}"
+    val text = normalizeCatalogSearch(value).collapseSearchWhitespace()
+    // Folding can turn unusual text into address syntax. Keep the original in that case.
+    return if (isCatalogAddressQuery(text)) trimmed else text
 }

@@ -72,7 +72,7 @@ class CatalogSectionCacheTest {
         val reference = Fixture()
         val random = Random(SEED)
         repeat(CASES) { case ->
-            val text = listOf("", "sede electrónica", "vida laboral", "SÉDE.DGT.GOB.ES.", "sin coincidencia")
+            val text = listOf("", "sede electrónica", "vida laboral", "SEDE.DGT.GOB.ES.", "sin coincidencia")
                 .random(random)
             val query = PortalCatalogQuery(
                 searchText = text,
@@ -93,6 +93,23 @@ class CatalogSectionCacheTest {
                 assertEquals(calls, fixture.calls)
             }
         }
+    }
+
+    @Test
+    fun addressCacheDoesNotFoldDiacriticsIntoBundledHosts() {
+        val fixture = Fixture()
+        val cache = CatalogSectionCache(fixture::portals)
+        val query = PortalCatalogQuery(searchText = "SEDE.DGT.GOB.ES.")
+        val ascii = cache.sections(query, VERSION)
+        assertTrue(ascii.isNotEmpty())
+        val calls = fixture.calls
+        assertSame(ascii, cache.sections(query.copy(searchText = "https://sede.dgt.gob.es/path"), VERSION))
+        assertEquals(calls, fixture.calls)
+        val accented = cache.sections(query.copy(searchText = "SÉDE.DGT.GOB.ES."), VERSION)
+        assertEquals(catalogDiscoverySections(query.copy(searchText = "SÉDE.DGT.GOB.ES."), fixture::portals), accented)
+        assertTrue(ascii != accented)
+        assertSame(accented, cache.sections(query.copy(searchText = "se\u0301de.dgt.gob.es"), VERSION))
+        assertEquals(ascii, cache.sections(query, VERSION))
     }
 
     private fun keyboardVariant(text: String, random: Random): String {

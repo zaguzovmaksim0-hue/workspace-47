@@ -165,6 +165,23 @@ class CatalogSearchIndexTest {
         assertEquals(5, index.find("  \t", null).size)
     }
 
+    @Test fun addressSpellingNeverUsesAccentFoldingButOrdinaryTextStillDoes() {
+        val item = portal("dgt", "Sede electrónica Cádiz", DGT_HOST)
+        val decoy = portal("decoy", DGT_HOST, AEAT_HOST)
+        val index = portalIndex(listOf(item, decoy))
+        for (query in listOf("séde.dgt.gob.es", "se\u0301de.dgt.gob.es.", "https://séde.dgt.gob.es/",
+            "ſede.dgt.gob.es", "sede.dgt.gob.es..")) {
+            assertTrue(query, index.find(query, null).isEmpty())
+            val canonical = canonicalCatalogSearch(query)
+            assertTrue(query, index.find(canonical, null).isEmpty())
+            assertEquals(canonical, canonicalCatalogSearch(canonical))
+        }
+        assertEquals(listOf(item), index.find("SEDE.DGT.GOB.ES.", null))
+        assertEquals("https://$DGT_HOST", canonicalCatalogSearch("SEDE.DGT.GOB.ES."))
+        assertEquals(listOf(item), index.find("SEDE ELECTRONICA CADIZ", null))
+        assertEquals(listOf(item), index.find(canonicalCatalogSearch("SÉDE ELECTRÓNICA CÁDIZ"), null))
+    }
+
     @Test fun exactNormalizedNamesAndIdsRankBeforePartialRowsWithoutLosingRegionOrAliasOrder() {
         val index = CatalogSearchIndex(listOf(
             row("partial", 1, "A Cádiz oficina"),
@@ -195,13 +212,17 @@ class CatalogSearchIndexTest {
                 portal(
                     if (n == 0) "age-sepe-sede-directa" else "id-$n",
                     names.random(random), hosts.random(random), regions.random(random),
-                ).copy(destinationUrl = URI("https://${hosts.random(random)}/"))
+                ).copy(destinationUrl = URI("https://${hosts.random(random)}/"),
+                    organization = listOf("Agencia Cádiz", "Oficina", "Páro").random(random),
+                    territory = listOf("Madrid", "Árbol", "Galicia").random(random),
+                    purpose = listOf("Registro", "Sede electrónica", "Cita previa").random(random),
+                )
             }
             val selected = (regions.map { it.ordinal } + listOf(null, 99)).random(random)
             val allowed = items.filter { random.nextBoolean() }.map { it.portalId }.toSet()
             val target = items.random(random)
             val host = hosts.random(random)
-            val kind = random.nextInt(8)
+            val kind = random.nextInt(11)
             val query = when (kind) {
                 0 -> target.displayName.uppercase(Locale.ROOT)
                 1 -> target.portalId.value.uppercase(Locale.ROOT)
@@ -210,6 +231,9 @@ class CatalogSearchIndexTest {
                 4 -> host.uppercase(Locale.ROOT) + "."
                 5 -> "https://user:pw@$host/a?q=$AEAT_HOST#f"
                 6 -> "https://$host.invalid/"
+                7 -> "se\u0301de.dgt.gob.es"
+                8 -> "registro madrid"
+                9 -> "agencia cádiz"
                 else -> " \t"
             }
             val text = referenceKey(query.trim()).replace(Regex("\\s+"), " ")
@@ -217,7 +241,7 @@ class CatalogSearchIndexTest {
                 if (item.portalId !in allowed) return@mapNotNull null
                 val tier = when (kind) {
                     4, 5 -> if (host == item.entryUrl.host || host == item.destinationUrl.host) 0 else null
-                    6 -> null
+                    6, 7 -> null
                     else -> referenceTextTier(item, text)
                 }
                 tier?.let { item to it }
@@ -243,12 +267,15 @@ class CatalogSearchIndexTest {
         val name = referenceKey(item.displayName)
         if (text.isEmpty()) return 2
         if (text == name || text == item.portalId.value) return 0
+        val fields = listOf(name, item.organization, item.territory, item.purpose).map(::referenceKey)
+        if (text == "paro" && text in fields) return 0
         if (text == "paro" && item.portalId.value == "age-sepe-sede-directa") return 1
-        return if (text.split(' ').all { it in name }) 2 else null
+        return if (text.split(' ').all { token -> fields.any { token in it } }) 2 else null
     }
 
     private fun portalIndex(items: List<PortalCatalogItem>) = CatalogSearchIndex(items.map {
-        CatalogSearchIndex.Row(it.portalId.value, it.regionCode.ordinal, it.displayName, listOf(it.displayName), it)
+        CatalogSearchIndex.Row(it.portalId.value, it.regionCode.ordinal, it.displayName,
+            listOf(it.displayName, it.organization, it.territory, it.purpose), it)
     })
 
     private fun portal(
