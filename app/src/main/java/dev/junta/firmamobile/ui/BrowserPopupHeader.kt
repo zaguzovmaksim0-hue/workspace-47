@@ -26,6 +26,7 @@ import androidx.compose.ui.unit.dp
 import dev.junta.firmamobile.R
 
 private val CompactPopupWidth = 400.dp
+private val PopupHeaderHorizontalPadding = 8.dp
 private const val COMPACT_POPUP_FONT_SCALE = 1.5f
 private const val WIDE_CLOSE_WIDTH_FRACTION = 0.55f
 
@@ -33,16 +34,18 @@ private const val WIDE_CLOSE_WIDTH_FRACTION = 0.55f
 @Composable
 internal fun BrowserPopupHeader(host: String? = null, onClose: () -> Unit) {
     Surface(modifier = Modifier.fillMaxWidth().testTag("browser-popup-header")) {
-        BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
-            val availableWidth = maxWidth
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val outerWidth = maxWidth
+            val availableWidth = (outerWidth - PopupHeaderHorizontalPadding * 2).coerceAtLeast(0.dp)
+            val contentModifier = Modifier.fillMaxWidth().padding(horizontal = PopupHeaderHorizontalPadding)
             val displayHost = ConsentDisplayText.host(host)
-            if (availableWidth < CompactPopupWidth || LocalDensity.current.fontScale >= COMPACT_POPUP_FONT_SCALE) {
-                Column(Modifier.fillMaxWidth()) {
+            if (outerWidth < CompactPopupWidth || LocalDensity.current.fontScale >= COMPACT_POPUP_FONT_SCALE) {
+                Column(contentModifier) {
                     PopupIdentity(displayHost, Modifier.fillMaxWidth())
                     PopupCloseButton(onClose, Modifier.align(Alignment.End))
                 }
             } else {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Row(contentModifier, verticalAlignment = Alignment.CenterVertically) {
                     PopupIdentity(displayHost, Modifier.weight(1f))
                     PopupCloseButton(onClose, Modifier.widthIn(max = availableWidth * WIDE_CLOSE_WIDTH_FRACTION))
                 }

@@ -39,6 +39,7 @@ import dev.junta.firmamobile.ui.BrowserPopupHeader
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
+import kotlin.math.floor
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -80,7 +81,11 @@ class Wave25PopupHeaderCompactInstrumentedTest(
                         val actualDensity = LocalDensity.current.density
                         // Fit even a logical 600dp viewport on a narrower test device.
                         val pixels = availableWidth.value * actualDensity
-                        val density = minOf(actualDensity, (pixels - 1f) / widthDp)
+                        val fittingDensity = minOf(actualDensity, (pixels - 1f) / widthDp)
+                        // Quarter-step density keeps the 400dp boundary and 8dp padding
+                        // exactly representable in pixels on ordinary test devices.
+                        val density = (floor(fittingDensity * 4f) / 4f)
+                            .takeIf { it >= 0.75f } ?: fittingDensity
                         SideEffect { effectiveDensity.set(density) }
                         CompositionLocalProvider(
                             LocalConfiguration provides config,
@@ -197,6 +202,12 @@ class Wave25PopupHeaderCompactInstrumentedTest(
                     .flatMap { host -> listOf("es", "gl").map { locale ->
                         arrayOf<Any?>(width, scale, host, locale)
                     } }
+            }
+        } + listOf(399, 400, 415, 416).flatMap { width ->
+            listOf(1f, 1.5f).flatMap { scale ->
+                listOf("es", "gl").map { locale ->
+                    arrayOf<Any?>(width, scale, "sede.agenciatributaria.gob.es", locale)
+                }
             }
         }
     }
