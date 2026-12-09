@@ -5,6 +5,7 @@ import android.content.res.Configuration
 import android.net.Uri
 import android.os.LocaleList
 import android.os.ParcelFileDescriptor
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsActions
@@ -18,6 +19,7 @@ import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollTo
@@ -30,9 +32,13 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
 import dev.junta.firmamobile.certificate.CertificateSummary
+import dev.junta.firmamobile.certificate.StoredCertificateEntry
 import dev.junta.firmamobile.certificate.StoredCertificateReference
 import dev.junta.firmamobile.ui.AppRoot
 import dev.junta.firmamobile.ui.CertificateUiState
+import dev.junta.firmamobile.ui.LocalSavedCertificates
+import dev.junta.firmamobile.ui.SavedCertificatesActions
+import dev.junta.firmamobile.ui.SavedCertificatesUiState
 import java.time.Instant
 import java.time.temporal.ChronoUnit
 import org.junit.Assert.assertEquals
@@ -51,7 +57,7 @@ class Wave36HomeStatusCompactInstrumentedTest {
     private val context = instrumentation.targetContext
     private val localeManager = requireNotNull(context.getSystemService(LocaleManager::class.java))
 
-    @Test fun homeHeaderAt320DpAnd200PercentAndNormalViewport() {
+    @Test fun homeHeaderAcrossIndependentWidthAndFontScaleThresholds() {
         val originalLocales = localeManager.applicationLocales
         val originalScale = shell("settings get system font_scale").trim()
         val originalSize = overrideValue("wm size", "Override size", Regex("[0-9]+x[0-9]+"))
@@ -62,17 +68,18 @@ class Wave36HomeStatusCompactInstrumentedTest {
         try {
             shell("wm density 160")
             val cases = fixtures()
-            setViewport(320, 720, 2f)
-            for (language in LANGUAGES) {
-                setLocale(LocaleList.forLanguageTags(language))
-                cases.forEach { exercise(it, language, 320, 2f) }
+            val viewports = listOf(320 to 1f, 320 to 2f, 390 to 1f, 390 to 2f)
+            for ((width, scale) in viewports) {
+                setViewport(width, if (width == 320) 720 else 844, scale)
+                val selected = if (width == 320 && scale == 2f) cases else cases.take(3)
+                for (language in LANGUAGES) {
+                    setLocale(LocaleList.forLanguageTags(language))
+                    selected.forEach { exercise(it, language, width, scale) }
+                }
             }
             setViewport(390, 844, 1f)
-            for (language in LANGUAGES) {
-                setLocale(LocaleList.forLanguageTags(language))
-                exercise(cases.first(), language, 390, 1f)
-                exercise(cases.first { it.state is CertificateUiState.Unlocked }, language, 390, 1f)
-            }
+            setLocale(LocaleList.forLanguageTags("es"))
+            assertSavedCertificateFitsOneScreen(cases[2].state as CertificateUiState.Unlocked)
         } catch (failure: Throwable) {
             primary = failure
             throw failure
@@ -162,15 +169,20 @@ class Wave36HomeStatusCompactInstrumentedTest {
                 .assertTextEquals(activity.getString(R.string.app_name))
                 .performScrollTo().assertIsDisplayed()
             val brandBounds = assertFullBounds(brand, width)
+            val renderedBrand = rule.onNodeWithTag("jfm-brand-rendered", useUnmergedTree = true)
+            assertRenderedText(
+                renderedBrand, activity.getString(R.string.app_name).lowercase(config.locales[0]), width, scale,
+            )
+            val stacked = config.screenWidthDp <= 360 || config.fontScale >= 1.5f
             val disclosure = activity.getString(R.string.unofficial_disclosure)
             val disclosureBounds = assertFullText(disclosure, width, scale)
             val status = activity.getString(case.statusRes)
-            val statusBounds = assertFullText(status, width, scale, singleLine = scale == 1f)
+            val statusBounds = assertFullText(status, width, scale, singleLine = !stacked)
             rule.onAllNodesWithText(status).assertCountEquals(1)
             rule.onNodeWithText(status)
                 .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
             assertTrue("Disclosure must follow wordmark", disclosureBounds.top >= brandBounds.bottom - 1f)
-            if (width == 320) {
+            if (stacked) {
                 assertTrue("Status must stack below disclosure", statusBounds.top >= disclosureBounds.bottom - 1f)
             } else {
                 assertTrue("Normal status must stay beside the brand", statusBounds.left >= disclosureBounds.right - 1f)
@@ -183,7 +195,9 @@ class Wave36HomeStatusCompactInstrumentedTest {
                 validity.assertTextEquals(activity.getString(case.validityRes))
                     .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
                     .performScrollTo().assertIsDisplayed()
-                val validityBounds = assertFullBounds(validity, width)
+                val validityBounds = assertRenderedText(
+                    validity, activity.getString(case.validityRes), width, scale,
+                )
                 assertTrue(validityBounds.top >= statusBounds.bottom - 1f)
             }
             if (case.state is CertificateUiState.Unlocked) {
@@ -192,8 +206,53 @@ class Wave36HomeStatusCompactInstrumentedTest {
         }
     }
 
+    // The normal home must fit with the real saved-certificate section, before any scroll or click.
+    private fun assertSavedCertificateFitsOneScreen(state: CertificateUiState.Unlocked) {
+        val actions = SavedCertificatesActions(
+            SavedCertificatesUiState(listOf(StoredCertificateEntry("fixture", 1, state.reference))),
+            {}, {}, {},
+        )
+        withWave14Content({
+            CompositionLocalProvider(LocalSavedCertificates provides actions) { AppRoot(state) }
+        }) { activity ->
+            val config = activity.resources.configuration
+            assertEquals(390, config.screenWidthDp)
+            assertEquals(1f, config.fontScale, 0f)
+            val scroll = rule.onNodeWithTag("home-scroll").fetchSemanticsNode()
+                .config[SemanticsProperties.VerticalScrollAxisRange]
+            assertEquals("Home must fit without scrolling", 0f, scroll.maxValue(), 0f)
+            assertEquals(0f, scroll.value(), 0f)
+            val tags = listOf(
+                "home-open-portals", "certificate-validity-display",
+                "open-offline-verification", "open-verification-journal",
+                "open-certificate-reminder-settings", "home-compact-saved-certificate",
+                "add-saved-certificate", "saved-details-toggle-fixture", "open-legal-information",
+                "home-practical-help-button", "home-version",
+            )
+            tags.forEach { tag ->
+                val node = rule.onNodeWithTag(tag).assertIsDisplayed()
+                assertFullBounds(node, 390)
+            }
+            val signing = rule.onNodeWithContentDescription(activity.getString(R.string.local_signing_title))
+                .assertIsDisplayed()
+            assertFullBounds(signing, 390)
+            assertEquals(0f, scroll.value(), 0f)
+        }
+    }
+
     private fun assertFullText(text: String, width: Int, scale: Float, singleLine: Boolean = false): Rect {
-        val node = rule.onNodeWithText(text, useUnmergedTree = true).performScrollTo().assertIsDisplayed()
+        val node = rule.onNodeWithText(text, useUnmergedTree = true).performScrollTo()
+        return assertRenderedText(node, text, width, scale, singleLine)
+    }
+
+    private fun assertRenderedText(
+        node: SemanticsNodeInteraction,
+        text: String,
+        width: Int,
+        scale: Float,
+        singleLine: Boolean = false,
+    ): Rect {
+        node.assertIsDisplayed()
         val layouts = mutableListOf<TextLayoutResult>()
         node.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { assertTrue(it(layouts)) }
         assertEquals(1, layouts.size)

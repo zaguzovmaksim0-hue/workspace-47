@@ -198,7 +198,9 @@ private fun HomeHeader(state: CertificateUiState, snapshot: CertificateClockSnap
                 heading()
             }) {
                 Text(
-                    text = appName.lowercase(currentLocale()), color = JuntaInk,
+                    text = AnnotatedString(appName.lowercase(currentLocale())),
+                    modifier = Modifier.testTag("jfm-brand-rendered"),
+                    color = JuntaInk,
                     style = MaterialTheme.typography.headlineSmall,
                     fontSize = 21.sp, letterSpacing = (-0.4).sp,
                 )
@@ -247,7 +249,7 @@ private fun HomeHeader(state: CertificateUiState, snapshot: CertificateClockSnap
 @Composable
 private fun CertificateValidityLabel(status: CertificateValidityStatus, modifier: Modifier = Modifier) {
     Text(
-        text = stringResource(status.labelRes()),
+        text = AnnotatedString(stringResource(status.labelRes())),
         color = if (status == CertificateValidityStatus.EXPIRED) {
             MaterialTheme.colorScheme.error
         } else {
