@@ -4,6 +4,12 @@ import android.Manifest
 import android.content.pm.PackageManager
 import android.content.res.Resources
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.performTextReplacement
+import kotlinx.coroutines.CompletableDeferred
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -71,6 +77,99 @@ class MainActivityCatalogStartupTest {
             assertEquals(2, CatalogReadFailureResources.reads.get())
         }
     }
+    @Test fun delayedProviderAllowsCatalogSearchAndPreservesQueryOnReadiness() {
+        val app = ApplicationProvider.getApplicationContext<JuntaFirmaApplication>()
+        shadowOf(app).grantPermissions(Manifest.permission.HIDE_OVERLAY_WINDOWS)
+        val release = CompletableDeferred<Unit>()
+        val entered = CompletableDeferred<Unit>()
+        app.beforeSigningWarmupForTest = {
+            entered.complete(Unit)
+            release.await()
+        }
+        try {
+            ActivityScenario.launch(MainActivity::class.java).use {
+                awaitTag("signing-warmup-pending")
+                assertTrue(entered.isCompleted)
+                rule.onNodeWithTag("jfm-certificate-card").assertDoesNotExist()
+                rule.onNodeWithTag("browse-without-certificate").performClick()
+                awaitTag("public-web-address")
+                rule.onNodeWithTag("public-web-address").performTextReplacement("Madrid")
+                rule.onNodeWithTag("public-web-address").assertTextContains("Madrid")
+                assertFalse(release.isCompleted)
+                release.complete(Unit)
+                rule.onNodeWithContentDescription(app.getString(R.string.catalog_back_to_certificate)).performClick()
+                awaitTag("jfm-certificate-card")
+                rule.onNodeWithTag("signing-warmup-pending").assertDoesNotExist()
+                rule.onNodeWithTag("browse-without-certificate").performClick()
+                awaitTag("public-web-address")
+                rule.onNodeWithTag("public-web-address").assertTextContains("Madrid")
+            }
+        } finally {
+            release.complete(Unit)
+            app.beforeSigningWarmupForTest = null
+        }
+    }
+
+    @Test fun providerFailureAllowsBrowsingAndExplicitRetry() {
+        val app = ApplicationProvider.getApplicationContext<JuntaFirmaApplication>()
+        shadowOf(app).grantPermissions(Manifest.permission.HIDE_OVERLAY_WINDOWS)
+        val attempts = AtomicInteger()
+        app.beforeSigningWarmupForTest = {
+            if (attempts.incrementAndGet() == 1) error("Synthetic provider failure")
+        }
+        try {
+            ActivityScenario.launch(MainActivity::class.java).use {
+                awaitTag("signing-warmup-retry")
+                rule.onNodeWithTag("browse-without-certificate").performClick()
+                awaitTag("public-web-address")
+                rule.onNodeWithTag("public-web-address").performTextReplacement("Madrid")
+                rule.onNodeWithTag("signing-warmup-retry").performClick()
+                rule.waitUntil(20_000) { attempts.get() == 2 }
+                rule.onNodeWithContentDescription(app.getString(R.string.catalog_back_to_certificate)).performClick()
+                awaitTag("jfm-certificate-card")
+                rule.onNodeWithTag("signing-warmup-retry").assertDoesNotExist()
+                assertEquals(2, attempts.get())
+            }
+        } finally {
+            app.beforeSigningWarmupForTest = null
+        }
+    }
+
+    @Test fun recreatedActivityKeepsExternalDeliveryParkedUntilProviderReady() {
+        val app = ApplicationProvider.getApplicationContext<JuntaFirmaApplication>()
+        shadowOf(app).grantPermissions(Manifest.permission.HIDE_OVERLAY_WINDOWS)
+        val release = CompletableDeferred<Unit>()
+        val attempts = AtomicInteger()
+        app.beforeSigningWarmupForTest = {
+            attempts.incrementAndGet()
+            release.await()
+        }
+        try {
+            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                awaitTag("signing-warmup-pending")
+                assertTrue(app.externalAfirmaInbox.put("afirma://selectcert?id=fixture&stservlet=https%3A%2F%2Fstorage.example%2Fstore"))
+                rule.onNodeWithTag("browse-without-certificate").performClick()
+                awaitTag("public-web-address")
+                scenario.recreate()
+                awaitTag("signing-warmup-pending")
+                assertEquals(2, attempts.get())
+                assertTrue(app.externalAfirmaInbox.hasPending())
+                rule.onNodeWithTag("native-afirma-consent").assertDoesNotExist()
+            }
+            val delivery = app.externalAfirmaInbox.take()
+            assertTrue(delivery is dev.junta.firmamobile.afirma.external.ExternalAfirmaDelivery.Fresh)
+            assertEquals(dev.junta.firmamobile.afirma.external.ExternalAfirmaDelivery.None, app.externalAfirmaInbox.take())
+        } finally {
+            release.complete(Unit)
+            app.beforeSigningWarmupForTest = null
+            app.externalAfirmaInbox.take()
+        }
+    }
+
+    private fun awaitTag(tag: String) {
+        rule.waitUntil(20_000) { rule.onAllNodesWithTag(tag).fetchSemanticsNodes().size == 1 }
+    }
+
 }
 
 /** Test-only Android resource fault, not a replacement Activity or navigation model.

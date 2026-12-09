@@ -31,7 +31,18 @@ class JuntaFirmaApplication : Application() {
         }
     }
 
-    internal suspend fun warmSigningProvider() = signingWarmup.get()
+    @Volatile
+    @androidx.annotation.VisibleForTesting
+    internal var beforeSigningWarmupForTest: (suspend () -> Unit)? = null
+        set(value) {
+            check(value == null || BuildConfig.DEBUG)
+            field = value
+        }
+
+    internal suspend fun warmSigningProvider(): java.security.Provider {
+        beforeSigningWarmupForTest?.invoke()
+        return signingWarmup.get()
+    }
 
     internal fun warmedSigningProvider() = signingWarmup.requireWarmed()
 
