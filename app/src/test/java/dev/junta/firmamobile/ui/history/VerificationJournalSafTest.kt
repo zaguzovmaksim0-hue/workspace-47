@@ -119,6 +119,9 @@ class VerificationJournalSafTest {
         rule.onNodeWithText("PRIVATE-PROVIDER-CANARY", substring = true).assertDoesNotExist()
         click("verification-journal-close")
         scrollClick("open-verification-journal")
+        // Closing and reopening retains the active COMPLETED filter until explicitly reset to ALL.
+        rule.onNodeWithTag("verification-journal-row-1").assertDoesNotExist()
+        scrollClick("verification-journal-filter-ALL")
         rule.onNodeWithTag("verification-journal-row-1").performScrollTo().assertExists()
         click("verification-journal-close")
         rule.runOnIdle { composition.intValue++ } // Navigation can recreate AppRoot within the same Activity.

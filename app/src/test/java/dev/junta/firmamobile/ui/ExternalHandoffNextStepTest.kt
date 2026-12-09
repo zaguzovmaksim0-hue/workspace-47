@@ -106,10 +106,10 @@ class ExternalHandoffNextStepTest {
             if (closeOnly) {
                 rule.onNodeWithTag("external-app-open").assertDoesNotExist()
             } else {
-                val open = rule.onNodeWithTag("external-app-open").assertIsDisplayed()
+                val open = rule.onNodeWithTag("external-app-open").performScrollTo().assertIsDisplayed()
                 if (case.canOpen) open.assertIsEnabled() else open.assertIsNotEnabled()
             }
-            rule.onNodeWithTag("external-app-cancel").assertIsDisplayed().assertIsEnabled()
+            rule.onNodeWithTag("external-app-cancel").performScrollTo().assertIsDisplayed().assertIsEnabled()
             val source = rule.onNodeWithTag("external-app-source")
             if (case.kind == HandoffAppKind.OTHER) source.performScrollTo().assertIsDisplayed()
                 .assertTextContains("sede.example.es", substring = true)

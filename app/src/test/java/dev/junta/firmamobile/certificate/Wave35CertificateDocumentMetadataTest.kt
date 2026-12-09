@@ -167,9 +167,16 @@ class Wave35CertificateDocumentMetadataTest {
         provider.size = null
         provider.unknownDescriptorLength = true
         val reference = (access.inspectCertificate(uri) as CertificateSelectionResult.Success).reference
+        assertNull(reference.size)
+        // When Android stat() still reports the oversized file, ContentResolver open() rejects it early.
+        assertThrows(IOException::class.java) { access.open(uri).close() }
+        // Even for a pipe-backed descriptor with no stat size, Pkcs12Loader caps the actual stream.
+        val pipeAccess = object : CertificateDocumentAccess by access {
+            override fun open(uri: Uri) = file.inputStream()
+        }
         val password = TestCertificateFactory.password()
         try {
-            val result = access.loadReferenced(Pkcs12Loader(), reference, password)
+            val result = pipeAccess.loadReferenced(Pkcs12Loader(), reference, password)
             assertEquals(CertificateLoadResult.Failure(CertificateErrorCode.FILE_TOO_LARGE), result)
         } finally {
             password.fill('\u0000')
