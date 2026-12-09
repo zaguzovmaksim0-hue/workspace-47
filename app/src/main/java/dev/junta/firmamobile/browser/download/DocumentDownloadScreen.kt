@@ -1,11 +1,12 @@
 package dev.junta.firmamobile.browser.download
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -14,6 +15,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -35,39 +37,118 @@ internal fun DocumentDownloadScreen(
     plan: DocumentDownloadPlan?, presentation: DownloadPresentation,
     onStart: () -> Unit, onSave: () -> Unit, onClose: () -> Unit,
 ) {
-    val state = presentation.state
     Surface(Modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            if (presentation.saved != null) {
-                SavedReceiptContent(presentation.saved, presentation.fileName, onClose)
-                return@Column
+        val saved = presentation.saved
+        if (saved != null) {
+            Column(
+                Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(24.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) { SavedReceiptContent(saved, presentation.fileName, onClose) }
+        } else {
+            DownloadPresentationUi.Layout(
+                details = { DownloadPresentationUi.Details(plan, presentation) },
+                actions = {
+                    DownloadActions(plan, presentation.state, onStart, onSave, onClose)
+                },
+            )
+        }
+    }
+}
+
+internal object DownloadPresentationUi {
+    @Composable
+    fun Layout(details: @Composable () -> Unit, actions: @Composable () -> Unit) {
+        BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding()) {
+            // A single scroll surface is safer when even two large-text actions could fill the viewport.
+            if (maxHeight < 300.dp) {
+                Column(
+                    Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    details()
+                    actions()
+                }
+            } else {
+                Column(Modifier.fillMaxSize()) {
+                    Column(
+                        Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(24.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp),
+                    ) { details() }
+                    // Reserve room for the status/body, even with wrapping action labels.
+                    Column(
+                        Modifier.fillMaxWidth().heightIn(max = maxHeight / 2).verticalScroll(rememberScrollState())
+                            .padding(horizontal = 24.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) { actions() }
+                }
             }
-            Text(stringResource(R.string.document_download_title), style = MaterialTheme.typography.headlineSmall)
-            if (plan != null) {
-                Text(presentation.fileName ?: plan.fileName, style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.testTag("download-file-name"))
+        }
+    }
+
+    @Composable
+    fun Details(plan: DocumentDownloadPlan?, presentation: DownloadPresentation) {
+        val state = presentation.state
+        Text(stringResource(R.string.document_download_title), style = MaterialTheme.typography.headlineSmall)
+        DownloadStatus(state, plan?.replaysForm == true, presentation.problem)
+        if (plan != null) {
+            Text(presentation.fileName ?: plan.fileName, style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.testTag("download-file-name"))
+        }
+        if (plan != null) {
+            DownloadSource(plan, state)
+            if (!plan.sameSite) Text(stringResource(R.string.document_download_foreign))
+        }
+        if (state == DocumentDownloadState.OFFER && plan?.sendsSession == true) {
+            Text(stringResource(R.string.document_download_session))
+        }
+        if (state == DocumentDownloadState.OFFER && plan?.clientIdentity != null) {
+            Text(stringResource(R.string.document_download_certificate))
+        }
+        if (state in setOf(DocumentDownloadState.FETCHING, DocumentDownloadState.COPYING)) {
+            CircularProgressIndicator(Modifier.testTag("download-progress"))
+        }
+        downloadSizeLabel(state, presentation.received)?.let { label ->
+            val size = android.text.format.Formatter.formatShortFileSize(LocalContext.current, presentation.received)
+            Text(stringResource(label, size), modifier = Modifier.testTag("download-size"))
+        }
+    }
+
+    fun downloadSizeLabel(state: DocumentDownloadState, received: Long): Int? =
+        if (received < 0) null else when (state) {
+            DocumentDownloadState.FETCHING -> R.string.wave21_download_received_size
+            DocumentDownloadState.READY, DocumentDownloadState.PICKING, DocumentDownloadState.SAVE_FAILED ->
+                R.string.wave21_download_prepared_size
+            else -> null
+        }
+
+    fun collapseDownloadSource(state: DocumentDownloadState): Boolean = when (state) {
+        DocumentDownloadState.READY, DocumentDownloadState.PICKING, DocumentDownloadState.COPYING,
+        DocumentDownloadState.SAVE_FAILED, DocumentDownloadState.SAVED -> true
+        else -> false
+    }
+
+    @Composable
+    private fun DownloadSource(plan: DocumentDownloadPlan, state: DocumentDownloadState) {
+        val collapsed = collapseDownloadSource(state)
+        var expanded by remember(plan, collapsed) { mutableStateOf(!collapsed) }
+        if (collapsed) {
+            TextButton(
+                onClick = { expanded = !expanded },
+                modifier = Modifier.testTag("download-source-toggle"),
+            ) {
                 Text(stringResource(
+                    if (expanded) R.string.wave21_download_hide_source else R.string.wave21_download_show_source,
+                ))
+            }
+        }
+        if (expanded) {
+            Text(
+                stringResource(
                     if (plan.isInline) R.string.document_download_inline_source else R.string.document_download_server,
                     plan.targetOrigin,
-                ))
-                if (!plan.sameSite) Text(stringResource(R.string.document_download_foreign))
-            }
-            DownloadStatus(state, plan?.replaysForm == true, presentation.problem)
-            if (state == DocumentDownloadState.OFFER && plan?.sendsSession == true) {
-                Text(stringResource(R.string.document_download_session))
-            }
-            if (state == DocumentDownloadState.OFFER && plan?.clientIdentity != null) {
-                Text(stringResource(R.string.document_download_certificate))
-            }
-            if (state in setOf(DocumentDownloadState.FETCHING, DocumentDownloadState.COPYING)) {
-                CircularProgressIndicator(Modifier.testTag("download-progress"))
-            }
-            if (presentation.received > 0) {
-                Text(stringResource(R.string.document_download_bytes, presentation.received))
-            }
-            Spacer(Modifier.height(8.dp))
-            DownloadActions(plan, state, onStart, onSave, onClose)
+                ),
+                modifier = Modifier.testTag("download-source"),
+            )
         }
     }
 }

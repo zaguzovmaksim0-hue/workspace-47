@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave21_download_received_size">Jasota: %1$s</string>
+    <string name="wave21_download_prepared_size">Kopiaren tamaina: %1$s</string>
+    <string name="wave21_download_show_source">Erakutsi dokumentuaren jatorria</string>
+    <string name="wave21_download_hide_source">Ezkutatu dokumentuaren jatorria</string>
+</resources>

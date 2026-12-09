@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave21_download_received_size">Received: %1$s</string>
+    <string name="wave21_download_prepared_size">Copy size: %1$s</string>
+    <string name="wave21_download_show_source">Show document source</string>
+    <string name="wave21_download_hide_source">Hide document source</string>
+</resources>

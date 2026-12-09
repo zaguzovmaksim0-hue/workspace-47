@@ -57,7 +57,8 @@ class Wave17DownloadRecoveryInstrumentedTest {
             lateinit var bytes: (Long) -> String
             scenario.onActivity { activity ->
                 label = { activity.getString(it) }
-                bytes = { activity.getString(R.string.document_download_bytes, it) }
+                bytes = { activity.getString(R.string.wave21_download_received_size,
+                    android.text.format.Formatter.formatShortFileSize(activity, it)) }
                 activity.setContent {
                     val density = LocalDensity.current
                     CompositionLocalProvider(LocalDensity provides Density(density.density, 2f)) {
