@@ -57,6 +57,7 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -138,7 +139,7 @@ class Wave27DesktopPortalOfflineE2eInstrumentedTest {
         }
         rule.onNodeWithText(app.getString(R.string.browser_action_reload)).assertIsDisplayed().performClick()
         awaitPage(scenario, initial, desktop, before)
-        assertTrue(DesktopSitePreferences(app).initialMode(target(AEAT).profileId))
+        runBlocking { assertTrue(DesktopSitePreferences(app).initialMode(target(AEAT).profileId)) }
         assertModeAndDismiss(true)
         returnToCatalog(scenario, initial)
 
@@ -153,8 +154,8 @@ class Wave27DesktopPortalOfflineE2eInstrumentedTest {
 
         val other = openPortal(scenario, SOCIAL, "Seguridad Social", mobile)
         assertModeAndDismiss(false)
-        assertFalse(DesktopSitePreferences(app).initialMode(target(SOCIAL).profileId))
-        assertTrue(DesktopSitePreferences(app).initialMode(target(AEAT).profileId))
+        runBlocking { assertFalse(DesktopSitePreferences(app).initialMode(target(SOCIAL).profileId)) }
+        runBlocking { assertTrue(DesktopSitePreferences(app).initialMode(target(AEAT).profileId)) }
         returnToCatalog(scenario, other)
     }
 
