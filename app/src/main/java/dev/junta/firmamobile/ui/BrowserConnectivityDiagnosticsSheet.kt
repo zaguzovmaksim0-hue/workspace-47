@@ -22,7 +22,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import dev.junta.firmamobile.R
 import dev.junta.firmamobile.network.ConnectivityDiagnosticResult
@@ -110,18 +114,27 @@ private fun ConnectivitySummaryBody(
 
 @Composable
 private fun ConnectivitySummary(result: ConnectivityDiagnosticResult?) {
-    if (result == null) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-            Text(stringResource(R.string.connectivity_checking), modifier = Modifier.weight(1f))
-        }
-    } else {
-        Text(stringResource(connectivityResultText(result)), modifier = Modifier.fillMaxWidth())
-        if (result == ConnectivityDiagnosticResult.InvalidTarget) {
-            Text(stringResource(R.string.wave19_connectivity_invalid_advice), modifier = Modifier.fillMaxWidth())
+    Column(
+        modifier = Modifier.fillMaxWidth()
+            .testTag("connectivity-summary-status")
+            .semantics(mergeDescendants = true) {
+                // Only terminal copy is announced; phase reports never enter this live region.
+                if (result != null) liveRegion = LiveRegionMode.Polite
+            },
+    ) {
+        if (result == null) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                Text(stringResource(R.string.connectivity_checking), modifier = Modifier.weight(1f).fillMaxWidth())
+            }
+        } else {
+            Text(stringResource(connectivityResultText(result)), modifier = Modifier.fillMaxWidth())
+            if (result == ConnectivityDiagnosticResult.InvalidTarget) {
+                Text(stringResource(R.string.wave19_connectivity_invalid_advice), modifier = Modifier.fillMaxWidth())
+            }
         }
     }
 }
