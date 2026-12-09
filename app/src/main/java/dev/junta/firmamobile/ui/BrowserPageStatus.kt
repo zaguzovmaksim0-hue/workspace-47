@@ -17,7 +17,7 @@ internal fun BrowserPageStatus(
     diagnosticUrl: String? = null,
 ) {
     val showSlow = state.shouldShowSlow()
-    BrowserPageNotice(state, showSlow, onRecoverClientCertPreferences, onRetryBrowserError, onRetrySlowLoad)
+    BrowserPageNotice(state, onRecoverClientCertPreferences, onRetryBrowserError, onRetrySlowLoad)
     BrowserPageConnectivityAction(state, showSlow, diagnosticUrl)
     BrowserLoadingIndicator(
         visible = browserLoadingVisible(
@@ -38,13 +38,13 @@ private fun BrowserPageStatusState.shouldShowRecovery(): Boolean =
         clientCertPreferenceState == ClientCertPreferenceBarrierState.IDLE &&
         browserError in setOf(BrowserErrorCode.NETWORK_ERROR, BrowserErrorCode.HTTP_ERROR)
 
-private fun BrowserPageStatusState.retryAction(
-    onRecover: () -> Unit,
-    onRetry: () -> Unit,
-): (() -> Unit)? = when {
+internal enum class BrowserPageNoticeAction { RECOVER, RETRY, RETRY_SLOW }
+
+private fun BrowserPageStatusState.retryAction(): BrowserPageNoticeAction? = when {
     clientCertPreferenceState == ClientCertPreferenceBarrierState.FAILED ||
-        browserError == BrowserErrorCode.CLIENT_CERT_PREFERENCES -> onRecover
-    browserError != null && (permitsRetry() || canReturnToPortalStart(browserError, dedicatedClientAuth)) -> onRetry
+        browserError == BrowserErrorCode.CLIENT_CERT_PREFERENCES -> BrowserPageNoticeAction.RECOVER
+    browserError != null && (permitsRetry() || canReturnToPortalStart(browserError, dedicatedClientAuth)) ->
+        BrowserPageNoticeAction.RETRY
     else -> null
 }
 
@@ -55,7 +55,6 @@ private fun BrowserPageStatusState.permitsRetry(): Boolean =
 @Composable
 private fun BrowserPageNotice(
     state: BrowserPageStatusState,
-    showSlow: Boolean,
     onRecover: () -> Unit,
     onRetry: () -> Unit,
     onRetrySlow: () -> Unit,
@@ -70,32 +69,57 @@ private fun BrowserPageNotice(
     val recoveryMessage = state.recovery?.let {
         stringResource(it.issue.titleRes) + "\n" + stringResource(it.adviceRes)
     }
-    if (showSlow) {
-        BrowserNoticeBanner(
-            message = listOfNotNull(
-                notice, recoveryMessage ?: stringResource(R.string.browser_slow_load), state.interactionNotice,
-            ).joinToString("\n"),
-            onRetry = onRetrySlow.takeIf { state.permitsRetry() },
-            liveRegionMode = LiveRegionMode.Polite,
-            informational = true,
-        )
-    } else {
-        val showRecovery = state.shouldShowRecovery()
-        val primary = if (showRecovery) recoveryMessage ?: notice else notice
-        val message = listOfNotNull(primary, state.interactionNotice).joinToString("\n")
-        if (message.isNotEmpty()) BrowserNoticeBanner(
-            message = message,
-            informational = showRecovery || state.interactionNotice != null,
-            liveRegionMode = if (primary == null) LiveRegionMode.Polite else browserNoticeLiveRegionMode(
-                compatibilityError = state.compatibilityError,
-                blockedReason = state.blockedReason,
-                browserError = state.browserError,
-                clientCertPreferenceState = state.clientCertPreferenceState,
-                globalClearResult = state.globalClearResult,
-            ),
-            onRetry = state.retryAction(onRecover, onRetry),
-        )
-    }
+    val presentation = browserPageNoticePresentation(
+        state, notice, recoveryMessage, stringResource(R.string.browser_slow_load),
+    )
+    if (presentation != null) BrowserNoticeBanner(
+        message = presentation.message,
+        informational = presentation.informational,
+        liveRegionMode = presentation.liveRegionMode,
+        onRetry = when (presentation.action) {
+            BrowserPageNoticeAction.RECOVER -> onRecover
+            BrowserPageNoticeAction.RETRY -> onRetry
+            BrowserPageNoticeAction.RETRY_SLOW -> onRetrySlow
+            null -> null
+        },
+    )
+}
+
+internal data class BrowserPageNoticePresentation(
+    val message: String,
+    val liveRegionMode: LiveRegionMode,
+    val action: BrowserPageNoticeAction?,
+) {
+    val informational: Boolean get() = liveRegionMode == LiveRegionMode.Polite
+}
+
+internal fun browserPageNoticePresentation(
+    state: BrowserPageStatusState,
+    notice: String?,
+    recoveryMessage: String?,
+    slowMessage: String,
+): BrowserPageNoticePresentation? {
+    val showSlow = state.shouldShowSlow()
+    val primary = if (state.shouldShowRecovery()) recoveryMessage ?: notice else notice
+    // A terminal failure owns the banner. Stale upload feedback must not obscure its recovery.
+    // The existing certificate CLEARING notice still takes precedence over stale load errors.
+    val interaction = state.interactionNotice.takeUnless { state.hasTerminalLoadNotice }
+    val message = listOfNotNull(
+        primary,
+        (recoveryMessage ?: slowMessage).takeIf { showSlow },
+        interaction,
+    ).filter { it.isNotBlank() }.distinct().joinToString("\n")
+    if (message.isEmpty()) return null
+    val mode = if (showSlow || primary == null) LiveRegionMode.Polite else browserNoticeLiveRegionMode(
+        compatibilityError = state.compatibilityError,
+        blockedReason = state.blockedReason,
+        browserError = state.browserError,
+        clientCertPreferenceState = state.clientCertPreferenceState,
+        globalClearResult = state.globalClearResult,
+    )
+    val action = if (showSlow) BrowserPageNoticeAction.RETRY_SLOW.takeIf { state.permitsRetry() }
+    else state.retryAction()
+    return BrowserPageNoticePresentation(message, mode, action)
 }
 
 @Composable
