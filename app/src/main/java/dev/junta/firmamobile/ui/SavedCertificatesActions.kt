@@ -31,6 +31,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -69,19 +71,7 @@ internal fun savedCertificatesSection(state: CertificateUiState) {
             )
         }
         saved.forEach { row -> key(row.entry.id) { savedCertificateRow(row, clock, actions) } }
-        actions.state.error?.let {
-            val message = when (it) {
-                CertificateUiError.CATALOG_FULL -> R.string.error_catalog_full
-                CertificateUiError.ALREADY_SAVED -> R.string.error_already_saved
-                else -> R.string.saved_certificate_error
-            }
-            Text(
-                stringResource(message),
-                modifier = Modifier.padding(top = 10.dp),
-                color = MaterialTheme.colorScheme.error,
-                style = MaterialTheme.typography.bodyMedium,
-            )
-        }
+        actions.state.error?.let { savedImportErrorFeedback(it) }
         if (actions.state.keyDeletionPending) {
             Text(
                 stringResource(R.string.keystore_key_deletion_pending),
@@ -98,6 +88,41 @@ internal fun savedCertificatesSection(state: CertificateUiState) {
                 iconRes = R.drawable.ic_ui_add,
             )
         }
+    }
+}
+
+/** The catalogue also reports failed removals, so unknown errors must not claim an import happened. */
+internal fun CertificateUiError.savedImportFeedback(): Pair<Int, Int> = when (this) {
+    CertificateUiError.DOCUMENT_UNAVAILABLE -> R.string.error_document_unavailable to homeRecoveryStep()
+    CertificateUiError.UNSUPPORTED_FILE -> R.string.wave17_saved_import_unsupported to homeRecoveryStep()
+    CertificateUiError.FILE_TOO_LARGE -> R.string.error_file_too_large to R.string.wave17_saved_import_size_step
+    CertificateUiError.PERMISSION_DENIED ->
+        R.string.error_permission_denied to R.string.wave17_saved_import_permission_step
+    CertificateUiError.STORAGE_FAILURE -> R.string.error_storage to homeRecoveryStep()
+    CertificateUiError.CATALOG_FULL -> R.string.error_catalog_full to homeRecoveryStep()
+    CertificateUiError.ALREADY_SAVED -> R.string.error_already_saved to homeRecoveryStep()
+    else -> R.string.saved_certificate_error to R.string.wave17_saved_import_other_step
+}
+
+@Composable
+private fun savedImportErrorFeedback(error: CertificateUiError) {
+    val (reason, step) = error.savedImportFeedback()
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(top = 10.dp)
+            .testTag("saved-import-error")
+            .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Text(
+            stringResource(reason),
+            color = MaterialTheme.colorScheme.error,
+            style = MaterialTheme.typography.bodyMedium,
+        )
+        Text(
+            stringResource(step),
+            color = JuntaMutedInk,
+            style = MaterialTheme.typography.bodyMedium,
+        )
     }
 }
 

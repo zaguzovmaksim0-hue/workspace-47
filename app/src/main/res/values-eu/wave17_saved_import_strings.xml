@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave17_saved_import_unsupported">Fitxategia ez da ziurtagiriaren babeskopia bateragarria (.p12 edo .pfx).</string>
+    <string name="wave17_saved_import_size_step">Aukeratu ziurtagiria eta haren gako pribatua soilik dituen babeskopia txikiago bat.</string>
+    <string name="wave17_saved_import_permission_step">Gorde kopia bat mugikorrean sarbidea duzun karpeta batean, eta hautatu berriro.</string>
+    <string name="wave17_saved_import_other_step">Egiaztatu gordetako ziurtagirien zerrenda eta saiatu ekintza berriro egiten.</string>
+</resources>
