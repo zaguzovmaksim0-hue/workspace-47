@@ -61,7 +61,7 @@ class Wave28PdfJumpFocusInstrumentedTest {
                 errorNode.performScrollTo().assertIsDisplayed()
                 input.assertIsFocused()
                 awaitPage(page)
-                val target = if (index % 3 == 0) random.nextInt(1, 9) else page
+                val target = (page + random.nextInt(0, 7)) % 8 + 1
                 input.performTextReplacement(target.toString())
                 errorNode.assertDoesNotExist()
                 when (index % 3) {
@@ -69,12 +69,15 @@ class Wave28PdfJumpFocusInstrumentedTest {
                         input.performImeAction()
                         page = target
                     }
-                    1 -> click("jump-go")
+                    1 -> {
+                        click("jump-go")
+                        page = target
+                    }
                     else -> click("jump-cancel")
                 }
                 input.assertDoesNotExist()
                 awaitPage(page)
-                if (index % 3 != 0) trigger.assertIsFocused()
+                trigger.assertIsFocused()
                 open()
                 click("jump-cancel")
                 trigger.assertIsFocused()
@@ -90,12 +93,7 @@ class Wave28PdfJumpFocusInstrumentedTest {
         val oldScale = shell("settings get system font_scale").trim()
         try {
             shell("settings put system font_scale $fontScale")
-            withPreview { scenario, source, replacement ->
-                rule.waitUntil(timeoutMillis = 10_000) {
-                    var actual = 0f
-                    scenario.onActivity { actual = it.resources.configuration.fontScale }
-                    kotlin.math.abs(actual - fontScale) < 0.01f
-                }
+            withPreview(fontScale) { _, source, replacement ->
                 open()
                 input.performTextReplacement("0")
                 input.performImeAction()
@@ -128,7 +126,7 @@ class Wave28PdfJumpFocusInstrumentedTest {
                 input.performTextReplacement("3")
                 input.performImeAction()
                 awaitPage(3, 3)
-                // The new page's trigger must receive focus, not the disposed old trigger.
+                // Focus return belongs to the same document, even after a page change.
                 trigger.assertIsFocused()
             }
         } finally {
@@ -138,6 +136,7 @@ class Wave28PdfJumpFocusInstrumentedTest {
     }
 
     private fun withPreview(
+        fontScale: Float? = null,
         exercise: (ActivityScenario<ComponentActivity>, MutableState<PdfPreviewSource>, PdfPreviewSource) -> Unit,
     ) {
         val bytes = fixture(8)
@@ -146,6 +145,13 @@ class Wave28PdfJumpFocusInstrumentedTest {
             PdfPreviewSource(maxBytes = other.size) { other.copyOf() }.use { replacement ->
                 val source = mutableStateOf(first)
                 ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
+                    if (fontScale != null) {
+                        rule.waitUntil(timeoutMillis = 10_000) {
+                            var actual = 0f
+                            scenario.onActivity { actual = it.resources.configuration.fontScale }
+                            kotlin.math.abs(actual - fontScale) < 0.01f
+                        }
+                    }
                     scenario.onActivity { activity ->
                         activity.setContent {
                             JuntaFirmaTheme {
