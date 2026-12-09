@@ -1,5 +1,6 @@
 package dev.junta.firmamobile
 
+import android.view.KeyEvent
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import androidx.activity.ComponentActivity
@@ -22,8 +23,8 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.Density
 import androidx.test.core.app.ActivityScenario
-import androidx.test.espresso.Espresso.pressBack
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
 import dev.junta.firmamobile.ui.BrowserLayout
 import dev.junta.firmamobile.ui.theme.JuntaFirmaTheme
 import org.junit.Rule
@@ -94,7 +95,8 @@ class Wave17PublicBrowserAccessibilityE2eTest {
                 rule.onNodeWithTag("browser_bottom_bar").assertHasClickAction().performClick()
             }
             rule.onNodeWithTag("browser-site-information").assertIsDisplayed()
-            pressBack()
+            InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+            rule.waitForIdle()
             assertRecovered(labels, landscape)
         }
     }

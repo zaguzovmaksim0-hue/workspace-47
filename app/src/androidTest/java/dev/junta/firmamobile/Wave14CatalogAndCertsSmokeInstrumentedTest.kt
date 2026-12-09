@@ -1,5 +1,9 @@
 package dev.junta.firmamobile
 
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.Modifier
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -18,6 +22,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -69,7 +74,9 @@ class Wave14CatalogAndCertsSmokeInstrumentedTest {
                 onRemove = { events += "remove:${it.id}" },
             )
             CompositionLocalProvider(LocalSavedCertificates provides actions) {
-                savedCertificatesSection(CertificateUiState.NoCertificate())
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    savedCertificatesSection(CertificateUiState.NoCertificate())
+                }
             }
         }) { activity ->
             val expected = mutableListOf<String>()
@@ -77,14 +84,15 @@ class Wave14CatalogAndCertsSmokeInstrumentedTest {
                 val name = requireNotNull(entry.signingKey).displayName
                 val use = activity.getString(R.string.saved_certificate_use_named, name)
                 val remove = activity.getString(R.string.saved_certificate_remove_named, name)
-                rule.onNodeWithContentDescription(use).assertIsEnabled().performClick()
+                rule.onNodeWithContentDescription(use).performScrollTo().assertIsEnabled().performClick()
                 rule.onNodeWithContentDescription(use).assertIsNotEnabled()
                 expected += "switch:${entry.id}"
-                rule.onNodeWithContentDescription(remove).performClick()
+                rule.onNodeWithContentDescription(remove).performScrollTo().performClick()
                 rule.onNodeWithTag("confirm-key-deletion").assertIsDisplayed()
                 rule.onNodeWithTag("cancel-key-deletion").assertIsEnabled().performClick()
                 rule.onNodeWithTag("confirm-key-deletion").assertDoesNotExist()
-                rule.onNodeWithTag("saved-certificate-${entry.id}").assertIsDisplayed()
+                rule.onNodeWithTag("current-saved-certificate-${entry.id}").performScrollTo().assertIsDisplayed()
+                rule.onNodeWithTag("saved-certificate-${entry.id}").assertDoesNotExist()
                 rule.onNodeWithContentDescription(use).assertIsNotEnabled()
                 rule.runOnIdle { assertEquals(expected, events) }
             }

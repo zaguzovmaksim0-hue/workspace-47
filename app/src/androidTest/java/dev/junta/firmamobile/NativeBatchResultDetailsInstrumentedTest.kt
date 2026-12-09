@@ -30,6 +30,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -176,6 +177,20 @@ class NativeBatchResultDetailsInstrumentedTest {
         }
     }
 
+    @Test
+    fun resultCodesAndDescriptionsFitNarrowWidthsAtDoubleScale() {
+        val entry = Entry("Documento de prueba.pdf", "DONE_BUT_NOT_SAVED_YET", "Descripción de prueba")
+        val receipt = mutableStateOf(NativeBatchReceipt(Origin.SERVICE, listOf(entry)))
+        listOf(240.dp, 320.dp).forEach { width ->
+            withDetails(receipt, fontScale = 2f, spanish = true, maxWidth = width) { context ->
+                toggle.performScrollTo().performClick()
+                assertFullText(context, R.string.native_batch_id, 1, entry.documentLabel)
+                assertFullText(context, R.string.native_batch_status, entry.statusCode)
+                assertFullText(context, R.string.native_batch_description, checkNotNull(entry.description))
+            }
+        }
+    }
+
     private fun assertSummary(context: Context, completed: Int, attention: Int, unknown: Int) {
         assertText(context, R.string.wave17_batch_summary_completed, completed)
         assertText(context, R.string.wave17_batch_summary_attention, attention)
@@ -190,7 +205,11 @@ class NativeBatchResultDetailsInstrumentedTest {
             assertTrue(action(layouts))
         }
         assertTrue(layouts.isNotEmpty())
-        layouts.forEach { assertFalse(it.hasVisualOverflow) }
+        layouts.forEach { layout ->
+            assertFalse("resource=$resource size=${layout.size} paragraph=${layout.multiParagraph.width}x" +
+                "${layout.multiParagraph.height} widthOverflow=${layout.didOverflowWidth} " +
+                "heightOverflow=${layout.didOverflowHeight}", layout.hasVisualOverflow)
+        }
     }
 
     private fun serviceReceipt() = NativeBatchReceipt(
@@ -211,6 +230,7 @@ class NativeBatchResultDetailsInstrumentedTest {
         receipt: State<NativeBatchReceipt>,
         fontScale: Float? = null,
         spanish: Boolean = false,
+        maxWidth: Dp = 320.dp,
         check: (Context) -> Unit,
     ) {
         ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
@@ -227,7 +247,7 @@ class NativeBatchResultDetailsInstrumentedTest {
                         LocalDensity provides Density(density.density, fontScale ?: density.fontScale),
                     ) {
                         MaterialTheme {
-                            Column(Modifier.widthIn(max = 320.dp).verticalScroll(rememberScrollState())) {
+                            Column(Modifier.widthIn(max = maxWidth).verticalScroll(rememberScrollState())) {
                                 NativeBatchResultDetails(receipt.value)
                             }
                         }

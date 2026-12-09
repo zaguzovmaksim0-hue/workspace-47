@@ -1,5 +1,6 @@
 package dev.junta.firmamobile
 
+import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.mutableStateOf
@@ -9,8 +10,8 @@ import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ActivityScenario
-import androidx.test.espresso.Espresso.pressBack
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.filters.SdkSuppress
 import dev.junta.firmamobile.ui.BrowserClearScopeDialog
 import dev.junta.firmamobile.ui.BrowserClearScopeMode
@@ -56,7 +57,8 @@ class Wave18ClearScopeInstrumentedTest {
                 }
                 rule.runOnIdle { pending.value = mode }
                 rule.onNodeWithTag("browser-clear-scope-target").assertTextEquals(expected)
-                pressBack()
+                InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+                rule.waitForIdle()
                 rule.onNodeWithTag("browser-clear-scope-dialog").assertDoesNotExist()
                 rule.runOnIdle { assertEquals("cancel:$mode", events.last()) }
                 rule.runOnIdle { pending.value = mode }
