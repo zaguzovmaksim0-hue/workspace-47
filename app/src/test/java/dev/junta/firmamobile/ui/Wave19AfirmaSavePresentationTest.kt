@@ -71,7 +71,7 @@ class Wave19AfirmaSavePresentationTest {
 // Native font metrics are required to verify wrapping and clipping at large font scales.
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @SQLiteMode(SQLiteMode.Mode.LEGACY)
-@Config(qualifiers = "es-rES-w360dp-h640dp")
+@Config(qualifiers = "es-rES-w320dp-h640dp")
 class Wave19AfirmaSaveLayoutTest {
     @get:Rule val rule = createComposeRule()
 
@@ -93,6 +93,7 @@ class Wave19AfirmaSaveLayoutTest {
         assertTrue(flow.offer(request, { true }, { releases++ }) { error("No network") })
         val pending = checkNotNull(flow.pending)
         val context = RuntimeEnvironment.getApplication()
+        assertEquals(320, context.resources.configuration.screenWidthDp)
         rule.setContent {
             val density = LocalDensity.current
             CompositionLocalProvider(LocalDensity provides Density(density.density, 2f)) {
