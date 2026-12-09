@@ -19,8 +19,6 @@ import androidx.compose.ui.unit.dp
 import dev.junta.firmamobile.R
 import dev.junta.firmamobile.ui.theme.Firma
 
-internal data class CompactValidityFacts(val status: String, val expiry: String, val days: Long)
-
 @Suppress("FunctionNaming")
 @Composable
 internal fun CompactValidityBar(

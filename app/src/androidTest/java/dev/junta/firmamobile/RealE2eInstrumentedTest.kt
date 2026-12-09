@@ -1044,10 +1044,8 @@ class RealE2eInstrumentedTest {
                 waitForExpectedUrl = true,
                 matchUrlWithoutQuery = true,
             )
-            // Menorca: "Les meves dades" -> Carpeta Ciutadana login (return URL in query)
-            // -> "Certificat electrònic" submit.
-            // "Tramitar" redirects to a login URL carrying raw ^ and ¿ characters,
-            // which the app rejects as INVALID_URL.
+            // Menorca: "Les meves dades" -> Carpeta Ciutadana login (return URL in query) -> "Certificat electrònic" submit.
+            // "Tramitar" redirects to a login URL carrying raw ^ and ¿ characters, which the app rejects as INVALID_URL.
             MENORCA_PORTAL_INSTITUCIONAL_ID, MENORCA_SEDE_ID -> {
                 clickExactLabeledAnchor(
                     scenario = scenario,
@@ -2404,8 +2402,7 @@ class RealE2eInstrumentedTest {
                         if ($quotedExpectedName !== null &&
                             element.getAttribute('name') !== $quotedExpectedName) return false;
                         if ($quotedExpectedSrc !== null &&
-                            (element.getAttribute('src') || '').replace(/;jsessionid=[^/;?#]+/gi, '')
-                              !== $quotedExpectedSrc) return false;
+                            (element.getAttribute('src') || '').replace(/;jsessionid=[^/;?#]+/gi, '') !== $quotedExpectedSrc) return false;
                         if ($requireNoOnClick && element.getAttribute('onclick') !== null) return false;
                         const rawLabel = expectedTag === 'input' ? element.value : element.innerText;
                         const label = (rawLabel || '').trim().replace(/\s+/g, ' ');
@@ -3863,8 +3860,7 @@ class RealE2eInstrumentedTest {
         const val CACERES_PORTAL_ID = "diputacion-caceres-portal"
         const val CACERES_START_URL = "https://sede.dip-caceres.es/carpetaCiudadano/fichaprocedimiento.do?idproc=341"
         const val CACERES_ACCESS_LABEL = "Acceder"
-        const val CACERES_ACCESS_HREF =
-            "./LoginLDAPFrontAction.do?red=MzQxI2V4cGdlbiNJTlNUQU5DSUEgR0VORVJBTCBOT1JNQUxJWkFEQQ=="
+        const val CACERES_ACCESS_HREF = "./LoginLDAPFrontAction.do?red=MzQxI2V4cGdlbiNJTlNUQU5DSUEgR0VORVJBTCBOT1JNQUxJWkFEQQ=="
         const val CACERES_LOGIN_URL = "https://sede.dip-caceres.es/carpetaCiudadano/" +
             "LoginLDAPFrontAction.do?red=MzQxI2V4cGdlbiNJTlNUQU5DSUEgR0VORVJBTCBOT1JNQUxJWkFEQQ=="
         const val CACERES_CLAVE_HREF = "LoginClave2Front.do"
@@ -4019,8 +4015,7 @@ class RealE2eInstrumentedTest {
         const val DIPUTACION_SEVILLA_INDEX_URL =
             "https://sedeelectronicadipusevilla.es/opencms/system/modules/sede/elements/secciones/index"
         const val DIPUTACION_SEVILLA_AUTH_URL =
-            "https://sedeelectronicadipusevilla.es/opencms/system/modules/gsede/" +
-                "elements/secciones/autenticacion/autenticacion.jsp"
+            "https://sedeelectronicadipusevilla.es/opencms/system/modules/gsede/elements/secciones/autenticacion/autenticacion.jsp"
         const val DIPUTACION_SEVILLA_AUTH_LABEL = "Identificarse"
         const val DIPUTACION_SEVILLA_AUTH_HREF =
             "/opencms/system/modules/gsede/elements/secciones/autenticacion/autenticacion.jsp"
@@ -4035,8 +4030,7 @@ class RealE2eInstrumentedTest {
         const val SEVILLA_AUTH_ONCLICK = "doSign();"
         const val UNIZAR_PORTAL_ID = "unizar-tramitador"
         const val UNIZAR_ENTRY_URL =
-            "https://tramita.unizar.es/tramitador/ciudadano?entrada=ciudadano" +
-                "&fkIdioma=es&idEntidad=ROOT&idLogica=loginComponent"
+            "https://tramita.unizar.es/tramitador/ciudadano?entrada=ciudadano&fkIdioma=es&idEntidad=ROOT&idLogica=loginComponent"
         const val UNIZAR_AUTH_CONTAINER_ID = "capaAccesoCertificado"
         const val UNIZAR_AUTH_ELEMENT_ID = "acEntrar"
         const val UNIZAR_AUTH_LABEL =

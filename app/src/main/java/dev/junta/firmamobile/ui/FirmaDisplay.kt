@@ -72,6 +72,8 @@ internal fun compactValidityEligible(status: CertificateValidityStatus, days: Lo
 
 internal enum class ValidityDisplayMode { EXPANDED, COMPACT }
 
+internal data class CompactValidityFacts(val status: String, val expiry: String, val days: Long)
+
 internal data class ValidityDisplayOptions(
     val mode: ValidityDisplayMode = ValidityDisplayMode.EXPANDED,
     val onToggle: (() -> Unit)? = null,
