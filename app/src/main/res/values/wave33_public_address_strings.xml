@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave33_public_address_error">Usa una dirección pública HTTPS (https://).</string>
+</resources>

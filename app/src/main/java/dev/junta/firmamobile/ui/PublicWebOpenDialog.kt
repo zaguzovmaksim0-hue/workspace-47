@@ -21,6 +21,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.error
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
@@ -37,6 +42,7 @@ internal fun PublicWebOpenDialog(onOpen: (URI) -> Unit, onDismiss: () -> Unit) {
     var address by remember { mutableStateOf("") }
     val submittedAddress = address
     val admitted = remember(submittedAddress) { PublicBrowserAddress.parseUserInput(submittedAddress) }
+    val rejected = submittedAddress.isNotBlank() && admitted == null
     val decision = rememberDialogDecision()
     val dismiss = { decision.deliver(onDismiss) }
     val submit: () -> Unit = {
@@ -50,13 +56,15 @@ internal fun PublicWebOpenDialog(onOpen: (URI) -> Unit, onDismiss: () -> Unit) {
         properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
         title = { Text(stringResource(R.string.public_web_open_title), Modifier.fillMaxWidth()) },
         text = {
-            PublicAddressField(address, { address = it }, decision.open, submit)
-            val host = ConsentDisplayText.host(admitted?.host)
-            Text(
-                host?.let { stringResource(R.string.wave12_handoff_web_destination, it) }
-                    ?: stringResource(R.string.wave12_handoff_web_prompt),
-                modifier = Modifier.fillMaxWidth().testTag("public-web-destination"),
-            )
+            PublicAddressField(address, { address = it }, decision.open, rejected, submit)
+            if (!rejected) {
+                val host = ConsentDisplayText.host(admitted?.host)
+                PublicAddressFeedback(
+                    host?.let { stringResource(R.string.wave12_handoff_web_destination, it) }
+                        ?: stringResource(R.string.wave12_handoff_web_prompt),
+                    rejected = false,
+                )
+            }
             HandoffTechnicalDetails(stringResource(R.string.public_web_open_hint))
         },
         confirmButton = {
@@ -80,7 +88,7 @@ private fun PublicAddressAction(
     TextButton(
         onClick = onClick, enabled = enabled, modifier = consentActionModifier(modifier).width(IntrinsicSize.Max),
     ) {
-        Text(stringResource(label), Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
+        Text(AnnotatedString(stringResource(label)), Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
     }
 }
 
@@ -89,11 +97,33 @@ internal fun currentPublicAddress(open: Boolean, current: String, validated: Str
     admitted?.takeIf { open && current == validated }
 
 @Composable
-private fun PublicAddressField(address: String, onEdit: (String) -> Unit, enabled: Boolean, submit: () -> Unit) {
+private fun PublicAddressFeedback(message: String, rejected: Boolean) {
+    val announcement = if (rejected) Modifier.semantics { liveRegion = LiveRegionMode.Polite } else Modifier
+    Text(
+        AnnotatedString(message),
+        modifier = Modifier.fillMaxWidth().testTag("public-web-destination").then(announcement),
+        softWrap = true,
+    )
+}
+
+@Composable
+private fun PublicAddressField(
+    address: String,
+    onEdit: (String) -> Unit,
+    enabled: Boolean,
+    rejected: Boolean,
+    submit: () -> Unit,
+) {
+    val guidance = stringResource(R.string.wave33_public_address_error)
+    val errorSemantics = if (rejected) Modifier.semantics { error(guidance) } else Modifier
     OutlinedTextField(
         value = address, onValueChange = onEdit, enabled = enabled,
-        modifier = Modifier.fillMaxWidth().testTag("public-web-address"),
-        label = { Text(stringResource(R.string.wave12_handoff_address)) },
+        modifier = Modifier.fillMaxWidth().testTag("public-web-address").then(errorSemantics),
+        isError = rejected,
+        supportingText = if (rejected) {
+            { PublicAddressFeedback(guidance, rejected = true) }
+        } else null,
+        label = { Text(AnnotatedString(stringResource(R.string.wave12_handoff_address))) },
         singleLine = true,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
         keyboardActions = KeyboardActions(onGo = { submit() }),
