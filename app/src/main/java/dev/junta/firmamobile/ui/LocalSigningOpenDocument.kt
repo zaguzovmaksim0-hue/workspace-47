@@ -1,14 +1,18 @@
 package dev.junta.firmamobile.ui
 
+import android.content.ContentResolver
 import android.content.Context
 import android.content.Intent
+import android.database.Cursor
 import android.net.Uri
+import android.os.OperationCanceledException
 import android.provider.DocumentsContract
 import android.provider.OpenableColumns
 import androidx.activity.result.contract.ActivityResultContracts
 import dev.junta.firmamobile.signing.LocalFileSigningController
-import dev.junta.firmamobile.signing.LocalSigningDestination
 import dev.junta.firmamobile.signing.LocalFileSigningState
+import dev.junta.firmamobile.signing.LocalSigningDestination
+import kotlinx.coroutines.CancellationException
 
 private const val LOCAL_SIGNING_NAME_MAX_CHARS = 160
 
@@ -24,11 +28,58 @@ internal fun localSigningName(context: Context, uri: Uri, fallback: String): Str
     require(uri.scheme == "content")
     context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
         if (!cursor.moveToFirst()) return@use null
-        cursor.getString(0)?.take(LOCAL_SIGNING_NAME_MAX_CHARS)?.filter {
-            !it.isISOControl() && Character.getType(it) != Character.FORMAT.toInt()
-        }?.replace('/', '_')?.replace('\\', '_')?.trim()?.ifBlank { null }
+        sanitizeLocalSigningName(cursor.getString(0))
     }
 }.getOrNull() ?: fallback
+
+private fun sanitizeLocalSigningName(name: String?): String? =
+    name?.take(LOCAL_SIGNING_NAME_MAX_CHARS)?.filter {
+        !it.isISOControl() && Character.getType(it) != Character.FORMAT.toInt()
+    }?.replace('/', '_')?.replace('\\', '_')?.trim()?.ifBlank { null }
+
+internal data class LocalSigningMetadata(val name: String, val size: Long?)
+
+internal fun localSigningMetadata(context: Context, uri: Uri, fallback: String): LocalSigningMetadata {
+    val unknown = LocalSigningMetadata(fallback, null)
+    if (uri.scheme != "content") return unknown
+    val resolver = context.contentResolver
+    return runCatching {
+        try {
+            resolver.queryLocalSigningMetadata(uri, fallback, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE))
+        } catch (_: IllegalArgumentException) {
+            resolver.queryLocalSigningMetadata(uri, fallback, arrayOf(OpenableColumns.DISPLAY_NAME))
+        } catch (_: UnsupportedOperationException) {
+            resolver.queryLocalSigningMetadata(uri, fallback, arrayOf(OpenableColumns.DISPLAY_NAME))
+        } ?: unknown
+    }.getOrElse { error ->
+        when (error) {
+            is SecurityException, is CancellationException, is OperationCanceledException -> throw error
+            is RuntimeException -> unknown
+            else -> throw error
+        }
+    }
+}
+
+// One retry at most. Prefer the display name; an omitted size remains unknown.
+private fun ContentResolver.queryLocalSigningMetadata(
+    uri: Uri,
+    fallback: String,
+    projection: Array<String>,
+): LocalSigningMetadata? =
+    query(uri, projection, null, null, null)?.use { it.readLocalSigningMetadata(fallback) }
+
+private fun Cursor.readLocalSigningMetadata(fallback: String): LocalSigningMetadata {
+    if (!moveToFirst()) return LocalSigningMetadata(fallback, null)
+    val nameIndex = getColumnIndex(OpenableColumns.DISPLAY_NAME)
+    val sizeIndex = getColumnIndex(OpenableColumns.SIZE)
+    val name = if (nameIndex >= 0) sanitizeLocalSigningName(getString(nameIndex)) else null
+    val size = if (sizeIndex >= 0 && getType(sizeIndex) == Cursor.FIELD_TYPE_INTEGER) {
+        getLong(sizeIndex).takeIf { it >= 0L }
+    } else {
+        null
+    }
+    return LocalSigningMetadata(name ?: fallback, size)
+}
 
 internal fun loadLocalSigningFile(
     controller: LocalFileSigningController,
@@ -37,19 +88,12 @@ internal fun loadLocalSigningFile(
     uri: Uri,
     fallback: String,
 ) {
-    val size = localSigningSize(context, uri)
-    controller.load(token, localSigningName(context, uri, fallback), size) {
+    val metadata = localSigningMetadata(context, uri, fallback)
+    controller.load(token, metadata.name, metadata.size) {
         require(uri.scheme == "content")
         checkNotNull(context.contentResolver.openInputStream(uri))
     }
 }
-
-private fun localSigningSize(context: Context, uri: Uri): Long? = runCatching {
-    require(uri.scheme == "content")
-    context.contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use {
-        if (it.moveToFirst() && !it.isNull(0)) it.getLong(0).takeIf { size -> size >= 0 } else null
-    }
-}.getOrNull()
 
 internal fun saveLocalSigningFile(
     controller: LocalFileSigningController,
