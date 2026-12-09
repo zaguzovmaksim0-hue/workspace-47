@@ -3,4 +3,5 @@
     <string name="wave21_journal_short_scope">Registro local no oficial de esta sesión.</string>
     <string name="wave21_journal_management">Gestionar registro</string>
     <string name="wave21_journal_back_to_entries">Volver a las entradas</string>
+    <string name="wave21_journal_back_to_overview">Volver al resumen</string>
 </resources>

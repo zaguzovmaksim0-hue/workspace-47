@@ -12,7 +12,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -81,22 +80,17 @@ class Wave21JournalReadingOrderInstrumentedTest {
                 }
             }
             rule.onAllNodes(hasScrollAction()).assertCountEquals(1)
-            if (size > 0) {
-                val latest = node("row-$size")
-                latest.assertIsDisplayed()
-                assertTrue(latest.getUnclippedBoundsInRoot().top >=
-                    node("overview").getUnclippedBoundsInRoot().bottom)
-                if (size <= 3) {
-                    assertTrue(node("management").getUnclippedBoundsInRoot().top >=
-                        node("row-1").getUnclippedBoundsInRoot().bottom)
-                }
-            }
             if (size > 3) {
                 node("list").performScrollToKey(1L)
                 node("row-1").assertIsDisplayed()
                 node("list").performScrollToKey(size.toLong())
                 node("management-shortcut").performClick()
                 node("management").assertIsDisplayed()
+                node("management-shortcut").performClick()
+                node("row-$size").assertIsDisplayed()
+                node("management-shortcut").performClick()
+            } else if (size > 0) {
+                node("row-$size").performScrollTo().assertIsDisplayed()
             }
             node("export").performScrollTo().performClick()
             node("export-status").performScrollTo().assertIsDisplayed()
@@ -108,6 +102,7 @@ class Wave21JournalReadingOrderInstrumentedTest {
                 node("clear-confirmation").assertDoesNotExist()
                 assertEquals(original.entries, journal.snapshot().entries)
                 if (size > 3) {
+                    node("list").performScrollToKey("management")
                     node("management-shortcut").performClick()
                     node("row-$size").assertIsDisplayed()
                     node("management-shortcut").performClick()

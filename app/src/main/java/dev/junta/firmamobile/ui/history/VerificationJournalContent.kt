@@ -127,8 +127,14 @@ internal fun verificationJournalContent(
     }
     Column(modifier = Modifier.fillMaxWidth()) {
         if (!shortJournal) {
-            JournalReadingSections.shortcut(managementVisible) {
-                scope.launch { scrollState.scrollToItem(if (managementVisible) 0 else list.rows.size + 1) }
+            val returnIndex = if (list.rows.isNotEmpty()) 1 else 0
+            val shortcutLabel = when {
+                !managementVisible -> R.string.wave21_journal_management
+                list.rows.isNotEmpty() -> R.string.wave21_journal_back_to_entries
+                else -> R.string.wave21_journal_back_to_overview
+            }
+            JournalReadingSections.shortcut(shortcutLabel) {
+                scope.launch { scrollState.scrollToItem(if (managementVisible) returnIndex else list.rows.size + 1) }
             }
         }
         LazyColumn(
@@ -165,13 +171,12 @@ internal fun verificationJournalContent(
 
 private object JournalReadingSections {
     @Composable
-    fun shortcut(managementVisible: Boolean, onClick: () -> Unit) {
+    fun shortcut(label: Int, onClick: () -> Unit) {
         TextButton(
             onClick = onClick,
             modifier = Modifier.heightIn(min = 48.dp).testTag("verification-journal-management-shortcut"),
         ) {
-            Text(stringResource(if (managementVisible) R.string.wave21_journal_back_to_entries
-                else R.string.wave21_journal_management))
+            Text(stringResource(label))
         }
     }
 

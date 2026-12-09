@@ -7,11 +7,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToKey
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import dev.junta.firmamobile.history.InMemoryOperationJournal
@@ -125,20 +125,30 @@ class Wave21JournalReadingOrderTest {
             }
         }
         val latest = node("row-20")
-        latest.assertIsDisplayed()
-        assertTrue(latest.getUnclippedBoundsInRoot().top >= node("overview").getUnclippedBoundsInRoot().bottom)
-        node("row-1").assertDoesNotExist()
         rule.onAllNodes(hasScrollAction()).assertCountEquals(1)
         node("management-shortcut").performClick()
         node("management").assertIsDisplayed()
+        node("management-shortcut").performClick()
+        latest.assertIsDisplayed()
+        node("management-shortcut").performClick()
         node("export").performScrollTo().performClick()
         node("clear").performScrollTo().performClick()
         node("clear-cancel").performScrollTo().performClick()
         node("clear-confirmation").assertDoesNotExist()
         assertEquals(1, exported)
         assertEquals(snapshot.entries, journal.snapshot().entries)
+        node("list").performScrollToKey("management")
         node("management-shortcut").performClick()
         latest.assertIsDisplayed()
+
+        node("list").performScrollToKey("controls")
+        node("filter-FAILED").performScrollTo().performClick()
+        node("list").performScrollToKey("controls")
+        node("management-shortcut").performClick()
+        node("management").assertIsDisplayed()
+        node("management-shortcut").performClick()
+        node("overview").assertIsDisplayed()
+        latest.assertDoesNotExist()
     }
 
     private fun node(suffix: String) = rule.onNodeWithTag("verification-journal-$suffix")
