@@ -1,6 +1,7 @@
 package dev.junta.firmamobile
 
 import android.content.res.Configuration
+import android.os.ParcelFileDescriptor
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Box
@@ -35,6 +36,7 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ActivityScenario
+import androidx.test.platform.app.InstrumentationRegistry
 import dev.junta.firmamobile.ui.BrowserPopupHeader
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicInteger
@@ -155,7 +157,97 @@ class Wave25PopupHeaderCompactInstrumentedTest(
             close.performTouchInput { click() }
             rule.runOnIdle { assertEquals(1, calls.get()) }
         }
+        // Run the device-wide setting test once, not for every synthetic viewport.
+        if (widthDp == 600 && fontScale == 2f && host == SYSTEM_TEST_HOST && language == "es") {
+            exerciseSystemFontScales()
+        }
     }
+
+    private fun exerciseSystemFontScales() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val original = shell("settings get system font_scale").trim()
+        val originalScale = context.resources.configuration.fontScale
+        check(original == "null" || original.toFloatOrNull()?.isFinite() == true)
+        try {
+            for (scale in listOf(1f, 2f)) {
+                shell("settings put system font_scale $scale")
+                assertEquals(scale, shell("settings get system font_scale").trim().toFloat(), 0f)
+                rule.waitUntil(timeoutMillis = FONT_SCALE_TIMEOUT) {
+                    context.resources.configuration.fontScale == scale
+                }
+                exerciseNativeHeader(scale)
+            }
+        } finally {
+            if (original == "null") {
+                shell("settings delete system font_scale")
+                assertEquals("null", shell("settings get system font_scale").trim())
+            } else {
+                shell("settings put system font_scale $original")
+                assertEquals(original.toFloat(), shell("settings get system font_scale").trim().toFloat(), 0f)
+            }
+            rule.waitUntil(timeoutMillis = FONT_SCALE_TIMEOUT) {
+                context.resources.configuration.fontScale == originalScale
+            }
+        }
+    }
+
+    private fun exerciseNativeHeader(scale: Float) {
+        val calls = AtomicInteger()
+        val nativeDensity = AtomicReference<Density>()
+        lateinit var title: String
+        lateinit var label: String
+        ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
+            rule.waitUntil(timeoutMillis = FONT_SCALE_TIMEOUT) {
+                var actual = 0f
+                scenario.onActivity { actual = it.resources.configuration.fontScale }
+                actual == scale
+            }
+            scenario.onActivity { activity ->
+                assertEquals(scale, activity.resources.configuration.fontScale, 0f)
+                title = activity.getString(R.string.browser_popup_title)
+                label = activity.getString(R.string.browser_popup_close)
+                // No configuration or density overrides: use the actual Android font scaling.
+                activity.setContent {
+                    val density = LocalDensity.current
+                    SideEffect { nativeDensity.set(density) }
+                    MaterialTheme {
+                        BrowserPopupHeader(SYSTEM_TEST_HOST, onClose = { calls.incrementAndGet() })
+                    }
+                }
+            }
+            val header = rule.onNodeWithTag("browser-popup-header").assertIsDisplayed()
+            val close = rule.onNodeWithTag("browser-popup-close").assertIsDisplayed().assertHasClickAction()
+            val density = checkNotNull(nativeDensity.get())
+            assertEquals(scale, density.fontScale, 0f)
+            val headerBounds = visibleBounds(header)
+            val closeBounds = visibleBounds(close)
+            val titleBounds = assertVisibleText(title, headerBounds)
+            val hostBounds = assertVisibleText(SYSTEM_TEST_HOST, headerBounds)
+            assertVisibleText(label, closeBounds)
+            assertContained(headerBounds, closeBounds)
+            assertNoOverlap(titleBounds, closeBounds)
+            assertNoOverlap(hostBounds, closeBounds)
+            assertTrue(hostBounds.top + 2f >= titleBounds.bottom)
+            assertTrue(closeBounds.width + 2f >= 48f * density.density)
+            assertTrue(closeBounds.height + 2f >= 48f * density.density)
+            if (scale == 2f) {
+                // The actual 200% font setting must produce the stacked compact layout.
+                val padding = 8f * density.density
+                assertEquals(headerBounds.width - 2 * padding, hostBounds.width, 2f)
+                assertEquals(headerBounds.left + padding, hostBounds.left, 2f)
+                assertEquals(headerBounds.right - padding, closeBounds.right, 2f)
+                assertTrue(closeBounds.top + 2f >= hostBounds.bottom)
+            }
+            rule.runOnIdle { assertEquals(0, calls.get()) }
+            close.performTouchInput { click() }
+            rule.runOnIdle { assertEquals(1, calls.get()) }
+        }
+    }
+
+    private fun shell(command: String): String =
+        ParcelFileDescriptor.AutoCloseInputStream(
+            InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand(command),
+        ).bufferedReader().use { it.readText() }
 
     private fun assertVisibleText(text: String, container: Rect): Rect {
         val node = rule.onNodeWithText(text, useUnmergedTree = true).assertIsDisplayed()
@@ -194,6 +286,9 @@ class Wave25PopupHeaderCompactInstrumentedTest(
     }
 
     companion object {
+        private const val FONT_SCALE_TIMEOUT = 25_000L
+        private const val SYSTEM_TEST_HOST = "sede.agenciatributaria.gob.es"
+
         @JvmStatic
         @Parameterized.Parameters(name = "{0}dp, font={1}, host={2}, locale={3}")
         fun parameters(): List<Array<Any?>> = listOf(320, 360, 600).flatMap { width ->
