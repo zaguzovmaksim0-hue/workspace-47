@@ -105,7 +105,14 @@ class Wave25PopupHeaderCompactInstrumentedTest(
                 }
             }
             assertEquals(
-                if (language == "es") "Volver a la página anterior" else "Volver á páxina anterior",
+                when (language) {
+                    "es" -> "Volver a la página anterior"
+                    "gl" -> "Volver á páxina anterior"
+                    "en" -> "Return to the previous page"
+                    "ca" -> "Torna a la pàgina anterior"
+                    "eu" -> "Itzuli aurreko orrira"
+                    else -> error("Unexpected test locale: $language")
+                },
                 label,
             )
             val header = rule.onNodeWithTag("browser-popup-header").assertIsDisplayed()
@@ -257,7 +264,11 @@ class Wave25PopupHeaderCompactInstrumentedTest(
         }
         assertEquals(1, layouts.size)
         val layout = layouts.single()
-        assertFalse("Text overflow: $text", layout.hasVisualOverflow)
+        assertFalse(
+            "Text overflow: $text (width=${layout.didOverflowWidth}, height=${layout.didOverflowHeight})",
+            layout.hasVisualOverflow,
+        )
+        assertEquals(text.length, layout.getLineEnd(layout.lineCount - 1))
         val bounds = visibleBounds(node)
         assertEquals(layout.size.width.toFloat(), bounds.width, 2f)
         assertEquals(layout.size.height.toFloat(), bounds.height, 2f)
@@ -302,6 +313,12 @@ class Wave25PopupHeaderCompactInstrumentedTest(
             listOf(1f, 1.5f).flatMap { scale ->
                 listOf("es", "gl").map { locale ->
                     arrayOf<Any?>(width, scale, "sede.agenciatributaria.gob.es", locale)
+                }
+            }
+        } + listOf(320, 400, 600).flatMap { width ->
+            listOf(1f, 2f).flatMap { scale ->
+                listOf("en", "ca", "eu").map { locale ->
+                    arrayOf<Any?>(width, scale, SYSTEM_TEST_HOST, locale)
                 }
             }
         }

@@ -18,6 +18,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -124,6 +125,11 @@ internal fun JuntaStatusPill(
         horizontalArrangement = Arrangement.spacedBy(9.dp),
     ) {
         FirmaLed(state = tone.statusLedState(), animate = animate)
-        Text(text = text, color = JuntaMutedInk, style = MaterialTheme.typography.bodyMedium)
+        Text(
+            text = AnnotatedString(text),
+            modifier = Modifier.weight(1f, fill = false),
+            color = JuntaMutedInk,
+            style = MaterialTheme.typography.bodyMedium,
+        )
     }
 }

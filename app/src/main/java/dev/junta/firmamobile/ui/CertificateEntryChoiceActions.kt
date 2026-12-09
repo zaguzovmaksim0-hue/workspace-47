@@ -20,6 +20,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import dev.junta.firmamobile.R
@@ -46,16 +47,17 @@ internal fun certificateEntryChooser(state: CertificateUiState.Locked) {
     )
     val locale = LocalConfiguration.current.locales[0]
     val presentation = remember(locale, snapshot.zone) { Wave12CertificateChoicePresentation(locale, snapshot.zone) }
+    // Bound each paragraph and use the annotated layout for drawing and semantics inspection.
     Column(modifier = Modifier.fillMaxWidth().testTag("certificate-entry-chooser")) {
         Text(
-            stringResource(
+            AnnotatedString(stringResource(
                 R.string.certificate_entry_choose_title,
                 certificateDisplayNameText(state.reference.displayName),
-            ),
+            )),
             color = JuntaInk,
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.Bold,
-            modifier = Modifier.semantics { heading() },
+            modifier = Modifier.fillMaxWidth().semantics { heading() },
         )
         Spacer(modifier = Modifier.height(12.dp))
         CertificateChoiceGuidance(state.choices.size)
@@ -80,14 +82,16 @@ internal val CertificateEntryChoiceActions?.choiceEnabled: Boolean
 
 @Composable
 private fun CertificateChoiceGuidance(count: Int) {
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(
-            stringResource(R.string.wave19_choice_count, count),
+            AnnotatedString(stringResource(R.string.wave19_choice_count, count)),
+            modifier = Modifier.fillMaxWidth(),
             color = JuntaInk,
             style = MaterialTheme.typography.titleSmall,
         )
         Text(
-            stringResource(R.string.wave19_choice_guidance),
+            AnnotatedString(stringResource(R.string.wave19_choice_guidance)),
+            modifier = Modifier.fillMaxWidth(),
             color = JuntaMutedInk,
             style = MaterialTheme.typography.bodyMedium,
         )
@@ -116,17 +120,22 @@ private fun certificateEntryChoiceRow(
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             Text(
-                stringResource(R.string.wave12_choice_entry_number, choice.number),
+                AnnotatedString(stringResource(R.string.wave12_choice_entry_number, choice.number)),
+                modifier = Modifier.fillMaxWidth(),
                 color = JuntaMutedInk,
                 style = MaterialTheme.typography.labelMedium,
             )
             Text(
-                certificateDisplayNameText(summary.ownerName),
+                AnnotatedString(certificateDisplayNameText(summary.ownerName)),
+                modifier = Modifier.fillMaxWidth(),
                 color = JuntaInk,
                 style = MaterialTheme.typography.titleSmall,
             )
             Text(
-                stringResource(R.string.certificate_issuer, certificateDisplayNameText(summary.issuerName)),
+                AnnotatedString(stringResource(
+                    R.string.certificate_issuer, certificateDisplayNameText(summary.issuerName),
+                )),
+                modifier = Modifier.fillMaxWidth(),
                 color = JuntaMutedInk,
                 style = MaterialTheme.typography.bodyMedium,
             )
@@ -138,20 +147,23 @@ private fun certificateEntryChoiceRow(
 @Composable
 private fun CertificateChoiceValidity(row: Wave12CertificateChoicePresentation.Row) {
     Text(
-        stringResource(R.string.certificate_valid_from, row.from),
+        AnnotatedString(stringResource(R.string.certificate_valid_from, row.from)),
+        modifier = Modifier.fillMaxWidth(),
         color = JuntaMutedInk,
         style = MaterialTheme.typography.bodyMedium,
     )
     Text(
-        stringResource(R.string.certificate_valid_until, row.until),
+        AnnotatedString(stringResource(R.string.certificate_valid_until, row.until)),
+        modifier = Modifier.fillMaxWidth(),
         color = JuntaInk,
         style = MaterialTheme.typography.bodyMedium,
         fontWeight = FontWeight.SemiBold,
     )
-    JuntaStatusPill(stringResource(row.status.labelRes()), row.status.choiceTone())
+    JuntaStatusPill(stringResource(row.status.labelRes()), row.status.choiceTone(), Modifier.fillMaxWidth())
     row.status.choiceHintRes()?.let { hint ->
         Text(
-            stringResource(hint),
+            AnnotatedString(stringResource(hint)),
+            modifier = Modifier.fillMaxWidth(),
             color = JuntaMutedInk,
             style = MaterialTheme.typography.bodyMedium,
         )

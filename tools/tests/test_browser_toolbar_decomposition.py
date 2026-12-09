@@ -15,8 +15,9 @@ BASELINE = ROOT / "config/detekt/baseline.xml"
 PREFIX_SHA256 = "9dbddb0539fe24a38cc557bfc972e353c6bb720b81466194d40c48b01a1e770c"
 # PR #695 adds the informational slow-load style; W19-01 (7f546e2d)
 # intentionally updates imports, menu wrapping and adaptive notice layout.
+# API 36 emulator layout fixes adjust menu text measurement and wrap the certificate label.
 # The toolbar owner and its adjacent helpers remain byte-identical.
-SUFFIX_SHA256 = "e5be69cc870f1c9ab7d8f7de98e571527c6868c58b21a2edab0b6b8d0e64e00e"
+SUFFIX_SHA256 = "cf31a892fc9e3d036f7ca978d8717a53e7893bf6ed3f7e47edab44332e51ccb0"
 TOOLBAR_BASELINE_IDS_SHA256 = "9ca0193c52e0b4cf91c6d0be793d7f0df36f816a068a0abcb6c00261f6a0d06a"
 OWNER = "IndustrialBrowserTopBar"
 HELPERS = ("browserToolbarSurface", "browserToolbarControls")

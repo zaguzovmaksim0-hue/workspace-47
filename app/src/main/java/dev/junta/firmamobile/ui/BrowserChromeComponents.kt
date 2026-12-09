@@ -342,7 +342,9 @@ private fun BrowserMenuItem(
     DropdownMenuItem(
         text = {
             Text(
-                text = text,
+                // Keep the rendered paragraph and its accessibility layout identical.
+                text = androidx.compose.ui.text.AnnotatedString(text),
+                modifier = Modifier.fillMaxWidth(),
                 color = contentColor,
                 style = MaterialTheme.typography.bodyMedium,
                 softWrap = true,
@@ -393,7 +395,9 @@ internal fun BrowserCertificateStrip(
             )
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = stringResource(if (certificateAvailable) R.string.browser_certificate_active else R.string.certificate_title),
+                    text = stringResource(
+                        if (certificateAvailable) R.string.browser_certificate_active else R.string.certificate_title,
+                    ),
                     color = JuntaInk,
                     style = MaterialTheme.typography.titleSmall,
                     maxLines = 1,
