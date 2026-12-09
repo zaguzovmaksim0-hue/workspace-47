@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave23_reminder_waiting_permission">Jakinarazpenen baimenaren zain…</string>
+    <string name="wave23_reminder_saving">Abisuak gordetzen…</string>
+    <string name="wave23_reminder_failed">Ezin izan da egoera eguneratu</string>
+    <string name="wave23_reminder_retry">Egiaztatu berriro egoera</string>
+</resources>

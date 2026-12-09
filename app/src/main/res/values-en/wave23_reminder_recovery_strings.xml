@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave23_reminder_waiting_permission">Waiting for notification permission…</string>
+    <string name="wave23_reminder_saving">Saving reminders…</string>
+    <string name="wave23_reminder_failed">Could not update status</string>
+    <string name="wave23_reminder_retry">Check status again</string>
+</resources>

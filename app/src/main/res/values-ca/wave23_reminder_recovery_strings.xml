@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave23_reminder_waiting_permission">Esperant el permís de notificacions…</string>
+    <string name="wave23_reminder_saving">Desant els avisos…</string>
+    <string name="wave23_reminder_failed">No s’ha pogut actualitzar l’estat</string>
+    <string name="wave23_reminder_retry">Torna a comprovar l’estat</string>
+</resources>
