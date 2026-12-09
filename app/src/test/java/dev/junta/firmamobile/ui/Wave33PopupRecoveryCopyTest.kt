@@ -97,7 +97,7 @@ class Wave33PopupRecoveryCopyTest {
                 "Itxaron eragiketa amaitu arte.",
                 "Itzuli leiho aktibora.",
                 "Orria kargatzean, sakatu esteka.",
-                "Itxaron pixka bat eta ireki berriro esteka.",
+                "Itxaron pixka bat eta ireki berriz esteka.",
                 "Begiratu beste leiho bat ireki den.",
             ),
             "gl" to listOf(
