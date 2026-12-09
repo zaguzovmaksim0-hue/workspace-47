@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave31_tls_recovery_error">No s’ha pogut establir una connexió segura. Comprova l’adreça oficial del portal i la data i l’hora del dispositiu. Torna-ho a provar més tard. Si estaves enviant un formulari, comprova el justificant de recepció o l’estat del tràmit abans de tornar-lo a enviar.</string>
+</resources>

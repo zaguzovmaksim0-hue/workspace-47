@@ -145,6 +145,8 @@ internal fun browserNotice(
         stringResource(R.string.browser_blank_document_error)
     browserError == BrowserErrorCode.NETWORK_ERROR ->
         stringResource(R.string.browser_network_error)
+    browserError == BrowserErrorCode.SSL_ERROR ->
+        stringResource(R.string.wave31_tls_recovery_error)
     browserError != null -> stringResource(R.string.browser_load_error)
     blockedReason == NavigationBlockReason.PLAY_STORE_FALLBACK ->
         stringResource(R.string.browser_play_store_blocked)

@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave31_tls_recovery_error">No se pudo establecer una conexión segura. Comprueba la dirección oficial del portal y la fecha y hora del dispositivo. Inténtalo más tarde. Si estabas enviando un formulario, comprueba el justificante de recepción o el estado del trámite antes de volver a enviarlo.</string>
+</resources>
