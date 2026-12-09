@@ -60,7 +60,6 @@ internal fun OfflineVerificationContent(
 ) {
     val presentation = OfflineVerificationPresentation.from(state)
     val scroll = rememberScrollState()
-    // Keep the current viewport while choosing inputs; only a new verdict takes focus.
     LaunchedEffect(presentation?.let { state.verdictGeneration }) {
         if (presentation != null) scroll.scrollTo(0)
     }
@@ -179,7 +178,7 @@ private fun OfflineVerificationInputs(
         onClick = onPickOriginal,
         enabled = state.picking == null && !state.busy,
         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("offline-verification-pick-original"),
-    ) { Text(stringResource(R.string.offline_verification_pick_original)) }
+    ) { OfflineOriginalLabel(R.string.offline_verification_pick_original) }
     OfflineVerificationNote(stringResource(originalLabel))
     if (state.originalSelected) {
         TextButton(
@@ -188,6 +187,16 @@ private fun OfflineVerificationInputs(
             modifier = Modifier.heightIn(min = 48.dp).testTag("offline-verification-clear-original"),
         ) { Text(stringResource(R.string.offline_verification_clear_original)) }
     }
+}
+
+@Composable
+private fun OfflineOriginalLabel(label: Int) {
+    Text(
+        text = AnnotatedString(stringResource(label)),
+        modifier = Modifier.fillMaxWidth(),
+        textAlign = TextAlign.Center,
+        softWrap = true,
+    )
 }
 
 @Suppress("LongParameterList", "FunctionNaming")
@@ -258,7 +267,7 @@ private fun OfflineVerificationResult(
                     enabled = pickerEnabled,
                     modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
                         .testTag("offline-verification-pick-original"),
-                ) { Text(stringResource(R.string.wave11_verdict_choose_original)) }
+                ) { OfflineOriginalLabel(R.string.wave11_verdict_choose_original) }
             }
             if (presentation.showUnsignedChanges) {
                 Text(stringResource(R.string.signature_verification_unsigned_changes), fontWeight = FontWeight.Medium)

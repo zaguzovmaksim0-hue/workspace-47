@@ -12,7 +12,9 @@ import android.os.Bundle
 import android.os.Environment
 import android.provider.MediaStore
 import android.provider.OpenableColumns
+import android.os.SystemClock
 import android.view.Gravity
+import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.webkit.ValueCallback
@@ -24,6 +26,7 @@ import android.webkit.WebViewClient
 import androidx.activity.ComponentActivity
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.test.core.app.ActivityScenario
 import androidx.test.espresso.Espresso.onView
@@ -49,6 +52,7 @@ import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import org.json.JSONObject
@@ -108,17 +112,27 @@ class Wave23PortalUploadOfflineE2eInstrumentedTest {
                             assertEquals(scale, it.resources.configuration.fontScale, 0f)
                             host.attach(it)
                         }
-                        rule.waitUntil(timeoutMillis = TIMEOUT) {
-                            var ready = false
-                            scenario.onActivity { ready = SessionThirdPartyCookies.admitsNetwork() }
-                            ready
-                        }
+                        awaitCookieCleanup(scenario)
                         exercisePages(scenario, host, files)
                     }
                     assertEquals(0, host.externalRequests.get())
                 }
             }
         }
+    }
+
+    private fun awaitCookieCleanup(scenario: ActivityScenario<ComponentActivity>) {
+        val done = CountDownLatch(1)
+        val success = AtomicBoolean()
+        scenario.onActivity {
+            SessionThirdPartyCookies.afterCleanup {
+                success.set(it)
+                done.countDown()
+            }
+        }
+        assertTrue("Cookie cleanup timed out", done.await(TIMEOUT, TimeUnit.MILLISECONDS))
+        assertTrue("Cookie cleanup failed", success.get())
+        assertTrue("Network admission remains closed", SessionThirdPartyCookies.admitsNetwork())
     }
 
     private fun awaitFontScale(scenario: ActivityScenario<ComponentActivity>, expected: Float) {
@@ -150,6 +164,7 @@ class Wave23PortalUploadOfflineE2eInstrumentedTest {
         awaitDom(host, clicks = 1, changes = 1, cancels = 0, files = pair)
         instrumentation.waitForIdleSync()
         assertEquals(4, host.requests.get())
+        assertEquals(4, host.results.get())
         assertEquals(4, host.replies.size)
         assertEquals(4, Intents.getIntents().count(picker::matches))
         assertEquals(0, host.externalRequests.get())
@@ -197,10 +212,14 @@ class Wave23PortalUploadOfflineE2eInstrumentedTest {
         // Espresso matches newest stubs first. Match action broadly, then independently
         // assert the exact filter/flags so a wrong filter cannot launch DocumentsUI.
         Intents.intending(picker).respondWith(result)
+        awaitChooserFocus(host)
+        // A second real tap must not be consumed as a Chromium double-tap gesture.
+        if (before > 0) SystemClock.sleep(ViewConfiguration.getDoubleTapTimeout().toLong())
         onView(isAssignableFrom(TrustedJuntaWebView::class.java)).perform(click())
-        rule.waitUntil(timeoutMillis = TIMEOUT) { host.replies.size > before }
+        awaitChooserReply(host, before)
         instrumentation.waitForIdleSync()
         assertEquals(before + 1, host.requests.get())
+        assertEquals(before + 1, host.results.get())
         assertEquals(before + 1, host.replies.size)
         assertEquals(files.map { it.uri }, host.replies[before].uris)
         assertEquals(files.isEmpty(), host.replies[before].cancelled)
@@ -213,6 +232,26 @@ class Wave23PortalUploadOfflineE2eInstrumentedTest {
         assertTrue(request.hasExtra(Intent.EXTRA_ALLOW_MULTIPLE))
         assertFalse(request.hasExtra(Intent.EXTRA_MIME_TYPES))
         assertTrue(request.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION != 0)
+    }
+
+    private fun awaitChooserFocus(host: PortalHost) {
+        rule.waitUntil(timeoutMillis = TIMEOUT) {
+            var ready = false
+            instrumentation.runOnMainSync {
+                val web = host.web()
+                ready = web.isAttachedToWindow && web.hasWindowFocus() && web.width > 0 && web.height > 0
+            }
+            ready
+        }
+    }
+
+    private fun awaitChooserReply(host: PortalHost, before: Int) {
+        try {
+            rule.waitUntil(timeoutMillis = TIMEOUT) { host.replies.size > before }
+        } catch (failure: ComposeTimeoutException) {
+            val counts = "requests=${host.requests.get()}, results=${host.results.get()}, replies=${host.replies.size}"
+            throw AssertionError("Chooser ${before + 1} did not settle: $counts; DOM=${snapshot(host)}", failure)
+        }
     }
 
     private fun awaitDom(host: PortalHost, clicks: Int, changes: Int, cancels: Int, files: List<Fixture>) {
@@ -278,6 +317,7 @@ class Wave23PortalUploadOfflineE2eInstrumentedTest {
         private var chooser: BrowserFileChooser? = null
         private var epoch = 0L
         val requests = AtomicInteger()
+        val results = AtomicInteger()
         val replies = CopyOnWriteArrayList<Reply>()
         val externalRequests = AtomicInteger()
         val client = OfflineClient(externalRequests)
@@ -315,7 +355,10 @@ class Wave23PortalUploadOfflineE2eInstrumentedTest {
             launcher = activity.activityResultRegistry.register(
                 "wave23-upload-" + UUID.randomUUID(),
                 ActivityResultContracts.StartActivityForResult(),
-            ) { result -> fileChooser.deliver(result.resultCode, result.data) }
+            ) { result ->
+                results.incrementAndGet()
+                fileChooser.deliver(result.resultCode, result.data)
+            }
             web.setFileChooserListener { owner, callback, params ->
                 requests.incrementAndGet()
                 fileChooser.open(owner, ValueCallback<Array<Uri>> { selection ->
@@ -520,10 +563,11 @@ class Wave23PortalUploadOfflineE2eInstrumentedTest {
             <title>Adjuntar justificante</title>
             <style>
             html,body { margin:0; width:100%; height:100%; }
-            #pick { width:100%; height:100%; font-size:1.2rem; }
+            #attachment { width:100%; height:100%; font-size:1.2rem; }
+            #attachment::file-selector-button { width:100%; height:100%; font-size:inherit; }
             </style></head><body>
-            <input hidden id="attachment" type="file" accept="application/pdf" ${if (multiple) "multiple" else ""}>
-            <button id="pick" type="button">Adjuntar documento PDF</button>
+            <input id="attachment" type="file" aria-label="Adjuntar documento PDF"
+              accept="application/pdf" ${if (multiple) "multiple" else ""}>
             <script>
             const input = document.getElementById('attachment');
             const state = {page:'$page', clicks:0, trustedClicks:0, changes:0, cancels:0,
@@ -544,11 +588,10 @@ class Wave23PortalUploadOfflineE2eInstrumentedTest {
                 reader.readAsArrayBuffer(file);
               });
             }
-            document.getElementById('pick').addEventListener('click', event => {
+            input.addEventListener('click', event => {
               state.clicks++;
               if (event.isTrusted) state.trustedClicks++;
               state.settled = false;
-              input.click();
             });
             input.addEventListener('cancel', () => {
               state.cancels++;
