@@ -11,6 +11,8 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -28,10 +30,12 @@ internal fun savedCertificateKeyDeletionDialog(
     certificateName: String? = null,
     withKey: Boolean = true,
 ) {
-    val decision = rememberDialogDecision()
+    // Persist only the open/consumed bit, never the certificate or a removal callback.
+    val decision = rememberDialogDecision(rememberSaveable(saver = RemovalDecisionSaver) { DialogDecision() })
     val dismiss = { decision.deliver(onDismiss) }
     AccessibleConsentDialog(
         onDismissRequest = dismiss,
+        bodyModifier = Modifier.fillMaxWidth(),
         title = {
             val title = if (certificateName == null) R.string.wave14_cert_delete_title
                 else R.string.wave20_cert_removal_title
@@ -96,8 +100,8 @@ private fun certificateDeletionActionLabel(label: String) {
 }
 
 /** One terminal choice per visible dialog, consumed before user code (including re-entrant callbacks) runs. */
-internal class DialogDecision {
-    var open by mutableStateOf(true)
+internal class DialogDecision(initiallyOpen: Boolean = true) {
+    var open by mutableStateOf(initiallyOpen)
         private set
 
     fun deliver(action: () -> Unit) {
@@ -109,9 +113,13 @@ internal class DialogDecision {
     fun close() { open = false }
 }
 
+private val RemovalDecisionSaver = Saver<DialogDecision, Boolean>(save = { it.open }, restore = ::DialogDecision)
+
 @Composable
-internal fun rememberDialogDecision(): DialogDecision {
-    val decision = remember { DialogDecision() }
+internal fun rememberDialogDecision(): DialogDecision = rememberDialogDecision(remember { DialogDecision() })
+
+@Composable
+private fun rememberDialogDecision(decision: DialogDecision): DialogDecision {
     DisposableEffect(decision) { onDispose(decision::close) }
     return decision
 }
