@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave18_journal_day_label">Eguna: %1$s</string>
+    <string name="wave18_journal_all_days">Egun guztiak</string>
+    <string name="wave18_journal_today">Gaur</string>
+    <string name="wave18_journal_yesterday">Atzo</string>
+    <string name="wave18_journal_pick_date">Aukeratu data</string>
+    <string name="wave18_journal_day_empty">Ez dago iragazki hauekin bat datorren eragiketarik.</string>
+    <string name="wave18_journal_reset_filters">Berrezarri iragazkiak</string>
+</resources>

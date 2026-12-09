@@ -42,6 +42,7 @@ import dev.junta.firmamobile.ui.theme.JuntaHairline
 import dev.junta.firmamobile.ui.theme.JuntaInk
 import dev.junta.firmamobile.ui.theme.JuntaMutedInk
 import dev.junta.firmamobile.ui.theme.JuntaTeal
+import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
@@ -50,25 +51,36 @@ private const val SHORT_JOURNAL_ROWS = 3
 
 @Composable
 internal fun verificationJournalContent(state: VerificationJournalState, onExport: () -> Unit, onClear: () -> Boolean) {
-    var filter by remember { mutableStateOf(VerificationJournalFilter.ALL) }
     val zone = ZoneId.systemDefault()
-    val list = remember(state.snapshot, filter, zone) { presentJournalList(state.snapshot, filter, zone) }
+    verificationJournalContent(state, zone, LocalDate.now(zone), onExport, onClear)
+}
+
+@Composable
+internal fun verificationJournalContent(
+    state: VerificationJournalState,
+    zone: ZoneId,
+    today: LocalDate,
+    onExport: () -> Unit,
+    onClear: () -> Boolean,
+) {
+    var filters by remember { mutableStateOf(JournalFilters()) }
+    val dates = remember(state.snapshot, zone) { journalAvailableDates(state.snapshot, zone) }
+    val list = remember(state.snapshot, filters, zone, today) {
+        presentJournalList(state.snapshot, filters.outcome, zone, filters.day, today)
+    }
     LazyColumn(
         modifier = Modifier.fillMaxWidth().heightIn(max = 480.dp).testTag("verification-journal-list"),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         item(key = "controls", contentType = "controls") {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                journalFilters(filter, list.counts) { filter = it }
+                journalDaySelector(filters.day, dates) { filters = filters.copy(day = it) }
+                journalFilters(filters.outcome, list.counts) { filters = filters.copy(outcome = it) }
                 journalCount(list.view)
                 journalFilteredScope(list.view)
-                journalManagement(state, onExport) { if (onClear()) filter = VerificationJournalFilter.ALL }
+                journalManagement(state, onExport) { if (onClear()) filters = JournalFilters() }
                 journalScopeAndLimits()
-                if (list.rows.isEmpty()) {
-                    val message = if (list.view.isJournalEmpty) R.string.verification_journal_empty
-                        else R.string.verification_journal_filter_empty
-                    Text(stringResource(message), color = JuntaMutedInk, style = MaterialTheme.typography.bodyMedium)
-                }
+                journalEmptyState(list.view, filters.day) { filters = JournalFilters() }
                 // Keep a short summary together for accessibility traversal. Never eagerly compose a long journal.
                 if (list.rows.size <= SHORT_JOURNAL_ROWS) {
                     list.rows.forEach { row -> key(row.entry.sequence) { journalRow(row) } }

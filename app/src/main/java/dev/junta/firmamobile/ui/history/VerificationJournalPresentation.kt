@@ -4,7 +4,6 @@ import dev.junta.firmamobile.history.LocalOutcome
 import dev.junta.firmamobile.history.OperationJournalEntry
 import dev.junta.firmamobile.history.OperationJournalSnapshot
 
-import java.time.DateTimeException
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
@@ -32,7 +31,15 @@ internal fun presentJournal(
     snapshot: OperationJournalSnapshot,
     filter: VerificationJournalFilter,
 ): VerificationJournalView {
-    val rows = snapshot.entries.filter(filter::matches).sortedByDescending { it.sequence }
+    return journalView(snapshot, snapshot.entries, filter)
+}
+
+private fun journalView(
+    snapshot: OperationJournalSnapshot,
+    dayEntries: List<OperationJournalEntry>,
+    filter: VerificationJournalFilter,
+): VerificationJournalView {
+    val rows = dayEntries.filter(filter::matches).sortedByDescending { it.sequence }
     return VerificationJournalView(
         totalCount = snapshot.entries.size,
         visibleCount = rows.size,
@@ -62,13 +69,24 @@ internal fun presentJournalList(
     filter: VerificationJournalFilter,
     zone: ZoneId,
 ): JournalListPresentation {
-    val view = presentJournal(snapshot, filter)
-    val counts = VerificationJournalFilter.entries.associateWith { snapshot.entries.count(it::matches) }
+    return presentJournalList(snapshot, filter, zone, JournalDayFilter.All, LocalDate.now(zone))
+}
+
+internal fun presentJournalList(
+    snapshot: OperationJournalSnapshot,
+    filter: VerificationJournalFilter,
+    zone: ZoneId,
+    day: JournalDayFilter,
+    today: LocalDate,
+): JournalListPresentation {
+    val dayEntries = snapshot.entries.filter { day.matches(it, zone, today) }
+    val view = journalView(snapshot, dayEntries, filter)
+    val counts = VerificationJournalFilter.entries.associateWith { dayEntries.count(it::matches) }
     val seenDays = mutableSetOf<LocalDate>()
     var previousDay: LocalDate? = null
     var repeatedDay = false
     val rows = view.rows.map { entry ->
-        val local = try { LocalDateTime.ofInstant(entry.occurredAt, zone) } catch (_: DateTimeException) { null }
+        val local = journalLocalTime(entry, zone)
         val day = local?.toLocalDate()
         val first = day != null && seenDays.add(day)
         if (day != previousDay) repeatedDay = day != null && !first
