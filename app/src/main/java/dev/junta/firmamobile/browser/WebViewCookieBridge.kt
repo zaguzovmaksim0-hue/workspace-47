@@ -13,6 +13,8 @@ interface WebCookieStore {
 
     fun getCookieInfo(url: String): List<String>? = null
 
+    fun hasCookies(): Boolean? = null
+
     fun flush()
 
     fun removeSessionCookies(callback: (Boolean) -> Unit)
@@ -31,6 +33,8 @@ class AndroidWebCookieStore(
 
     override fun getCookieInfo(url: String): List<String> =
         CookieManagerCompat.getCookieInfo(cookieManager, url)
+
+    override fun hasCookies(): Boolean = cookieManager.hasCookies()
 
     override fun flush() {
         cookieManager.flush()

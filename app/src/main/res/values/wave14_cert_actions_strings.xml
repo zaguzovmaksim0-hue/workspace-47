@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave14_cert_delete_title">¿Eliminar la copia de la clave?</string>
+    <string name="wave14_cert_delete_body">Se eliminará solo la clave guardada en esta aplicación. El archivo original .p12 o .pfx no se borrará. Guárdalo para poder volver a importarlo.</string>
+    <string name="wave14_cert_delete_action">Eliminar</string>
+    <string name="wave14_cert_expired_hint">Este certificado ha caducado. Elige uno vigente o consulta cómo renovarlo con la entidad que lo emitió.</string>
+    <string name="wave14_cert_not_yet_hint">Este certificado aún no es válido. Comprueba la fecha del teléfono o elige uno que ya esté en vigor.</string>
+    <string name="wave14_cert_key_hint">El portal no admite este tipo de clave para este acceso. Elige otro certificado.</string>
+    <string name="wave14_cert_login_hint">Este certificado no sirve para identificarte aquí. Elige uno que permita iniciar sesión.</string>
+    <string name="wave14_cert_sign_hint">Este certificado no permite la firma que pide el portal. Elige otro que sí la permita.</string>
+    <string name="wave14_cert_issuer_hint">Elige un certificado emitido por una entidad que acepte este portal.</string>
+    <string name="wave14_cert_unreadable_hint">No se han podido comprobar los datos de este certificado. Prueba con otra copia o elige otro certificado.</string>
+</resources>

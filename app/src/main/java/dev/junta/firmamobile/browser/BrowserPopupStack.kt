@@ -6,6 +6,10 @@ internal const val MAX_POPUP_DEPTH = 3
 
 internal enum class PopupBackAction { IGNORE, HISTORY, CLOSE_WINDOW, EXIT_ROOT }
 
+internal enum class PopupBlockReason {
+    DEPTH_LIMIT_REACHED, OPERATION_IN_PROGRESS, OWNER_NOT_ACTIVE, MISSING_VALID_OWNER_URL, LEASE_UNAVAILABLE,
+}
+
 /**
  * UI-thread-owned chain. The root is represented by null and is never removed.
  * Removing an ancestor retires its dependent descendants before restoring the
@@ -22,7 +26,19 @@ internal class BrowserPopupStack {
 
     fun isTop(owner: UUID?): Boolean = topToken == owner
 
-    fun canPush(owner: UUID?): Boolean = !retiring && isTop(owner) && entries.size < MAX_POPUP_DEPTH
+    fun canPush(owner: UUID?): Boolean = blockReason(owner) == null
+
+    /** Explain admission without reserving a window or changing the stack. */
+    fun blockReason(
+        owner: UUID?,
+        foregroundOwner: Boolean = true,
+        operationInProgress: Boolean = false,
+    ): PopupBlockReason? = when {
+        !foregroundOwner || !isTop(owner) -> PopupBlockReason.OWNER_NOT_ACTIVE
+        entries.size >= MAX_POPUP_DEPTH -> PopupBlockReason.DEPTH_LIMIT_REACHED
+        retiring || operationInProgress -> PopupBlockReason.OPERATION_IN_PROGRESS
+        else -> null
+    }
 
     fun backAction(owner: UUID?, hasHistory: Boolean): PopupBackAction = when {
         !isTop(owner) || retiring -> PopupBackAction.IGNORE

@@ -37,6 +37,7 @@ import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Assert.assertNull
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -440,6 +441,45 @@ class ClientAuthWebViewClientTest {
         assertEquals(0, request.proceeds)
         assertEquals(1, request.ignores)
         assertEquals(1, clears.get())
+    }
+
+    @Test
+    fun consentedDedicatedSslRevokesLookupButLateRendererStillRecovers() {
+        val root = TrustedJuntaWebView(context)
+        root.loadUrl(SOURCE)
+        root.thirdPartyCookies.confirm(checkNotNull(root.thirdPartyCookies.request(20)), 20)
+        assertTrue(root.thirdPartyCookies.enabled)
+        val handoff = checkNotNull(root.thirdPartyCookies.beginRootHandoff(TARGET) { true })
+        assertTrue(root.thirdPartyCookies.retireForHandoff(handoff))
+        root.destroy()
+        val view = TrustedJuntaWebView(context, null, handoff)
+        try {
+            view.loadUrl(TARGET)
+            assertTrue(view.thirdPartyCookies.enabled)
+            val cookies = android.webkit.CookieManager.getInstance()
+            cookies.setCookie(TARGET, "state=synthetic")
+            val lookup = dev.junta.firmamobile.browser.download.BrowserDownloadCapture(view).browserCookies()
+            assertEquals("state=synthetic", lookup.cookieFor(TARGET))
+            val callbacks = RecordingCallbacks {}
+            val client = client(AtomicInteger(20), callbacks, owner = view)
+            cancelSsl(client, view)
+            assertNull(lookup.cookieFor(TARGET))
+            assertFalse(view.thirdPartyCookies.enabled)
+            assertFalse(view.thirdPartyCookies.acceptanceEnabled)
+            assertEquals(403, client.shouldInterceptRequest(view, navigationRequest(TARGET, true))?.statusCode)
+            client.onPageStarted(view, TARGET, null)
+            assertTrue(callbacks.events.isEmpty())
+            assertTrue(client.onRenderProcessGone(view, RecordingRenderProcessGoneDetail()))
+            assertTrue(client.onRenderProcessGone(view, RecordingRenderProcessGoneDetail()))
+            assertEquals(listOf("renderer"), callbacks.events)
+            assertTrue(view.rendererGone)
+            shadowOf(Looper.getMainLooper()).idle()
+            assertTrue(view.nativeDestroyed)
+            assertNull(lookup.cookieFor(TARGET))
+        } finally {
+            view.destroy()
+            shadowOf(Looper.getMainLooper()).idle()
+        }
     }
 
     @Test

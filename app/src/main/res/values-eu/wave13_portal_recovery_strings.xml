@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave13_recovery_access">Baliteke saioa iraungi izana edo izapide hau egiteko baimenik ez izatea.</string>
+    <string name="wave13_recovery_sign_in">Hasi saioa berriro atariaren hasierako orrian. Saioa hasita baduzu, egiaztatu izapide hau egiteko baimena duzun.</string>
+    <string name="wave13_recovery_busy">Atariak ezin du erantzun une honetan.</string>
+    <string name="wave13_recovery_later">Itxaron minutu batzuk orria berriro ireki aurretik.</string>
+    <string name="wave13_recovery_http">Atariak ezin izan du orri hau erakutsi.</string>
+    <string name="wave13_recovery_find_page">Bilatu izapidea atariaren hasierako orrian.</string>
+    <string name="wave13_recovery_slow">Orria ohi baino mantsoago ari da kargatzen.</string>
+    <string name="wave13_recovery_wait">Pixka bat gehiago itxaron dezakezu edo orria berriro ireki.</string>
+    <string name="wave13_recovery_timeout">Atariak ez du garaiz erantzun.</string>
+    <string name="wave13_recovery_connection_advice">Egiaztatu konexioa. Konexioa dagoenean, orria berriro ireki dezakezu.</string>
+    <string name="wave13_recovery_connection">Ezin izan da atariarekin konektatu.</string>
+    <string name="wave13_recovery_check_receipt">Eskaera bat bidaltzen ari bazinen, egiaztatu haren egoera edo bilatu egiaztagiria atarian, berriro bidali aurretik.</string>
+</resources>

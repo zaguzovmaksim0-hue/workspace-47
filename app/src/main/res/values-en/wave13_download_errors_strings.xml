@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave13_download_unknown_request">This download cannot be repeated safely. Check your receipts without submitting the form again.</string>
+    <string name="wave13_download_form_unavailable">This receipt comes from a submitted form. Look in your case files without submitting it again.</string>
+    <string name="wave13_download_page_unavailable">This window cannot access the document. Look for the receipt in your case files.</string>
+    <string name="wave13_download_too_large">The document exceeds 32 MiB. Download it from the portal with your phone’s browser.</string>
+    <string name="wave13_download_busy">Another action is open. Finish or close it, then return to the download link.</string>
+    <string name="wave13_download_invalid_address">This link is not a valid download address. Open the document from the portal.</string>
+    <string name="wave13_download_unavailable">The file could not be prepared. Look for a copy in your case files.</string>
+</resources>

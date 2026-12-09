@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave13_upload_too_many">Seleccionou demasiados ficheiros. Seleccione como máximo %1$d.</string>
+    <string name="wave13_upload_unreadable">Non se pode ler o ficheiro seleccionado. Garde unha copia no dispositivo e seleccione esa copia.</string>
+    <string name="wave13_upload_unsupported">Non se poden seleccionar ficheiros deste xeito. Comprobe se o portal ofrece outra opción para anexar un ficheiro.</string>
+    <string name="wave13_upload_picker_unavailable">Non se puido abrir o selector de ficheiros. Comprobe que a aplicación de ficheiros do dispositivo estea dispoñible e ténteo de novo.</string>
+    <string name="wave13_upload_busy">Xa hai unha selección de ficheiros aberta. Remáteaa ou cancélea antes de iniciar outra.</string>
+</resources>

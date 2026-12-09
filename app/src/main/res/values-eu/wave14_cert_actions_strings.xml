@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave14_cert_delete_title">Gordetako gakoa ezabatu nahi duzu?</string>
+    <string name="wave14_cert_delete_body">Aplikazio honetan gordetako gakoa bakarrik ezabatuko da. Jatorrizko .p12 edo .pfx fitxategia ez da ezabatuko. Gorde fitxategia berriro inportatu ahal izateko.</string>
+    <string name="wave14_cert_delete_action">Ezabatu</string>
+    <string name="wave14_cert_expired_hint">Ziurtagiri hau iraungita dago. Aukeratu indarrean dagoen bat edo galdetu erakunde jaulkitzaileari nola berritu.</string>
+    <string name="wave14_cert_not_yet_hint">Ziurtagiri hau ez dago oraindik indarrean. Egiaztatu telefonoaren data edo aukeratu indarrean dagoen bat.</string>
+    <string name="wave14_cert_key_hint">Atariak ez du gako mota hau onartzen saioa hasteko. Aukeratu beste ziurtagiri bat.</string>
+    <string name="wave14_cert_login_hint">Ziurtagiri honek ez du balio hemen identifikatzeko. Aukeratu saioa hasteko balio duen bat.</string>
+    <string name="wave14_cert_sign_hint">Ziurtagiri honek ez du atariak eskatutako sinadura egiteko balio. Aukeratu horretarako balio duen bat.</string>
+    <string name="wave14_cert_issuer_hint">Aukeratu atariak onartzen duen erakunde batek emandako ziurtagiri bat.</string>
+    <string name="wave14_cert_unreadable_hint">Ezin izan dira ziurtagiriaren datuak egiaztatu. Probatu beste kopia batekin edo aukeratu beste ziurtagiri bat.</string>
+</resources>

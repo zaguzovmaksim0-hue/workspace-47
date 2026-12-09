@@ -1,0 +1,12 @@
+<resources>
+    <string name="browser_cookie_enable">Baimendu beste guneetako cookieak</string>
+    <string name="browser_cookie_disable">Desgaitu beste guneetako cookieak</string>
+    <string name="browser_cookie_consent">Saio honetan, nabigatzaileak beste guneetako cookieak baimenduko ditu Cl@ve edo beste sarbide-zerbitzu batzuen bidez saioa hastea errazteko. Cookieek guneen arteko zure jardueraren jarraipena ere egin dezakete. Saio honetako sarbide-leihoek cookie hauek erabil ditzakete; ziurtagiria erabiltzeko berrespena behar da oraindik. Aukera desgaitzean, saioa ixtean edo ezabatzean, ataria aldatzean edo aplikaziotik baimendutako itzulerarik gabe irtetean, aplikazioko cookie guztiak ezabatuko dira, gogoratutako sarbideetakoak barne. Baliteke beste atarietan berriro saioa hasi behar izatea. Horrek ez ditu nahitaez Interneteko saioak ixten.</string>
+    <string name="browser_cookie_confirm">Baimendu saio honetan</string>
+    <string name="browser_cookie_cleanup_failed">Ezin izan da cookieen ezabaketa amaitu. Nabigazioa etenda dago. Saiatu berriro nabigatzaileko datu guztiak ezabatzen; huts egiten badu, berrabiarazi aplikazioa.</string>
+    <string name="browser_cookie_clear_site_copy">Beste guneetako cookieak desgaitu eta aplikazioko cookie guztiak ezabatuko dira, gogoratutako sarbideetakoak barne. Uneko guneko datuak ere ezabatzen saiatuko da aplikazioa. Baliteke beste atarietan berriro saioa hasi behar izatea.</string>
+    <string name="browser_cookie_enable_failed">Ezin izan dira beste guneetako cookieak baimendu.</string>
+    <string name="browser_cookie_clear_session_copy">Ziurtagiria blokeatu eta atariko datuak ezabatzen saiatuko da aplikazioa. Beste guneetako cookieak baimendu badituzu, aplikazioko cookie guztiak ezabatuko dira, gogoratutako sarbideetakoak barne. Ataria ezabaketa amaitzean itxiko da. Horrek ez ditu nahitaez Interneteko saioak ixten.</string>
+    <string name="browser_cookie_retry_guidance">Hasi berriro saioa atariko botoitik. Ez bidali berriro inprimakirik edo ordainketarik, aurrekoa egin den ez badakizu.</string>
+    <string name="browser_cookie_restart_guidance">Beste guneetako cookieak desgaitu dira. Ezabaketa amaitzean, itzuli atariaren hasierara eta hasi saioa berriro. Ez errepikatu bidalketarik edo ordainketarik.</string>
+</resources>

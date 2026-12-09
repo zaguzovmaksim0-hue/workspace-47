@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave16_afirma_fallback_operation">The portal requests an operation this app does not support. Your certificate has not been used; this does not indicate a certificate problem.</string>
+    <string name="wave16_afirma_fallback_format">The portal requests a signature format or document variant this app cannot process. Your certificate has not been used; this does not indicate a certificate problem.</string>
+    <string name="wave16_afirma_fallback_facturae">The portal requests signing an electronic invoice in Facturae format, which this app does not yet support. Your certificate has not been used; this does not indicate a certificate problem.</string>
+    <string name="wave16_afirma_fallback_certificate">The portal requests a special certificate selection rule this app does not support. Your certificate has not been used; this does not indicate a certificate problem.</string>
+    <string name="wave16_afirma_fallback_parameters">The portal requests special signing or communication settings this app does not support. Your certificate has not been used; this does not indicate a certificate problem.</string>
+</resources>

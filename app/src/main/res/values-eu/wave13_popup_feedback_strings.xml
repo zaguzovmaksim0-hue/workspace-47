@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave13_popup_title">Leihoa ez da ireki</string>
+    <string name="wave13_popup_depth">Itxi irekita dagoen leihoetako bat.</string>
+    <string name="wave13_popup_busy">Itxaron uneko eragiketa amaitu arte.</string>
+    <string name="wave13_popup_owner">Itzuli atariko leiho aktibora.</string>
+    <string name="wave13_popup_page">Itxaron orria kargatu arte eta sakatu esteka.</string>
+    <string name="wave13_popup_lease">Itxaron pixka bat eta ireki berriro esteka.</string>
+    <string name="wave13_popup_unknown">Begiratu atariak beste leiho bat ireki duen.</string>
+</resources>

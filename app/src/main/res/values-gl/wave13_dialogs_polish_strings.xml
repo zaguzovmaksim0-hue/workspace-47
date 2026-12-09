@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave13_dialogs_password_file">Comproba o contrasinal de exportación. Se o ficheiro segue sen abrirse, proba con outra copia .p12 ou .pfx.</string>
+    <string name="wave13_dialogs_password">Usa o contrasinal que escolliches ao exportar o certificado, non o do portal.</string>
+    <string name="wave13_dialogs_file">Escolle outra copia .p12 ou .pfx, ou volve exportar o certificado.</string>
+    <string name="wave13_dialogs_encryption">Volve exportar o certificado cun método de cifrado actual.</string>
+    <string name="wave13_dialogs_single">Exporta só a identidade que queres usar neste trámite.</string>
+    <string name="wave13_dialogs_private_key">Exporta unha copia que inclúa a clave privada ou escolle outro certificado.</string>
+    <string name="wave13_dialogs_signing">Escolle un certificado que permita asinar documentos.</string>
+    <string name="wave13_dialogs_expired">Escolle un certificado vixente ou pídelle un novo á entidade que o emitiu.</string>
+    <string name="wave13_dialogs_early">Comproba a data do teléfono. Se é correcta, agarda a que comece a validez ou escolle outro certificado.</string>
+    <string name="wave13_dialogs_match">Volve exportar o certificado xunto coa súa propia clave privada.</string>
+    <string name="wave13_dialogs_access">Garda unha copia no teléfono e volve escollela no selector de ficheiros.</string>
+    <string name="wave13_dialogs_full">Quita da lista un certificado que xa non uses e volve engadir este.</string>
+    <string name="wave13_dialogs_saved">Escólleo nos certificados gardados; non é preciso engadilo de novo.</string>
+    <string name="wave13_dialogs_storage">Volve abrir a aplicación e comproba a túa lista de certificados antes de tentalo de novo.</string>
+    <string name="wave13_dialogs_select">Selecciona un certificado gardado ou escolle un ficheiro .p12 ou .pfx.</string>
+    <string name="wave13_dialogs_desktop_on">Vista de ordenador activa</string>
+    <string name="wave13_dialogs_desktop_off">Vista de móbil activa</string>
+    <string name="wave13_dialogs_other">Proba con outro certificado que poidas usar para este trámite.</string>
+    <string name="wave13_dialogs_external_title">Abrir AutoFirma?</string>
+    <string name="wave13_dialogs_external_review">Revisarás a solicitude na aplicación oficial. Abrila non asina o documento.</string>
+    <string name="wave13_dialogs_help_title">Axuda co certificado</string>
+    <string name="wave13_dialogs_diagnosis_ambiguous">Non se puido abrir o ficheiro con ese contrasinal.</string>
+    <string name="wave13_dialogs_diagnosis_file">Non se pode ler o ficheiro do certificado.</string>
+    <string name="wave13_dialogs_diagnosis_protection">Este teléfono non admite o sistema de protección do ficheiro.</string>
+    <string name="wave13_dialogs_diagnosis_type">Non se recoñece o formato do certificado.</string>
+    <string name="wave13_dialogs_diagnosis_key">A aplicación non admite este tipo de clave.</string>
+</resources>

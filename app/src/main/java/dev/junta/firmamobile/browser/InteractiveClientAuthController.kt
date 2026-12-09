@@ -27,6 +27,7 @@ internal data class InteractiveClientAuthPrompt(
     val pageOrigin: String,
     val certificateOwner: String?,
     val problem: InteractiveClientAuthProblem?,
+    val certificateProblem: ClientCertificateProblem? = null,
 ) {
     val canConfirm: Boolean get() = certificateOwner != null && problem == null
     val canChooseCertificate: Boolean get() = problem != InteractiveClientAuthProblem.UNSUPPORTED_SERVER_KEY_TYPE
@@ -53,6 +54,7 @@ internal class InteractiveClientAuthController<Owner : Any>(
         val owner: String?,
         val problem: InteractiveClientAuthProblem?,
         val generation: Long = 0L,
+        val certificateProblem: ClientCertificateProblem? = null,
     )
 
     private class Pending<Owner : Any>(
@@ -356,6 +358,7 @@ internal class InteractiveClientAuthController<Owner : Any>(
         current.presentation = value
         onPrompt(InteractiveClientAuthPrompt(
             current.token, current.endpoint.display, current.pageOrigin, value.owner, value.problem,
+            value.certificateProblem,
         ))
     }
 
@@ -370,11 +373,15 @@ internal class InteractiveClientAuthController<Owner : Any>(
 
     private fun certificatePresentation(request: ClientCertRequest, identity: UnlockedIdentity): Presentation {
         val fingerprint = fingerprint(identity)
-        val compatible = fingerprint != null && runCatching {
-            clientCertificateRejection(request, identity, clock = clock) == null
-        }.getOrDefault(false)
-        return Presentation(fingerprint, identity.summary.ownerName,
-            if (compatible) null else InteractiveClientAuthProblem.INCOMPATIBLE_CERTIFICATE, currentGeneration())
+        val validation = if (fingerprint != null) {
+            runCatching { clientCertificateProblem(request, identity, clock = clock) }
+        } else null
+        val compatible = validation?.isSuccess == true && validation.getOrNull() == null
+        return Presentation(
+            fingerprint, identity.summary.ownerName,
+            if (compatible) null else InteractiveClientAuthProblem.INCOMPATIBLE_CERTIFICATE,
+            currentGeneration(), validation?.getOrNull(),
+        )
     }
 
     private fun fingerprint(identity: UnlockedIdentity?): String? = runCatching {

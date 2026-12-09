@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave16_afirma_fallback_operation">Atariak aplikazio honek onartzen ez duen eragiketa bat eskatzen du. Ez da zure ziurtagiria erabili; horrek ez du esan nahi ziurtagiriak arazorik duenik.</string>
+    <string name="wave16_afirma_fallback_format">Atariak aplikazio honek prozesatu ezin duen sinadura-formatu edo dokumentu-aldaera bat eskatzen du. Ez da zure ziurtagiria erabili; horrek ez du esan nahi ziurtagiriak arazorik duenik.</string>
+    <string name="wave16_afirma_fallback_facturae">Atariak Facturae formatuko faktura elektroniko bat sinatzeko eskatzen du, baina aplikazio honek oraindik ez du formatu hori onartzen. Ez da zure ziurtagiria erabili; horrek ez du esan nahi ziurtagiriak arazorik duenik.</string>
+    <string name="wave16_afirma_fallback_certificate">Atariak aplikazio honek onartzen ez duen ziurtagiria hautatzeko arau berezi bat eskatzen du. Ez da zure ziurtagiria erabili; horrek ez du esan nahi ziurtagiriak arazorik duenik.</string>
+    <string name="wave16_afirma_fallback_parameters">Atariak aplikazio honek onartzen ez dituen sinadura- edo komunikazio-parametro bereziak eskatzen ditu. Ez da zure ziurtagiria erabili; horrek ez du esan nahi ziurtagiriak arazorik duenik.</string>
+</resources>

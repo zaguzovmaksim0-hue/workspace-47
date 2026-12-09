@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave13_recovery_access">Your session may have expired, or you may not have access to this service.</string>
+    <string name="wave13_recovery_sign_in">Sign in again from the portal’s home page. If you are already signed in, check that you have access to this service.</string>
+    <string name="wave13_recovery_busy">The portal cannot respond at the moment.</string>
+    <string name="wave13_recovery_later">Wait a few minutes before opening the page again.</string>
+    <string name="wave13_recovery_http">The portal could not show this page.</string>
+    <string name="wave13_recovery_find_page">Look for the service from the portal’s home page.</string>
+    <string name="wave13_recovery_slow">The page is taking longer than usual.</string>
+    <string name="wave13_recovery_wait">You can wait a little longer or open the page again.</string>
+    <string name="wave13_recovery_timeout">The portal did not respond in time.</string>
+    <string name="wave13_recovery_connection_advice">Check your connection. When it is available, you can open the page again.</string>
+    <string name="wave13_recovery_connection">Could not connect to the portal.</string>
+    <string name="wave13_recovery_check_receipt">If you were submitting a form, check its status or look for a receipt on the portal before submitting it again.</string>
+</resources>

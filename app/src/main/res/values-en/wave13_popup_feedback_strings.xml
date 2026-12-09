@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave13_popup_title">The window didn’t open</string>
+    <string name="wave13_popup_depth">Close one of the open windows.</string>
+    <string name="wave13_popup_busy">Wait for the current action to finish.</string>
+    <string name="wave13_popup_owner">Return to the active portal window.</string>
+    <string name="wave13_popup_page">Wait for the page to load, then tap the link.</string>
+    <string name="wave13_popup_lease">Wait a moment, then open the link again.</string>
+    <string name="wave13_popup_unknown">Check whether the portal opened another window.</string>
+</resources>

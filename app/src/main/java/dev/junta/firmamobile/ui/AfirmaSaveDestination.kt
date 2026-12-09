@@ -28,14 +28,19 @@ internal class ContentResolverSaveDestination(private val resolver: ContentResol
     private fun readDisplayName(cursor: Cursor): String? {
         if (!cursor.moveToFirst()) return null
         val index = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-        return if (index >= 0) cursor.getString(index)?.takeIf(::safeDisplayName) else null
+        return if (index >= 0) afirmaSelectedFileName(cursor.getString(index)) else null
     }
-
-    private fun safeDisplayName(name: String): Boolean =
-        name.isNotBlank() && name.length <= MAX_NAME_LENGTH && name.codePoints().noneMatch {
-            Character.isISOControl(it) || Character.getType(it) in
-                setOf(Character.FORMAT.toInt(), Character.SURROGATE.toInt())
-        }
-
-    private companion object { const val MAX_NAME_LENGTH = 512 }
 }
+
+// Only show the provider's actual display name, never a guessed name from the URI.
+internal fun afirmaSelectedFileName(name: String?): String? = name?.takeIf {
+    it.isNotBlank() && it.length <= MAX_DISPLAY_NAME_LENGTH && it.codePoints().noneMatch { point ->
+        Character.isISOControl(point) || Character.getType(point) in UNSAFE_NAME_CATEGORIES
+    }
+}
+
+private const val MAX_DISPLAY_NAME_LENGTH = 512
+private val UNSAFE_NAME_CATEGORIES = setOf(
+    Character.FORMAT.toInt(), Character.SURROGATE.toInt(),
+    Character.LINE_SEPARATOR.toInt(), Character.PARAGRAPH_SEPARATOR.toInt(),
+)

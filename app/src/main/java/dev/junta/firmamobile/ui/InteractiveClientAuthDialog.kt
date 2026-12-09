@@ -90,15 +90,16 @@ private fun ClientAuthSummary(prompt: InteractiveClientAuthPrompt) {
     }
     Text(stringResource(R.string.interactive_tls_operation))
     Text(stringResource(R.string.signing_clean_compatibility_notice))
-    ClientAuthProblemNotice(prompt.problem)
+    ClientAuthProblemNotice(prompt)
     Text(stringResource(R.string.interactive_tls_cache_notice))
 }
 
 @Composable
-private fun ClientAuthProblemNotice(problem: InteractiveClientAuthProblem?) {
-    val message = when (problem) {
+private fun ClientAuthProblemNotice(prompt: InteractiveClientAuthPrompt) {
+    val message = when (prompt.problem) {
         InteractiveClientAuthProblem.NO_CERTIFICATE -> R.string.interactive_tls_unlock_copy
-        InteractiveClientAuthProblem.INCOMPATIBLE_CERTIFICATE -> R.string.interactive_tls_incompatible
+        InteractiveClientAuthProblem.INCOMPATIBLE_CERTIFICATE ->
+            prompt.certificateProblem?.hintRes() ?: R.string.interactive_tls_incompatible
         InteractiveClientAuthProblem.UNSUPPORTED_SERVER_KEY_TYPE -> R.string.interactive_tls_unsupported_server
         else -> return
     }

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave15_desktop_reload_title">Mahaigaineko modua aldatu?</string>
+    <string name="wave15_desktop_reload_message">Orria berriro kargatuko da. Gorde gabeko inprimakiko datuak gal daitezke.</string>
+    <string name="wave15_afirma_prepare_title">Ezin izan da sinadura prestatu</string>
+    <string name="wave15_afirma_prepare_retry">Itzuli atariko izapidera eta saiatu berriro.</string>
+</resources>
