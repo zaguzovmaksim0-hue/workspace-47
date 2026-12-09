@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave25_local_retry_ready">La firma ya está lista. Puedes volver a guardarla sin firmar de nuevo.</string>
+    <string name="wave25_local_save_restart">No se pudo guardar la firma; podría quedar un archivo incompleto. Elige el archivo original para volver a intentarlo.</string>
+    <string name="wave25_local_restart">No se pudo completar la operación. Elige el archivo de nuevo.</string>
+</resources>

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave25_local_retry_ready">A sinatura xa está lista. Podes volver gardala sen asinar de novo.</string>
+    <string name="wave25_local_save_restart">Non se puido gardar a sinatura; podería quedar un ficheiro incompleto. Escolle o ficheiro orixinal para volver intentalo.</string>
+    <string name="wave25_local_restart">Non se puido completar a operación. Escolle o ficheiro de novo.</string>
+</resources>

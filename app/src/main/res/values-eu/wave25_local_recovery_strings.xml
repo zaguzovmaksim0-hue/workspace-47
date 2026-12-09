@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave25_local_retry_ready">Sinadura prest dago. Berriro gordetzen saia zaitezke berriro sinatu gabe.</string>
+    <string name="wave25_local_save_restart">Ezin izan da sinadura gorde; osatu gabeko fitxategi bat gera daiteke. Aukeratu jatorrizko fitxategia berriro saiatzeko.</string>
+    <string name="wave25_local_restart">Ezin izan da eragiketa amaitu. Aukeratu berriro fitxategia.</string>
+</resources>

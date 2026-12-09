@@ -7,6 +7,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material3.Button
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -171,7 +172,7 @@ private fun handleLocalSaveResult(
     }
 }
 
-private class LocalSigningDialogActions(
+internal class LocalSigningDialogActions(
     val confirm: (LocalFileSigningState) -> Unit,
     val choose: () -> Unit,
     val close: () -> Unit,
@@ -188,7 +189,7 @@ internal fun localFileSigningDialog(
 ) = localFileSigningDialog(state, pickerPending, LocalSigningDialogActions(onConfirm, onChoose, onClose))
 
 @Composable
-private fun localFileSigningDialog(
+internal fun localFileSigningDialog(
     state: LocalFileSigningState,
     pickerPending: Boolean,
     actions: LocalSigningDialogActions,
@@ -200,19 +201,21 @@ private fun localFileSigningDialog(
         modifier = Modifier.testTag("local-signing-dialog"),
         properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
         icon = { JuntaIconBubble(iconRes = R.drawable.ic_ui_signature, tone = JuntaTone.CORAL) },
-        title = { Text(stringResource(R.string.local_signing_title), textAlign = TextAlign.Center) },
+        title = {
+            Text(stringResource(R.string.local_signing_title), Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
+        },
         text = {
             FilterObscuredTouches()
             Column(
+                modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 localFileSigningDetails(state)
-                if (shareFailed) Text(stringResource(R.string.ux_w11_02_share_failed))
-                if (LocalSigningPresentation.canChoose(state, pickerPending)) {
-                    TextButton(
-                        onClick = actions.choose,
-                        modifier = consentActionModifier(),
-                    ) { Text(stringResource(R.string.local_signing_choose)) }
+                if (shareFailed) LocalSigningPresentation.message(R.string.ux_w11_02_share_failed)
+                if (LocalSigningPresentation.canChoose(state, pickerPending) &&
+                    (state as? LocalFileSigningState.Failed)?.reason != LocalSigningFailure.CertificateUnavailable
+                ) {
+                    LocalSigningPresentation.chooseButton(state is LocalFileSigningState.Failed, actions.choose)
                 }
             }
         },
@@ -224,7 +227,8 @@ private fun localFileSigningDialog(
                 onClick = actions.close,
                 modifier = consentActionModifier(Modifier.testTag("local-signing-cancel")),
             ) {
-                Text(stringResource(if (state is LocalFileSigningState.Review) R.string.cancel else R.string.close))
+                val label = if (state is LocalFileSigningState.Review) R.string.cancel else R.string.close
+                ConsentActionLabel(stringResource(label))
             }
         },
     )
@@ -243,7 +247,7 @@ private fun localSigningConfirmButton(
             modifier = consentActionModifier(Modifier.testTag("local-signing-confirm")),
             enabled = !pickerPending &&
             (state !is LocalFileSigningState.Review || armed)) {
-            Text(stringResource(when {
+            ConsentActionLabel(stringResource(when {
                 state is LocalFileSigningState.Review -> R.string.signing_confirm
                 state is LocalFileSigningState.Ready && state.retry != LocalSaveRetry.NONE ->
                     R.string.ux_w11_02_save_again
@@ -254,7 +258,7 @@ private fun localSigningConfirmButton(
         TextButton(
             onClick = { onShareFailure(!actions.share(state)) },
             modifier = consentActionModifier(Modifier.testTag("local-signing-share")),
-        ) { Text(stringResource(R.string.ux_w11_02_share)) }
+        ) { ConsentActionLabel(stringResource(R.string.ux_w11_02_share)) }
     }
 }
 
@@ -263,23 +267,45 @@ private fun localFileSigningDetails(state: LocalFileSigningState) {
     when (state) {
         is LocalFileSigningState.Review -> LocalSigningPresentation.review(state)
         is LocalFileSigningState.Ready -> {
-            Text(stringResource(R.string.local_signing_ready))
-            Text(stringResource(R.string.wave19_local_signature_filename, "${state.name}.csig"))
-            if (state.retry == LocalSaveRetry.FAILED) Text(stringResource(R.string.ux_w11_02_save_failed))
+            LocalSigningPresentation.message(R.string.local_signing_ready)
+            Text(
+                stringResource(R.string.wave19_local_signature_filename, "${state.name}.csig"),
+                Modifier.fillMaxWidth(),
+            )
+            if (state.retry == LocalSaveRetry.FAILED) LocalSigningPresentation.message(R.string.ux_w11_02_save_failed)
+            if (state.retry != LocalSaveRetry.NONE) LocalSigningPresentation.message(R.string.wave25_local_retry_ready)
         }
         is LocalFileSigningState.Saved -> {
-            Text(stringResource(R.string.local_signing_saved))
-            state.destination?.let { Text(stringResource(R.string.local_signing_name, it.name)) }
+            LocalSigningPresentation.message(R.string.local_signing_saved)
+            state.destination?.let {
+                Text(stringResource(R.string.local_signing_name, it.name), Modifier.fillMaxWidth())
+            }
         }
-        is LocalFileSigningState.Failed -> Text(stringResource(state.reason.messageRes))
+        is LocalFileSigningState.Failed -> LocalSigningPresentation.message(state.reason.messageRes)
         LocalFileSigningState.Loading -> LocalSigningPresentation.busy(R.string.local_signing_loading)
         LocalFileSigningState.Signing -> LocalSigningPresentation.busy(R.string.local_signing_signing)
         LocalFileSigningState.Saving -> LocalSigningPresentation.busy(R.string.local_signing_saving)
-        LocalFileSigningState.Idle -> Text(stringResource(R.string.local_signing_failed))
+        LocalFileSigningState.Idle -> LocalSigningPresentation.message(R.string.local_signing_failed)
     }
 }
 
 internal object LocalSigningPresentation {
+    @Composable
+    fun chooseButton(primary: Boolean, choose: () -> Unit) {
+        val modifier = consentActionModifier(Modifier.testTag("local-signing-choose"))
+        val label = stringResource(R.string.local_signing_choose)
+        if (primary) {
+            Button(onClick = choose, modifier = modifier) { ConsentActionLabel(label) }
+        } else {
+            TextButton(onClick = choose, modifier = modifier) { ConsentActionLabel(label) }
+        }
+    }
+
+    @Composable
+    fun message(message: Int) {
+        Text(stringResource(message), Modifier.fillMaxWidth())
+    }
+
     fun canChoose(state: LocalFileSigningState, pickerPending: Boolean): Boolean =
         !pickerPending && when (state) {
             LocalFileSigningState.Loading, LocalFileSigningState.Signing, LocalFileSigningState.Saving -> false
@@ -288,15 +314,21 @@ internal object LocalSigningPresentation {
 
     @Composable
     fun review(state: LocalFileSigningState.Review) {
-        Text(stringResource(R.string.local_signing_name, state.name), Modifier.testTag("local-signing-name"))
-        Text(stringResource(R.string.signing_certificate, state.certificateOwner))
-        Text(stringResource(R.string.local_signing_scope))
-        Text(stringResource(R.string.signing_document_bytes, state.document.byteCount))
+        Text(
+            stringResource(R.string.local_signing_name, state.name),
+            Modifier.fillMaxWidth().testTag("local-signing-name"),
+        )
+        Text(stringResource(R.string.signing_certificate, state.certificateOwner), Modifier.fillMaxWidth())
+        LocalSigningPresentation.message(R.string.local_signing_scope)
+        Text(stringResource(R.string.signing_document_bytes, state.document.byteCount), Modifier.fillMaxWidth())
         SigningTechnicalDetails(state, "local-signing-details-toggle", "local-signing-details") {
-            Text(stringResource(R.string.signing_document_sha256, state.document.sha256ForDisplay().orEmpty()))
+            Text(
+                stringResource(R.string.signing_document_sha256, state.document.sha256ForDisplay().orEmpty()),
+                Modifier.fillMaxWidth(),
+            )
         }
         state.previewSource?.let {
-            Text(stringResource(R.string.ux_w11_02_pdf_format))
+            LocalSigningPresentation.message(R.string.ux_w11_02_pdf_format)
             pdfPreview(it)
         }
     }
@@ -305,7 +337,8 @@ internal object LocalSigningPresentation {
     fun busy(message: Int) {
         Text(
             stringResource(message),
-            Modifier.testTag("local-signing-busy-status").semantics { liveRegion = LiveRegionMode.Polite },
+            Modifier.fillMaxWidth().testTag("local-signing-busy-status")
+                .semantics { liveRegion = LiveRegionMode.Polite },
         )
         LinearProgressIndicator(modifier = Modifier.fillMaxWidth().testTag("local-signing-progress"))
     }
@@ -317,8 +350,8 @@ private val LocalSigningFailure.messageRes: Int
         LocalSigningFailure.ReadFailed -> R.string.wave16_local_read_failed
         LocalSigningFailure.CertificateUnavailable -> R.string.wave16_local_certificate_unavailable
         LocalSigningFailure.SigningFailed -> R.string.wave16_local_sign_failed
-        LocalSigningFailure.SaveFailed -> R.string.wave16_local_save_failed
-        LocalSigningFailure.Unexpected -> R.string.wave16_local_unexpected
+        LocalSigningFailure.SaveFailed -> R.string.wave25_local_save_restart
+        LocalSigningFailure.Unexpected -> R.string.wave25_local_restart
     }
 
 @Composable
