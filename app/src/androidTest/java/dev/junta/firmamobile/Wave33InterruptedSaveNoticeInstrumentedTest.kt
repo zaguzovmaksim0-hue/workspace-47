@@ -28,6 +28,8 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.height
+import androidx.compose.ui.unit.width
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SdkSuppress
@@ -69,6 +71,7 @@ class Wave33InterruptedSaveNoticeInstrumentedTest {
         val oldConfigLocales = context.resources.configuration.locales
         val oldSize = overrideValue("wm size", "Override size", Regex("[0-9]+x[0-9]+"))
         val oldDensity = overrideValue("wm density", "Override density", Regex("[0-9]+"))
+        var primary: Throwable? = null
         try {
             shell("wm density 160")
             shell("wm size 320x720")
@@ -89,30 +92,45 @@ class Wave33InterruptedSaveNoticeInstrumentedTest {
                     }
                 }
             }
+        } catch (failure: Throwable) {
+            primary = failure
+            throw failure
         } finally {
-            try {
-                locales.applicationLocales = oldLocales
-                assertEquals(oldLocales, locales.applicationLocales)
-            } finally {
-                try {
+            finishCleanup(
+                primary,
+                { locales.applicationLocales = oldLocales },
+                {
                     shell(if (oldScale == "null") "settings delete system font_scale"
                         else "settings put system font_scale $oldScale")
-                } finally {
-                    try {
-                        shell("wm size ${oldSize ?: "reset"}")
-                    } finally {
-                        shell("wm density ${oldDensity ?: "reset"}")
+                },
+                { shell("wm size ${oldSize ?: "reset"}") },
+                { shell("wm density ${oldDensity ?: "reset"}") },
+                { assertEquals(oldLocales, locales.applicationLocales) },
+                {
+                    rule.waitUntil(TIMEOUT) {
+                        val config = context.resources.configuration
+                        config.fontScale == oldConfigScale && config.locales == oldConfigLocales
                     }
-                }
-            }
-            rule.waitUntil(TIMEOUT) {
-                val config = context.resources.configuration
-                config.fontScale == oldConfigScale && config.locales == oldConfigLocales
-            }
-            assertEquals(oldScale, shell("settings get system font_scale").trim())
-            assertEquals(oldSize, overrideValue("wm size", "Override size", Regex("[0-9]+x[0-9]+")))
-            assertEquals(oldDensity, overrideValue("wm density", "Override density", Regex("[0-9]+")))
+                },
+                { assertEquals(oldScale, shell("settings get system font_scale").trim()) },
+                { assertEquals(oldSize, overrideValue("wm size", "Override size", Regex("[0-9]+x[0-9]+"))) },
+                { assertEquals(oldDensity, overrideValue("wm density", "Override density", Regex("[0-9]+"))) },
+            )
         }
+    }
+
+    // Attempt every restore and readback, preserving the original test failure if present.
+    private fun finishCleanup(primary: Throwable?, vararg actions: () -> Unit) {
+        var first = primary
+        for (action in actions) {
+            try {
+                action()
+            } catch (failure: Throwable) {
+                if (first == null) first = failure
+                else if (first !== failure) first.addSuppressed(failure)
+            }
+        }
+        if (primary == null) first?.let { throw it }
     }
 
     private fun exercise(language: String, scale: Float, named: Boolean) {

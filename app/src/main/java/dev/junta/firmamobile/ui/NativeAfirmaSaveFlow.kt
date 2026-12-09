@@ -447,8 +447,8 @@ private fun SaveFinished(pending: NativeAfirmaSaveFlow.Pending) {
 
 @Composable
 private fun SaveSelectedName(name: String?) {
-    Text(if (name == null) stringResource(R.string.afirma_save_selected_name_unavailable)
-        else stringResource(R.string.afirma_save_selected_name, name),
+    Text(AnnotatedString(if (name == null) stringResource(R.string.afirma_save_selected_name_unavailable)
+        else stringResource(R.string.afirma_save_selected_name, name)),
         Modifier.fillMaxWidth())
 }
 
