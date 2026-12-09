@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pdf_preview_jump_open">Ir á páxina</string>
+    <string name="pdf_preview_jump_number">Número de páxina</string>
+    <string name="pdf_preview_jump_invalid">Introduce un número enteiro entre 1 e %1$d.</string>
+    <string name="pdf_preview_jump_go">Ir</string>
+    <string name="pdf_preview_jump_cancel">Cancelar</string>
+</resources>

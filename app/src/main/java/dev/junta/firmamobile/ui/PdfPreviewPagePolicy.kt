@@ -28,6 +28,13 @@ internal data class PdfPreviewPagePolicy private constructor(
         return copy(page = target)
     }
 
+    /** Strict one-based page input; rejection leaves the caller's navigation unchanged. */
+    fun jumpToPage(rawInput: String): PdfPreviewPagePolicy? {
+        val target = rawInput.takeIf { it.isNotEmpty() && it.all { char -> char in '0'..'9' } }
+            ?.toIntOrNull()
+        return if (target != null && target in 1..pageCount) copy(page = target - 1) else null
+    }
+
     fun retry(): PdfPreviewPagePolicy = copy(attempt = attempt + 1)
 
     companion object {
