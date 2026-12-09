@@ -4,4 +4,5 @@
     <string name="wave18_reminder_unreadable">Certificate or reminder information could not be read. The next date cannot be confirmed.</string>
     <string name="wave18_reminder_next_date">Planned next reminder date: %1$s. Android may delay delivery and does not guarantee it.</string>
     <string name="wave18_reminder_no_window">No reminders are pending: the certificate has expired or no reminder windows remain.</string>
+    <string name="wave18_reminder_due_pending">The reminder window is already active. Delivery is pending and Android may delay it or not deliver it.</string>
 </resources>

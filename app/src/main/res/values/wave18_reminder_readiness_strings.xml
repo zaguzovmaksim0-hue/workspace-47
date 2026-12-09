@@ -4,4 +4,5 @@
     <string name="wave18_reminder_unreadable">No se ha podido leer la información del certificado o de los avisos. No se puede confirmar la próxima fecha.</string>
     <string name="wave18_reminder_next_date">Fecha prevista del próximo aviso: %1$s. Android puede retrasar la entrega y no la garantiza.</string>
     <string name="wave18_reminder_no_window">No hay avisos pendientes: el certificado ha caducado o ya no quedan periodos de aviso.</string>
+    <string name="wave18_reminder_due_pending">El periodo de aviso ya está activo. La entrega está pendiente y Android puede retrasarla o no realizarla.</string>
 </resources>

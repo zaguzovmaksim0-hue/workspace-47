@@ -60,6 +60,7 @@ class Wave18ReminderReadinessInstrumentedTest {
                     ReminderReadiness.NoCertificateMetadata,
                     ReminderReadiness.UnreadableMetadata,
                     ReminderReadiness.NextScheduled(LocalDate.parse("2026-11-16")),
+                    ReminderReadiness.DuePending,
                     ReminderReadiness.NoUpcomingWindow,
                 )) {
                     rule.runOnIdle { state.value = state.value.copy(readiness = readiness) }

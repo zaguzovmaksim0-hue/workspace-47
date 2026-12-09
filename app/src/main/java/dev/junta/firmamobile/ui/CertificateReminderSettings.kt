@@ -176,6 +176,7 @@ private fun ReminderStatusCard(state: CertificateReminderSettingsUiState, onTogg
 private fun readinessHint(readiness: ReminderReadiness): String = when (readiness) {
     ReminderReadiness.NoCertificateMetadata -> stringResource(R.string.wave18_reminder_no_metadata)
     ReminderReadiness.UnreadableMetadata -> stringResource(R.string.wave18_reminder_unreadable)
+    ReminderReadiness.DuePending -> stringResource(R.string.wave18_reminder_due_pending)
     ReminderReadiness.NoUpcomingWindow -> stringResource(R.string.wave18_reminder_no_window)
     is ReminderReadiness.NextScheduled -> {
         val locale = LocalConfiguration.current.locales[0]

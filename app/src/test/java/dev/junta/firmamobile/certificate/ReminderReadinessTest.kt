@@ -65,7 +65,7 @@ class ReminderReadinessTest {
         assertTrue(shadowOf(context.getSystemService(AlarmManager::class.java)).scheduledAlarms.isEmpty())
         store.failure = false
         store.reference = original
-        assertEquals(next("2026-10-24"), scheduler.refreshSettings().readiness)
+        assertEquals(ReminderReadiness.DuePending, scheduler.refreshSettings().readiness)
         assertEquals(4, store.reads)
         assertEquals(1, shadowOf(context.getSystemService(AlarmManager::class.java)).scheduledAlarms.size)
     }
@@ -73,7 +73,7 @@ class ReminderReadinessTest {
     @Test
     fun deliveredWindowsAdvanceAndNeverReplay() = runBlocking {
         val first = scheduler()
-        assertEquals(next("2026-10-24"), first.saveSettings(true).readiness)
+        assertEquals(ReminderReadiness.DuePending, first.saveSettings(true).readiness)
         first.refresh(deliver = true)
         assertEquals(next("2026-11-16"), first.refreshSettings().readiness)
         val urgent = scheduler(Instant.parse("2026-11-16T12:00:00Z"))
@@ -86,7 +86,10 @@ class ReminderReadinessTest {
     @Test
     fun dateUsesInjectedZoneAndExpiredCertificateHasNoWindow() = runBlocking {
         assertEquals(next("2026-10-25"), scheduler(zone = ZoneId.of("Europe/Madrid")).saveSettings(true).readiness)
-        assertEquals(next("2026-11-16"), scheduler(Instant.parse("2026-11-17T12:00:00Z")).refreshSettings().readiness)
+        assertEquals(
+            ReminderReadiness.DuePending,
+            scheduler(Instant.parse("2026-11-17T12:00:00Z")).refreshSettings().readiness,
+        )
         assertEquals(
             ReminderReadiness.NoUpcomingWindow,
             scheduler(Instant.parse("2026-11-25T12:00:00Z")).refreshSettings().readiness,
@@ -99,10 +102,32 @@ class ReminderReadinessTest {
         val scheduler = scheduler()
         val blocked = scheduler.saveSettings(true)
         assertTrue(blocked.blocked)
-        assertEquals(next("2026-10-24"), blocked.readiness)
+        assertEquals(ReminderReadiness.DuePending, blocked.readiness)
         assertTrue(shadowOf(context.getSystemService(AlarmManager::class.java)).scheduledAlarms.isEmpty())
         shadowOf(context.getSystemService(NotificationManager::class.java)).setNotificationsEnabled(true)
-        assertEquals(next("2026-10-24"), scheduler.refreshSettings().readiness)
+        assertEquals(ReminderReadiness.DuePending, scheduler.refreshSettings().readiness)
+    }
+
+    @Test
+    fun lateOptInAndExactThresholdAreDueWhileFutureThresholdIsPlanned() = runBlocking {
+        val alarms = shadowOf(context.getSystemService(AlarmManager::class.java))
+        val preferences = context.getSharedPreferences("certificate_expiry_reminders", Context.MODE_PRIVATE)
+        for (date in listOf("2026-10-24", "2026-11-16")) {
+            val threshold = LocalDate.parse(date).atStartOfDay(ZoneOffset.UTC).toInstant()
+            // The seven-day threshold supersedes the thirty-day one starting on its calendar day.
+            for (at in listOf(threshold, threshold.plusSeconds(1), threshold.plusSeconds(86400))) {
+                assertEquals(ReminderReadiness.DuePending, scheduler(at).saveSettings(true).readiness)
+                assertEquals(1, alarms.scheduledAlarms.size)
+                assertEquals(threshold.toEpochMilli(), alarms.scheduledAlarms.single().triggerAtTime)
+                assertTrue(preferences.getStringSet("delivered", emptySet()).orEmpty().isEmpty())
+            }
+        }
+        val beforeFirst = Instant.parse("2026-10-23T23:59:59Z")
+        assertEquals(next("2026-10-24"), scheduler(beforeFirst).saveSettings(true).readiness)
+        val first = scheduler()
+        first.refresh(deliver = true)
+        val beforeUrgent = Instant.parse("2026-11-15T23:59:59Z")
+        assertEquals(next("2026-11-16"), scheduler(beforeUrgent).refreshSettings().readiness)
     }
 
     private fun scheduler(at: Instant = now, zone: ZoneId = ZoneOffset.UTC) =

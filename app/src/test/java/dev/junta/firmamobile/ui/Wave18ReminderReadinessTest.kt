@@ -10,11 +10,14 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.Density
 import dev.junta.firmamobile.R
+import dev.junta.firmamobile.certificate.CertificateExpiryReminder
 import dev.junta.firmamobile.certificate.ReminderReadiness
 import dev.junta.firmamobile.certificate.ReminderSettingsSnapshot
+import dev.junta.firmamobile.certificate.reminderReadiness
 import dev.junta.firmamobile.testing.createComposeRule
 import dev.junta.firmamobile.ui.theme.JuntaFirmaTheme
 import java.time.LocalDate
+import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import kotlinx.coroutines.test.runTest
@@ -63,7 +66,10 @@ class Wave18ReminderReadinessTest {
         RuntimeEnvironment.setFontScale(scale)
         val context = RuntimeEnvironment.getApplication()
         val date = LocalDate.parse("2026-11-16")
-        val planned = ReminderReadiness.NextScheduled(date)
+        val threshold = date.atStartOfDay(ZoneOffset.UTC).toInstant()
+        val reminder = CertificateExpiryReminder(7, threshold)
+        val planned = reminderReadiness(reminder, threshold.minusSeconds(1), ZoneOffset.UTC)
+        val due = reminderReadiness(reminder, threshold.plusSeconds(86400), ZoneOffset.UTC)
         val state = mutableStateOf(CertificateReminderSettingsUiState(enabled = true, isLoaded = true))
         var dismissed = false
         rule.setContent {
@@ -80,12 +86,14 @@ class Wave18ReminderReadinessTest {
             ReminderReadiness.UnreadableMetadata to context.getString(R.string.wave18_reminder_unreadable),
             ReminderReadiness.NoUpcomingWindow to context.getString(R.string.wave18_reminder_no_window),
             planned to context.getString(R.string.wave18_reminder_next_date, formatted),
+            due to context.getString(R.string.wave18_reminder_due_pending),
         )
         for ((readiness, expected) in cases) {
             rule.runOnIdle { state.value = state.value.copy(readiness = readiness) }
             rule.onNodeWithTag("certificate-reminder-readiness").performScrollTo().assertIsDisplayed()
             rule.onNodeWithText(expected).assertExists()
         }
+        rule.onNodeWithText(context.getString(R.string.wave18_reminder_next_date, formatted)).assertDoesNotExist()
         rule.runOnIdle { state.value = state.value.copy(blocked = true) }
         rule.onNodeWithTag("certificate-reminder-readiness").assertDoesNotExist()
         rule.onNodeWithText(context.getString(R.string.certificate_reminder_blocked)).performScrollTo().assertIsDisplayed()

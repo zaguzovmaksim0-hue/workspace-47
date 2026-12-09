@@ -186,7 +186,11 @@ private class ReminderReconciliation(
         val next = summary?.let { CertificateExpiryReminderPolicy.next(it, now, zone, delivered) }
         if (summary == null || !notifications.ensureAvailable()) {
             cancel()
-            readiness = if (summary == null) ReminderReadiness.NoCertificateMetadata else reminderReadiness(next, zone)
+            readiness = if (summary == null) {
+                ReminderReadiness.NoCertificateMetadata
+            } else {
+                reminderReadiness(next, now, zone)
+            }
             return
         }
         if (deliver && next != null && !now.isBefore(next.at)) {
@@ -206,7 +210,7 @@ private class ReminderReconciliation(
     private fun scheduleNext(summary: CertificateSummary, now: Instant, zone: ZoneId, delivered: Set<Int>) {
         val next = CertificateExpiryReminderPolicy.next(summary, now, zone, delivered)
         if (next == null) notifications.cancelAlarm() else notifications.schedule(next.at)
-        readiness = reminderReadiness(next, zone)
+        readiness = reminderReadiness(next, now, zone)
     }
 
     private fun cancel() {
