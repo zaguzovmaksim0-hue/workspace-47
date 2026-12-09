@@ -33,6 +33,8 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import dev.junta.firmamobile.R
 import dev.junta.firmamobile.afirma.servlet.AfirmaDeliveryResult
@@ -312,18 +314,27 @@ private suspend fun writeSavePayload(
 @Composable
 internal fun AfirmaSavePickerNotice(ledger: SavePickerLedger) {
     if (!ledger.interrupted) return
-    AlertDialog(
+    AccessibleConsentDialog(
         onDismissRequest = ledger::dismissInterrupted,
-        title = { Text(stringResource(R.string.document_download_title)) },
+        title = { Text(AnnotatedString(stringResource(R.string.document_download_title)), Modifier.fillMaxWidth()) },
         text = {
-            Column {
-                Text(stringResource(R.string.afirma_save_interrupted))
-                SaveSelectedName(ledger.selectedName)
-            }
+            Text(
+                AnnotatedString(stringResource(R.string.afirma_save_interrupted)),
+                Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
+            )
+            SaveSelectedName(ledger.selectedName)
         },
         confirmButton = {
-            TextButton(onClick = ledger::dismissInterrupted) { Text(stringResource(R.string.close)) }
+            TextButton(
+                onClick = ledger::dismissInterrupted,
+                modifier = consentActionModifier(Modifier.testTag("afirma-save-interrupted-close")),
+            ) {
+                Text(AnnotatedString(stringResource(R.string.close)),
+                    modifier = if (compactConsentLayout()) Modifier.fillMaxWidth() else Modifier,
+                    textAlign = TextAlign.Center, softWrap = true)
+            }
         },
+        dismissButton = {},
     )
 }
 
