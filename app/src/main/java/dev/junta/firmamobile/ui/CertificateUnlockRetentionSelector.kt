@@ -5,12 +5,12 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -38,6 +38,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.junta.firmamobile.R
 import dev.junta.firmamobile.certificate.CertificateUnlockRetention
@@ -49,7 +50,7 @@ import kotlin.math.roundToInt
 private const val RETENTION_DISABLED_ALPHA = 0.5f
 private const val RETENTION_STACK_FONT_SCALE = 1.3f
 private const val THUMB_DAMPING = 0.78f
-private val MinRetentionTrackWidth = 280.dp
+private val MinRetentionTrackWidth = 288.dp
 private val TrackShape = RoundedCornerShape(15.dp)
 private val ThumbShape = RoundedCornerShape(11.dp)
 
@@ -73,17 +74,20 @@ internal fun CertificateUnlockRetentionSelector(
     Column(modifier = Modifier.fillMaxWidth().alpha(if (enabled) 1f else RETENTION_DISABLED_ALPHA)) {
         Text(
             text = stringResource(R.string.certificate_retention_label, stringResource(selected.labelResource())),
+            modifier = Modifier.fillMaxWidth(),
             color = JuntaInk,
             style = MaterialTheme.typography.titleSmall,
         )
         Text(
             text = stringResource(R.string.wave12_cert_life_retention),
+            modifier = Modifier.fillMaxWidth(),
             color = JuntaMutedInk,
             style = MaterialTheme.typography.bodySmall,
         )
         Spacer(modifier = Modifier.height(8.dp))
         BoxWithConstraints(Modifier.fillMaxWidth()) {
-            if (LocalDensity.current.fontScale >= RETENTION_STACK_FONT_SCALE || maxWidth < MinRetentionTrackWidth) {
+            val availableWidth = maxWidth
+            if (useRetentionRadioList(availableWidth, LocalDensity.current.fontScale)) {
                 RetentionRadioList(selected, enabled, pick)
             } else {
                 RetentionTrack(selected, enabled, pick)
@@ -91,6 +95,10 @@ internal fun CertificateUnlockRetentionSelector(
         }
     }
 }
+
+/** Allow for the scaled width of each label before offering the three-across track. */
+internal fun useRetentionRadioList(width: Dp, fontScale: Float): Boolean =
+    fontScale >= RETENTION_STACK_FONT_SCALE || width < MinRetentionTrackWidth * fontScale.coerceAtLeast(1f)
 
 @Composable
 private fun RetentionTrack(
@@ -107,14 +115,14 @@ private fun RetentionTrack(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(56.dp)
+            .heightIn(min = 56.dp)
             .firmaBodyRecess(TrackShape, depth = 3.dp)
             .padding(4.dp)
             .selectableGroup()
             .testTag("certificate-retention-menu"),
     ) {
         RetentionThumb(position = position, cells = choices.size, enabled = enabled)
-        Row(modifier = Modifier.fillMaxSize()) {
+        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             choices.forEach { option ->
                 RetentionPosition(option, chosen = option == selected, enabled = enabled) { onSelected(option) }
             }
@@ -131,10 +139,10 @@ private fun CertificateUnlockRetention.labelResource(): Int = when (this) {
 /** The light thumb, one cell wide, slid to [position] (in cells) along the track. */
 @Suppress("FunctionNaming")
 @Composable
-private fun RetentionThumb(position: Float, cells: Int, enabled: Boolean) {
+private fun BoxScope.RetentionThumb(position: Float, cells: Int, enabled: Boolean) {
     Box(
         modifier = Modifier
-            .fillMaxSize()
+            .matchParentSize()
             .layout { measurable, constraints ->
                 val cell = constraints.maxWidth / cells
                 val thumb = measurable.measure(Constraints.fixed(cell, constraints.maxHeight))
@@ -167,7 +175,7 @@ private fun RowScope.RetentionPosition(
     Box(
         modifier = Modifier
             .weight(1f)
-            .fillMaxHeight()
+            .heightIn(min = 48.dp)
             .selectable(
                 selected = chosen,
                 enabled = enabled,
@@ -181,6 +189,7 @@ private fun RowScope.RetentionPosition(
     ) {
         Text(
             text = stringResource(option.labelResource()),
+            modifier = Modifier.fillMaxWidth(),
             color = if (chosen) Firma.keyLightInk else JuntaInk,
             style = MaterialTheme.typography.labelLarge,
             fontWeight = if (chosen) FontWeight.Medium else FontWeight.Normal,
@@ -212,7 +221,7 @@ private fun RetentionRadioList(
                 RadioButton(selected = chosen, onClick = null, enabled = enabled)
                 Text(
                     text = stringResource(option.labelResource()),
-                    modifier = Modifier.weight(1f).padding(start = 12.dp),
+                    modifier = Modifier.weight(1f).padding(start = 12.dp).fillMaxWidth(),
                     style = MaterialTheme.typography.labelLarge,
                 )
             }
