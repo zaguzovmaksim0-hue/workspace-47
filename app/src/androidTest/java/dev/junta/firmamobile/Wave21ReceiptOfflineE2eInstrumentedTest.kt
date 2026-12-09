@@ -9,6 +9,7 @@ import android.graphics.Paint
 import android.graphics.pdf.PdfDocument
 import android.graphics.pdf.PdfRenderer
 import android.net.Uri
+import android.os.Bundle
 import android.os.Environment
 import android.provider.MediaStore
 import android.provider.OpenableColumns
@@ -91,15 +92,8 @@ class Wave21ReceiptOfflineE2eInstrumentedTest {
             // Every fixture uses its own URI. Never delete existing documents.
             val actions = listOf<() -> Unit>(
                 { offered.get()?.let(DocumentDownloadActivity::revoke) },
-                { destination.get()?.let { assertEquals(1, context.contentResolver.delete(it, null, null)) } },
-                {
-                    val remaining = directory.listFiles().orEmpty().filter {
-                        it !in before && it.name.startsWith("document-") && it.name.endsWith(".part")
-                    }
-                    // Activity / WebView should have released every stage. Clean even on failure.
-                    remaining.forEach { check(it.delete()) { "Cannot remove staged fixture" } }
-                    assertTrue("Leaked staged receipt: $remaining", remaining.isEmpty())
-                },
+                { destination.get()?.let(::deleteDestination) },
+                { cleanupStagedFiles(directory, before) },
             )
             cleanupAll(actions)
         }) {
@@ -245,6 +239,44 @@ class Wave21ReceiptOfflineE2eInstrumentedTest {
             assertEquals(setOf(Intent.CATEGORY_OPENABLE), request.categories)
             assertEquals(name, request.getStringExtra(Intent.EXTRA_TITLE))
         }
+    }
+
+    private fun deleteDestination(uri: Uri) {
+        val resolver = context.contentResolver
+        when (val deleted = resolver.delete(uri, null, null)) {
+            1 -> Unit
+            0 -> {
+                val args = Bundle().apply {
+                    putInt(MediaStore.QUERY_ARG_MATCH_PENDING, MediaStore.MATCH_INCLUDE)
+                }
+                checkNotNull(resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), args, null)) {
+                    "Cannot verify absence of destination: $uri"
+                }.use { cursor ->
+                    assertEquals("Destination still present: $uri", 0, cursor.count)
+                }
+            }
+            else -> error("Unexpected delete count $deleted for $uri")
+        }
+    }
+
+    private fun cleanupStagedFiles(directory: File, before: Set<File>) {
+        fun stagedFiles(): List<File> = directory.listFiles().orEmpty().filter {
+            it !in before && it.name.startsWith("document-") && it.name.endsWith(".part")
+        }
+
+        val remaining = stagedFiles()
+        // Try every file, then re-scan even if individual deletions failed.
+        val deletions = remaining.map { file ->
+            { check(file.delete() || !file.exists()) { "Cannot remove staged fixture: $file" } }
+        }
+        cleanupAll(deletions + listOf<() -> Unit>(
+            {
+                val leaked = stagedFiles()
+                assertTrue("Staged receipt remains after cleanup: $leaked", leaked.isEmpty())
+            },
+            // Preserve the original E2E assertion: emergency cleanup must not hide a leak.
+            { assertTrue("Leaked staged receipt: $remaining", remaining.isEmpty()) },
+        ))
     }
 
     private fun createDestination(name: String): Uri {
