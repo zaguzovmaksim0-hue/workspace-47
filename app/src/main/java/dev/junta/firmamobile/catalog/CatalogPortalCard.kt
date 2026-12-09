@@ -138,6 +138,7 @@ private fun CatalogPortalOpenSurface(
 @Suppress("FunctionNaming")
 @Composable
 private fun CatalogPortalTexts(portal: PortalCatalogItem, ink: Color, modifier: Modifier = Modifier) {
+    val expandedText = catalogUsesWrappedLayout()
     Column(modifier = modifier) {
         Text(
             text = portal.displayName,
@@ -145,8 +146,8 @@ private fun CatalogPortalTexts(portal: PortalCatalogItem, ink: Color, modifier: 
             style = MaterialTheme.typography.titleMedium,
             fontSize = 15.sp,
             lineHeight = 20.sp,
-            maxLines = 3,
-            overflow = TextOverflow.Ellipsis,
+            maxLines = if (expandedText) Int.MAX_VALUE else 3,
+            overflow = if (expandedText) TextOverflow.Clip else TextOverflow.Ellipsis,
         )
         Spacer(modifier = Modifier.height(2.dp))
         Text(
@@ -155,8 +156,8 @@ private fun CatalogPortalTexts(portal: PortalCatalogItem, ink: Color, modifier: 
             style = MaterialTheme.typography.bodyMedium,
             fontSize = 13.5.sp,
             lineHeight = 18.sp,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
+            maxLines = if (expandedText) Int.MAX_VALUE else 2,
+            overflow = if (expandedText) TextOverflow.Clip else TextOverflow.Ellipsis,
         )
         portal.destinationUrl.host?.let { host ->
             Spacer(modifier = Modifier.height(4.dp))
@@ -285,7 +286,7 @@ private fun CatalogPortalVerifiedLine(portal: PortalCatalogItem) {
             color = JuntaMutedInk,
             style = MaterialTheme.typography.bodySmall,
             fontSize = 12.5.sp,
-            maxLines = 1,
+            maxLines = if (catalogUsesWrappedLayout()) Int.MAX_VALUE else 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.testTag("catalog-verified-on-${portal.portalId.value}"),
         )
