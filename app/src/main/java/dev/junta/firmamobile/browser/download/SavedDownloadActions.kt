@@ -37,7 +37,7 @@ internal class SavedDownloadActions private constructor(
         private const val FALLBACK = "application/octet-stream"
         private const val MAX_MIME_LENGTH = 127
         private const val MAX_DISPLAY_NAME = 512
-        private val mediaType = Regex("[a-z0-9!#$&^_.+-]+/[a-z0-9!#$&^_.+-]+")
+        private val mediaType = Regex("[a-z0-9][a-z0-9!#$&^_.+-]*/[a-z0-9][a-z0-9!#$&^_.+-]*")
 
         fun isDocumentUri(uri: Uri): Boolean =
             uri.scheme == ContentResolver.SCHEME_CONTENT && !uri.authority.isNullOrBlank() && !uri.path.isNullOrBlank()
@@ -57,12 +57,22 @@ internal class SavedDownloadActions private constructor(
         fun confirmed(uri: Uri, name: String?, type: String?, bytes: Long): SavedDownloadActions? {
             if (!isDocumentUri(uri) || bytes !in 0..DocumentDownloadPlan.MAX_BYTES) return null
             val concrete = type?.takeIf { it.length <= MAX_MIME_LENGTH && it.none(Char::isISOControl) }
-                ?.trim()?.lowercase(Locale.ROOT)?.takeIf(mediaType::matches) ?: FALLBACK
+                ?.trim()?.lowercase(Locale.ROOT)?.takeIf { mediaType.matches(it) && it != FALLBACK }
             // A provider display name is a label, not a suggested path to rewrite.
             val displayName = name?.takeIf {
                 it.isNotBlank() && it.length <= MAX_DISPLAY_NAME && it.none(::unsafeLabel)
             }
-            return SavedDownloadActions(uri, displayName, bytes, concrete)
+            return SavedDownloadActions(uri, displayName, bytes, concrete ?: viewerHint(displayName))
+        }
+
+        // PDF receipts are the only inferred viewer type. The provider label is never a path,
+        // and the hint neither verifies the file contents nor changes the saved document.
+        private fun viewerHint(name: String?): String {
+            if (name == null || name != name.trim() || '/' in name || '\\' in name) return FALLBACK
+            val parts = name.split('.')
+            return if (parts.size >= 2 && parts.all { it.isNotBlank() } &&
+                parts.last().equals("pdf", ignoreCase = true)
+            ) "application/pdf" else FALLBACK
         }
 
         private val hiddenCategories = setOf(CharCategory.FORMAT, CharCategory.LINE_SEPARATOR,
