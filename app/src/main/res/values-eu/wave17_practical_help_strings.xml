@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave17_help_link">Laguntza praktikoa</string>
+    <string name="wave17_help_close">Itxi</string>
+    <string name="wave17_help_identify_title">Identifikatu edo sinatu</string>
+    <string name="wave17_help_identify_body">Atari batek ziurtagiriarekin identifikatzeko eskatzen dizunean, nor zaren egiaztatzen du sarbidea emateko. Sinatzeko eskatzen badizu, berrikusi dokumentua edo izapidea sinadura baimendu aurretik. Ziurtagiriarekin sartzeak ez du esan nahi eskaera aurkeztu duzunik.</string>
+    <string name="wave17_help_autofirma_title">AutoFirma eta atarira itzultzea</string>
+    <string name="wave17_help_autofirma_body">Atariak AutoFirma bidezko sinadura hasten badu, berrikusi eskaera onartu aurretik. Amaitzean, itzuli atarira eta egiaztatu izapidea osatu den. Sinadura zuzena izateak ez du berez bermatzen eskaera erregistratu denik.</string>
+    <string name="wave17_help_receipts_title">Gordetako egiaztagiriak aurkitzea</string>
+    <string name="wave17_help_receipts_body">Androiden fitxategi-hautatzailearekin PDF edo egiaztagiri bat gordetzean, izena eta kokalekua aukeratzen dituzu. Bilatu karpeta horretan Fitxategiak aplikazioarekin; Deskargak karpetan egon daiteke, hura aukeratu baduzu. Gorde erregistroaren egiaztagiria, data eta sarrera-zenbakiarekin, jasota badaude.</string>
+    <string name="wave17_help_offline_title">Konexiorik gabeko egiaztapena</string>
+    <string name="wave17_help_offline_body">Tokiko egiaztapenak sinadura bateragarri baten osotasuna egiazta dezake eta ziurtagiriaren informazioa erakutsi. Konexiorik gabe ezin du baliogabetze-egoera edo indarreko zerrenda ofizialen araberako konfiantza baieztatu. Baieztapen hori behar baduzu, jo zerbitzu ofizial batera.</string>
+    <string name="wave17_help_disclaimer">Firma Mobile tokiko tresna bat da, ez erakunde publiko bat. Bateragarritasuna eta onarpena atariaren eta izapidearen araberakoak dira.</string>
+</resources>

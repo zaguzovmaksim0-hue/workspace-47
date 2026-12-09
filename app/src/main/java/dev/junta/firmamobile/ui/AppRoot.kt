@@ -799,10 +799,10 @@ private fun HomeFooter(state: CertificateUiState, onLegalInformation: () -> Unit
                 lineHeight = 18.sp,
             )
             Spacer(modifier = Modifier.width(16.dp))
-            Column(horizontalAlignment = Alignment.End) {
+            Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.End) {
                 Box(
                     modifier = Modifier
-                        .heightIn(min = 44.dp)
+                        .heightIn(min = 48.dp)
                         .clickable(role = Role.Button, onClick = onLegalInformation)
                         .padding(start = 8.dp)
                         .testTag("open-legal-information"),
@@ -815,6 +815,7 @@ private fun HomeFooter(state: CertificateUiState, onLegalInformation: () -> Unit
                         fontSize = 14.sp,
                     )
                 }
+                Wave17PracticalHelpLink()
                 Text(
                     text = "v$version",
                     color = JuntaMutedInk,

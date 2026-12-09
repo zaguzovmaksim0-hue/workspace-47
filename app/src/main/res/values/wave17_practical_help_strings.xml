@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave17_help_link">Ayuda práctica</string>
+    <string name="wave17_help_close">Cerrar</string>
+    <string name="wave17_help_identify_title">Identificarse o firmar</string>
+    <string name="wave17_help_identify_body">Cuando una sede te pide identificarte con el certificado, comprueba quién eres para darte acceso. Si te pide firmar, revisa el documento o trámite antes de autorizar la firma. Entrar con el certificado no significa que hayas presentado una solicitud.</string>
+    <string name="wave17_help_autofirma_title">AutoFirma y vuelta a la sede</string>
+    <string name="wave17_help_autofirma_body">Si la sede inicia una firma con AutoFirma, revisa la petición antes de aceptarla. Al terminar, vuelve a la sede y comprueba si el trámite se ha completado. Una firma correcta no garantiza por sí sola que la solicitud se haya registrado.</string>
+    <string name="wave17_help_receipts_title">Encontrar justificantes guardados</string>
+    <string name="wave17_help_receipts_body">Al guardar un PDF o justificante con el selector de archivos de Android, eliges su nombre y ubicación. Búscalo en esa carpeta con la aplicación Archivos; puede estar en Descargas si elegiste esa carpeta. Conserva el justificante de registro con su fecha y número de entrada, si los incluye.</string>
+    <string name="wave17_help_offline_title">Verificación sin conexión</string>
+    <string name="wave17_help_offline_body">La comprobación local puede verificar la integridad de una firma compatible y mostrar información del certificado. Sin conexión no confirma su revocación ni su confianza según las listas oficiales vigentes. Si necesitas esa confirmación, consulta un servicio oficial.</string>
+    <string name="wave17_help_disclaimer">Firma Mobile es una herramienta local, no un organismo público. La compatibilidad y la aceptación dependen de cada sede y trámite.</string>
+</resources>
