@@ -1,9 +1,12 @@
 package dev.junta.firmamobile
 
 import android.content.res.Configuration
+import android.graphics.Rect
 import android.net.Uri
 import android.os.ParcelFileDescriptor
 import android.view.KeyEvent
+import android.view.WindowInsets
+import android.view.inspector.WindowInspector
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Column
@@ -235,8 +238,7 @@ class Wave20CertificateRemovalInstrumentedTest {
                 visible.value = true
             }
             confirmButton.assertIsDisplayed()
-            // A tap in the side margin of the platform dialog window, away from system bars.
-            shell("input tap 2 360")
+            tapOutsideDialog(scenario)
             confirmButton.assertDoesNotExist()
             rule.runOnIdle {
                 assertEquals(0, confirmed)
@@ -256,6 +258,58 @@ class Wave20CertificateRemovalInstrumentedTest {
             confirmButton.assertIsNotEnabled()
             cancelButton.assertIsNotEnabled()
         }
+    }
+
+    private fun tapOutsideDialog(scenario: ActivityScenario<ComponentActivity>) {
+        rule.waitForIdle()
+        var settled: Pair<Rect, Rect>? = null
+        rule.waitUntil(timeoutMillis = TIMEOUT) {
+            var snapshot: Pair<Rect, Rect>? = null
+            scenario.onActivity { snapshot = focusedDialogGeometry(it) }
+            // Require two consecutive identical, laid-out and focused window snapshots.
+            val stable = snapshot != null && snapshot == settled
+            settled = snapshot
+            stable
+        }
+        val (dialog, safe) = checkNotNull(settled)
+        val margins = listOf(
+            Rect(safe.left, safe.top, safe.right, minOf(safe.bottom, dialog.top)),
+            Rect(safe.left, maxOf(safe.top, dialog.bottom + 1), safe.right, safe.bottom),
+            Rect(safe.left, safe.top, minOf(safe.right, dialog.left), safe.bottom),
+            Rect(maxOf(safe.left, dialog.right + 1), safe.top, safe.right, safe.bottom),
+        )
+        val margin = checkNotNull(margins.filterNot { it.isEmpty }.maxByOrNull { it.width() * it.height() }) {
+            "No safe outside-tap margin: dialog=$dialog, safe=$safe"
+        }
+        val x = margin.centerX()
+        val y = margin.centerY()
+        assertTrue("Tap ($x, $y) must be inside safe screen bounds $safe", safe.contains(x, y))
+        assertTrue("Tap ($x, $y) must be strictly outside dialog $dialog",
+            x < dialog.left || x > dialog.right || y < dialog.top || y > dialog.bottom)
+        shell("input tap $x $y")
+    }
+
+    private fun focusedDialogGeometry(activity: ComponentActivity): Pair<Rect, Rect>? {
+        // WindowInspector exposes actual process window roots, including the separate dialog decor.
+        val root = WindowInspector.getGlobalWindowViews().singleOrNull {
+            it !== activity.window.decorView && it.hasWindowFocus() && it.isShown
+        } ?: return null
+        if (!root.isLaidOut || root.isLayoutRequested || root.width <= 0 || root.height <= 0) return null
+        val location = IntArray(2)
+        root.getLocationOnScreen(location)
+        val (left, top) = location
+        val dialog = Rect(left, top, left + root.width, top + root.height)
+
+        val metrics = activity.windowManager.currentWindowMetrics
+        val safe = Rect(metrics.bounds)
+        val insets = metrics.windowInsets.getInsetsIgnoringVisibility(
+            WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout() or
+                WindowInsets.Type.systemGestures() or WindowInsets.Type.tappableElement(),
+        )
+        safe.set(safe.left + insets.left, safe.top + insets.top,
+            safe.right - insets.right, safe.bottom - insets.bottom)
+        safe.inset(1, 1)
+        return if (safe.isEmpty) null else dialog to safe
     }
 
     private fun assertStackedActions(delete: String, cancel: String) {
