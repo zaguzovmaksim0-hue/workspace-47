@@ -1,14 +1,23 @@
 package dev.junta.firmamobile
 
+import android.app.Activity
+import android.content.ContentValues
+import android.content.Context
+import android.content.Intent
 import android.content.res.Resources
+import android.net.Uri
+import android.provider.MediaStore
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.activity.compose.setContent
+import androidx.activity.result.ActivityResultRegistry
+import androidx.activity.result.ActivityResultRegistryOwner
+import androidx.activity.result.contract.ActivityResultContract
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertIsDisplayed
@@ -25,8 +34,9 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.Density
-import androidx.lifecycle.lifecycleScope
+import androidx.core.app.ActivityOptionsCompat
 import androidx.test.core.app.ActivityScenario
+import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SdkSuppress
 import dev.junta.firmamobile.afirma.servlet.NativePadesEngine
@@ -38,19 +48,8 @@ import dev.junta.firmamobile.history.OperationJournalJson
 import dev.junta.firmamobile.history.OperationKind
 import dev.junta.firmamobile.signing.LocalSignatureResult
 import dev.junta.firmamobile.signing.SigningAlgorithm
-import dev.junta.firmamobile.ui.history.JournalExportDestination
-import dev.junta.firmamobile.ui.history.JournalExportStatus
-import dev.junta.firmamobile.ui.history.VerificationJournalController
-import dev.junta.firmamobile.ui.history.verificationJournalDialog
-import dev.junta.firmamobile.ui.history.verificationJournalEntry
-import dev.junta.firmamobile.ui.offlineverification.OfflineDocumentSource
-import dev.junta.firmamobile.ui.offlineverification.OfflineInputKind
-import dev.junta.firmamobile.ui.offlineverification.OfflineOpenedDocument
-import dev.junta.firmamobile.ui.offlineverification.OfflineVerificationController
-import dev.junta.firmamobile.ui.offlineverification.OfflineVerificationDialog
-import dev.junta.firmamobile.ui.offlineverification.OfflineVerificationEntry
-import dev.junta.firmamobile.ui.offlineverification.OfflineVerificationOutcome
-import java.io.ByteArrayOutputStream
+import dev.junta.firmamobile.ui.history.JOURNAL_EXPORT_FILENAME
+import dev.junta.firmamobile.ui.history.verificationJournalHome
 import java.io.Closeable
 import java.math.BigInteger
 import java.security.KeyPairGenerator
@@ -58,6 +57,7 @@ import java.time.Clock
 import java.time.Instant
 import java.time.ZoneOffset
 import java.util.Date
+import java.util.UUID
 import org.bouncycastle.asn1.x500.X500Name
 import org.bouncycastle.cert.jcajce.JcaX509CertificateConverter
 import org.bouncycastle.cert.jcajce.JcaX509v3CertificateBuilder
@@ -93,28 +93,26 @@ class Wave20PdfJournalE2eTest {
             withSession(listOf(null, unsigned, null), 1f) { fixture ->
                 openVerification()
                 offline("verify").assertIsNotEnabled()
-                pickPdf()
+                pickPdf(fixture)
                 offline("verify").assertIsNotEnabled()
                 offline("result").assertDoesNotExist()
                 assertTrue(fixture.journal.snapshot().entries.isEmpty())
 
-                pickPdf()
+                pickPdf(fixture)
                 offline("result").assertDoesNotExist()
                 assertTrue(fixture.journal.snapshot().entries.isEmpty())
                 clickDisplayed("offline-verification-verify")
                 awaitResult(fixture.resources, R.string.signature_verification_invalid)
-                rule.runOnIdle {
-                    val state = fixture.verifier.state.value
-                    assertEquals(OfflineVerificationOutcome.INVALID, state.outcome)
-                    assertEquals(0, state.verifiedSigners)
-                    assertFalse(state.document?.signatures.orEmpty().any { it.verified })
-                }
+                rule.onNodeWithText(
+                    fixture.resources.getString(R.string.offline_verification_pdf_signer_count, 0, 0),
+                ).performScrollTo().assertIsDisplayed()
+                offline("signer-1").assertDoesNotExist()
                 val failed = fixture.journal.snapshot().entries.single()
                 assertEquals(OperationKind.VERIFY, failed.kind)
                 assertEquals(LocalOutcome.FAILED, failed.outcome)
 
                 // Cancelling a replacement selection must preserve the existing verdict and journal.
-                pickPdf()
+                pickPdf(fixture)
                 offline("result").assertTextEquals(
                     fixture.resources.getString(R.string.signature_verification_invalid),
                 )
@@ -133,7 +131,7 @@ class Wave20PdfJournalE2eTest {
             withSession(listOf(pdf), fontScale) { fixture ->
                 openVerification()
                 offline("verify").assertIsNotEnabled()
-                pickPdf()
+                pickPdf(fixture)
                 offline("result").assertDoesNotExist()
                 assertTrue(fixture.journal.snapshot().entries.isEmpty())
                 clickDisplayed("offline-verification-verify")
@@ -142,14 +140,11 @@ class Wave20PdfJournalE2eTest {
                 rule.onNodeWithText(
                     fixture.resources.getString(R.string.offline_verification_pdf_signer_count, 1, 1),
                 ).performScrollTo().assertIsDisplayed()
-                rule.runOnIdle {
-                    val state = fixture.verifier.state.value
-                    assertEquals(OfflineVerificationOutcome.VERIFIED, state.outcome)
-                    assertEquals(1, state.verifiedSigners)
-                    val document = checkNotNull(state.document)
-                    assertTrue(document.signatures.single().verified)
-                    assertFalse(document.unsignedChanges)
-                }
+                offline("signer-1").performScrollTo().assertIsDisplayed()
+                offline("signer-2").assertDoesNotExist()
+                rule.onNodeWithText(
+                    fixture.resources.getString(R.string.signature_verification_unsigned_changes),
+                ).assertDoesNotExist()
                 closeVerification()
                 openJournal()
                 assertJournalRow(fixture, LocalOutcome.COMPLETED)
@@ -164,30 +159,40 @@ class Wave20PdfJournalE2eTest {
     private fun exportSnapshot(fixture: Session) {
         val snapshot = fixture.journal.snapshot()
         val entry = snapshot.entries.single()
-        // The real dialog wires Export to SAF; check its reachability, then inject the
-        // picker result synchronously at the controller boundary (no external Activity).
-        journal("export").performScrollTo().assertIsDisplayed().assertIsEnabled()
-        ByteArrayOutputStream().use { destination ->
-            rule.runOnIdle {
-                assertEquals(snapshot.entries, fixture.exporter.state.value.snapshot.entries)
-                val ticket = checkNotNull(fixture.exporter.beginExport())
-                fixture.exporter.exportTo(ticket, JournalExportDestination { destination })
-            }
-            awaitTag("verification-journal-export-status")
-            rule.waitUntil(timeoutMillis = TIMEOUT_MS) {
-                fixture.exporter.state.value.exportStatus == JournalExportStatus.EXPORTED
-            }
-            journal("export-status").performScrollTo().assertIsDisplayed().assertTextEquals(
-                fixture.resources.getString(R.string.verification_journal_exported),
-            )
-            val actual = destination.toByteArray()
-            assertArrayEquals(OperationJournalJson.toUtf8(snapshot), actual)
-            // Independent wire-format oracle, including exact outcome, sequence and timestamp.
-            val expected = "{\"schemaVersion\":1,\"entries\":[{\"sequence\":${entry.sequence}," +
-                "\"occurredAt\":\"${entry.occurredAt}\",\"kind\":\"VERIFY\",\"outcome\":\"COMPLETED\"}]}\n"
-            assertArrayEquals(expected.toByteArray(Charsets.UTF_8), actual)
-            assertEquals(snapshot.entries, fixture.journal.snapshot().entries)
+        // A real click must create the ticket and launch the production CreateDocument picker.
+        // Hold the result until CHOOSING is observable; only the picker Activity is replaced.
+        assertEquals(null, fixture.registry.pending)
+        val destination = fixture.newDocument("json", "application/json", byteArrayOf())
+        journal("export").performScrollTo().assertIsDisplayed().assertIsEnabled().performClick()
+        rule.waitUntil(timeoutMillis = TIMEOUT_MS) { fixture.registry.pending != null }
+        journal("export-status").performScrollTo().assertIsDisplayed().assertTextEquals(
+            fixture.resources.getString(R.string.verification_journal_choosing),
+        )
+        journal("export").performScrollTo().assertIsNotEnabled()
+        assertArrayEquals(byteArrayOf(), fixture.readDocument(destination))
+        rule.runOnIdle {
+            val launch = checkNotNull(fixture.registry.pending)
+            assertEquals(Intent.ACTION_CREATE_DOCUMENT, launch.intent.action)
+            assertEquals("application/json", launch.intent.type)
+            assertEquals(JOURNAL_EXPORT_FILENAME, launch.intent.getStringExtra(Intent.EXTRA_TITLE))
+            fixture.registry.deliver(destination)
         }
+        rule.waitUntil(timeoutMillis = TIMEOUT_MS) {
+            rule.onAllNodes(
+                hasTestTag("verification-journal-export-status") and
+                    hasText(fixture.resources.getString(R.string.verification_journal_exported)),
+            ).fetchSemanticsNodes().isNotEmpty()
+        }
+        journal("export-status").performScrollTo().assertIsDisplayed().assertTextEquals(
+            fixture.resources.getString(R.string.verification_journal_exported),
+        )
+        val actual = fixture.readDocument(destination)
+        assertArrayEquals(OperationJournalJson.toUtf8(snapshot), actual)
+        // Independent wire-format oracle, including exact outcome, sequence and timestamp.
+        val expected = "{\"schemaVersion\":1,\"entries\":[{\"sequence\":${entry.sequence}," +
+            "\"occurredAt\":\"${entry.occurredAt}\",\"kind\":\"VERIFY\",\"outcome\":\"COMPLETED\"}]}\n"
+        assertArrayEquals(expected.toByteArray(Charsets.UTF_8), actual)
+        assertEquals(snapshot.entries, fixture.journal.snapshot().entries)
     }
 
     private fun assertJournalRow(fixture: Session, outcome: LocalOutcome) {
@@ -222,8 +227,14 @@ class Wave20PdfJournalE2eTest {
         offline("dialog").assertExists()
     }
 
-    private fun pickPdf() {
+    private fun pickPdf(fixture: Session) {
+        assertEquals(null, fixture.registry.pending)
         offline("pick-cms").performScrollTo().assertIsDisplayed().performClick()
+        rule.waitUntil(timeoutMillis = TIMEOUT_MS) { fixture.registry.pending != null }
+        rule.runOnIdle {
+            assertEquals(Intent.ACTION_OPEN_DOCUMENT, checkNotNull(fixture.registry.pending).intent.action)
+            fixture.registry.deliver(fixture.responses.next())
+        }
     }
 
     private fun closeVerification() {
@@ -244,67 +255,98 @@ class Wave20PdfJournalE2eTest {
     private fun journal(suffix: String) = rule.onNodeWithTag("verification-journal-$suffix")
 
     private fun withSession(picks: List<MemoryPdf?>, fontScale: Float, block: (Session) -> Unit) {
-        ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
-            lateinit var fixture: Session
-            scenario.onActivity { activity ->
-                fixture = Session(activity, picks, fontScale)
+        Session(ApplicationProvider.getApplicationContext<Context>()).use { fixture ->
+            fixture.responses = picks.map { pdf ->
+                pdf?.let { fixture.newDocument("pdf", "application/pdf", it.bytes) }
+            }.iterator()
+            ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
+                scenario.onActivity { activity -> fixture.render(activity, fontScale) }
+                block(fixture)
+                rule.runOnIdle { assertEquals(null, fixture.registry.pending) }
+                assertFalse(fixture.responses.hasNext())
             }
-            block(fixture)
         }
     }
 
-    private class Session(activity: ComponentActivity, picks: List<MemoryPdf?>, fontScale: Float) {
-        val resources: Resources = activity.resources
+    private class Session(context: Context) : Closeable {
+        lateinit var resources: Resources
+            private set
         val journal = InMemoryOperationJournal()
-        lateinit var verifier: OfflineVerificationController
-            private set
-        lateinit var exporter: VerificationJournalController
-            private set
+        val registry = CapturingRegistry(context)
+        lateinit var responses: Iterator<Uri?>
+        private val resolver = context.contentResolver
+        private val documents = mutableListOf<Uri>()
 
-        init {
-            val scope = activity.lifecycleScope
-            val responses = picks.iterator()
-            val verificationVisible = mutableStateOf(false)
-            val journalVisible = mutableStateOf(false)
+        // API 36 permits app-owned pending Downloads entries without storage permission.
+        // Synthetic fixtures only: no external picker UI and no shared/published documents.
+        fun newDocument(extension: String, mime: String, bytes: ByteArray): Uri {
+            val values = ContentValues().apply {
+                put(MediaStore.MediaColumns.DISPLAY_NAME, "wave20-${UUID.randomUUID()}.$extension")
+                put(MediaStore.MediaColumns.MIME_TYPE, mime)
+                put(MediaStore.MediaColumns.IS_PENDING, 1)
+            }
+            val collection = MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+            val uri = checkNotNull(resolver.insert(collection, values))
+            documents.add(uri)
+            checkNotNull(resolver.openOutputStream(uri, "w")).use { it.write(bytes) }
+            return uri
+        }
+
+        fun readDocument(uri: Uri): ByteArray = checkNotNull(resolver.openInputStream(uri)).use { it.readBytes() }
+
+        fun render(activity: ComponentActivity, fontScale: Float) {
+            resources = activity.resources
             activity.setContent {
                 val density = LocalDensity.current
-                CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale)) {
+                CompositionLocalProvider(
+                    LocalDensity provides Density(density.density, fontScale),
+                    LocalActivityResultRegistryOwner provides registry.owner,
+                ) {
                     MaterialTheme {
                         Column(Modifier.verticalScroll(rememberScrollState())) {
-                            OfflineVerificationEntry {
-                                verifier = OfflineVerificationController(scope, onTerminal = {
-                                    journal.append(OperationKind.VERIFY, it, Instant.now())
-                                })
-                                verificationVisible.value = true
-                            }
-                            verificationJournalEntry {
-                                exporter = VerificationJournalController(journal, scope)
-                                journalVisible.value = true
-                            }
-                        }
-                        if (verificationVisible.value) {
-                            OfflineVerificationDialog(
-                                controller = verifier,
-                                onPickCms = {
-                                    val token = checkNotNull(verifier.beginSelection(OfflineInputKind.CMS))
-                                    verifier.completeSelection(token, responses.next())
-                                },
-                                onPickOriginal = { error("PAdES does not need detached content") },
-                                onDismiss = { verificationVisible.value = false },
-                            )
-                        }
-                        if (journalVisible.value) {
-                            verificationJournalDialog(exporter) { journalVisible.value = false }
+                            verificationJournalHome(journal)
                         }
                     }
                 }
             }
         }
+
+        override fun close() {
+            documents.forEach { resolver.delete(it, null, null) }
+        }
     }
 
-    private class MemoryPdf(private val bytes: ByteArray) : OfflineDocumentSource, Closeable {
-        override fun declaredSize() = bytes.size.toLong()
-        override fun open() = OfflineOpenedDocument(declaredSize(), bytes.inputStream())
+    private data class Launch(val code: Int, val intent: Intent)
+
+    private class CapturingRegistry(private val context: Context) : ActivityResultRegistry() {
+        val owner = object : ActivityResultRegistryOwner {
+            override val activityResultRegistry: ActivityResultRegistry = this@CapturingRegistry
+        }
+        @Volatile var pending: Launch? = null
+            private set
+
+        override fun <I, O> onLaunch(
+            requestCode: Int,
+            contract: ActivityResultContract<I, O>,
+            input: I,
+            options: ActivityOptionsCompat?,
+        ) {
+            check(pending == null)
+            pending = Launch(requestCode, contract.createIntent(context, input))
+        }
+
+        fun deliver(uri: Uri?) {
+            val launch = checkNotNull(pending)
+            pending = null
+            check(dispatchResult(
+                launch.code,
+                if (uri == null) Activity.RESULT_CANCELED else Activity.RESULT_OK,
+                uri?.let { Intent().setData(it) },
+            ))
+        }
+    }
+
+    private class MemoryPdf(val bytes: ByteArray) : Closeable {
         override fun close() = bytes.fill(0)
     }
 
