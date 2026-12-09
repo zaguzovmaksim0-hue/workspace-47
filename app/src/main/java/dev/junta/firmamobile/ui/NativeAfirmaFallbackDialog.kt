@@ -40,7 +40,7 @@ internal fun NativeAfirmaFallbackDialog(
         text = {
             FilterObscuredTouches()
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(stringResource(afirmaFallbackExplanation(prompt.reason) ?: messageResource))
+                Text(stringResource(messageResource))
                 prompt.reason?.takeUnless {
                     messageResource == R.string.external_afirma_websocket_unsupported ||
                         it == "signandsave_not_implemented"
@@ -78,11 +78,62 @@ internal fun afirmaFallbackExplanation(reason: String?): Int? = when (reason) {
     else -> null
 }
 
+/** Exact unsupported parser outcomes; the category describes the requested option, not certificate health. */
+private fun unsupportedCategory(reason: String?): Int? = when (reason) {
+    "operation_not_implemented",
+    "external_save_not_implemented",
+    "cosign_or_countersign",
+    "interactive_file_selection_required",
+    "remote_data",
+    "recursive_retrieval",
+    "incomplete_indirect_envelope" ->
+        R.string.wave16_afirma_fallback_operation
+    "signature_format",
+    "remote_signature_format",
+    "local_xml_encoding_not_implemented",
+    "unsafe_auto_xml",
+    "local_cosign_format_not_implemented",
+    "local_countersign_format_not_implemented" ->
+        R.string.wave16_afirma_fallback_format
+    "facturae_not_implemented" ->
+        R.string.wave16_afirma_fallback_facturae
+    "certificate_filter_not_implemented",
+    "sticky_certificate_constraint" ->
+        R.string.wave16_afirma_fallback_certificate
+    "unknown_parameter",
+    "indirect_data_or_cipher_or_keystore_variant",
+    "protocol_version",
+    "minimum_client_or_key_constraint",
+    "cipher_parameter",
+    "cipher_algorithm",
+    "external_consent_suppression_not_allowed",
+    "batch_properties_must_be_in_descriptor",
+    "local_batch_visible_placement_not_approved",
+    "xades_constraint_not_implemented",
+    "pdf_signature_property_not_implemented",
+    "countersign_target_not_supported",
+    "local_countersign_named_targets_not_implemented",
+    "signature_algorithm",
+    "signature_property_not_implemented",
+    "signature_policy_not_supported",
+    "cades_policy_parameters_not_supported",
+    "precalculated_hash_operation",
+    "precalculated_hash_algorithm",
+    "precalculated_hash_algorithm_mismatch",
+    "signature_mode",
+    "countersign_packaging_change_not_implemented",
+    "cosign_packaging_change_not_implemented" ->
+        R.string.wave16_afirma_fallback_parameters
+    else -> null
+}
+
 /** Parser codes are exact closed identifiers; unknown codes retain their generic diagnostic. */
 internal fun nativeAfirmaFallbackMessageResource(prompt: AfirmaFallbackPrompt): Int = when {
     prompt.reason == "native_operation_unavailable" -> R.string.wave15_afirma_prepare_retry
-    prompt.invalid -> R.string.native_afirma_invalid
+    prompt.invalid -> afirmaFallbackExplanation(prompt.reason)
+        ?.takeUnless { it == R.string.wave13_afirma_other_format } ?: R.string.native_afirma_invalid
     prompt.reason == "desktop_websocket_not_implemented" -> R.string.external_afirma_websocket_unsupported
     prompt.reason == "signandsave_not_implemented" -> R.string.external_afirma_signandsave_unsupported
-    else -> R.string.native_afirma_unsupported
+    else -> unsupportedCategory(prompt.reason) ?: afirmaFallbackExplanation(prompt.reason)
+        ?: R.string.native_afirma_unsupported
 }

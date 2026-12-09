@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave16_afirma_fallback_operation">El portal sol·licita una operació que aquesta aplicació no admet. No s’ha utilitzat el teu certificat; això no indica cap problema del certificat.</string>
+    <string name="wave16_afirma_fallback_format">El portal sol·licita un format de signatura o una variant de document que aquesta aplicació no pot processar. No s’ha utilitzat el teu certificat; això no indica cap problema del certificat.</string>
+    <string name="wave16_afirma_fallback_facturae">El portal sol·licita signar una factura electrònica en format Facturae, que aquesta aplicació encara no admet. No s’ha utilitzat el teu certificat; això no indica cap problema del certificat.</string>
+    <string name="wave16_afirma_fallback_certificate">El portal sol·licita una regla especial de selecció del certificat que aquesta aplicació no admet. No s’ha utilitzat el teu certificat; això no indica cap problema del certificat.</string>
+    <string name="wave16_afirma_fallback_parameters">El portal sol·licita paràmetres especials de signatura o de comunicació que aquesta aplicació no admet. No s’ha utilitzat el teu certificat; això no indica cap problema del certificat.</string>
+</resources>
