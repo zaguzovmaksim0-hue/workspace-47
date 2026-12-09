@@ -3,6 +3,7 @@ package dev.junta.firmamobile.browser.download
 import android.content.Context
 import android.os.Looper
 import androidx.compose.runtime.snapshots.Snapshot
+import androidx.lifecycle.viewModelScope
 import androidx.test.core.app.ApplicationProvider
 import java.io.File
 import java.nio.file.Files
@@ -13,13 +14,18 @@ import java.util.concurrent.FutureTask
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.random.Random
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -166,6 +172,112 @@ class Astra10DownloadTicketLifecycleTest {
         claimed.discard()
         assertDeletedOnce(second)
     }
+
+    @Test fun cancellationDuringPostPreparationKeepsBodyIntactUntilWorkerExit() {
+        cancelledPreparation(beforeSnapshot = true, fail = false, payload = "a".repeat(65_536))
+    }
+
+    @Test fun cancellationWinsOverLateNonSuspendingFailure() {
+        cancelledPreparation(beforeSnapshot = true, fail = true, payload = "fixture")
+    }
+
+    @Test fun seededCancellationAcrossPostPreparationAndWorkerOutcomes() {
+        val random = Random(20261209)
+        repeat(24) {
+            val beforeSnapshot = random.nextBoolean()
+            val fail = random.nextBoolean()
+            val payload = List(random.nextInt(1, 4096)) { random.nextInt(97, 123).toChar() }.joinToString("")
+            cancelledPreparation(beforeSnapshot, fail, payload)
+        }
+    }
+
+    @Test fun cancellationBeforeWorkerDispatchStillDiscardsTheForm() {
+        val main = StandardTestDispatcher()
+        Dispatchers.setMain(main)
+        val form = postForm("fixture")
+        val starts = AtomicInteger()
+        val model = DocumentDownloadModel(postPlan(form), temp.root) { _, _, _ ->
+            starts.incrementAndGet()
+            error("Cancelled worker must not start")
+        }
+        try {
+            model.start()
+            model.cancel()
+            main.scheduler.runCurrent()
+            assertEquals(0, starts.get())
+            assertEquals(0, form.size)
+            assertEquals(DocumentDownloadState.EXPIRED, model.state)
+            assertNull(model.problem)
+        } finally {
+            model.cancel()
+            Dispatchers.resetMain()
+        }
+    }
+
+    private fun cancelledPreparation(beforeSnapshot: Boolean, fail: Boolean, payload: String) {
+        val form = postForm(payload)
+        val expected = form.body()
+        val entered = CountDownLatch(1)
+        val resume = CountDownLatch(1)
+        val completed = CountDownLatch(1)
+        val snapshot = AtomicReference<ByteArray>()
+        val file = if (fail) null else receipt()
+        Executors.newSingleThreadExecutor().asCoroutineDispatcher().use { main ->
+            Dispatchers.setMain(main)
+            val model = DocumentDownloadModel(postPlan(form), temp.root) { request, _, progress ->
+                val submission = checkNotNull(request.form)
+                if (!beforeSnapshot) snapshot.set(submission.body())
+                entered.countDown()
+                check(resume.await(5, TimeUnit.SECONDS))
+                if (beforeSnapshot) snapshot.set(submission.body())
+                progress(123)
+                if (fail) throw DocumentDownloadException(DocumentDownloadProblem.SERVER)
+                StagedDocument(checkNotNull(file), 4, "fixture")
+            }
+            try {
+                runBlocking {
+                    withContext(main) {
+                        model.start()
+                        model.viewModelScope.coroutineContext[Job]!!.children.single()
+                            .invokeOnCompletion { completed.countDown() }
+                    }
+                    assertTrue(entered.await(5, TimeUnit.SECONDS))
+                    withContext(main) {
+                        model.cancel()
+                        model.cancel()
+                        assertEquals(DocumentDownloadState.EXPIRED, model.state)
+                        assertEquals(expected.size, form.size)
+                    }
+                    resume.countDown()
+                    assertTrue(completed.await(5, TimeUnit.SECONDS))
+                    assertTrue(expected.contentEquals(checkNotNull(snapshot.get())))
+                    assertEquals(0, form.size)
+                    withContext(main) {
+                        assertEquals(DocumentDownloadState.EXPIRED, model.state)
+                        assertNull(model.problem)
+                        assertEquals(0L, model.received)
+                        assertFalse(model.beginPicker())
+                    }
+                    file?.let(::assertDeletedOnce)
+                }
+            } finally {
+                resume.countDown()
+                runBlocking { withContext(main) { model.cancel() } }
+                Dispatchers.resetMain()
+                expected.fill(0)
+                snapshot.get()?.fill(0)
+            }
+        }
+    }
+
+    private fun postForm(payload: String) = checkNotNull(
+        FormSubmission.encode(null, "UTF-8", listOf(FormEntry.Text("field", payload))),
+    )
+
+    private fun postPlan(form: FormSubmission) = checkNotNull(DocumentDownloadPlan.create(
+        "https://sede.example/p", "https://sede.example/p", "recibo.pdf",
+        "application/pdf", -1, null, form = form,
+    ))
 
     private fun awaitExpiry(model: DocumentDownloadModel) = runBlocking {
         val changes = Channel<Unit>(Channel.CONFLATED)

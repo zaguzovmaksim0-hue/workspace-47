@@ -17,6 +17,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import java.io.File
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
@@ -119,6 +120,7 @@ internal class DocumentDownloadModel private constructor(
         private set
     private var staged: StagedDocument? = plan?.inline
     private var job: Job? = null
+    private var fetchOwnsPlan = false
 
     init {
         if (plan?.isInline == true) job = viewModelScope.launch {
@@ -134,7 +136,8 @@ internal class DocumentDownloadModel private constructor(
         val request = plan ?: return
         if (state != DocumentDownloadState.OFFER) return
         state = DocumentDownloadState.FETCHING
-        job = viewModelScope.launch {
+        val running = viewModelScope.launch(start = CoroutineStart.LAZY) {
+            val fetchingJob = checkNotNull(coroutineContext[Job])
             // Do not return a closeable across withContext: cancellation during dispatch
             // back to Main would otherwise lose the freshly-created private file.
             var pending: StagedDocument? = null
@@ -142,9 +145,9 @@ internal class DocumentDownloadModel private constructor(
                 withContext(Dispatchers.IO) {
                     val cache = directory()
                     StagedDocument.pruneStale(cache, System.currentTimeMillis())
-                    pending = fetch(request, cache, progressReporter())
+                    pending = fetch(request, cache, progressReporter(fetchingJob))
                 }
-                if (state == DocumentDownloadState.FETCHING) {
+                if (isCurrentFetch(fetchingJob)) {
                     val result = checkNotNull(pending)
                     staged = result
                     pending = null
@@ -154,21 +157,32 @@ internal class DocumentDownloadModel private constructor(
                 }
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (failure: Exception) {
-                problem = (failure as? DocumentDownloadException)?.problem ?: DocumentDownloadProblem.NETWORK
-                state = DocumentDownloadState.FAILED
+                if (isCurrentFetch(fetchingJob)) {
+                    problem = (failure as? DocumentDownloadException)?.problem ?: DocumentDownloadProblem.NETWORK
+                    state = DocumentDownloadState.FAILED
+                }
             } finally {
                 pending?.let(release)
             }
-        }.also { running -> running.invokeOnCompletion { request.discard() } }
+        }
+        // Install ownership before execution, including cancellation before the worker starts.
+        // Completion runs only after the IO block and pending-stage cleanup have exited.
+        fetchOwnsPlan = true
+        job = running
+        running.invokeOnCompletion { request.discard() }
+        running.start()
     }
 
-    private fun progressReporter(): (Long) -> Unit {
+    private fun isCurrentFetch(candidate: Job): Boolean =
+        state == DocumentDownloadState.FETCHING && job === candidate && candidate.isActive
+
+    private fun progressReporter(fetchingJob: Job): (Long) -> Unit {
         var lastPublished = 0L
         return { count ->
             val now = System.nanoTime()
             if (now - lastPublished >= 100_000_000L) {
                 lastPublished = now
-                viewModelScope.launch { if (state == DocumentDownloadState.FETCHING) received = count }
+                viewModelScope.launch { if (isCurrentFetch(fetchingJob)) received = count }
             }
         }
     }
@@ -234,7 +248,9 @@ internal class DocumentDownloadModel private constructor(
         state = DocumentDownloadState.EXPIRED
         saved = null
         job?.cancel(); releaseCurrent()
-        plan?.discard()
+        // Revoke authorization now, but do not wipe the form while the IO worker
+        // can still be copying its mutable body. The fetch completion owns disposal.
+        if (fetchOwnsPlan) plan?.clientIdentity?.close() else plan?.discard()
     }
     private fun releaseCurrent() {
         val owned = staged
