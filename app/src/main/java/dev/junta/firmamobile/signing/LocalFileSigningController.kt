@@ -374,22 +374,32 @@ internal fun readLocalSigningBytes(
     try {
         val chunk = allocate(DEFAULT_BUFFER_SIZE)
         try {
-            var size = 0
-            while (size <= limit) {
-                authorize()
-                val count = input.read(chunk, 0, minOf(chunk.size, limit + 1 - size))
-                if (count < 0) return accumulator.toByteArray()
-                check(count > 0)
-                size += count
-                if (size <= limit) accumulator.write(chunk, 0, count)
-            }
-            return null
+            return readLocalSigningChunks(input, chunk, accumulator, limit, authorize)
         } finally {
             chunk.fill(0)
         }
     } finally {
         accumulator.clear()
     }
+}
+
+private fun readLocalSigningChunks(
+    input: InputStream,
+    chunk: ByteArray,
+    accumulator: BoundedClearingAccumulator,
+    limit: Int,
+    authorize: () -> Unit,
+): ByteArray? {
+    var size = 0
+    while (size <= limit) {
+        authorize()
+        val count = input.read(chunk, 0, minOf(chunk.size, limit + 1 - size))
+        if (count < 0) return accumulator.toByteArray()
+        check(count > 0)
+        size += count
+        if (size <= limit) accumulator.write(chunk, 0, count)
+    }
+    return null
 }
 
 private fun writeSignatureChunks(
