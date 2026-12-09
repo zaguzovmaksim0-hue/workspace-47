@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave25_handoff_open_web">Ireki webgunea: %1$s</string>
+    <string name="wave25_handoff_no_alternative">Eskaera hau ezin da beste aplikazio batean ireki eta ez dago web bidezko aukerarik. Itxi orrira itzultzeko.</string>
+</resources>

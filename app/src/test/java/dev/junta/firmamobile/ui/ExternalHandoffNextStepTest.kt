@@ -102,19 +102,26 @@ class ExternalHandoffNextStepTest {
         }
         cases.forEach { case ->
             rule.runOnIdle { current.value = case }
-            val open = rule.onNodeWithTag("external-app-open").assertIsDisplayed()
-            if (case.canOpen) open.assertIsEnabled() else open.assertIsNotEnabled()
+            val closeOnly = !case.canOpen && !case.fallback
+            if (closeOnly) {
+                rule.onNodeWithTag("external-app-open").assertDoesNotExist()
+            } else {
+                val open = rule.onNodeWithTag("external-app-open").assertIsDisplayed()
+                if (case.canOpen) open.assertIsEnabled() else open.assertIsNotEnabled()
+            }
             rule.onNodeWithTag("external-app-cancel").assertIsDisplayed().assertIsEnabled()
             val source = rule.onNodeWithTag("external-app-source")
             if (case.kind == HandoffAppKind.OTHER) source.performScrollTo().assertIsDisplayed()
                 .assertTextContains("sede.example.es", substring = true)
             else source.assertDoesNotExist()
             val next = rule.onNodeWithTag("external-app-next-step")
-            val message = expected(case).message
+            val message = if (closeOnly) R.string.wave25_handoff_no_alternative else expected(case).message
             if (message == null) next.assertDoesNotExist()
             else rule.onNodeWithText(RuntimeEnvironment.getApplication().getString(message))
                 .performScrollTo().assertIsDisplayed()
-            val returnText = rule.onNodeWithText(RuntimeEnvironment.getApplication().getString(R.string.wave18_handoff_return))
+            val returnText = rule.onNodeWithText(
+                RuntimeEnvironment.getApplication().getString(R.string.wave18_handoff_return),
+            )
             if (!case.canOpen || case.kind != HandoffAppKind.OTHER) returnText.assertDoesNotExist()
             if (case.canOpen && case.kind != HandoffAppKind.OTHER) {
                 val contact = if (case.kind == HandoffAppKind.PHONE) R.string.wave12_handoff_phone
@@ -126,6 +133,15 @@ class ExternalHandoffNextStepTest {
             if (case.fallback) web.performScrollTo().assertIsDisplayed().assertIsEnabled()
             else web.assertDoesNotExist()
             rule.runOnIdle { assertEquals(emptyList<String>(), events) }
+            if (closeOnly) {
+                rule.onNodeWithTag("external-app-cancel")
+                    .assertTextContains(RuntimeEnvironment.getApplication().getString(R.string.close))
+                    .performClick()
+                rule.runOnIdle {
+                    assertEquals(listOf("cancel"), events)
+                    events.clear()
+                }
+            }
         }
         rule.runOnIdle { current.value = Case(HandoffAppKind.OTHER, false, true) }
         rule.onNodeWithTag("external-app-web").performScrollTo().performClick()

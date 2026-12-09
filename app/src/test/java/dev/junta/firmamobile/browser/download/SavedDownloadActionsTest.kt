@@ -50,15 +50,62 @@ class SavedDownloadActionsTest {
             assertEquals(state == DocumentDownloadState.SAVED && scheme == "content", visible != null)
             if (visible != null) {
                 val mime = when (type) {
-                    "application/pdf" -> "application/pdf"
                     "TEXT/XML" -> "text/xml"
-                    else -> "application/octet-stream"
+                    else -> "application/pdf"
                 }
                 assertIntents(visible, uri, mime)
             }
         }
         val invalid = listOf("content:", "content:///document/test", "content://provider")
         for (address in invalid) assertNull(SavedDownloadActions.confirmed(Uri.parse(address), null, null, 1))
+    }
+
+    @Test fun genericProviderMimeOpensFacturaPdfAndSharesWithReadOnlyGrant() {
+        val uri = Uri.parse("content://receipts.example/document/factura")
+        val saved = requireNotNull(
+            SavedDownloadActions.confirmed(uri, "Factura.pdf", "application/octet-stream", 123),
+        )
+        assertEquals("Factura.pdf", saved.displayName)
+        assertIntents(saved, uri, "application/pdf")
+    }
+
+    @Test fun providerMimeAndValidatedFinalExtensionDetermineBothIntentsSeed2605() {
+        val random = Random(2605)
+        val names = listOf(
+            null to false, "" to false, " " to false,
+            "Factura.pdf" to true, "Justificante_AEAT.PDF" to true,
+            "justificante.2026.PDF" to true, "Resolución: final.pDf" to true,
+            "領収書.pdf" to true, "receipt.pdf.exe" to false, "receipt.xml" to false,
+            ".pdf" to false, ".hidden.pdf" to false, "receipt.pdf." to false,
+            "receipt..pdf" to false, " .pdf" to false, "receipt.pdf " to false,
+            "receipt/path.pdf" to false, "receipt\\path.pdf" to false,
+            "receipt\n.pdf" to false, "receipt\u0000.pdf" to false,
+            "receipt\u202E.pdf" to false, "receipt\u2028.pdf" to false,
+            "receipt．pdf" to false, ("x".repeat(513) + ".pdf") to false,
+        ) + List(12) {
+            val extension = "pdf".map { if (random.nextBoolean()) it.uppercaseChar() else it }.joinToString("")
+            "Justificante_á_${random.nextInt(10_000)}.$extension" to true
+        }
+        val types = listOf(
+            null to null, "" to null, " " to null,
+            "application/octet-stream" to null, " APPLICATION/OCTET-STREAM " to null,
+            "*/*" to null, "application/*" to null, "pdf" to null,
+            "application/" to null, "application/." to null, "text/plain\r\n" to null,
+            ("a".repeat(128) + "/pdf") to null,
+            "application/pdf" to "application/pdf", "TEXT/XML" to "text/xml",
+            " application/xml " to "application/xml", "image/png" to "image/png",
+            "application/vnd.example+json" to "application/vnd.example+json",
+        )
+        for ((name, pdfHint) in names.shuffled(random)) {
+            for ((providerType, concrete) in types.shuffled(random)) {
+                val uri = Uri.parse("content://receipts.example/document/${random.nextInt(100_000)}")
+                val size = random.nextLong(0, DocumentDownloadPlan.MAX_BYTES + 1)
+                val saved = requireNotNull(SavedDownloadActions.confirmed(uri, name, providerType, size))
+                val expected = concrete ?: if (pdfHint) "application/pdf" else "application/octet-stream"
+                assertEquals(size, saved.bytes)
+                assertIntents(saved, uri, expected)
+            }
+        }
     }
 
     @Test fun selectedProviderNameAndMimeAreUsedOnlyAfterSaveAndNoActionRefetches() {
@@ -118,6 +165,9 @@ class SavedDownloadActionsTest {
                     assertEquals(uri, it.getParcelableExtra<Uri>(Intent.EXTRA_STREAM))
                 }
             }
+            val extraGrants = Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
+                Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION or Intent.FLAG_GRANT_PREFIX_URI_PERMISSION
+            assertEquals(0, outer.flags and extraGrants)
             assertEquals(mime, inner.type); assertEquals(Intent.FLAG_GRANT_READ_URI_PERMISSION, inner.flags)
             assertEquals(1, inner.clipData!!.itemCount); assertEquals(uri, inner.clipData!!.getItemAt(0).uri)
         }

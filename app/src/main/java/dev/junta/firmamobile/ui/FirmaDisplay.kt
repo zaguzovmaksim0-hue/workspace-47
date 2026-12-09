@@ -9,6 +9,7 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -32,16 +33,14 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.layout.Layout
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.pluralStringResource
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
@@ -51,10 +50,8 @@ import dev.junta.firmamobile.certificate.CertificateSummary
 import dev.junta.firmamobile.certificate.CertificateValidityPresentation
 import dev.junta.firmamobile.certificate.CertificateValidityStatus
 import dev.junta.firmamobile.ui.theme.Firma
-import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
-import java.util.Locale
 import kotlin.math.floor
 import kotlin.math.roundToInt
 
@@ -68,6 +65,20 @@ private const val SCAN_MILLIS = 1_100
 private const val SCAN_WIDTH = 5
 private const val FUTURE_ALPHA = 0.94f
 private const val WIDE_DIGITS = 4
+private const val COMPACT_MIN_DAYS = 60
+
+internal fun compactValidityEligible(status: CertificateValidityStatus, days: Long): Boolean =
+    status == CertificateValidityStatus.VALID && days > COMPACT_MIN_DAYS
+
+internal enum class ValidityDisplayMode { EXPANDED, COMPACT }
+
+internal data class CompactValidityFacts(val status: String, val expiry: String, val days: Long)
+
+internal data class ValidityDisplayOptions(
+    val mode: ValidityDisplayMode = ValidityDisplayMode.EXPANDED,
+    val onToggle: (() -> Unit)? = null,
+    val home: Boolean = false,
+)
 
 /**
  * Days of validity left, as a dark device display: the count, the expiry date and a strip of
@@ -80,73 +91,103 @@ internal fun FirmaValidityDisplay(
     summary: CertificateSummary,
     snapshot: CertificateClockSnapshot,
     modifier: Modifier = Modifier,
+    options: ValidityDisplayOptions = ValidityDisplayOptions(),
 ) {
+    val (mode, onToggle, home) = options
     val zone = snapshot.zone
     val validity = snapshot.validity(summary)
     val days = validity.daysRemaining
-    val status = stringResource(validity.status.labelRes())
-    val expiry = DISPLAY_DATE.withZone(zone).format(summary.validUntil)
-    val spoken = validityDescription(summary, zone, status, days)
+    val presentation = rememberHomeLocalePresentation()
+    val status = presentation.text(validity.status.labelRes())
+    val expiry = homeExpiryDate(summary.validUntil, zone, presentation.locale)
+    val spoken = validityDescription(summary, zone, status, days, presentation)
+    val compact = mode == ValidityDisplayMode.COMPACT && compactValidityEligible(validity.status, days)
+    if (compact && onToggle != null) {
+        CompactValidityBar(CompactValidityFacts(status, expiry, days), presentation, modifier, onToggle)
+        return
+    }
+    val toggleModifier = if (onToggle != null) {
+        val expanded = presentation.text(R.string.wave23_saved_details_expanded)
+        Modifier.clickable(onClick = onToggle).semantics(mergeDescendants = true) {
+            contentDescription = spoken
+            stateDescription = expanded
+            liveRegion = LiveRegionMode.Polite
+        }
+    } else {
+        Modifier.clearAndSetSemantics {
+            contentDescription = spoken
+            liveRegion = LiveRegionMode.Polite
+        }
+    }
     BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
             .firmaDisplay(FirmaDisplayShape)
             .testTag("certificate-validity-display")
-            .clearAndSetSemantics {
-                contentDescription = spoken
-                liveRegion = LiveRegionMode.Polite
-            }
+            .then(toggleModifier)
             .padding(start = 20.dp, end = 18.dp, top = 12.dp, bottom = 12.dp),
     ) {
         val stacked = maxWidth < InlineFactsWidth * LocalDensity.current.fontScale ||
             days.toString().length > WIDE_DIGITS
         Column {
-            Text(status, color = Firma.displayText, style = MaterialTheme.typography.bodyMedium)
-            ValidityFigures(days, expiry, stacked)
-            ValidityGauge(summary, zone, validity, showScaleLabels = !stacked)
+            Text(
+                status, color = Firma.displayText, style = MaterialTheme.typography.bodyMedium,
+                modifier = if (home && validity.status == CertificateValidityStatus.VALID) {
+                    Modifier.testTag("certificate-validity-status")
+                } else Modifier,
+            )
+            ValidityFigures(days, expiry, stacked, presentation)
+            ValidityGauge(summary, zone, validity, showScaleLabels = !stacked, presentation = presentation)
         }
     }
 }
 
 /** Only the gauge animates. Both the printed facts and their spoken description use the same snapshot. */
 @Composable
-private fun ValidityFigures(days: Long, expiry: String, stacked: Boolean) {
+private fun ValidityFigures(days: Long, expiry: String, stacked: Boolean, presentation: HomeLocalePresentation) {
     val ink = Firma.displayText
     val muted = Firma.displayMuted
     val quantity = days.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
     if (stacked) {
         Text(
-            text = pluralStringResource(R.plurals.certificate_validity_days_left, quantity, days),
+            text = presentation.quantity(R.plurals.certificate_validity_days_left, quantity, days),
             color = ink,
             style = MaterialTheme.typography.headlineMedium.copy(fontFeatureSettings = "tnum"),
         )
-        DisplayUntil(expiry, ink, muted, Alignment.Start)
+        DisplayUntil(expiry, ink, muted, Alignment.Start, presentation)
     } else {
         Row(verticalAlignment = Alignment.Bottom) {
             val digits = if (days.toString().length >= WIDE_DIGITS) 50.sp else 62.sp
             DisplayNumber(days.toString(), digits, ink)
             Spacer(modifier = Modifier.width(12.dp))
             Text(
-                text = pluralStringResource(R.plurals.display_days_left, quantity),
+                text = presentation.quantity(R.plurals.display_days_left, quantity),
                 modifier = Modifier.weight(1f).padding(bottom = 8.dp),
                 color = muted,
                 style = MaterialTheme.typography.bodyMedium,
                 fontSize = 13.sp,
                 lineHeight = 16.sp,
             )
-            DisplayUntil(expiry, ink, muted, Alignment.End)
+            DisplayUntil(expiry, ink, muted, Alignment.End, presentation)
         }
     }
 }
 
 @Composable
-private fun validityDescription(summary: CertificateSummary, zone: ZoneId, status: String, days: Long): String {
+private fun validityDescription(
+    summary: CertificateSummary,
+    zone: ZoneId,
+    status: String,
+    days: Long,
+    presentation: HomeLocalePresentation,
+): String {
     val quantity = days.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
-    val spokenDays = pluralStringResource(R.plurals.certificate_validity_days_left, quantity, days)
-    val spokenDates = stringResource(
+    val spokenDays = presentation.quantity(R.plurals.certificate_validity_days_left, quantity, days)
+    val formatter = DateTimeFormatter.ofPattern("d MMM uuuu HH:mm:ss XXX", presentation.locale).withZone(zone)
+    val spokenDates = presentation.text(
         R.string.certificate_validity,
-        SPOKEN_DATE.withZone(zone).format(summary.validFrom),
-        SPOKEN_DATE.withZone(zone).format(summary.validUntil),
+        formatter.format(summary.validFrom),
+        formatter.format(summary.validUntil),
     )
     return "$status. $spokenDays. $spokenDates"
 }
@@ -157,12 +198,13 @@ private fun ValidityGauge(
     zone: ZoneId,
     validity: CertificateValidityPresentation,
     showScaleLabels: Boolean,
+    presentation: HomeLocalePresentation,
 ) {
     val sweep = remember(summary) { Animatable(0f) }
     LaunchedEffect(summary) {
         sweep.animateTo(1f, tween(durationMillis = GAUGE_SWEEP_MILLIS, easing = FastOutSlowInEasing))
     }
-    val locale = LocalConfiguration.current.locales[0]
+    val locale = presentation.locale
     val expired = validity.status == CertificateValidityStatus.EXPIRED
     val off = Firma.displayOff
     val accent = if (expired) off else Firma.displayAccent
@@ -174,9 +216,9 @@ private fun ValidityGauge(
     if (showScaleLabels) {
         Spacer(modifier = Modifier.height(6.dp))
         DisplayScale(
-            start = summary.validFrom.scaleLabel(zone, locale),
-            today = stringResource(R.string.display_today),
-            end = summary.validUntil.scaleLabel(zone, locale),
+            start = homeMonthLabel(summary.validFrom, zone, locale),
+            today = presentation.text(R.string.display_today),
+            end = homeMonthLabel(summary.validUntil, zone, locale),
             todayIndex = validity.segmentIndex.takeUnless { expired },
         )
     }
@@ -200,9 +242,11 @@ private fun DisplayNumber(value: String, size: TextUnit, color: Color) {
 /** Keep the full expiry date readable in either arrangement. */
 @Suppress("FunctionNaming")
 @Composable
-private fun DisplayUntil(date: String, ink: Color, muted: Color, alignment: Alignment.Horizontal) {
+private fun DisplayUntil(
+    date: String, ink: Color, muted: Color, alignment: Alignment.Horizontal, presentation: HomeLocalePresentation,
+) {
     Column(horizontalAlignment = alignment, modifier = Modifier.padding(bottom = 4.dp)) {
-        Text(stringResource(R.string.display_until), color = muted, style = firmaMono(12.sp))
+        Text(presentation.text(R.string.display_until), color = muted, style = firmaMono(12.sp))
         Spacer(modifier = Modifier.height(2.dp))
         Text(text = date, color = ink, style = firmaMono(15.sp), fontWeight = FontWeight.Medium)
     }
@@ -312,12 +356,3 @@ internal fun FirmaBusyDisplay(text: String, modifier: Modifier = Modifier) {
         }
     }
 }
-
-private fun Instant.scaleLabel(zone: ZoneId, locale: Locale): String =
-    DateTimeFormatter.ofPattern("LLL yy", locale).withZone(zone).format(this)
-        .replace(".", "")
-        .lowercase(locale)
-
-private val DISPLAY_DATE: DateTimeFormatter = DateTimeFormatter.ofPattern("dd.MM.uuuu")
-
-private val SPOKEN_DATE: DateTimeFormatter = DateTimeFormatter.ofPattern("dd/MM/uuuu HH:mm:ss XXX")

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave25_local_retry_ready">La signatura ja està a punt. Pots tornar a desar-la sense signar de nou.</string>
+    <string name="wave25_local_save_restart">No s’ha pogut desar la signatura; pot haver quedat un fitxer incomplet. Tria el fitxer original per tornar-ho a provar.</string>
+    <string name="wave25_local_restart">No s’ha pogut completar l’operació. Tria el fitxer de nou.</string>
+</resources>

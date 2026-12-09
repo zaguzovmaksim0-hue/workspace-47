@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave25_handoff_open_web">Obre el lloc web: %1$s</string>
+    <string name="wave25_handoff_no_alternative">No es pot obrir aquesta sol·licitud en una altra aplicació i no hi ha cap alternativa web disponible. Tanca per tornar a la pàgina.</string>
+</resources>

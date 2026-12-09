@@ -33,6 +33,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import dev.junta.firmamobile.R
+import dev.junta.firmamobile.history.OperationKind
 import dev.junta.firmamobile.ui.JuntaFieldShape
 import dev.junta.firmamobile.ui.theme.JuntaMutedInk
 import java.time.LocalDate
@@ -204,8 +205,45 @@ private fun journalDayLabel(day: JournalDayFilter, formatter: DateTimeFormatter)
     is JournalDayFilter.Date -> formatter.format(day.value)
 }
 
+internal object JournalKindSelector {
+    @Composable
+    fun render(kind: OperationKind?, onSelect: (OperationKind?) -> Unit) {
+        var expanded by remember { mutableStateOf(false) }
+        Box(modifier = Modifier.fillMaxWidth()) {
+            OutlinedButton(
+                onClick = { expanded = true },
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("verification-journal-kind-selector"),
+                shape = JuntaFieldShape,
+            ) {
+                Text(
+                    stringResource(R.string.wave25_journal_kind_label, stringResource(journalKindResource(kind))),
+                    modifier = Modifier.fillMaxWidth().testTag("verification-journal-kind-label"),
+                )
+            }
+            DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                (listOf(null) + OperationKind.entries).forEach { option ->
+                    DropdownMenuItem(
+                        text = {
+                            Text(stringResource(journalKindResource(option)), modifier = Modifier.fillMaxWidth())
+                        },
+                        onClick = { expanded = false; onSelect(option) },
+                        modifier = Modifier.heightIn(min = 48.dp)
+                            .testTag("verification-journal-kind-${option?.name ?: "ALL"}")
+                            .semantics { selected = option == kind },
+                    )
+                }
+            }
+        }
+    }
+}
+
 @Composable
-internal fun journalEmptyState(view: VerificationJournalView, day: JournalDayFilter, onReset: () -> Unit) {
+internal fun journalEmptyState(
+    view: VerificationJournalView,
+    day: JournalDayFilter,
+    hasActiveFilters: Boolean = day != JournalDayFilter.All || view.isFilterEmpty,
+    onReset: () -> Unit,
+) {
     if (view.visibleCount != 0) return
     val message = when {
         view.isJournalEmpty -> R.string.verification_journal_empty
@@ -213,7 +251,7 @@ internal fun journalEmptyState(view: VerificationJournalView, day: JournalDayFil
         else -> R.string.wave18_journal_day_empty
     }
     Text(stringResource(message), color = JuntaMutedInk, style = MaterialTheme.typography.bodyMedium)
-    if (view.isFilterEmpty && day != JournalDayFilter.All) {
+    if (hasActiveFilters || view.isFilterEmpty) {
         TextButton(
             onClick = onReset,
             modifier = Modifier.heightIn(min = 48.dp).testTag("verification-journal-reset-filters"),

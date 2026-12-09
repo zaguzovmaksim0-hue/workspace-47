@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="wave16_local_picker_caption">firmar\n≤ 512 KiB</string>
+    <string name="wave16_local_picker_caption">firmar</string>
     <string name="wave16_local_limit">Tamaño máximo para la firma local: 512 KiB (524 288 bytes).</string>
     <string name="wave16_local_too_large">El archivo supera 512 KiB. Elige un archivo más pequeño.</string>
     <string name="wave16_local_read_failed">No se pudo leer el archivo. Comprueba que se puede abrir y vuelve a elegirlo.</string>

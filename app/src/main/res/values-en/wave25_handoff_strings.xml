@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave25_handoff_open_web">Open website: %1$s</string>
+    <string name="wave25_handoff_no_alternative">This request cannot be opened in another app and no web alternative is available. Close to return to the page.</string>
+</resources>

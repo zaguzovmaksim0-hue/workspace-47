@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave25_local_retry_ready">The signature is ready. You can try saving it again without signing again.</string>
+    <string name="wave25_local_save_restart">The signature could not be saved; an incomplete file may remain. Choose the original file to try again.</string>
+    <string name="wave25_local_restart">The operation could not be completed. Choose the file again.</string>
+</resources>

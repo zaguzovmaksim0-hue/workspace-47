@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave25_cert_help_search">Bilatu laguntzan</string>
+    <string name="wave25_cert_help_clear">Garbitu bilaketa · Ohiko konponbideak</string>
+    <string name="wave25_cert_help_empty">Ez dago emaitzarik. Saiatu beste hitz batekin edo garbitu bilaketa.</string>
+</resources>

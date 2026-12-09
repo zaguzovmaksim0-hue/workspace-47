@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="home_active_certificate">Certificado activo</string>
+    <string name="home_open_portals">Abrir portais</string>
+    <string name="home_saved_details">Detalles</string>
+    <plurals name="home_days_remaining">
+        <item quantity="one">%1$d día restante</item>
+        <item quantity="other">%1$d días restantes</item>
+    </plurals>
+</resources>

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="astra10_verify_integrity_hint">Ziurtagiria indarrean dagoen edo baliogabetu duten jakin behar baduzu, galdetu eman zuen erakundeari.</string>
+    <string name="astra10_verify_original_hint">Egiaztatu sinatu zen fitxategi bera hautatu duzula. Dokumentuak sinatutako edukia badakar, kendu aparte hautatutako jatorrizko fitxategia.</string>
+    <string name="astra10_verify_format_hint">Aplikazio honek ezin du sinadura mota hau egiaztatu. Galdetu erakunde igorleari zer tresna erabili.</string>
+    <string name="astra10_verify_limits_hint">Erabili fitxategi handiagoak edo sinadura konplexuagoak onartzen dituen egiaztagailu bat. Ez editatu edo konprimitu sinatutako dokumentua.</string>
+    <string name="astra10_verify_read_hint">Gorde kopia bat gailuan eta hautatu berriro. Oraindik ezin bada irakurri, eskatu sinatutako beste kopia bat.</string>
+</resources>

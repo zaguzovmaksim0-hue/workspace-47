@@ -35,18 +35,45 @@ import java.text.Normalizer
 import java.util.Locale
 
 private val regionDiacritics = Regex("\\p{M}+")
-private val regionWhitespace = Regex("[\\s\\p{Z}]+")
+private val regionSeparators = Regex("[\\s\\p{Z}\\p{P}]+")
 
 internal fun normalizeRegionPickerQuery(value: String): String =
     Normalizer.normalize(value.lowercase(Locale.ROOT), Normalizer.Form.NFD)
         .replace(regionDiacritics, "")
-        .replace(regionWhitespace, " ")
+        .replace(regionSeparators, " ")
         .trim()
 
-// The default Spanish display resources intentionally use these co-official names.
-private val additionalSpanishNames = mapOf(
-    PortalRegionCode.BALEARIC_ISLANDS to "Islas Baleares",
-    PortalRegionCode.VALENCIAN_COMMUNITY to "Comunidad Valenciana",
+// Search aliases are independent of the current display locale.
+private val regionalNames = mapOf(
+    PortalRegionCode.ANDALUSIA to listOf("Andalucía"),
+    PortalRegionCode.ARAGON to listOf("Aragón"),
+    PortalRegionCode.ASTURIAS to listOf("Asturies", "Principado de Asturias"),
+    PortalRegionCode.CANTABRIA to listOf("Cantabria"),
+    PortalRegionCode.CASTILE_AND_LEON to listOf("Castilla y León"),
+    PortalRegionCode.CASTILE_LA_MANCHA to listOf("Castilla-La Mancha"),
+    PortalRegionCode.CANARY_ISLANDS to listOf("Canarias"),
+    PortalRegionCode.CATALONIA to listOf("Catalunya"),
+    PortalRegionCode.EXTREMADURA to listOf("Extremadura"),
+    PortalRegionCode.GALICIA to listOf("Galiza"),
+    PortalRegionCode.BALEARIC_ISLANDS to listOf("Illes Balears", "Balears", "Islas Baleares"),
+    PortalRegionCode.MURCIA to listOf("Murcia"),
+    PortalRegionCode.MADRID to listOf("Madrid"),
+    PortalRegionCode.NAVARRE to listOf("Nafarroa"),
+    PortalRegionCode.BASQUE_COUNTRY to listOf("Euskadi", "Euskal Herria"),
+    PortalRegionCode.LA_RIOJA to listOf("La Rioja"),
+    PortalRegionCode.VALENCIAN_COMMUNITY to listOf("Comunitat Valenciana", "País Valencià", "Comunidad Valenciana"),
+    PortalRegionCode.CEUTA to listOf("Ceuta"),
+    PortalRegionCode.MELILLA to listOf("Melilla"),
+)
+
+// Only whole normalized acronym queries use this explicit, conservative allowlist.
+private val regionAcronyms = mapOf(
+    "clm" to PortalRegionCode.CASTILE_LA_MANCHA,
+    "cyl" to PortalRegionCode.CASTILE_AND_LEON,
+    "pv" to PortalRegionCode.BASQUE_COUNTRY,
+    "ib" to PortalRegionCode.BALEARIC_ISLANDS,
+    "cv" to PortalRegionCode.VALENCIAN_COMMUNITY,
+    "rm" to PortalRegionCode.MURCIA,
 )
 
 internal fun filterRegionPickerRegions(
@@ -56,11 +83,12 @@ internal fun filterRegionPickerRegions(
     spanishNames: Map<PortalRegionCode, String>,
 ): List<PortalRegionCode> {
     val normalized = normalizeRegionPickerQuery(query)
+    regionAcronyms[normalized]?.let { return listOf(it) }
     val ordered = listOf(selected) + PortalRegionCode.entries.filterNot { it == selected }
     return ordered.filter { region ->
-        normalized.isEmpty() || listOfNotNull(
-            localizedNames[region], spanishNames[region], additionalSpanishNames[region],
-        ).any { normalizeRegionPickerQuery(it).contains(normalized) }
+        normalized.isEmpty() || (listOfNotNull(
+            localizedNames[region], spanishNames[region],
+        ) + regionalNames[region].orEmpty()).any { normalizeRegionPickerQuery(it).contains(normalized) }
     }
 }
 

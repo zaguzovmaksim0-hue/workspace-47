@@ -1,28 +1,46 @@
 package dev.junta.firmamobile.ui
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
+import dev.junta.firmamobile.R
 import dev.junta.firmamobile.browser.BrowserErrorCode
 import dev.junta.firmamobile.browser.ClientCertPreferenceBarrierState
 import dev.junta.firmamobile.browser.ClientCertPreferenceClearResult
+import dev.junta.firmamobile.browser.NavigationBlockReason
 import dev.junta.firmamobile.browser.SiteClearResult
 import dev.junta.firmamobile.testing.createComposeRule
 import dev.junta.firmamobile.ui.theme.JuntaFirmaTheme
+import kotlin.random.Random
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
 import org.robolectric.annotation.ConscryptMode
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.annotation.SQLiteMode
@@ -372,6 +390,165 @@ class BrowserPageStatusTest {
             }
             assertEquals(expected, action)
         }
+    }
+
+    @Test
+    fun seededNoticePriorityAcrossTerminalAndLoadingStates() {
+        val cases = listOf(
+            BrowserPageStatusState(),
+            BrowserPageStatusState(compatibilityError = true),
+            BrowserPageStatusState(clientCertPreferenceState = ClientCertPreferenceBarrierState.FAILED),
+        ) + BrowserErrorCode.entries.map { BrowserPageStatusState(browserError = it) } +
+            NavigationBlockReason.entries.map { BrowserPageStatusState(blockedReason = it) }
+        val recoveries = listOf(
+            null,
+            PortalErrorRecoveryPolicy.resolve(null, PortalNetworkCondition.FAILED, "GET", "https://sede.example/"),
+            PortalErrorRecoveryPolicy.resolve(null, PortalNetworkCondition.FAILED, "POST", null),
+        )
+        val flags = listOf(false, true)
+        val interactions = listOf(null, "upload", "primary", "slow", "recovery")
+        val clearingCases = cases
+            .filter { it.clientCertPreferenceState == ClientCertPreferenceBarrierState.IDLE }
+            .map { it.copy(clientCertPreferenceState = ClientCertPreferenceBarrierState.CLEARING) }
+        val matrix = (cases + clearingCases)
+            .flatMap { base -> flags.map { base.copy(pageLoading = it) } }
+            .flatMap { base -> flags.map { base.copy(slowLoad = it) } }
+            .flatMap { base -> flags.map { base.copy(retryAllowed = it) } }
+            .flatMap { base -> flags.map { base.copy(dedicatedClientAuth = it) } }
+            .flatMap { base -> recoveries.map { base.copy(recovery = it) } }
+            .flatMap { base -> interactions.map { base.copy(interactionNotice = it) } }
+        matrix.shuffled(Random(2604)).forEach(::assertNoticeCase)
+    }
+
+    private fun assertNoticeCase(state: BrowserPageStatusState) {
+        val error = state.browserError
+        val certificateFailed = state.clientCertPreferenceState == ClientCertPreferenceBarrierState.FAILED
+        val terminal = state.compatibilityError || state.blockedReason != null || error != null || certificateFailed
+        val slow = state.pageLoading && state.slowLoad && !terminal
+        val confirmedRetry = state.retryAllowed && (state.recovery == null || state.recovery.retryGetUrl != null)
+        val recoveryText = if (state.recovery != null) "recovery" else null
+        if (state.clientCertPreferenceState == ClientCertPreferenceBarrierState.CLEARING) {
+            assertClearingNoticeCase(state, terminal, recoveryText)
+            return
+        }
+        val primary = if (terminal) "primary" else null
+        val expectedPrimary = if (error in listOf(BrowserErrorCode.NETWORK_ERROR, BrowserErrorCode.HTTP_ERROR) &&
+            recoveryText != null
+        ) recoveryText else primary
+        val expectedText = linkedSetOf<String>()
+        expectedPrimary?.let { expectedText.add(it) }
+        if (slow) expectedText.add(recoveryText ?: "slow")
+        if (!terminal) state.interactionNotice?.let { expectedText.add(it) }
+        val expectedAction = when {
+            certificateFailed || error == BrowserErrorCode.CLIENT_CERT_PREFERENCES -> BrowserPageNoticeAction.RECOVER
+            error == BrowserErrorCode.BLANK_DOCUMENT -> BrowserPageNoticeAction.RETRY
+            error == BrowserErrorCode.NETWORK_ERROR && state.dedicatedClientAuth -> BrowserPageNoticeAction.RETRY
+            error != null && confirmedRetry -> BrowserPageNoticeAction.RETRY
+            slow && confirmedRetry -> BrowserPageNoticeAction.RETRY_SLOW
+            else -> null
+        }
+        val actual = browserPageNoticePresentation(state, primary, recoveryText, "slow")
+        if (expectedText.isEmpty()) {
+            assertEquals(state.toString(), null, actual)
+        } else {
+            assertEquals(state.toString(), expectedText.joinToString("\n"), actual?.message)
+            assertEquals(state.toString(), !terminal, actual?.informational)
+            assertEquals(
+                state.toString(),
+                if (terminal) LiveRegionMode.Assertive else LiveRegionMode.Polite,
+                actual?.liveRegionMode,
+            )
+            assertEquals(state.toString(), expectedAction, actual?.action)
+        }
+    }
+
+    private fun assertClearingNoticeCase(
+        state: BrowserPageStatusState,
+        terminal: Boolean,
+        recoveryText: String?,
+    ) {
+        val expectedMessage = listOfNotNull("clearing", state.interactionNotice.takeUnless { terminal })
+            .distinct().joinToString("\n")
+        val actual = browserPageNoticePresentation(state, "clearing", recoveryText, "slow")
+        assertEquals(state.toString(), expectedMessage, actual?.message)
+        assertEquals(state.toString(), true, actual?.informational)
+        assertEquals(state.toString(), LiveRegionMode.Polite, actual?.liveRegionMode)
+        assertEquals(state.toString(), null, actual?.action)
+    }
+
+    @Test
+    @Config(qualifiers = "es-rES-w320dp-h640dp")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun terminalFailureWithUploadFeedbackKeepsOneReadableRecoveryAtDoubleFontScale() {
+        RuntimeEnvironment.setFontScale(2f)
+        val recovery = requireNotNull(
+            PortalErrorRecoveryPolicy.resolve(null, PortalNetworkCondition.FAILED, "GET", "https://sede.example/"),
+        )
+        val label = RuntimeEnvironment.getApplication()
+        val message = label.getString(recovery.issue.titleRes) + "\n" + label.getString(recovery.adviceRes)
+        val upload = "Se ha seleccionado el documento para enviarlo al portal."
+        val state = mutableStateOf(
+            BrowserPageStatusState(
+                browserError = BrowserErrorCode.NETWORK_ERROR,
+                pageLoading = true,
+                slowLoad = true,
+                recovery = recovery,
+                interactionNotice = upload,
+            ),
+        )
+        val events = mutableListOf<String>()
+        rule.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale = 2f)) {
+                JuntaFirmaTheme {
+                    Column(Modifier.fillMaxWidth()) {
+                        BrowserPageStatus(
+                            state = state.value,
+                            onRecoverClientCertPreferences = { events += "recover" },
+                            onRetryBrowserError = { events += "reload" },
+                            onRetrySlowLoad = { events += "slow" },
+                            diagnosticUrl = "https://sede.example/",
+                        )
+                    }
+                }
+            }
+        }
+        assertLiveRegion(LiveRegionMode.Assertive)
+        rule.onNodeWithText(upload, substring = true).assertDoesNotExist()
+        rule.onNodeWithTag(BROWSER_LOADING_TAG).assertDoesNotExist()
+        rule.onNodeWithText(label.getString(R.string.connectivity_diagnose)).assertIsDisplayed()
+        rule.onNodeWithText(label.getString(R.string.wave19_browser_notice_expand)).performClick()
+        val text = rule.onNodeWithText(message, useUnmergedTree = true).assertIsDisplayed()
+        val layouts = mutableListOf<TextLayoutResult>()
+        text.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        assertEquals(1, layouts.size)
+        assertTrue(layouts.none { it.hasVisualOverflow })
+        assertEquals(message.length, layouts.single().let { it.getLineEnd(it.lineCount - 1) })
+        val retryLabel = label.getString(R.string.browser_retry)
+        assertEquals(1, rule.onAllNodesWithContentDescription(retryLabel).fetchSemanticsNodes().size)
+        val retry = rule.onNodeWithContentDescription(retryLabel).assertIsDisplayed().assertHeightIsAtLeast(48.dp)
+        val bannerBounds = rule.onNodeWithTag(BROWSER_NOTICE_TAG).getUnclippedBoundsInRoot()
+        val retryBounds = retry.getUnclippedBoundsInRoot()
+        val textBounds = text.getUnclippedBoundsInRoot()
+        assertTrue(bannerBounds.right - bannerBounds.left <= 320.dp)
+        assertTrue(textBounds.left >= bannerBounds.left && textBounds.right <= bannerBounds.right)
+        assertTrue(retryBounds.left >= bannerBounds.left && retryBounds.right <= bannerBounds.right)
+        assertTrue(retryBounds.bottom <= bannerBounds.bottom)
+        retry.performClick()
+        rule.runOnIdle {
+            assertEquals(listOf("reload"), events)
+            state.value = state.value.copy(clientCertPreferenceState = ClientCertPreferenceBarrierState.FAILED)
+        }
+        assertLiveRegion(LiveRegionMode.Assertive)
+        rule.onNodeWithText(label.getString(R.string.connectivity_diagnose)).assertDoesNotExist()
+        rule.onNodeWithContentDescription(retryLabel).performClick()
+        rule.runOnIdle {
+            assertEquals(listOf("reload", "recover"), events)
+            state.value = BrowserPageStatusState(pageLoading = true, slowLoad = true, interactionNotice = upload)
+        }
+        assertLiveRegion(LiveRegionMode.Polite)
+        rule.onNodeWithText(upload, substring = true).assertIsDisplayed()
+        rule.onNodeWithContentDescription(retryLabel).performClick()
+        rule.runOnIdle { assertEquals(listOf("reload", "recover", "slow"), events) }
     }
 
     private fun showStatus(state: State<BrowserPageStatusState>, events: MutableList<String>) {

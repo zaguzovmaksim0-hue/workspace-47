@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="astra10_verify_integrity_hint">If you need to know whether the certificate is still valid or has been revoked, check with its issuer.</string>
+    <string name="astra10_verify_original_hint">Make sure you chose the exact file that was signed. If the document already includes the signed content, remove the extra original.</string>
+    <string name="astra10_verify_format_hint">This app cannot check this type of signature. Ask the issuing organisation which verifier to use.</string>
+    <string name="astra10_verify_limits_hint">Use a verifier that accepts larger files or more complex signatures. Do not edit or compress the signed document.</string>
+    <string name="astra10_verify_read_hint">Save a copy to your device and select it again. If it still cannot be read, ask for another signed copy.</string>
+</resources>

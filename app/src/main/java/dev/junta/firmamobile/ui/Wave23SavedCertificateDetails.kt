@@ -10,7 +10,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -68,17 +67,18 @@ internal fun wave23SavedSummary(
 
 @Composable
 internal fun wave23SavedSummary(row: SavedCertificateRowPresentation, clock: CertificateClockSnapshot) {
-    val summary = wave23SavedSummary(row, clock, LocalConfiguration.current.locales[0])
+    val presentation = rememberHomeLocalePresentation()
+    val summary = wave23SavedSummary(row, clock, presentation.locale)
     val hint = summary.missingDetailsRes
     if (hint != null) {
-        wave23DetailText(stringResource(hint))
+        wave23DetailText(presentation.text(hint))
     } else {
         val expiry = summary.expiry
         wave23DetailText(
-            if (expiry != null) stringResource(R.string.certificate_valid_until, expiry)
-            else stringResource(R.string.wave11_saved_cert_unknown_date),
+            if (expiry != null) presentation.text(R.string.certificate_valid_until, expiry)
+            else presentation.text(R.string.wave11_saved_cert_unknown_date),
         )
-        summary.status?.let { wave23DetailText(stringResource(it.labelRes()), summary.warning) }
+        summary.status?.let { wave23DetailText(presentation.text(it.labelRes()), summary.warning) }
     }
 }
 
@@ -90,36 +90,58 @@ internal fun wave23SavedDetails(
     onToggle: () -> Unit,
 ) {
     if (row.summary == null && row.entry.signingKey == null) return
+    wave23SavedDetailsToggle(row, name, expanded, onToggle)
+    if (expanded) wave23SavedDetailsContent(row)
+}
+
+@Composable
+internal fun wave23SavedDetailsToggle(
+    row: SavedCertificateRowPresentation,
+    name: String,
+    expanded: Boolean,
+    onToggle: () -> Unit,
+    compact: Boolean = false,
+) {
     val id = row.entry.id
-    val label = stringResource(if (expanded) R.string.wave23_saved_details_hide else R.string.wave23_saved_details_show)
+    val label = stringResource(when {
+        expanded -> R.string.wave23_saved_details_hide
+        compact -> R.string.home_saved_details
+        else -> R.string.wave23_saved_details_show
+    })
     val description = stringResource(R.string.wave23_saved_details_named, name)
     val state = stringResource(
         if (expanded) R.string.wave23_saved_details_expanded else R.string.wave23_saved_details_collapsed,
     )
     TextButton(
         onClick = onToggle,
-        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("saved-details-toggle-$id").semantics {
+        modifier = Modifier.then(if (compact) Modifier else Modifier.fillMaxWidth())
+            .heightIn(min = 48.dp).testTag("saved-details-toggle-$id").semantics {
             contentDescription = description
             stateDescription = state
         },
-    ) { ConsentActionLabel(label) }
-    if (expanded) {
-        Column(
-            Modifier.fillMaxWidth().padding(bottom = 8.dp).testTag("saved-details-content-$id"),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            row.summary?.let { summary ->
-                val issuer = summary.issuerName.takeIf(String::isNotBlank)
-                wave23DetailText(
-                    if (issuer == null) stringResource(R.string.wave11_saved_cert_unknown_issuer)
-                    else stringResource(R.string.certificate_issuer, certificateDisplayNameText(issuer)),
-                )
-            }
-            row.entry.signingKey?.let { key ->
-                val level = if (key.level == StoredKeystoreLevel.STRONGBOX) R.string.keystore_key_strongbox
-                    else R.string.keystore_key_tee
-                wave23DetailText(stringResource(level))
-            }
+    ) { if (compact) Text(label) else ConsentActionLabel(label) }
+}
+
+@Composable
+internal fun wave23SavedDetailsContent(row: SavedCertificateRowPresentation) {
+    Column(
+        Modifier.fillMaxWidth().padding(bottom = 8.dp).testTag("saved-details-content-${row.entry.id}"),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        row.summary?.let { summary ->
+            val issuer = summary.issuerName.takeIf(String::isNotBlank)
+            wave23DetailText(
+                if (issuer == null) stringResource(R.string.wave11_saved_cert_unknown_issuer)
+                else stringResource(R.string.certificate_issuer, certificateDisplayNameText(issuer)),
+            )
+        }
+        row.entry.reference?.let { reference ->
+            wave23DetailText(certificateDisplayNameText(reference.displayName))
+        }
+        row.entry.signingKey?.let { key ->
+            val level = if (key.level == StoredKeystoreLevel.STRONGBOX) R.string.keystore_key_strongbox
+                else R.string.keystore_key_tee
+            wave23DetailText(stringResource(level))
         }
     }
 }
@@ -128,7 +150,6 @@ internal fun wave23SavedDetails(
 private fun wave23DetailText(text: String, warning: Boolean = false) {
     Text(
         text,
-        modifier = Modifier.fillMaxWidth(),
         color = if (warning) MaterialTheme.colorScheme.error else JuntaMutedInk,
         style = MaterialTheme.typography.bodySmall,
     )

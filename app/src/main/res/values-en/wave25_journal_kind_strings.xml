@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave25_journal_kind_label">Type: %1$s</string>
+    <string name="wave25_journal_kind_all">All operations</string>
+    <string name="wave25_journal_kind_sign">Signing</string>
+    <string name="wave25_journal_kind_cosign">Co-signing</string>
+    <string name="wave25_journal_kind_countersign">Counter-signing</string>
+    <string name="wave25_journal_kind_batch">Batch signing</string>
+    <string name="wave25_journal_kind_verify">Verification</string>
+    <string name="wave25_journal_kind_identify">Identification</string>
+</resources>

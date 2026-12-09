@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="home_active_certificate">Ziurtagiri aktiboa</string>
+    <string name="home_open_portals">Atariak ireki</string>
+    <string name="home_saved_details">Xehetasunak</string>
+    <plurals name="home_days_remaining">
+        <item quantity="one">%1$d egun falta</item>
+        <item quantity="other">%1$d egun falta</item>
+    </plurals>
+</resources>

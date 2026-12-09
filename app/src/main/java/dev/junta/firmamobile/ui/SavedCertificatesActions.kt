@@ -17,6 +17,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -65,6 +66,13 @@ internal fun savedCertificatesSection(state: CertificateUiState) {
     val retained = retainSavedDetails(expanded, ids)
     SideEffect { if (expanded != retained) expanded = retained }
     Column(modifier = Modifier.fillMaxWidth().testTag("saved-certificates")) {
+        if (compactSavedCertificateEligible(state, actions.state, saved)) {
+            val row = saved.single()
+            compactSavedCertificateRow(row, clock, row.entry.id in retained, actions.onAdd) {
+                expanded = toggleSavedDetails(expanded, ids, row.entry.id)
+            }
+            return@Column
+        }
         if (saved.isNotEmpty()) {
             FirmaSectionRule(
                 label = stringResource(R.string.saved_certificates_title),
@@ -96,6 +104,49 @@ internal fun savedCertificatesSection(state: CertificateUiState) {
                 iconRes = R.drawable.ic_ui_add,
             )
         }
+    }
+}
+
+internal fun compactSavedCertificateEligible(
+    state: CertificateUiState,
+    catalog: SavedCertificatesUiState,
+    rows: List<SavedCertificateRowPresentation>,
+): Boolean {
+    val unlocked = state as? CertificateUiState.Unlocked
+    val catalogIdle = !catalog.keyDeletionPending && catalog.activeKey == null
+    val catalogReady = catalog.entries.size == 1 && catalog.error == null && catalogIdle
+    val row = rows.singleOrNull()
+    val reference = row?.entry?.reference
+    val rowReady = row != null && row.selected && row.summary != null
+    val softwareCertificate = row?.entry?.signingKey == null
+    val sameUri = reference != null && unlocked != null && reference.uri == unlocked.reference.uri
+    val sameFingerprint = reference?.selectedCertificateSha256 == unlocked?.reference?.selectedCertificateSha256
+    val matches = sameUri && sameFingerprint
+    val eligibleRow = rowReady && softwareCertificate
+    return catalogReady && eligibleRow && matches
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun compactSavedCertificateRow(
+    row: SavedCertificateRowPresentation,
+    clock: CertificateClockSnapshot,
+    expanded: Boolean,
+    onAdd: () -> Unit,
+    onToggle: () -> Unit,
+) {
+    FlowRow(
+        modifier = Modifier.fillMaxWidth().testTag("home-compact-saved-certificate"),
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        TextButton(onClick = onAdd, modifier = Modifier.heightIn(min = 48.dp).testTag("add-saved-certificate")) {
+            Text("+ " + stringResource(R.string.saved_certificate_add))
+        }
+        wave23SavedDetailsToggle(row, certificateDisplayNameText(row.displayName), expanded, onToggle, compact = true)
+    }
+    if (expanded) {
+        wave23SavedSummary(row, clock)
+        wave23SavedDetailsContent(row)
     }
 }
 

@@ -1,8 +1,10 @@
 package dev.junta.firmamobile.ui.history
 
+import dev.junta.firmamobile.R
 import dev.junta.firmamobile.history.LocalOutcome
 import dev.junta.firmamobile.history.OperationJournalEntry
 import dev.junta.firmamobile.history.OperationJournalSnapshot
+import dev.junta.firmamobile.history.OperationKind
 
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -78,10 +80,19 @@ internal fun presentJournalList(
     zone: ZoneId,
     day: JournalDayFilter,
     today: LocalDate,
+): JournalListPresentation = presentJournalList(snapshot, JournalFilters(filter, day), zone, today)
+
+internal fun presentJournalList(
+    snapshot: OperationJournalSnapshot,
+    filters: JournalFilters,
+    zone: ZoneId,
+    today: LocalDate,
 ): JournalListPresentation {
-    val dayEntries = snapshot.entries.filter { day.matches(it, zone, today) }
-    val view = journalView(snapshot, dayEntries, filter)
-    val counts = VerificationJournalFilter.entries.associateWith { dayEntries.count(it::matches) }
+    val dayKindEntries = snapshot.entries.filter {
+        (filters.kind == null || it.kind == filters.kind) && filters.day.matches(it, zone, today)
+    }
+    val view = journalView(snapshot, dayKindEntries, filters.outcome)
+    val counts = VerificationJournalFilter.entries.associateWith { dayKindEntries.count(it::matches) }
     val seenDays = mutableSetOf<LocalDate>()
     var previousDay: LocalDate? = null
     var repeatedDay = false
@@ -94,4 +105,14 @@ internal fun presentJournalList(
         JournalDatedRow(entry, local, day.takeIf { first }, repeatedDay)
     }
     return JournalListPresentation(view, counts, rows)
+}
+
+internal fun journalKindResource(kind: OperationKind?): Int = when (kind) {
+    null -> R.string.wave25_journal_kind_all
+    OperationKind.SIGN -> R.string.wave25_journal_kind_sign
+    OperationKind.COSIGN -> R.string.wave25_journal_kind_cosign
+    OperationKind.COUNTERSIGN -> R.string.wave25_journal_kind_countersign
+    OperationKind.BATCH -> R.string.wave25_journal_kind_batch
+    OperationKind.VERIFY -> R.string.wave25_journal_kind_verify
+    OperationKind.IDENTIFY -> R.string.wave25_journal_kind_identify
 }
