@@ -101,7 +101,10 @@ class Wave25CertificateHelpSearchInstrumentedTest {
 
     private fun search(query: String) {
         rule.onNodeWithTag("certificate-help-list").performScrollToIndex(0)
-        rule.onNodeWithTag("certificate-help-search").performClick().performTextReplacement(query).performImeAction()
+        val input = rule.onNodeWithTag("certificate-help-search")
+        input.performClick()
+        input.performTextReplacement(query)
+        input.performImeAction()
     }
 
     private fun show(tag: String) {
