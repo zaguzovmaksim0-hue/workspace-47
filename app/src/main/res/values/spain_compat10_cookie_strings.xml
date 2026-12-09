@@ -1,0 +1,12 @@
+<resources>
+    <string name="browser_cookie_enable">Permitir cookies de otros sitios</string>
+    <string name="browser_cookie_disable">Desactivar cookies de otros sitios</string>
+    <string name="browser_cookie_consent">Durante esta sesión, el navegador permitirá cookies de otros sitios para ayudar a iniciar sesión con Cl@ve u otros servicios de acceso. Estas cookies también pueden seguir tu actividad entre sitios. Las ventanas de acceso de esta sesión pueden usar estas cookies; el uso del certificado sigue requiriendo confirmación. Al desactivar la opción, cerrar o borrar la sesión, cambiar de portal o salir de la aplicación sin un retorno autorizado, se borrarán todas las cookies de la aplicación, incluso las de accesos recordados. Es posible que tengas que volver a iniciar sesión en otros portales. Esto no cierra necesariamente tus sesiones en Internet.</string>
+    <string name="browser_cookie_confirm">Permitir durante esta sesión</string>
+    <string name="browser_cookie_cleanup_failed">No se pudo completar el borrado. La navegación está en pausa. Vuelve a intentar borrar todos los datos del navegador; si sigue fallando, reinicia la aplicación.</string>
+    <string name="browser_cookie_clear_site_copy">Se desactivarán las cookies de otros sitios y se borrarán todas las cookies de la aplicación, incluso las de accesos recordados. También se intentarán borrar los datos del sitio actual. Puede que tengas que iniciar sesión de nuevo en otros portales.</string>
+    <string name="browser_cookie_enable_failed">No se pudieron permitir las cookies de otros sitios.</string>
+    <string name="browser_cookie_clear_session_copy">Se bloqueará el certificado y se intentarán borrar los datos del portal. Si permitiste cookies de otros sitios, se borrarán todas las cookies de la aplicación, incluso las de accesos recordados. El portal se cerrará cuando termine el borrado. Esto no cierra necesariamente tus sesiones en Internet.</string>
+    <string name="browser_cookie_retry_guidance">Vuelve a iniciar el acceso desde el botón del portal. No vuelvas a enviar un formulario ni un pago si no sabes si ya se realizó.</string>
+    <string name="browser_cookie_restart_guidance">Se desactivaron las cookies de otros sitios. Cuando termine el borrado, vuelve al inicio del portal y empieza el acceso de nuevo. No repitas envíos ni pagos.</string>
+</resources>

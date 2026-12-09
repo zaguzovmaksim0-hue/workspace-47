@@ -147,12 +147,20 @@ internal fun BrowserLayout(
     clearCurrentOriginOnly: Boolean = false,
     desktopSite: Boolean = false,
     onToggleDesktopSite: (() -> Unit)? = null,
+    cookieCompatibility: dev.junta.firmamobile.browser.SessionThirdPartyCookies? = null,
+    cookieConsentAllowed: () -> Boolean = { true },
+    cookieNavigationEpoch: () -> Long = { 0L },
     content: @Composable (Modifier) -> Unit,
 ) {
     var showSiteInformation by remember(currentUrl) { mutableStateOf(false) }
     var confirmClearCurrentSite by remember { mutableStateOf(false) }
     var confirmClearSession by remember { mutableStateOf(false) }
     var confirmDeleteAllData by remember { mutableStateOf(false) }
+
+    val cookieMenu = rememberCookieCompatibilityMenu(cookieCompatibility, cookieNavigationEpoch) {
+        cookieConsentAllowed() && !showSiteInformation && !confirmClearCurrentSite &&
+            !confirmClearSession && !confirmDeleteAllData
+    }
 
     Scaffold(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
@@ -169,11 +177,24 @@ internal fun BrowserLayout(
                 onToggleDesktopSite = onToggleDesktopSite,
                 onChangeCertificate = onChangeCertificate,
                 onLockCertificate = onLockCertificate,
-                onClearCurrentSiteRequested = { confirmClearCurrentSite = true },
-                onClearSessionRequested = { confirmClearSession = true },
-                onDeleteAllBrowserDataRequested = { confirmDeleteAllData = true },
+                onClearCurrentSiteRequested = {
+                    cookieCompatibility?.invalidatePending()
+                    confirmClearCurrentSite = true
+                },
+                onClearSessionRequested = {
+                    cookieCompatibility?.invalidatePending()
+                    confirmClearSession = true
+                },
+                onDeleteAllBrowserDataRequested = {
+                    cookieCompatibility?.invalidatePending()
+                    confirmDeleteAllData = true
+                },
                 onOpenInBrowser = onOpenInBrowser,
-                onShowSiteInformation = { showSiteInformation = true },
+                onShowSiteInformation = {
+                    cookieCompatibility?.invalidatePending()
+                    showSiteInformation = true
+                },
+                cookieMenu = cookieMenu,
                 windowInsets = browserInsets.only(
                     WindowInsetsSides.Top + WindowInsetsSides.Horizontal,
                 ),
@@ -216,7 +237,12 @@ internal fun BrowserLayout(
         AlertDialog(
             onDismissRequest = { confirmClearCurrentSite = false },
             title = { Text(stringResource(R.string.browser_clear_current_site_title)) },
-            text = { Text(stringResource(R.string.browser_clear_current_site_copy)) },
+            text = {
+                Text(stringResource(
+                    if (cookieCompatibility?.sessionEnabled == true) R.string.browser_cookie_clear_site_copy
+                    else R.string.browser_clear_current_site_copy,
+                ))
+            },
             confirmButton = {
                 TextButton(onClick = {
                     confirmClearCurrentSite = false
@@ -238,10 +264,11 @@ internal fun BrowserLayout(
             onDismissRequest = { confirmClearSession = false },
             title = { Text(stringResource(R.string.browser_clear_session_title)) },
             text = {
-                Text(stringResource(
-                    if (clearCurrentOriginOnly) R.string.browser_clear_current_origin_session_copy
-                    else R.string.browser_clear_session_copy,
-                ))
+                Text(stringResource(when {
+                    cookieCompatibility?.sessionEnabled == true -> R.string.browser_cookie_clear_session_copy
+                    clearCurrentOriginOnly -> R.string.browser_clear_current_origin_session_copy
+                    else -> R.string.browser_clear_session_copy
+                }))
             },
             confirmButton = {
                 TextButton(onClick = {

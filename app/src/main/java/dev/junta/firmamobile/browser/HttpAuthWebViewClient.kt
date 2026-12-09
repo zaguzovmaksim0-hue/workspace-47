@@ -209,7 +209,10 @@ internal class HttpAuthWebViewClient(
     }
     @Suppress("DEPRECATION")
     override fun shouldInterceptRequest(view: WebView, url: String): WebResourceResponse? = delegate.shouldInterceptRequest(view, url)
-    override fun onReceivedClientCertRequest(view: WebView, request: ClientCertRequest) = delegate.onReceivedClientCertRequest(view, request)
+    override fun onReceivedClientCertRequest(view: WebView, request: ClientCertRequest) {
+        if (view is TrustedJuntaWebView && !view.thirdPartyCookies.admitCertificateOrPopup()) request.ignore()
+        else delegate.onReceivedClientCertRequest(view, request)
+    }
     override fun onReceivedSslError(view: WebView, handler: SslErrorHandler, error: SslError) {
         controller.invalidate(); delegate.onReceivedSslError(view, handler, error)
     }
@@ -227,6 +230,7 @@ internal class HttpAuthWebViewClient(
     override fun shouldOverrideKeyEvent(view: WebView, event: KeyEvent) = delegate.shouldOverrideKeyEvent(view, event)
     override fun onUnhandledKeyEvent(view: WebView, event: KeyEvent) = delegate.onUnhandledKeyEvent(view, event)
     override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+        (view as? CookieNetworkWebView)?.markRendererGone()
         invalidatePopupDownload(); close(); return delegate.onRenderProcessGone(view, detail)
     }
     @RequiresApi(27)

@@ -41,6 +41,8 @@ class BrowserPopupTransport private constructor(
             invalidateDownloads()
         }
     }
+    internal val parentCookies: SessionThirdPartyCookies?
+        get() = (parent as? TrustedJuntaWebView)?.thirdPartyCookies
 
     var attached: Boolean = false
         private set
@@ -52,6 +54,10 @@ class BrowserPopupTransport private constructor(
             (child.url != null && child.url != "about:blank") || pending.obj !== native
         ) return false
         if (!runCatching { canAttach?.invoke() == true }.getOrDefault(false) || message !== pending) return false
+        val cookies = parentCookies
+        if (cookies != null && (child as? TrustedJuntaWebView)?.thirdPartyCookies
+                ?.admitPopupAttachment(cookies) != true
+        ) return false
         releaseReferences()
         return try {
             bindDownloads(child)

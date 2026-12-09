@@ -84,6 +84,12 @@ class SiteDataCleaner(
     private val webStorage: SiteWebStorage = AndroidSiteWebStorage(),
     private val timeoutScheduler: SiteClearTimeoutScheduler = MainSiteClearTimeoutScheduler,
 ) {
+    internal val compatibility = CompatibilitySiteDataCleaner(cookieStore, webStorage) { profile, capabilities ->
+        var result = SiteClearResult.FAILED
+        clearProfileSession(profile, capabilities) { result = it }
+        result
+    }
+
     /** Exact-origin invariant: never widen consent to a registrable domain or port-independent cookies. */
     fun clearOrigin(
         currentUrl: URI,
@@ -319,3 +325,69 @@ private fun flushRemovedCookies(cookies: WebCookieStore, removed: Boolean): Bool
 } catch (_: Exception) {
     false
 }
+
+
+/** Cookie-compatibility cleanup runs under the session generation's exclusion lease. */
+internal class CompatibilitySiteDataCleaner(
+    private val cookieStore: WebCookieStore,
+    private val webStorage: SiteWebStorage,
+    private val clearProfile: (SiteProfile, WebViewProfileCapabilities) -> SiteClearResult,
+) {
+    /** The transaction watchdog can report failure without releasing its exclusion lease. */
+    internal fun clearProfileSessionInTransaction(
+        profile: SiteProfile,
+        capabilities: WebViewProfileCapabilities,
+        callback: (SiteClearResult) -> Unit,
+    ) {
+        val result = clearProfile(profile, capabilities)
+        val completed = AtomicBoolean()
+        try {
+            cookieStore.removeSessionCookies {
+                if (completed.compareAndSet(false, true)) {
+                    val durable = runCatching { cookieStore.flush() }.isSuccess
+                    callback(if (durable) result else SiteClearResult.FAILED)
+                }
+            }
+        } catch (_: Exception) {
+            if (completed.compareAndSet(false, true)) callback(SiteClearResult.FAILED)
+        }
+    }
+
+    /** Explicit compatibility consent covers the whole shared cookie jar, not WebStorage. */
+    internal fun clearCompatibilityCookies(callback: (Boolean) -> Unit) {
+        // The owning cookie transaction reports its watchdog timeout without
+        // releasing the generation: the platform may still mutate the jar.
+        val completed = AtomicBoolean()
+        try {
+            cookieStore.removeAllCookies {
+                if (completed.compareAndSet(false, true)) callback(verifyEmptyCookieJar(cookieStore))
+            }
+        } catch (_: Exception) {
+            if (completed.compareAndSet(false, true)) callback(false)
+        }
+    }
+
+    /** Called under the compatibility generation after its verified cookie purge.
+     * Its watchdog reports a timeout while retaining network exclusion until the real callback.
+     */
+    internal fun clearAfterCompatibilityPurge(callback: (Boolean) -> Unit) {
+        val completed = AtomicBoolean()
+        val finish: (Boolean) -> Unit = { success ->
+            if (completed.compareAndSet(false, true)) callback(success)
+        }
+        try {
+            if (!webStorage.deleteBrowsingDataIfSupported { finish(true) }) {
+                webStorage.deleteAllData()
+                // Legacy storage deletion cannot confirm the whole browsing-data scope.
+                finish(false)
+            }
+        } catch (_: Exception) {
+            finish(false)
+        }
+    }
+}
+
+private fun verifyEmptyCookieJar(cookieStore: WebCookieStore): Boolean = runCatching {
+    cookieStore.flush()
+    cookieStore.hasCookies() == false
+}.getOrDefault(false)

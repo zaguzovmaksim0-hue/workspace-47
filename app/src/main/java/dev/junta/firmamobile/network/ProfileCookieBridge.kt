@@ -1,6 +1,7 @@
 package dev.junta.firmamobile.network
 
 import dev.junta.firmamobile.browser.AndroidWebCookieStore
+import dev.junta.firmamobile.browser.SessionThirdPartyCookies
 import dev.junta.firmamobile.browser.WebCookieStore
 import dev.junta.firmamobile.profile.SiteProfile
 import java.net.URI
@@ -17,7 +18,9 @@ class ProfileCookieBridge(
     fun cookieHeaderFor(url: ValidatedNetworkUrl): String? {
         val canonical = registeredUri(url)?.toASCIIString() ?: return null
         return try {
-            cookieStore.getCookie(canonical)?.takeIf(ProfileResponseCookies::isRequestHeader)
+            SessionThirdPartyCookies.nativeCookieAccess {
+                cookieStore.getCookie(canonical)?.takeIf(ProfileResponseCookies::isRequestHeader)
+            }
         } catch (_: Exception) {
             null
         }
@@ -27,9 +30,11 @@ class ProfileCookieBridge(
         val endpoint = registeredUri(url) ?: return false
         return ProfileResponseCookies.forEndpoint(endpoint, value)?.let { scoped ->
             try {
-                cookieStore.setCookie(endpoint.toASCIIString(), scoped)
-                cookieStore.flush()
-                true
+                SessionThirdPartyCookies.nativeCookieAccess {
+                    cookieStore.setCookie(endpoint.toASCIIString(), scoped)
+                    cookieStore.flush()
+                    true
+                } == true
             } catch (_: Exception) {
                 false
             }

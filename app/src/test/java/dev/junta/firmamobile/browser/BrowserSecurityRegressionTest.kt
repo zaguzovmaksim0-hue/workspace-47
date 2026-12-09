@@ -225,8 +225,9 @@ class BrowserProfileSecurityRegressionTest {
             "siteDataCleaner.clearOrigin" in screenSource,
         )
         assertTrue(
-            "Global deletion must use a separate confirmed cleaner method",
-            "siteDataCleaner.clearAllConfirmed" in screenSource,
+            "Global deletion must use a separate confirmed cleaner method within the forced cookie purge transaction",
+            "siteDataCleaner.clearAfterCompatibilityPurge" in screenSource &&
+                "forceCookiePurge = true" in screenSource,
         )
         assertFalse(
             "BrowserScreen must not call CookieManager global deletion directly",
@@ -270,7 +271,7 @@ class BrowserProfileSecurityRegressionTest {
         assertTrue(
             "Global clear must invalidate the navigation epoch before starting global deletion",
             globalClearBlock.indexOf("advanceNavigationEpoch()") in
-                0 until globalClearBlock.indexOf("siteDataCleaner.clearAllConfirmed"),
+                0 until globalClearBlock.indexOf("siteDataCleaner.clearAfterCompatibilityPurge"),
         )
     }
 
@@ -282,6 +283,12 @@ class BrowserProfileSecurityRegressionTest {
         val reload = screen.substringAfter("fun reloadBrowser() {").substringBefore("Box(Modifier.fillMaxSize())")
         assertTrue("Failure is recorded before reload is considered",
             "suppressEntryAfterFailedSiteClear = it == SiteClearResult.FAILED" in clear)
+        assertTrue("Publish the actual transaction outcome through the completion helper",
+            "siteDataClearLease.consume(clearRequest)" in clear &&
+                "completeCurrentSiteClear(" in clear &&
+                "clear = { if (cleared) result else SiteClearResult.FAILED }" in clear)
+        assertTrue("Do not recreate the portal during current-site cookie cleanup",
+            "if (!globalClearInProgress && !siteClearInProgress) webViewRecreationEpoch++" in screen)
         assertTrue("Recreating a WebView for TLS preference clearing cannot bypass the failure",
             "else if (tlsGrant == null && !suppressEntryAfterFailedSiteClear)" in screen)
         assertTrue("Explicit user retry releases the guard", "suppressEntryAfterFailedSiteClear = false" in reload)
@@ -333,40 +340,34 @@ class BrowserProfileSecurityRegressionTest {
             .substringAfter("    fun clearSession() {", missingDelimiterValue = "")
             .substringBefore("    fun deleteAllBrowserData() {")
 
+        val completion = screenSource
+            .substringAfter("    fun finishSessionClear(", missingDelimiterValue = "")
+            .substringBefore("    fun clearSession()")
         assertTrue("Clear-session handler must be present", sessionBlock.isNotEmpty())
         assertTrue("Partial cleanup must stay visible when leaving the browser",
-            sessionBlock.contains("R.string.browser_clear_session_limited"))
+            completion.contains("R.string.browser_clear_session_limited"))
         assertTrue("Partial cleanup must not be coerced to a Boolean success",
-            sessionBlock.contains("sessionCleared == SiteClearResult.FAILED"))
+            completion.contains("if (cleared) clearResult else SiteClearResult.FAILED"))
+        val lockIndex = sessionBlock.indexOf("onClearSession()")
         val epochIndex = sessionBlock.indexOf("advanceNavigationEpoch()")
-        val clearIndex = sessionBlock.indexOf("siteDataCleaner.clearProfileSession")
-        val profileBranchIndex = sessionBlock.indexOf("        } else {")
-        assertTrue("Profile cleanup must follow navigation invalidation", profileBranchIndex > epochIndex)
-        val preferenceIndex = sessionBlock.indexOf("clientCertPreferenceCoordinator.requestClear", profileBranchIndex)
-        val exitIndex = sessionBlock.indexOf("onExitBrowser()", profileBranchIndex)
-        val publicBranch = sessionBlock.substringBefore("        } else {")
-        val publicCleanup = screenSource
-            .substringAfter("    fun clearUnboundSession(", missingDelimiterValue = "")
-            .substringBefore("    fun clearSession()")
-        val publicClear = publicCleanup.indexOf("siteDataCleaner.clearOrigin")
-        val publicPreferences = publicCleanup.indexOf("clientCertPreferenceCoordinator.requestClear")
-        val publicLock = publicBranch.indexOf("onClearSession()")
-        assertTrue("Public cleanup must lock before fallible browser work",
-            publicLock >= 0 && publicLock < epochIndex &&
-                publicBranch.indexOf("clearUnboundSession(webView)") > epochIndex &&
-                publicClear >= 0 && publicPreferences > publicClear)
-        assertTrue(
-            "Closing the certificate session must invalidate navigation before deleting profile session state",
-            epochIndex >= 0 && clearIndex in (epochIndex + 1) until preferenceIndex,
-        )
-        assertTrue(
-            "Closing the certificate session must clear client-certificate preferences after deleting profile state",
-            preferenceIndex in (clearIndex + 1) until exitIndex,
-        )
-        assertTrue(
-            "The browser exits only after client-certificate cleanup",
-            exitIndex > preferenceIndex,
-        )
+        val transactionIndex = sessionBlock.indexOf("SessionThirdPartyCookies.transaction")
+        val afterSiteIndex = sessionBlock.indexOf("val afterSite: (SiteClearResult) -> Unit")
+        val preferenceIndex = sessionBlock.indexOf("clientCertPreferenceCoordinator.requestClear")
+        val publicIndex = sessionBlock.indexOf("siteDataCleaner.clearOrigin")
+        val profileIndex = sessionBlock.indexOf("siteDataCleaner.clearProfileSessionInTransaction")
+        assertTrue("Public and profiled cleanup must lock and invalidate navigation before entering the transaction",
+            lockIndex >= 0 && lockIndex < epochIndex && epochIndex < transactionIndex)
+        assertTrue("Client certificate preferences must clear in the callback after site/profile cleanup",
+            afterSiteIndex > transactionIndex && preferenceIndex > afterSiteIndex &&
+                publicIndex > preferenceIndex && profileIndex > publicIndex &&
+                "afterSite(runCatching" in sessionBlock && "callback = afterSite" in sessionBlock)
+        assertTrue("Exit must require the transaction and both cleanup results, with one completion lease",
+            "sessionDataClearLease.consume(clearRequest)" in sessionBlock &&
+                "finishSessionClear(cleared, clearResult, preferenceResult, profile == null)" in sessionBlock &&
+                "complete(result != SiteClearResult.FAILED &&" in sessionBlock &&
+                "certResult == ClientCertPreferenceClearResult.CLEARED)" in sessionBlock &&
+                "else if (cleared)" in completion && "onExitBrowser()" in completion &&
+                "completeUnboundSessionClear(" in completion)
     }
 
     @Test
@@ -382,7 +383,7 @@ class BrowserProfileSecurityRegressionTest {
             .substringBefore("    fun retireOwnedWebView(")
         val stopLoadingIndex = globalClearBlock.indexOf("stopLoading()")
         val clearCacheIndex = globalClearBlock.indexOf("clearCache(true)")
-        val globalDeletionIndex = globalClearBlock.indexOf("siteDataCleaner.clearAllConfirmed")
+        val globalDeletionIndex = globalClearBlock.indexOf("siteDataCleaner.clearAfterCompatibilityPurge")
 
         assertTrue("Current-site clear handler must be present", currentSiteBlock.isNotEmpty())
         assertTrue("Global clear handler must be present", globalClearBlock.isNotEmpty())
@@ -411,7 +412,7 @@ class BrowserProfileSecurityRegressionTest {
         val failureIndex = globalClearBlock.indexOf("globalClearResult = false")
         val nonNullBranchIndex = globalClearBlock.indexOf("} else {")
         val beginIndex = globalClearBlock.indexOf("globalDataClearLease.begin(webView)")
-        val globalDeletionIndex = globalClearBlock.indexOf("siteDataCleaner.clearAllConfirmed")
+        val globalDeletionIndex = globalClearBlock.indexOf("siteDataCleaner.clearAfterCompatibilityPurge")
 
         assertTrue(
             "Global clear completion ownership must be typed to a non-null WebView",
@@ -453,10 +454,13 @@ class BrowserProfileSecurityRegressionTest {
             "globalDataClearLease.invalidate()" in screenSource,
         )
         assertTrue(
-            "Only the exact initiating WebView may be reloaded after clear",
-            "webViewRef.get() === clearRequest.owner" in screenSource &&
-                "clearRequest.owner.loadUrl(validatedEntryUrl)" in screenSource,
+            "A global purge retires the initiating WebView; only its completion may recreate a fresh view",
+            "webViewRef.get() == null || webViewRef.get() === clearRequest.owner" in screenSource &&
+                "webViewRecreationEpoch++" in screenSource &&
+                "clearRequest.owner.loadUrl(validatedEntryUrl)" !in screenSource,
         )
+        assertTrue("A failed global clear cannot automatically reload through the replacement factory",
+            "suppressEntryAfterFailedSiteClear = !cleared" in screenSource)
     }
 
     @Test
@@ -754,7 +758,8 @@ class BrowserSecurityRegressionTest {
             "CLEARING or FAILED must suppress all AndroidView creation",
             "clientCertPreferenceState" in screenSource &&
                 "ClientCertPreferenceBarrierState.IDLE" in screenSource &&
-                "if (!clientCertPreferenceBlocked)" in screenSource,
+                "val browserViewBlocked = clientCertPreferenceBlocked || sessionExitInProgress" in screenSource &&
+                "if (!browserViewBlocked) key(" in screenSource,
         )
         assertTrue(
             "A failed process-wide clear must have a distinct recovery request",
@@ -797,7 +802,7 @@ class BrowserSecurityRegressionTest {
         assertTrue(
             "Renderer death must force a fresh WebView",
             "webViewRecreationEpoch++" in screenSource &&
-                "if (!clientCertPreferenceBlocked) key(" in screenSource &&
+                "if (!browserViewBlocked) key(" in screenSource &&
                 "webViewRecreationEpoch" in screenSource,
         )
         assertFalse(
@@ -947,12 +952,15 @@ class BrowserSecurityRegressionTest {
             "popupStack.clear()" in logout)
         assertTrue(logout.indexOf("onClearSession()") >= 0)
         assertTrue(logout.indexOf("onClearSession()") < logout.indexOf("abandonClientAuth()"))
-        assertTrue(logout.contains("clearAllSessionCookies = true"))
-        assertTrue(logout.contains("onExitBrowser()"))
+        assertTrue(logout.contains("clearProfileSessionInTransaction("))
+        assertTrue(logout.contains("finishSessionClear("))
+        val completion = source.substringAfter("fun finishSessionClear(").substringBefore("fun clearSession()")
+        assertTrue(completion.contains("onExitBrowser()"))
         val automatic = source.substringAfter("fun beginClientCertPreferenceRecovery()")
             .substringBefore("fun offerReviewedNative(")
         assertTrue(automatic.contains("clearProfileSession(profile, webViewCapabilities)"))
         assertFalse(automatic.contains("clearAllSessionCookies = true"))
+        assertFalse(automatic.contains("clearProfileSessionInTransaction("))
     }
 
 }

@@ -13,6 +13,8 @@ import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import dev.junta.firmamobile.R
 import dev.junta.firmamobile.browser.PublicBrowserAddress
+import dev.junta.firmamobile.browser.SessionThirdPartyCookies
+import dev.junta.firmamobile.browser.TrustedJuntaWebView
 import java.io.File
 import java.io.IOException
 import java.net.URLDecoder
@@ -98,10 +100,13 @@ internal class BrowserDownloadCapture(private val view: WebView) {
         }
     }
     fun clear() { invalidatePopup(); evidence.clear(); pending?.cancel(); pending = null }
-    fun close() {
+    fun close(rendererGone: Boolean = false) {
         closed = true; clear(); launcher = null; canRespond = { false }; clientIdentity = { _, _ -> null }
-        runCatching { pageScript?.remove() }; pageScript = null
-        view.setDownloadListener(null)
+        if (!rendererGone) {
+            runCatching { pageScript?.remove() }
+            view.setDownloadListener(null)
+        }
+        pageScript = null
     }
 
     internal fun offer(url: String?, userAgent: String?, disposition: String?, mimeType: String?, length: Long): Boolean =
@@ -144,11 +149,14 @@ internal class BrowserDownloadCapture(private val view: WebView) {
         }
     }
 
-    private fun cookiesFor(source: BrowserDownloadSource, target: String): CookieLookup? = when {
-        !source.fromPopup -> browserCookies
-        !source.allowsBrowserCookiesAt(target) -> null
-        else -> CookieLookup { url ->
-            if (source.allowsBrowserCookiesAt(url)) browserCookies.cookieFor(url) else null
+    private fun cookiesFor(source: BrowserDownloadSource, target: String): CookieLookup? {
+        val lookup = browserCookies()
+        return when {
+            !source.fromPopup -> lookup
+            !source.allowsBrowserCookiesAt(target) -> null
+            else -> CookieLookup { url ->
+                if (source.allowsBrowserCookiesAt(url)) lookup.cookieFor(url) else null
+            }
         }
     }
 
@@ -210,7 +218,9 @@ internal class BrowserDownloadCapture(private val view: WebView) {
 
     private fun stagingDirectory() = File(view.context.cacheDir, "browser-documents").apply { mkdirs() }
 
-    private val browserCookies = CookieLookup { url -> runCatching { CookieManager.getInstance().getCookie(url) }.getOrNull() }
+    internal fun browserCookies(): CookieLookup = SessionThirdPartyCookies.captureNativeCookieLookup(
+        (view as? TrustedJuntaWebView)?.thirdPartyCookies,
+    ) { url -> runCatching { CookieManager.getInstance().getCookie(url) }.getOrNull() }
 
     /** Reads page state through evaluateJavascript; the main frame is the only one reachable. */
     private abstract inner class PageRead(val unavailable: DownloadFailureReason) {
@@ -312,12 +322,14 @@ internal class BrowserDownloadCapture(private val view: WebView) {
         private val page: String, private val url: String, private val name: String?,
         private val mimeType: String?, private val length: Long, private val userAgent: String?,
     ) : PageRead(DownloadFailureReason.UNSUPPORTED_POST_OR_UPLOAD) {
+        private val formCookies = browserCookies()
+
         override fun begin() {
             evaluate("$HANDLE_CHECK ? ${DownloadPageScript.HANDLE}.form(${JSONArray(listOf(url)).toString().removeSurrounding("[", "]")}) : null") { json ->
                 when (val lookup = FormSubmission.fromPageRecord(json, url)) {
                     is FormSubmission.Lookup.Found -> {
                         val plan = DocumentDownloadPlan.create(page, url, name, mimeType, length, userAgent,
-                            browserCookies, lookup.submission, identityFor(url, "POST"))
+                            formCookies, lookup.submission, identityFor(url, "POST"))
                         if (plan == null) done(null, rejectedNetworkDownload(url, ObservedMethod.POST, length))
                         else done(plan)
                     }
