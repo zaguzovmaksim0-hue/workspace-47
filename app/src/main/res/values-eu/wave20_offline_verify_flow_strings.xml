@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave20_offline_picking">Hautaketa abian. Aukeratu fitxategi bat edo itzuli atzera.</string>
+    <string name="wave20_offline_need_original">Jatorrizko fitxategia behar da. Hautatu jarraitzeko.</string>
+    <string name="wave20_offline_result_ready">Emaitza prest. Berrikusi edo aukeratu beste dokumentu bat.</string>
+    <string name="wave20_offline_ready">Dokumentua hautatuta. Sakatu Egiaztatu.</string>
+    <string name="wave20_offline_choose_document">Aukeratu egiaztatu nahi duzun dokumentua.</string>
+    <string name="wave20_offline_choose_another">Aukeratu beste dokumentu bat</string>
+    <string name="wave20_offline_verify_again">Egiaztatu berriro</string>
+</resources>

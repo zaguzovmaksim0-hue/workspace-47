@@ -2,6 +2,7 @@ package dev.junta.firmamobile.ui.offlineverification
 
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -14,6 +15,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.SecureFlagPolicy
@@ -55,17 +60,54 @@ internal fun OfflineVerificationDialog(
         title = { Text(stringResource(R.string.signature_verification_title), textAlign = TextAlign.Center) },
         text = { OfflineVerificationContent(state, controller, onPickCms, onPickOriginal) },
         confirmButton = {
-            Button(
-                onClick = controller::verify,
-                enabled = state.canVerify,
-                shape = JuntaFieldShape,
-                modifier = Modifier.testTag("offline-verification-verify"),
-            ) { Text(stringResource(R.string.offline_verification_verify)) }
-        },
-        dismissButton = {
-            TextButton(onClick = close, modifier = Modifier.testTag("offline-verification-close")) {
-                Text(stringResource(R.string.offline_verification_close))
+            if (state.outcome == OfflineVerificationOutcome.DETACHED_CONTENT_REQUIRED) {
+                TextButton(onClick = close, modifier = Modifier.testTag("offline-verification-close")) {
+                    Text(stringResource(R.string.offline_verification_close))
+                }
+            } else if (state.outcome != null || state.document != null) {
+                Button(
+                    onClick = close,
+                    shape = JuntaFieldShape,
+                    modifier = Modifier.testTag("offline-verification-close"),
+                ) { Text(stringResource(R.string.offline_verification_close)) }
+            } else {
+                Button(
+                    onClick = controller::verify,
+                    enabled = state.canVerify,
+                    shape = JuntaFieldShape,
+                    modifier = Modifier.testTag("offline-verification-verify"),
+                ) { Text(stringResource(R.string.offline_verification_verify)) }
             }
         },
+        dismissButton = {
+            if (state.outcome == null && state.document == null) {
+                TextButton(onClick = close, modifier = Modifier.testTag("offline-verification-close")) {
+                    Text(stringResource(R.string.offline_verification_close))
+                }
+            }
+        },
+    )
+}
+
+internal fun offlineVerificationStageRes(state: OfflineVerificationState): Int = when {
+    state.busy -> R.string.offline_verification_progress
+    state.picking != null -> R.string.wave20_offline_picking
+    state.outcome == OfflineVerificationOutcome.DETACHED_CONTENT_REQUIRED -> R.string.wave20_offline_need_original
+    state.outcome != null || state.document != null -> R.string.wave20_offline_result_ready
+    state.cmsSelected -> R.string.wave20_offline_ready
+    else -> R.string.wave20_offline_choose_document
+}
+
+@Composable
+internal fun OfflineVerificationStage(state: OfflineVerificationState) {
+    Text(
+        text = stringResource(offlineVerificationStageRes(state)),
+        style = MaterialTheme.typography.titleMedium,
+        modifier = Modifier
+            .testTag(if (state.busy) "offline-verification-progress" else "offline-verification-stage")
+            .semantics {
+                heading()
+                liveRegion = LiveRegionMode.Polite
+            },
     )
 }

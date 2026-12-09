@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
@@ -22,6 +23,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.key
 import androidx.compose.runtime.getValue
@@ -55,29 +57,38 @@ internal fun OfflineVerificationContent(
     onPickOriginal: () -> Unit,
 ) {
     val presentation = OfflineVerificationPresentation.from(state)
+    val scroll = rememberScrollState()
+    LaunchedEffect(offlineVerificationStageRes(state)) {
+        scroll.scrollTo(0)
+    }
     Column(
-        modifier = Modifier.verticalScroll(rememberScrollState()),
+        modifier = Modifier.verticalScroll(scroll),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text(
-            text = stringResource(R.string.offline_verification_intro),
-            style = MaterialTheme.typography.bodyMedium,
-        )
+        OfflineVerificationStage(state)
+        if (state.busy) {
+            TextButton(onClick = controller::cancel, modifier = Modifier.testTag("offline-verification-cancel")) {
+                Text(stringResource(R.string.offline_verification_cancel))
+            }
+        }
         if (presentation != null) {
-            OfflineVerificationResult(presentation, onPickOriginal)
+            OfflineVerificationResult(presentation, onPickOriginal, state.picking == null && !state.busy)
         } else {
+            Text(
+                text = stringResource(R.string.offline_verification_intro),
+                style = MaterialTheme.typography.bodyMedium,
+            )
             OfflineVerificationNote(stringResource(R.string.wave11_verdict_offline_note))
         }
         OfflineVerificationInputs(state, onPickCms, onPickOriginal, controller::clearOriginal)
-        if (state.busy) {
-            Text(
-                stringResource(R.string.offline_verification_progress),
-                modifier = Modifier.testTag("offline-verification-progress").semantics {
-                    liveRegion = LiveRegionMode.Polite
-                },
-            )
+        if (presentation != null) {
+            TextButton(
+                onClick = controller::verify,
+                enabled = state.canVerify,
+                modifier = Modifier.testTag("offline-verification-verify"),
+            ) { Text(stringResource(R.string.wave20_offline_verify_again)) }
         }
-        if (state.hasSelection || state.busy || state.picking != null) {
+        if (!state.busy && (state.hasSelection || state.picking != null)) {
             TextButton(onClick = controller::cancel, modifier = Modifier.testTag("offline-verification-cancel")) {
                 Text(stringResource(R.string.offline_verification_cancel))
             }
@@ -132,10 +143,12 @@ private fun OfflineVerificationInputs(
         R.string.offline_verification_cms_missing
     }
     OfflineFileChoice(
-        action = stringResource(R.string.signature_verification_pick),
+        action = stringResource(
+            if (state.cmsSelected) R.string.wave20_offline_choose_another else R.string.signature_verification_pick,
+        ),
         status = stringResource(cmsLabel),
         selected = state.cmsSelected,
-        enabled = state.picking == null,
+        enabled = state.picking == null && !state.busy,
         onClick = onPickCms,
         testTag = "offline-verification-pick-cms",
     )
@@ -146,18 +159,16 @@ private fun OfflineVerificationInputs(
     } else {
         R.string.offline_verification_original_missing
     }
-    OfflineFileChoice(
-        action = stringResource(R.string.offline_verification_pick_original),
-        status = stringResource(originalLabel),
-        selected = state.originalSelected,
-        enabled = state.picking == null,
+    TextButton(
         onClick = onPickOriginal,
-        testTag = "offline-verification-pick-original",
-    )
+        enabled = state.picking == null && !state.busy,
+        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("offline-verification-pick-original"),
+    ) { Text(stringResource(R.string.offline_verification_pick_original)) }
+    OfflineVerificationNote(stringResource(originalLabel))
     if (state.originalSelected) {
         TextButton(
             onClick = onClearOriginal,
-            enabled = state.picking == null,
+            enabled = state.picking == null && !state.busy,
             modifier = Modifier.testTag("offline-verification-clear-original"),
         ) { Text(stringResource(R.string.offline_verification_clear_original)) }
     }
@@ -212,7 +223,11 @@ private fun OfflineFileChoice(
 
 @Suppress("FunctionNaming") // Unit-returning Compose UI follows the framework naming convention.
 @Composable
-private fun OfflineVerificationResult(presentation: OfflineVerificationPresentation, onPickOriginal: () -> Unit) {
+private fun OfflineVerificationResult(
+    presentation: OfflineVerificationPresentation,
+    onPickOriginal: () -> Unit,
+    pickerEnabled: Boolean,
+) {
     val resultModifier = if (presentation.isPdf) {
         Modifier.testTag("offline-verification-document-result")
     } else {
@@ -222,8 +237,9 @@ private fun OfflineVerificationResult(presentation: OfflineVerificationPresentat
         OfflineResultSurface(presentation.tone) {
             OfflineVerificationSummary(presentation)
             if (presentation.requiresOriginal) {
-                OutlinedButton(
+                Button(
                     onClick = onPickOriginal,
+                    enabled = pickerEnabled,
                     modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
                         .testTag("offline-verification-pick-original"),
                 ) { Text(stringResource(R.string.wave11_verdict_choose_original)) }

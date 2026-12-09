@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave20_offline_picking">Selection in progress. Choose a file or go back.</string>
+    <string name="wave20_offline_need_original">Original required. Select it to continue.</string>
+    <string name="wave20_offline_result_ready">Result ready. Review it or choose another document.</string>
+    <string name="wave20_offline_ready">Document selected. Tap Verify.</string>
+    <string name="wave20_offline_choose_document">Choose the document you want to check.</string>
+    <string name="wave20_offline_choose_another">Choose another document</string>
+    <string name="wave20_offline_verify_again">Verify again</string>
+</resources>

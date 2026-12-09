@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave20_offline_picking">Selecció en curs. Tria un fitxer o torna enrere.</string>
+    <string name="wave20_offline_need_original">Falta el fitxer original. Selecciona’l per continuar.</string>
+    <string name="wave20_offline_result_ready">Resultat disponible. Revisa’l o tria un altre document.</string>
+    <string name="wave20_offline_ready">Document seleccionat. Prem Verifica.</string>
+    <string name="wave20_offline_choose_document">Tria el document que vols comprovar.</string>
+    <string name="wave20_offline_choose_another">Tria un altre document</string>
+    <string name="wave20_offline_verify_again">Torna a verificar</string>
+</resources>
