@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -24,11 +25,24 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.hideFromAccessibility
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import dev.junta.firmamobile.R
 
 private const val COMPACT_FONT_SCALE = 1.5f
+private const val COMPACT_WIDTH_DP = 360
+private const val COMPACT_HEIGHT_DP = 480
+
+internal fun usesClearScopeSingleScroll(configuration: Configuration, fontScale: Float): Boolean {
+    val narrowOrShort = configuration.screenWidthDp in 1..COMPACT_WIDTH_DP ||
+        configuration.screenHeightDp in 1..COMPACT_HEIGHT_DP
+    return narrowOrShort || fontScale >= COMPACT_FONT_SCALE ||
+        configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+}
 
 // The mode belongs to this dialog; the owned file is named for its Compose entry point.
 @Suppress("MatchingDeclarationName")
@@ -103,15 +117,19 @@ internal fun BrowserClearScopeDialog(
         ClearScopeDetails(mode, currentUrl, options.currentOriginOnly, options.consequenceOverride)
     }
     val configuration = LocalConfiguration.current
-    val compact = LocalDensity.current.fontScale >= COMPACT_FONT_SCALE ||
-        configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+    val compact = usesClearScopeSingleScroll(configuration, LocalDensity.current.fontScale)
     if (compact) {
         ClearScopeScrollableDialog(mode, !decided, dismiss, confirm, body)
     } else {
         AlertDialog(
             onDismissRequest = dismiss,
             modifier = Modifier.testTag("browser-clear-scope-dialog"),
-            title = { Text(stringResource(mode.title)) },
+            title = {
+                Text(
+                    stringResource(mode.title),
+                    modifier = Modifier.testTag("browser-clear-scope-title").semantics { heading() },
+                )
+            },
             text = {
                 Column(
                     modifier = Modifier.verticalScroll(rememberScrollState()),
@@ -139,10 +157,15 @@ private fun ClearScopeScrollableDialog(
             color = MaterialTheme.colorScheme.surface,
         ) {
             Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()).padding(24.dp),
+                modifier = Modifier.testTag("browser-clear-scope-scroll")
+                    .verticalScroll(rememberScrollState()).padding(24.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Text(stringResource(mode.title), style = MaterialTheme.typography.headlineSmall)
+                Text(
+                    stringResource(mode.title),
+                    modifier = Modifier.testTag("browser-clear-scope-title").semantics { heading() },
+                    style = MaterialTheme.typography.headlineSmall,
+                )
                 body()
                 ClearScopeAction(mode.confirm, true, enabled, confirm, Modifier.fillMaxWidth())
                 ClearScopeAction(R.string.cancel, false, enabled, dismiss, Modifier.fillMaxWidth())
@@ -160,7 +183,8 @@ private fun ClearScopeAction(
     modifier: Modifier = Modifier,
 ) {
     TextButton(
-        modifier = modifier.testTag(if (isConfirm) "browser-clear-scope-confirm" else "browser-clear-scope-cancel"),
+        modifier = modifier.heightIn(min = 48.dp)
+            .testTag(if (isConfirm) "browser-clear-scope-confirm" else "browser-clear-scope-cancel"),
         enabled = enabled,
         onClick = onClick,
     ) { Text(stringResource(label)) }
@@ -196,7 +220,11 @@ private fun ClearScopeDetails(
 @Composable
 private fun ClearScopeBullet(@StringRes text: Int, tag: String) {
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("•", style = MaterialTheme.typography.bodyMedium)
+        Text(
+            "•",
+            modifier = Modifier.clearAndSetSemantics { hideFromAccessibility() },
+            style = MaterialTheme.typography.bodyMedium,
+        )
         Text(
             stringResource(text),
             modifier = Modifier.weight(1f).testTag(tag),
