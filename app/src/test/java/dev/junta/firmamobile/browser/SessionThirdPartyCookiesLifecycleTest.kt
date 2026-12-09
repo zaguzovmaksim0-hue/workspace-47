@@ -65,6 +65,48 @@ class SessionThirdPartyCookiesLifecycleTest {
     }
 
     @Test
+    fun ordinaryViewRevokedByBrowserFailureRequiresFreshOwnerForExplicitRecovery() {
+        val root = TrustedJuntaWebView(context)
+        try {
+            root.loadUrl(PORTAL)
+            val session = root.thirdPartyCookies
+            val stale = BrowserDownloadCapture(root).browserCookies()
+            cookies.setCookie(PORTAL, "ordinary=synthetic")
+            assertEquals("ordinary=synthetic", stale.cookieFor(PORTAL))
+            assertFalse(session.enabled)
+            assertFalse(session.requiresReplacement)
+            assertFalse(dirty())
+
+            // BrowserScreen uses this same revocation for SSL and Safe Browsing failures.
+            session.revokeSession()
+            assertTrue(session.requiresReplacement)
+            assertFalse(session.admitTopLevelNavigation(PORTAL))
+            assertFalse(session.admitCertificateOrPopup())
+            assertFalse(root.admitNetwork())
+            assertNull(stale.cookieFor(PORTAL))
+            assertFalse(dirty())
+            assertTrue(SessionThirdPartyCookies.admitsNetwork())
+
+            // Explicit retry recreates the root without a compatibility handoff.
+            val fresh = TrustedJuntaWebView(context)
+            try {
+                assertFalse(fresh.thirdPartyCookies.requiresReplacement)
+                assertFalse(fresh.thirdPartyCookies.enabled)
+                assertFalse(fresh.thirdPartyCookies.acceptanceEnabled)
+                assertTrue(fresh.thirdPartyCookies.admitTopLevelNavigation(PORTAL))
+                fresh.loadUrl(PORTAL)
+                assertTrue(fresh.hasStartedNetwork)
+                assertEquals(PORTAL, fresh.url)
+                assertNull(stale.cookieFor(PORTAL))
+                assertFalse(session.admitTopLevelNavigation(PORTAL))
+            } finally { fresh.destroy() }
+        } finally {
+            root.destroy()
+            cookies.removeAllCookies(null)
+        }
+    }
+
+    @Test
     fun staleDirtyMarkerBlocksStartupUntilVerifiedPurgeWithoutRestoringConsent() {
         assertTrue(marker.edit().putBoolean("cleanup_required", true).commit())
         cookies.setCookie(IDP, "old=synthetic")

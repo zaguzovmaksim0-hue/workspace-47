@@ -1839,7 +1839,8 @@ fun BrowserScreen(
 
     fun goBack() {
         val webView = webViewRef.get()
-        val hasHistory = popupStack.isTop(popupFrame?.token) && webView?.canGoBack() == true
+        val canReuse = (webView as? TrustedJuntaWebView)?.thirdPartyCookies?.requiresReplacement != true
+        val hasHistory = canReuse && popupStack.isTop(popupFrame?.token) && webView?.canGoBack() == true
         val action = popupStack.backAction(popupFrame?.token, hasHistory)
         if (action == PopupBackAction.IGNORE) return
         dismissClearNoticesForExplicitNavigation()
@@ -2018,7 +2019,20 @@ fun BrowserScreen(
             val epoch = navigationEpoch.longValue
             SessionThirdPartyCookies.afterCleanup { cleared ->
                 if (cleared && isTopOwner(view) && navigationEpoch.longValue == epoch) {
-                    (view as? TrustedJuntaWebView)?.setDesktopSite(desktopSite)
+                    val trusted = view as? TrustedJuntaWebView
+                    if (trusted?.thirdPartyCookies?.requiresReplacement == true) {
+                        if (popupFrame != null) {
+                            onPopupWindowClose()
+                        } else {
+                            // A closed cookie owner cannot reload or replay history.
+                            // Only an explicit GET retry or the validated portal start may be loaded.
+                            pendingCookieHandoff.getAndSet(null)?.cancel()
+                            pendingNormalUrl.set(pendingGet ?: validatedEntryUrl)
+                            webViewRecreationEpoch++
+                        }
+                        return@afterCleanup
+                    }
+                    trusted?.setDesktopSite(desktopSite)
                     val target = view?.url
                     // Reloading a still-displayed previous page is not a retry of a stalled GET.
                     val retryTarget = when {

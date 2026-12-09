@@ -298,7 +298,8 @@ internal class SessionThirdPartyCookies(
     ): Boolean {
         if (view.isCookieRetired || view.isNativeReleased || !CompatibilityCookieJar.admission.isAllowed) return false
         return when {
-            !root.enabled -> !policy.closed
+            requiresReplacement -> false
+            !root.enabled -> true
             url == "about:blank" && popupStart -> true
             else -> {
                 val target = PublicBrowserAddress.parseNavigation(url)
@@ -328,6 +329,7 @@ internal class SessionThirdPartyCookies(
 
     val enabled: Boolean get() = policy.enabled
     val sessionEnabled: Boolean get() = root.enabled
+    internal val requiresReplacement: Boolean get() = policy.closed || root.policy.closed
     val available: Boolean
         get() = root === this && !policy.closed && !view.isNativeReleased && !view.rendererGone &&
             CompatibilityCookieJar.available(this)
@@ -371,6 +373,7 @@ internal class SessionThirdPartyCookies(
     /** Cookie admission never grants certificate authority or bypasses popup ownership. */
     fun admitCertificateOrPopup(): Boolean {
         invalidatePending()
+        if (requiresReplacement) return false
         return !view.isNativeReleased && !view.rendererGone && !root.view.isNativeReleased &&
             !root.view.rendererGone && CompatibilityCookieJar.admitTransition(this)
     }
@@ -490,7 +493,14 @@ internal fun SessionThirdPartyCookies.onBackground(expectedReturn: Boolean) {
 
 internal fun SessionThirdPartyCookies.revokeSession() {
     retirementActions.revokeNativeCookieLease()
+    val cleanupRequired = root.enabled
     root.reset(close = true)
+    if (!cleanupRequired) {
+        // No dirty compatibility jar to purge: retire the closed view locally.
+        // Explicit recovery must create a new owner, never reopen this lease.
+        root.retirementActions.retire()
+        if (root !== this) retirementActions.retire()
+    }
 }
 
 internal fun SessionThirdPartyCookies.release() {
