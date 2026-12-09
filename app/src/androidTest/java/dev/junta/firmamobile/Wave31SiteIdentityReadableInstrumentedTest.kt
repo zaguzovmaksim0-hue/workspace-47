@@ -1,18 +1,23 @@
 package dev.junta.firmamobile
 
+import android.app.LocaleManager
 import android.content.ClipboardManager
 import android.content.res.Configuration
+import android.os.LocaleList
 import android.os.ParcelFileDescriptor
+import android.view.View
+import android.view.ViewGroup
+import android.view.inspector.WindowInspector
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertHasClickAction
@@ -39,7 +44,6 @@ import dev.junta.firmamobile.ui.BROWSER_PROFILE_STATUS_TAG
 import dev.junta.firmamobile.ui.BROWSER_PROFILE_TITLE_TAG
 import dev.junta.firmamobile.ui.BrowserSiteInformationDialog
 import dev.junta.firmamobile.ui.theme.JuntaFirmaTheme
-import java.util.Locale
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -56,50 +60,90 @@ class Wave31SiteIdentityReadableInstrumentedTest {
 
     @Test
     fun fullIdentityAndActionsAt320DpInEveryLocale() {
+        val context = instrumentation.targetContext
+        val localeManager = checkNotNull(context.getSystemService(LocaleManager::class.java))
+        val originalLocales = localeManager.applicationLocales
+        val originalEffectiveLocales = context.resources.configuration.locales
         val originalScale = shell("settings get system font_scale").trim()
-        val originalConfigurationScale = instrumentation.targetContext.resources.configuration.fontScale
+        val originalConfigurationScale = context.resources.configuration.fontScale
         val originalSize = overrideValue("wm size", "Override size", Regex("[0-9]+x[0-9]+"))
         val originalDensity = overrideValue("wm density", "Override density", Regex("[0-9]+"))
         check(originalScale == "null" || originalScale.toFloatOrNull()?.isFinite() == true)
+        // Preserve the test failure; every independent cleanup failure is retained as suppressed.
+        var failure: Throwable? = null
+        fun restore(action: () -> Unit) {
+            try {
+                action()
+            } catch (problem: Throwable) {
+                val primary = failure
+                if (primary == null) failure = problem else primary.addSuppressed(problem)
+            }
+        }
         try {
             shell("wm density 160")
             shell("wm size 320x720")
             for (scale in listOf(1f, 2f)) {
                 shell("settings put system font_scale $scale")
                 assertEquals(scale, shell("settings get system font_scale").trim().toFloat(), 0f)
-                rule.waitUntil(timeoutMillis = TIMEOUT) {
-                    val config = instrumentation.targetContext.resources.configuration
-                    config.fontScale == scale && config.screenWidthDp == 320
-                }
                 for (language in listOf("es", "en", "ca", "eu", "gl")) {
+                    val requested = LocaleList.forLanguageTags(language)
+                    localeManager.applicationLocales = requested
+                    assertEquals(requested, localeManager.applicationLocales)
+                    rule.waitUntil(timeoutMillis = TIMEOUT) {
+                        matchesConfiguration(context.resources.configuration, language, scale)
+                    }
                     exercise(scale, language)
                 }
             }
+        } catch (problem: Throwable) {
+            failure = problem
         } finally {
             try {
-                shell(if (originalScale == "null") "settings delete system font_scale"
-                    else "settings put system font_scale $originalScale")
+                restore {
+                    localeManager.applicationLocales = originalLocales
+                    assertEquals(originalLocales, localeManager.applicationLocales)
+                }
             } finally {
                 try {
-                    shell("wm size ${originalSize ?: "reset"}")
+                    restore {
+                        shell(if (originalScale == "null") "settings delete system font_scale"
+                            else "settings put system font_scale $originalScale")
+                        assertEquals(originalScale, shell("settings get system font_scale").trim())
+                    }
                 } finally {
-                    shell("wm density ${originalDensity ?: "reset"}")
+                    try {
+                        restore {
+                            shell("wm size ${originalSize ?: "reset"}")
+                            assertEquals(originalSize, overrideValue("wm size", "Override size", Regex("[0-9]+x[0-9]+")))
+                        }
+                    } finally {
+                        restore {
+                            shell("wm density ${originalDensity ?: "reset"}")
+                            assertEquals(originalDensity, overrideValue("wm density", "Override density", Regex("[0-9]+")))
+                        }
+                    }
                 }
             }
-            rule.waitUntil(timeoutMillis = TIMEOUT) {
-                instrumentation.targetContext.resources.configuration.fontScale == originalConfigurationScale
+            restore {
+                rule.waitUntil(timeoutMillis = TIMEOUT) {
+                    val config = context.resources.configuration
+                    config.fontScale == originalConfigurationScale && config.locales == originalEffectiveLocales
+                }
             }
-            assertEquals(originalScale, shell("settings get system font_scale").trim())
-            assertEquals(originalSize, overrideValue("wm size", "Override size", Regex("[0-9]+x[0-9]+")))
-            assertEquals(originalDensity, overrideValue("wm density", "Override density", Regex("[0-9]+")))
         }
+        failure?.let { throw it }
     }
+
+    private fun matchesConfiguration(config: Configuration, language: String, scale: Float): Boolean =
+        config.locales[0].language == language && config.fontScale == scale &&
+            config.screenWidthDp == 320 && config.densityDpi == 160
 
     private fun exercise(scale: Float, language: String) {
         val open = mutableStateOf(true)
         val invalid = mutableStateOf(false)
         var dismissals = 0
         ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
+            lateinit var dialogTitle: String
             lateinit var trust: String
             lateinit var expectedStatus: String
             lateinit var fallback: String
@@ -108,44 +152,47 @@ class Wave31SiteIdentityReadableInstrumentedTest {
             lateinit var copied: String
             lateinit var closeLabel: String
             lateinit var signIn: String
+            rule.waitUntil(timeoutMillis = TIMEOUT) {
+                var ready = false
+                scenario.onActivity { activity ->
+                    ready = matchesConfiguration(activity.resources.configuration, language, scale)
+                }
+                ready
+            }
             scenario.onActivity { activity ->
+                assertEquals(language, activity.resources.configuration.locales[0].language)
                 assertEquals(320, activity.resources.configuration.screenWidthDp)
                 assertEquals(scale, activity.resources.configuration.fontScale, 0f)
-                val config = Configuration(activity.resources.configuration).apply {
-                    setLocale(Locale.forLanguageTag(language))
-                }
-                val localized = activity.createConfigurationContext(config)
-                trust = localized.getString(R.string.browser_site_status)
-                expectedStatus = localized.getString(R.string.browser_host_and_trust, HOST, trust)
-                fallback = localized.getString(R.string.browser_address_unavailable)
-                fallbackStatus = localized.getString(R.string.browser_host_and_trust, fallback, trust)
-                copyLabel = localized.getString(R.string.wave12_portal_info_copy)
-                copied = localized.getString(R.string.wave21_site_info_copied)
-                closeLabel = localized.getString(R.string.close)
-                signIn = localized.getString(R.string.wave12_portal_info_sign_in)
+                dialogTitle = activity.getString(R.string.browser_site_information)
+                trust = activity.getString(R.string.browser_site_status)
+                expectedStatus = activity.getString(R.string.browser_host_and_trust, HOST, trust)
+                fallback = activity.getString(R.string.browser_address_unavailable)
+                fallbackStatus = activity.getString(R.string.browser_host_and_trust, fallback, trust)
+                copyLabel = activity.getString(R.string.wave12_portal_info_copy)
+                copied = activity.getString(R.string.wave21_site_info_copied)
+                closeLabel = activity.getString(R.string.close)
+                signIn = activity.getString(R.string.wave12_portal_info_sign_in)
                 activity.setContent {
-                    CompositionLocalProvider(
-                        LocalConfiguration provides config,
-                        LocalContext provides localized,
-                        LocalResources provides localized.resources,
-                    ) {
-                        assertEquals(scale, LocalDensity.current.fontScale, 0f)
-                        JuntaFirmaTheme {
-                            if (open.value) {
-                                BrowserSiteInformationDialog(
-                                    profileName = if (invalid.value) null else NAME,
-                                    host = if (invalid.value) INVALID_HOST else HOST,
-                                    trustLabel = trust,
-                                    onDismiss = {
-                                        dismissals++
-                                        open.value = false
-                                    },
-                                )
-                            }
+                    assertEquals(scale, LocalDensity.current.fontScale, 0f)
+                    JuntaFirmaTheme {
+                        if (open.value) {
+                            BrowserSiteInformationDialog(
+                                profileName = if (invalid.value) null else NAME,
+                                host = if (invalid.value) INVALID_HOST else HOST,
+                                trustLabel = trust,
+                                onDismiss = {
+                                    dismissals++
+                                    open.value = false
+                                },
+                            )
                         }
                     }
                 }
             }
+            // AlertDialog owns a separate window; wait for its native resource configuration too.
+            rule.waitUntil(timeoutMillis = TIMEOUT) { dialogConfigurationMatches(language, scale) }
+            rule.onNodeWithTag(DIALOG).assertIsDisplayed()
+            assertFullText(rule.onNodeWithText(dialogTitle, useUnmergedTree = true), dialogTitle, mustWrap = false)
 
             val title = rule.onNodeWithTag(BROWSER_PROFILE_TITLE_TAG, useUnmergedTree = true)
             val status = rule.onNodeWithTag(BROWSER_PROFILE_STATUS_TAG, useUnmergedTree = true)
@@ -159,13 +206,19 @@ class Wave31SiteIdentityReadableInstrumentedTest {
             assertFullText(title, NAME, mustWrap = true)
             assertFullText(status, expectedStatus, mustWrap = true)
             assertReachable(scroll, listOf(title, status), scale)
-            rule.onNodeWithText(signIn, useUnmergedTree = true).performScrollTo().assertIsDisplayed()
+            val signInText = rule.onNodeWithText(signIn, useUnmergedTree = true)
+            assertFullText(signInText, signIn, mustWrap = false)
+            signInText.performScrollTo().assertIsDisplayed()
             close.assertIsDisplayed().assertHasClickAction().assertTextEquals(closeLabel)
             copy.performScrollTo().assertIsDisplayed().assertHasClickAction().assertTextEquals(copyLabel)
-            val copyBounds = copy.getUnclippedBoundsInRoot()
-            assertTrue(copyBounds.width >= 48.dp && copyBounds.height >= 48.dp)
+            assertTouchTarget(copy, copyLabel)
+            assertTouchTarget(close, closeLabel)
+            assertFullText(rule.onNodeWithText(copyLabel, useUnmergedTree = true), copyLabel, mustWrap = false)
+            assertFullText(rule.onNodeWithText(closeLabel, useUnmergedTree = true), closeLabel, mustWrap = false)
             copy.performClick()
-            rule.onNodeWithTag(FEEDBACK).assertTextEquals(copied)
+            val feedback = rule.onNodeWithTag(FEEDBACK, useUnmergedTree = true)
+            assertFullText(feedback, copied, mustWrap = false)
+            feedback.performScrollTo().assertIsDisplayed()
             scenario.onActivity { activity ->
                 val clipboard = activity.getSystemService(ClipboardManager::class.java)
                 assertEquals(HOST, clipboard?.primaryClip?.getItemAt(0)?.text?.toString())
@@ -176,12 +229,43 @@ class Wave31SiteIdentityReadableInstrumentedTest {
             rule.onNodeWithTag(FEEDBACK).assertDoesNotExist()
             assertFullText(title, fallback, mustWrap = false)
             assertFullText(status, fallbackStatus, mustWrap = false)
-            title.performScrollTo().assertIsDisplayed()
-            status.performScrollTo().assertIsDisplayed()
+            assertReachable(scroll, listOf(title, status), scale, requireOverflow = false)
+            assertTouchTarget(close, closeLabel)
             close.assertIsDisplayed().performClick()
             rule.onNodeWithTag(DIALOG).assertDoesNotExist()
             rule.runOnIdle { assertEquals(1, dismissals) }
         }
+    }
+
+    @OptIn(ExperimentalComposeUiApi::class)
+    private fun dialogConfigurationMatches(language: String, scale: Float): Boolean {
+        var ready = false
+        instrumentation.runOnMainSync {
+            val roots = WindowInspector.getGlobalWindowViews()
+                .filter { it.isAttachedToWindow && it.isShown }
+                .flatMap(::nativeRoots)
+                .filter { containsDialog(it.semanticsOwner.unmergedRootSemanticsNode) }
+            ready = roots.singleOrNull()?.view?.resources?.configuration?.let {
+                matchesConfiguration(it, language, scale)
+            } == true
+        }
+        return ready
+    }
+
+    @OptIn(ExperimentalComposeUiApi::class)
+    private fun nativeRoots(view: View): List<ViewRootForTest> = when (view) {
+        is ViewRootForTest -> listOf(view)
+        is ViewGroup -> (0 until view.childCount).flatMap { nativeRoots(view.getChildAt(it)) }
+        else -> emptyList()
+    }
+
+    @OptIn(ExperimentalComposeUiApi::class)
+    private fun containsDialog(node: SemanticsNode): Boolean =
+        node.config.getOrNull(SemanticsProperties.TestTag) == DIALOG || node.children.any(::containsDialog)
+
+    private fun assertTouchTarget(node: SemanticsNodeInteraction, label: String) {
+        val bounds = node.getUnclippedBoundsInRoot()
+        assertTrue("Touch target below 48dp: $label", bounds.width >= 48.dp && bounds.height >= 48.dp)
     }
 
     private fun assertFullText(node: SemanticsNodeInteraction, expected: String, mustWrap: Boolean) {
@@ -203,10 +287,11 @@ class Wave31SiteIdentityReadableInstrumentedTest {
         scroll: SemanticsNodeInteraction,
         nodes: List<SemanticsNodeInteraction>,
         scale: Float,
+        requireOverflow: Boolean = true,
     ) {
         val range = scroll.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange]
         val maximum = range.maxValue()
-        if (scale == 2f) assertTrue("Expected scrollable content at 200%", maximum > 0f)
+        if (scale == 2f && requireOverflow) assertTrue("Expected scrollable content at 200%", maximum > 0f)
         scroll.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, -maximum) }
         rule.waitUntil(timeoutMillis = TIMEOUT) { range.value() <= 1f }
         val viewport = scroll.getUnclippedBoundsInRoot()
