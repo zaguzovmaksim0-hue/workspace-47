@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave18_handoff_return">Despois, volve a esta páxina e comproba o resultado. Volver non confirma que o trámite rematase.</string>
+    <string name="wave18_handoff_unavailable_web">Non se pode abrir esta solicitude noutra aplicación. Podes usar a alternativa web.</string>
+    <string name="wave18_handoff_unavailable_cancel">Non se pode abrir esta solicitude noutra aplicación. Cancela para volver á páxina.</string>
+</resources>

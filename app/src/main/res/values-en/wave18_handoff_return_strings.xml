@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave18_handoff_return">Afterwards, return to this page and check the result. Returning alone does not confirm that the procedure is complete.</string>
+    <string name="wave18_handoff_unavailable_web">This request cannot be opened in another app. You can use the web alternative.</string>
+    <string name="wave18_handoff_unavailable_cancel">This request cannot be opened in another app. Cancel to return to the page.</string>
+</resources>

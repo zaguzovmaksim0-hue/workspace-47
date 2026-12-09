@@ -46,12 +46,13 @@ internal fun ExternalAppConsentDialog(
 private fun ExternalHandoffBody(details: ExternalAppConsentDetails, onOpenWeb: () -> Unit) {
     val label = requestedAppLabel(details.requestedPackage?.takeIf { details.canOpenApp })
     val summary = details.summary(label)
-    Text(when (summary.kind) {
-        HandoffAppKind.PHONE -> stringResource(R.string.wave12_handoff_phone)
-        HandoffAppKind.EMAIL -> stringResource(R.string.wave12_handoff_email)
-        HandoffAppKind.OTHER -> summary.installedName?.let { stringResource(R.string.wave12_handoff_named, it) }
-            ?: stringResource(R.string.wave12_handoff_generic)
-    })
+    val nextStep = externalHandoffNextStep(summary.kind, details.canOpenApp, details.fallbackHost != null)
+    val source = details.sourceHost ?: stringResource(R.string.browser_address_unavailable)
+    if (summary.kind == HandoffAppKind.OTHER) {
+        Text(stringResource(R.string.external_app_source, source), Modifier.testTag("external-app-source"))
+    }
+    if (details.canOpenApp) ExternalHandoffSummary(summary)
+    if (!details.canOpenApp) ExternalHandoffGuidance(nextStep)
     details.contactDestination?.let { Text(stringResource(R.string.external_app_contact_destination, it)) }
     details.contactSubject?.let { Text(stringResource(R.string.external_app_contact_subject, it)) }
     details.fallbackHost?.let { host ->
@@ -59,13 +60,30 @@ private fun ExternalHandoffBody(details: ExternalAppConsentDetails, onOpenWeb: (
             Text(stringResource(R.string.wave12_handoff_web_alternative, host))
         }
     }
-    val source = details.sourceHost ?: stringResource(R.string.browser_address_unavailable)
+    if (details.canOpenApp) ExternalHandoffGuidance(nextStep)
     HandoffTechnicalDetails(
         listOfNotNull(
-            stringResource(R.string.external_app_source, source),
+            if (summary.kind != HandoffAppKind.OTHER) stringResource(R.string.external_app_source, source) else null,
             details.scheme?.let { stringResource(R.string.external_app_scheme, it) },
             details.requestedPackage?.let { stringResource(R.string.external_app_package, it) },
             stringResource(R.string.external_app_copy),
         ).joinToString("\n"),
     )
+}
+
+@Composable
+private fun ExternalHandoffSummary(summary: HandoffAppSummary) {
+    Text(when (summary.kind) {
+        HandoffAppKind.PHONE -> stringResource(R.string.wave12_handoff_phone)
+        HandoffAppKind.EMAIL -> stringResource(R.string.wave12_handoff_email)
+        HandoffAppKind.OTHER -> summary.installedName?.let { stringResource(R.string.wave12_handoff_named, it) }
+            ?: stringResource(R.string.wave12_handoff_generic)
+    })
+}
+
+@Composable
+private fun ExternalHandoffGuidance(nextStep: ExternalHandoffNextStep) {
+    nextStep.message?.let {
+        Text(stringResource(it), Modifier.testTag("external-app-next-step"))
+    }
 }

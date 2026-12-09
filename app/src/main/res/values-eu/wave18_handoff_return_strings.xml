@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave18_handoff_return">Ondoren, itzuli orri honetara eta egiaztatu emaitza. Itzultzeak ez du esan nahi izapidea amaitu denik.</string>
+    <string name="wave18_handoff_unavailable_web">Eskaera hau ezin da beste aplikazio batean ireki. Web bidezko aukera erabil dezakezu.</string>
+    <string name="wave18_handoff_unavailable_cancel">Eskaera hau ezin da beste aplikazio batean ireki. Utzi bertan behera orrira itzultzeko.</string>
+</resources>
