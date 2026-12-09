@@ -1,6 +1,7 @@
 package dev.junta.firmamobile.ui
 
 import android.content.res.Configuration
+import android.os.LocaleList
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -15,6 +16,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.text.TextLayoutResult
@@ -112,6 +114,44 @@ class Astra10CertExpiryRetentionTest {
             assertTrue("$lang at $size: wrong text scale", results.all { it.layoutInput.density.fontScale == size })
             assertTrue("$lang at $size: clipped label", results.none { it.hasVisualOverflow })
             assertChoiceGeometry(stacked = size > 1f)
+        }
+    }
+
+    @Test
+    fun countdownAndDateUseSupportedLocaleEvenWhenRussianIsFirst() {
+        val app = RuntimeEnvironment.getApplication()
+        val russian = Locale.forLanguageTag("ru-RU")
+        val requests = locales.map { listOf(russian, it) } + listOf(listOf(russian))
+        var requested by mutableStateOf(requests.first())
+        var days by mutableStateOf(1)
+        fun config(languages: List<Locale>) = Configuration(app.resources.configuration).apply {
+            setLocales(LocaleList(*languages.toTypedArray()))
+        }
+        rule.setContent {
+            CompositionLocalProvider(LocalConfiguration provides config(requested)) {
+                JuntaFirmaTheme {
+                    CertificateExpirationNotice(
+                        summary.copy(validFrom = until.minusSeconds(365L * 86400)),
+                        CertificateClockSnapshot(until.minusSeconds(days * 86400L), madrid),
+                    )
+                }
+            }
+        }
+        for (languages in requests) {
+            val expectedLocale = languages.getOrElse(1) { Locale.forLanguageTag("es-ES") }
+            val resources = app.createConfigurationContext(config(listOf(expectedLocale))).resources
+            for (count in listOf(1, 2)) {
+                rule.runOnIdle { requested = languages; days = count }
+                val expectedDate = Wave12CertLifecyclePresentation.Countdown(count, true)
+                    .displayTimestamp(until, madrid, expectedLocale)
+                val expectedDetail = resources.getString(R.string.wave12_cert_life_renewal, expectedDate)
+                val expectedCount = resources.getQuantityString(R.plurals.wave12_cert_life_days, count, count)
+                val labels = visibleLabels().map { it.layoutInput.text.text }
+                assertTrue(expectedDetail in labels)
+                assertTrue(expectedCount in labels)
+                rule.onNodeWithTag("certificate-expiration-notice")
+                    .assertTextContains("20/10/2026 00:47:59 +02:00", substring = true)
+            }
         }
     }
 

@@ -68,7 +68,9 @@ class Wave25LocalSigningRecoveryInstrumentedTest {
         var choices = 0
         var closes = 0
         withWave14Content({
-            localFileSigningDialog(state.value, pending.value, { error("Unexpected confirm") }, { choices++ }, { closes++ })
+            localFileSigningDialog(
+                state.value, pending.value, { error("Unexpected confirm") }, { choices++ }, { closes++ },
+            )
         }) { activity ->
             assertEquals(scale, activity.resources.configuration.fontScale, 0f)
             val messages = mapOf(
@@ -127,7 +129,8 @@ class Wave25LocalSigningRecoveryInstrumentedTest {
             }
             for (ready in retries) {
                 rule.runOnIdle { state.value = ready; pending.value = false }
-                rule.onNodeWithText(activity.getString(R.string.local_signing_ready)).performScrollTo().assertIsDisplayed()
+                rule.onNodeWithText(activity.getString(R.string.local_signing_ready))
+                    .performScrollTo().assertIsDisplayed()
                 assertReadable(rule.onNodeWithText(activity.getString(R.string.wave25_local_retry_ready)))
                 rule.onNodeWithText(activity.getString(R.string.wave19_local_signature_filename, "fixture.pdf.csig"))
                     .performScrollTo().assertIsDisplayed()
@@ -172,7 +175,10 @@ class Wave25LocalSigningRecoveryInstrumentedTest {
             ))
         }) { activity ->
             assertEquals(scale, activity.resources.configuration.fontScale, 0f)
-            for (stage in listOf(LocalFileSigningState.Loading, LocalFileSigningState.Signing, LocalFileSigningState.Saving)) {
+            val stages = listOf(
+                LocalFileSigningState.Loading, LocalFileSigningState.Signing, LocalFileSigningState.Saving,
+            )
+            for (stage in stages) {
                 for (pickerPending in listOf(false, true)) {
                     rule.runOnIdle { state.value = stage; pending.value = pickerPending }
                     rule.onNodeWithTag("local-signing-busy-status").performScrollTo().assertIsDisplayed()

@@ -51,7 +51,10 @@ class Wave25CertificateHelpSearchInstrumentedTest {
                 exerciseSearch(scale)
             }
         } finally {
-            shell(if (original == "null") "settings delete system font_scale" else "settings put system font_scale $original")
+            shell(
+                if (original == "null") "settings delete system font_scale"
+                else "settings put system font_scale $original",
+            )
             rule.waitUntil(10_000) { context.resources.configuration.fontScale == originalScale }
         }
     }

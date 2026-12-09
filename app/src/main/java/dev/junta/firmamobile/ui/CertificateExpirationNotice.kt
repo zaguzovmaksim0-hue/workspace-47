@@ -13,10 +13,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.pluralStringResource
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
@@ -45,14 +42,15 @@ internal fun CertificateExpirationNotice(
 ) {
     val notice = snapshot.validity(summary).lifecycleNotice() ?: return
     val instant = if (notice == Wave12CertLifecyclePresentation.StartsLater) summary.validFrom else summary.validUntil
-    val locale = LocalConfiguration.current.locales[0]
+    val presentation = rememberHomeLocalePresentation()
+    val locale = presentation.locale
     val timestamp = remember(instant, snapshot.zone, locale, notice) {
         notice.displayTimestamp(instant, snapshot.zone, locale)
     }
     // Retain the established precise, zone-qualified accessibility value, including at DST overlaps.
     val exactTime = remember(instant, snapshot.zone) { PreciseNoticeTime.withZone(snapshot.zone).format(instant) }
     val detail = notice.detailResource()
-    val spokenDetail = stringResource(detail, exactTime)
+    val spokenDetail = presentation.text(detail, exactTime)
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -76,19 +74,19 @@ internal fun CertificateExpirationNotice(
             verticalArrangement = Arrangement.spacedBy(3.dp),
         ) {
             Text(
-                stringResource(notice.titleResource()),
+                presentation.text(notice.titleResource()),
                 modifier = Modifier.fillMaxWidth().semantics { heading() },
                 color = JuntaInk,
                 style = MaterialTheme.typography.titleSmall,
             )
             if (notice is Wave12CertLifecyclePresentation.Countdown) Text(
-                pluralStringResource(R.plurals.wave12_cert_life_days, notice.days, notice.days),
+                presentation.quantity(R.plurals.wave12_cert_life_days, notice.days, notice.days),
                 modifier = Modifier.fillMaxWidth(),
                 color = JuntaInk,
                 style = MaterialTheme.typography.titleMedium,
             )
             Text(
-                stringResource(detail, timestamp),
+                presentation.text(detail, timestamp),
                 modifier = Modifier.fillMaxWidth().semantics { text = AnnotatedString(spokenDetail) },
                 color = JuntaMutedInk,
                 style = MaterialTheme.typography.bodySmall,
