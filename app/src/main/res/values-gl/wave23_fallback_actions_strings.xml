@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave23_fallback_retry_invalid">Pecha este aviso, volve ao trámite no portal e inicia unha nova solicitude.</string>
+    <string name="wave23_fallback_retry_native">Téntao de novo no portal. Tamén podes probar AutoFirma oficial se está dispoñible.</string>
+    <string name="wave23_fallback_try_official">Podes probar AutoFirma oficial se está dispoñible. O resultado depende do trámite.</string>
+</resources>

@@ -6,8 +6,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -146,6 +148,43 @@ class NativeAfirmaFallbackDialogTest {
                 rule.onAllNodesWithText(text(R.string.native_afirma_official)).assertCountEquals(if (invalid) 0 else 1)
                 reason?.let {
                     rule.onAllNodesWithText(text(R.string.native_afirma_reason, it)).assertCountEquals(0)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun practicalActionHierarchyRequiresExplicitClickForEveryCategory() {
+        val reasons = listOf(
+            null, "unknown_reason", "protocol_version", "desktop_websocket_not_implemented",
+            "signandsave_not_implemented", "native_operation_unavailable",
+        )
+        show()
+        for (reason in reasons) {
+            for (invalid in listOf(false, true)) {
+                rule.runOnIdle {
+                    events.clear()
+                    prompt = AfirmaFallbackPrompt(UUID.randomUUID(), invalid = invalid, reason = reason)
+                }
+                val closeFirst = invalid || reason == "native_operation_unavailable"
+                val primary = rule.onNodeWithTag("wave23-fallback-primary")
+                    .assertTextEquals(text(if (closeFirst) R.string.native_afirma_close else R.string.native_afirma_official))
+                    .assertIsDisplayed()
+                val secondary = rule.onNodeWithTag("wave23-fallback-secondary")
+                if (invalid) {
+                    secondary.assertDoesNotExist()
+                } else {
+                    secondary.assertTextEquals(text(if (closeFirst) R.string.native_afirma_official else R.string.native_afirma_close))
+                        .assertIsDisplayed()
+                }
+                rule.runOnIdle { assertEquals(emptyList<String>(), events) }
+                primary.performClick()
+                rule.runOnIdle { assertEquals(listOf(if (closeFirst) "close" else "official"), events) }
+                if (!invalid) {
+                    secondary.performClick()
+                    rule.runOnIdle {
+                        assertEquals(if (closeFirst) listOf("close", "official") else listOf("official", "close"), events)
+                    }
                 }
             }
         }

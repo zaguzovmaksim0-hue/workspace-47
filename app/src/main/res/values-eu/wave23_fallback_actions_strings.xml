@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave23_fallback_retry_invalid">Itxi ohar hau, itzuli atariko izapidera eta hasi eskaera berri bat.</string>
+    <string name="wave23_fallback_retry_native">Saiatu berriro atarian. AutoFirma ofiziala ere proba dezakezu, erabilgarri badago.</string>
+    <string name="wave23_fallback_try_official">AutoFirma ofiziala proba dezakezu, erabilgarri badago. Emaitza izapidearen araberakoa da.</string>
+</resources>

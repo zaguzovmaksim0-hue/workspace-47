@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave23_fallback_retry_invalid">Tanca aquest avís, torna al tràmit al portal i inicia una nova sol·licitud.</string>
+    <string name="wave23_fallback_retry_native">Torna-ho a provar al portal. També pots provar AutoFirma oficial si està disponible.</string>
+    <string name="wave23_fallback_try_official">Pots provar AutoFirma oficial si està disponible. El resultat depèn del tràmit.</string>
+</resources>
