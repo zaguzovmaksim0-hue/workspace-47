@@ -1,6 +1,7 @@
 package dev.junta.firmamobile
 
 import android.net.Uri
+import android.os.ParcelFileDescriptor
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -8,7 +9,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
@@ -21,6 +21,7 @@ import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -29,9 +30,11 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.text.TextLayoutResult
-import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.height
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.filters.SdkSuppress
+import androidx.test.platform.app.InstrumentationRegistry
 import dev.junta.firmamobile.certificate.CertificateSummary
 import dev.junta.firmamobile.certificate.StoredCertificateEntry
 import dev.junta.firmamobile.certificate.StoredCertificateReference
@@ -51,11 +54,50 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
+@SdkSuppress(minSdkVersion = 36)
 class Wave23SavedCertificateDetailsInstrumentedTest {
     @get:Rule val rule = createEmptyComposeRule()
 
     @Test
     fun collapsedCardsExposeWarningsAndActionsAndExpansionFollowsOnlyTheId() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val previous = shell("settings get system font_scale").trim()
+        val previousScale = context.resources.configuration.fontScale
+        check(previous == "null" || previous.toFloatOrNull()?.isFinite() == true)
+        var primary: Throwable? = null
+        try {
+            shell("settings put system font_scale 2.0")
+            assertEquals(2f, shell("settings get system font_scale").trim().toFloat(), 0.01f)
+            rule.waitUntil(timeoutMillis = 25_000L) {
+                context.resources.configuration.fontScale >= 1.99f
+            }
+            exerciseCards()
+        } catch (failure: Throwable) {
+            primary = failure
+            throw failure
+        } finally {
+            try {
+                if (previous == "null") shell("settings delete system font_scale")
+                else shell("settings put system font_scale $previous")
+                val restored = shell("settings get system font_scale").trim()
+                if (previous == "null") assertEquals("null", restored)
+                else assertEquals(previous.toFloat(), restored.toFloat(), 0f)
+                rule.waitUntil(timeoutMillis = 25_000L) {
+                    context.resources.configuration.fontScale == previousScale
+                }
+            } catch (failure: Throwable) {
+                if (primary == null) throw failure
+                if (primary !== failure) primary.addSuppressed(failure)
+            }
+        }
+    }
+
+    private fun shell(command: String): String =
+        ParcelFileDescriptor.AutoCloseInputStream(
+            InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand(command),
+        ).bufferedReader().use { it.readText() }
+
+    private fun exerciseCards() {
         val owner = "Certificado de representante de una organización"
         val file = StoredCertificateEntry("file", 1, StoredCertificateReference(
             Uri.parse("content://fixture/file"), "file.p12", "application/x-pkcs12", 100,
@@ -77,15 +119,14 @@ class Wave23SavedCertificateDetailsInstrumentedTest {
                     if (active.value == removed) active.value = null
                 },
             )
-            CompositionLocalProvider(
-                LocalSavedCertificates provides actions,
-                LocalDensity provides Density(LocalDensity.current.density, 2f),
-            ) {
+            CompositionLocalProvider(LocalSavedCertificates provides actions) {
                 Column(Modifier.width(320.dp).verticalScroll(rememberScrollState())) {
                     savedCertificatesSection(CertificateUiState.NoCertificate())
                 }
             }
         }) { activity ->
+            assertTrue(activity.resources.configuration.fontScale >= 1.99f)
+            assertDoubleFontScale(rule.onNodeWithTag("saved-certificates", useUnmergedTree = true))
             val collapsed = activity.getString(R.string.wave23_saved_details_collapsed)
             val expanded = activity.getString(R.string.wave23_saved_details_expanded)
             val warning = activity.getString(R.string.certificate_validity_expired)
@@ -124,7 +165,18 @@ class Wave23SavedCertificateDetailsInstrumentedTest {
 
             val remove = activity.getString(R.string.saved_certificate_remove_named, "Key owner")
             rule.onNodeWithContentDescription(remove).performScrollTo().assertIsEnabled().performClick()
-            rule.onNodeWithTag("confirm-key-deletion").performClick()
+            assertDoubleFontScale(rule.onNode(isDialog(), useUnmergedTree = true))
+            for (tag in listOf("certificate-removal-name", "certificate-removal-warning")) {
+                val content = rule.onNode(
+                    hasTestTag(tag) and hasAnyAncestor(isDialog()), useUnmergedTree = true,
+                )
+                assertDoubleFontScale(content)
+                content.performScrollTo().assertIsDisplayed()
+            }
+            val confirm = rule.onNode(hasTestTag("confirm-key-deletion") and hasAnyAncestor(isDialog()))
+            assertDoubleFontScale(confirm)
+            confirm.assertIsDisplayed().assertIsEnabled().performClick()
+            rule.onNode(isDialog()).assertDoesNotExist()
             keyToggle.assertDoesNotExist()
             assertState(fileToggle, expanded)
             rule.runOnIdle { entries.value = entries.value + key }
@@ -134,6 +186,11 @@ class Wave23SavedCertificateDetailsInstrumentedTest {
             rule.onNodeWithTag("saved-details-content-file").assertDoesNotExist()
             assertFits(rule.onNodeWithText(warning, useUnmergedTree = true), warning)
         }
+    }
+
+    private fun assertDoubleFontScale(node: SemanticsNodeInteraction) {
+        val actual = node.fetchSemanticsNode().layoutInfo.density.fontScale
+        assertTrue("Expected real 200% font scale, got $actual", actual >= 1.99f)
     }
 
     private fun toggle(id: String) = rule.onNodeWithTag("saved-details-toggle-$id")
@@ -146,6 +203,7 @@ class Wave23SavedCertificateDetailsInstrumentedTest {
 
     private fun assertFits(node: SemanticsNodeInteraction, expected: String) {
         node.performScrollTo().assertIsDisplayed()
+        assertDoubleFontScale(node)
         val results = mutableListOf<TextLayoutResult>()
         node.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(results) }
         assertTrue(results.isNotEmpty())
