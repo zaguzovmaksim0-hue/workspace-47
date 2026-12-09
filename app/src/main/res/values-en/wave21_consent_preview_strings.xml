@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave21_consent_pdf_previous">Previous PDF</string>
+    <string name="wave21_consent_pdf_next">Next PDF</string>
+    <string name="wave21_consent_pdf_choose">Choose PDF; current document: %1$d</string>
+    <string name="wave21_consent_pdf_current">PDF %1$d ▾</string>
+</resources>

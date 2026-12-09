@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave21_consent_pdf_previous">Aurreko PDFa</string>
+    <string name="wave21_consent_pdf_next">Hurrengo PDFa</string>
+    <string name="wave21_consent_pdf_choose">Aukeratu PDFa; uneko dokumentua: %1$d</string>
+    <string name="wave21_consent_pdf_current">PDF %1$d ▾</string>
+</resources>
