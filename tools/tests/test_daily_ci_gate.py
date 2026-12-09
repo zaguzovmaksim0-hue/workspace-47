@@ -47,6 +47,24 @@ class DailyCiGateTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.gate([self.push, self.full], lambda r, candidate=jobs: candidate)
 
+    def test_all_six_shards_are_required_individually(self):
+        shards = {f"Android instrumentation shard {index}" for index in range(6)}
+        self.assertEqual(shards | AGGREGATE_JOBS, FULL_JOBS)
+        self.assertEqual(2, self.gate([self.push, self.full]))
+        for name in sorted(shards):
+            with self.subTest(shard=name), self.assertRaises(ValueError):
+                self.gate([self.push, self.full], lambda r: [
+                    j for j in self.jobs if j["name"] != name])
+            for conclusion in ("failure", "skipped", "cancelled"):
+                with self.subTest(shard=name, conclusion=conclusion), self.assertRaises(ValueError):
+                    self.gate([self.push, self.full], lambda r: [
+                        dict(j, conclusion=conclusion) if j["name"] == name else j
+                        for j in self.jobs])
+        old_matrix = [j for j in self.jobs if j["name"] in AGGREGATE_JOBS
+                      or j["name"] in {f"Android instrumentation shard {i}" for i in range(3)}]
+        with self.assertRaises(ValueError):
+            self.gate([self.push, self.full], lambda r: old_matrix)
+
     def test_freshness_sha_branch_and_push_security(self):
         for overrides in ({"head_sha": "other"}, {"head_branch": "fork"},
                           {"run_started_at": (self.now - timedelta(hours=48, seconds=1)).isoformat()},

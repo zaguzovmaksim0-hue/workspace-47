@@ -14,6 +14,9 @@ FULL_JOBS = frozenset({
     "Android instrumentation shard 0",
     "Android instrumentation shard 1",
     "Android instrumentation shard 2",
+    "Android instrumentation shard 3",
+    "Android instrumentation shard 4",
+    "Android instrumentation shard 5",
 })
 UNEXPANDED_SHARD = "Android instrumentation shard ${{ matrix.shard }}"
 MAX_AGE = timedelta(hours=48)

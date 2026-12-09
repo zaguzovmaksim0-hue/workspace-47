@@ -4,10 +4,12 @@ import android.content.res.Configuration
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -135,20 +137,28 @@ internal fun RegionPickerSearchContent(
     }
     LazyColumn(
         state = listState,
-        modifier = Modifier.fillMaxWidth().imePadding().testTag("region-picker-list"),
+        modifier = Modifier.fillMaxSize().testTag("region-picker-list"),
         contentPadding = PaddingValues(start = 18.dp, end = 18.dp, bottom = 30.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
+        verticalArrangement = Arrangement.Top,
     ) {
-        item(key = "heading") { heading() }
-        item(key = "location") { location() }
+        item(key = "heading") {
+            Column(Modifier.padding(bottom = 4.dp)) { heading() }
+        }
+        item(key = "location") {
+            Column(Modifier.padding(bottom = 4.dp)) { location() }
+        }
         stickyHeader(key = "search") {
-            RegionPickerSearchField(query, updateQuery)
+            Box(Modifier.fillMaxWidth().background(JuntaPaper)) {
+                RegionPickerSearchField(query, updateQuery)
+            }
         }
         if (regions.isEmpty()) {
-            item(key = "empty") { RegionPickerNoMatches { updateQuery("") } }
+            item(key = "empty") {
+                Column(Modifier.padding(top = 4.dp)) { RegionPickerNoMatches { updateQuery("") } }
+            }
         }
         items(regions, key = { it.wireValue }, contentType = { "region-option" }) { region ->
-            option(region, localizedNames.getValue(region))
+            Column(Modifier.padding(top = 4.dp)) { option(region, localizedNames.getValue(region)) }
         }
     }
 }

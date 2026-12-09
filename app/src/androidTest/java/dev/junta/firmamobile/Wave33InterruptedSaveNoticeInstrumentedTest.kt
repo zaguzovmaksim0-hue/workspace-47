@@ -68,7 +68,6 @@ class Wave33InterruptedSaveNoticeInstrumentedTest {
         val oldLocales = locales.applicationLocales
         val oldScale = shell("settings get system font_scale").trim()
         val oldConfigScale = context.resources.configuration.fontScale
-        val oldConfigLocales = context.resources.configuration.locales
         val oldSize = overrideValue("wm size", "Override size", Regex("[0-9]+x[0-9]+"))
         val oldDensity = overrideValue("wm density", "Override density", Regex("[0-9]+"))
         var primary: Throwable? = null
@@ -77,16 +76,12 @@ class Wave33InterruptedSaveNoticeInstrumentedTest {
             shell("wm size 320x720")
             for (language in listOf("es", "en", "ca", "eu", "gl")) {
                 val selected = LocaleList.forLanguageTags(language)
-                locales.applicationLocales = selected
+                instrumentation.runOnMainSync { locales.applicationLocales = selected }
+                rule.waitUntil(TIMEOUT) { locales.applicationLocales == selected }
                 assertEquals(selected, locales.applicationLocales)
                 for (scale in listOf(1f, 2f)) {
                     shell("settings put system font_scale $scale")
                     assertEquals(scale, shell("settings get system font_scale").trim().toFloat(), 0f)
-                    rule.waitUntil(TIMEOUT) {
-                        val config = context.resources.configuration
-                        config.screenWidthDp == 320 && config.fontScale == scale &&
-                            config.locales[0].language == language
-                    }
                     for (named in listOf(false, true)) {
                         exercise(language, scale, named)
                     }
@@ -98,18 +93,21 @@ class Wave33InterruptedSaveNoticeInstrumentedTest {
         } finally {
             finishCleanup(
                 primary,
-                { locales.applicationLocales = oldLocales },
+                { instrumentation.runOnMainSync { locales.applicationLocales = oldLocales } },
                 {
                     shell(if (oldScale == "null") "settings delete system font_scale"
                         else "settings put system font_scale $oldScale")
                 },
                 { shell("wm size ${oldSize ?: "reset"}") },
                 { shell("wm density ${oldDensity ?: "reset"}") },
-                { assertEquals(oldLocales, locales.applicationLocales) },
+                {
+                    rule.waitUntil(TIMEOUT) { locales.applicationLocales == oldLocales }
+                    assertEquals(oldLocales, locales.applicationLocales)
+                },
                 {
                     rule.waitUntil(TIMEOUT) {
                         val config = context.resources.configuration
-                        config.fontScale == oldConfigScale && config.locales == oldConfigLocales
+                        config.fontScale == oldConfigScale
                     }
                 },
                 { assertEquals(oldScale, shell("settings get system font_scale").trim()) },
@@ -136,6 +134,17 @@ class Wave33InterruptedSaveNoticeInstrumentedTest {
     private fun exercise(language: String, scale: Float, named: Boolean) {
         val fixture = RecoveryFixture()
         ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
+            // Application Resources can lag app-locale changes without a live Activity.
+            // Wait for the actual window's resources before installing the fixture.
+            rule.waitUntil(TIMEOUT) {
+                var ready = false
+                scenario.onActivity {
+                    val config = it.resources.configuration
+                    ready = config.locales[0].language == language &&
+                        config.fontScale == scale && config.screenWidthDp == 320
+                }
+                ready
+            }
             lateinit var title: String
             lateinit var warning: String
             lateinit var selected: String

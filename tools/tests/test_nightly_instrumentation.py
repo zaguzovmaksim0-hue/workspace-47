@@ -27,10 +27,11 @@ class NightlyInstrumentationTest(unittest.TestCase):
             self.assertNotIn('environment', job)
             self.assertNotIn('secrets.', str(job))
 
-    def test_instrumentation_status_requires_all_three_shards(self):
+    def test_instrumentation_status_requires_all_six_shards(self):
         jobs = self.workflow['jobs']
         matrix = jobs['android-instrumented-shards']
-        self.assertEqual(['0', '1', '2'], matrix['strategy']['matrix']['shard'])
+        self.assertEqual(['0', '1', '2', '3', '4', '5'], matrix['strategy']['matrix']['shard'])
+        self.assertEqual('45', matrix['timeout-minutes'])
         self.assertEqual('false', matrix['strategy']['fail-fast'])
         self.assertEqual('${{ matrix.shard }}', matrix['env']['W47_INSTRUMENTATION_SHARD'])
         gate = jobs['android-instrumented']

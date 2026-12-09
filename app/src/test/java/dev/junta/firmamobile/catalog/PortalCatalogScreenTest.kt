@@ -26,6 +26,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
@@ -604,11 +605,12 @@ class PortalCatalogScreenTest {
     }
 
     @Test
-    fun `favorite star on card toggles favorite with content description`() {
+    fun `favorite star exposes selected state and invokes semantic removal`() {
         val portal = repository.portals().first()
         val favorites = mutableListOf<PortalId>()
         val state = PortalCatalogUiState(
             searchText = "favorite star",
+            favoritePortalIds = setOf(portal.portalId),
             sections = listOf(
                 PortalCatalogSection(PortalCatalogSectionKind.NATIONAL, listOf(portal)),
             ),
@@ -616,7 +618,7 @@ class PortalCatalogScreenTest {
         setCatalogContent(state = state, onToggleFavorite = { favorites += it })
 
         val label = org.robolectric.RuntimeEnvironment.getApplication()
-            .getString(dev.junta.firmamobile.R.string.catalog_favorite_add_description, portal.displayName)
+            .getString(dev.junta.firmamobile.R.string.catalog_favorite_remove_description, portal.displayName)
         rule.onNode(hasScrollToIndexAction())
             .performScrollToNode(hasTestTag("catalog-favorite-${portal.portalId.value}"))
         rule.onAllNodesWithTag("catalog-favorite-${portal.portalId.value}").assertCountEquals(1)
@@ -626,7 +628,11 @@ class PortalCatalogScreenTest {
             .assertCountEquals(verifiedCount)
         rule.onAllNodesWithTag("catalog-verified-on-${portal.portalId.value}", useUnmergedTree = true)
             .assertCountEquals(verifiedCount)
-        rule.onNodeWithContentDescription(label).assertIsDisplayed().performClick()
+        val favorite = rule.onNodeWithContentDescription(label).assertIsDisplayed()
+        val semantics = favorite.fetchSemanticsNode().config
+        assertEquals(true, semantics[SemanticsProperties.Selected])
+        assertTrue(semantics.contains(SemanticsActions.OnClick))
+        favorite.performSemanticsAction(SemanticsActions.OnClick) { action -> assertTrue(action()) }
         rule.runOnIdle { assertEquals(listOf(portal.portalId), favorites) }
     }
 

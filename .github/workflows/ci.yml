@@ -408,7 +408,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [0, 1, 2]
+        shard: [0, 1, 2, 3, 4, 5]
     env:
       W47_INSTRUMENTATION_SHARD: ${{ matrix.shard }}
     # Nightly synthetic checks or explicit manual opt-in; PRs/pushes stay non-E2E.

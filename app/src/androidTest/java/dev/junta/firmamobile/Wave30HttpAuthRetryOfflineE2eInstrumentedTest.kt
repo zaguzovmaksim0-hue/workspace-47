@@ -8,6 +8,7 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.EditText
+import android.widget.FrameLayout
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.test.core.app.ActivityScenario
@@ -24,9 +25,13 @@ import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
 import dev.junta.firmamobile.browser.HttpAuthReply
 import dev.junta.firmamobile.browser.HttpAuthWebViewClient
+import dev.junta.firmamobile.browser.SessionThirdPartyCookies
 import dev.junta.firmamobile.browser.TrustedJuntaWebView
 import java.io.ByteArrayInputStream
 import java.io.FileInputStream
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import org.hamcrest.Matchers.`is`
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -87,6 +92,17 @@ class Wave30HttpAuthRetryOfflineE2eInstrumentedTest {
                     assertEquals(320, activity.resources.configuration.screenWidthDp)
                     fixture.attach(activity)
                 }
+                // WebView registration may start persisted cookie recovery; wait before the first loadUrl.
+                awaitCookieCleanup(scenario)
+                waitUntil("Attached and focused WebView") {
+                    var ready = false
+                    scenario.onActivity {
+                        val web = fixture.web()
+                        ready = web.isAttachedToWindow && web.hasWindowFocus() && web.width > 0 && web.height > 0
+                    }
+                    ready
+                }
+                scenario.onActivity { fixture.navigate(FIRST) }
                 awaitPage(scenario, fixture, FIRST)
                 val cancelled = Reply()
                 val confirmed = Reply()
@@ -104,6 +120,20 @@ class Wave30HttpAuthRetryOfflineE2eInstrumentedTest {
                 scenario.onActivity { fixture.close() }
             }
         }
+    }
+
+    private fun awaitCookieCleanup(scenario: ActivityScenario<ComponentActivity>) {
+        val done = CountDownLatch(1)
+        val success = AtomicBoolean()
+        scenario.onActivity {
+            SessionThirdPartyCookies.afterCleanup {
+                success.set(it)
+                done.countDown()
+            }
+        }
+        assertTrue("Cookie cleanup timed out", done.await(TIMEOUT, TimeUnit.MILLISECONDS))
+        assertTrue("Cookie cleanup failed", success.get())
+        assertTrue("Network admission remains closed", SessionThirdPartyCookies.admitsNetwork())
     }
 
     private fun cancelFirst(scenario: ActivityScenario<ComponentActivity>, fixture: Fixture, reply: Reply) {
@@ -224,9 +254,13 @@ class Wave30HttpAuthRetryOfflineE2eInstrumentedTest {
         fun attach(activity: ComponentActivity) {
             val web = TrustedJuntaWebView(activity)
             view = web
-            activity.setContentView(web)
+            // Bound the native surface and use actual intercepted GETs, not a data URL
+            // with a synthetic history identity. Every request gets an in-memory response.
+            val container = FrameLayout(activity)
+            val height = (240 * activity.resources.displayMetrics.density).toInt()
+            container.addView(web, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, height))
+            activity.setContentView(container)
             web.settings.safeBrowsingEnabled = false
-            web.settings.blockNetworkLoads = true
             web.webViewClient = OfflineClient()
             back = object : OnBackPressedCallback(true) {
                 override fun handleOnBackPressed() {
@@ -235,12 +269,11 @@ class Wave30HttpAuthRetryOfflineE2eInstrumentedTest {
                     web.goBack()
                 }
             }.also { activity.onBackPressedDispatcher.addCallback(activity, it) }
-            navigate(FIRST)
         }
 
         fun navigate(page: String) {
             val url = "$ORIGIN/$page"
-            web().loadDataWithBaseURL(url, html(page), "text/html", "UTF-8", url)
+            web().loadUrl(url)
         }
 
         fun challenge(reply: Reply) {
@@ -264,18 +297,22 @@ class Wave30HttpAuthRetryOfflineE2eInstrumentedTest {
     }
 
     private class OfflineClient : WebViewClient() {
-        override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean = true
-
-        override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse {
-            val page = listOf(FIRST, NEXT).firstOrNull {
+        private fun fixturePage(request: WebResourceRequest): String? =
+            listOf(FIRST, NEXT).firstOrNull {
                 request.url.toString() == "$ORIGIN/$it" && request.method == "GET"
             }
+
+        override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean =
+            fixturePage(request) == null
+
+        override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse {
+            val page = fixturePage(request)
             val body = page?.let(::html).orEmpty()
             // Serve only the two in-memory documents if Chromium revisits history.
             return WebResourceResponse(
                 "text/html", "UTF-8", if (page == null) 404 else 200,
                 if (page == null) "Not Found" else "OK",
-                emptyMap(), ByteArrayInputStream(body.toByteArray(Charsets.UTF_8)),
+                mapOf("Cache-Control" to "no-store"), ByteArrayInputStream(body.toByteArray(Charsets.UTF_8)),
             )
         }
     }
