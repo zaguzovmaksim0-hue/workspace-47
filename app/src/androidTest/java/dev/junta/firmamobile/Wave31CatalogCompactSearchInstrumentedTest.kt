@@ -75,6 +75,11 @@ class Wave31CatalogCompactSearchInstrumentedTest(
         lateinit var pasteLabel: String
         lateinit var errorLabel: String
         ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
+            rule.waitUntil(timeoutMillis = 15_000) {
+                var actualScale = Float.NaN
+                scenario.onActivity { activity -> actualScale = activity.resources.configuration.fontScale }
+                actualScale == fontScale
+            }
             scenario.onActivity { activity ->
                 assertEquals(fontScale, activity.resources.configuration.fontScale, 0f)
                 val config = Configuration(activity.resources.configuration).apply {
@@ -125,7 +130,8 @@ class Wave31CatalogCompactSearchInstrumentedTest(
                 assertReadable(hintNode, hint)
                 field.performScrollTo().assertIsDisplayed().assertWidthIsAtLeast(260.dp)
                 assertEquals(fontScale, field.fetchSemanticsNode().layoutInfo.density.fontScale, 0f)
-                assertEquals(widthDp.toFloat(), rule.onNodeWithTag("catalog-list").getUnclippedBoundsInRoot().width.value, 1f)
+                val listWidth = rule.onNodeWithTag("catalog-list").getUnclippedBoundsInRoot().width.value
+                assertEquals(widthDp.toFloat(), listWidth, 1f)
                 clear.assertDoesNotExist()
                 error.assertDoesNotExist()
                 confirm.assertDoesNotExist()
@@ -211,19 +217,24 @@ class Wave31CatalogCompactSearchInstrumentedTest(
     }
 
     private fun withSystemFontScale(block: () -> Unit) {
-        val context = InstrumentationRegistry.getInstrumentation().targetContext
         val original = shell("settings get system font_scale")
-        val originalScale = context.resources.configuration.fontScale
-        require(original == "null" || original.toFloatOrNull()?.let { it.isFinite() && it > 0 } == true)
+        val originalScale = original.toFloatOrNull()
+        require(original == "null" || originalScale?.let { it.isFinite() && it > 0 } == true)
         try {
             shell("settings put system font_scale $fontScale")
-            assertEquals(fontScale, shell("settings get system font_scale").toFloat(), 0f)
-            rule.waitUntil(timeoutMillis = 15_000) { context.resources.configuration.fontScale == fontScale }
+            assertEquals(fontScale, shell("settings get system font_scale").toFloat(), 0.01f)
+            InstrumentationRegistry.getInstrumentation().waitForIdleSync()
             block()
         } finally {
-            shell(if (original == "null") "settings delete system font_scale" else "settings put system font_scale $original")
-            assertEquals(original, shell("settings get system font_scale"))
-            rule.waitUntil(timeoutMillis = 15_000) { context.resources.configuration.fontScale == originalScale }
+            val restoreCommand = if (original == "null") {
+                "settings delete system font_scale"
+            } else {
+                "settings put system font_scale $original"
+            }
+            shell(restoreCommand)
+            val restored = shell("settings get system font_scale")
+            if (original == "null") assertEquals("null", restored)
+            else assertEquals(requireNotNull(originalScale), restored.toFloat(), 0.01f)
         }
     }
 

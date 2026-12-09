@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyListScope
@@ -1058,7 +1059,8 @@ private fun CatalogSearchFieldActions(
         if (searchText.isNotEmpty() || error != null) {
             IconButton(
                 onClick = onClear,
-                modifier = Modifier.testTag("catalog-address-clear"),
+                modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                    .testTag("catalog-address-clear"),
             ) {
                 Icon(
                     painter = painterResource(R.drawable.ic_ui_close),

@@ -245,7 +245,7 @@ private fun CatalogFavoriteStar(
         style = style,
         shape = CircleShape,
         faceModifier = Modifier.size(width = 38.dp, height = 41.dp),
-        modifier = modifier.semantics {
+        modifier = modifier.semantics(mergeDescendants = true) {
             contentDescription = label
             selected = isFavorite
         },
