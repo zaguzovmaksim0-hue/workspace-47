@@ -59,8 +59,9 @@ internal object DownloadPresentationUi {
     @Composable
     fun Layout(details: @Composable () -> Unit, actions: @Composable () -> Unit) {
         BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding()) {
+            val availableHeight = maxHeight
             // A single scroll surface is safer when even two large-text actions could fill the viewport.
-            if (maxHeight < 300.dp) {
+            if (availableHeight < 300.dp) {
                 Column(
                     Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -76,7 +77,8 @@ internal object DownloadPresentationUi {
                     ) { details() }
                     // Reserve room for the status/body, even with wrapping action labels.
                     Column(
-                        Modifier.fillMaxWidth().heightIn(max = maxHeight / 2).verticalScroll(rememberScrollState())
+                        Modifier.fillMaxWidth().heightIn(max = availableHeight / 2)
+                            .verticalScroll(rememberScrollState())
                             .padding(horizontal = 24.dp, vertical = 8.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) { actions() }
