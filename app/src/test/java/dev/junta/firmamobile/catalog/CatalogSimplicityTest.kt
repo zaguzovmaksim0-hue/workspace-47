@@ -118,6 +118,29 @@ class CatalogSimplicityTest {
         }
     }
 
+    @Test fun pagSearchResultStarReceivesOnePhysicalTapAfterLazyListScroll() {
+        val id = PortalId("age-pag-reg")
+        val query = PortalCatalogQuery(
+            searchText = "Punto de Acceso General", selectedRegion = PortalRegionCode.SPAIN,
+        )
+        state.value = PortalCatalogUiState(
+            searchText = query.searchText,
+            sections = catalogDiscoverySections(query, repo::portals),
+        )
+        show()
+        val tag = "catalog-favorite-${id.value}"
+        rule.onNodeWithTag("catalog-list").performScrollToNode(hasTestTag(tag))
+        rule.onNodeWithTag(tag)
+            .assertIsDisplayed()
+            .assertWidthIsAtLeast(48.dp)
+            .assertHeightIsAtLeast(48.dp)
+            .performTouchInput { click() }
+        rule.runOnIdle {
+            assertEquals(listOf(id), favorites)
+            assertTrue(opened.isEmpty())
+        }
+    }
+
     @Test fun savedFavoriteStarAnnouncesPortalAndRemoveAction() {
         rule.setContent {
             JuntaFirmaTheme {

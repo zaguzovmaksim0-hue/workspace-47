@@ -1,5 +1,7 @@
 package dev.junta.firmamobile.ui
 
+import android.content.Context
+import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -27,8 +29,11 @@ import dev.junta.firmamobile.R
 import dev.junta.firmamobile.certificate.CertificateSession
 import dev.junta.firmamobile.signing.LocalFileSigningController
 import dev.junta.firmamobile.signing.LocalFileSigningState
+import dev.junta.firmamobile.signing.LocalSaveRetry
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 internal fun localFileSigningEntry(unlocked: Boolean) {
@@ -37,66 +42,124 @@ internal fun localFileSigningEntry(unlocked: Boolean) {
     }
 }
 
+private class LocalSigningInteraction(private val session: CertificateSession) {
+    private val holder = lazy { LocalFileSigningController(session) }
+    val controller get() = holder.value
+    var ownerGeneration by mutableStateOf<Long?>(null)
+        private set
+    var openToken by mutableStateOf<Long?>(null)
+    var saveToken by mutableStateOf<Long?>(null)
+    var writing by mutableStateOf(false)
+    var sourceUri: Uri? = null
+    val pickerPending get() = openToken != null || saveToken != null || writing
+
+    fun begin(): Long {
+        val owner = session.currentGeneration()
+        ownerGeneration = owner
+        sourceUri = null
+        return controller.begin(owner)
+    }
+
+    fun close() {
+        if (holder.isInitialized()) controller.close()
+        ownerGeneration = null
+        sourceUri = null
+    }
+
+    fun isCurrentOwner(): Boolean = ownerGeneration == session.currentGeneration()
+}
+
 @Composable
 private fun localFileSigningAction(session: CertificateSession, unlocked: Boolean) {
     val context = LocalContext.current
-    val controller = remember(session) { LocalFileSigningController(session) }
-    val state by controller.state.collectAsState()
+    val flow = remember(session) { LocalSigningInteraction(session) }
     val scope = rememberCoroutineScope()
-    var visible by remember { mutableStateOf(false) }
-    var openToken by remember { mutableStateOf<Long?>(null) }
-    var saveToken by remember { mutableStateOf<Long?>(null) }
     val unnamed = stringResource(R.string.local_signing_unnamed)
     val picker = rememberLauncherForActivityResult(LocalSigningOpenDocument) { uri ->
-        val token = openToken
-        openToken = null
-        if (uri == null || token == null) {
-            controller.close()
-            visible = false
-        } else {
-            scope.launch(Dispatchers.IO) {
-                loadLocalSigningFile(controller, token, context, uri, unnamed)
+        val token = flow.openToken
+        flow.openToken = null
+        if (token != null && flow.isCurrentOwner()) {
+            if (uri == null) flow.close() else {
+                flow.sourceUri = uri
+                scope.launch(Dispatchers.IO) { loadLocalSigningFile(flow.controller, token, context, uri, unnamed) }
             }
         }
     }
     val saver = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/pkcs7-signature"),
     ) { uri ->
-        val token = saveToken
-        saveToken = null
-        if (uri == null || token == null) {
-            controller.close()
-            visible = false
-        } else {
-            scope.launch(Dispatchers.IO) {
-                saveLocalSigningFile(controller, token, context, uri)
+        handleLocalSaveResult(flow, uri, context, scope)
+    }
+    localFileSigningLifetime(flow, session, unlocked)
+    val choose = {
+        if (!flow.pickerPending) {
+            val token = flow.begin()
+            flow.openToken = token
+            runCatching { picker.launch(arrayOf("*/*")) }.onFailure {
+                flow.openToken = null
+                flow.controller.fail(token)
             }
         }
-    }
-    localFileSigningLifetime(controller, unlocked) { visible = false }
-    val choose = {
-        visible = true
-        val token = controller.begin()
-        launchLocalSigningPicker(controller, token, { openToken = it }) { picker.launch(arrayOf("*/*")) }
         Unit
     }
-    localFileSigningButton(unlocked, openToken != null || saveToken != null, choose)
-    if (visible) {
+    localFileSigningButton(unlocked, flow.pickerPending, choose)
+    if (unlocked && flow.ownerGeneration != null) {
+        val state by flow.controller.state.collectAsState()
         localFileSigningDialog(
             state = state,
-            pickerPending = openToken != null || saveToken != null,
-            onConfirm = { displayed ->
-                confirmLocalFileSigning(displayed, controller, scope) { ready ->
-                    launchLocalSigningPicker(controller, ready.token, { saveToken = it }) {
-                        saver.launch("${ready.name}.csig")
+            pickerPending = flow.pickerPending,
+            actions = LocalSigningDialogActions(
+                confirm = { displayed ->
+                    if (!flow.pickerPending && flow.isCurrentOwner()) {
+                        confirmLocalFileSigning(displayed, flow.controller, scope) { ready ->
+                            flow.saveToken = ready.token
+                            runCatching { saver.launch("${ready.name}.csig") }.onFailure {
+                                flow.saveToken = null
+                                flow.controller.cancelSavePicker(ready.token, LocalSaveRetry.FAILED)
+                            }
+                        }
                     }
-                }
-            },
-            onChoose = choose,
-            onClose = { controller.close(); visible = false },
+                },
+                choose = choose,
+                close = flow::close,
+                share = { saved -> flow.controller.shareSaved(saved) { shareLocalSignature(context, it) } },
+            ),
         )
     }
 }
+
+private fun handleLocalSaveResult(
+    flow: LocalSigningInteraction,
+    uri: Uri?,
+    context: Context,
+    scope: CoroutineScope,
+) {
+    val token = flow.saveToken ?: return
+    flow.saveToken = null
+    if (!flow.isCurrentOwner()) return
+    val sourceUri = flow.sourceUri
+    if (uri == null || sourceUri == null) {
+        flow.controller.cancelSavePicker(token)
+    } else {
+        flow.writing = true
+        scope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    saveLocalSigningFile(flow.controller, token, context, uri, sourceUri)
+                }
+            } finally {
+                flow.writing = false
+            }
+        }
+    }
+}
+
+private class LocalSigningDialogActions(
+    val confirm: (LocalFileSigningState) -> Unit,
+    val choose: () -> Unit,
+    val close: () -> Unit,
+    val share: (LocalFileSigningState.Saved) -> Boolean = { false },
+)
 
 @Composable
 internal fun localFileSigningDialog(
@@ -105,10 +168,18 @@ internal fun localFileSigningDialog(
     onConfirm: (LocalFileSigningState) -> Unit,
     onChoose: () -> Unit,
     onClose: () -> Unit,
+) = localFileSigningDialog(state, pickerPending, LocalSigningDialogActions(onConfirm, onChoose, onClose))
+
+@Composable
+private fun localFileSigningDialog(
+    state: LocalFileSigningState,
+    pickerPending: Boolean,
+    actions: LocalSigningDialogActions,
 ) {
     val armed = rememberConsentArmed(state)
+    var shareFailed by remember(state) { mutableStateOf(false) }
     AccessibleConsentDialog(
-        onDismissRequest = onClose,
+        onDismissRequest = actions.close,
         modifier = Modifier.testTag("local-signing-dialog"),
         properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
         icon = { JuntaIconBubble(iconRes = R.drawable.ic_ui_signature, tone = JuntaTone.CORAL) },
@@ -120,32 +191,55 @@ internal fun localFileSigningDialog(
             ) {
                 Text(stringResource(R.string.local_signing_scope))
                 localFileSigningDetails(state)
+                if (shareFailed) Text(stringResource(R.string.ux_w11_02_share_failed))
                 if (!pickerPending) {
                     TextButton(
-                        onClick = onChoose,
+                        onClick = actions.choose,
                         modifier = consentActionModifier(),
                     ) { Text(stringResource(R.string.local_signing_choose)) }
                 }
             }
         },
         confirmButton = {
-            if (state is LocalFileSigningState.Review || state is LocalFileSigningState.Ready) {
-                TextButton(onClick = { onConfirm(state) },
-                    modifier = consentActionModifier(Modifier.testTag("local-signing-confirm")),
-                    enabled = !pickerPending &&
-                    (state !is LocalFileSigningState.Review || armed)) {
-                    Text(stringResource(if (state is LocalFileSigningState.Review) {
-                        R.string.signing_confirm
-                    } else R.string.local_signing_save))
-                }
-            }
+            localSigningConfirmButton(state, pickerPending, armed, actions) { shareFailed = it }
         },
         dismissButton = {
-            TextButton(onClick = onClose, modifier = consentActionModifier(Modifier.testTag("local-signing-cancel"))) {
+            TextButton(
+                onClick = actions.close,
+                modifier = consentActionModifier(Modifier.testTag("local-signing-cancel")),
+            ) {
                 Text(stringResource(if (state is LocalFileSigningState.Review) R.string.cancel else R.string.close))
             }
         },
     )
+}
+
+@Composable
+private fun localSigningConfirmButton(
+    state: LocalFileSigningState,
+    pickerPending: Boolean,
+    armed: Boolean,
+    actions: LocalSigningDialogActions,
+    onShareFailure: (Boolean) -> Unit,
+) {
+    if (state is LocalFileSigningState.Review || state is LocalFileSigningState.Ready) {
+        TextButton(onClick = { actions.confirm(state) },
+            modifier = consentActionModifier(Modifier.testTag("local-signing-confirm")),
+            enabled = !pickerPending &&
+            (state !is LocalFileSigningState.Review || armed)) {
+            Text(stringResource(when {
+                state is LocalFileSigningState.Review -> R.string.signing_confirm
+                state is LocalFileSigningState.Ready && state.retry != LocalSaveRetry.NONE ->
+                    R.string.ux_w11_02_save_again
+                else -> R.string.local_signing_save
+            }))
+        }
+    } else if (state is LocalFileSigningState.Saved && state.destination != null) {
+        TextButton(
+            onClick = { onShareFailure(!actions.share(state)) },
+            modifier = consentActionModifier(Modifier.testTag("local-signing-share")),
+        ) { Text(stringResource(R.string.ux_w11_02_share)) }
+    }
 }
 
 @Composable
@@ -156,23 +250,50 @@ private fun localFileSigningDetails(state: LocalFileSigningState) {
             Text(stringResource(R.string.signing_document_bytes, state.document.byteCount))
             Text(stringResource(R.string.signing_document_sha256, state.document.sha256ForDisplay().orEmpty()))
             Text(stringResource(R.string.signing_certificate, state.certificateOwner))
+            state.previewSource?.let {
+                Text(stringResource(R.string.ux_w11_02_pdf_format))
+                pdfPreview(it)
+            }
+        }
+        is LocalFileSigningState.Ready -> {
+            Text(stringResource(R.string.local_signing_ready))
+            if (state.retry == LocalSaveRetry.FAILED) Text(stringResource(R.string.ux_w11_02_save_failed))
+        }
+        is LocalFileSigningState.Saved -> {
+            Text(stringResource(R.string.local_signing_saved))
+            state.destination?.let { Text(stringResource(R.string.local_signing_name, it.name)) }
         }
         else -> Text(stringResource(when (state) {
             LocalFileSigningState.Loading -> R.string.local_signing_loading
             LocalFileSigningState.Signing -> R.string.local_signing_signing
-            is LocalFileSigningState.Ready -> R.string.local_signing_ready
             LocalFileSigningState.Saving -> R.string.local_signing_saving
-            LocalFileSigningState.Saved -> R.string.local_signing_saved
             else -> R.string.local_signing_failed
         }))
     }
 }
 
 @Composable
-private fun localFileSigningLifetime(controller: LocalFileSigningController, unlocked: Boolean, onLock: () -> Unit) {
-    DisposableEffect(controller) { onDispose { controller.close() } }
+private fun localFileSigningLifetime(
+    flow: LocalSigningInteraction,
+    session: CertificateSession,
+    unlocked: Boolean,
+) {
+    val scope = rememberCoroutineScope()
+    DisposableEffect(flow) { onDispose { flow.close() } }
+    val owner = flow.ownerGeneration
+    DisposableEffect(flow, owner) {
+        val observer = owner?.let { generation ->
+            session.observeGeneration(generation) {
+                // Never take the controller monitor while the session monitor is held.
+                scope.launch(Dispatchers.Main) {
+                    if (flow.ownerGeneration == generation) flow.close()
+                }
+            }
+        }
+        onDispose { observer?.close() }
+    }
     LaunchedEffect(unlocked) {
-        if (!unlocked) { controller.close(); onLock() }
+        if (!unlocked) flow.close()
     }
 }
 
@@ -200,14 +321,4 @@ private fun confirmLocalFileSigning(
         is LocalFileSigningState.Ready -> save(current)
         else -> Unit
     }
-}
-
-private fun launchLocalSigningPicker(
-    controller: LocalFileSigningController,
-    token: Long,
-    setPending: (Long?) -> Unit,
-    launch: () -> Unit,
-) {
-    setPending(token)
-    runCatching(launch).onFailure { setPending(null); controller.fail(token) }
 }

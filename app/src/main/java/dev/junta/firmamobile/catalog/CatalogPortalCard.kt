@@ -2,9 +2,13 @@ package dev.junta.firmamobile.catalog
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.keyframes
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -88,7 +92,8 @@ internal fun CatalogPortalCard(
                     displayName = portal.displayName,
                     isFavorite = isFavorite,
                     onToggle = { onToggleFavorite(portal) },
-                    modifier = Modifier.testTag("catalog-favorite-${portal.portalId.value}"),
+                    modifier = Modifier.align(Alignment.Top).padding(top = 8.dp)
+                        .testTag("catalog-favorite-${portal.portalId.value}"),
                 )
             }
         }
@@ -162,7 +167,34 @@ private fun CatalogPortalTexts(portal: PortalCatalogItem, ink: Color, modifier: 
                 style = firmaMono(12.sp),
             )
         }
+        CatalogCapabilityBadges(portal)
         CatalogPortalVerifiedLine(portal)
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun CatalogCapabilityBadges(portal: PortalCatalogItem) {
+    val badges = remember(portal) { portal.discoveryBadges() }
+    if (badges.isEmpty()) return
+    FlowRow(
+        modifier = Modifier.padding(top = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
+        badges.forEach { badge ->
+            val label = when (badge) {
+                PortalServiceCapability.CERTIFICATE_ACCESS -> R.string.catalog_discovery_certificate
+                PortalServiceCapability.ELECTRONIC_SIGNATURE -> R.string.catalog_discovery_signature
+            }
+            Text(
+                text = stringResource(label),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                modifier = Modifier.background(MaterialTheme.colorScheme.secondaryContainer, MaterialTheme.shapes.small)
+                    .padding(horizontal = 6.dp, vertical = 2.dp),
+            )
+        }
     }
 }
 

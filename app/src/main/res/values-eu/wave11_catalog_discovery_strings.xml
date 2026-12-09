@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="catalog_discovery_all_regions">Eskualde guztiak</string>
+    <string name="catalog_discovery_national_only">Estatuko atariak soilik</string>
+    <string name="catalog_discovery_my_region">Nire eskualdea eta Espainia</string>
+    <string name="catalog_discovery_certificate">Ziurtagiri bidezko sarbidea</string>
+    <string name="catalog_discovery_signature">Sinadura elektronikoa</string>
+    <string name="catalog_discovery_empty_hint">Saiatu beste izen batekin edo kendu iragazki batzuk.</string>
+    <string name="catalog_discovery_clear_search">Garbitu bilaketa</string>
+    <string name="catalog_discovery_clear_filters">Kendu iragazkiak</string>
+</resources>

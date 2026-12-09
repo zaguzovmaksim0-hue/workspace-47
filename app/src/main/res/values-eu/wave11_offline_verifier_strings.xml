@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave11_verdict_checked">Osotasuna egiaztatuta</string>
+    <string name="wave11_verdict_invalid">Osotasun-errorea</string>
+    <string name="wave11_verdict_action">Jatorrizko fitxategia behar da</string>
+    <string name="wave11_verdict_unavailable">Ezin izan da sinadura egiaztatu</string>
+    <string name="wave11_verdict_choose_original">Aukeratu jatorrizko fitxategia</string>
+    <string name="wave11_verdict_show_details">Erakutsi sinadura honen xehetasunak</string>
+    <string name="wave11_verdict_hide_details">Ezkutatu sinadura honen xehetasunak</string>
+    <string name="wave11_verdict_offline_note">Sinadura gailu honetan egiaztatzen da, sarerik gabe. Ez da egiaztatzen ziurtagiria errebokatuta dagoen.</string>
+</resources>

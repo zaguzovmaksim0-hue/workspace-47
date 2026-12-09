@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="home_onboarding_export">Necesitarás la contraseña que elegiste al exportar la copia con tu clave privada.</string>
+    <string name="home_onboarding_browse">Sin certificado puedes consultar páginas públicas o entrar con Cl@ve si la sede lo permite.</string>
+    <string name="home_recovery_password">Prueba con la contraseña que elegiste al exportar este archivo, no con la de Cl@ve.</string>
+    <string name="home_recovery_export">Desde el equipo donde usas el certificado, exporta solo ese certificado con su clave privada.</string>
+    <string name="home_recovery_encryption">Pide a la entidad emisora ayuda para exportar una copia compatible con tu móvil.</string>
+    <string name="home_recovery_signing">Elige otro certificado de firma o consulta con la entidad que lo emitió.</string>
+    <string name="home_recovery_renew">Solicita la renovación a la entidad emisora o elige otro certificado vigente.</string>
+    <string name="home_recovery_wait">Comprueba la fecha del móvil. Si es correcta, espera a que empiece el periodo de validez.</string>
+    <string name="home_recovery_reselect_file">Vuelve a elegir el archivo desde la carpeta donde lo guardaste.</string>
+    <string name="home_recovery_saved">Puedes usar uno de los certificados de la lista sin volver a añadirlo.</string>
+    <string name="home_recovery_storage">Comprueba que queda espacio libre en el móvil y vuelve a intentarlo.</string>
+</resources>

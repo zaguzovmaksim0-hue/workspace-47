@@ -14,6 +14,7 @@ object PublicBrowserAddress {
     private const val HTTP_PORT = 80
     private const val HTTP_PREFIX = "http://"
     private const val HTTPS_PREFIX = "https://"
+    private const val PASTE_MARGINS = "\uFEFF\u200B"
     private val dnsLabel = Regex("[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?")
     private val numericTld = Regex("(?:[0-9]+|0x[0-9a-f]*)")
 
@@ -23,9 +24,17 @@ object PublicBrowserAddress {
     /** Only an explicit user draft gets whitespace trimming and an implicit HTTPS scheme. */
     internal fun parseUserInput(raw: String): URI? {
         if (raw.length > MAX_LENGTH) return null
-        val draft = raw.trim(' ')
-        val address = if (draft.startsWith(HTTPS_PREFIX, ignoreCase = true)) draft else HTTPS_PREFIX + draft
-        return parseNavigation(address)?.takeIf { it.toASCIIString().length <= MAX_LENGTH }
+        // Only trim typographic spaces and common copy/paste margins, never controls or inner characters.
+        val draft = raw.trim { Character.getType(it) == Character.SPACE_SEPARATOR.toInt() || it in PASTE_MARGINS }
+        val value = if (draft.startsWith(HTTPS_PREFIX, ignoreCase = true)) {
+            draft.substring(HTTPS_PREFIX.length)
+        } else draft
+        val split = value.indexOfAny(charArrayOf(':', '/', '?', '#')).let { if (it < 0) value.length else it }
+        val host = value.substring(0, split).removeSuffix(".")
+        // The network/credential parsers stay strict; ports and every byte after the authority stay untouched.
+        return InternationalizedAddress.encodeHost(host)?.let { ascii ->
+            parseNavigation(HTTPS_PREFIX + ascii.lowercase(Locale.ROOT) + value.substring(split))
+        }?.takeIf { it.toASCIIString().length <= MAX_LENGTH }
     }
 
     internal fun parseNavigation(raw: String): URI? {
@@ -103,7 +112,7 @@ private object InternationalizedAddress {
         } else null
     }
 
-    private fun encodeHost(host: String): String? {
+    fun encodeHost(host: String): String? {
         val encoded = host.split('.').map(::encodeLabel)
         return if (encoded.any { it == null }) null else encoded.filterNotNull().joinToString(".")
     }

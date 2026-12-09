@@ -30,6 +30,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicSecureTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.TextObfuscationMode
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DropdownMenu
@@ -37,8 +38,10 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -73,6 +76,7 @@ import dev.junta.firmamobile.R
 import dev.junta.firmamobile.certificate.CertificateSummary
 import dev.junta.firmamobile.certificate.CertificateUnlockRetention
 import dev.junta.firmamobile.certificate.CertificateValidityStatus
+import dev.junta.firmamobile.certificate.StoredCertificateReference
 import dev.junta.firmamobile.history.InMemoryOperationJournal
 import dev.junta.firmamobile.ui.history.verificationJournalHome
 import dev.junta.firmamobile.ui.theme.Firma
@@ -276,6 +280,8 @@ private fun CertificateReader(state: CertificateUiState, snapshot: CertificateCl
             CertificateUiState.LoadingReference -> FirmaGhostCard(text = null)
             is CertificateUiState.NoCertificate -> if (selectedKey != null) {
                 ProtectedCard(copy = stringResource(R.string.saved_keystore_locked))
+            } else if (state.error == null) {
+                HomeImportGuide()
             } else {
                 FirmaGhostCard(text = stringResource(R.string.certificate_copy))
             }
@@ -526,6 +532,13 @@ private class CertificateBodyActions(
     val onContinue: () -> Unit,
 )
 
+private fun CertificateUiState.activeReference(): StoredCertificateReference? = when (this) {
+    is CertificateUiState.Locked -> reference
+    is CertificateUiState.Unlocking -> reference
+    is CertificateUiState.Unlocked -> reference
+    else -> null
+}
+
 /** What the device asks for next: select, unlock, wait or continue. */
 @Suppress("FunctionNaming") // Compose UI naming convention.
 @Composable
@@ -534,6 +547,10 @@ private fun CertificateBody(
     snapshot: CertificateClockSnapshot,
     actions: CertificateBodyActions,
 ) {
+    val reference = state.activeReference()
+    val retention = remember(reference?.uri, reference?.selectedCertificateSha256) {
+        mutableStateOf(CertificateUnlockRetention.FIFTEEN_MINUTES)
+    }
     AnimatedContent(
         targetState = state,
         contentKey = { it::class },
@@ -551,7 +568,10 @@ private fun CertificateBody(
                 is CertificateUiState.Locked -> if (current.choices.isNotEmpty()) {
                     certificateEntryChooser(current)
                 } else {
-                    LockedCertificate(current, snapshot, actions.onUnlock, actions.onRestoreSavedUnlock)
+                    val active = state is CertificateUiState.Locked && state.choices.isEmpty() &&
+                        state.reference.uri == current.reference.uri &&
+                        state.reference.selectedCertificateSha256 == current.reference.selectedCertificateSha256
+                    LockedCertificate(current, snapshot, actions, retention, active)
                 }
                 is CertificateUiState.Unlocking ->
                     FirmaBusyDisplay(text = stringResource(R.string.certificate_unlocking))
@@ -590,15 +610,18 @@ private fun NoCertificate(state: CertificateUiState.NoCertificate, onSelectCerti
 private fun LockedCertificate(
     state: CertificateUiState.Locked,
     snapshot: CertificateClockSnapshot,
-    onUnlock: (CharArray, CertificateUnlockRetention) -> Unit,
-    onRestoreSavedUnlock: (() -> Unit)?,
+    actions: CertificateBodyActions,
+    selectedRetention: MutableState<CertificateUnlockRetention>,
+    active: Boolean,
 ) {
     state.error?.let { CertificateError(it) }
     state.summary?.let {
         CertificateExpirationNotice(it, snapshot, modifier = Modifier.padding(bottom = 14.dp))
     }
-    var retention by remember(state.reference.uri) { mutableStateOf(CertificateUnlockRetention.FIFTEEN_MINUTES) }
-    val passwordState = remember(state.reference.uri) { TextFieldState() }
+    var retention by selectedRetention
+    val reference = state.reference
+    val passwordState = remember(reference.uri, reference.selectedCertificateSha256, active) { TextFieldState() }
+    var revealed by remember(passwordState) { mutableStateOf(false) }
     DisposableEffect(passwordState) {
         onDispose { passwordState.clearText() }
     }
@@ -611,15 +634,18 @@ private fun LockedCertificate(
         )
         Spacer(modifier = Modifier.height(10.dp))
     }
-    val canUnlock = passwordState.text.isNotEmpty() && !state.revocationPending
+    val canUnlock = active && passwordState.text.isNotEmpty() && !state.revocationPending
+    val onUnlock = actions.onUnlock
     val submit = {
         val password = CharArray(passwordState.text.length) { index -> passwordState.text[index] }
+        revealed = false
         passwordState.clearText()
         onUnlock(password, retention)
     }
-    CertificatePasswordField(passwordState, onDone = { if (canUnlock) submit() })
+    CertificatePasswordField(passwordState, revealed = revealed, onDone = { if (canUnlock) submit() })
+    PasswordVisibilityToggle(revealed, active && !state.revocationPending) { revealed = !revealed }
     Spacer(modifier = Modifier.height(16.dp))
-    CertificateUnlockRetentionSelector(retention, !state.revocationPending) { retention = it }
+    CertificateUnlockRetentionSelector(retention, active && !state.revocationPending) { retention = it }
     Spacer(modifier = Modifier.height(20.dp))
     JuntaMainKey(
         text = stringResource(R.string.unlock_certificate),
@@ -627,13 +653,28 @@ private fun LockedCertificate(
         trailingIconRes = R.drawable.ic_ui_arrow_forward,
         enabled = canUnlock,
     )
-    SavedCertificateUnlockAction(onRestoreSavedUnlock, !state.revocationPending)
+    SavedCertificateUnlockAction(actions.onRestoreSavedUnlock, active && !state.revocationPending)
+}
+
+@Composable
+private fun PasswordVisibilityToggle(revealed: Boolean, enabled: Boolean, onToggle: () -> Unit) {
+    TextButton(
+        onClick = onToggle,
+        enabled = enabled,
+        modifier = Modifier.heightIn(min = 48.dp).testTag("certificate-password-visibility"),
+    ) {
+        Text(
+            stringResource(
+                if (revealed) R.string.wave15_hide_certificate_password else R.string.wave15_show_certificate_password,
+            ),
+        )
+    }
 }
 
 /** The password goes into a recess of the body; focus draws the accent ring of the device. */
 @Suppress("FunctionNaming") // Compose UI naming convention.
 @Composable
-private fun CertificatePasswordField(passwordState: TextFieldState, onDone: () -> Unit) {
+private fun CertificatePasswordField(passwordState: TextFieldState, revealed: Boolean, onDone: () -> Unit) {
     val label = stringResource(R.string.certificate_password)
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
@@ -641,6 +682,7 @@ private fun CertificatePasswordField(passwordState: TextFieldState, onDone: () -
     val shape = JuntaFieldShape
     BasicSecureTextField(
         state = passwordState,
+        textObfuscationMode = if (revealed) TextObfuscationMode.Visible else TextObfuscationMode.Hidden,
         modifier = Modifier
             .fillMaxWidth()
             .semantics { contentDescription = label },
@@ -770,14 +812,20 @@ private fun CertificateError(error: CertificateUiError) {
     ) {
         FirmaLed(FirmaLedState.ALERT, modifier = Modifier.padding(top = 6.dp))
         Spacer(modifier = Modifier.width(12.dp))
-        Text(
-            text = error.message(),
-            color = MaterialTheme.colorScheme.error,
-            style = MaterialTheme.typography.bodyMedium,
-            modifier = Modifier
-                .weight(1f)
-                .semantics { liveRegion = LiveRegionMode.Assertive },
-        )
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = error.message(),
+                color = MaterialTheme.colorScheme.error,
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Assertive },
+            )
+            Text(
+                text = stringResource(error.homeRecoveryStep()),
+                modifier = Modifier.padding(top = 4.dp),
+                color = JuntaInk,
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        }
     }
     Spacer(modifier = Modifier.height(14.dp))
 }

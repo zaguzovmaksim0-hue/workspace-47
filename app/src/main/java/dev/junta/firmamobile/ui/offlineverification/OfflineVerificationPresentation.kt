@@ -15,7 +15,10 @@ internal class OfflineVerificationPresentation private constructor(
     val pdfCount: OfflinePdfSignerCount?,
     val isPdf: Boolean,
     val document: OfflineDocumentVerification?,
+    val showUnsignedChanges: Boolean,
 ) {
+    val tone: OfflineVerdictTone get() = OfflineVerdictTone.from(nextStep)
+    val requiresOriginal: Boolean get() = tone == OfflineVerdictTone.ACTION_REQUIRED
     val positive: Boolean get() = nextStep == OfflineVerificationOutcome.VERIFIED
 
     @get:StringRes
@@ -57,6 +60,7 @@ internal class OfflineVerificationPresentation private constructor(
                 pdfCount = count,
                 isPdf = state.document != null,
                 document = document,
+                showUnsignedChanges = state.document?.unsignedChanges == true,
             )
         }
 

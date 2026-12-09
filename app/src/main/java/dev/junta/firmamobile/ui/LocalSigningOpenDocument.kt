@@ -7,6 +7,8 @@ import android.provider.DocumentsContract
 import android.provider.OpenableColumns
 import androidx.activity.result.contract.ActivityResultContracts
 import dev.junta.firmamobile.signing.LocalFileSigningController
+import dev.junta.firmamobile.signing.LocalSigningDestination
+import dev.junta.firmamobile.signing.LocalFileSigningState
 
 private const val LOCAL_SIGNING_NAME_MAX_CHARS = 160
 
@@ -41,15 +43,26 @@ internal fun loadLocalSigningFile(
     }
 }
 
-internal fun saveLocalSigningFile(controller: LocalFileSigningController, token: Long, context: Context, uri: Uri) {
+internal fun saveLocalSigningFile(
+    controller: LocalFileSigningController,
+    token: Long,
+    context: Context,
+    uri: Uri,
+    sourceUri: Uri,
+) {
     val resolver = context.contentResolver
     var discardable = false
     // This URI comes only from the signature CREATE_DOCUMENT picker. Some providers
     // can offer replacement; never truncate or delete a destination known to contain data.
-    controller.save(token, discardUnfinished = {
-        if (discardable) DocumentsContract.deleteDocument(resolver, uri)
-    }) {
-        require(uri.scheme == "content")
+    val suggestedName = (controller.state.value as? LocalFileSigningState.Ready)
+        ?.name?.let { "$it.csig" }.orEmpty()
+    controller.save(
+        token,
+        discardUnfinished = { if (discardable) DocumentsContract.deleteDocument(resolver, uri) },
+        retryOnFailure = true,
+        destination = { LocalSigningDestination(uri.toString(), localSigningName(context, uri, suggestedName)) },
+    ) {
+        require(uri.scheme == "content" && uri != sourceUri)
         val size = runCatching {
             resolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use {
                 if (it.moveToFirst() && !it.isNull(0)) it.getLong(0) else null

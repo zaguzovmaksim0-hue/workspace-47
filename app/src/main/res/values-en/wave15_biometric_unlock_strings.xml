@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave15_unlock_authenticated">Identity confirmed.</string>
+    <string name="wave15_unlock_cancelled">You cancelled. You can try again when you are ready.</string>
+    <string name="wave15_unlock_not_enrolled">Set up a fingerprint or screen lock, or use your certificate password.</string>
+    <string name="wave15_unlock_lockout">Unlock your phone with its screen lock code or use your certificate password.</string>
+    <string name="wave15_unlock_key_invalidated">Your phone’s security settings have changed. Use your certificate password.</string>
+    <string name="wave15_unlock_unavailable">Phone unlock is unavailable right now. You can use your certificate password.</string>
+    <string name="wave15_unlock_retry">Your identity could not be confirmed. Try again or use your certificate password.</string>
+</resources>

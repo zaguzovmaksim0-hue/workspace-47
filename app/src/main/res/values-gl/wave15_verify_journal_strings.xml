@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave15_offline_picker_failed">Non se puido abrir o selector de ficheiros. Podes tentalo de novo.</string>
+    <string name="wave15_journal_export_all">Exportar todo (%1$d)</string>
+    <string name="wave15_journal_clear_all">Borrar todo (%1$d)</string>
+    <string name="wave15_journal_filtered_scope">A exportación e o borrado aplícanse a todos os rexistros (%1$d), aínda que haxa un filtro activo.</string>
+    <string name="wave15_journal_clear_warning">Queres borrar todos os rexistros (%1$d) do diario desta sesión? As copias xa exportadas manteranse.</string>
+</resources>

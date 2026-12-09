@@ -34,19 +34,20 @@ internal val JuntaLightPalette = JuntaPalette(
     onError = 0xFFFFFFFF,
 )
 
-// Graphite night variant of the same device: dark body, warm light ink and a lighter orange.
+// Graphite night variant: separate the body, plate and elevated Material containers.
+// Warm light ink and orange stay legible on the plate.
 internal val JuntaDarkPalette = JuntaPalette(
-    paper = 0xFF1E1F1D,
-    paperElevated = 0xFF2A2B28,
+    paper = 0xFF131411,
+    paperElevated = 0xFF292A26,
     ink = 0xFFECE9E2,
     teal = 0xFFF08A5D,
     tealBright = 0xFFF49A70,
     tealDark = 0xFFEC7D4C,
-    mutedInk = 0xFFABA79E,
-    hairline = 0xFF3A3B37,
+    mutedInk = 0xFFC5C1B7,
+    hairline = 0xFF62635B,
     primaryContainer = 0xFF5A2410,
     onPrimaryContainer = 0xFFFFDBCC,
-    surfaceVariant = 0xFF171816,
+    surfaceVariant = 0xFF30312C,
     error = 0xFFFFB4AB,
     onError = 0xFF690005,
 )
@@ -108,14 +109,14 @@ internal val JuntaDarkExtras = JuntaSchemeExtras(
     inverseOnSurface = 0xFF2B2B2B,
     errorContainer = 0xFF5C1410,
     onErrorContainer = 0xFFFFDAD4,
-    outline = 0xFF8D8980,
-    surfaceDim = 0xFF1E1F1D,
-    surfaceBright = 0xFF3A3B37,
-    surfaceContainerLowest = 0xFF141513,
-    surfaceContainerLow = 0xFF232421,
-    surfaceContainer = 0xFF272825,
-    surfaceContainerHigh = 0xFF2A2B28,
-    surfaceContainerHighest = 0xFF34352F,
+    outline = 0xFF99998F,
+    surfaceDim = JuntaDarkPalette.paper,
+    surfaceBright = 0xFF3E3F39,
+    surfaceContainerLowest = 0xFF10110F,
+    surfaceContainerLow = 0xFF20211D,
+    surfaceContainer = JuntaDarkPalette.paperElevated,
+    surfaceContainerHigh = 0xFF34352F,
+    surfaceContainerHighest = 0xFF3E3F39,
 )
 
 internal enum class JuntaThemeVariant(val dynamic: Boolean) {

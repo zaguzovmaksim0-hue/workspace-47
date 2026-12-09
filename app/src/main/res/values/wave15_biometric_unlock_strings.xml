@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave15_unlock_authenticated">Identidad confirmada.</string>
+    <string name="wave15_unlock_cancelled">Has cancelado. Puedes volver a intentarlo cuando quieras.</string>
+    <string name="wave15_unlock_not_enrolled">Configura la huella o el bloqueo de pantalla, o usa la contraseña del certificado.</string>
+    <string name="wave15_unlock_lockout">Desbloquea el móvil con el código de pantalla o usa la contraseña del certificado.</string>
+    <string name="wave15_unlock_key_invalidated">La protección del móvil ha cambiado. Usa la contraseña del certificado.</string>
+    <string name="wave15_unlock_unavailable">No se puede usar el desbloqueo del móvil ahora. Puedes usar la contraseña del certificado.</string>
+    <string name="wave15_unlock_retry">No se ha podido confirmar tu identidad. Vuelve a intentarlo o usa la contraseña del certificado.</string>
+</resources>

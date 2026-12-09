@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave11_saved_cert_unlock_details">Details will appear when you unlock the certificate.</string>
+    <string name="wave11_saved_cert_unknown_issuer">Issuer not shown.</string>
+    <string name="wave11_saved_cert_unknown_date">Expiry date unavailable.</string>
+    <string name="wave11_saved_cert_unavailable_details">Issuer and validity details unavailable.</string>
+</resources>

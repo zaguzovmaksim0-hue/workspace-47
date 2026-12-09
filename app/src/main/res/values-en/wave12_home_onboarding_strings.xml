@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="home_onboarding_export">Use the password you chose when you exported the copy with your private key.</string>
+    <string name="home_onboarding_browse">Without a certificate, you can visit public pages or sign in with Cl@ve if the site offers it.</string>
+    <string name="home_recovery_password">Try the password you chose when exporting this file, not your Cl@ve password.</string>
+    <string name="home_recovery_export">On the device where you use the certificate, export just that certificate with its private key.</string>
+    <string name="home_recovery_encryption">Ask the issuer how to export a copy that works on your phone.</string>
+    <string name="home_recovery_signing">Choose another signing certificate or ask the issuer for help.</string>
+    <string name="home_recovery_renew">Ask the issuer about renewal or choose another valid certificate.</string>
+    <string name="home_recovery_wait">Check the date on your phone. If it is correct, wait until the certificate becomes valid.</string>
+    <string name="home_recovery_reselect_file">Choose the file again from the folder where you saved it.</string>
+    <string name="home_recovery_saved">Use a certificate from the saved list without adding it again.</string>
+    <string name="home_recovery_storage">Check that your phone has free storage, then try again.</string>
+</resources>

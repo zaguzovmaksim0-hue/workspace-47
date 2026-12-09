@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="catalog_discovery_all_regions">All regions</string>
+    <string name="catalog_discovery_national_only">National portals only</string>
+    <string name="catalog_discovery_my_region">My region and Spain</string>
+    <string name="catalog_discovery_certificate">Certificate sign-in</string>
+    <string name="catalog_discovery_signature">Electronic signature</string>
+    <string name="catalog_discovery_empty_hint">Try another name or broaden the filters.</string>
+    <string name="catalog_discovery_clear_search">Clear search</string>
+    <string name="catalog_discovery_clear_filters">Remove filters</string>
+</resources>

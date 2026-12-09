@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave15_offline_picker_failed">No s’ha pogut obrir el selector de fitxers. Ho pots tornar a provar.</string>
+    <string name="wave15_journal_export_all">Exporta-ho tot (%1$d)</string>
+    <string name="wave15_journal_clear_all">Esborra-ho tot (%1$d)</string>
+    <string name="wave15_journal_filtered_scope">L’exportació i l’esborrament afecten tots els registres (%1$d), encara que hi hagi un filtre actiu.</string>
+    <string name="wave15_journal_clear_warning">Vols esborrar tots els registres (%1$d) del diari d’aquesta sessió? Les còpies ja exportades es conservaran.</string>
+</resources>

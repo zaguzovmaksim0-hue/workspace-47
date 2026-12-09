@@ -11,11 +11,13 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -54,6 +56,7 @@ internal fun certificateReminderSettings() {
         iconRes = R.drawable.ic_ui_bell,
         title = stringResource(R.string.certificate_reminder_settings),
         caption = stringResource(R.string.home_key_reminders),
+        subtitle = stringResource(settings.state.statusLabel()),
         onClick = { visible = true },
         modifier = Modifier.testTag("open-certificate-reminder-settings"),
     )
@@ -93,7 +96,6 @@ internal fun certificateReminderSettingsDialog(
     onOpenSettings: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val label = stringResource(R.string.certificate_reminder_toggle)
     AlertDialog(
         onDismissRequest = onDismiss,
         icon = { JuntaIconBubble(iconRes = R.drawable.ic_ui_bell, tone = JuntaTone.SAFFRON) },
@@ -103,21 +105,7 @@ internal fun certificateReminderSettingsDialog(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Text(stringResource(R.string.certificate_reminder_copy))
-                Row(
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                        .toggleable(value = state.enabled, enabled = !state.busy, role = Role.Switch,
-                            onValueChange = onToggle)
-                        .testTag("certificate-reminder-toggle"),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(label, modifier = Modifier.weight(1f))
-                    Switch(
-                        checked = state.enabled,
-                        onCheckedChange = null,
-                        enabled = !state.busy,
-                    )
-                }
+                ReminderStatusCard(state, onToggle)
                 if (state.blocked) {
                     Text(stringResource(R.string.certificate_reminder_blocked))
                     TextButton(onClick = onOpenSettings) {
@@ -134,6 +122,37 @@ internal fun certificateReminderSettingsDialog(
             TextButton(onClick = onDismiss) { Text(stringResource(R.string.certificate_reminder_done)) }
         },
     )
+}
+
+@Composable
+private fun ReminderStatusCard(state: CertificateReminderSettingsUiState, onToggle: (Boolean) -> Unit) {
+    OutlinedCard(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                .toggleable(value = state.enabled, enabled = !state.busy, role = Role.Switch, onValueChange = onToggle)
+                .testTag("certificate-reminder-toggle")
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(stringResource(R.string.certificate_reminder_toggle), style = MaterialTheme.typography.bodyMedium)
+                Text(stringResource(state.statusLabel()), style = MaterialTheme.typography.labelLarge)
+            }
+            Switch(checked = state.enabled, onCheckedChange = null, enabled = !state.busy)
+        }
+        if (!state.blocked) Text(
+            stringResource(R.string.wave12_cert_life_reminder_schedule),
+            modifier = Modifier.padding(start = 12.dp, end = 12.dp, bottom = 10.dp),
+            style = MaterialTheme.typography.bodySmall,
+        )
+    }
+}
+
+private fun CertificateReminderSettingsUiState.statusLabel(): Int = when {
+    blocked -> R.string.wave12_cert_life_reminder_blocked
+    enabled -> R.string.wave12_cert_life_reminder_on
+    else -> R.string.wave12_cert_life_reminder_off
 }
 
 private class ReminderSettingsState(context: Context) {

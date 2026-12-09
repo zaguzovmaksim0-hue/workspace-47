@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave15_offline_picker_failed">Ezin izan da fitxategi-hautatzailea ireki. Berriro saia zaitezke.</string>
+    <string name="wave15_journal_export_all">Esportatu dena (%1$d)</string>
+    <string name="wave15_journal_clear_all">Ezabatu dena (%1$d)</string>
+    <string name="wave15_journal_filtered_scope">Esportazioak eta ezabaketak erregistro guztiei (%1$d) eragiten diete, iragazkia aktibo egon arren.</string>
+    <string name="wave15_journal_clear_warning">Saioko egunkariko erregistro guztiak (%1$d) ezabatu? Jada esportatutako kopiak ez dira ezabatuko.</string>
+</resources>

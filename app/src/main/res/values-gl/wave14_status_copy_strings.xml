@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave14_status_checked">Revisado; falta probalo no portal</string>
+    <string name="wave14_status_trial">En probas</string>
+    <string name="wave14_status_browse">Para consultas; sinatura sen comprobar</string>
+    <string name="wave14_status_sign_fuerteventura">Asinar unha solicitude no Cabido de Fuerteventura</string>
+    <string name="wave14_status_sign_gran_canaria">Asinar unha solicitude no Cabido de Gran Canaria</string>
+    <string name="wave14_status_sign_mineco">Asinar unha solicitude xeral ante o Ministerio de Economía, Comercio e Empresa</string>
+    <string name="wave14_status_sign_transparencia">Asinar con certificado no Portal da Transparencia</string>
+    <string name="wave14_status_sign_xunta">Asinar unha solicitude xeral ante a Xunta de Galicia</string>
+    <string name="wave14_status_unspecified">O portal non indica que solicita. Revisa o trámite antes de asinar.</string>
+    <string name="wave14_status_cancelled">Solicitude cancelada</string>
+    <string name="wave14_status_review">Non se puido comprobar a solicitude. Revisa no portal que vas asinar.</string>
+    <string name="wave14_status_too_large">Esta solicitude é demasiado grande para a aplicación. Consulta as opcións de sinatura do portal.</string>
+    <string name="wave14_status_unavailable">Esta solicitude non se pode asinar aquí. Consulta as opcións de sinatura do portal.</string>
+    <string name="wave14_status_session">A páxina ou a sesión cambiou. Comproba no portal o estado do trámite.</string>
+    <string name="wave14_status_locked">Desbloquea o certificado e revisa o trámite no portal.</string>
+    <string name="wave14_status_key">Non se pode usar este certificado para esta sinatura. Consulta que certificados admite o portal.</string>
+    <string name="wave14_status_return">Podes volver ao portal para consultar o trámite.</string>
+</resources>

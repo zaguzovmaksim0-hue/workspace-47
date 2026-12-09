@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="saved_receipt_title">Documento guardado</string>
+    <string name="saved_receipt_open">Abrir</string>
+    <string name="saved_receipt_share">Compartir</string>
+    <string name="saved_receipt_return">Volver al portal</string>
+    <string name="saved_receipt_size">Tamaño: %1$s</string>
+    <string name="saved_receipt_suggested_name">Nombre propuesto: %1$s</string>
+    <string name="saved_receipt_open_failed">No se ha podido abrir el archivo. Sigue guardado donde lo dejaste.</string>
+    <string name="saved_receipt_share_failed">No se ha podido abrir el menú para compartir. El archivo sigue guardado.</string>
+</resources>

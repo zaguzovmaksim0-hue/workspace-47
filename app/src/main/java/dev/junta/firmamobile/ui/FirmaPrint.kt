@@ -3,8 +3,6 @@ package dev.junta.firmamobile.ui
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -17,7 +15,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
@@ -55,8 +52,6 @@ internal fun FirmaSectionRule(
                 color = JuntaMutedInk,
                 style = MaterialTheme.typography.bodyMedium,
                 fontSize = 13.sp,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
             )
         },
         trailing = count?.let { value ->
@@ -108,7 +103,8 @@ internal fun FirmaRuleLayout(
         val trailingSpace = trailingPlaceable?.let { it.width + gapPx } ?: 0
         val labelPlaceable = measurables[0].measure(
             if (constraints.hasBoundedWidth) {
-                loose.copy(maxWidth = (constraints.maxWidth - trailingSpace - gapPx - minRulePx).coerceAtLeast(0))
+                // A decorative rule can disappear; never reserve its width ahead of a real label.
+                loose.copy(maxWidth = (constraints.maxWidth - trailingSpace).coerceAtLeast(0))
             } else {
                 loose
             },

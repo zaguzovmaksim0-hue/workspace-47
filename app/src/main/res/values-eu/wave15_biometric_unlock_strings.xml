@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave15_unlock_authenticated">Nortasuna baieztatu da.</string>
+    <string name="wave15_unlock_cancelled">Bertan behera utzi duzu. Nahi duzunean saia zaitezke berriro.</string>
+    <string name="wave15_unlock_not_enrolled">Konfiguratu hatz-marka edo pantailaren blokeoa, edo erabili ziurtagiriaren pasahitza.</string>
+    <string name="wave15_unlock_lockout">Desblokeatu mugikorra pantailako kodearekin, edo erabili ziurtagiriaren pasahitza.</string>
+    <string name="wave15_unlock_key_invalidated">Mugikorraren segurtasun-ezarpenak aldatu dira. Erabili ziurtagiriaren pasahitza.</string>
+    <string name="wave15_unlock_unavailable">Orain ezin da mugikorraren desblokeoa erabili. Ziurtagiriaren pasahitza erabil dezakezu.</string>
+    <string name="wave15_unlock_retry">Ezin izan da zure nortasuna baieztatu. Saiatu berriro edo erabili ziurtagiriaren pasahitza.</string>
+</resources>

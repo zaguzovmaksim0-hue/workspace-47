@@ -42,7 +42,6 @@ import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -201,14 +200,13 @@ internal fun FirmaCardLabel(text: String, modifier: Modifier = Modifier) {
         color = Firma.cardMuted,
         style = MaterialTheme.typography.bodySmall,
         fontSize = 12.sp,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
     )
 }
 
 /**
  * One printed field: the visual caption and value, announced as the full localized sentence
- * (for example "Titular: Persona de Prueba") so the shortened print never loses meaning.
+ * (for example "Titular: Persona de Prueba"). A one-line print preference uses tighter tracking,
+ * not a line cap: the complete owner, issuer, identifier or expiry can always wrap.
  */
 @Suppress("FunctionNaming", "LongParameterList")
 @Composable
@@ -227,13 +225,11 @@ internal fun FirmaCardField(
             text = value,
             color = Firma.cardInk,
             style = if (mono) {
-                firmaMono(15.sp, letterSpacing = 1.sp)
+                firmaMono(15.sp, letterSpacing = if (maxLines == 1) 0.sp else 1.sp)
             } else {
                 MaterialTheme.typography.bodyLarge.copy(fontSize = 14.sp, lineHeight = 19.sp)
             },
             fontWeight = if (mono) FontWeight.SemiBold else FontWeight.Normal,
-            maxLines = maxLines,
-            overflow = TextOverflow.Ellipsis,
         )
     }
 }

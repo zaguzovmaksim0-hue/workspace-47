@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ux_w11_02_pdf_format">Se crea una firma CAdES separada (.csig); el PDF original no cambia y lo necesitarás para verificarla.</string>
+    <string name="ux_w11_02_save_again">Guardar de nuevo</string>
+    <string name="ux_w11_02_save_failed">No se pudo guardar. Puedes elegir otro destino; podría quedar un archivo incompleto.</string>
+    <string name="ux_w11_02_share">Compartir firma</string>
+    <string name="ux_w11_02_share_failed">No se pudo compartir la firma. El archivo guardado se conserva.</string>
+</resources>

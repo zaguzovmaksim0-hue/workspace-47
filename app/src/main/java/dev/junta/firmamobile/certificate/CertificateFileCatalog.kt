@@ -1,6 +1,8 @@
 package dev.junta.firmamobile.certificate
 
 import android.net.Uri
+import java.text.Normalizer
+import java.util.Locale
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -20,14 +22,22 @@ internal class CertificateFileCatalog(
         if (!isCertificateProviderDocument(uri)) {
             return@withContext CertificateSelectionResult.Failure(CertificateSelectionErrorCode.INVALID_URI)
         }
-        val inspected = documentAccess.inspectCertificate(uri)
+        val inspection = CatalogMetadataCapture(documentAccess)
+        val inspected = inspection.inspectCertificate(uri)
         if (inspected !is CertificateSelectionResult.Success) return@withContext inspected
         if (inspected.reference.size == 0L) {
             return@withContext CertificateSelectionResult.Failure(CertificateSelectionErrorCode.DOCUMENT_UNAVAILABLE)
         }
         certificateGrantOwnership.withLock {
-            val failure = documentAccess.grantAndPersist(uri, store) { store.add(inspected.reference) }
-            if (failure == null) inspected else CertificateSelectionResult.Failure(failure)
+            var saved = inspected.reference
+            val failure = documentAccess.grantAndPersist(uri, store) {
+                val occupied = store.readCatalog().entries.flatMap {
+                    listOfNotNull(it.reference?.displayName, it.signingKey?.displayName)
+                }
+                saved = saved.copy(displayName = catalogFileLabel(inspection.providerName, occupied))
+                store.add(saved)
+            }
+            failure?.let(CertificateSelectionResult::Failure) ?: CertificateSelectionResult.Success(saved)
         }
     }
 
@@ -46,3 +56,45 @@ internal class CertificateFileCatalog(
         }
     }
 }
+
+// Retain the provider suffix before the shared legacy inspector caps the display name. Inspect
+// unmodified metadata exactly once so MIME/extension admission still sees the provider's real name.
+private class CatalogMetadataCapture(
+    private val source: CertificateDocumentAccess,
+) : CertificateDocumentAccess by source {
+    var providerName: String? = null
+        private set
+
+    override fun queryMetadata(uri: Uri): CertificateDocumentMetadata =
+        source.queryMetadata(uri).also { providerName = it.displayName }
+}
+
+/** Catalog labels are local only: never rename a provider document or change its URI or grant. */
+internal fun catalogFileLabel(providerName: String?, occupied: List<String>): String {
+    val input = providerName.orEmpty().trim()
+    val extension = if (input.endsWith(".p12", true) || input.endsWith(".pfx", true)) {
+        input.takeLast(PKCS12_EXTENSION_LENGTH)
+    } else ""
+    val stem = CertificateDisplayNamePolicy.visibleLabel(input.removeSuffix(extension)).trim()
+    val used = occupied.mapTo(mutableSetOf()) { labelKey(CertificateDisplayNamePolicy.visibleLabel(it)) }
+    val first = boundedLabel(stem, "", extension)
+    if (labelKey(first) !in used) return first
+    val root = stem.replace(NUMBERED_COPY, "").ifBlank { stem }
+    // With N used names, one of the N+1 distinct numbered candidates must be free.
+    return (2..used.size + 2).firstNotNullOf { index ->
+        boundedLabel(root, " ($index)", extension).takeIf { labelKey(it) !in used }
+    }
+}
+
+private fun boundedLabel(stem: String, suffix: String, extension: String): String {
+    val clipped = stem.take(MAX_CATALOG_LABEL - suffix.length - extension.length)
+        .dropLastWhile(Char::isHighSurrogate).trimEnd()
+    return clipped + suffix + extension
+}
+
+private fun labelKey(label: String): String =
+    Normalizer.normalize(label.trim(), Normalizer.Form.NFC).lowercase(Locale.ROOT)
+
+private val NUMBERED_COPY = Regex(""" \([0-9]+\)$""")
+private const val PKCS12_EXTENSION_LENGTH = 4
+private const val MAX_CATALOG_LABEL = 256

@@ -79,7 +79,7 @@ jobs:
           packages: platform-tools
           log-accepted-android-sdk-licenses: false
       - name: Restore instrumented Android SDKs
-        uses: actions/cache@cdf6c1fa76f9f475f3d7449005a359c84ca0f306 # v5.0.3
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .gradle/robolectric-sdks
           key: robolectric-sdks-${{ hashFiles('scripts/ci/robolectric-sdks.sha256') }}
@@ -90,7 +90,7 @@ jobs:
         with:
           cache-read-only: ${{ github.event_name == 'pull_request' }}
       - name: Restore user-owned Android toolchain cache
-        uses: actions/cache@cdf6c1fa76f9f475f3d7449005a359c84ca0f306 # v5.0.3
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ${{ runner.temp }}/firmamobile-android-sdk/platforms/android-37.0
@@ -141,7 +141,8 @@ jobs:
           export JFM_RELEASE_KEY_ALIAS=ci-only
           trap 'rm -f "$JFM_RELEASE_STORE_FILE"' EXIT
           keytool -genkeypair -keystore "$JFM_RELEASE_STORE_FILE" -storetype PKCS12 -alias "$JFM_RELEASE_KEY_ALIAS" -keyalg RSA -keysize 3072 -validity 2 -dname "CN=CI ONLY NOT FOR DISTRIBUTION" -storepass:env JFM_RELEASE_STORE_PASSWORD -keypass:env JFM_RELEASE_KEY_PASSWORD -noprompt
-          ./gradlew testReleaseUnitTest lintRelease assembleRelease --no-daemon
+          ./gradlew testReleaseUnitTest --no-daemon
+          ./gradlew lintRelease assembleRelease --no-daemon
           python3 tools/verify_legal_bundle.py --apk app/build/outputs/apk/release/app-release.apk
           printf '%s\n' "$VERIFY_REF" > app/build/outputs/apk/release/SOURCE_COMMIT.txt
           printf '%s\n' 'CI-ONLY SIGNATURE. MUST BE VERIFIED AND RE-SIGNED PRIVATELY BEFORE DISTRIBUTION.' > app/build/outputs/apk/release/DO_NOT_DISTRIBUTE.txt
@@ -186,7 +187,7 @@ jobs:
           packages: platform-tools
           log-accepted-android-sdk-licenses: false
       - name: Restore instrumented Android SDKs
-        uses: actions/cache@cdf6c1fa76f9f475f3d7449005a359c84ca0f306 # v5.0.3
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .gradle/robolectric-sdks
           key: robolectric-sdks-${{ hashFiles('scripts/ci/robolectric-sdks.sha256') }}
@@ -197,7 +198,7 @@ jobs:
         with:
           cache-read-only: ${{ github.event_name == 'pull_request' }}
       - name: Restore user-owned Android toolchain cache
-        uses: actions/cache@cdf6c1fa76f9f475f3d7449005a359c84ca0f306 # v5.0.3
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ${{ runner.temp }}/firmamobile-android-sdk/platforms/android-37.0
@@ -250,7 +251,7 @@ jobs:
           packages: platform-tools
           log-accepted-android-sdk-licenses: false
       - name: Restore instrumented Android SDKs
-        uses: actions/cache@cdf6c1fa76f9f475f3d7449005a359c84ca0f306 # v5.0.3
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .gradle/robolectric-sdks
           key: robolectric-sdks-${{ hashFiles('scripts/ci/robolectric-sdks.sha256') }}
@@ -261,7 +262,7 @@ jobs:
         with:
           cache-read-only: ${{ github.event_name == 'pull_request' }}
       - name: Restore user-owned Android toolchain cache
-        uses: actions/cache@cdf6c1fa76f9f475f3d7449005a359c84ca0f306 # v5.0.3
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ${{ runner.temp }}/firmamobile-android-sdk/platforms/android-37.0
@@ -330,7 +331,7 @@ jobs:
           packages: platform-tools
           log-accepted-android-sdk-licenses: false
       - name: Restore instrumented Android SDKs
-        uses: actions/cache@cdf6c1fa76f9f475f3d7449005a359c84ca0f306 # v5.0.3
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .gradle/robolectric-sdks
           key: robolectric-sdks-${{ hashFiles('scripts/ci/robolectric-sdks.sha256') }}
@@ -341,7 +342,7 @@ jobs:
         with:
           cache-read-only: ${{ github.event_name == 'pull_request' }}
       - name: Restore user-owned Android toolchain cache
-        uses: actions/cache@cdf6c1fa76f9f475f3d7449005a359c84ca0f306 # v5.0.3
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ${{ runner.temp }}/firmamobile-android-sdk/platforms/android-37.0
@@ -632,7 +633,7 @@ jobs:
           ref: ${{ env.VERIFY_REF }}
           persist-credentials: false
       - name: Set up Go
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: ${{ env.GO_VERSION }}
           cache: false

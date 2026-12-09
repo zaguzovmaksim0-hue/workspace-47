@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="home_onboarding_export">Precisarás o contrasinal que escolliches ao exportar a copia coa túa clave privada.</string>
+    <string name="home_onboarding_browse">Sen certificado podes consultar páxinas públicas ou entrar con Cl@ve se a sede o permite.</string>
+    <string name="home_recovery_password">Proba co contrasinal que escolliches ao exportar este ficheiro, non co de Cl@ve.</string>
+    <string name="home_recovery_export">No dispositivo onde usas o certificado, exporta só ese certificado coa súa clave privada.</string>
+    <string name="home_recovery_encryption">Pídelle á entidade emisora axuda para exportar unha copia compatible co teu móbil.</string>
+    <string name="home_recovery_signing">Escolle outro certificado de sinatura ou consulta coa entidade que o emitiu.</string>
+    <string name="home_recovery_renew">Solicita a renovación á entidade emisora ou escolle outro certificado vixente.</string>
+    <string name="home_recovery_wait">Comproba a data do móbil. Se é correcta, agarda a que comece o período de validez.</string>
+    <string name="home_recovery_reselect_file">Volve escoller o ficheiro no cartafol onde o gardaches.</string>
+    <string name="home_recovery_saved">Podes usar un certificado da lista sen volver engadilo.</string>
+    <string name="home_recovery_storage">Comproba que queda espazo libre no móbil e volve intentalo.</string>
+</resources>

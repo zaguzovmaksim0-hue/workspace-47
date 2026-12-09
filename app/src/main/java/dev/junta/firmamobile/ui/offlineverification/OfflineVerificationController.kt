@@ -25,6 +25,8 @@ internal class OfflineVerificationController(
     val state: StateFlow<OfflineVerificationState> = mutableState.asStateFlow()
     private var cms: OfflineDocumentSource? = null
     private var original: OfflineDocumentSource? = null
+    private val committedInputs: OfflineVerificationState
+        get() = OfflineVerificationState(cmsSelected = cms != null, originalSelected = original != null)
     private var operation: Job? = null
     private var generation = 0L
     private var activeGeneration: Long? = null
@@ -33,34 +35,37 @@ internal class OfflineVerificationController(
     fun beginSelection(kind: OfflineInputKind): OfflineSelection? {
         if (closed) return null
         invalidate()
-        when (kind) {
-            OfflineInputKind.CMS -> cms = null
-            OfflineInputKind.ORIGINAL -> original = null
-        }
-        mutableState.value = OfflineVerificationState(cms != null, original != null, picking = kind)
+        // A picker is a transaction: only a successful replacement changes the committed inputs.
+        mutableState.value = state.value.copy(picking = kind, busy = false)
         return OfflineSelection(generation, kind)
     }
 
     fun completeSelection(token: OfflineSelection, source: OfflineDocumentSource?) {
         if (!ownsSelection(token)) return
+        if (source == null) {
+            mutableState.value = state.value.copy(picking = null)
+            return
+        }
         when (token.kind) {
             OfflineInputKind.CMS -> cms = source
             OfflineInputKind.ORIGINAL -> original = source
         }
-        mutableState.value = OfflineVerificationState(cms != null, original != null)
+        mutableState.value = committedInputs
     }
 
-    fun selectionFailed(token: OfflineSelection) {
-        if (!ownsSelection(token)) return
+    /** True only for the current picker, so stale launch failures cannot show a notice. */
+    fun selectionFailed(token: OfflineSelection): Boolean {
+        if (!ownsSelection(token)) return false
         completeSelection(token, null)
-        mutableState.value = state.value.copy(outcome = OfflineVerificationOutcome.READ_FAILED)
+        return true
     }
 
+    /** Explicit reset: revoke the picker/verify ticket and verdict, even if no original is committed. */
     fun clearOriginal() {
         if (closed) return
         invalidate()
         original = null
-        mutableState.value = OfflineVerificationState(cmsSelected = cms != null)
+        mutableState.value = committedInputs
     }
 
     fun verify() {
@@ -97,7 +102,7 @@ internal class OfflineVerificationController(
         invalidate()
         cms = null
         original = null
-        mutableState.value = OfflineVerificationState()
+        mutableState.value = committedInputs
     }
 
     override fun close() {
