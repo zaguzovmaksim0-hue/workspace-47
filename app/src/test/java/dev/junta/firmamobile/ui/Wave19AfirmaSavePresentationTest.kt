@@ -5,11 +5,15 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import dev.junta.firmamobile.R
 import dev.junta.firmamobile.afirma.servlet.AfirmaDeliveryResult
@@ -64,7 +68,8 @@ class Wave19AfirmaSavePresentationTest {
 
 @RunWith(RobolectricTestRunner::class)
 @ConscryptMode(ConscryptMode.Mode.OFF)
-@GraphicsMode(GraphicsMode.Mode.LEGACY)
+// Native font metrics are required to verify wrapping and clipping at large font scales.
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
 @SQLiteMode(SQLiteMode.Mode.LEGACY)
 @Config(qualifiers = "es-rES-w360dp-h640dp")
 class Wave19AfirmaSaveLayoutTest {
@@ -94,26 +99,25 @@ class Wave19AfirmaSaveLayoutTest {
                 MaterialTheme { NativeAfirmaSaveDialog(flow) { launches++ } }
             }
         }
-        rule.onNodeWithText(context.getString(R.string.afirma_save_suggested_name, filename))
-            .performScrollTo().assertIsDisplayed()
-        rule.onNodeWithText(context.getString(R.string.afirma_save_review)).performScrollTo().assertIsDisplayed()
+        assertTextFits(context.getString(R.string.afirma_save_suggested_name, filename), multiline = true)
+        assertTextFits(context.getString(R.string.afirma_save_review))
         rule.onNodeWithText("Synthetic title").assertDoesNotExist()
-        rule.onNodeWithTag("afirma-save-details-toggle").performScrollTo().performClick()
-        rule.onNodeWithText("Synthetic title").performScrollTo().assertIsDisplayed()
-        rule.onNodeWithTag("afirma-save-details-toggle").performScrollTo().performClick()
+        rule.onNodeWithTag("afirma-save-details-toggle").performScrollTo().assertIsDisplayed().assertHasClickAction().performClick()
+        assertTextFits("Synthetic title")
+        rule.onNodeWithTag("afirma-save-details-toggle").performScrollTo().assertIsDisplayed().assertHasClickAction().performClick()
         rule.onNodeWithText("Synthetic title").assertDoesNotExist()
-        rule.onNodeWithTag("afirma-save-confirm").assertIsDisplayed().performClick()
+        rule.onNodeWithTag("afirma-save-confirm").assertIsDisplayed().assertHasClickAction().performClick()
         rule.runOnIdle {
             assertNull(flow.beginPicker(pending))
             ledger.deliver(Uri.parse("content://fixture/save"))
             ledger.deliver(Uri.parse("content://fixture/save"))
         }
         rule.onNodeWithTag("afirma-save-local-status").performScrollTo().assertIsDisplayed()
-        rule.onNodeWithText(context.getString(R.string.wave19_save_saved_name, filename))
-            .performScrollTo().assertIsDisplayed()
+        assertTextFits(context.getString(R.string.wave19_save_saved))
+        assertTextFits(context.getString(R.string.wave19_save_saved_name, filename), multiline = true)
         rule.onNodeWithTag("afirma-save-portal-status").performScrollTo().assertIsDisplayed()
         rule.onNodeWithTag("afirma-save-confirm").assertDoesNotExist()
-        rule.onNodeWithTag("afirma-save-return").assertIsDisplayed().performClick()
+        rule.onNodeWithTag("afirma-save-return").assertIsDisplayed().assertHasClickAction().performClick()
         rule.runOnIdle {
             flow.invalidate()
             assertNull(flow.pending)
@@ -121,4 +125,20 @@ class Wave19AfirmaSaveLayoutTest {
             assertEquals(1, releases)
         }
     }
+
+    private fun assertTextFits(text: String, multiline: Boolean = false) {
+        val node = rule.onNodeWithText(text, useUnmergedTree = true)
+        node.performScrollTo().assertIsDisplayed()
+        val results = mutableListOf<TextLayoutResult>()
+        node.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(results) }
+        assertTrue("Missing text layout: $text", results.isNotEmpty())
+        results.forEach { layout ->
+            assertEquals(2f, layout.layoutInput.density.fontScale, 0.001f)
+            assertFalse("Clipped text: $text", layout.hasVisualOverflow)
+            assertTrue("Empty text layout: $text", layout.lineCount > 0)
+            assertEquals(text.length, layout.getLineEnd(layout.lineCount - 1))
+            if (multiline) assertTrue("Expected wrapped filename: $text", layout.lineCount > 1)
+        }
+    }
+
 }
