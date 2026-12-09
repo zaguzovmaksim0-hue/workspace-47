@@ -6,6 +6,13 @@ import kotlinx.coroutines.sync.withLock
 
 /** Key catalogue management is separate from file selection and password unlocking. */
 interface CertificateKeystoreGateway {
+    /** Saved catalogue entries; empty where the store keeps a single reference. */
+    suspend fun savedEntries(): List<StoredCertificateEntry> = emptyList()
+
+    /** Compatibility path for gateways that do not provide an atomic catalogue read. */
+    suspend fun savedCertificateSnapshot(): SavedCertificateCatalogSnapshot =
+        SavedCertificateCatalogSnapshot(savedEntries(), hasPendingKeyDeletion(), currentKeyEntry())
+
     /** Selected metadata only: never returns a private key or unlocks the session. */
     suspend fun currentKeyEntry(): StoredCertificateEntry? = null
 
@@ -23,6 +30,10 @@ internal class RepositoryKeystoreCertificates(
     private val keys: CertificateKeystoreCatalog?,
     private val ioDispatcher: CoroutineDispatcher,
 ) : CertificateKeystoreGateway {
+    override suspend fun savedEntries(): List<StoredCertificateEntry> = withContext(ioDispatcher) {
+        store?.readCatalog()?.entries.orEmpty()
+    }
+
     override suspend fun currentKeyEntry(): StoredCertificateEntry? = withContext(ioDispatcher) {
         store?.readCatalog()?.active?.takeIf { it.signingKey != null }
     }

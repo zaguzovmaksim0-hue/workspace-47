@@ -38,9 +38,6 @@ interface CertificateGateway : CertificateEntryChooser, CertificateKeystoreGatew
 
     suspend fun forget()
 
-    /** Saved catalogue entries; empty where the store keeps a single reference. */
-    suspend fun savedEntries(): List<StoredCertificateEntry> = emptyList()
-
     /** Saves [uri] beside the selection without selecting, unlocking or scheduling it. */
     suspend fun saveInactive(uri: Uri): CertificateSelectionResult =
         CertificateSelectionResult.Failure(CertificateSelectionErrorCode.STORAGE_FAILURE)
@@ -105,8 +102,13 @@ class CertificateRepository(
         }
     }
 
-    override suspend fun savedEntries(): List<StoredCertificateEntry> = withContext(ioDispatcher) {
-        catalogStore?.readCatalog()?.entries.orEmpty()
+    override suspend fun savedCertificateSnapshot(): SavedCertificateCatalogSnapshot = withContext(ioDispatcher) {
+        val catalog = catalogStore?.readCatalog()
+        SavedCertificateCatalogSnapshot(
+            catalog?.entries.orEmpty(),
+            catalog?.tombstones?.isNotEmpty() == true,
+            catalog?.active?.takeIf { it.signingKey != null },
+        )
     }
 
     override suspend fun saveInactive(uri: Uri): CertificateSelectionResult =
