@@ -26,6 +26,7 @@ import dev.junta.firmamobile.testing.createComposeRule
 import dev.junta.firmamobile.ui.offlineverification.OfflineDocumentSource
 import dev.junta.firmamobile.ui.offlineverification.OfflineInputKind
 import dev.junta.firmamobile.ui.offlineverification.OfflineOpenedDocument
+import dev.junta.firmamobile.ui.offlineverification.OfflineSelection
 import dev.junta.firmamobile.ui.offlineverification.OfflineVerificationContent
 import dev.junta.firmamobile.ui.offlineverification.OfflineVerificationController
 import dev.junta.firmamobile.ui.offlineverification.OfflineVerificationDialog
@@ -40,6 +41,7 @@ import dev.junta.firmamobile.verification.OfflineDocumentVerification
 import kotlinx.coroutines.Dispatchers
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -127,6 +129,87 @@ class Wave20OfflineVerifyFlowTest {
 
     @Test
     fun fullDialogAtLargeFontKeepsPickVerifyRepeatAndCloseReachable() = exerciseDetachedFlow(fontScale = 2.0f)
+
+    @Test
+    fun cmsPickerPreservesScrollUntilNewVerdictReturnsToTop() {
+        RuntimeEnvironment.setFontScale(2f)
+        lateinit var owner: OfflineVerificationController
+        var selection: OfflineSelection? = null
+        rule.setContent {
+            val scope = rememberCoroutineScope()
+            owner = remember {
+                OfflineVerificationController(
+                    scope, Dispatchers.Main.immediate,
+                    verifyCms = { _, _ -> OfflineCmsResult(OfflineCmsStatus.VERIFIED, 1) },
+                )
+            }
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 2f)) {
+                JuntaFirmaTheme {
+                    OfflineVerificationDialog(
+                        owner,
+                        { selection = owner.beginSelection(OfflineInputKind.CMS) },
+                        {},
+                        {},
+                    )
+                }
+            }
+        }
+
+        val scroll = rule.onNode(
+            SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange),
+            useUnmergedTree = true,
+        )
+        fun axisRange() = scroll.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange]
+        fun offset(): Float {
+            val range = axisRange()
+            return rule.runOnIdle { range.value() }
+        }
+        fun maxOffset(): Float {
+            val range = axisRange()
+            return rule.runOnIdle { range.maxValue() }
+        }
+
+        // Stay well inside the scroll range so a layout resize cannot explain a reset.
+        assertEquals(0f, offset(), 0f)
+        val distance = minOf(48f, maxOffset() / 2f)
+        assertTrue("Dialog must have scrollable content", distance >= 1f)
+        scroll.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, distance) }
+        val beforePicking = offset()
+        assertTrue("Initial viewport must be below the top", beforePicking > 0f)
+
+        // Invoke the picker action without any implicit bring-into-view or manual scrolling.
+        node("pick-cms").performSemanticsAction(SemanticsActions.OnClick) { it() }
+        rule.runOnIdle {
+            assertEquals(OfflineInputKind.CMS, owner.state.value.picking)
+            assertFalse(owner.state.value.cmsSelected)
+        }
+        node("stage").assertTextEquals(text(R.string.wave20_offline_picking))
+        node("pick-cms").assertIsNotEnabled()
+        node("verify").assertIsNotEnabled()
+        assertEquals(beforePicking, offset(), 0f)
+
+        rule.runOnIdle {
+            owner.completeSelection(checkNotNull(selection), object : OfflineDocumentSource {
+                override fun declaredSize() = 2L
+                override fun open() = OfflineOpenedDocument(declaredSize(), byteArrayOf(0x30, 0).inputStream())
+            })
+            assertEquals(null, owner.state.value.picking)
+            assertTrue(owner.state.value.cmsSelected)
+        }
+        node("stage").assertTextEquals(text(R.string.wave20_offline_ready))
+        node("result").assertDoesNotExist()
+        val beforeVerify = offset()
+        assertEquals(beforePicking, beforeVerify, 0f)
+        assertTrue(beforeVerify > 0f)
+
+        // The fixed footer does not scroll the dialog; only the new verdict should reset it.
+        clickFooter("verify")
+        rule.waitUntil(5_000) { owner.state.value.outcome != null }
+        rule.runOnIdle { assertEquals(OfflineVerificationOutcome.VERIFIED, owner.state.value.outcome) }
+        node("result").assertExists()
+        assertTrue("Result must still allow the previous offset", maxOffset() >= beforeVerify)
+        assertEquals("New verdict must automatically return to the top", 0f, offset(), 0f)
+    }
 
     private fun exerciseDetachedFlow(fontScale: Float) {
         RuntimeEnvironment.setFontScale(fontScale)
