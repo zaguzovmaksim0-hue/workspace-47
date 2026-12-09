@@ -1,0 +1,7 @@
+<resources>
+    <string name="wave22_cookie_purpose">Ajuda a iniciar sessió amb Cl@ve o un altre servei d’accés si el portal necessita galetes de tercers.</string>
+    <string name="wave22_cookie_effect">Permet aquestes galetes durant aquesta sessió. En desactivar l’opció o esborrar la sessió, s’esborren totes les galetes de l’aplicació, incloses les dels accessos recordats. Pot ser que hagis de tornar a iniciar sessió en altres portals.</string>
+    <string name="wave22_cookie_more">Més informació</string>
+    <string name="wave22_cookie_less">Menys informació</string>
+    <string name="wave22_cookie_details">Aquestes galetes poden fer un seguiment de la teva activitat entre llocs web. Les finestres d’accés d’aquesta sessió les poden utilitzar; l’ús del certificat encara requereix confirmació. També s’esborren totes les galetes en tancar la sessió, canviar de portal o sortir de l’aplicació sense un retorn autoritzat. Esborrar-les no tanca necessàriament les sessions a Internet.</string>
+</resources>

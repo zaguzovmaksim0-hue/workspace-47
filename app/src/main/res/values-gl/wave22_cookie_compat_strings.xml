@@ -1,0 +1,7 @@
+<resources>
+    <string name="wave22_cookie_purpose">Axuda a iniciar sesión con Cl@ve ou outro servizo de acceso se o portal precisa cookies doutros sitios.</string>
+    <string name="wave22_cookie_effect">Permite estas cookies durante esta sesión. Ao desactivar a opción ou borrar a sesión, bórranse todas as cookies da aplicación, incluídas as dos accesos lembrados. É posible que teñas que volver iniciar sesión noutros portais.</string>
+    <string name="wave22_cookie_more">Máis información</string>
+    <string name="wave22_cookie_less">Menos información</string>
+    <string name="wave22_cookie_details">Estas cookies poden seguir a túa actividade entre sitios. As xanelas de acceso desta sesión poden usalas; o uso do certificado segue a requirir confirmación. Tamén se borran todas as cookies ao pechar a sesión, cambiar de portal ou saír da aplicación sen un retorno autorizado. O borrado non pecha necesariamente as túas sesións na Internet.</string>
+</resources>
