@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave20_cert_removal_title">Kendu ziurtagiria</string>
+    <string name="wave20_cert_removal_record_warning">Gordetako sarrera aplikaziotik kenduko da. Jatorrizko fitxategia ez da ezabatuko, eta ziurtagiria ez da baliogabetuko.</string>
+    <string name="wave20_cert_removal_key_warning">Gakoa gailuko KeyStore biltegitik behin betiko ezabatuko da. Berreskuratzeko, .p12 edo .pfx babeskopia eta haren pasahitza beharko dituzu. Jatorrizko fitxategia ez da ezabatzen, eta ziurtagiria ez da baliogabetzen.</string>
+</resources>

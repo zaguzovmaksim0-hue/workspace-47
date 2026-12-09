@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave20_cert_removal_title">Quitar certificado</string>
+    <string name="wave20_cert_removal_record_warning">Se quitará la entrada guardada de la aplicación. El archivo original no se borrará ni se revocará el certificado.</string>
+    <string name="wave20_cert_removal_key_warning">La clave se eliminará del almacén de claves del dispositivo (KeyStore) de forma irreversible. Para recuperarla necesitarás una copia .p12 o .pfx y su contraseña. No se borra el archivo original ni se revoca el certificado.</string>
+</resources>

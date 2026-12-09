@@ -3,6 +3,7 @@ package dev.junta.firmamobile.ui
 import android.net.Uri
 import androidx.compose.runtime.CompositionLocalProvider
 import dev.junta.firmamobile.testing.createComposeRule
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onNodeWithTag
@@ -57,6 +58,9 @@ class SavedCertificatesSectionTest {
         rule.onNodeWithContentDescription("Usar el certificado keyed.p12").performScrollTo().performClick()
         rule.onNodeWithContentDescription("Usar el certificado saved.p12").performScrollTo().performClick()
         rule.onNodeWithContentDescription("Quitar el certificado saved.p12").performScrollTo().performClick()
+        rule.runOnIdle { assertEquals(listOf("switch keyed", "switch saved"), calls) }
+        rule.onNodeWithTag("certificate-removal-name").assertTextEquals("saved.p12")
+        rule.onNodeWithTag("confirm-key-deletion").performClick()
         rule.onNodeWithTag("add-saved-certificate").performScrollTo().performClick()
 
         rule.runOnIdle { assertEquals(listOf("switch keyed", "switch saved", "remove saved", "add"), calls) }

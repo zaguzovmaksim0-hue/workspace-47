@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave20_cert_removal_title">Remove certificate</string>
+    <string name="wave20_cert_removal_record_warning">The saved entry will be removed from the app. The original file will not be deleted and the certificate will not be revoked.</string>
+    <string name="wave20_cert_removal_key_warning">The key will be permanently deleted from the device KeyStore. To restore it, you need a .p12 or .pfx backup and its password. The original file is not deleted and the certificate is not revoked.</string>
+</resources>

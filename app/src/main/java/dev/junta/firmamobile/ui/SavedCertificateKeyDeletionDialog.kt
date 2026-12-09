@@ -1,9 +1,12 @@
 package dev.junta.firmamobile.ui
 
 import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -20,18 +23,21 @@ import dev.junta.firmamobile.R
 
 /** A key deletion is irreversible; opening or dismissing this dialog never removes a record. */
 @Composable
-internal fun savedCertificateKeyDeletionDialog(onConfirm: () -> Unit, onDismiss: () -> Unit) {
+internal fun savedCertificateKeyDeletionDialog(
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+    certificateName: String? = null,
+    withKey: Boolean = true,
+) {
     val decision = rememberDialogDecision()
     val dismiss = { decision.deliver(onDismiss) }
     AlertDialog(
         onDismissRequest = dismiss,
-        title = { Text(stringResource(R.string.wave14_cert_delete_title)) },
-        text = {
-            Text(
-                stringResource(R.string.wave14_cert_delete_body),
-                modifier = Modifier.verticalScroll(rememberScrollState()),
-            )
+        title = {
+            Text(stringResource(if (certificateName == null) R.string.wave14_cert_delete_title
+                else R.string.wave20_cert_removal_title))
         },
+        text = { certificateDeletionBody(certificateName, withKey) },
         confirmButton = {
             TextButton(
                 onClick = { decision.deliver(onConfirm) },
@@ -51,6 +57,25 @@ internal fun savedCertificateKeyDeletionDialog(onConfirm: () -> Unit, onDismiss:
             }
         },
     )
+}
+
+@Composable
+private fun certificateDeletionBody(certificateName: String?, withKey: Boolean) {
+    val warning = when {
+        certificateName == null -> R.string.wave14_cert_delete_body
+        withKey -> R.string.wave20_cert_removal_key_warning
+        else -> R.string.wave20_cert_removal_record_warning
+    }
+    Column(
+        modifier = Modifier.verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        certificateName?.let {
+            Text(it, style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.testTag("certificate-removal-name"))
+        }
+        Text(stringResource(warning), modifier = Modifier.testTag("certificate-removal-warning"))
+    }
 }
 
 /** One terminal choice per visible dialog, consumed before user code (including re-entrant callbacks) runs. */

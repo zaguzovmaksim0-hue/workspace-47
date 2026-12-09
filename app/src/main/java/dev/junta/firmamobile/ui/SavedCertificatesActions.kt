@@ -224,6 +224,8 @@ private fun savedRowActions(row: SavedCertificateRowPresentation, name: String, 
         savedCertificateKeyDeletionDialog(
             onConfirm = { confirmDeletion = false; actions.onRemove(entry) },
             onDismiss = { confirmDeletion = false },
+            certificateName = name,
+            withKey = entry.signingKey != null,
         )
     }
     FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -233,7 +235,7 @@ private fun savedRowActions(row: SavedCertificateRowPresentation, name: String, 
         if (row.removableHere) {
             val remove = stringResource(R.string.saved_certificate_remove_named, name)
             IconButton(
-                onClick = { if (entry.signingKey != null) confirmDeletion = true else actions.onRemove(entry) },
+                onClick = { confirmDeletion = true },
                 modifier = Modifier.semantics { contentDescription = remove },
             ) {
                 Icon(painterResource(R.drawable.ic_ui_delete), null, Modifier.size(20.dp), tint = JuntaMutedInk)
