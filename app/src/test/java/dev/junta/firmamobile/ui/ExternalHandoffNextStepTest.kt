@@ -119,7 +119,9 @@ class ExternalHandoffNextStepTest {
             if (message == null) next.assertDoesNotExist()
             else rule.onNodeWithText(RuntimeEnvironment.getApplication().getString(message))
                 .performScrollTo().assertIsDisplayed()
-            val returnText = rule.onNodeWithText(RuntimeEnvironment.getApplication().getString(R.string.wave18_handoff_return))
+            val returnText = rule.onNodeWithText(
+                RuntimeEnvironment.getApplication().getString(R.string.wave18_handoff_return),
+            )
             if (!case.canOpen || case.kind != HandoffAppKind.OTHER) returnText.assertDoesNotExist()
             if (case.canOpen && case.kind != HandoffAppKind.OTHER) {
                 val contact = if (case.kind == HandoffAppKind.PHONE) R.string.wave12_handoff_phone

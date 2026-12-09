@@ -68,7 +68,9 @@ internal class SavedDownloadActions private constructor(
         // PDF receipts are the only inferred viewer type. The provider label is never a path,
         // and the hint neither verifies the file contents nor changes the saved document.
         private fun viewerHint(name: String?): String {
-            if (name == null || name != name.trim() || '/' in name || '\\' in name) return FALLBACK
+            val plainName = name != null && name == name.trim()
+            val hasPathSeparator = name?.any { it == '/' || it == '\\' } == true
+            if (name == null || !plainName || hasPathSeparator) return FALLBACK
             val parts = name.split('.')
             return if (parts.size >= 2 && parts.all { it.isNotBlank() } &&
                 parts.last().equals("pdf", ignoreCase = true)

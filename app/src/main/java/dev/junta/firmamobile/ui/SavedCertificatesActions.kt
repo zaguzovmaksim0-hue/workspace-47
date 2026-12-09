@@ -112,14 +112,18 @@ internal fun compactSavedCertificateEligible(
     catalog: SavedCertificatesUiState,
     rows: List<SavedCertificateRowPresentation>,
 ): Boolean {
-    if (state !is CertificateUiState.Unlocked || catalog.entries.size != 1 ||
-        catalog.error != null || catalog.keyDeletionPending || catalog.activeKey != null
-    ) return false
-    val row = rows.singleOrNull() ?: return false
-    val reference = row.entry.reference ?: return false
-    return row.selected && row.summary != null && row.entry.signingKey == null &&
-        reference.uri == state.reference.uri &&
-        reference.selectedCertificateSha256 == state.reference.selectedCertificateSha256
+    val unlocked = state as? CertificateUiState.Unlocked
+    val catalogIdle = !catalog.keyDeletionPending && catalog.activeKey == null
+    val catalogReady = catalog.entries.size == 1 && catalog.error == null && catalogIdle
+    val row = rows.singleOrNull()
+    val reference = row?.entry?.reference
+    val rowReady = row != null && row.selected && row.summary != null
+    val softwareCertificate = row?.entry?.signingKey == null
+    val sameUri = reference != null && unlocked != null && reference.uri == unlocked.reference.uri
+    val sameFingerprint = reference?.selectedCertificateSha256 == unlocked?.reference?.selectedCertificateSha256
+    val matches = sameUri && sameFingerprint
+    val eligibleRow = rowReady && softwareCertificate
+    return catalogReady && eligibleRow && matches
 }
 
 @OptIn(ExperimentalLayoutApi::class)

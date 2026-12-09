@@ -86,7 +86,9 @@ class SigningConfirmationInstrumentedTest {
                             .fetchSemanticsNodes().isNotEmpty()
                     }
                     rule.onNodeWithContentDescription(strings.getString(R.string.certificate_password))
-                        .performScrollTo().performSemanticsAction(SemanticsActions.SetText) { it(AnnotatedString(TEST_PASSPHRASE)) }
+                        .performScrollTo().performSemanticsAction(SemanticsActions.SetText) {
+                            it(AnnotatedString(TEST_PASSPHRASE))
+                        }
                     rule.onNodeWithText(strings.getString(R.string.unlock_certificate)).performScrollTo().performClick()
                     waitForText(strings.getString(R.string.home_open_portals))
                     rule.onNodeWithText(strings.getString(R.string.home_open_portals)).performScrollTo().performClick()
@@ -213,7 +215,8 @@ val strings = checkNotNull(activityContext).resources
                     }
                     waitForConfirmation(scenario, confirmationTitle)
                     rule.onNodeWithText(confirmationTitle).assertIsDisplayed()
-                    rule.onNodeWithText(strings.getString(R.string.signing_site, "www.juntadeandalucia.es")).assertIsDisplayed()
+                    rule.onNodeWithText(strings.getString(R.string.signing_site, "www.juntadeandalucia.es"))
+                        .assertIsDisplayed()
                     rule.onNodeWithText(strings.getString(R.string.signing_confirm)).assertIsDisplayed()
                     rule.onNodeWithText(strings.getString(R.string.cancel)).performClick()
 
@@ -281,7 +284,8 @@ val strings = checkNotNull(activityContext).resources
                             // navigation, mTLS and error callbacks stay delegated.
                             webViewClient = PublicBrowserInstrumentedTest.LocalResponseClient(
                                 webViewClient, fixtureUrl, fixtureFinished, fixtureIntercepted,
-                                "<html><head><title>TLS_FIXTURE_READY</title></head><body><input value=retained-draft></body></html>",
+                                "<html><head><title>TLS_FIXTURE_READY</title></head>" +
+                                    "<body><input value=retained-draft></body></html>",
                             )
                             loadUrl(fixtureUrl)
                         }
@@ -297,7 +301,9 @@ val strings = checkNotNull(activityContext).resources
                                     view?.title == "TLS_FIXTURE_READY" && view?.progress == 100 &&
                                     view?.isShown == true && view?.hasWindowFocus() == true &&
                                     barrier == dev.junta.firmamobile.browser.ClientCertPreferenceBarrierState.IDLE &&
-                                    activity.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
+                                    activity.lifecycle.currentState.isAtLeast(
+                                        androidx.lifecycle.Lifecycle.State.RESUMED,
+                                    )
                             }
                             ready && fixtureFinished.get() && fixtureIntercepted.get()
                         }
@@ -329,7 +335,9 @@ val strings = checkNotNull(activityContext).resources
                         override fun getPort() = 443
                         override fun getKeyTypes() = arrayOf("RSA")
                         override fun getPrincipals(): Array<java.security.Principal> = emptyArray()
-                        override fun proceed(key: java.security.PrivateKey, chain: Array<java.security.cert.X509Certificate>) { proceeded++ }
+                        override fun proceed(
+                            key: java.security.PrivateKey, chain: Array<java.security.cert.X509Certificate>,
+                        ) { proceeded++ }
                         override fun ignore() {
                             ignored++
                             if (ignoreStack.isEmpty()) {
@@ -353,7 +361,9 @@ val strings = checkNotNull(activityContext).resources
                     // Observe the one issued Chromium callback; do not invoke it again.
                     try {
                         rule.waitUntil(timeoutMillis = 5_000) {
-                            runCatching { rule.onNodeWithTag("interactive-client-auth-unlock").assertIsDisplayed() }.isSuccess
+                            runCatching {
+                                rule.onNodeWithTag("interactive-client-auth-unlock").assertIsDisplayed()
+                            }.isSuccess
                         }
                     } catch (failure: Throwable) {
                         var state = ""
@@ -368,7 +378,9 @@ val strings = checkNotNull(activityContext).resources
                     }
                     rule.onNodeWithTag("interactive-client-auth-unlock").assertIsDisplayed().performClick()
                     rule.onNodeWithContentDescription(strings.getString(R.string.certificate_password))
-                        .performScrollTo().performSemanticsAction(SemanticsActions.SetText) { it(AnnotatedString(TEST_PASSPHRASE)) }
+                        .performScrollTo().performSemanticsAction(SemanticsActions.SetText) {
+                            it(AnnotatedString(TEST_PASSPHRASE))
+                        }
                     rule.onNodeWithText(strings.getString(R.string.unlock_certificate)).performScrollTo().performClick()
                     waitForText(strings.getString(R.string.home_open_portals))
                     scenario.onActivity { activity ->
@@ -395,7 +407,8 @@ val strings = checkNotNull(activityContext).resources
     }
 
     @Test
-    fun inlineNativeAfirmaRequestUnlocksInTheRealBrowserAndBackgroundCancelsWithoutSending() = withLoopbackPortalTraffic {
+    fun inlineNativeAfirmaRequestUnlocksInTheRealBrowserAndBackgroundCancelsWithoutSending() =
+        withLoopbackPortalTraffic {
         val uri = Uri.parse("content://dev.junta.firmamobile.tests/native-afirma-identity.p12")
         val bytes = syntheticPkcs12()
         try {
@@ -420,7 +433,9 @@ val strings = checkNotNull(activityContext).resources
                     // The QA smoke OPEN command deliberately requires an
                     // unlocked identity. Exercise the real catalog UI here.
                     rule.onNode(hasScrollToIndexAction()).performScrollToIndex(2)
-                    rule.onNodeWithTag("public-web-address").performSemanticsAction(SemanticsActions.SetText) { it(AnnotatedString("Ovorion")) }
+                    rule.onNodeWithTag("public-web-address").performSemanticsAction(SemanticsActions.SetText) {
+                        it(AnnotatedString("Ovorion"))
+                    }
                     // Catalog search combines DataStore preferences with input
                     // asynchronously. Await the resolved state, not only the
                     // editable text; opening an empty transitional list races it.
@@ -469,7 +484,8 @@ val strings = checkNotNull(activityContext).resources
                             // navigation, mTLS and error callbacks stay delegated.
                             webViewClient = PublicBrowserInstrumentedTest.LocalResponseClient(
                                 webViewClient, fixtureUrl, fixtureFinished, fixtureIntercepted,
-                                "<html><head><title>NATIVE_AFIRMA_READY</title></head><body>Local signing fixture<input value=retained-draft></body></html>",
+                                "<html><head><title>NATIVE_AFIRMA_READY</title></head><body>" +
+                                    "Local signing fixture<input value=retained-draft></body></html>",
                             )
                             loadUrl(fixtureUrl)
                         }
@@ -482,9 +498,12 @@ val strings = checkNotNull(activityContext).resources
                                 ready = view === original && view?.url == fixtureUrl &&
                                     view?.title == "NATIVE_AFIRMA_READY" && view?.progress == 100 &&
                                     view?.isShown == true && view.hasWindowFocus() &&
-                                    (activity.application as JuntaFirmaApplication).clientCertPreferenceCoordinator.state.value ==
+                                    (activity.application as JuntaFirmaApplication)
+                                        .clientCertPreferenceCoordinator.state.value ==
                                         dev.junta.firmamobile.browser.ClientCertPreferenceBarrierState.IDLE &&
-                                    activity.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
+                                    activity.lifecycle.currentState.isAtLeast(
+                                        androidx.lifecycle.Lifecycle.State.RESUMED,
+                                    )
                             }
                             ready && fixtureFinished.get() && fixtureIntercepted.get()
                         }
@@ -539,7 +558,9 @@ val strings = checkNotNull(activityContext).resources
                     rule.onNodeWithTag("native-afirma-confirm").assertDoesNotExist()
                     rule.onNodeWithTag("native-afirma-unlock").assertIsDisplayed().performClick()
                     rule.onNodeWithContentDescription(strings.getString(R.string.certificate_password))
-                        .performScrollTo().performSemanticsAction(SemanticsActions.SetText) { it(AnnotatedString(TEST_PASSPHRASE)) }
+                        .performScrollTo().performSemanticsAction(SemanticsActions.SetText) {
+                            it(AnnotatedString(TEST_PASSPHRASE))
+                        }
                     rule.onNodeWithText(strings.getString(R.string.unlock_certificate)).performScrollTo().performClick()
                     waitForText(strings.getString(R.string.home_open_portals))
                     scenario.onActivity { activity ->
@@ -938,7 +959,8 @@ val strings = checkNotNull(activityContext).resources
                 btoa('synthetic-data'),
                 'SHA1withRSA',
                 'CAdES',
-                'serverUrl=https://ws024.juntadeandalucia.es/afirma-validator-miniapplet-1_4/sign/TriPhaseSignatureService\nfilters=keyusage.digitalsignature:true;nonexpired:',
+                'serverUrl=https://ws024.juntadeandalucia.es/afirma-validator-miniapplet-1_4/sign/' +
+                  'TriPhaseSignatureService\nfilters=keyusage.digitalsignature:true;nonexpired:',
                 function() { document.title = 'UNEXPECTED_SUCCESS'; },
                 function(code) {
                   document.title = originalCalls === 0 ? code : 'ORIGINAL';

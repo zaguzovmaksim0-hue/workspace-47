@@ -74,11 +74,15 @@ class DocumentDownloadActivity : ComponentActivity() {
             val ticket = DocumentDownloadTickets.store.offer(plan) ?: return null
             return Intent(context, DocumentDownloadActivity::class.java).putExtra(TICKET, ticket)
         }
-        internal fun revoke(intent: Intent) { intent.getStringExtra(TICKET)?.let(DocumentDownloadTickets.store::revoke) }
+        internal fun revoke(intent: Intent) {
+            intent.getStringExtra(TICKET)?.let(DocumentDownloadTickets.store::revoke)
+        }
     }
 }
 
-internal enum class DocumentDownloadState { OFFER, FETCHING, READY, PICKING, COPYING, SAVED, SAVE_FAILED, FAILED, EXPIRED }
+internal enum class DocumentDownloadState {
+    OFFER, FETCHING, READY, PICKING, COPYING, SAVED, SAVE_FAILED, FAILED, EXPIRED,
+}
 
 /** Rotation retains only in-process state. A killed process cannot silently
  * reconstruct an authenticated GET; the user must generate a fresh download. */
@@ -147,7 +151,7 @@ internal class DocumentDownloadModel private constructor(
                     StagedDocument.pruneStale(cache, System.currentTimeMillis())
                     pending = fetch(request, cache, progressReporter(fetchingJob))
                 }
-                if (isCurrentFetch(fetchingJob)) {
+                if (isCurrentFetch(state, job, fetchingJob)) {
                     val result = checkNotNull(pending)
                     staged = result
                     pending = null
@@ -157,7 +161,7 @@ internal class DocumentDownloadModel private constructor(
                 }
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (failure: Exception) {
-                if (isCurrentFetch(fetchingJob)) {
+                if (isCurrentFetch(state, job, fetchingJob)) {
                     problem = (failure as? DocumentDownloadException)?.problem ?: DocumentDownloadProblem.NETWORK
                     state = DocumentDownloadState.FAILED
                 }
@@ -173,29 +177,27 @@ internal class DocumentDownloadModel private constructor(
         running.start()
     }
 
-    private fun isCurrentFetch(candidate: Job): Boolean =
-        state == DocumentDownloadState.FETCHING && job === candidate && candidate.isActive
-
     private fun progressReporter(fetchingJob: Job): (Long) -> Unit {
         var lastPublished = 0L
         return { count ->
             val now = System.nanoTime()
             if (now - lastPublished >= 100_000_000L) {
                 lastPublished = now
-                viewModelScope.launch { if (isCurrentFetch(fetchingJob)) received = count }
+                viewModelScope.launch { if (isCurrentFetch(state, job, fetchingJob)) received = count }
             }
         }
     }
 
     fun beginPicker(): Boolean {
-        if (state !in setOf(DocumentDownloadState.READY, DocumentDownloadState.SAVE_FAILED) || staged == null) return false
+        val canPick = state in setOf(DocumentDownloadState.READY, DocumentDownloadState.SAVE_FAILED)
+        if (!canPick || staged == null) return false
         state = DocumentDownloadState.PICKING
         return true
     }
     fun pickerCancelled() { if (state == DocumentDownloadState.PICKING) state = DocumentDownloadState.READY }
     fun save(uri: Uri, resolver: android.content.ContentResolver) {
-        val source = staged ?: return
-        if (state != DocumentDownloadState.PICKING) return
+        val source = staged
+        if (source == null || state != DocumentDownloadState.PICKING) return
         if (!SavedDownloadActions.isDocumentUri(uri)) { state = DocumentDownloadState.SAVE_FAILED; return }
         state = DocumentDownloadState.COPYING
         job = viewModelScope.launch {
@@ -205,7 +207,9 @@ internal class DocumentDownloadModel private constructor(
             try {
                 val finished = withContext(Dispatchers.IO) {
                     val receipt = source.file.inputStream().use { input ->
-                        (resolver.openOutputStream(uri, "w") ?: throw java.io.IOException("Destination unavailable")).use { output ->
+                        val destination = resolver.openOutputStream(uri, "w")
+                            ?: throw java.io.IOException("Destination unavailable")
+                        destination.use { output ->
                             BoundedDocumentCopy.copy(input, output, DocumentDownloadPlan.MAX_BYTES, source.bytes,
                                 active = { exportingJob.isActive })
                         }

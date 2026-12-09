@@ -773,9 +773,11 @@ private fun UnlockedCertificate(
     FirmaValidityDisplay(
         summary = state.summary,
         snapshot = snapshot,
-        mode = if (eligible && !expanded) ValidityDisplayMode.COMPACT else ValidityDisplayMode.EXPANDED,
-        onToggle = if (eligible) { { expanded = !expanded } } else null,
-        home = true,
+        options = ValidityDisplayOptions(
+            mode = if (eligible && !expanded) ValidityDisplayMode.COMPACT else ValidityDisplayMode.EXPANDED,
+            onToggle = if (eligible) { { expanded = !expanded } } else null,
+            home = true,
+        ),
     )
     CertificateExpirationNotice(
         summary = state.summary,

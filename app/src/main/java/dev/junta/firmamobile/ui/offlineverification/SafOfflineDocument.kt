@@ -17,9 +17,9 @@ internal class SafOfflineDocument(
         return try {
             resolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { cursor ->
                 val column = cursor.getColumnIndex(OpenableColumns.SIZE)
-                if (column >= 0 && cursor.moveToFirst() && !cursor.isNull(column) &&
-                    cursor.getType(column) == Cursor.FIELD_TYPE_INTEGER
-                ) {
+                val hasValue = column >= 0 && cursor.moveToFirst() && !cursor.isNull(column)
+                val isInteger = hasValue && cursor.getType(column) == Cursor.FIELD_TYPE_INTEGER
+                if (isInteger) {
                     cursor.getLong(column).takeIf { it >= 0L }
                 } else {
                     null
@@ -37,7 +37,9 @@ internal class SafOfflineDocument(
         val descriptor = resolver.openAssetFileDescriptor(uri, "r") ?: throw IOException()
         var transferred = false
         return try {
-            val size = descriptor.length
+            // getLength() may fall back to stat, even when the provider declares UNKNOWN_LENGTH.
+            // Only explicit asset lengths are authoritative; unknown assets use the stream cap.
+            val size = descriptor.declaredLength.takeIf { it >= 0L }
             // The asset's AutoCloseInputStream owns and closes its ParcelFileDescriptor.
             val document = OfflineOpenedDocument(size, descriptor.createInputStream())
             transferred = true

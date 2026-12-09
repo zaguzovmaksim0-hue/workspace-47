@@ -20,6 +20,7 @@ internal interface OfflineDocumentSource {
 }
 
 internal class OfflineOpenedDocument(
+    // Explicit asset length only, or null when the provider does not declare one.
     val declaredSize: Long?,
     val stream: InputStream,
 ) : Closeable {

@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -73,6 +72,12 @@ internal fun compactValidityEligible(status: CertificateValidityStatus, days: Lo
 
 internal enum class ValidityDisplayMode { EXPANDED, COMPACT }
 
+internal data class ValidityDisplayOptions(
+    val mode: ValidityDisplayMode = ValidityDisplayMode.EXPANDED,
+    val onToggle: (() -> Unit)? = null,
+    val home: Boolean = false,
+)
+
 /**
  * Days of validity left, as a dark device display: the count, the expiry date and a strip of
  * [SEGMENTS] cells spanning the whole validity period, past cells dark and today in orange.
@@ -84,10 +89,9 @@ internal fun FirmaValidityDisplay(
     summary: CertificateSummary,
     snapshot: CertificateClockSnapshot,
     modifier: Modifier = Modifier,
-    mode: ValidityDisplayMode = ValidityDisplayMode.EXPANDED,
-    onToggle: (() -> Unit)? = null,
-    home: Boolean = false,
+    options: ValidityDisplayOptions = ValidityDisplayOptions(),
 ) {
+    val (mode, onToggle, home) = options
     val zone = snapshot.zone
     val validity = snapshot.validity(summary)
     val days = validity.daysRemaining
@@ -97,7 +101,7 @@ internal fun FirmaValidityDisplay(
     val spoken = validityDescription(summary, zone, status, days, presentation)
     val compact = mode == ValidityDisplayMode.COMPACT && compactValidityEligible(validity.status, days)
     if (compact && onToggle != null) {
-        CompactValidityBar(status, expiry, days, presentation, modifier, onToggle)
+        CompactValidityBar(CompactValidityFacts(status, expiry, days), presentation, modifier, onToggle)
         return
     }
     val toggleModifier = if (onToggle != null) {
@@ -133,39 +137,6 @@ internal fun FirmaValidityDisplay(
             ValidityFigures(days, expiry, stacked, presentation)
             ValidityGauge(summary, zone, validity, showScaleLabels = !stacked, presentation = presentation)
         }
-    }
-}
-
-@Suppress("FunctionNaming")
-@Composable
-private fun CompactValidityBar(
-    status: String,
-    expiry: String,
-    days: Long,
-    presentation: HomeLocalePresentation,
-    modifier: Modifier,
-    onToggle: () -> Unit,
-) {
-    val quantity = days.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
-    val remaining = presentation.quantity(R.plurals.home_days_remaining, quantity, days)
-    val until = presentation.text(R.string.display_until)
-    val collapsed = presentation.text(R.string.wave23_saved_details_collapsed)
-    Row(
-        modifier = modifier.fillMaxWidth().firmaDisplay(FirmaDisplayShape)
-            .heightIn(min = 48.dp).testTag("certificate-validity-display")
-            .clickable(onClick = onToggle)
-            .semantics(mergeDescendants = true) { stateDescription = collapsed }
-            .padding(horizontal = 14.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(Modifier.weight(1f)) {
-            Text(status, color = Firma.displayText, style = MaterialTheme.typography.labelLarge,
-                modifier = Modifier.testTag("certificate-validity-status"))
-            Text("$remaining · $until $expiry", color = Firma.displayMuted,
-                style = MaterialTheme.typography.bodySmall)
-        }
-        Text("⌄", color = Firma.displayText, style = MaterialTheme.typography.titleLarge,
-            modifier = Modifier.clearAndSetSemantics {})
     }
 }
 

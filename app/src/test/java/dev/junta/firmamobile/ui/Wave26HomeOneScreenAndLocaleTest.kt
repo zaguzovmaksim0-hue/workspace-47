@@ -123,9 +123,11 @@ class Wave26HomeOneScreenAndLocaleTest {
                 FirmaValidityDisplay(
                     summary,
                     clock,
-                    mode = if (expanded) ValidityDisplayMode.EXPANDED else ValidityDisplayMode.COMPACT,
-                    onToggle = { expanded = !expanded },
-                    home = true,
+                    options = ValidityDisplayOptions(
+                        mode = if (expanded) ValidityDisplayMode.EXPANDED else ValidityDisplayMode.COMPACT,
+                        onToggle = { expanded = !expanded },
+                        home = true,
+                    ),
                 )
             }
         }

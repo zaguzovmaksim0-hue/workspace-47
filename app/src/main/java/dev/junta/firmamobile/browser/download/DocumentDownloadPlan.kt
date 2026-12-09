@@ -108,7 +108,9 @@ internal class DocumentDownloadPlan private constructor(
         }
 
         /** Takes ownership of [staged]; it is deleted when no plan is returned. */
-        fun inline(page: String, staged: StagedDocument, proposedName: String?, mimeType: String?, userAgent: String?): DocumentDownloadPlan? {
+        fun inline(
+            page: String, staged: StagedDocument, proposedName: String?, mimeType: String?, userAgent: String?,
+        ): DocumentDownloadPlan? {
             val source = PublicBrowserAddress.parseNavigation(page.substringBefore('#'))
             val ua = agent(userAgent)
             // The WebView callback only has the writer's receipt. Do not stat here on the UI
@@ -130,7 +132,9 @@ internal class DocumentDownloadPlan private constructor(
             val lower = host.lowercase(java.util.Locale.ROOT)
             return runCatching { "https://$lower/".toHttpUrl().topPrivateDomain() }.getOrNull() ?: lower
         }
-        private fun agent(value: String?) = value.orEmpty().takeIf { ua -> ua.length <= 2048 && ua.all { it.code in 0x20..0x7e } }
+        private fun agent(value: String?) = value.orEmpty().takeIf { ua ->
+            ua.length <= 2048 && ua.all { it.code in 0x20..0x7e }
+        }
         private fun mime(value: String?) = value?.substringBefore(';')?.trim()?.lowercase(java.util.Locale.ROOT)
             ?.takeIf { it.length <= 127 && MIME.matches(it) } ?: "application/octet-stream"
         private val MIME = Regex("[a-z0-9!#$&^_.+-]+/[a-z0-9!#$&^_.+-]+")

@@ -92,6 +92,18 @@ class Wave26SafOfflineDocumentTest {
     }
 
     @Test
+    fun unknownAssetLengthIsNotReplacedByStatSize() {
+        withProvider(Metadata.NULL, byteArrayOf(17, 42)) { provider, source ->
+            provider.unknownDescriptorLength = true
+            source.open().use { document ->
+                assertNull(document.declaredSize)
+                assertArrayEquals(byteArrayOf(17, 42), document.stream.readBytes())
+            }
+            assertEquals(1, provider.opens)
+        }
+    }
+
+    @Test
     fun accessFailuresAndCancellationAreNotTreatedAsUnknownMetadata() {
         val random = Random(2603)
         val failures = listOf(SecurityException(), CancellationException(), IllegalStateException())
@@ -231,10 +243,8 @@ class Wave26SafOfflineDocumentTest {
             assertTrue(fd.valid())
             descriptors.add(fd)
             return if (unknownDescriptorLength) {
-                // Simulate a provider whose stream cannot report its length, even via stat.
-                object : AssetFileDescriptor(descriptor, 0, AssetFileDescriptor.UNKNOWN_LENGTH) {
-                    override fun getLength(): Long = AssetFileDescriptor.UNKNOWN_LENGTH
-                }
+                // The regular file can report a stat size despite its unknown declared asset length.
+                AssetFileDescriptor(descriptor, 0, AssetFileDescriptor.UNKNOWN_LENGTH)
             } else {
                 AssetFileDescriptor(descriptor, 0, file.length())
             }
