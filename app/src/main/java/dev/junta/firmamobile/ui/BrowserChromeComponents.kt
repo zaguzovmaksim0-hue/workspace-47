@@ -46,7 +46,6 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -344,7 +343,7 @@ private fun BrowserMenuItem(
         text = {
             Text(
                 // Keep the rendered paragraph and its accessibility layout identical.
-                text = AnnotatedString(text),
+                text = androidx.compose.ui.text.AnnotatedString(text),
                 modifier = Modifier.fillMaxWidth(),
                 color = contentColor,
                 style = MaterialTheme.typography.bodyMedium,
