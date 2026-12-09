@@ -5,8 +5,10 @@ import android.content.ClipboardManager
 import android.content.Context
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -17,10 +19,12 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -35,6 +39,8 @@ import dev.junta.firmamobile.ui.theme.JuntaTeal
 import kotlinx.coroutines.delay
 
 private const val COPY_FEEDBACK_MILLIS = 2_500L
+private const val COMPACT_SITE_INFO_HEIGHT_DP = 320
+private const val WIDE_SITE_INFO_WIDTH_DP = 480
 
 /** Read-only explanations; opening or closing this dialog never reloads the page
  * or grants certificate/signing authority. Consent remains in its original UI. */
@@ -64,44 +70,79 @@ internal fun BrowserSiteInformationDialog(
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 val address = cleanHost ?: stringResource(R.string.browser_address_unavailable)
-                BrowserServiceIdentity(ConsentDisplayText.label(profileName) ?: address, address, trustLabel)
+                SiteInfoIdentity(profileName, host, cleanHost, address, trustLabel)
                 PublicBrowsingNotice()
                 Text(stringResource(R.string.wave12_portal_info_sign_in), style = MaterialTheme.typography.bodyMedium)
             }
         },
-        dismissButton = { cleanHost?.let { PortalHostCopyButton(it) } },
         confirmButton = {
-            TextButton(onClick = onDismiss, modifier = Modifier.testTag("browser-site-information-close")) {
+            TextButton(onClick = onDismiss, modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                .testTag("browser-site-information-close")) {
                 Text(stringResource(R.string.close))
             }
         },
     )
 }
 
+@Composable
+private fun SiteInfoIdentity(
+    profileName: String?,
+    host: String,
+    cleanHost: String?,
+    address: String,
+    trustLabel: String,
+) {
+    val name = ConsentDisplayText.label(profileName) ?: address
+    val configuration = LocalConfiguration.current
+    if (cleanHost != null && configuration.screenHeightDp <= COMPACT_SITE_INFO_HEIGHT_DP &&
+        configuration.screenWidthDp >= WIDE_SITE_INFO_WIDTH_DP
+    ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            BrowserServiceIdentity(name, address, trustLabel, Modifier.weight(1f))
+            key(host) { PortalHostCopyButton(cleanHost, Modifier.weight(1f)) }
+        }
+    } else {
+        BrowserServiceIdentity(name, address, trustLabel)
+        if (cleanHost != null) key(host) { PortalHostCopyButton(cleanHost) }
+    }
+}
+
 @Suppress("FunctionNaming") // Compose UI naming convention.
 @Composable
-private fun PortalHostCopyButton(host: String) {
+private fun PortalHostCopyButton(host: String, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val label = stringResource(R.string.wave12_portal_info_copy)
-    var feedback by remember(host) { mutableStateOf<Int?>(null) }
-    LaunchedEffect(host, feedback) {
-        if (feedback != null) {
+    var feedback by remember(host) { mutableStateOf(SiteInfoCopyFeedback()) }
+    val attemptId = feedback.attemptId
+    LaunchedEffect(host, attemptId) {
+        if (feedback.message != null) {
             delay(COPY_FEEDBACK_MILLIS)
-            feedback = null
+            if (feedback.attemptId == attemptId) feedback = feedback.copy(message = null)
         }
     }
-    TextButton(
-        onClick = {
-            feedback = if (copyPortalHost(context, host, label)) {
-                R.string.wave12_portal_info_copied
-            } else {
-                R.string.wave12_portal_info_copy_failed
-            }
-        },
-        modifier = Modifier.testTag("browser-site-information-copy").semantics { liveRegion = LiveRegionMode.Polite },
-    ) {
-        Text(feedback?.let { stringResource(it) } ?: label)
+    Column(modifier) {
+        TextButton(
+            onClick = { feedback = feedback.record(copyPortalHost(context, host, label)) },
+            modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                .testTag("browser-site-information-copy"),
+        ) {
+            Text(label)
+        }
+        Text(
+            text = feedback.message?.let { stringResource(it) }.orEmpty(),
+            style = MaterialTheme.typography.bodySmall,
+            minLines = 2,
+            modifier = Modifier.fillMaxWidth().testTag("browser-site-information-copy-feedback")
+                .semantics { liveRegion = LiveRegionMode.Polite },
+        )
     }
+}
+
+internal data class SiteInfoCopyFeedback(val attemptId: Long = 0, val message: Int? = null) {
+    fun record(success: Boolean) = SiteInfoCopyFeedback(
+        attemptId = attemptId + 1,
+        message = if (success) R.string.wave21_site_info_copied else R.string.wave21_site_info_copy_failed,
+    )
 }
 
 /** Copy only the validated DNS host, never a display fallback or the navigation URL. */

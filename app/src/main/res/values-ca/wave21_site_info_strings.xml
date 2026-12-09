@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave21_site_info_copied">Domini copiat.</string>
+    <string name="wave21_site_info_copy_failed">No s’ha pogut copiar.</string>
+</resources>
