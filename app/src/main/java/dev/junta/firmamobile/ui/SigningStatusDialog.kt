@@ -91,12 +91,11 @@ internal fun SigningStatusDialog(
         text = {
             Text(
                 stringResource(copy.summary),
-                modifier = if (copy.terminal) Modifier else Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
             )
             if (!copy.terminal) {
                 LinearProgressIndicator(
-                    modifier = Modifier.fillMaxWidth().testTag("signing-status-progress")
-                        .semantics { liveRegion = LiveRegionMode.Polite },
+                    modifier = Modifier.fillMaxWidth().testTag("signing-status-progress"),
                 )
             }
             SigningNextStep(copy.nextStep)
