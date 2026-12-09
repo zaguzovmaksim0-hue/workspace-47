@@ -3,12 +3,15 @@ package dev.junta.firmamobile
 import android.Manifest
 import android.content.pm.PackageManager
 import android.content.res.Resources
+import android.webkit.WebView
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performTextReplacement
 import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -45,6 +48,17 @@ import org.robolectric.util.ReflectionHelpers.ClassParameter
 @SQLiteMode(SQLiteMode.Mode.LEGACY)
 class MainActivityCatalogStartupTest {
     @get:Rule val rule = createEmptyComposeRule()
+
+    @Test fun instrumentationReflectionFieldsRetainJvmNamesAndTypes() {
+        val fields = mapOf(
+            "signing" to SigningOrchestrator::class.java,
+            "currentWebView" to WebView::class.java,
+            "navigation" to AppNavigationState::class.java,
+        )
+        for ((name, type) in fields) {
+            assertEquals(name, type, MainActivity::class.java.getDeclaredField(name).type)
+        }
+    }
 
     @Test fun failedBundledCatalogReadShowsRetryAndRetryReachesCertificateHome() {
         val app = ApplicationProvider.getApplicationContext<JuntaFirmaApplication>()
@@ -87,9 +101,11 @@ class MainActivityCatalogStartupTest {
             release.await()
         }
         try {
-            ActivityScenario.launch(MainActivity::class.java).use {
+            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                val signingField = MainActivity::class.java.getDeclaredField("signing").apply { isAccessible = true }
                 awaitTag("signing-warmup-pending")
                 assertTrue(entered.isCompleted)
+                scenario.onActivity { assertNull(signingField.get(it)) }
                 rule.onNodeWithTag("jfm-certificate-card").assertDoesNotExist()
                 rule.onNodeWithTag("browse-without-certificate").performClick()
                 awaitTag("public-web-address")
@@ -99,6 +115,7 @@ class MainActivityCatalogStartupTest {
                 release.complete(Unit)
                 rule.onNodeWithContentDescription(app.getString(R.string.catalog_back_to_certificate)).performClick()
                 awaitTag("jfm-certificate-card")
+                scenario.onActivity { assertNotNull(signingField.get(it)) }
                 rule.onNodeWithTag("signing-warmup-pending").assertDoesNotExist()
                 rule.onNodeWithTag("browse-without-certificate").performClick()
                 awaitTag("public-web-address")

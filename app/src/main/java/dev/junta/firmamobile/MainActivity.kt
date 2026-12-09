@@ -151,7 +151,13 @@ class MainActivity : ComponentActivity() {
     internal val activeBrowserSession: AppBrowserSession?
         get() = navigation.activeBrowserSessionId?.let(navigation::resolveBrowserSession)
     private val certificatePanelVisible get() = navigation.certificatePanelVisible
-    private var signing by mutableStateOf<SigningOrchestrator?>(null)
+    // Preserve the JVM field read by the instrumentation signing probes.
+    private var signing: SigningOrchestrator? = null
+        set(value) {
+            field = value
+            signingReadyState = value
+        }
+    private var signingReadyState by mutableStateOf<SigningOrchestrator?>(null)
     private var signingWarmupFailed by mutableStateOf(false)
     private var signingWarmupJob: kotlinx.coroutines.Job? = null
     private var pendingCertificateSelection: Pair<Uri, Boolean>? = null
@@ -448,7 +454,7 @@ class MainActivity : ComponentActivity() {
             ),
         )
         setContent {
-            val readySigning = signing
+            val readySigning = signingReadyState
             val certificateState = if (readySigning != null) {
                 certificateViewModel.state.collectAsStateWithLifecycle().value
             } else CertificateUiState.LoadingReference
