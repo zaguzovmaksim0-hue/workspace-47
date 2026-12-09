@@ -1,7 +1,6 @@
 package dev.junta.firmamobile.ui
 
 import dev.junta.firmamobile.certificate.CertificateEntryChoice
-import dev.junta.firmamobile.certificate.CertificateSummary
 import dev.junta.firmamobile.certificate.CertificateValidityPresentation
 import dev.junta.firmamobile.certificate.CertificateValidityStatus
 import java.time.Instant
@@ -30,10 +29,10 @@ internal class Wave12CertificateChoicePresentation(locale: Locale, private val z
     }
 
     companion object {
-        /** One foreground timer for the list: select whichever entry will change status next. */
-        fun clockReference(choices: List<CertificateEntryChoice>, now: Instant): CertificateSummary? =
-            choices.asSequence().map { it.summary }.filterNot { now > it.validUntil }.minByOrNull {
-                if (now < it.validFrom) it.validFrom else it.validUntil
-            }
+        /** Reuse the home clock's inclusive expiry, minute and local-midnight scheduling for every entry. */
+        fun nextRefreshMillis(choices: List<CertificateEntryChoice>, sample: CertificateClockSnapshot): Long =
+            choices.minOfOrNull { nextCertificateRefreshMillis(sample, it.summary) } ?: EMPTY_REFRESH_MILLIS
+
+        private const val EMPTY_REFRESH_MILLIS = 60_000L
     }
 }

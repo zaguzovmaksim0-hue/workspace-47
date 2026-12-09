@@ -10,7 +10,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.ProduceStateScope
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
@@ -23,12 +26,18 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import dev.junta.firmamobile.R
 import dev.junta.firmamobile.certificate.CertificateEntryChoice
 import dev.junta.firmamobile.certificate.CertificateValidityStatus
 import dev.junta.firmamobile.ui.theme.JuntaInk
 import dev.junta.firmamobile.ui.theme.JuntaMutedInk
 import java.time.Instant
+import java.time.ZoneId
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 
 /** Choice actions for a multi-key file; absent where the panel cannot choose. */
 internal class CertificateEntryChoiceActions(
@@ -42,10 +51,8 @@ internal val LocalCertificateEntryChoice = staticCompositionLocalOf<CertificateE
 internal fun certificateEntryChooser(state: CertificateUiState.Locked) {
     val actions = LocalCertificateEntryChoice.current
     val enabled = actions.choiceEnabled
-    val snapshot = rememberCertificateForegroundClock(
-        Wave12CertificateChoicePresentation.clockReference(state.choices, Instant.now()),
-    )
-    val locale = LocalConfiguration.current.locales[0]
+    val snapshot = rememberCertificateChoiceClock(state.choices)
+    val locale = effectiveHomeLocale(LocalConfiguration.current)
     val presentation = remember(locale, snapshot.zone) { Wave12CertificateChoicePresentation(locale, snapshot.zone) }
     // Bound each paragraph and use the annotated layout for drawing and semantics inspection.
     Column(modifier = Modifier.fillMaxWidth().testTag("certificate-entry-chooser")) {
@@ -76,6 +83,33 @@ internal fun certificateEntryChooser(state: CertificateUiState.Locked) {
         )
     }
 }
+
+/** Recompute the next wakeup from the same snapshot displayed by every row. */
+@Composable
+private fun rememberCertificateChoiceClock(choices: List<CertificateEntryChoice>): CertificateClockSnapshot {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    return key(choices) {
+        val initial = remember { sampleChoiceClock() }
+        val snapshot by produceState(initial, lifecycle) {
+            lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                refreshChoiceClock(choices)
+            }
+        }
+        snapshot
+    }
+}
+
+private suspend fun ProduceStateScope<CertificateClockSnapshot>.refreshChoiceClock(
+    choices: List<CertificateEntryChoice>,
+) {
+    while (kotlin.coroutines.coroutineContext.isActive) {
+        val sample = sampleChoiceClock()
+        value = sample
+        delay(Wave12CertificateChoicePresentation.nextRefreshMillis(choices, sample))
+    }
+}
+
+private fun sampleChoiceClock() = CertificateClockSnapshot(Instant.now(), ZoneId.systemDefault())
 
 internal val CertificateEntryChoiceActions?.choiceEnabled: Boolean
     get() = this != null
