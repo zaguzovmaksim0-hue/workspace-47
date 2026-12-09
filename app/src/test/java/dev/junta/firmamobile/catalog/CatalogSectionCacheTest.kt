@@ -112,6 +112,31 @@ class CatalogSectionCacheTest {
         assertEquals(ascii, cache.sections(query, VERSION))
     }
 
+    @Test
+    fun schemeLessAddressVariantsReuseHostSectionsWithoutReplayingSuffixes() {
+        val fixture = Fixture()
+        val cache = CatalogSectionCache(fixture::portals)
+        val base = PortalCatalogQuery(searchText = "sede.dgt.gob.es")
+        val first = cache.sections(base, VERSION)
+        assertTrue(first.isNotEmpty())
+        val calls = fixture.calls
+        for (variant in listOf(
+            " sede.dgt.gob.es/ ", "SEDE.DGT.GOB.ES./path?foo=1",
+            "sede.dgt.gob.es:443/path#frag", "sede.dgt.gob.es?next=https://other.example/",
+            "sede.dgt.gob.es#top", "https://sede.dgt.gob.es/path",
+        )) {
+            val query = base.copy(searchText = variant)
+            assertSame(first, cache.sections(query, VERSION))
+            assertEquals(calls, fixture.calls)
+            assertEquals(first, catalogDiscoverySections(query, Fixture()::portals))
+        }
+        val invalid = base.copy(searchText = "séde.dgt.gob.es:443/path")
+        val rejected = cache.sections(invalid, VERSION)
+        assertTrue(rejected != first)
+        assertSame(rejected, cache.sections(base.copy(searchText = "sede.dgt.gob.es:65536/"), VERSION))
+        assertEquals(first, cache.sections(base, VERSION))
+    }
+
     private fun keyboardVariant(text: String, random: Random): String {
         val words = text.split(' ').map { word ->
             val spelling = if (random.nextBoolean()) normalizeCatalogSearch(word)

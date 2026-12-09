@@ -165,6 +165,58 @@ class CatalogSearchIndexTest {
         assertEquals(5, index.find("  \t", null).size)
     }
 
+    @Test fun schemeLessAddressesMatchLeadingAuthorityWithoutFoldingOrSearchingTheirSuffix() {
+        val aeat = portal("aeat", "Agencia Tributaria", AEAT_HOST)
+        val social = portal("social", "Seguridad Social", "sede.seg-social.gob.es")
+        val decoy = portal("decoy", "$AEAT_HOST/Sede?foo=1", DGT_HOST)
+        val index = portalIndex(listOf(aeat, social, decoy))
+        for (query in listOf(
+            "$AEAT_HOST/", "$AEAT_HOST/Sede?foo=1", "  $AEAT_HOST?foo=1  ",
+            "$AEAT_HOST#top", "$AEAT_HOST:443/path#frag", "$AEAT_HOST?next=https://$DGT_HOST/",
+            "${AEAT_HOST.uppercase(Locale.ROOT)}.:443/",
+        )) {
+            assertEquals(query, listOf(aeat), index.find(query, null))
+            assertEquals("https://$AEAT_HOST", canonicalCatalogSearch(query))
+        }
+        assertEquals(listOf(social), index.find("sede.seg-social.gob.es:443/wps/portal#top", null))
+        for (query in listOf(
+            "séde.agenciatributaria.gob.es/Sede?foo=1", "se\u0301de.agenciatributaria.gob.es:443/",
+            "ſede.agenciatributaria.gob.es/", "sede..agenciatributaria.gob.es/",
+            "-sede.agenciatributaria.gob.es/", "$AEAT_HOST:65536/path",
+            "$AEAT_HOST:abc/path", "$AEAT_HOST:/path",
+        )) {
+            assertTrue(query, index.find(query, null).isEmpty())
+            assertEquals(query, "https://", canonicalCatalogSearch(query))
+            assertTrue(query, index.find(canonicalCatalogSearch(query), null).isEmpty())
+        }
+        assertEquals(listOf(aeat), index.find("AGENCIA TRIBUTARIA", null))
+        assertEquals("agencia tributaria / sede", canonicalCatalogSearch("Agéncia Tributaria / sede"))
+        assertEquals("registro/cadiz", canonicalCatalogSearch("Registro/Cádiz"))
+        assertEquals("$AEAT_HOST: oficina", canonicalCatalogSearch("$AEAT_HOST: oficina"))
+    }
+
+    @Test fun seededSchemeLessAuthorityVariantsMatchBundledHostsAndCanonicalKeys() {
+        val random = Random(220506)
+        val hosts = listOf(AEAT_HOST, DGT_HOST, "sede.seg-social.gob.es")
+        val items = hosts.mapIndexed { n, host -> portal("id-$n", "Portal $n", host) }
+        val index = portalIndex(items)
+        repeat(500) { case ->
+            val host = hosts.random(random)
+            val spelling = if (random.nextBoolean()) host.uppercase(Locale.ROOT) else host
+            val root = if (random.nextBoolean()) "$spelling." else spelling
+            val port = if (random.nextBoolean()) ":${random.nextInt(1, 65536)}" else ""
+            val suffix = listOf("", "/", "/p/${random.nextInt()}", "?q=$case", "#f$case",
+                "/path?q=https://${hosts.random(random)}/#f$case").random(random)
+            val query = " \t$root$port$suffix "
+            val expected = items.filter { it.entryUrl.host == host }
+            assertEquals("case $case / $query", expected, index.find(query, null))
+            val canonical = canonicalCatalogSearch(query)
+            assertEquals("https://$host", canonical)
+            assertEquals(canonical, canonicalCatalogSearch(canonical))
+            assertEquals(expected, index.find(canonical, null))
+        }
+    }
+
     @Test fun addressSpellingNeverUsesAccentFoldingButOrdinaryTextStillDoes() {
         val item = portal("dgt", "Sede electrónica Cádiz", DGT_HOST)
         val decoy = portal("decoy", DGT_HOST, AEAT_HOST)

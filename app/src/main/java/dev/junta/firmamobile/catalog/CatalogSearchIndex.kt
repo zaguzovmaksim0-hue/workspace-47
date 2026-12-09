@@ -135,12 +135,22 @@ private const val MAX_URL_PORT = 65535
 private val bareCatalogDomain = Regex("[A-Za-z0-9-]+(?:\\.[A-Za-z0-9-]+)+\\.?")
 // Include non-ASCII letters/marks in detection, but never in the accepted DNS spelling.
 private val domainLikeQuery = Regex("[\\p{L}\\p{M}0-9.·-]+")
+private val bareCatalogAuthority = Regex("${bareCatalogDomain.pattern}(?::[0-9]+)?")
 
 private fun isCatalogUrlQuery(value: String): Boolean =
     "://" in value || value.startsWith("http:", ignoreCase = true) || value.startsWith("https:", ignoreCase = true)
 
+private fun schemeLessAuthority(value: String): String =
+    value.substringBefore('/').substringBefore('?').substringBefore('#')
+
+private fun isDomainLikeAuthority(authority: String): Boolean {
+    val host = authority.substringBefore(':')
+    return authority.none(Char::isWhitespace) &&
+        '.' in host.removeSuffix(".") && domainLikeQuery.matches(host)
+}
+
 private fun isCatalogAddressQuery(value: String): Boolean =
-    isCatalogUrlQuery(value) || ('.' in value.removeSuffix(".") && domainLikeQuery.matches(value))
+    isCatalogUrlQuery(value) || isDomainLikeAuthority(schemeLessAuthority(value))
 
 /** Parsing only: never resolve DNS, visit the address or derive launch authority from it. */
 private fun absoluteCatalogHost(value: String): String? = runCatching {
@@ -150,12 +160,17 @@ private fun absoluteCatalogHost(value: String): String? = runCatching {
     }?.takeIf { uri.port in -1..MAX_URL_PORT }?.lowercase(Locale.ROOT)?.removeSuffix(".")
 }.getOrNull()
 
-private fun catalogAddressHost(value: String): String? =
-    if (isCatalogUrlQuery(value)) {
-        absoluteCatalogHost(value)
-    } else {
-        value.takeIf(bareCatalogDomain::matches)?.let { absoluteCatalogHost("https://$it") }
+private fun catalogAddressHost(value: String): String? {
+    val authority = schemeLessAuthority(value)
+    // A scheme-less address is classified before folding and only its authority is relevant.
+    // In particular, a URL embedded in the path/query cannot override the leading host.
+    return when {
+        isDomainLikeAuthority(authority) ->
+            authority.takeIf(bareCatalogAuthority::matches)?.let { absoluteCatalogHost("https://$it") }
+        isCatalogUrlQuery(value) -> absoluteCatalogHost(value)
+        else -> null
     }
+}
 
 /** Preserve the address/text distinction when the section cache replays its canonical query. */
 internal fun canonicalCatalogSearch(value: String): String {
