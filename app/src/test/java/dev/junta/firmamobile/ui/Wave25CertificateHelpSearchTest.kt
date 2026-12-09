@@ -164,10 +164,32 @@ class Wave25CertificateHelpSearchTest {
     fun oversizedQueriesRejectRatherThanSilentlyDropTokens() {
         val localized = localizedEntries("es")
         val atLimit = "fnmt" + " ".repeat(252)
-        assertTrue(filterCertificateHelp(localized, atLimit).isNotEmpty())
+        val expected = filterCertificateHelp(localized, "fnmt")
+        assertTrue(expected.isNotEmpty())
+        assertEquals(expected, filterCertificateHelp(localized, atLimit))
+        assertTrue(filterCertificateHelp(localized, atLimit + " ").isEmpty())
         assertTrue(filterCertificateHelp(localized, atLimit + "x").isEmpty())
         assertTrue(filterCertificateHelp(localized, "x" + atLimit).isEmpty())
-        assertEquals(localized, filterCertificateHelp(localized, " ".repeat(257)))
+        for (length in listOf(256, 257)) {
+            assertEquals(localized, filterCertificateHelp(localized, " ".repeat(length)))
+            assertEquals(localized, filterCertificateHelp(localized, "!".repeat(length)))
+            val mixed = " !".repeat(length).take(length)
+            assertEquals(localized, filterCertificateHelp(localized, mixed))
+            assertEquals(localized, filterCertificateHelp(localized, "\u0301".repeat(length)))
+        }
+    }
+
+    @Test
+    fun unicodeTokensRetainMeaningAtTheLengthBoundary() {
+        val tokens = listOf("á", "ñ", "ç", "ü", "a\u0301", "²", "Ⅷ", "\uD801\uDC00")
+        for (token in tokens) {
+            val entry = CertificateHelpEntry(CertificateUiError.INVALID_PASSWORD, token, "", "")
+            val other = CertificateHelpEntry(CertificateUiError.CERTIFICATE_EXPIRED, "zzz", "", "")
+            val candidates = listOf(entry, other)
+            val atLimit = token + "!".repeat(256 - token.length)
+            assertEquals(listOf(entry), filterCertificateHelp(candidates, atLimit))
+            assertTrue(filterCertificateHelp(candidates, atLimit + "!").isEmpty())
+        }
     }
 
     private fun localizedEntries(language: String): List<CertificateHelpEntry> {

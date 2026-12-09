@@ -134,9 +134,23 @@ private fun CertificateHelpEntry.matchesTokens(tokens: Set<String>): Boolean {
     return tokens.all { token -> fields.any { field -> field.contains(token) } }
 }
 
+// Match the tokenizer's Unicode L/N categories, including supplementary code points and non-decimal numbers.
+private fun String.hasCertificateHelpToken(): Boolean {
+    var index = 0
+    while (index < length) {
+        val codePoint = codePointAt(index)
+        val type = Character.getType(codePoint)
+        if (Character.isLetterOrDigit(codePoint) ||
+            type == Character.LETTER_NUMBER.toInt() || type == Character.OTHER_NUMBER.toInt()
+        ) return true
+        index += Character.charCount(codePoint)
+    }
+    return false
+}
+
 internal fun filterCertificateHelp(entries: List<CertificateHelpEntry>, query: String): List<CertificateHelpEntry> =
     when {
-        query.isBlank() -> entries
+        !query.hasCertificateHelpToken() -> entries
         // Reject rather than truncate: ignoring trailing tokens would make ordering significant.
         query.length > MAX_CERTIFICATE_HELP_QUERY_LENGTH -> emptyList()
         else -> {
