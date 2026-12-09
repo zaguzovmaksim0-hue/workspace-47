@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave15_unlock_authenticated">Identitat confirmada.</string>
+    <string name="wave15_unlock_cancelled">Ho has cancel·lat. Pots tornar-ho a provar quan vulguis.</string>
+    <string name="wave15_unlock_not_enrolled">Configura l’empremta o el bloqueig de pantalla, o fes servir la contrasenya del certificat.</string>
+    <string name="wave15_unlock_lockout">Desbloqueja el mòbil amb el codi de pantalla o fes servir la contrasenya del certificat.</string>
+    <string name="wave15_unlock_key_invalidated">La protecció del mòbil ha canviat. Fes servir la contrasenya del certificat.</string>
+    <string name="wave15_unlock_unavailable">Ara no es pot fer servir el desbloqueig del mòbil. Pots utilitzar la contrasenya del certificat.</string>
+    <string name="wave15_unlock_retry">No s’ha pogut confirmar la teva identitat. Torna-ho a provar o fes servir la contrasenya del certificat.</string>
+</resources>

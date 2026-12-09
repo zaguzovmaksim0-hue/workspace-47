@@ -13,6 +13,7 @@ class ExternalAppLink private constructor(
     val packageName: String?,
     val webFallback: Uri?,
     val scheme: String,
+    /** Display-only destination used by the consent sheet: a contact address, or an explicitly named app. */
     val contactDestination: String? = null,
     val contactSubject: String? = null,
 ) {
@@ -106,7 +107,17 @@ class ExternalAppLink private constructor(
             if (targetPackage == PLAY_STORE_PACKAGE &&
                 JuntaNavigationPolicy.isAutoFirmaPlayStoreUrl(uri, explicitStorePackage = true)
             ) return null
-            return ExternalAppLink(uri, targetPackage, fallback, scheme)
+            return ExternalAppLink(uri, targetPackage, fallback, scheme, officialDestination(targetPackage))
+        }
+
+        // Use only the explicit package passed unchanged to setPackage, never a claimed scheme or URL.
+        // AutoFirma has a separate, pinned handoff and is not admitted here.
+        private fun officialDestination(packageName: String?): String? = when (packageName) {
+            "es.aeat.pin24h" -> "Cl@ve"
+            "es.gob.carpeta" -> "Mi Carpeta Ciudadana"
+            "es.gob.fnmt.dniesmartconnect" -> "DNIe Remote"
+            "es.gob.interior.policia.midni" -> "MiDNI"
+            else -> null
         }
 
         private fun isGenericPackage(value: String): Boolean {
