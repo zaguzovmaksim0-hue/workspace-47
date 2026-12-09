@@ -5,6 +5,7 @@ import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Looper
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebView
@@ -16,6 +17,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.ConscryptMode
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.LooperMode
 import org.robolectric.annotation.SQLiteMode
 
 @RunWith(RobolectricTestRunner::class)
@@ -23,6 +25,7 @@ import org.robolectric.annotation.SQLiteMode
 @ConscryptMode(ConscryptMode.Mode.OFF)
 @GraphicsMode(GraphicsMode.Mode.LEGACY)
 @SQLiteMode(SQLiteMode.Mode.LEGACY)
+@LooperMode(LooperMode.Mode.PAUSED)
 class BrowserInteroperabilityTest {
     @Test
     fun externalBrowserIntentContainsOnlyHttpsUrlAndBrowsableCategory() {
@@ -71,19 +74,19 @@ class BrowserInteroperabilityTest {
         assertTrue(f.launched.single().hasCategory(Intent.CATEGORY_OPENABLE))
         assertEquals("application/pdf", f.launched.single().type)
         val selected = Uri.parse("content://picker.example/selected.pdf")
-        f.chooser.deliver(Activity.RESULT_OK, Intent().setData(selected))
+        f.deliver(Activity.RESULT_OK, Intent().setData(selected))
         assertArrayEquals(arrayOf(selected), f.results.single())
     }
 
     @Test
     fun filePickerCancellationAndInvalidUriReturnNullExactlyOnce() = withFixture { f ->
         assertTrue(f.chooser.open(f.view, f.callback, Params()))
-        f.chooser.deliver(Activity.RESULT_CANCELED, null)
-        f.chooser.deliver(Activity.RESULT_OK, Intent().setData(Uri.parse("content://picker.example/late")))
+        f.deliver(Activity.RESULT_CANCELED, null)
+        f.deliver(Activity.RESULT_OK, Intent().setData(Uri.parse("content://picker.example/late")))
         assertEquals(1, f.results.size)
         assertNull(f.results.single())
         assertTrue(f.chooser.open(f.view, f.callback, Params()))
-        f.chooser.deliver(Activity.RESULT_OK, Intent().setData(Uri.parse("file:///private/key.p12")))
+        f.deliver(Activity.RESULT_OK, Intent().setData(Uri.parse("file:///private/key.p12")))
         assertEquals(2, f.results.size)
         assertNull(f.results.last())
     }
@@ -92,7 +95,7 @@ class BrowserInteroperabilityTest {
     fun selectedContentWithoutReadGrantIsNotReturnedToPage() = withFixture { f ->
         f.readable = false
         f.chooser.open(f.view, f.callback, Params())
-        f.chooser.deliver(Activity.RESULT_OK, Intent().setData(Uri.parse("content://picker.example/private")))
+        f.deliver(Activity.RESULT_OK, Intent().setData(Uri.parse("content://picker.example/private")))
         assertNull(f.results.single())
     }
 
@@ -100,11 +103,11 @@ class BrowserInteroperabilityTest {
     fun resultCannotCrossNavigationEpochOrWebViewOwnership() = withFixture { f ->
         f.chooser.open(f.view, f.callback, Params())
         f.epoch++
-        f.chooser.deliver(Activity.RESULT_OK, Intent().setData(Uri.parse("content://picker.example/file")))
+        f.deliver(Activity.RESULT_OK, Intent().setData(Uri.parse("content://picker.example/file")))
         assertNull(f.results.single())
         f.chooser.open(f.view, f.callback, Params())
         f.current = false
-        f.chooser.deliver(Activity.RESULT_OK, Intent().setData(Uri.parse("content://picker.example/file")))
+        f.deliver(Activity.RESULT_OK, Intent().setData(Uri.parse("content://picker.example/file")))
         assertNull(f.results.last())
     }
 
@@ -116,12 +119,12 @@ class BrowserInteroperabilityTest {
         f.chooser.open(f.view, ValueCallback { later.add(it) }, Params())
         assertNull(later.single())
         assertEquals(1, f.launched.size)
-        f.chooser.deliver(Activity.RESULT_OK, Intent().setData(Uri.parse("content://picker.example/old")))
+        f.deliver(Activity.RESULT_OK, Intent().setData(Uri.parse("content://picker.example/old")))
         assertEquals(1, f.results.size)
         assertNull(f.results.single())
         f.chooser.open(f.view, ValueCallback { later.add(it) }, Params())
         assertEquals(2, f.launched.size)
-        f.chooser.deliver(Activity.RESULT_OK, Intent().setData(Uri.parse("content://picker.example/new")))
+        f.deliver(Activity.RESULT_OK, Intent().setData(Uri.parse("content://picker.example/new")))
         assertEquals("content://picker.example/new", later.last()?.single().toString())
     }
 
@@ -134,10 +137,10 @@ class BrowserInteroperabilityTest {
             clipData!!.addItem(ClipData.Item(second))
         }
         f.chooser.open(f.view, f.callback, Params())
-        f.chooser.deliver(Activity.RESULT_OK, data)
+        f.deliver(Activity.RESULT_OK, data)
         assertNull(f.results.single())
         f.chooser.open(f.view, f.callback, Params(WebChromeClient.FileChooserParams.MODE_OPEN_MULTIPLE))
-        f.chooser.deliver(Activity.RESULT_OK, data)
+        f.deliver(Activity.RESULT_OK, data)
         assertArrayEquals(arrayOf(first, second), f.results.last())
     }
 
@@ -145,14 +148,14 @@ class BrowserInteroperabilityTest {
     fun malformedTextClipIsRejectedOnceWithoutCrashingOrReturningPartialSelection() = withFixture { f ->
         f.chooser.open(f.view, f.callback, Params(WebChromeClient.FileChooserParams.MODE_OPEN_MULTIPLE))
         val selected = Uri.parse("content://picker.example/selected.pdf")
-        f.chooser.deliver(Activity.RESULT_OK, Intent().apply {
+        f.deliver(Activity.RESULT_OK, Intent().apply {
             data = selected
             clipData = ClipData.newPlainText("fixture", "not-a-content-uri")
         })
         assertEquals(1, f.results.size)
         assertNull(f.results.single())
         f.chooser.open(f.view, f.callback, Params())
-        f.chooser.deliver(Activity.RESULT_OK, Intent().setData(selected))
+        f.deliver(Activity.RESULT_OK, Intent().setData(selected))
         assertArrayEquals(arrayOf(selected), f.results.last())
     }
 
@@ -162,7 +165,7 @@ class BrowserInteroperabilityTest {
         val clip = ClipData.newRawUri("fixture", selected)
         repeat(32) { clip.addItem(ClipData.Item(selected)) }
         f.chooser.open(f.view, f.callback, Params(WebChromeClient.FileChooserParams.MODE_OPEN_MULTIPLE))
-        f.chooser.deliver(Activity.RESULT_OK, Intent().apply { clipData = clip })
+        f.deliver(Activity.RESULT_OK, Intent().apply { clipData = clip })
         assertEquals(1, f.results.size)
         assertNull(f.results.single())
     }
@@ -176,7 +179,7 @@ class BrowserInteroperabilityTest {
         assertFalse(intent.hasExtra(Intent.EXTRA_MIME_TYPES))
         assertEquals(Intent.FLAG_GRANT_READ_URI_PERMISSION, intent.flags)
         val selected = Uri.parse("content://picker.example/signed.xsig")
-        f.chooser.deliver(Activity.RESULT_OK, Intent().setData(selected))
+        f.deliver(Activity.RESULT_OK, Intent().setData(selected))
         assertArrayEquals(arrayOf(selected), f.results.single())
     }
 
@@ -216,16 +219,62 @@ class BrowserInteroperabilityTest {
             }
             val clip = ClipData.newRawUri("fixture", uris.first())
             uris.drop(1).forEach { clip.addItem(ClipData.Item(it)) }
-            f.chooser.deliver(Activity.RESULT_OK, Intent().apply { clipData = clip })
+            f.deliver(Activity.RESULT_OK, Intent().apply { clipData = clip })
             val allowed = f.current && f.readable && sameEpoch && safeScheme && count <= 32 && (multiple || count == 1)
             assertEquals(case + 1, f.results.size)
             if (allowed) assertArrayEquals(uris, f.results.last()) else assertNull(f.results.last())
         }
     }
 
+    @Test
+    fun maximumSelectionIsSnapshottedBeforeWorkerAndReturnedOnMain() = withFixture { f ->
+        val uris = Array(32) { Uri.parse("content://picker.example/$it") }
+        val clip = ClipData.newRawUri("fixture", uris.first())
+        uris.drop(1).forEach { clip.addItem(ClipData.Item(it)) }
+        val result = Intent().apply { clipData = clip }
+        f.chooser.open(f.view, f.callback, Params(WebChromeClient.FileChooserParams.MODE_OPEN_MULTIPLE))
+        f.chooser.deliver(Activity.RESULT_OK, result)
+        assertTrue(f.results.isEmpty())
+        assertEquals(0, f.permissionChecks)
+        // The mutable Activity result must not be revisited on the worker.
+        clip.addItem(ClipData.Item(Uri.parse("file:///private/late")))
+        result.data = Uri.parse("file:///private/late")
+        f.worker.drain()
+        assertEquals(32, f.permissionChecks)
+        assertArrayEquals(uris, f.results.single())
+        f.chooser.cancel()
+        assertEquals(1, f.results.size)
+    }
+
+    @Test
+    fun permissionDenialAndProviderExceptionAreAllOrNothing() = withFixture { f ->
+        val first = Uri.parse("content://picker.example/first")
+        val second = Uri.parse("content://picker.example/second")
+        val data = Intent().apply {
+            clipData = ClipData.newRawUri("fixture", first).apply { addItem(ClipData.Item(second)) }
+        }
+        for (throws in listOf(false, true)) {
+            f.permissionChecks = 0
+            f.permissionPolicy = { uri ->
+                if (uri == second && throws) throw SecurityException("synthetic provider failure")
+                uri != second
+            }
+            val before = f.results.size
+            f.chooser.open(f.view, f.callback, Params(WebChromeClient.FileChooserParams.MODE_OPEN_MULTIPLE))
+            f.chooser.deliver(Activity.RESULT_OK, data)
+            assertEquals(before, f.results.size)
+            f.worker.drain()
+            assertEquals(2, f.permissionChecks)
+            assertEquals(before + 1, f.results.size)
+            assertNull(f.results.last())
+            f.chooser.cancel()
+            assertEquals(before + 1, f.results.size)
+        }
+    }
+
     private fun withFixture(block: (Fixture) -> Unit) {
         val fixture = Fixture()
-        try { block(fixture) } finally { fixture.chooser.cancel(); fixture.view.destroy() }
+        try { block(fixture) } finally { fixture.chooser.cancel(); fixture.worker.drain(); fixture.view.destroy() }
     }
 
     private class Fixture {
@@ -234,9 +283,24 @@ class BrowserInteroperabilityTest {
         var readable = true
         val view = WebView(ApplicationProvider.getApplicationContext<Context>())
         val results = mutableListOf<Array<Uri>?>()
-        val callback = ValueCallback<Array<Uri>> { results.add(it) }
+        val callback = ValueCallback<Array<Uri>> {
+            assertSame(Looper.getMainLooper().thread, Thread.currentThread())
+            results.add(it)
+        }
         val launched = mutableListOf<Intent>()
-        val chooser = BrowserFileChooser({ epoch }, { current && it === view }, { readable }, launched::add)
+        val worker = UploadPermissionGate()
+        var permissionChecks = 0
+        var permissionPolicy: (Uri) -> Boolean = { readable }
+        val chooser = BrowserFileChooser({ epoch }, { current && it === view }, { uri ->
+            assertNotSame(Looper.getMainLooper().thread, Thread.currentThread())
+            permissionChecks++
+            permissionPolicy(uri)
+        }, launched::add, worker)
+
+        fun deliver(code: Int, data: Intent?) {
+            chooser.deliver(code, data)
+            worker.drain()
+        }
     }
 
     private class Params(
