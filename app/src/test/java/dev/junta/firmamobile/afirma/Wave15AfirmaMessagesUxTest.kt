@@ -38,6 +38,10 @@ class Wave15AfirmaMessagesUxTest {
             "  " to "",
             "11d2da83-2206-40dc-a077-96508a1a11d2" to "",
             "Resguardo.PDF?token=privado" to "Resguardo.PDF",
+            "Acta.pdf [#1]" to "Acta.pdf [#1]",
+            "Acta.pdf [#1]?token=privado" to "Acta.pdf [#1]",
+            "https://sede.example/Acta.pdf#fragment" to "Acta.pdf",
+            "Acta.pdf#fragment" to "Acta.pdf",
         )
         for ((input, expected) in examples) {
             assertEquals(input, expected, NativeBatchDisplayText.documentLabel(input, 120))

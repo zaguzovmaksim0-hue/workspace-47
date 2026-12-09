@@ -77,6 +77,8 @@ class Wave17SavedImportErrorTest {
         }
     }
 
+    // Text layout assertions need actual Android font metrics and line breaking.
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     @Test
     fun errorsReflowAndAnnounceAtDoubleFontScaleAndChooseAnotherStillWorks() {
         val selectedError = mutableStateOf<CertificateUiError?>(null)
@@ -125,7 +127,10 @@ class Wave17SavedImportErrorTest {
         val results = mutableListOf<TextLayoutResult>()
         node.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(results) }
         assertTrue(results.isNotEmpty())
-        assertTrue(results.none { it.hasVisualOverflow })
+        assertTrue("Clipped: ${label(id)}", results.none { it.hasVisualOverflow })
+        results.forEach { layout ->
+            assertEquals(label(id).length, layout.getLineEnd(layout.lineCount - 1))
+        }
     }
 
     private fun label(id: Int) = RuntimeEnvironment.getApplication().getString(id)

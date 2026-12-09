@@ -10,7 +10,9 @@ internal object NativeBatchDisplayText {
      * An empty label lets the UI supply its localized document number; never invent a filename.
      */
     fun documentLabel(raw: String, maxCodePoints: Int): String {
-        val source = raw.trim().substringBefore('?').substringBefore('#')
+        val withoutQuery = raw.trim().substringBefore('?')
+        // A plain numbered label is not a URI fragment. Keep it reserved for collision handling.
+        val source = if (NUMBERED_LABEL.matches(withoutQuery)) withoutQuery else withoutQuery.substringBefore('#')
         val candidate = labelCandidate(source)
         val display = bounded(candidate, maxCodePoints)
         val suffix = documentSuffix(candidate)
@@ -77,6 +79,7 @@ internal object NativeBatchDisplayText {
     private val ADDRESS_SCHEME = Regex("""^[A-Za-z][A-Za-z0-9+.-]*:(?!\s)""")
     private val WINDOWS_PATH = Regex("""^[A-Za-z]:[/\\]""")
     private val CASE_NUMBER = Regex("""[^/\\?#]+ \d+/\d+""")
+    private val NUMBERED_LABEL = Regex("""[^/\\?#:]+ \[#[0-9]+\]""")
     private val OPAQUE_ID = Regex(
         "(?i)(?:[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}|[a-f0-9]{32}|[a-f0-9]{40}|[a-f0-9]{64})",
     )
