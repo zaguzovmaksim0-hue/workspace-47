@@ -129,11 +129,75 @@ class Wave14CatalogTaskAliasesTest {
         assertTrue(repository.portals(restricted.copy(favoritePortalIds = setOf(PortalId("dgt-sede")))).isEmpty())
     }
 
+    @Test fun fiveLocaleTasksMatchOnlyTheirBundledDestination() {
+        val cards = repository.portals().associateBy { it.portalId.value }
+        val targetIds = localeExamples.values.flatMap { it.keys }.toSet()
+        val index = CatalogSearchIndex(
+            targetIds.map { row(it, "Neutral", "compatible") } +
+                row("dgt-sede", "Unrelated", "foreignqualifier"),
+        )
+        assertEquals(setOf("es", "en", "ca", "eu", "gl"), localeExamples.keys)
+        // Galician and Catalan share this normalized token; do not duplicate the intent.
+        assertEquals(listOf("age-mi-carpeta-ciudadana"), index.find("notificacións", null))
+        for ((locale, destinations) in localeExamples) {
+            assertEquals(targetIds, destinations.keys)
+            for ((id, terms) in destinations) {
+                for (term in terms) {
+                    val label = "$locale / $id / $term"
+                    assertSame(label, cards.getValue(id), search(term).single { it.portalId.value == id })
+                    assertEquals(label, listOf(id), index.find(term, null))
+                    assertEquals(label, listOf(id), index.find("$term compatible", null))
+                    assertTrue(label, index.find("$term foreignqualifier", null).isEmpty())
+                    assertTrue(label, search("$term zzqforeignqualifier").none { it.portalId.value == id })
+                }
+            }
+        }
+    }
+
+    @Test fun seededEveryAliasRejectsNonAliasFragmentsAndIncompatibleTokens() {
+        val random = Random(290105)
+        val known = examples.values.flatten().map { normalizeCatalogSearch(it).split(' ').toSet() }.toSet()
+        // No searchable metadata here: ordinary metadata substring matching is intentionally unchanged.
+        val index = CatalogSearchIndex(
+            examples.keys.map { CatalogSearchIndex.Row(it, 0, "000", emptyList(), it) } +
+                CatalogSearchIndex.Row("dgt-sede", 0, "000", emptyList(), "dgt-sede"),
+        )
+        val qualifiers = listOf("astronomy", "pasaporte", "foreignqualifier")
+        for ((id, terms) in examples) {
+            for (term in terms) {
+                val tokens = normalizeCatalogSearch(term).split(' ')
+                repeat(8) {
+                    val variant = term.split(' ').joinToString(listOf(" ", "\t", "\u00a0").random(random)) {
+                        val spelling = if (random.nextBoolean()) {
+                            Normalizer.normalize(it, Normalizer.Form.NFD)
+                        } else {
+                            normalizeCatalogSearch(it)
+                        }
+                        if (random.nextBoolean()) spelling.uppercase(Locale.ROOT) else spelling
+                    }
+                    assertEquals(variant, listOf(id), index.find(variant, null))
+                    assertTrue(variant, index.find("$variant ${qualifiers.random(random)}", null).isEmpty())
+                    val position = tokens.indices.filter { tokens[it].length > 1 }.random(random)
+                    val token = tokens[position]
+                    val cut = random.nextInt(1, token.length)
+                    val fragment = if (random.nextBoolean()) token.take(cut) else token.takeLast(cut)
+                    val truncated = tokens.toMutableList().apply { this[position] = fragment }
+                    // A truncation can be another valid alias (e.g. prestación from prestaciones).
+                    if (truncated.toSet() !in known) {
+                        assertTrue(truncated.toString(), index.find(truncated.joinToString(" "), null).isEmpty())
+                    }
+                    val embedded = tokens.toMutableList().apply { this[position] = "zz${token}zz" }
+                    assertTrue(embedded.toString(), index.find(embedded.joinToString(" "), null).isEmpty())
+                }
+            }
+        }
+    }
+
     private fun row(id: String, name: String, vararg fields: String) =
         CatalogSearchIndex.Row(id, 0, name, listOf(name) + fields, id)
 
     private companion object {
-        val examples = mapOf(
+        val wave14Examples = mapOf(
             "age-sepe-sede-directa" to listOf(
                 "paro", "prestación", "prestaciones", "desempleo", "subsidio", "inem",
                 "atur", "prestació d'atur", "langabezia", "langabezia-prestazioa", "desemprego",
@@ -150,6 +214,43 @@ class Wave14CatalogTaskAliasesTest {
                 "cadastre", "katastroa", "discrepàncies cadastrals", "discrepancias catastrais",
             ),
         )
+
+        val localeExamples = mapOf(
+            "es" to mapOf(
+                "age-sepe-sede-directa" to listOf("prestación por desempleo", "solicitar el paro"),
+                "tgss-importass" to listOf("informe de vida laboral", "bases de cotización"),
+                "aeat-sede" to listOf("datos fiscales", "certificado tributario"),
+                "age-mi-carpeta-ciudadana" to listOf("notificaciones oficiales", "mis expedientes"),
+            ),
+            "en" to mapOf(
+                "age-sepe-sede-directa" to listOf("unemployment benefit", "unemployment benefits"),
+                "tgss-importass" to listOf("employment history", "contribution record"),
+                "aeat-sede" to listOf("tax data", "tax certificate"),
+                "age-mi-carpeta-ciudadana" to listOf("official notifications", "my administrative files"),
+            ),
+            "ca" to mapOf(
+                "age-sepe-sede-directa" to listOf("prestació per desocupació", "subsidi d'atur"),
+                "tgss-importass" to listOf("cotitzacions", "bases de cotització"),
+                "aeat-sede" to listOf("dades fiscals", "certificat tributari"),
+                "age-mi-carpeta-ciudadana" to listOf("notificacions oficials", "els meus expedients"),
+            ),
+            "eu" to mapOf(
+                "age-sepe-sede-directa" to listOf("langabezia prestazioa", "langabezia-sorospena"),
+                "tgss-importass" to listOf("lan-bizitza", "kotizazio-oinarriak"),
+                "aeat-sede" to listOf("zerga datuak", "zerga-ziurtagiria"),
+                "age-mi-carpeta-ciudadana" to listOf("jakinarazpen ofizialak", "nire espedienteak"),
+            ),
+            "gl" to mapOf(
+                "age-sepe-sede-directa" to listOf("prestación por desemprego", "subsidio por desemprego"),
+                "tgss-importass" to listOf("informe da vida laboral", "cotizacións"),
+                "aeat-sede" to listOf("datos fiscais", "certificado de situación censual"),
+                "age-mi-carpeta-ciudadana" to listOf("notificacións oficiais", "os meus expedientes"),
+            ),
+        )
+
+        val examples = wave14Examples.mapValues { (id, terms) ->
+            terms + localeExamples.values.flatMap { it[id].orEmpty() }
+        }
 
         val removed = mapOf(
             "dgt-sede" to listOf("puntos", "multas", "multa", "carnet", "carné", "tráfico", "permiso de conducir"),
