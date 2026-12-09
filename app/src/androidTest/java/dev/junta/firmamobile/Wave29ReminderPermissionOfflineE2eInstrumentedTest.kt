@@ -11,6 +11,7 @@ import android.graphics.Rect
 import android.os.ParcelFileDescriptor
 import android.os.Process
 import android.os.SystemClock
+import android.provider.Settings
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
@@ -25,6 +26,8 @@ import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.emptyPreferences
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SdkSuppress
@@ -35,6 +38,7 @@ import dev.junta.firmamobile.certificate.CertificateReminderReceiver
 import dev.junta.firmamobile.certificate.NoOpCertificateUnlockCache
 import dev.junta.firmamobile.certificate.PreferencesCertificateReferenceStore
 import dev.junta.firmamobile.certificate.certificateReferenceDataStore
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
@@ -55,22 +59,20 @@ class Wave29ReminderPermissionOfflineE2eInstrumentedTest {
     private val context = instrumentation.targetContext
     private val permission = Wave29NotificationPermission(instrumentation)
     private val system = Wave29NotificationSystem(instrumentation, permission)
-    private val reminders = Wave29ReminderPreferences(context)
+    private val reminders = Wave29ReminderPreferences(context, system)
 
     @Test
     fun denialSettingsGrantAndRecreationAtBothFontScales() {
         check(BuildConfig.ALLOW_QA_PROFILES) { "Run only on the offline QA application" }
-        reminders.requireEmptyCatalog()
+        val snapshot = reminders.snapshot()
         val rawScale = permission.shell("settings get system font_scale")
         val originalScale = context.resources.configuration.fontScale
         check(rawScale == "null" || rawScale.toFloatOrNull()?.isFinite() == true)
         val originalPermission = permission.snapshot()
         wave22WithCleanup({ restoreFont(rawScale, originalScale) }) {
-            wave22WithCleanup({ permission.restore(originalPermission) }) {
-                wave22WithCleanup({ reminders.restore() }) {
-                    TestCertificateDependencies.install(unlockCache = NoOpCertificateUnlockCache).use {
-                        for (scale in listOf(1f, 2f)) exercise(scale)
-                    }
+            reminders.withIsolatedState(snapshot, { permission.restore(originalPermission) }) {
+                TestCertificateDependencies.install(unlockCache = NoOpCertificateUnlockCache).use {
+                    for (scale in listOf(1f, 2f)) exercise(scale)
                 }
             }
         }
@@ -171,26 +173,60 @@ class Wave29ReminderPermissionOfflineE2eInstrumentedTest {
         rule.onNode(hasTestTag(tag) and hasAnyAncestor(isDialog()))
 }
 
-private class Wave29ReminderPreferences(private val context: Context) {
+private data class Wave29ReminderSnapshot(
+    val catalog: Preferences,
+    val preferences: Map<String, *>,
+    val channelImportance: Int?,
+)
+
+private class Wave29ReminderPreferences(
+    private val context: Context,
+    private val system: Wave29NotificationSystem,
+) {
     private val preferences = context.getSharedPreferences("certificate_expiry_reminders", Context.MODE_PRIVATE)
-    private val initial = preferences.all
+    private val dataStore = context.certificateReferenceDataStore
     private val notifications = context.getSystemService(NotificationManager::class.java)
     private val channelId = CertificateReminderNotifications.CHANNEL_ID
-    private val initialChannel = notifications.getNotificationChannel(channelId)
 
-    fun requireEmptyCatalog() = runBlocking {
-        val store = PreferencesCertificateReferenceStore(context.certificateReferenceDataStore)
-        check(withTimeout(TIMEOUT) { store.readCatalog().entries.isEmpty() }) {
-            "The QA certificate catalog must be empty; real certificates are never modified"
-        }
-        check(initialChannel?.importance != NotificationManager.IMPORTANCE_NONE) {
-            "The QA reminder channel must not be independently blocked"
+    fun snapshot(): Wave29ReminderSnapshot = runBlocking {
+        // Raw immutable DataStore snapshot preserves legacy keys, IDs, revisions and tombstones.
+        Wave29ReminderSnapshot(
+            withTimeout(TIMEOUT) { dataStore.data.first() },
+            preferences.all.mapValues { (_, value) -> if (value is Set<*>) value.toSet() else value },
+            notifications.getNotificationChannel(channelId)?.importance,
+        )
+    }
+
+    fun withIsolatedState(snapshot: Wave29ReminderSnapshot, restorePermission: () -> Unit, exercise: () -> Unit) {
+        // Keep reminders disabled until channel, permission and original catalog are back.
+        var channelRestored = false
+        var permissionRestored = false
+        wave22WithCleanup({ restoreState(snapshot, channelRestored && permissionRestored) }) {
+            wave22WithCleanup({
+                restorePermission()
+                permissionRestored = true
+            }) {
+                wave22WithCleanup({
+                    restoreChannel(snapshot)
+                    channelRestored = true
+                }) {
+                    reset()
+                    setCatalog(emptyPreferences())
+                    runBlocking {
+                        val store = PreferencesCertificateReferenceStore(dataStore)
+                        check(withTimeout(TIMEOUT) { store.readCatalog().entries.isEmpty() })
+                    }
+                    CertificateReminderNotifications(context).ensureChannel()
+                    system.setChannelBlocked(false)
+                    exercise()
+                }
+            }
         }
     }
 
     fun reset() {
         check(preferences.edit().clear().commit())
-        runBlocking { withTimeout(TIMEOUT) { CertificateExpiryReminders(context).refresh() } }
+        runBlocking { withTimeout(TIMEOUT) { CertificateExpiryReminders(context).refresh(deliver = false) } }
         assertState(false)
     }
 
@@ -208,15 +244,34 @@ private class Wave29ReminderPreferences(private val context: Context) {
         assertFalse(notifications.activeNotifications.any { it.id == CertificateReminderNotifications.NOTIFICATION_ID })
     }
 
-    fun restore() {
-        wave22WithCleanup({
-            if (initialChannel == null) notifications.deleteNotificationChannel(channelId)
-        }) {
-            wave22WithCleanup({ restorePreferences() }) { reset() }
+    private fun setCatalog(snapshot: Preferences) = runBlocking {
+        withTimeout(TIMEOUT) {
+            dataStore.updateData { snapshot }
+            assertEquals(snapshot, dataStore.data.first())
         }
     }
 
-    private fun restorePreferences() {
+    private fun restoreChannel(snapshot: Wave29ReminderSnapshot) {
+        wave22WithCleanup({
+            if (snapshot.channelImportance == null) {
+                notifications.deleteNotificationChannel(channelId)
+            } else {
+                system.setChannelBlocked(snapshot.channelImportance == NotificationManager.IMPORTANCE_NONE)
+            }
+            assertEquals(snapshot.channelImportance, notifications.getNotificationChannel(channelId)?.importance)
+        }) { reset() }
+    }
+
+    private fun restoreState(snapshot: Wave29ReminderSnapshot, reconcile: Boolean) {
+        // Catalog before the ledger: reconciliation must see the original certificate identity.
+        wave22WithCleanup({ restorePreferences(snapshot.preferences) }) { setCatalog(snapshot.catalog) }
+        // An originally absent channel must stay absent; reset already withdrew test alarms.
+        if (reconcile && snapshot.channelImportance != null) {
+            runBlocking { withTimeout(TIMEOUT) { CertificateExpiryReminders(context).refresh(deliver = false) } }
+        }
+    }
+
+    private fun restorePreferences(initial: Map<String, *>) {
         val editor = preferences.edit().clear()
         initial.forEach { (key, value) ->
             when (value) {
@@ -304,17 +359,18 @@ private class Wave29NotificationSystem(
     instrumentation: Instrumentation,
     private val permission: Wave29NotificationPermission,
 ) {
-    private val packageName = instrumentation.targetContext.packageName
+    private val context = instrumentation.targetContext
+    private val packageName = context.packageName
     private val automation = instrumentation.uiAutomation
+    private val notifications = context.getSystemService(NotificationManager::class.java)
 
     fun denyPrompt() {
-        val button = waitForNode("permission controller deny button") { root ->
+        tapWhenReady("permission controller deny button") { root ->
             val owner = root.packageName.toString()
             if (owner.endsWith(".permissioncontroller")) {
                 root.findAccessibilityNodeInfosByViewId("$owner:id/permission_deny_button").singleOrNull()
             } else null
         }
-        tap(button)
         waitFor("permission denial and app foreground") {
             !permission.granted() && automation.rootInActiveWindow?.packageName?.toString() == packageName
         }
@@ -322,70 +378,110 @@ private class Wave29NotificationSystem(
     }
 
     fun grantInSettings() {
-        val button = waitForNode("Settings notification master switch") { root ->
-            if (root.packageName.toString() != "com.android.settings") null
-            else notificationSwitch(root)
-        }
-        tap(button)
+        tapWhenReady("Settings notification master switch") { root -> notificationSwitch(root, false) }
         waitFor("notification permission granted from Android Settings") { permission.granted() }
         // Shell input crosses the Settings/app UID boundary; Espresso back is not used.
         permission.shell("input keyevent KEYCODE_BACK")
-        waitFor("return to MainActivity") {
-            automation.rootInActiveWindow?.packageName?.toString() == packageName
+        assertAppStaysForeground()
+    }
+
+    fun setChannelBlocked(blocked: Boolean) {
+        val channelId = CertificateReminderNotifications.CHANNEL_ID
+        fun isBlocked() = checkNotNull(notifications.getNotificationChannel(channelId)).importance ==
+            NotificationManager.IMPORTANCE_NONE
+        if (isBlocked() == blocked) return
+        // Channel controls are unavailable while the app-wide permission is denied.
+        // The outer cleanup restores the original permission and flags after the channel.
+        if (!permission.granted()) permission.restore(permission.snapshot().copy(granted = true))
+        val intent = Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+            .putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+            .putExtra(Settings.EXTRA_CHANNEL_ID, channelId)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val channelName = checkNotNull(notifications.getNotificationChannel(channelId)).name.toString()
+        context.startActivity(intent)
+        try {
+            tapWhenReady("Settings reminder channel master switch") { root ->
+                if (root.findAccessibilityNodeInfosByText(channelName).any { it.text?.toString() == channelName }) {
+                    notificationSwitch(root, blocked)
+                } else null
+            }
+            waitFor("reminder channel blocked=$blocked") { isBlocked() == blocked }
+        } finally {
+            if (automation.rootInActiveWindow?.packageName?.toString() == SETTINGS_PACKAGE) {
+                permission.shell("input keyevent KEYCODE_BACK")
+            }
         }
     }
 
-    private fun notificationSwitch(root: AccessibilityNodeInfo): AccessibilityNodeInfo? {
-        // SettingsLib may expose the whole MainSwitchBar instead of its nested switch.
-        val bar = root.findAccessibilityNodeInfosByViewId("com.android.settings:id/settingslib_main_switch_bar")
-            .singleOrNull()?.takeIf { it.isVisibleToUser && it.isEnabled }
-        return bar ?: listOf(
-            "android:id/switch_widget",
-            "com.android.settings:id/switch_widget",
-            "com.android.settings:id/switchWidget",
-        ).asSequence()
-            .flatMap { root.findAccessibilityNodeInfosByViewId(it).asSequence() }
+    private fun notificationSwitch(root: AccessibilityNodeInfo, checked: Boolean): AccessibilityNodeInfo? {
+        if (root.packageName.toString() != SETTINGS_PACKAGE) return null
+        // Only the Settings/SettingsLib main switch bar, never an unrelated preference row.
+        val bar = listOf("main_switch_bar", "settingslib_main_switch_bar", "switch_bar")
+            .flatMap { root.findAccessibilityNodeInfosByViewId("$SETTINGS_PACKAGE:id/$it") }
+            .filter { it.isVisibleToUser && it.isEnabled }
+            .distinct()
+            .singleOrNull() ?: return null
+        val switches = listOf("android:id/switch_widget", "$SETTINGS_PACKAGE:id/switch_widget")
+            .flatMap { bar.findAccessibilityNodeInfosByViewId(it) }
             .filter { it.isVisibleToUser && it.isEnabled && it.isCheckable }
-            .firstOrNull { !it.isChecked }
+            .distinct()
+        val state = switches.singleOrNull() ?: bar.takeIf { it.isCheckable } ?: return null
+        if (state.isChecked != checked) return null
+        return when {
+            state.isClickable -> state
+            bar.isClickable -> bar
+            else -> null
+        }
     }
 
     fun assertAppStaysForeground() {
-        val deadline = SystemClock.elapsedRealtime() + QUIET_MILLIS
-        while (SystemClock.elapsedRealtime() < deadline) {
-            assertEquals(
-                "Unexpected implicit permission relaunch", packageName,
-                automation.rootInActiveWindow?.packageName?.toString(),
-            )
-            SystemClock.sleep(POLL_MILLIS)
+        var since: Long? = null
+        var seenApp = false
+        waitFor("stable app foreground without implicit permission relaunch") {
+            val owner = automation.rootInActiveWindow?.packageName?.toString()
+            val now = SystemClock.elapsedRealtime()
+            if (owner == packageName) {
+                seenApp = true
+                val start = since ?: now.also { since = it }
+                now - start >= QUIET_MILLIS
+            } else {
+                if (seenApp && owner != null) {
+                    assertEquals("Unexpected implicit permission relaunch", packageName, owner)
+                }
+                since = null
+                false
+            }
         }
-    }
-
-    private fun waitForNode(
-        description: String,
-        select: (AccessibilityNodeInfo) -> AccessibilityNodeInfo?,
-    ): AccessibilityNodeInfo {
-        var result: AccessibilityNodeInfo? = null
-        waitFor(description) {
-            result = automation.rootInActiveWindow?.let(select)
-            result != null
-        }
-        return checkNotNull(result)
     }
 
     private fun waitFor(description: String, ready: () -> Boolean) {
         val deadline = SystemClock.elapsedRealtime() + TIMEOUT
-        while (!ready() && SystemClock.elapsedRealtime() < deadline) SystemClock.sleep(POLL_MILLIS)
-        assertTrue("Timed out: $description", ready())
+        do {
+            if (ready()) return
+            SystemClock.sleep(POLL_MILLIS)
+        } while (SystemClock.elapsedRealtime() < deadline)
+        error("Timed out: $description")
     }
 
-    private fun tap(node: AccessibilityNodeInfo) {
-        val bounds = Rect()
-        node.getBoundsInScreen(bounds)
-        check(!bounds.isEmpty)
-        permission.shell("input tap ${bounds.centerX()} ${bounds.centerY()}")
+    private fun AccessibilityNodeInfo.isReadyToTap() = isVisibleToUser && isEnabled && isClickable
+
+    private fun tapWhenReady(description: String, select: (AccessibilityNodeInfo) -> AccessibilityNodeInfo?) {
+        waitFor(description) {
+            val initial = automation.rootInActiveWindow?.let(select) ?: return@waitFor false
+            if (!initial.isReadyToTap()) return@waitFor false
+            // Read the current window again; an old node may move during Settings layout.
+            val fresh = automation.rootInActiveWindow?.let(select) ?: return@waitFor false
+            if (!fresh.isReadyToTap()) return@waitFor false
+            val bounds = Rect()
+            fresh.getBoundsInScreen(bounds)
+            if (bounds.isEmpty) return@waitFor false
+            permission.shell("input tap ${bounds.centerX()} ${bounds.centerY()}")
+            true
+        }
     }
 }
 
+private const val SETTINGS_PACKAGE = "com.android.settings"
 private const val TIMEOUT = 25_000L
 private const val QUIET_MILLIS = 800L
 private const val POLL_MILLIS = 100L
