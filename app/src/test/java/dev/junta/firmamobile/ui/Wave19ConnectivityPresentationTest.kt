@@ -2,6 +2,7 @@ package dev.junta.firmamobile.ui
 
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -9,6 +10,8 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import dev.junta.firmamobile.R
 import dev.junta.firmamobile.network.ConnectivityDiagnosticResult
@@ -65,7 +68,7 @@ class Wave19ConnectivityPresentationTest {
 
 @RunWith(RobolectricTestRunner::class)
 @ConscryptMode(ConscryptMode.Mode.OFF)
-@GraphicsMode(GraphicsMode.Mode.LEGACY)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
 @SQLiteMode(SQLiteMode.Mode.LEGACY)
 @Config(qualifiers = "en-rUS-w320dp-h568dp-mdpi")
 class Wave19ConnectivityPresentationComposeTest {
@@ -95,11 +98,17 @@ class Wave19ConnectivityPresentationComposeTest {
         }
         val dns = text(R.string.wave19_connectivity_phase_dns, "DNS")
         rule.onNodeWithText(text(R.string.wave19_connectivity_dns_advice)).performScrollTo().assertIsDisplayed()
+        assertTextFits(text(R.string.wave19_connectivity_dns_advice))
+        assertTextFits(text(R.string.wave19_connectivity_show))
         rule.onNodeWithText(dns).assertDoesNotExist()
         rule.onNodeWithText(text(R.string.wave19_connectivity_show)).performScrollTo().performClick()
         rule.onNodeWithText(dns).performScrollTo().assertIsDisplayed()
         rule.onNodeWithText(text(R.string.connectivity_fail, 7)).performScrollTo().assertIsDisplayed()
         assertEquals(2, rule.onAllNodesWithText(text(R.string.wave19_connectivity_not_checked)).fetchSemanticsNodes().size)
+        assertTextFits(dns)
+        assertTextFits(text(R.string.connectivity_fail, 7))
+        assertTextFits(text(R.string.wave19_connectivity_not_checked), count = 2)
+        assertTextFits(text(R.string.wave19_connectivity_hide))
         rule.onNodeWithText(text(R.string.connectivity_pending)).assertDoesNotExist()
         rule.onNodeWithText(text(R.string.wave19_connectivity_hide)).performScrollTo().performClick()
         rule.onNodeWithText(dns).assertDoesNotExist()
@@ -107,15 +116,40 @@ class Wave19ConnectivityPresentationComposeTest {
         rule.onNodeWithText(text(R.string.connectivity_again)).assertIsNotEnabled()
         rule.onNodeWithText(text(R.string.wave19_connectivity_show)).performScrollTo().performClick()
         assertEquals(3, rule.onAllNodesWithText(text(R.string.connectivity_pending)).fetchSemanticsNodes().size)
+        assertTextFits(text(R.string.connectivity_pending), count = 3)
         gate.complete(Unit)
         val reachable = text(R.string.connectivity_reachable)
         assertTrue(reachable.contains("does not confirm"))
         rule.onNodeWithText(reachable).performScrollTo().assertIsDisplayed()
         rule.onNodeWithText(text(R.string.connectivity_pending)).assertDoesNotExist()
         assertEquals(3, rule.onAllNodesWithText(text(R.string.connectivity_pass, 8)).fetchSemanticsNodes().size)
+        assertTextFits(reachable)
+        assertTextFits(text(R.string.connectivity_pass, 8), count = 3)
         rule.onNodeWithText(text(R.string.connectivity_scope)).performScrollTo().assertIsDisplayed()
+        assertTextFits(text(R.string.connectivity_scope))
+        assertTextFits(text(R.string.connectivity_diagnose), scroll = false)
+        assertTextFits(text(R.string.connectivity_again), scroll = false)
+        assertTextFits(text(R.string.connectivity_close), scroll = false)
         rule.onNodeWithText(text(R.string.connectivity_close)).assertIsDisplayed()
         rule.runOnIdle { assertEquals(2, calls) }
+    }
+
+    private fun assertTextFits(label: String, count: Int = 1, scroll: Boolean = true) {
+        val nodes = rule.onAllNodesWithText(label, useUnmergedTree = true)
+        assertEquals(label, count, nodes.fetchSemanticsNodes().size)
+        repeat(count) { index ->
+            val node = nodes[index]
+            if (scroll) node.performScrollTo()
+            node.assertIsDisplayed()
+            val results = mutableListOf<TextLayoutResult>()
+            node.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(results) }
+            assertTrue("No text layout: $label", results.isNotEmpty())
+            results.forEach { layout ->
+                assertTrue("Clipped: $label", !layout.hasVisualOverflow)
+                assertTrue("No lines: $label", layout.lineCount > 0)
+                assertEquals(label, label.length, layout.getLineEnd(layout.lineCount - 1))
+            }
+        }
     }
 
     private fun text(id: Int, vararg args: Any): String =
