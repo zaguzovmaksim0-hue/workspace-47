@@ -96,21 +96,55 @@ internal val certificateHelpOrder = listOf(
     CertificateUiError.INVALID_PASSWORD, CertificateUiError.INVALID_PKCS12_FILE, CertificateUiError.CERTIFICATE_EXPIRED,
 ).let { common -> common + CertificateUiError.entries.filterNot { it in common } }
 
-internal data class CertificateHelpEntry(val error: CertificateUiError, val title: String, val guidance: String)
+// Search aliases are available in all five bundled languages, independently of the current UI locale.
+private const val FNMT_HELP = "FNMT Fábrica Nacional de Moneda y Timbre"
+private const val PKCS12_HELP = "PKCS12 PKCS#12 p12 pfx"
+private const val MAX_CERTIFICATE_HELP_QUERY_LENGTH = 256
+private val certificateHelpKeywords = mapOf(
+    CertificateUiError.PASSWORD_INVALID_OR_FILE to "$FNMT_HELP $PKCS12_HELP",
+    CertificateUiError.INVALID_PASSWORD to "$FNMT_HELP $PKCS12_HELP",
+    CertificateUiError.INVALID_PKCS12_FILE to "$FNMT_HELP $PKCS12_HELP",
+    CertificateUiError.UNSUPPORTED_PKCS12_ENCRYPTION to "$FNMT_HELP $PKCS12_HELP",
+    CertificateUiError.PRIVATE_KEY_MISSING to "$FNMT_HELP $PKCS12_HELP",
+    CertificateUiError.KEY_CERTIFICATE_MISMATCH to "$FNMT_HELP $PKCS12_HELP",
+    CertificateUiError.CERTIFICATE_EXPIRED to
+        "$FNMT_HELP renovar renewal renew renovació berritu berritzea",
+    CertificateUiError.CERTIFICATE_NOT_SELECTED to
+        "$FNMT_HELP $PKCS12_HELP Android descargar download descarregar deskargatu",
+    CertificateUiError.DOCUMENT_UNAVAILABLE to
+        "Android descargar download descarregar deskargatu",
+)
+
+internal data class CertificateHelpEntry(
+    val error: CertificateUiError,
+    val title: String,
+    val guidance: String,
+    val keywords: String = certificateHelpKeywords[error].orEmpty(),
+)
 
 private val certificateHelpMarks = Regex("\\p{M}+")
+private val certificateHelpSeparators = Regex("[^\\p{L}\\p{N}]+")
 
 internal fun normalizeCertificateHelpSearch(value: String): String =
     Normalizer.normalize(value.lowercase(Locale.ROOT), Normalizer.Form.NFD)
         .replace(certificateHelpMarks, "").trim()
 
-internal fun filterCertificateHelp(entries: List<CertificateHelpEntry>, query: String): List<CertificateHelpEntry> {
-    val needle = normalizeCertificateHelpSearch(query)
-    return if (needle.isEmpty()) entries else entries.filter { entry ->
-        normalizeCertificateHelpSearch(entry.title).contains(needle) ||
-            normalizeCertificateHelpSearch(entry.guidance).contains(needle)
-    }
+private fun CertificateHelpEntry.matchesTokens(tokens: Set<String>): Boolean {
+    val fields = listOf(title, guidance, keywords).map(::normalizeCertificateHelpSearch)
+    return tokens.all { token -> fields.any { field -> field.contains(token) } }
 }
+
+internal fun filterCertificateHelp(entries: List<CertificateHelpEntry>, query: String): List<CertificateHelpEntry> =
+    when {
+        query.isBlank() -> entries
+        // Reject rather than truncate: ignoring trailing tokens would make ordering significant.
+        query.length > MAX_CERTIFICATE_HELP_QUERY_LENGTH -> emptyList()
+        else -> {
+            val tokens = normalizeCertificateHelpSearch(query).split(certificateHelpSeparators)
+                .filter(String::isNotEmpty).toSet()
+            if (tokens.isEmpty()) entries else entries.filter { it.matchesTokens(tokens) }
+        }
+    }
 
 @Composable
 internal fun ColumnScope.certificateHelpList() {
