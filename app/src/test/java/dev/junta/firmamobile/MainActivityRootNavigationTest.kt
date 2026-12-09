@@ -9,6 +9,7 @@ import android.webkit.WebView
 import androidx.activity.ComponentDialog
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasTestTag
@@ -20,6 +21,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.test.core.app.ActivityScenario
@@ -207,10 +209,18 @@ class MainActivityRootNavigationTest {
         val portalName = "Punto de Acceso General / Registro Electrónico General"
         val addDescription = context.getString(R.string.catalog_favorite_add_description, portalName)
         val removeDescription = context.getString(R.string.catalog_favorite_remove_description, portalName)
-        val star = rule.onNodeWithTag("catalog-favorite-$id")
+        val starTag = "catalog-favorite-$id"
+        val list = rule.onNodeWithTag("catalog-list")
+        list.performScrollToNode(hasTestTag(starTag))
+        val star = rule.onNodeWithTag(starTag).assertIsDisplayed().assertHasClickAction()
         assertTrue(star.fetchSemanticsNode().config[SemanticsProperties.ContentDescription].contains(addDescription))
-        star.performScrollTo().assertIsDisplayed().performClick()
+        // Exercise the actual button action through the Activity/VM/store, independently of
+        // Robolectric's coordinate hit testing after lazy-list scroll. CatalogSimplicityTest
+        // separately checks the physical tap on this search result.
+        star.performSemanticsAction(SemanticsActions.OnClick)
         rule.waitUntil(20_000) { PortalId(id) in checkNotNull(persistedCatalog.value).favoritePortalIds }
+        assertTrue(checkNotNull(persistedCatalog.value).recentPortalIds.isEmpty())
+        list.assertIsDisplayed()
         rule.waitUntil(20_000) {
             star.fetchSemanticsNode().config[SemanticsProperties.ContentDescription].contains(removeDescription)
         }
