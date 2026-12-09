@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="browser_popup_confirmation_title">Open a new window?</string>
-    <string name="browser_popup_confirmation_message">This page requests another window without a direct tap. The destination is not confirmed yet. If you allow it, a separate window opens without inheriting this page’s permissions. Opening it does not authorize use of your certificate.</string>
+    <string name="browser_popup_confirmation_message">This page wants to open another window, even though you did not tap to open it.\n\nWe do not yet know which page will open.\n\nThe new window will open separately. Permissions for this page will not apply to the new one. Opening it does not give permission to use your certificate.</string>
     <string name="browser_popup_confirmation_open">Open window</string>
     <string name="browser_popup_confirmation_cancel">Cancel</string>
 </resources>
