@@ -24,10 +24,12 @@ import java.time.Clock
 import java.time.Instant
 import java.time.ZoneId
 import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.ConscryptMode
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.annotation.SQLiteMode
@@ -190,7 +192,10 @@ class CertificateExpirationNoticeTest {
         rule.runOnIdle { snapshot = snapshot.copy(now = now.plusNanos(1)) }
         rule.onNodeWithTag("certificate-expiration-notice").assertTextContains("Tu certificado ha caducado")
         rule.onNodeWithContentDescription("Certificado caducado", substring = true).assertExists()
-        rule.onNodeWithContentDescription("18/10/2026 12:00:00 Z", substring = true).assertExists()
+        val locale = effectiveHomeLocale(RuntimeEnvironment.getApplication().resources.configuration)
+        val spokenDate = DateTimeFormatter.ofPattern("d MMM uuuu HH:mm:ss XXX", locale)
+            .withZone(snapshot.zone).format(summary.validUntil)
+        rule.onNodeWithContentDescription(spokenDate, substring = true).assertExists()
         rule.runOnIdle { snapshot = snapshot.copy(now = now.minusNanos(1)) }
         rule.onNodeWithTag("certificate-expiration-notice").assertTextContains("Tu certificado caduca hoy")
         rule.onNodeWithContentDescription("Certificado próximo a caducar", substring = true).assertExists()

@@ -42,6 +42,8 @@ import dev.junta.firmamobile.ui.FirmaValidityDisplay
 import dev.junta.firmamobile.ui.LocalSavedCertificates
 import dev.junta.firmamobile.ui.SavedCertificatesActions
 import dev.junta.firmamobile.ui.SavedCertificatesUiState
+import dev.junta.firmamobile.ui.effectiveHomeLocale
+import dev.junta.firmamobile.ui.homeExpiryDate
 import dev.junta.firmamobile.ui.savedCertificatesSection
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import java.time.Instant
@@ -155,7 +157,9 @@ class Wave15PasswordAndCertCardsInstrumentedTest {
         }) { activity ->
             val days = activity.resources.getQuantityString(R.plurals.certificate_validity_days_left, 7, 7)
             val count = rule.onNodeWithText(days, useUnmergedTree = true)
-            val date = rule.onNodeWithText("15.12.2026", useUnmergedTree = true)
+            val locale = effectiveHomeLocale(activity.resources.configuration)
+            val expectedDate = homeExpiryDate(summary.validUntil, clock.zone, locale)
+            val date = rule.onNodeWithText(expectedDate, useUnmergedTree = true)
             count.assertExists()
             date.assertExists()
             assertTrue(date.getUnclippedBoundsInRoot().top >= count.getUnclippedBoundsInRoot().bottom)

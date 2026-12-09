@@ -27,8 +27,8 @@ import dev.junta.firmamobile.testing.createComposeRule
 import dev.junta.firmamobile.ui.theme.JuntaFirmaTheme
 import java.time.Instant
 import java.time.ZoneOffset
-import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
+import java.util.Locale
 import kotlin.random.Random
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -50,7 +50,9 @@ import org.robolectric.annotation.SQLiteMode
 class Wave14CertificateCardDisplayTest {
     @get:Rule val rule = createComposeRule()
     private val clock = CertificateClockSnapshot(Instant.parse("2026-12-08T12:00:00Z"), ZoneOffset.UTC)
-    private val printedDate = DateTimeFormatter.ofPattern("d MMM uuuu", java.util.Locale.forLanguageTag("es-ES")).withZone(clock.zone)
+    private val locale = effectiveHomeLocale(listOf(Locale.forLanguageTag("es-ES")))
+
+    private fun printedDate(instant: Instant) = homeExpiryDate(instant, clock.zone, locale)
 
     @Test fun wideReaderShowsOnlyTheTrueCountFromTheVeryFirstFrame() {
         rule.mainClock.autoAdvance = false
@@ -60,7 +62,7 @@ class Wave14CertificateCardDisplayTest {
         repeat(3) {
             rule.onAllNodesWithText("1095", useUnmergedTree = true).assertCountEquals(1)
             rule.onAllNodesWithText("0", useUnmergedTree = true).assertCountEquals(0)
-            rule.onNodeWithText(printedDate.format(certificate.validUntil), useUnmergedTree = true).assertExists()
+            rule.onNodeWithText(printedDate(certificate.validUntil), useUnmergedTree = true).assertExists()
             rule.mainClock.advanceTimeBy(96)
         }
     }
@@ -81,7 +83,7 @@ class Wave14CertificateCardDisplayTest {
             val days = sample.coerceAtLeast(0)
             val label = resources.getQuantityString(R.plurals.certificate_validity_days_left, days, days)
             val count = rule.onNodeWithText(label, useUnmergedTree = true).getUnclippedBoundsInRoot()
-            val date = rule.onNodeWithText(printedDate.format(summary(sample).validUntil), useUnmergedTree = true)
+            val date = rule.onNodeWithText(printedDate(summary(sample).validUntil), useUnmergedTree = true)
                 .getUnclippedBoundsInRoot()
             assertTrue("Date overlaps the count at offset $sample", date.top >= count.bottom)
             assertTrue("Invisible expiry at offset $sample", date.right > date.left && date.bottom > date.top)

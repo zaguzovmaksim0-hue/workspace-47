@@ -13,6 +13,7 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 private val HomeLanguages = setOf("es", "en", "ca", "eu", "gl")
+private val MonthTrailingPunctuation = Regex("""(?<=\p{L})\p{P}+(?= )""")
 
 internal fun effectiveHomeLocale(locales: List<Locale>): Locale =
     locales.firstOrNull { it.language in HomeLanguages } ?: Locale.forLanguageTag("es-ES")
@@ -24,10 +25,11 @@ internal fun effectiveHomeLocale(configuration: Configuration): Locale {
 
 internal fun homeExpiryDate(instant: Instant, zone: ZoneId, locale: Locale): String =
     DateTimeFormatter.ofPattern("d MMM uuuu", locale).withZone(zone).format(instant)
+        .replace(MonthTrailingPunctuation, "")
 
 internal fun homeMonthLabel(instant: Instant, zone: ZoneId, locale: Locale): String =
     DateTimeFormatter.ofPattern("LLL yy", locale).withZone(zone).format(instant)
-        .replace(".", "").lowercase(locale)
+        .replace(MonthTrailingPunctuation, "").lowercase(locale)
 
 internal class HomeLocalePresentation(val locale: Locale, private val context: Context) {
     fun text(id: Int, vararg args: Any): String = context.getString(id, *args)

@@ -837,7 +837,8 @@ private fun HomeFooter(state: CertificateUiState, onLegalInformation: () -> Unit
                     text = "v$version",
                     color = JuntaMutedInk,
                     style = firmaMono(13.sp),
-                    modifier = Modifier.testTag("home-version").clearAndSetSemantics { text = AnnotatedString(versionSpoken) },
+                    modifier = Modifier.testTag("home-version")
+                        .clearAndSetSemantics { text = AnnotatedString(versionSpoken) },
                 )
             }
         }
