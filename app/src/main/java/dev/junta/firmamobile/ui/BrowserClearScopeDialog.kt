@@ -3,7 +3,9 @@ package dev.junta.firmamobile.ui
 import android.content.res.Configuration
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -20,6 +22,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
@@ -29,6 +32,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import dev.junta.firmamobile.R
@@ -187,7 +191,16 @@ private fun ClearScopeAction(
             .testTag(if (isConfirm) "browser-clear-scope-confirm" else "browser-clear-scope-cancel"),
         enabled = enabled,
         onClick = onClick,
-    ) { Text(stringResource(label)) }
+        contentPadding = PaddingValues(horizontal = 12.dp),
+    ) {
+        // Size the clickable surface itself, not just Material's outer touch-target reservation.
+        Box(
+            modifier = Modifier.heightIn(min = 48.dp).padding(vertical = 8.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(stringResource(label), textAlign = TextAlign.Center)
+        }
+    }
 }
 
 @Composable

@@ -75,6 +75,7 @@ class Wave29LegalReaderAccessibilityInstrumentedTest {
         val title = context.getString(R.string.legal_privacy)
         val asset = "legal/privacy.txt"
         ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
+            awaitActivityFontScale(scenario, 2f)
             val visible = mutableStateOf(true)
             scenario.onActivity { activity ->
                 activity.setContent {
@@ -124,6 +125,7 @@ class Wave29LegalReaderAccessibilityInstrumentedTest {
             dependencyDocuments.filterNot { it == longest }.shuffled(Random(2903)).take(5)
         for (width in listOf<Dp?>(null, 320.dp)) {
             ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
+                awaitActivityFontScale(scenario, fontScale)
                 val visible = mutableStateOf(true)
                 scenario.onActivity { activity ->
                     activity.setContent {
@@ -188,9 +190,16 @@ class Wave29LegalReaderAccessibilityInstrumentedTest {
         heading.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(results) }
         assertEquals(1, results.size)
         val layout = results.single()
-        assertFalse("Document title visually overflows: $expected", layout.hasVisualOverflow)
+        // On API 36 fractional glyph metrics can set hasVisualOverflow despite complete lines.
+        // Assert actual coverage and bounds, including ellipsis and vertical clipping.
+        for (line in 0 until layout.lineCount) {
+            assertFalse("Ellipsized text: $expected", layout.isLineEllipsized(line))
+            assertTrue("Clipped left: $expected", layout.getLineLeft(line) >= -1f)
+            assertTrue("Clipped right: $expected", layout.getLineRight(line) <= layout.size.width + 1f)
+            assertTrue("Clipped top: $expected", layout.getLineTop(line) >= -1f)
+            assertTrue("Clipped bottom: $expected", layout.getLineBottom(line) <= layout.size.height + 1f)
+        }
         assertEquals(expected.length, layout.getLineEnd(layout.lineCount - 1))
-        assertTrue((0 until layout.lineCount).none { layout.isLineEllipsized(it) })
         if (expectMoreThanTwoLines) assertTrue("Expected a genuinely long heading", layout.lineCount > 2)
     }
 
@@ -251,21 +260,37 @@ class Wave29LegalReaderAccessibilityInstrumentedTest {
     }
 
     private fun withSystemFontScale(scale: Float, block: () -> Unit) {
-        val originalRaw = shell("settings get system font_scale")
+        val originalRaw = shell("settings --user current get system font_scale")
         val original = originalRaw.trim()
         check(original == "null" || original.toFloatOrNull()?.let { it.isFinite() && it > 0f } == true)
-        val originalScale = context.resources.configuration.fontScale
+        val originalScale = original.toFloatOrNull() ?: 1f
         try {
-            shell("settings put system font_scale $scale")
-            assertEquals(scale, shell("settings get system font_scale").trim().toFloat(), 0f)
-            rule.waitUntil(TIMEOUT) { context.resources.configuration.fontScale == scale }
+            shell("settings --user current put system font_scale $scale")
+            assertEquals(scale, shell("settings --user current get system font_scale").trim().toFloat(), 0f)
+            // The inactive application context can retain an old configuration on API 36.
+            // Each launched activity waits for its real native scale before composing.
             block()
         } finally {
-            val restore = if (original == "null") "settings delete system font_scale"
-            else "settings put system font_scale $original"
+            val restore = if (original == "null") "settings --user current delete system font_scale"
+            else "settings --user current put system font_scale $original"
             shell(restore)
-            assertEquals("Raw font_scale restoration failed", originalRaw, shell("settings get system font_scale"))
-            rule.waitUntil(TIMEOUT) { context.resources.configuration.fontScale == originalScale }
+            assertEquals(
+                "Raw font_scale restoration failed", originalRaw,
+                shell("settings --user current get system font_scale"),
+            )
+            ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
+                awaitActivityFontScale(scenario, originalScale)
+            }
+        }
+    }
+
+    private fun awaitActivityFontScale(scenario: ActivityScenario<ComponentActivity>, scale: Float) {
+        rule.waitUntil(TIMEOUT) {
+            var ready = false
+            scenario.onActivity { activity ->
+                ready = activity.resources.configuration.fontScale == scale
+            }
+            ready
         }
     }
 

@@ -87,7 +87,13 @@ internal fun AccessibleConsentDialog(
     // Short wide windows need scrolling review content, not taller stacked actions.
     val scrollHeading = compact || LocalConfiguration.current.screenHeightDp <= SHORT_CONSENT_HEIGHT_DP
     val headingContent: @Composable () -> Unit = {
-        Box(Modifier.semantics { heading() }) { title() }
+        val headingModifier = if (scrollHeading) Modifier.fillMaxWidth() else Modifier
+        Box(headingModifier.semantics { heading() }) { title() }
+    }
+    val reviewModifier = when {
+        compact -> Modifier.fillMaxWidth()
+        scrollHeading -> bodyModifier.fillMaxWidth()
+        else -> bodyModifier
     }
     AlertDialog(
         onDismissRequest = onDismissRequest,
@@ -100,8 +106,7 @@ internal fun AccessibleConsentDialog(
         title = if (scrollHeading) null else headingContent,
         text = {
             Column(
-                (if (compact) Modifier.fillMaxWidth() else bodyModifier)
-                    .verticalScroll(rememberScrollState()),
+                reviewModifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 if (scrollHeading) {

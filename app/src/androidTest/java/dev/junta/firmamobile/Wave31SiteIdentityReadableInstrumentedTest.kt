@@ -114,12 +114,16 @@ class Wave31SiteIdentityReadableInstrumentedTest {
                     try {
                         restore {
                             shell("wm size ${originalSize ?: "reset"}")
-                            assertEquals(originalSize, overrideValue("wm size", "Override size", Regex("[0-9]+x[0-9]+")))
+                            assertEquals(
+                                originalSize, overrideValue("wm size", "Override size", Regex("[0-9]+x[0-9]+")),
+                            )
                         }
                     } finally {
                         restore {
                             shell("wm density ${originalDensity ?: "reset"}")
-                            assertEquals(originalDensity, overrideValue("wm density", "Override density", Regex("[0-9]+")))
+                            assertEquals(
+                                originalDensity, overrideValue("wm density", "Override density", Regex("[0-9]+")),
+                            )
                         }
                     }
                 }
@@ -276,7 +280,15 @@ class Wave31SiteIdentityReadableInstrumentedTest {
         }
         val layout = layouts.single()
         assertEquals(expected, layout.layoutInput.text.text)
-        assertFalse("Clipped text: $expected", layout.hasVisualOverflow)
+        // On API 36 fractional glyph metrics can set hasVisualOverflow despite complete lines.
+        // Assert actual coverage and bounds, including ellipsis and vertical clipping.
+        for (line in 0 until layout.lineCount) {
+            assertFalse("Ellipsized text: $expected", layout.isLineEllipsized(line))
+            assertTrue("Clipped left: $expected", layout.getLineLeft(line) >= -1f)
+            assertTrue("Clipped right: $expected", layout.getLineRight(line) <= layout.size.width + 1f)
+            assertTrue("Clipped top: $expected", layout.getLineTop(line) >= -1f)
+            assertTrue("Clipped bottom: $expected", layout.getLineBottom(line) <= layout.size.height + 1f)
+        }
         assertEquals(expected.length, layout.getLineEnd(layout.lineCount - 1))
         if (mustWrap) assertTrue("Expected more than two lines: $expected", layout.lineCount > 2)
     }

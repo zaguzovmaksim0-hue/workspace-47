@@ -4,10 +4,13 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -21,6 +24,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -28,8 +32,10 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import dev.junta.firmamobile.R
 import dev.junta.firmamobile.ui.theme.JuntaPaperElevated
@@ -58,7 +64,12 @@ internal fun BrowserSiteInformationDialog(
             Icon(painterResource(R.drawable.ic_ui_shield), contentDescription = null, tint = JuntaTeal)
         },
         title = {
-            Text(stringResource(R.string.browser_site_information), style = MaterialTheme.typography.titleLarge)
+            Text(
+                stringResource(R.string.browser_site_information),
+                modifier = Modifier.fillMaxWidth().semantics { heading() },
+                style = MaterialTheme.typography.titleLarge,
+                textAlign = TextAlign.Center,
+            )
         },
         text = {
             Column(
@@ -72,10 +83,9 @@ internal fun BrowserSiteInformationDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss, modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)
-                .testTag("browser-site-information-close")) {
-                Text(stringResource(R.string.close))
-            }
+            SiteInfoAction(
+                stringResource(R.string.close), "browser-site-information-close", onDismiss,
+            )
         },
     )
 }
@@ -118,12 +128,8 @@ private fun PortalHostCopyButton(
     val context = LocalContext.current
     val label = stringResource(R.string.wave12_portal_info_copy)
     Column(modifier) {
-        TextButton(
-            onClick = { onCopyResult(copyHost(context, host, label)) },
-            modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)
-                .testTag("browser-site-information-copy"),
-        ) {
-            Text(label)
+        SiteInfoAction(label, "browser-site-information-copy") {
+            onCopyResult(copyHost(context, host, label))
         }
         Text(
             text = feedback.message?.let { feedback.displayText(stringResource(it)) }.orEmpty(),
@@ -132,6 +138,22 @@ private fun PortalHostCopyButton(
             modifier = Modifier.fillMaxWidth().testTag("browser-site-information-copy-feedback")
                 .semantics { liveRegion = LiveRegionMode.Polite },
         )
+    }
+}
+
+@Composable
+private fun SiteInfoAction(label: String, tag: String, onClick: () -> Unit) {
+    TextButton(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth().sizeIn(minWidth = 48.dp, minHeight = 48.dp).testTag(tag),
+        contentPadding = PaddingValues(horizontal = 12.dp),
+    ) {
+        Box(
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(vertical = 8.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(label, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
+        }
     }
 }
 

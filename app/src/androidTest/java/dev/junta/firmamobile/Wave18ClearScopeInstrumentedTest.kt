@@ -11,11 +11,12 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.doubleClick
-import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasTestTag
@@ -26,7 +27,6 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.height
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SdkSuppress
@@ -205,9 +205,9 @@ class Wave18ClearScopeInstrumentedTest {
                 target.performScrollTo().assertIsDisplayed().assertTextEquals(expected)
                 consequence.performScrollTo().assertIsDisplayed().assertTextEquals(activity.getString(mode.copy))
                 cancel.performScrollTo().assertIsDisplayed()
-                assertTrue(cancel.getUnclippedBoundsInRoot().height >= 48.dp)
+                cancel.assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp)
                 confirm.performScrollTo().assertIsDisplayed()
-                assertTrue(confirm.getUnclippedBoundsInRoot().height >= 48.dp)
+                confirm.assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp)
                 InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
                 rule.onNodeWithTag("browser-clear-scope-dialog").assertDoesNotExist()
                 rule.runOnIdle { assertEquals("cancel:$mode", events.last()) }
