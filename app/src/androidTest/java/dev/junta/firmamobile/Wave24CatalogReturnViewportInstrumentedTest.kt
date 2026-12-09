@@ -1,6 +1,22 @@
 package dev.junta.firmamobile
 
+import android.view.ViewGroup
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.items
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -9,10 +25,21 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
+import dev.junta.firmamobile.catalog.CatalogLocationState
+import dev.junta.firmamobile.catalog.CatalogUserMessage
+import dev.junta.firmamobile.catalog.CatalogViewportEffect
+import dev.junta.firmamobile.catalog.CatalogViewportState
+import dev.junta.firmamobile.catalog.PortalCatalogFilter
+import dev.junta.firmamobile.catalog.PortalCatalogRegionScope
+import dev.junta.firmamobile.catalog.PortalCatalogScreen
+import dev.junta.firmamobile.catalog.PortalCatalogSection
+import dev.junta.firmamobile.catalog.PortalCatalogSectionKind
+import dev.junta.firmamobile.catalog.PortalCatalogUiState
 import dev.junta.firmamobile.catalog.CatalogPreferences
 import dev.junta.firmamobile.catalog.CatalogPreferencesStore
 import dev.junta.firmamobile.catalog.CatalogRegionSelectionSource
@@ -21,6 +48,7 @@ import dev.junta.firmamobile.catalog.PortalId
 import dev.junta.firmamobile.catalog.PortalRegionCode
 import dev.junta.firmamobile.catalog.PublicPortalCatalogParser
 import dev.junta.firmamobile.profile.BuiltInSiteProfiles
+import dev.junta.firmamobile.ui.theme.JuntaFirmaTheme
 import java.io.FileInputStream
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
@@ -47,11 +75,7 @@ class Wave24CatalogReturnViewportInstrumentedTest {
         val oldScale = shell("settings get system font_scale").trim()
         val oldStore = app.catalogPreferencesStoreForTest
         val store = FixtureStore()
-        val metadata = app.resources.openRawResource(R.raw.public_portal_catalog_v1).bufferedReader().use {
-            PublicPortalCatalogParser.parse(it.readText())
-        }
-        val repository = PortalCatalogRepository(BuiltInSiteProfiles.runtimeRegistry, BuiltInSiteProfiles.catalog, metadata)
-        val regional = repository.portals().filter { it.regionCode == PortalRegionCode.ANDALUSIA }
+        val regional = regionalPortals()
         val portal = regional.first()
         val anchor = "portal-REGION-ES-AN-${portal.portalId.value}"
         try {
@@ -72,8 +96,8 @@ class Wave24CatalogReturnViewportInstrumentedTest {
                 val beforeIndex = index(anchor)
                 list.performScrollToIndex(beforeIndex)
                 rule.waitForIdle()
-                val beforeScroll = scrollPosition()
-                assertEquals(beforeIndex.toFloat(), beforeScroll, 0.01f)
+                val beforeOffset = scrollWithinItem(beforeIndex)
+                assertTrue("Expected a non-zero intra-item scroll", beforeOffset > 0)
 
                 scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
                 rule.waitUntil(TIMEOUT) { !exists("catalog-list") && exists("browse-without-certificate") }
@@ -82,9 +106,10 @@ class Wave24CatalogReturnViewportInstrumentedTest {
                 enterCatalog()
                 rule.waitUntil(TIMEOUT) {
                     index(anchor) > beforeIndex &&
-                        kotlin.math.abs(scrollPosition() - (beforeScroll + index(anchor) - beforeIndex)) < 0.01f
+                        kotlin.math.abs(scrollPosition() - (index(anchor) + beforeOffset / OFFSET_SCALE)) < AXIS_TOLERANCE
                 }
                 assertTrue(index(anchor) > beforeIndex)
+                assertEquals(beforeOffset, intraItemOffset(index(anchor)), 1f)
                 list.assertIsDisplayed()
             }
         } finally {
@@ -93,6 +118,142 @@ class Wave24CatalogReturnViewportInstrumentedTest {
             else shell("settings put system font_scale $oldScale")
         }
     }
+
+    @Test
+    fun rapidExpansionAndScrollImmediatelyBeforeDisposalPreserveExactViewport() {
+        val viewport = CatalogViewportState()
+        val keys = List(30) { "row-$it" }
+        val expanded = mutableStateOf(emptySet<String>())
+        val firstList = LazyListState()
+        ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
+            lateinit var view: ComposeView
+            scenario.onActivity { activity ->
+                view = ComposeView(activity)
+                activity.setContentView(view)
+                view.installViewport(viewport, keys, expanded, firstList)
+            }
+            rule.onNodeWithTag("viewport-fixture").performScrollToIndex(5)
+            rule.waitForIdle()
+            val latest = rule.runOnIdle {
+                // No yielding to snapshotFlow between these writes and composition disposal.
+                expanded.value = setOf("REGION-ES-AN")
+                firstList.dispatchRawDelta(23f)
+                assertEquals(5, firstList.firstVisibleItemIndex)
+                assertTrue(firstList.firstVisibleItemScrollOffset > 0)
+                val expected = CatalogViewportState.Snapshot(
+                    CatalogViewportState.Anchor(keys[5], firstList.firstVisibleItemScrollOffset),
+                    expanded.value,
+                )
+                view.disposeComposition()
+                assertEquals(expected, viewport.peek(viewportContext))
+                (view.parent as ViewGroup).removeView(view)
+                expected
+            }
+            val returnedList = LazyListState()
+            scenario.onActivity { activity ->
+                val returnedView = ComposeView(activity)
+                activity.setContentView(returnedView)
+                returnedView.installViewport(
+                    viewport, keys, mutableStateOf(latest.expanded), returnedList,
+                )
+            }
+            rule.waitUntil(TIMEOUT) {
+                rule.runOnIdle {
+                    returnedList.firstVisibleItemIndex == 5 &&
+                        returnedList.firstVisibleItemScrollOffset == latest.anchor.offset
+                }
+            }
+            rule.runOnIdle { assertEquals(latest, viewport.peek(viewportContext)) }
+        }
+    }
+
+    @Test
+    fun snackbarAndLocationDoNotRescrollAndVanishedAnchorReturnsToTop() {
+        val viewport = CatalogViewportState()
+        val regional = regionalPortals()
+        val section = PortalCatalogSection(PortalCatalogSectionKind.REGION, regional, PortalRegionCode.ANDALUSIA)
+        val anchor = "portal-REGION-ES-AN-${regional.first().portalId.value}"
+        val saved = viewport.begin(viewportContext)
+        viewport.record(saved, CatalogViewportState.Anchor(anchor, 23), setOf("REGION-ES-AN"))
+        val state = mutableStateOf(PortalCatalogUiState(sections = listOf(section), viewport = viewport))
+        val visible = mutableStateOf(true)
+        ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                activity.setContent {
+                    JuntaFirmaTheme {
+                        if (visible.value) {
+                            PortalCatalogScreen(
+                                state = state.value,
+                                onSearchTextChange = {}, onSelectRegion = {}, onUseLocation = {},
+                                onOpenLocationSettings = {}, onOpenAppSettings = {},
+                                onDismissLocationMessage = {}, onToggleFavorite = {},
+                                onOpenPortal = {}, onBackToCertificate = {},
+                                onUserMessageShown = { state.value = state.value.copy(userMessage = null) },
+                            )
+                        }
+                    }
+                }
+            }
+            rule.waitUntil(TIMEOUT) { exists("catalog-list") && index(anchor) >= 0 }
+            rule.waitUntil(TIMEOUT) { kotlin.math.abs(intraItemOffset(index(anchor)) - 23f) < 1f }
+            list.performScrollToIndex(index(anchor))
+            val offset = scrollWithinItem(index(anchor))
+            val current = scrollPosition()
+            rule.runOnIdle { state.value = state.value.copy(userMessage = CatalogUserMessage.OPEN_FAILED) }
+            rule.waitForIdle()
+            assertEquals(current, scrollPosition(), AXIS_TOLERANCE)
+            rule.runOnIdle { state.value = state.value.copy(locationState = CatalogLocationState.LOADING) }
+            rule.waitForIdle()
+            assertEquals(current, scrollPosition(), AXIS_TOLERANCE)
+            rule.runOnIdle { state.value = state.value.copy(locationState = CatalogLocationState.IDLE) }
+            rule.waitForIdle()
+            assertEquals(offset, intraItemOffset(index(anchor)), 1f)
+
+            rule.runOnIdle { visible.value = false }
+            rule.waitUntil(TIMEOUT) { !exists("catalog-list") }
+            rule.runOnIdle {
+                assertEquals(anchor, viewport.peek(viewportContext)?.anchor?.key)
+                state.value = state.value.copy(sections = emptyList(), userMessage = null)
+                visible.value = true
+            }
+            rule.waitUntil(TIMEOUT) { exists("catalog-list") && index(anchor) == -1 }
+            assertEquals(0f, scrollPosition(), AXIS_TOLERANCE)
+            list.assertIsDisplayed()
+        }
+    }
+
+    private fun ComposeView.installViewport(
+        viewport: CatalogViewportState,
+        keys: List<String>,
+        expanded: MutableState<Set<String>>,
+        listState: LazyListState,
+    ) = setContent {
+        CatalogViewportEffect(viewport, viewportContext, expanded, listState) { keys }
+        LazyColumn(state = listState, modifier = Modifier.testTag("viewport-fixture")) {
+            items(keys, key = { it }) {
+                Box(Modifier.fillMaxWidth().height(100.dp))
+            }
+        }
+    }
+
+    private fun regionalPortals() = app.resources.openRawResource(R.raw.public_portal_catalog_v1).bufferedReader().use {
+        val metadata = PublicPortalCatalogParser.parse(it.readText())
+        PortalCatalogRepository(BuiltInSiteProfiles.runtimeRegistry, BuiltInSiteProfiles.catalog, metadata)
+            .portals().filter { it.regionCode == PortalRegionCode.ANDALUSIA }
+    }
+
+    private fun scrollWithinItem(index: Int): Float {
+        list.performSemanticsAction(SemanticsActions.ScrollBy) { scrollBy ->
+            assertTrue(scrollBy(0f, 37f))
+        }
+        rule.waitForIdle()
+        val offset = intraItemOffset(index)
+        assertTrue("Expected the same first visible item with a positive offset", offset in 1f..100f)
+        return offset
+    }
+
+    // Lazy layout accessibility represents index + offset / 100000; use a sub-pixel tolerance.
+    private fun intraItemOffset(index: Int): Float = (scrollPosition() - index) * OFFSET_SCALE
 
     private fun enterCatalog() {
         rule.waitUntil(TIMEOUT) { exists("catalog-list") || exists("browse-without-certificate") }
@@ -137,5 +298,10 @@ class Wave24CatalogReturnViewportInstrumentedTest {
 
     private companion object {
         const val TIMEOUT = 20_000L
+        const val OFFSET_SCALE = 100_000f
+        const val AXIS_TOLERANCE = 0.000005f
+        val viewportContext = CatalogViewportState.Context(
+            "", PortalCatalogFilter.ALL, PortalCatalogRegionScope.ALL, PortalRegionCode.SPAIN,
+        )
     }
 }

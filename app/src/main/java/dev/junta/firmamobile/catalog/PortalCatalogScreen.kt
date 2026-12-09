@@ -542,7 +542,9 @@ private fun rememberCatalogViewport(
     } else {
         remember(viewport, context) { mutableStateOf(viewport.peek(context)?.expanded.orEmpty()) }
     }
-    CatalogViewportEffect(viewport, context, snapshot, expanded, listState)
+    CatalogViewportEffect(viewport.takeUnless { snapshot.catalogLoading }, context, expanded, listState) {
+        snapshot.viewportKeys(expanded.value)
+    }
     return expanded
 }
 
@@ -568,27 +570,52 @@ private fun CatalogListSnapshot.viewportKeys(expanded: Set<String>): List<String
     add("catalog-footer-copy")
 }
 
+private class CatalogViewportCapture {
+    var session: CatalogViewportState.Session? = null
+    var ready = false
+}
+
+private fun catalogViewportSnapshot(
+    listState: LazyListState,
+    expanded: State<Set<String>>,
+): CatalogViewportState.Snapshot? {
+    val first = listState.firstVisibleItemIndex
+    val key = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == first }?.key as? String
+    return key?.let {
+        CatalogViewportState.Snapshot(
+            CatalogViewportState.Anchor(it, listState.firstVisibleItemScrollOffset), expanded.value,
+        )
+    }
+}
+
 @Composable
-private fun CatalogViewportEffect(
+internal fun CatalogViewportEffect(
     viewport: CatalogViewportState?,
     context: CatalogViewportState.Context,
-    snapshot: CatalogListSnapshot,
     expanded: State<Set<String>>,
     listState: LazyListState,
+    restoreKeys: () -> List<String>,
 ) {
-    LaunchedEffect(viewport, context, snapshot.catalogLoading) {
-        if (viewport == null || snapshot.catalogLoading) return@LaunchedEffect
+    val capture = remember(viewport, context, listState, expanded) { CatalogViewportCapture() }
+    DisposableEffect(capture) {
+        onDispose {
+            // The collector can be cancelled before processing the last expansion/scroll.
+            // record() rejects stale sessions, even if the next composition has already begun.
+            capture.session?.let { session ->
+                val current = if (capture.ready) catalogViewportSnapshot(listState, expanded) else session.restore
+                if (current != null) viewport?.record(session, current.anchor, current.expanded)
+            }
+        }
+    }
+    LaunchedEffect(capture) {
+        if (viewport == null) return@LaunchedEffect
         val session = viewport.begin(context)
-        session.restore?.anchor?.resolve(snapshot.viewportKeys(expanded.value))?.let { position ->
+        capture.session = session
+        session.restore?.anchor?.resolve(restoreKeys())?.let { position ->
             listState.scrollToItem(position.index, position.offset)
         }
-        snapshotFlow {
-            val first = listState.firstVisibleItemIndex
-            val key = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == first }?.key as? String
-            key?.let { CatalogViewportState.Snapshot(
-                CatalogViewportState.Anchor(it, listState.firstVisibleItemScrollOffset), expanded.value,
-            ) }
-        }.collect { current ->
+        capture.ready = true
+        snapshotFlow { catalogViewportSnapshot(listState, expanded) }.collect { current ->
             if (current != null) viewport.record(session, current.anchor, current.expanded)
         }
     }
