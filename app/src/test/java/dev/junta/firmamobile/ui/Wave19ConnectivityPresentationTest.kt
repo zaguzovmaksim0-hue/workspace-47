@@ -145,7 +145,11 @@ class Wave19ConnectivityPresentationComposeTest {
             node.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(results) }
             assertTrue("No text layout: $label", results.isNotEmpty())
             results.forEach { layout ->
-                assertTrue("Clipped: $label", !layout.hasVisualOverflow)
+                assertTrue(
+                    "Clipped: $label; visual=${layout.hasVisualOverflow}, width=${layout.didOverflowWidth}, " +
+                        "height=${layout.didOverflowHeight}, size=${layout.size}, lines=${layout.lineCount}",
+                    !layout.hasVisualOverflow,
+                )
                 assertTrue("No lines: $label", layout.lineCount > 0)
                 assertEquals(label, label.length, layout.getLineEnd(layout.lineCount - 1))
             }

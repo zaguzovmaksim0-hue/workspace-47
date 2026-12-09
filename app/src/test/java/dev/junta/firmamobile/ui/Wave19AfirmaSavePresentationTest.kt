@@ -137,7 +137,11 @@ class Wave19AfirmaSaveLayoutTest {
         assertTrue("Missing text layout: $text", results.isNotEmpty())
         results.forEach { layout ->
             assertEquals(2f, layout.layoutInput.density.fontScale, 0.001f)
-            assertFalse("Clipped text: $text", layout.hasVisualOverflow)
+            assertFalse(
+                "Clipped: $text; visual=${layout.hasVisualOverflow}, width=${layout.didOverflowWidth}, " +
+                    "height=${layout.didOverflowHeight}, size=${layout.size}, lines=${layout.lineCount}",
+                layout.hasVisualOverflow,
+            )
             assertTrue("Empty text layout: $text", layout.lineCount > 0)
             assertEquals(text.length, layout.getLineEnd(layout.lineCount - 1))
             if (multiline) assertTrue("Expected wrapped filename: $text", layout.lineCount > 1)

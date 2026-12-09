@@ -69,18 +69,24 @@ internal fun BrowserConnectivityDiagnosticsSheet(
     LaunchedEffect(target, runId) {
         result = probe(target) { reports = reports + it }
     }
+    val compact = compactConsentLayout()
+    val confirm: @Composable () -> Unit = {
+        TextButton(onClick = { runId++ }, enabled = result != null && target != null,
+            modifier = consentActionModifier()) {
+            ConsentActionLabel(stringResource(R.string.connectivity_again))
+        }
+    }
+    val dismiss: @Composable () -> Unit = {
+        TextButton(onClick = onClose, modifier = consentActionModifier()) {
+            ConsentActionLabel(stringResource(R.string.connectivity_close))
+        }
+    }
     AlertDialog(
         onDismissRequest = onClose,
-        title = { Text(stringResource(R.string.connectivity_diagnose)) },
+        title = { Text(stringResource(R.string.connectivity_diagnose), Modifier.fillMaxWidth()) },
         text = { ConnectivitySummaryBody(target, reports, result) },
-        confirmButton = {
-            TextButton(onClick = { runId++ }, enabled = result != null && target != null) {
-                Text(stringResource(R.string.connectivity_again))
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onClose) { Text(stringResource(R.string.connectivity_close)) }
-        },
+        confirmButton = { ConsentDialogActions(compact, confirm, dismiss) },
+        dismissButton = if (compact) null else dismiss,
     )
 }
 
@@ -95,8 +101,9 @@ private fun ConnectivitySummaryBody(
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         ConnectivitySummary(result)
-        target?.let { Text(it.host, style = MaterialTheme.typography.titleMedium) }
-        Text(stringResource(R.string.connectivity_scope), style = MaterialTheme.typography.bodySmall)
+        target?.let { Text(it.host, modifier = Modifier.fillMaxWidth(), style = MaterialTheme.typography.titleMedium) }
+        Text(stringResource(R.string.connectivity_scope),
+            modifier = Modifier.fillMaxWidth(), style = MaterialTheme.typography.bodySmall)
         ConnectivityDetails(target, reports, result)
     }
 }
@@ -127,10 +134,14 @@ private fun ConnectivityDetails(
 ) {
     var expanded by remember(target) { mutableStateOf(false) }
     TextButton(onClick = { expanded = !expanded }, modifier = Modifier.fillMaxWidth()) {
-        Text(stringResource(if (expanded) R.string.wave19_connectivity_hide else R.string.wave19_connectivity_show))
+        ConsentActionLabel(stringResource(
+            if (expanded) R.string.wave19_connectivity_hide else R.string.wave19_connectivity_show,
+        ))
     }
     if (expanded) {
-        target?.let { Text(stringResource(R.string.connectivity_port, it.port)) }
+        target?.let {
+            Text(stringResource(R.string.connectivity_port, it.port), Modifier.fillMaxWidth())
+        }
         ConnectivityPhase.entries.forEach { phase ->
             ConnectivityPhaseRow(phase, reports.firstOrNull { it.phase == phase }, result)
         }

@@ -331,35 +331,38 @@ internal fun AfirmaSavePickerNotice(ledger: SavePickerLedger) {
 internal fun NativeAfirmaSaveDialog(flow: NativeAfirmaSaveFlow, launch: (SavePickerInput) -> Unit) {
     val pending = flow.pending ?: return
     if (pending.phase == SavePhase.PICKING) return
+    val compact = compactConsentLayout()
+    val confirm: @Composable () -> Unit = {
+        when (pending.phase) {
+            SavePhase.REVIEW -> TextButton(onClick = { flow.beginPicker(pending)?.let(launch) },
+                modifier = consentActionModifier(Modifier.testTag("afirma-save-confirm"))) {
+                ConsentActionLabel(stringResource(R.string.document_download_save))
+            }
+            SavePhase.FINISHED -> TextButton(onClick = { if (flow.pending === pending) flow.invalidate() },
+                modifier = consentActionModifier(Modifier.testTag("afirma-save-return"))) {
+                ConsentActionLabel(stringResource(R.string.wave19_save_return))
+            }
+            else -> Unit
+        }
+    }
+    val dismiss: @Composable () -> Unit = {
+        if (pending.phase == SavePhase.REVIEW) TextButton(onClick = { flow.cancelReview(pending) },
+            modifier = consentActionModifier(Modifier.testTag("afirma-save-cancel"))) {
+            ConsentActionLabel(stringResource(R.string.cancel))
+        }
+    }
     AlertDialog(
         onDismissRequest = {
             if (pending.phase == SavePhase.REVIEW) flow.cancelReview(pending)
             if (pending.phase == SavePhase.FINISHED && flow.pending === pending) flow.invalidate()
         },
-        title = { Text(stringResource(R.string.document_download_title)) },
+        title = { Text(stringResource(R.string.document_download_title), Modifier.fillMaxWidth()) },
         text = {
             FilterObscuredTouches()
             key(pending.token, pending.phase) { SaveRequestSummary(pending) }
         },
-        confirmButton = {
-            when (pending.phase) {
-                SavePhase.REVIEW -> TextButton(onClick = { flow.beginPicker(pending)?.let(launch) },
-                    modifier = Modifier.testTag("afirma-save-confirm")) {
-                    Text(stringResource(R.string.document_download_save))
-                }
-                SavePhase.FINISHED -> TextButton(onClick = { if (flow.pending === pending) flow.invalidate() },
-                    modifier = Modifier.testTag("afirma-save-return")) {
-                    Text(stringResource(R.string.wave19_save_return))
-                }
-                else -> Unit
-            }
-        },
-        dismissButton = {
-            if (pending.phase == SavePhase.REVIEW) TextButton(onClick = { flow.cancelReview(pending) },
-                modifier = Modifier.testTag("afirma-save-cancel")) {
-                Text(stringResource(R.string.cancel))
-            }
-        },
+        confirmButton = { ConsentDialogActions(compact, confirm, dismiss) },
+        dismissButton = if (compact) null else dismiss,
     )
 }
 
@@ -370,7 +373,8 @@ private fun SaveRequestSummary(pending: NativeAfirmaSaveFlow.Pending) {
         when (pending.phase) {
             SavePhase.REVIEW -> SaveReview(pending)
             SavePhase.WORKING -> {
-                Text(stringResource(R.string.wave19_save_working), Modifier.testTag("afirma-save-working")
+                Text(stringResource(R.string.wave19_save_working),
+                    Modifier.fillMaxWidth().testTag("afirma-save-working")
                     .semantics { liveRegion = LiveRegionMode.Polite })
                 LinearProgressIndicator(modifier = Modifier.fillMaxWidth().testTag("afirma-save-progress"))
             }
@@ -384,45 +388,57 @@ private fun SaveRequestSummary(pending: NativeAfirmaSaveFlow.Pending) {
 private fun SaveReview(pending: NativeAfirmaSaveFlow.Pending) {
     val details = pending.request.details
     Text(stringResource(R.string.afirma_save_suggested_name, details.fileName), Modifier.fillMaxWidth())
-    Text(stringResource(R.string.wave19_save_location))
-    Text(stringResource(R.string.native_afirma_source, details.sourceOrigin))
-    details.destination?.let { Text(stringResource(R.string.native_afirma_destination, it)) }
-    Text(stringResource(R.string.afirma_save_review))
+    Text(stringResource(R.string.wave19_save_location), Modifier.fillMaxWidth())
+    Text(stringResource(R.string.native_afirma_source, details.sourceOrigin), Modifier.fillMaxWidth())
+    details.destination?.let { Text(stringResource(R.string.native_afirma_destination, it), Modifier.fillMaxWidth()) }
+    Text(stringResource(R.string.afirma_save_review), Modifier.fillMaxWidth())
     var expanded by remember(pending.token) { mutableStateOf(false) }
-    TextButton(onClick = { expanded = !expanded }, modifier = Modifier.testTag("afirma-save-details-toggle")) {
-        Text(stringResource(if (expanded) R.string.wave19_save_hide_details else R.string.wave19_save_show_details))
+    TextButton(
+        onClick = { expanded = !expanded },
+        modifier = Modifier.fillMaxWidth().testTag("afirma-save-details-toggle"),
+    ) {
+        ConsentActionLabel(stringResource(
+            if (expanded) R.string.wave19_save_hide_details else R.string.wave19_save_show_details,
+        ))
     }
     if (expanded) {
-        Column(Modifier.testTag("afirma-save-details"), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(stringResource(R.string.native_afirma_size, pending.request.dataSize))
-            details.title?.let { Text(it) }
-            details.description?.let { Text(it) }
+        Column(
+            Modifier.fillMaxWidth().testTag("afirma-save-details"),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text(stringResource(R.string.native_afirma_size, pending.request.dataSize), Modifier.fillMaxWidth())
+            details.title?.let { Text(it, Modifier.fillMaxWidth(), softWrap = true) }
+            details.description?.let { Text(it, Modifier.fillMaxWidth(), softWrap = true) }
         }
     }
 }
 
 @Composable
 private fun SaveFinished(pending: NativeAfirmaSaveFlow.Pending) {
-    Text(stringResource(R.string.wave19_save_local_heading), Modifier.semantics { heading() },
+    Text(stringResource(R.string.wave19_save_local_heading),
+        Modifier.fillMaxWidth().semantics { heading() },
         style = MaterialTheme.typography.titleMedium)
-    Text(stringResource(saveOutcomeText(pending.outcome)), Modifier.testTag("afirma-save-local-status"))
+    Text(stringResource(saveOutcomeText(pending.outcome)),
+        Modifier.fillMaxWidth().testTag("afirma-save-local-status"))
     val name = pending.selectedName
     if (pending.outcome == AfirmaSaveOutcome.SAVED && name != null) {
         Text(stringResource(R.string.wave19_save_saved_name, name), Modifier.fillMaxWidth())
     } else if (pending.outcome != AfirmaSaveOutcome.CANCELLED || name != null) {
         SaveSelectedName(name)
     }
-    Text(stringResource(R.string.wave19_save_portal_heading), Modifier.semantics { heading() },
+    Text(stringResource(R.string.wave19_save_portal_heading),
+        Modifier.fillMaxWidth().semantics { heading() },
         style = MaterialTheme.typography.titleMedium)
     Text(stringResource(saveDeliveryText(pending.delivery, pending.request.replyEndpoint != null)),
-        Modifier.testTag("afirma-save-portal-status"))
-    Text(stringResource(R.string.wave19_save_next_step))
+        Modifier.fillMaxWidth().testTag("afirma-save-portal-status"))
+    Text(stringResource(R.string.wave19_save_next_step), Modifier.fillMaxWidth())
 }
 
 @Composable
 private fun SaveSelectedName(name: String?) {
     Text(if (name == null) stringResource(R.string.afirma_save_selected_name_unavailable)
-        else stringResource(R.string.afirma_save_selected_name, name))
+        else stringResource(R.string.afirma_save_selected_name, name),
+        Modifier.fillMaxWidth())
 }
 
 internal fun saveOutcomeText(outcome: AfirmaSaveOutcome?): Int = when (outcome) {
