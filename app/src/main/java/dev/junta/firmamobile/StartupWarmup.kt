@@ -2,9 +2,6 @@ package dev.junta.firmamobile
 
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
@@ -20,7 +17,7 @@ internal class StartupWarmup<T : Any>(
     @Volatile
     private var cached: T? = null
 
-    /** Only call after get() has successfully joined the startup barrier. Never initializes on main. */
+    /** Only call after get() has successfully completed. Never initializes on main. */
     fun requireWarmed(): T = checkNotNull(cached)
 
     suspend fun get(): T = mutex.withLock {
@@ -31,16 +28,4 @@ internal class StartupWarmup<T : Any>(
             initialize().also { cached = it }
         }
     }
-}
-
-/** Both children must succeed before the caller can publish ready content on its own thread. */
-internal suspend fun <C : Any, W : Any> loadStartup(
-    loadCatalog: suspend () -> C,
-    warmup: suspend () -> W,
-): Pair<C, W> = coroutineScope {
-    val warming = async { warmup() }
-    val catalog = async { loadCatalog() }
-    // A child that cancels itself must also unblock the other child immediately.
-    awaitAll(catalog, warming)
-    catalog.await() to warming.await()
 }

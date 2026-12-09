@@ -1,5 +1,6 @@
 package dev.junta.firmamobile.catalog
 
+import java.net.URI
 import java.text.Collator
 import java.text.Normalizer
 import java.util.Collections
@@ -14,19 +15,26 @@ internal class CatalogSearchIndex<T>(
     compareNames: Comparator<String> = spanishNameComparator(),
 ) {
     class Row<T>(val id: String, val region: Int, val name: String, val fields: List<String>, val value: T)
-    private class Indexed<T>(
-        val id: String, val region: Int, val name: String, val fields: List<String>, val value: T,
-    ) {
+    private class Indexed<T>(row: Row<T>, normalize: (String) -> String) {
+        val id = row.id
+        val region = row.region
+        val name = row.name
+        val fields = row.fields.map(normalize)
+        val value = row.value
+        val exactName = normalize(name).collapseSearchWhitespace()
+        val exactId = normalize(id).collapseSearchWhitespace()
+
         // Use bundled hosts, not alias literals. Shared/delegated hosts remain separate cards.
         val hosts = (value as? PortalCatalogItem)?.let {
-            listOfNotNull(it.entryUrl.host, it.destinationUrl.host).map { host -> host.lowercase(Locale.ROOT) }
+            listOfNotNull(it.entryUrl.host, it.destinationUrl.host)
+                .map { host -> host.lowercase(Locale.ROOT).removeSuffix(".") }
         }.orEmpty()
 
         fun matches(tokens: List<String>) = tokens.all { token -> fields.any { token in it } }
     }
 
     private val alphabetical = rows.map { row ->
-        Indexed(row.id, row.region, row.name, row.fields.map(normalize), row.value)
+        Indexed(row, normalize)
     }.also { require(it.map { row -> row.id }.toSet().size == it.size) }
         .sortedWith { left, right ->
             val name = compareNames.compare(left.name, right.name)
@@ -38,21 +46,30 @@ internal class CatalogSearchIndex<T>(
     private val orders = ConcurrentHashMap<Int, List<Indexed<T>>>()
 
     fun find(search: String, selectedRegion: Int?, accepts: (T) -> Boolean = { true }): List<T> {
-        val key = normalize(search).replace(catalogSearchWhitespace, " ").trim()
-        val tokens = key.split(' ').filter(String::isNotEmpty)
         val ordered = orderedRows(selectedRegion)
-        val intents = CatalogTaskAliases.candidates(tokens)
-        val host = key.takeIf { '.' in it }?.removeSuffix(".")
-        if (intents.isEmpty() && host == null) {
-            return ordered.filter { accepts(it.value) && it.matches(tokens) }.map { it.value }
+        val raw = search.trim()
+        return if (isCatalogAddressQuery(raw)) {
+            matchingHost(catalogAddressHost(raw), ordered, accepts)
+        } else {
+            matchingText(normalize(search).collapseSearchWhitespace(), ordered, accepts)
         }
+    }
+
+    // A pasted address only selects cards with the very same bundled host.
+    private fun matchingHost(host: String?, ordered: List<Indexed<T>>, accepts: (T) -> Boolean): List<T> =
+        if (host == null) emptyList() else ordered.filter { host in it.hosts && accepts(it.value) }.map { it.value }
+
+    private fun matchingText(key: String, ordered: List<Indexed<T>>, accepts: (T) -> Boolean): List<T> {
+        val tokens = key.split(' ').filter(String::isNotEmpty)
+        val intents = CatalogTaskAliases.candidates(tokens)
         val exact = mutableListOf<T>()
         val tasks = mutableListOf<T>()
         val other = mutableListOf<T>()
         for (row in ordered) {
             if (!accepts(row.value)) continue
             when {
-                host in row.hosts || key in row.fields -> exact.add(row.value)
+                key.isNotEmpty() && (key == row.exactName || key == row.exactId) -> exact.add(row.value)
+                intents.isNotEmpty() && key in row.fields -> exact.add(row.value)
                 intents.any { it.matches(row.id, tokens, row.fields) } -> tasks.add(row.value)
                 row.matches(tokens) -> other.add(row.value)
             }
@@ -112,7 +129,55 @@ internal fun normalizeCatalogSearch(value: String): String = Normalizer.normaliz
     .replace('’', '\'')
     .trim()
 
-/** The same token spelling and spacing used by the index, including exact-host ranking. */
-internal fun canonicalCatalogSearch(value: String): String = normalizeCatalogSearch(value)
-    .replace(catalogSearchWhitespace, " ")
-    .trim()
+private fun String.collapseSearchWhitespace(): String = replace(catalogSearchWhitespace, " ").trim()
+
+private const val MAX_URL_PORT = 65535
+private val bareCatalogDomain = Regex("[A-Za-z0-9-]+(?:\\.[A-Za-z0-9-]+)+\\.?")
+// Include non-ASCII letters/marks in detection, but never in the accepted DNS spelling.
+private val domainLikeQuery = Regex("[\\p{L}\\p{M}0-9.·-]+")
+private val bareCatalogAuthority = Regex("${bareCatalogDomain.pattern}(?::[0-9]+)?")
+
+private fun isCatalogUrlQuery(value: String): Boolean =
+    "://" in value || value.startsWith("http:", ignoreCase = true) || value.startsWith("https:", ignoreCase = true)
+
+private fun schemeLessAuthority(value: String): String =
+    value.substringBefore('/').substringBefore('?').substringBefore('#')
+
+private fun isDomainLikeAuthority(authority: String): Boolean {
+    val host = authority.substringBefore(':')
+    return authority.none(Char::isWhitespace) &&
+        '.' in host.removeSuffix(".") && domainLikeQuery.matches(host)
+}
+
+private fun isCatalogAddressQuery(value: String): Boolean =
+    isCatalogUrlQuery(value) || isDomainLikeAuthority(schemeLessAuthority(value))
+
+/** Parsing only: never resolve DNS, visit the address or derive launch authority from it. */
+private fun absoluteCatalogHost(value: String): String? = runCatching {
+    val uri = URI(value)
+    uri.host?.takeIf {
+        uri.scheme.equals("http", ignoreCase = true) || uri.scheme.equals("https", ignoreCase = true)
+    }?.takeIf { uri.port == -1 || uri.port in 1..MAX_URL_PORT }?.lowercase(Locale.ROOT)?.removeSuffix(".")
+}.getOrNull()
+
+private fun catalogAddressHost(value: String): String? {
+    val authority = schemeLessAuthority(value)
+    // A scheme-less address is classified before folding and only its authority is relevant.
+    // In particular, a URL embedded in the path/query cannot override the leading host.
+    return when {
+        isDomainLikeAuthority(authority) ->
+            authority.takeIf { value.none(Char::isWhitespace) && bareCatalogAuthority.matches(it) }
+                ?.let { absoluteCatalogHost("https://$it") }
+        isCatalogUrlQuery(value) -> absoluteCatalogHost(value)
+        else -> null
+    }
+}
+
+/** Preserve the address/text distinction when the section cache replays its canonical query. */
+internal fun canonicalCatalogSearch(value: String): String {
+    val trimmed = value.trim()
+    if (isCatalogAddressQuery(trimmed)) return "https://${catalogAddressHost(trimmed).orEmpty()}"
+    val text = normalizeCatalogSearch(value).collapseSearchWhitespace()
+    // Folding can turn unusual text into address syntax. Keep the original in that case.
+    return if (isCatalogAddressQuery(text)) trimmed else text
+}

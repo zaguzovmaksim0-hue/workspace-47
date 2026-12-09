@@ -2,6 +2,7 @@ package dev.junta.firmamobile.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.Button
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -27,7 +28,7 @@ internal fun InteractiveClientAuthDialog(
         onDismissRequest = onCancel,
         modifier = Modifier.testTag("interactive-client-auth"),
         properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
-        title = { Text(stringResource(R.string.interactive_tls_title)) },
+        title = { Text(stringResource(R.string.interactive_tls_title), Modifier.fillMaxWidth()) },
         text = {
             FilterObscuredTouches()
             Column(
@@ -39,7 +40,7 @@ internal fun InteractiveClientAuthDialog(
                         onClick = onUnlock,
                         modifier = consentActionModifier(Modifier.testTag("interactive-client-auth-change")),
                     ) {
-                        Text(stringResource(R.string.interactive_tls_change))
+                        ConsentActionLabel(stringResource(R.string.interactive_tls_change))
                     }
                 }
                 SigningTechnicalDetails(
@@ -47,8 +48,9 @@ internal fun InteractiveClientAuthDialog(
                     "interactive-client-auth-details-toggle",
                     "interactive-client-auth-details",
                 ) {
-                    Text(stringResource(R.string.interactive_tls_server, prompt.server))
+                    Text(stringResource(R.string.interactive_tls_server, "https://${prompt.server}"))
                     Text(stringResource(R.string.interactive_tls_page, prompt.pageOrigin))
+                    Text(stringResource(R.string.interactive_tls_cache_notice))
                     Text(stringResource(R.string.interactive_tls_rsa_boundary))
                     Text(stringResource(R.string.compatibility_operation_notice))
                 }
@@ -62,7 +64,9 @@ internal fun InteractiveClientAuthDialog(
                     if (prompt.canConfirm) "interactive-client-auth-confirm" else "interactive-client-auth-unlock",
                 )),
             ) {
-                Text(stringResource(if (prompt.canConfirm) R.string.interactive_tls_confirm else R.string.interactive_tls_unlock))
+                ConsentActionLabel(stringResource(
+                    if (prompt.canConfirm) R.string.interactive_tls_confirm else R.string.interactive_tls_unlock,
+                ))
             }
         },
         dismissButton = {
@@ -70,7 +74,7 @@ internal fun InteractiveClientAuthDialog(
                 onClick = onCancel,
                 modifier = consentActionModifier(Modifier.testTag("interactive-client-auth-cancel")),
             ) {
-                Text(stringResource(R.string.cancel))
+                ConsentActionLabel(stringResource(R.string.cancel))
             }
         },
     )
@@ -78,20 +82,23 @@ internal fun InteractiveClientAuthDialog(
 
 @Composable
 private fun ClientAuthSummary(prompt: InteractiveClientAuthPrompt) {
+    Text(stringResource(R.string.interactive_tls_operation), Modifier.fillMaxWidth())
     SigningSummaryCard {
         Text(stringResource(R.string.interactive_tls_server, prompt.server))
         val page = consentEndpointSummary(prompt.pageOrigin)
-        if (page != prompt.server) Text(stringResource(R.string.interactive_tls_page, page))
+        // The controller supplies canonical DNS endpoints. Ports remain visible
+        // on the requesting server and in the full technical origins.
+        if (!page.substringBefore(':').equals(prompt.server.substringBefore(':'), ignoreCase = true)) {
+            Text(stringResource(R.string.interactive_tls_page, page))
+        }
         prompt.certificateOwner?.let {
             Text(stringResource(
-                R.string.interactive_tls_certificate, certificateDisplayNameText(it),
+                R.string.wave22_client_auth_owner, certificateDisplayNameText(it),
             ))
         }
     }
-    Text(stringResource(R.string.interactive_tls_operation))
-    Text(stringResource(R.string.signing_clean_compatibility_notice))
     ClientAuthProblemNotice(prompt)
-    Text(stringResource(R.string.interactive_tls_cache_notice))
+    if (prompt.canConfirm) Text(stringResource(R.string.wave22_client_auth_session), Modifier.fillMaxWidth())
 }
 
 @Composable
@@ -103,5 +110,5 @@ private fun ClientAuthProblemNotice(prompt: InteractiveClientAuthPrompt) {
         InteractiveClientAuthProblem.UNSUPPORTED_SERVER_KEY_TYPE -> R.string.interactive_tls_unsupported_server
         else -> return
     }
-    Text(stringResource(message))
+    Text(stringResource(message), Modifier.fillMaxWidth())
 }

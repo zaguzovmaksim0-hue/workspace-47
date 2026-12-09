@@ -52,6 +52,8 @@ class CertificateViewModel(
     private val mutableSaved = MutableStateFlow(SavedCertificatesUiState())
     val savedCertificates: StateFlow<SavedCertificatesUiState> = mutableSaved.asStateFlow()
 
+    // Refreshes run on the ViewModel main dispatcher; only the latest request may publish.
+    private var savedRefreshRevision = 0L
     private var operationJob: Job? = null
     private var revocationJob: Job? = null
     private var restoreSuppressed = false
@@ -157,17 +159,19 @@ class CertificateViewModel(
     }
 
     private suspend fun refreshSavedCertificates(error: CertificateUiError? = null) {
+        val revision = ++savedRefreshRevision
         val saved = try {
+            val snapshot = gateway.savedCertificateSnapshot()
             SavedCertificatesUiState(
-                gateway.savedEntries(), error, gateway.hasPendingKeyDeletion(), gateway.currentKeyEntry(),
+                snapshot.savedEntries, error, snapshot.hasPendingKeyDeletion, snapshot.currentKeyEntry,
             )
         } catch (cancellation: CancellationException) {
             throw cancellation
         } catch (_: Exception) {
-            mutableSaved.value = mutableSaved.value.copy(error = CertificateUiError.STORAGE_FAILURE)
-            return
+            mutableSaved.value.copy(error = CertificateUiError.STORAGE_FAILURE)
         }
-        mutableSaved.value = saved
+        currentCoroutineContext().ensureActive()
+        if (revision == savedRefreshRevision) mutableSaved.value = saved
     }
 
     fun unlock(password: CharArray) = unlockForDuration(password, unlockDuration)

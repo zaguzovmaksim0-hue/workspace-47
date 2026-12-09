@@ -43,6 +43,12 @@ class PdfPreviewTest {
             rule.onNodeWithText("No se puede mostrar la vista previa.").assertIsDisplayed()
             rule.onNodeWithText("private raw error").assertDoesNotExist()
             rule.runOnIdle { assertEquals(1, calls.get()) }
+            rule.onNodeWithTag("pdf-preview-retry").performClick()
+            rule.waitUntil(5_000) {
+                calls.get() == 2 &&
+                    rule.onAllNodesWithTag("pdf-preview-failed").fetchSemanticsNodes().isNotEmpty()
+            }
+            rule.onNodeWithTag("pdf-preview-image").assertDoesNotExist()
         }
     }
 }

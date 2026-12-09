@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave22_help_contents">Què necessites fer?</string>
+    <string name="wave22_help_identify_action">Accedir o signar</string>
+    <string name="wave22_help_autofirma_action">Després d’AutoFirma</string>
+    <string name="wave22_help_receipts_action">Trobar un justificant</string>
+    <string name="wave22_help_offline_action">Comprovar sense connexió</string>
+    <string name="wave22_help_identify_steps">1. Si la seu et demana que t’identifiquis, utilitza el certificat per accedir-hi.\n\n2. Si et demana que signis, revisa el document o tràmit abans d’autoritzar la signatura.\n\n3. Comprova que has presentat la sol·licitud: accedir-hi no equival a presentar-la.</string>
+    <string name="wave22_help_autofirma_steps">1. Revisa la petició de signatura d’AutoFirma abans d’acceptar-la.\n\n2. Quan acabis, torna a la seu i comprova si el tràmit s’ha completat i registrat.\n\n3. Desa el justificant de registre si està disponible. Una signatura correcta no garanteix el registre.</string>
+    <string name="wave22_help_receipts_steps">1. Quan desis el PDF o justificant, tria el nom i la carpeta al selector d’Android.\n\n2. Obre aquella carpeta amb l’aplicació Fitxers (Baixades, si la vas triar).\n\n3. Conserva el justificant de registre amb la data i el número d’entrada, si hi consten.</string>
+    <string name="wave22_help_offline_steps">1. Comprova localment la integritat d’una signatura compatible i consulta les dades del certificat.\n\n2. Sense connexió no pots confirmar la revocació ni la confiança segons les llistes oficials vigents.\n\n3. Si necessites aquesta confirmació, consulta un servei oficial.</string>
+</resources>

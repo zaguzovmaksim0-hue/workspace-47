@@ -27,6 +27,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -46,6 +47,7 @@ import dev.junta.firmamobile.certificate.ReminderReadiness
 import dev.junta.firmamobile.certificate.ReminderSettingsSnapshot
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -53,14 +55,31 @@ import kotlinx.coroutines.sync.withLock
 @Composable
 internal fun certificateReminderSettings() {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     val settings = remember(context) { ReminderSettingsState(context) }
+    certificateReminderSettings(settings) {
+        context.startActivity(
+            Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+        )
+    }
+}
+
+@Composable
+internal fun certificateReminderSettings(settings: ReminderSettingsState, onOpenSettings: () -> Unit) {
+    val scope = rememberCoroutineScope()
     var visible by remember { mutableStateOf(false) }
+    var permissionRequested by rememberSaveable { mutableStateOf(false) }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        scope.launch { settings.save(granted, denied = !granted) }
+        if (permissionRequested) {
+            permissionRequested = false
+            settings.restorePermissionWait()
+            scope.launch { settings.finishToggle(granted, denied = !granted) }
+        }
     }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(settings, lifecycle) {
+        if (permissionRequested) settings.restorePermissionWait()
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) { settings.refresh() }
     }
     JuntaToolTile(
@@ -74,27 +93,32 @@ internal fun certificateReminderSettings() {
     if (visible) certificateReminderSettingsDialog(
         state = settings.state,
         onToggle = { enabled ->
-            // The only permission-launch path is this explicit switch action, never composition/startup.
-            if (enabled && settings.state.needsPermission) {
-                settings.waitingForPermission()
+            if (settings.beginToggle(enabled)) {
                 scope.launch {
-                    if (settings.preparePermissionRequest()) {
-                        permission.launch(Manifest.permission.POST_NOTIFICATIONS)
-                    } else {
-                        settings.save(true)
+                    // Only an explicit toggle can enter this permission-launch path.
+                    try {
+                        if (settings.state.waitingPermission && settings.preparePermissionRequest()) {
+                            permissionRequested = true
+                            permission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        } else {
+                            settings.finishToggle(enabled)
+                        }
+                    } catch (_: SecurityException) {
+                        permissionRequested = false
+                        settings.failToggle()
+                    } catch (cancelled: CancellationException) {
+                        permissionRequested = false
+                        settings.cancelToggle()
+                        throw cancelled
+                    } catch (_: IllegalStateException) {
+                        permissionRequested = false
+                        settings.failToggle()
                     }
                 }
-            } else {
-                scope.launch { settings.save(enabled) }
             }
         },
-        onOpenSettings = {
-            context.startActivity(
-                Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
-                    .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-            )
-        },
+        onOpenSettings = onOpenSettings,
+        onRetry = { scope.launch { settings.refresh() } },
         onDismiss = { visible = false },
     )
 }
@@ -107,6 +131,7 @@ internal data class CertificateReminderSettingsUiState(
     val isLoaded: Boolean = false,
     val needsPermission: Boolean = false,
     val readiness: ReminderReadiness = ReminderReadiness.UnreadableMetadata,
+    val waitingPermission: Boolean = false,
 )
 
 @Composable
@@ -115,31 +140,53 @@ internal fun certificateReminderSettingsDialog(
     onToggle: (Boolean) -> Unit,
     onOpenSettings: () -> Unit,
     onDismiss: () -> Unit,
+    onRetry: () -> Unit = {},
 ) {
+    val presentation = state.presentation()
     AlertDialog(
         onDismissRequest = onDismiss,
         icon = { JuntaIconBubble(iconRes = R.drawable.ic_ui_bell, tone = JuntaTone.SAFFRON) },
-        title = { Text(stringResource(R.string.certificate_reminder_settings), textAlign = TextAlign.Center) },
+        title = {
+            Text(stringResource(R.string.certificate_reminder_settings), Modifier.fillMaxWidth(),
+                textAlign = TextAlign.Center)
+        },
         text = {
             Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
+                modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 ReminderStatusCard(state, onToggle)
-                if (state.blocked) {
-                    Text(stringResource(R.string.certificate_reminder_blocked))
-                    TextButton(onClick = onOpenSettings) {
-                        Text(stringResource(R.string.certificate_reminder_system_settings))
+                if (state.isLoaded && !state.busy && state.blocked) {
+                    Text(stringResource(R.string.certificate_reminder_blocked), Modifier.fillMaxWidth())
+                    TextButton(
+                        onClick = onOpenSettings,
+                        modifier = consentActionModifier(Modifier.testTag("certificate-reminder-system-settings")),
+                    ) {
+                        ConsentActionLabel(stringResource(R.string.certificate_reminder_system_settings))
                     }
                 }
-                if (state.failed) Text(
-                    stringResource(R.string.certificate_reminder_save_failed),
-                    color = MaterialTheme.colorScheme.error,
-                )
+                if (presentation == Wave23ReminderStatusPresentation.Failed) {
+                    Text(
+                        stringResource(R.string.certificate_reminder_save_failed),
+                        modifier = Modifier.fillMaxWidth(),
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                    TextButton(
+                        onClick = onRetry,
+                        modifier = consentActionModifier(Modifier.testTag("certificate-reminder-retry")),
+                    ) {
+                        ConsentActionLabel(stringResource(R.string.wave23_reminder_retry))
+                    }
+                }
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) { Text(stringResource(R.string.certificate_reminder_done)) }
+            TextButton(
+                onClick = onDismiss,
+                modifier = consentActionModifier(Modifier.testTag("certificate-reminder-close")),
+            ) {
+                ConsentActionLabel(stringResource(R.string.certificate_reminder_done))
+            }
         },
     )
 }
@@ -158,14 +205,18 @@ private fun ReminderStatusCard(state: CertificateReminderSettingsUiState, onTogg
         ) {
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(stringResource(R.string.certificate_reminder_toggle), style = MaterialTheme.typography.bodyMedium)
-                Text(stringResource(state.statusLabel()), style = MaterialTheme.typography.labelLarge)
+                Text(
+                    stringResource(state.statusLabel()),
+                    Modifier.fillMaxWidth(),
+                    style = MaterialTheme.typography.labelLarge,
+                )
             }
             Switch(checked = state.enabled, onCheckedChange = null, enabled = state.isLoaded && !state.busy)
         }
-        if (!state.blocked && !state.failed) Text(
-            if (state.enabled && state.isLoaded && !state.busy) readinessHint(state.readiness)
+        if (state.showsSchedule()) Text(
+            if (state.enabled) readinessHint(state.readiness)
             else stringResource(R.string.wave12_cert_life_reminder_schedule),
-            modifier = Modifier.padding(start = 12.dp, end = 12.dp, bottom = 10.dp)
+            modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 10.dp)
                 .testTag("certificate-reminder-readiness"),
             style = MaterialTheme.typography.bodySmall,
         )
@@ -187,13 +238,6 @@ private fun readinessHint(readiness: ReminderReadiness): String = when (readines
     }
 }
 
-private fun CertificateReminderSettingsUiState.statusLabel(): Int = when {
-    !isLoaded -> R.string.wave16_reminder_loading
-    blocked -> R.string.wave12_cert_life_reminder_blocked
-    enabled -> R.string.wave12_cert_life_reminder_on
-    else -> R.string.wave12_cert_life_reminder_off
-}
-
 internal class ReminderSettingsState(
     private val load: suspend () -> ReminderSettingsSnapshot,
     private val persist: suspend (Boolean) -> ReminderSettingsSnapshot,
@@ -210,38 +254,77 @@ internal class ReminderSettingsState(
     var state by mutableStateOf(CertificateReminderSettingsUiState())
         private set
 
-    fun waitingForPermission() {
-        state = state.copy(busy = true)
+    private var pendingToggle = false
+
+    // Reserve synchronously on the UI thread, before launching a coroutine or permission prompt.
+    fun beginToggle(enabled: Boolean): Boolean {
+        if (!state.isLoaded || state.busy) return false
+        pendingToggle = true
+        state = state.copy(busy = true, waitingPermission = enabled && state.needsPermission)
+        return true
     }
 
-    suspend fun save(enabled: Boolean, denied: Boolean = false) = operations.withLock {
-        state = state.copy(busy = true)
-        permissionDenied = denied
+    // ActivityResultRegistry can deliver an explicitly launched request after recreation.
+    fun restorePermissionWait() {
+        if (!state.busy) {
+            pendingToggle = true
+            state = state.copy(busy = true, waitingPermission = true)
+        }
+    }
+
+    fun cancelToggle() {
+        pendingToggle = false
+        state = state.copy(busy = false, waitingPermission = false)
+    }
+
+    fun failToggle() {
+        cancelToggle()
+        state = state.copy(failed = true)
+    }
+
+    suspend fun finishToggle(enabled: Boolean, denied: Boolean = false) {
+        if (!pendingToggle) return
+        pendingToggle = false
+        persistToggle(enabled, denied)
+    }
+
+    suspend fun save(enabled: Boolean, denied: Boolean = false) {
+        if (state.busy) return
+        persistToggle(enabled, denied)
+    }
+
+    private suspend fun persistToggle(enabled: Boolean, denied: Boolean) {
+        state = state.copy(busy = true, waitingPermission = false)
         try {
-            publish(persist(enabled))
+            operations.withLock {
+                permissionDenied = denied
+                publish(persist(enabled))
+            }
         } finally {
-            state = state.copy(busy = false)
+            state = state.copy(busy = false, waitingPermission = false)
         }
     }
 
     suspend fun loadIfNeeded() = operations.withLock {
-        if (!state.isLoaded) publish(load())
+        if (!state.isLoaded) publish(load(), preserveBusy = true)
     }
 
     suspend fun refresh() = operations.withLock {
-        publish(load(), busy = state.busy, failed = state.failed)
+        publish(load(), preserveBusy = true)
     }
 
-    private fun publish(snapshot: ReminderSettingsSnapshot, busy: Boolean = false, failed: Boolean = false) {
+    private fun publish(snapshot: ReminderSettingsSnapshot, preserveBusy: Boolean = false) {
+        val busy = preserveBusy && state.busy
         permissionDenied = permissionDenied && snapshot.needsPermission
         state = CertificateReminderSettingsUiState(
-            enabled = snapshot.enabled,
+            enabled = if (busy) state.enabled else snapshot.enabled,
             busy = busy,
             blocked = permissionDenied || snapshot.blocked,
-            failed = failed || snapshot.failed,
+            failed = snapshot.failed,
             isLoaded = true,
             needsPermission = snapshot.needsPermission,
             readiness = snapshot.readiness,
+            waitingPermission = busy && state.waitingPermission,
         )
     }
 }

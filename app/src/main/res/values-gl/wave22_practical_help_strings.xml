@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave22_help_contents">Que precisas facer?</string>
+    <string name="wave22_help_identify_action">Acceder ou asinar</string>
+    <string name="wave22_help_autofirma_action">Despois de AutoFirma</string>
+    <string name="wave22_help_receipts_action">Atopar un xustificante</string>
+    <string name="wave22_help_offline_action">Comprobar sen conexión</string>
+    <string name="wave22_help_identify_steps">1. Se a sede che pide que te identifiques, usa o certificado para acceder.\n\n2. Se che pide que asines, revisa o documento ou trámite antes de autorizar a sinatura.\n\n3. Comproba que presentaches a solicitude: acceder non equivale a presentala.</string>
+    <string name="wave22_help_autofirma_steps">1. Revisa a petición de sinatura de AutoFirma antes de aceptala.\n\n2. Ao rematar, volve á sede e comproba se o trámite se completou e rexistrou.\n\n3. Garda o xustificante de rexistro se está dispoñible. Unha sinatura correcta non garante o rexistro.</string>
+    <string name="wave22_help_receipts_steps">1. Ao gardar o PDF ou xustificante, escolle o nome e o cartafol no selector de Android.\n\n2. Abre ese cartafol coa aplicación Ficheiros (Descargas, se o escolliches).\n\n3. Conserva o xustificante de rexistro coa data e o número de entrada, se os inclúe.</string>
+    <string name="wave22_help_offline_steps">1. Comproba localmente a integridade dunha sinatura compatible e consulta os datos do certificado.\n\n2. Sen conexión non podes confirmar a revogación nin a confianza segundo as listas oficiais vixentes.\n\n3. Se precisas esa confirmación, consulta un servizo oficial.</string>
+</resources>

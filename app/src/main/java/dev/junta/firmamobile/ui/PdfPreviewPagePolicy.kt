@@ -17,7 +17,7 @@ internal data class PdfPreviewPagePolicy private constructor(
         return copy(pageCount = validCount, page = page.coerceIn(0, (validCount - 1).coerceAtLeast(0)))
     }
 
-    fun move(action: PdfPreviewPageAction): PdfPreviewPagePolicy {
+    fun move(action: PdfPreviewPageAction, sessionClosed: Boolean = false): PdfPreviewPagePolicy {
         val last = (pageCount - 1).coerceAtLeast(0)
         val target = when (action) {
             PdfPreviewPageAction.FIRST -> 0
@@ -25,15 +25,19 @@ internal data class PdfPreviewPagePolicy private constructor(
             PdfPreviewPageAction.NEXT -> if (canGoNext) page + 1 else page
             PdfPreviewPageAction.LAST -> last
         }
-        return copy(page = target)
+        return navigate(target, sessionClosed)
     }
 
     /** Strict one-based page input; rejection leaves the caller's navigation unchanged. */
-    fun jumpToPage(rawInput: String): PdfPreviewPagePolicy? {
+    fun jumpToPage(rawInput: String, sessionClosed: Boolean = false): PdfPreviewPagePolicy? {
         val target = rawInput.takeIf { it.isNotEmpty() && it.all { char -> char in '0'..'9' } }
             ?.toIntOrNull()
-        return if (target != null && target in 1..pageCount) copy(page = target - 1) else null
+        return if (target != null && target in 1..pageCount) navigate(target - 1, sessionClosed) else null
     }
+
+    /** Only a changed page on a terminal session starts a new materialization. */
+    private fun navigate(target: Int, sessionClosed: Boolean): PdfPreviewPagePolicy =
+        if (target != page && sessionClosed) copy(page = target).retry() else copy(page = target)
 
     fun retry(): PdfPreviewPagePolicy = copy(attempt = attempt + 1)
 

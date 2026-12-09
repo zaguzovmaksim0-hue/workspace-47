@@ -1,0 +1,7 @@
+<resources>
+    <string name="wave22_cookie_purpose">Cl@ve edo beste sarbide-zerbitzu batekin saioa hasten laguntzen du, atariak hirugarrenen cookieak behar baditu.</string>
+    <string name="wave22_cookie_effect">Cookie horiek saio honetan onartzen ditu. Aukera desgaitzean edo saioa garbitzean, aplikazioko cookie guztiak ezabatzen dira, gogoratutako saio-hasieretakoak barne. Baliteke beste atari batzuetan berriro saioa hasi behar izatea.</string>
+    <string name="wave22_cookie_more">Informazio gehiago</string>
+    <string name="wave22_cookie_less">Informazio gutxiago</string>
+    <string name="wave22_cookie_details">Cookie horiek webguneen arteko zure jardueraren jarraipena egin dezakete. Saio honetako sarbide-leihoek erabil ditzakete; ziurtagiria erabiltzeko berrespena behar da oraindik. Cookie guztiak ere ezabatzen dira saioa ixtean, ataria aldatzean edo aplikaziotik baimendutako itzulerarik gabe irtetean. Ezabatzeak ez ditu nahitaez Interneteko saioak ixten.</string>
+</resources>

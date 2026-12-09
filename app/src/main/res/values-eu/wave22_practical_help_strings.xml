@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave22_help_contents">Zer egin behar duzu?</string>
+    <string name="wave22_help_identify_action">Sartu edo sinatu</string>
+    <string name="wave22_help_autofirma_action">AutoFirma erabili ondoren</string>
+    <string name="wave22_help_receipts_action">Egiaztagiria aurkitu</string>
+    <string name="wave22_help_offline_action">Konexiorik gabe egiaztatu</string>
+    <string name="wave22_help_identify_steps">1. Atariak identifikatzeko eskatzen badizu, erabili ziurtagiria sartzeko.\n\n2. Sinatzeko eskatzen badizu, berrikusi dokumentua edo izapidea sinadura baimendu aurretik.\n\n3. Egiaztatu eskaera aurkeztu duzula: sartzeak ez du esan nahi eskaera aurkeztu duzunik.</string>
+    <string name="wave22_help_autofirma_steps">1. Berrikusi AutoFirma bidezko sinadura-eskaera onartu aurretik.\n\n2. Amaitzean, itzuli atarira eta egiaztatu izapidea osatu eta erregistratu den.\n\n3. Gorde erregistroaren egiaztagiria eskuragarri badago. Sinadura zuzenak ez du erregistroa bermatzen.</string>
+    <string name="wave22_help_receipts_steps">1. PDFa edo egiaztagiria gordetzean, aukeratu izena eta karpeta Androiden fitxategi-hautatzailean.\n\n2. Ireki karpeta hori Fitxategiak aplikazioan (Deskargak, hura aukeratu baduzu).\n\n3. Gorde erregistroaren egiaztagiria, data eta sarrera-zenbakiarekin, jasota badaude.</string>
+    <string name="wave22_help_offline_steps">1. Egiaztatu tokian bertan sinadura bateragarri baten osotasuna eta kontsultatu ziurtagiriaren datuak.\n\n2. Konexiorik gabe ezin duzu baliogabetze-egoera edo indarreko zerrenda ofizialen araberako konfiantza baieztatu.\n\n3. Baieztapen hori behar baduzu, jo zerbitzu ofizial batera.</string>
+</resources>

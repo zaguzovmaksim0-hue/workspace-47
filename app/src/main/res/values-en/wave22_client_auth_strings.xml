@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave22_client_auth_owner">Certificate holder: %1$s</string>
+    <string name="wave22_client_auth_session">If you confirm, your choice may be remembered for this server for up to 10 minutes.</string>
+</resources>

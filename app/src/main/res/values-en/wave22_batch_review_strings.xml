@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave22_batch_sign">New signature</string>
+    <string name="wave22_batch_cosign">Add signature</string>
+    <string name="wave22_batch_countersign">Confirm previous signatures</string>
+    <string name="wave22_batch_operation_count">%1$s: %2$d</string>
+    <string name="wave22_batch_operation_unavailable">%1$s · Size and SHA-256 unavailable</string>
+    <string name="wave22_batch_visible_count">%1$d of %2$d documents</string>
+    <string name="wave22_batch_show_more">Show more</string>
+</resources>

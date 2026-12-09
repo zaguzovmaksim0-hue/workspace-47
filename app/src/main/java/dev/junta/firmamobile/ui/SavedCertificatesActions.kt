@@ -18,6 +18,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -26,7 +27,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -38,9 +38,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import dev.junta.firmamobile.R
-import dev.junta.firmamobile.certificate.CertificateValidityStatus
 import dev.junta.firmamobile.certificate.StoredCertificateEntry
-import dev.junta.firmamobile.certificate.StoredKeystoreLevel
 import dev.junta.firmamobile.ui.theme.Firma
 import dev.junta.firmamobile.ui.theme.JuntaInk
 import dev.junta.firmamobile.ui.theme.JuntaMutedInk
@@ -62,6 +60,10 @@ internal fun savedCertificatesSection(state: CertificateUiState) {
     val actions = LocalSavedCertificates.current ?: return
     val saved = remember(state, actions.state) { savedCertificateRows(state, actions.state) }
     val clock = savedCatalogueClock(saved)
+    var expanded by remember { mutableStateOf(emptySet<String>()) }
+    val ids = saved.map { it.entry.id }.toSet()
+    val retained = retainSavedDetails(expanded, ids)
+    SideEffect { if (expanded != retained) expanded = retained }
     Column(modifier = Modifier.fillMaxWidth().testTag("saved-certificates")) {
         if (saved.isNotEmpty()) {
             FirmaSectionRule(
@@ -70,7 +72,13 @@ internal fun savedCertificatesSection(state: CertificateUiState) {
                 modifier = Modifier.padding(top = 22.dp, bottom = 2.dp),
             )
         }
-        saved.forEach { row -> key(row.entry.id) { savedCertificateRow(row, clock, actions) } }
+        saved.forEach { row ->
+            key(row.entry.id) {
+                savedCertificateRow(row, clock, actions, row.entry.id in retained) {
+                    expanded = toggleSavedDetails(expanded, ids, row.entry.id)
+                }
+            }
+        }
         actions.state.error?.let { savedImportErrorFeedback(it) }
         if (actions.state.keyDeletionPending) {
             Text(
@@ -142,6 +150,8 @@ private fun savedCertificateRow(
     row: SavedCertificateRowPresentation,
     clock: CertificateClockSnapshot,
     actions: SavedCertificatesActions,
+    expanded: Boolean,
+    onToggle: () -> Unit,
 ) {
     val name = certificateDisplayNameText(row.displayName)
     val prefix = if (row.selected) "current-saved-certificate" else "saved-certificate"
@@ -162,6 +172,7 @@ private fun savedCertificateRow(
                 }
             }
         }
+        wave23SavedDetails(row, name, expanded, onToggle)
         FirmaDivider()
     }
 }
@@ -177,42 +188,9 @@ private fun savedCertificateIdentity(
         JuntaMonogram(name = name, size = 36.dp)
         Column(Modifier.weight(1f)) {
             Text(name, color = JuntaInk, style = MaterialTheme.typography.titleSmall)
-            row.entry.signingKey?.let { key ->
-                val level = if (key.level == StoredKeystoreLevel.STRONGBOX) {
-                    R.string.keystore_key_strongbox
-                } else R.string.keystore_key_tee
-                savedDetail(stringResource(level))
-            }
-            savedCertificateDetails(row, clock)
+            wave23SavedSummary(row, clock)
         }
     }
-}
-
-@Composable
-private fun savedCertificateDetails(row: SavedCertificateRowPresentation, clock: CertificateClockSnapshot) {
-    val summary = row.summary
-    if (summary == null) {
-        row.missingDetailsRes?.let { savedDetail(stringResource(it)) }
-        return
-    }
-    val issuer = summary.issuerName.takeIf(String::isNotBlank)
-    val issuerText = if (issuer == null) stringResource(R.string.wave11_saved_cert_unknown_issuer) else
-        stringResource(R.string.certificate_issuer, certificateDisplayNameText(issuer))
-    savedDetail(issuerText)
-    val locale = LocalConfiguration.current.locales[0]
-    val until = remember(summary.validUntil, locale, clock.zone) { row.expiryText(locale, clock.zone) }
-    val expiry = if (until != null) stringResource(R.string.certificate_valid_until, until) else
-        stringResource(R.string.wave11_saved_cert_unknown_date)
-    savedDetail(expiry)
-    row.validity(clock)?.let { status ->
-        savedDetail(stringResource(status.labelRes()), expired = status == CertificateValidityStatus.EXPIRED)
-    }
-}
-
-@Composable
-private fun savedDetail(text: String, expired: Boolean = false) {
-    Text(text, color = if (expired) MaterialTheme.colorScheme.error else JuntaMutedInk,
-        style = MaterialTheme.typography.bodySmall)
 }
 
 @OptIn(ExperimentalLayoutApi::class)

@@ -1,17 +1,14 @@
 package dev.junta.firmamobile.ui
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
 import dev.junta.firmamobile.R
 import dev.junta.firmamobile.afirma.servlet.AfirmaFallbackPrompt
 
@@ -22,37 +19,48 @@ internal fun NativeAfirmaFallbackDialog(
     prompt: AfirmaFallbackPrompt,
     onClose: () -> Unit,
     onOpenOfficial: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val messageResource = nativeAfirmaFallbackMessageResource(prompt)
-    val closeButton: @Composable () -> Unit = {
-        TextButton(onClick = onClose) { Text(stringResource(R.string.native_afirma_close)) }
-    }
-    AlertDialog(
+    val presentation = wave23FallbackPresentation(prompt)
+    AccessibleConsentDialog(
         onDismissRequest = onClose,
+        modifier = modifier,
         title = {
             val title = when {
                 prompt.reason == "native_operation_unavailable" -> R.string.wave15_afirma_prepare_title
                 prompt.invalid -> R.string.wave13_afirma_check_request
                 else -> R.string.wave13_afirma_other_app
             }
-            Text(stringResource(title))
+            Text(stringResource(title), Modifier.fillMaxWidth())
         },
         text = {
             FilterObscuredTouches()
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(stringResource(messageResource))
-                prompt.reason?.takeUnless {
-                    messageResource == R.string.external_afirma_websocket_unsupported ||
-                        it == "signandsave_not_implemented"
-                }?.let { reason ->
-                    AfirmaTechnicalDetails(prompt.token) { FallbackSupportCode(reason) }
-                }
+            Text(stringResource(messageResource), Modifier.fillMaxWidth())
+            Text(stringResource(presentation.guidanceResource), Modifier.fillMaxWidth())
+            prompt.reason?.takeUnless {
+                messageResource == R.string.external_afirma_websocket_unsupported ||
+                    it == "signandsave_not_implemented"
+            }?.let { reason ->
+                AfirmaTechnicalDetails(prompt.token) { FallbackSupportCode(reason) }
             }
         },
-        confirmButton = closeButton,
+        confirmButton = {
+            Button(
+                onClick = if (presentation.primary == Wave23FallbackAction.OPEN_OFFICIAL) onOpenOfficial else onClose,
+                modifier = consentActionModifier(Modifier.testTag("wave23-fallback-primary")),
+            ) {
+                ConsentActionLabel(stringResource(presentation.primary.labelResource))
+            }
+        },
         dismissButton = {
-            if (!prompt.invalid) {
-                TextButton(onClick = onOpenOfficial) { Text(stringResource(R.string.native_afirma_official)) }
+            presentation.secondary?.let { action ->
+                TextButton(
+                    onClick = if (action == Wave23FallbackAction.OPEN_OFFICIAL) onOpenOfficial else onClose,
+                    modifier = consentActionModifier(Modifier.testTag("wave23-fallback-secondary")),
+                ) {
+                    ConsentActionLabel(stringResource(action.labelResource))
+                }
             }
         },
     )

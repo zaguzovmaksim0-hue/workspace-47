@@ -12,6 +12,21 @@ import android.webkit.WebView
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import androidx.activity.compose.BackHandler
+import androidx.compose.runtime.Composable
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
@@ -25,6 +40,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -135,7 +151,16 @@ class MainActivity : ComponentActivity() {
     internal val activeBrowserSession: AppBrowserSession?
         get() = navigation.activeBrowserSessionId?.let(navigation::resolveBrowserSession)
     private val certificatePanelVisible get() = navigation.certificatePanelVisible
+    // Preserve the JVM field read by the instrumentation signing probes.
     private var signing: SigningOrchestrator? = null
+        set(value) {
+            field = value
+            signingReadyState = value
+        }
+    private var signingReadyState by mutableStateOf<SigningOrchestrator?>(null)
+    private var signingWarmupFailed by mutableStateOf(false)
+    private var signingWarmupJob: kotlinx.coroutines.Job? = null
+    private var pendingCertificateSelection: Pair<Uri, Boolean>? = null
     private val externalOwnerLease = dev.junta.firmamobile.afirma.servlet.ExternalAfirmaOwnerLease(
         eligible = ::externalWindowEligible,
         activityFocused = ::hasWindowFocus,
@@ -175,7 +200,7 @@ class MainActivity : ComponentActivity() {
     ) { uri ->
         certificateReturnToken?.let(browserExternalReturn::finish)
         certificateReturnToken = null
-        uri?.let(certificateViewModel::onCertificateSelected)
+        uri?.let { deliverCertificateSelection(it, saved = false) }
     }
 
     private val savedCertificatePicker = registerForActivityResult(
@@ -183,7 +208,7 @@ class MainActivity : ComponentActivity() {
     ) { uri ->
         certificateReturnToken?.let(browserExternalReturn::finish)
         certificateReturnToken = null
-        uri?.let(certificateViewModel::addSavedCertificate)
+        uri?.let { deliverCertificateSelection(it, saved = true) }
     }
 
     private val coarseLocationPermission = registerForActivityResult(
@@ -220,6 +245,7 @@ class MainActivity : ComponentActivity() {
             window.setHideOverlayWindows(true)
         }
         (application as JuntaFirmaApplication).signingAdmission.registerPortal(this, activityPortalBusy)
+        beginSigningWarmup()
         beginCatalogStartup()
     }
 
@@ -229,13 +255,13 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun beginCatalogStartup() {
-        if (startupJob?.isActive == true || signing != null) return
+        if (startupJob?.isActive == true || ::catalogRepository.isInitialized) return
         if (isFinishing || isDestroyed) return
         showCatalogStartup(failed = false)
         startupJob = lifecycleScope.launch {
             val app = application as JuntaFirmaApplication
             val repository = try {
-                loadStartup(app::loadCatalogRepository, app::warmSigningProvider).first
+                app.loadCatalogRepository()
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
@@ -252,6 +278,41 @@ class MainActivity : ComponentActivity() {
             if (lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) {
                 catalogSmokeHook.start()
             }
+        }
+    }
+
+    private fun beginSigningWarmup() {
+        if (isFinishing || isDestroyed) return
+        if (signingWarmupJob?.isActive == true || signing != null) return
+        signingWarmupFailed = false
+        signingWarmupJob = lifecycleScope.launch {
+            val app = application as JuntaFirmaApplication
+            try {
+                app.warmSigningProvider()
+            } catch (_: kotlinx.coroutines.CancellationException) {
+                ensureActive()
+                signingWarmupFailed = true
+                return@launch
+            } catch (_: Exception) {
+                ensureActive()
+                signingWarmupFailed = true
+                return@launch
+            }
+            ensureActive()
+            if (!isFinishing && !isDestroyed) {
+                initializeSigning()
+                window.decorView.post(::drainExternalAfirma)
+            }
+        }
+    }
+
+    private fun deliverCertificateSelection(uri: Uri, saved: Boolean) {
+        if (signing == null) {
+            pendingCertificateSelection = uri to saved
+        } else if (saved) {
+            certificateViewModel.addSavedCertificate(uri)
+        } else {
+            certificateViewModel.onCertificateSelected(uri)
         }
     }
 
@@ -279,7 +340,7 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun initializeReadyContent(repository: PortalCatalogRepository) {
+    private fun createSigningOrchestrator(): SigningOrchestrator {
         val app = application as JuntaFirmaApplication
         val signingModule = app.appContainer.createSigningModule(
             certificateSession = app.certificateSession,
@@ -318,7 +379,7 @@ class MainActivity : ComponentActivity() {
             profileRegistry = BuiltInSiteProfiles.runtimeRegistry,
             onLugoStage = ::recordLugoProtocolStage,
         )
-        val signing = SigningOrchestrator(
+        return SigningOrchestrator(
             signingCoordinator = signingCoordinator,
             batchSigningCoordinator = batchSigningCoordinator,
             batchBridgeRoutes = batchBridgeRoutes,
@@ -326,33 +387,11 @@ class MainActivity : ComponentActivity() {
             externalAfirmaActive = ::externalAfirmaActive,
             recordMiniAppletStage = ::recordMiniAppletBridgeDiagnostic,
         )
-        this.signing = signing
-        catalogRepository = repository
-        catalogViewModel = ViewModelProvider(
-            this,
-            app.appContainer.catalogViewModelFactory(
-                applicationContext, catalogRepository, app.catalogPreferencesStoreForTest,
-            ),
-        )[PortalCatalogViewModel::class.java]
-        catalogSmokeHook = CatalogSmokeHook(
-            activity = this,
-            execute = CatalogSmokeController(
-                repository = catalogRepository,
-                certificateUnlocked = {
-                    certificateViewModel.state.value is CertificateUiState.Unlocked
-                },
-                openProfile = { launch ->
-                    cancelSigning(SigningCancelReason.NAVIGATION)
-                    currentWebView = null
-                    navigation.openBrowser(
-                        profileId = launch.profileId,
-                        entryUrl = launch.entryUrl,
-                    )
-                },
-                activeWebViewMatches = { profileId -> activeWebViewMatches(profileId) },
-                adapterIdForProfile = { profileId -> smokeAdapterId(profileId) },
-            )::execute,
-        )
+    }
+
+    private fun initializeSigning() {
+        val app = application as JuntaFirmaApplication
+        val signing = createSigningOrchestrator()
         externalAfirma = dev.junta.firmamobile.afirma.servlet.ExternalAfirmaController(
             scope = lifecycleScope,
             canRespond = externalOwnerLease::valid,
@@ -369,6 +408,45 @@ class MainActivity : ComponentActivity() {
                 if (it == null && externalAfirmaPrompt == null) releaseExternalOwner()
             }),
         )
+        this.signing = signing
+        if (lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) {
+            certificateViewModel.onAppForegrounded()
+            externalAfirma?.onForeground()
+        }
+        pendingCertificateSelection?.let { (uri, saved) ->
+            pendingCertificateSelection = null
+            deliverCertificateSelection(uri, saved)
+        }
+    }
+
+    private fun initializeReadyContent(repository: PortalCatalogRepository) {
+        val app = application as JuntaFirmaApplication
+        catalogRepository = repository
+        catalogViewModel = ViewModelProvider(
+            this,
+            app.appContainer.catalogViewModelFactory(
+                applicationContext, catalogRepository, app.catalogPreferencesStoreForTest,
+            ),
+        )[PortalCatalogViewModel::class.java]
+        catalogSmokeHook = CatalogSmokeHook(
+            activity = this,
+            execute = CatalogSmokeController(
+                repository = catalogRepository,
+                certificateUnlocked = {
+                    signing != null && certificateViewModel.state.value is CertificateUiState.Unlocked
+                },
+                openProfile = { launch ->
+                    cancelSigning(SigningCancelReason.NAVIGATION)
+                    currentWebView = null
+                    navigation.openBrowser(
+                        profileId = launch.profileId,
+                        entryUrl = launch.entryUrl,
+                    )
+                },
+                activeWebViewMatches = { profileId -> activeWebViewMatches(profileId) },
+                adapterIdForProfile = { profileId -> smokeAdapterId(profileId) },
+            )::execute,
+        )
         enableEdgeToEdge(
             navigationBarStyle = SystemBarStyle.auto(
                 lightScrim = getColor(R.color.jfm_paper_light),
@@ -376,16 +454,21 @@ class MainActivity : ComponentActivity() {
             ),
         )
         setContent {
-            val certificateState = certificateViewModel.state.collectAsStateWithLifecycle()
+            val readySigning = signingReadyState
+            val certificateState = if (readySigning != null) {
+                certificateViewModel.state.collectAsStateWithLifecycle().value
+            } else CertificateUiState.LoadingReference
             val catalogState = catalogViewModel.state.collectAsStateWithLifecycle()
-            val ordinarySigningState = signing.ordinaryState.collectAsStateWithLifecycle()
-            val batchSigningState = signing.batchState.collectAsStateWithLifecycle()
+            val ordinarySigningState = readySigning?.ordinaryState?.collectAsStateWithLifecycle()
+            val batchSigningState = readySigning?.batchState?.collectAsStateWithLifecycle()
             // Read both observable states unconditionally. Ownership is an imperative gate rather than
             // Compose state; conditional reads would leave the initial Idle composition unsubscribed
             // from the coordinator that later acquires ownership and enters AwaitingConfirmation.
-            val ordinarySigningStateValue = ordinarySigningState.value
-            val batchSigningStateValue = batchSigningState.value
-            val signingState = signing.visibleState(ordinarySigningStateValue, batchSigningStateValue)
+            val signingState = if (readySigning != null) {
+                readySigning.visibleState(
+                    checkNotNull(ordinarySigningState).value, checkNotNull(batchSigningState).value,
+                )
+            } else dev.junta.firmamobile.signing.SigningUiState.Idle
             val updateSecureWindow = remember(window) {
                 { sensitive: Boolean ->
                     WindowSecureFlagPolicy.apply(window, sensitive)
@@ -393,14 +476,13 @@ class MainActivity : ComponentActivity() {
             }
             SensitiveWindowProtection(
                 enabled = SensitiveWindowStatePolicy.requiresSecureWindow(
-                    certificateState = certificateState.value,
+                    certificateState = certificateState,
                     signingState = signingState,
                 ),
                 updateSecure = updateSecureWindow,
             )
-            val savedCertificates = certificateViewModel.savedCertificates.collectAsStateWithLifecycle().value
-            val savedCertificateActions = SavedCertificatesActions(
-                state = savedCertificates,
+            val savedCertificateActions = if (readySigning != null) SavedCertificatesActions(
+                state = certificateViewModel.savedCertificates.collectAsStateWithLifecycle().value,
                 onAdd = {
                     withBrowserExternalReturn(onToken = { certificateReturnToken = it }) {
                         savedCertificatePicker.launch(PKCS12_MIME_TYPES)
@@ -412,17 +494,19 @@ class MainActivity : ComponentActivity() {
                     certificateViewModel.switchToSavedCertificate(entry)
                 },
                 onRemove = certificateViewModel::removeSavedCertificate,
-            )
-            val entryChoiceActions = CertificateEntryChoiceActions(
+            ) else null
+            val entryChoiceActions = if (readySigning != null) CertificateEntryChoiceActions(
                 onChoose = certificateViewModel::chooseCertificate,
                 onCancel = certificateViewModel::cancelCertificateChoice,
-            )
+            ) else null
             CompositionLocalProvider(
                 LocalSavedCertificates provides savedCertificateActions,
                 LocalCertificateEntryChoice provides entryChoiceActions,
                 LocalAfirmaSavePickerHost provides nativeSaveHost,
             ) { JuntaFirmaTheme {
-                val unlocked = certificateState.value as? CertificateUiState.Unlocked
+                val currentReadySigning = rememberUpdatedState(readySigning)
+                val currentCertificateState = rememberUpdatedState(certificateState)
+                val currentSigningState = rememberUpdatedState(signingState)
                 val app = application as JuntaFirmaApplication
                 val navController = rememberNavController()
                 LaunchedEffect(destination, navigation.activeBrowserSessionId) {
@@ -452,204 +536,215 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                 }
-                NavHost(
-                    navController = navController,
-                    startDestination = AppNavigationRoutes.CERTIFICATE,
-                    enterTransition = { EnterTransition.None },
-                    exitTransition = { ExitTransition.None },
-                    popEnterTransition = { EnterTransition.None },
-                    popExitTransition = { ExitTransition.None },
-                ) {
-                    composable(AppNavigationRoutes.CERTIFICATE) {
-                        AppRoot(
-                            verificationJournal = verificationJournal,
-                            state = certificateState.value,
-                            onSelectCertificate = ::launchCertificatePicker,
-                            onUnlock = certificateViewModel::unlock,
-                            onRestoreSavedUnlock = certificateViewModel::restoreSavedUnlock,
-                            onLeaveCertificateSurface = certificateViewModel::onCertificateSurfaceLeft,
-                            onLock = certificateViewModel::lock,
-                            onForget = certificateViewModel::forget,
-                            onContinue = { navigation.showCatalog() },
-                        )
+                Column(Modifier.fillMaxSize()) {
+                    if (signingWarmupFailed && destination == AppDestination.Catalog) {
+                        SigningWarmupNotice(Modifier.fillMaxWidth().statusBarsPadding())
                     }
-                    composable(AppNavigationRoutes.CATALOG) {
-                        PortalCatalogScreen(
-                            state = catalogState.value,
-                            onSearchTextChange = catalogViewModel.searchSink,
-                            onSelectRegion = catalogViewModel::selectRegion,
-                            onUseLocation = {
-                                if (
-                                    ContextCompat.checkSelfPermission(
-                                        this@MainActivity,
-                                        Manifest.permission.ACCESS_COARSE_LOCATION,
-                                    ) == PackageManager.PERMISSION_GRANTED
-                                ) {
-                                    catalogViewModel.detectRegion()
-                                } else {
-                                    coarseLocationPermission.launch(
-                                        Manifest.permission.ACCESS_COARSE_LOCATION,
-                                    )
-                                }
-                            },
-                            onOpenLocationSettings = {
-                                runCatching {
-                                    startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))
-                                }
-                            },
-                            onOpenAppSettings = {
-                                runCatching {
-                                    startActivity(
-                                        Intent(
-                                            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                                            Uri.parse("package:$packageName"),
-                                        ),
-                                    )
-                                }
-                            },
-                            onDismissLocationMessage = catalogViewModel::dismissLocationMessage,
-                            onToggleFavorite = catalogViewModel::toggleFavorite,
-                            onSelectFilter = catalogViewModel::selectFilter,
-                            onBackToCertificate = { navigation.showCertificate() },
-                            onOpenPortal = { item ->
-                                val target = catalogRepository.resolveOpenTarget(item)
-                                if (target == null) catalogViewModel.onOpenFailed() else {
-                                    cancelSigning(SigningCancelReason.NAVIGATION)
-                                    currentWebView = null
-                                    catalogViewModel.recordOpened(item.portalId)
-                                    navigation.openBrowser(profileId = target.profileId, entryUrl = target.entryUrl)
-                                }
-                            },
-                            onUserMessageShown = catalogViewModel::onUserMessageShown,
-                            onOpenPublicWeb = { uri ->
-                                val accepted =
-                                    dev.junta.firmamobile.browser.PublicBrowserAddress.parseNavigation(
-                                        uri.toASCIIString(),
-                                    )
-                                if (accepted == null) catalogViewModel.onOpenFailed() else {
-                                    cancelSigning(SigningCancelReason.NAVIGATION)
-                                    currentWebView = null
-                                    navigation.openBrowser(profileId = null, entryUrl = accepted)
-                                }
-                            },
-                        )
-                    }
-                    composable(AppNavigationRoutes.BROWSER) { entry ->
-                        val sessionId =
-                            entry.arguments?.getString(AppNavigationRoutes.SESSION_ARG).orEmpty()
-                        val session = navigation.resolveBrowserSession(sessionId)
-                        if (session == null) {
-                            LaunchedEffect(sessionId) {
-                                navigation.showCertificate()
-                            }
-                        } else {
-                            key(
-                                session.profileId?.value,
-                                session.entryUrl.toASCIIString(),
-                            ) {
-                                BrowserScreen(
-                                    profileId = session.profileId,
-                                    entryUrl = session.entryUrl,
-                                    certificateState = unlocked,
-                                    certificatePanelVisible = certificatePanelVisible,
-                                    mayRetainExternalReturn = {
-                                        currentWebView?.let {
-                                            browserExternalReturn.markDeparture(it, currentNavigationEpoch)
-                                        } == true
-                                    },
-                                    consumeExternalReturn = {
-                                        currentWebView?.let {
-                                            browserExternalReturn.consume(it, currentNavigationEpoch)
-                                        } == true
-                                    },
-                                    logger = app.sanitizedLogger,
-                                    signingState = signingState,
-                                    onMiniAppletRequest = ::prepareMiniAppletSigning,
-                                    onMiniAppletCancel = { requestId ->
-                                        cancelSigning(SigningCancelReason.JAVASCRIPT, requestId)
-                                    },
-                                    onMelillaBatchRequest = ::prepareMelillaBatchSigning,
-                                    onMelillaBatchCancel = { requestId ->
-                                        cancelSigning(SigningCancelReason.JAVASCRIPT, requestId)
-                                    },
-                                    onConfirmSigning = ::confirmSigning,
-                                    onCancelSigning = ::cancelSigning,
-                                    onDismissSigningState = ::dismissSigningState,
-                                    onExitBrowser = {
+                    NavHost(
+                        modifier = Modifier.weight(1f),
+                        navController = navController,
+                        startDestination = AppNavigationRoutes.CERTIFICATE,
+                        enterTransition = { EnterTransition.None },
+                        exitTransition = { ExitTransition.None },
+                        popEnterTransition = { EnterTransition.None },
+                        popExitTransition = { ExitTransition.None },
+                    ) {
+                        composable(AppNavigationRoutes.CERTIFICATE) {
+                            if (currentReadySigning.value == null) {
+                                WaitingForSigning(home = true)
+                            } else AppRoot(
+                                verificationJournal = verificationJournal,
+                                state = currentCertificateState.value,
+                                onSelectCertificate = ::launchCertificatePicker,
+                                onUnlock = certificateViewModel::unlock,
+                                onRestoreSavedUnlock = certificateViewModel::restoreSavedUnlock,
+                                onLeaveCertificateSurface = certificateViewModel::onCertificateSurfaceLeft,
+                                onLock = certificateViewModel::lock,
+                                onForget = certificateViewModel::forget,
+                                onContinue = { navigation.showCatalog() },
+                            )
+                        }
+                        composable(AppNavigationRoutes.CATALOG) {
+                            PortalCatalogScreen(
+                                state = catalogState.value,
+                                onSearchTextChange = catalogViewModel.searchSink,
+                                onSelectRegion = catalogViewModel::selectRegion,
+                                onUseLocation = {
+                                    if (
+                                        ContextCompat.checkSelfPermission(
+                                            this@MainActivity,
+                                            Manifest.permission.ACCESS_COARSE_LOCATION,
+                                        ) == PackageManager.PERMISSION_GRANTED
+                                    ) {
+                                        catalogViewModel.detectRegion()
+                                    } else {
+                                        coarseLocationPermission.launch(
+                                            Manifest.permission.ACCESS_COARSE_LOCATION,
+                                        )
+                                    }
+                                },
+                                onOpenLocationSettings = {
+                                    runCatching {
+                                        startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))
+                                    }
+                                },
+                                onOpenAppSettings = {
+                                    runCatching {
+                                        startActivity(
+                                            Intent(
+                                                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                                Uri.parse("package:$packageName"),
+                                            ),
+                                        )
+                                    }
+                                },
+                                onDismissLocationMessage = catalogViewModel::dismissLocationMessage,
+                                onToggleFavorite = catalogViewModel::toggleFavorite,
+                                onSelectFilter = catalogViewModel::selectFilter,
+                                onBackToCertificate = { navigation.showCertificate() },
+                                onOpenPortal = { item ->
+                                    val target = catalogRepository.resolveOpenTarget(item)
+                                    if (target == null) catalogViewModel.onOpenFailed() else {
                                         cancelSigning(SigningCancelReason.NAVIGATION)
-                                        navigation.showCatalog()
-                                    },
-                                    onOpenExternal = { uri ->
-                                        requestExternalHandoff(
-                                            dev.junta.firmamobile.browser.ExternalHandoff.Kind.BROWSER,
-                                            uri,
+                                        currentWebView = null
+                                        catalogViewModel.recordOpened(item.portalId)
+                                        navigation.openBrowser(profileId = target.profileId, entryUrl = target.entryUrl)
+                                    }
+                                },
+                                onUserMessageShown = catalogViewModel::onUserMessageShown,
+                                onOpenPublicWeb = { uri ->
+                                    val accepted =
+                                        dev.junta.firmamobile.browser.PublicBrowserAddress.parseNavigation(
+                                            uri.toASCIIString(),
                                         )
-                                    },
-                                    onOpenOfficialAutoFirma = { uri ->
-                                        requestExternalHandoff(
-                                            dev.junta.firmamobile.browser.ExternalHandoff.Kind.AUTOFIRMA,
-                                            uri,
-                                        )
-                                    },
-                                    onExternalAppRequest = ::requestExternalApp,
-                                    onChangeCertificate = {
-                                        cancelSigning(SigningCancelReason.CERTIFICATE_LOCKED)
-                                        navigation.showCertificatePanel()
-                                    },
-                                    onLockCertificate = {
-                                        cancelSigning(SigningCancelReason.CERTIFICATE_LOCKED)
-                                        certificateViewModel.lock()
-                                    },
-                                    onClearSession = {
-                                        cancelSigning(SigningCancelReason.CERTIFICATE_LOCKED)
-                                        certificateViewModel.lock()
-                                    },
-                                    clientCertificateIdentityProvider = {
-                                        app.certificateSession.identityForSigning()
-                                    },
-                                    clientCertPreferenceCoordinator = app.clientCertPreferenceCoordinator,
-                                    onShowFileChooser = { view, callback, params ->
-                                        browserFileChooser.open(view, callback, params)
-                                    },
-                                    onDocumentDownload = { view, request ->
-                                        val ownView = currentWebView === view ||
-                                            (currentWebView == null && view.isAttachedToWindow && view.isShown)
-                                        val isDocumentDownloadTarget =
-                                            request.component?.packageName == packageName &&
-                                            request.component?.className ==
-                                            DocumentDownloadActivity::class.java.name
-                                        if (!ownView || certificatePanelVisible ||
-                                            !isDocumentDownloadTarget
-                                        ) false else try {
-                                            withBrowserExternalReturn(
-                                                onToken = { documentDownloadReturnToken = it },
-                                            ) {
-                                                documentDownloadLauncher.launch(request)
+                                    if (accepted == null) catalogViewModel.onOpenFailed() else {
+                                        cancelSigning(SigningCancelReason.NAVIGATION)
+                                        currentWebView = null
+                                        navigation.openBrowser(profileId = null, entryUrl = accepted)
+                                    }
+                                },
+                            )
+                        }
+                        composable(AppNavigationRoutes.BROWSER) { entry ->
+                            val sessionId =
+                                entry.arguments?.getString(AppNavigationRoutes.SESSION_ARG).orEmpty()
+                            val session = navigation.resolveBrowserSession(sessionId)
+                            if (session == null) {
+                                LaunchedEffect(sessionId) {
+                                    navigation.showCertificate()
+                                }
+                            } else {
+                                if (currentReadySigning.value == null) {
+                                    WaitingForSigning(home = false)
+                                } else key(
+                                    session.profileId?.value,
+                                    session.entryUrl.toASCIIString(),
+                                ) {
+                                    BrowserScreen(
+                                        profileId = session.profileId,
+                                        entryUrl = session.entryUrl,
+                                        certificateState = currentCertificateState.value
+                                            as? CertificateUiState.Unlocked,
+                                        certificatePanelVisible = certificatePanelVisible,
+                                        mayRetainExternalReturn = {
+                                            currentWebView?.let {
+                                                browserExternalReturn.markDeparture(it, currentNavigationEpoch)
+                                            } == true
+                                        },
+                                        consumeExternalReturn = {
+                                            currentWebView?.let {
+                                                browserExternalReturn.consume(it, currentNavigationEpoch)
+                                            } == true
+                                        },
+                                        logger = app.sanitizedLogger,
+                                        signingState = currentSigningState.value,
+                                        onMiniAppletRequest = ::prepareMiniAppletSigning,
+                                        onMiniAppletCancel = { requestId ->
+                                            cancelSigning(SigningCancelReason.JAVASCRIPT, requestId)
+                                        },
+                                        onMelillaBatchRequest = ::prepareMelillaBatchSigning,
+                                        onMelillaBatchCancel = { requestId ->
+                                            cancelSigning(SigningCancelReason.JAVASCRIPT, requestId)
+                                        },
+                                        onConfirmSigning = ::confirmSigning,
+                                        onCancelSigning = ::cancelSigning,
+                                        onDismissSigningState = ::dismissSigningState,
+                                        onExitBrowser = {
+                                            cancelSigning(SigningCancelReason.NAVIGATION)
+                                            navigation.showCatalog()
+                                        },
+                                        onOpenExternal = { uri ->
+                                            requestExternalHandoff(
+                                                dev.junta.firmamobile.browser.ExternalHandoff.Kind.BROWSER,
+                                                uri,
+                                            )
+                                        },
+                                        onOpenOfficialAutoFirma = { uri ->
+                                            requestExternalHandoff(
+                                                dev.junta.firmamobile.browser.ExternalHandoff.Kind.AUTOFIRMA,
+                                                uri,
+                                            )
+                                        },
+                                        onExternalAppRequest = ::requestExternalApp,
+                                        onChangeCertificate = {
+                                            cancelSigning(SigningCancelReason.CERTIFICATE_LOCKED)
+                                            navigation.showCertificatePanel()
+                                        },
+                                        onLockCertificate = {
+                                            cancelSigning(SigningCancelReason.CERTIFICATE_LOCKED)
+                                            certificateViewModel.lock()
+                                        },
+                                        onClearSession = {
+                                            cancelSigning(SigningCancelReason.CERTIFICATE_LOCKED)
+                                            certificateViewModel.lock()
+                                        },
+                                        clientCertificateIdentityProvider = {
+                                            app.certificateSession.identityForSigning()
+                                        },
+                                        clientCertPreferenceCoordinator = app.clientCertPreferenceCoordinator,
+                                        onShowFileChooser = { view, callback, params ->
+                                            browserFileChooser.open(view, callback, params)
+                                        },
+                                        onDocumentDownload = { view, request ->
+                                            val ownView = currentWebView === view ||
+                                                (currentWebView == null && view.isAttachedToWindow && view.isShown)
+                                            val isDocumentDownloadTarget =
+                                                request.component?.packageName == packageName &&
+                                                request.component?.className ==
+                                                DocumentDownloadActivity::class.java.name
+                                            if (!ownView || certificatePanelVisible ||
+                                                !isDocumentDownloadTarget
+                                            ) false else try {
+                                                withBrowserExternalReturn(
+                                                    onToken = { documentDownloadReturnToken = it },
+                                                ) {
+                                                    documentDownloadLauncher.launch(request)
+                                                }
+                                                true
+                                            } catch (_: Exception) { false }
+                                        },
+                                        onWebViewChanged = {
+                                            if (currentWebView !== it) {
+                                                clearExternalApp()
+                                                browserFileChooser.cancel()
+                                                pendingExternalHandoff = null
+                                                browserExternalReturn.invalidate()
                                             }
-                                            true
-                                        } catch (_: Exception) { false }
-                                    },
-                                    onWebViewChanged = {
-                                        if (currentWebView !== it) {
+                                            currentWebView = it
+                                        },
+                                        onNavigationEpochChanged = {
                                             clearExternalApp()
+                                            browserExternalReturn.invalidate()
                                             browserFileChooser.cancel()
                                             pendingExternalHandoff = null
-                                            browserExternalReturn.invalidate()
-                                        }
-                                        currentWebView = it
-                                    },
-                                    onNavigationEpochChanged = {
-                                        clearExternalApp()
-                                        browserExternalReturn.invalidate()
-                                        browserFileChooser.cancel()
-                                        pendingExternalHandoff = null
-                                        currentNavigationEpoch = it
-                                    },
-                                )
-                            }
-                            DisposableEffect(sessionId) {
-                                onDispose {
-                                    navigation.invalidateBrowserSession(sessionId)
+                                            currentNavigationEpoch = it
+                                        },
+                                    )
+                                }
+                                DisposableEffect(sessionId) {
+                                    onDispose {
+                                        navigation.invalidateBrowserSession(sessionId)
+                                    }
                                 }
                             }
                         }
@@ -701,7 +796,7 @@ class MainActivity : ComponentActivity() {
                         )
                     }
                 }
-                LaunchedEffect(certificateState.value, certificatePanelVisible) {
+                LaunchedEffect(certificateState, certificatePanelVisible) {
                     externalOwnerLease.refreshIdentityWhenOwned(requested = true) { externalAfirma?.refreshIdentity() }
                 }
                 pendingExternalHandoff?.let { request ->
@@ -740,7 +835,7 @@ class MainActivity : ComponentActivity() {
                         },
                     )
                 }
-                if (certificatePanelVisible) {
+                if (certificatePanelVisible && readySigning != null) {
                     androidx.compose.ui.window.Dialog(
                         onDismissRequest = {
                             // A dismissed panel must not keep the typed password for a later entry choice.
@@ -759,7 +854,7 @@ class MainActivity : ComponentActivity() {
                         )
                         AppRoot(
                             verificationJournal = verificationJournal,
-                            state = certificateState.value,
+                            state = certificateState,
                             onSelectCertificate = ::launchCertificatePicker,
                             onUnlock = certificateViewModel::unlock,
                             onRestoreSavedUnlock = certificateViewModel::restoreSavedUnlock,
@@ -777,12 +872,56 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** Before provider readiness no certificate ViewModel (automatic restore), verification,
+     * local signing or native browser controllers may be constructed. The catalog stays mounted. */
+    @Composable
+    private fun WaitingForSigning(home: Boolean) {
+        val goToCatalog = { navigation.showCatalog(); Unit }
+        if (!home) BackHandler(onBack = goToCatalog)
+        androidx.compose.foundation.layout.Box(Modifier.fillMaxSize()) {
+            if (home) dev.junta.firmamobile.ui.JuntaBackdrop(
+                Modifier.fillMaxSize().testTag("jfm-home-background"),
+            )
+            Column(
+                modifier = Modifier.align(Alignment.Center).padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                if (home) Text(stringResource(R.string.app_name))
+                SigningWarmupNotice()
+                TextButton(
+                    onClick = goToCatalog,
+                    modifier = Modifier.testTag(if (home) "browse-without-certificate" else "startup-back-to-catalog"),
+                ) {
+                    Text(stringResource(
+                        if (home) R.string.browse_without_certificate else R.string.browser_action_back,
+                    ))
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun SigningWarmupNotice(modifier: Modifier = Modifier) {
+        Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+            if (signingWarmupFailed) {
+                Text(stringResource(R.string.signing_failed_title))
+                TextButton(onClick = ::beginSigningWarmup, modifier = Modifier.testTag("signing-warmup-retry")) {
+                    Text(stringResource(R.string.browser_retry))
+                }
+            } else {
+                CircularProgressIndicator(Modifier.testTag("signing-warmup-pending"))
+                Text(stringResource(R.string.home_status_loading))
+            }
+        }
+    }
+
     override fun onStart() {
         super.onStart()
         ContextCompat.registerReceiver(this, externalScreenOffReceiver,
             android.content.IntentFilter(Intent.ACTION_SCREEN_OFF), ContextCompat.RECEIVER_NOT_EXPORTED)
         (application as JuntaFirmaApplication).certificateUnlockAuthentication.bind(this)
-        certificateViewModel.onAppForegrounded()
+        if (signing != null) certificateViewModel.onAppForegrounded()
         externalAfirma?.onForeground()
         if (::catalogSmokeHook.isInitialized) catalogSmokeHook.start()
     }
@@ -886,6 +1025,7 @@ class MainActivity : ComponentActivity() {
 
     private fun drainExternalAfirma() {
         val app = application as JuntaFirmaApplication
+        if (!::catalogRepository.isInitialized) return
         val pending = externalAfirma != null && app.externalAfirmaInbox.hasPending() &&
             lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
         val busy = app.signingAdmission.externalActive || app.signingAdmission.portalBusy()
@@ -924,13 +1064,13 @@ class MainActivity : ComponentActivity() {
         if (::catalogSmokeHook.isInitialized) catalogSmokeHook.stop()
         cancelSigning(SigningCancelReason.BACKGROUND)
         revokeExternalOwner()
-        certificateViewModel.onAppBackgrounded()
+        if (signing != null) certificateViewModel.onAppBackgrounded()
         super.onStop()
     }
 
     override fun onLowMemory() {
         cancelSigning(SigningCancelReason.CERTIFICATE_LOCKED)
-        certificateViewModel.onMemoryPressure()
+        if (signing != null) certificateViewModel.onMemoryPressure()
         super.onLowMemory()
     }
 

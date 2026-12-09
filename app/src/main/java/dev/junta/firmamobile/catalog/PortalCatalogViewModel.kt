@@ -59,6 +59,7 @@ data class PortalCatalogUiState(
     val searchReset: Boolean = true,
     val regionScope: PortalCatalogRegionScope = PortalCatalogRegionScope.ALL,
     val onSelectRegionScope: (PortalCatalogRegionScope) -> Unit = {},
+    val viewport: CatalogViewportState? = null,
 )
 
 class PortalCatalogViewModel(
@@ -67,6 +68,7 @@ class PortalCatalogViewModel(
     private val regionDetector: RegionDetector,
     computationDispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) : ViewModel() {
+    private val viewport = CatalogViewportState()
     private val searchText = MutableStateFlow(CatalogSearchUpdate("", 0, external = true))
     private val discovery = MutableStateFlow(CatalogDiscoveryPresentation())
     private val selectScope: (PortalCatalogRegionScope) -> Unit = { scope ->
@@ -103,6 +105,7 @@ class PortalCatalogViewModel(
             sections = sectionCache.sections(query, repository.bundledCatalogVersion),
             searchRevision = search.revision,
             searchReset = search.external,
+            viewport = viewport,
         )
     }.flowOn(computationDispatcher)
 
@@ -111,7 +114,9 @@ class PortalCatalogViewModel(
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
-        initialValue = PortalCatalogUiState(catalogLoading = true, onSelectRegionScope = selectScope),
+        initialValue = PortalCatalogUiState(
+            catalogLoading = true, onSelectRegionScope = selectScope, viewport = viewport,
+        ),
     )
 
     init {

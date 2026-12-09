@@ -72,7 +72,7 @@ class CatalogSectionCacheTest {
         val reference = Fixture()
         val random = Random(SEED)
         repeat(CASES) { case ->
-            val text = listOf("", "sede electrónica", "vida laboral", "SÉDE.DGT.GOB.ES.", "sin coincidencia")
+            val text = listOf("", "sede electrónica", "vida laboral", "SEDE.DGT.GOB.ES.", "sin coincidencia")
                 .random(random)
             val query = PortalCatalogQuery(
                 searchText = text,
@@ -93,6 +93,75 @@ class CatalogSectionCacheTest {
                 assertEquals(calls, fixture.calls)
             }
         }
+    }
+
+    @Test
+    fun addressCacheDoesNotFoldDiacriticsIntoBundledHosts() {
+        val fixture = Fixture()
+        val cache = CatalogSectionCache(fixture::portals)
+        val query = PortalCatalogQuery(searchText = "SEDE.DGT.GOB.ES.")
+        val ascii = cache.sections(query, VERSION)
+        assertTrue(ascii.isNotEmpty())
+        val calls = fixture.calls
+        assertSame(ascii, cache.sections(query.copy(searchText = "https://sede.dgt.gob.es/path"), VERSION))
+        assertEquals(calls, fixture.calls)
+        val accented = cache.sections(query.copy(searchText = "SÉDE.DGT.GOB.ES."), VERSION)
+        assertEquals(catalogDiscoverySections(query.copy(searchText = "SÉDE.DGT.GOB.ES."), fixture::portals), accented)
+        assertTrue(ascii != accented)
+        assertSame(accented, cache.sections(query.copy(searchText = "se\u0301de.dgt.gob.es"), VERSION))
+        assertEquals(ascii, cache.sections(query, VERSION))
+    }
+
+    @Test
+    fun schemeLessAddressVariantsReuseHostSectionsWithoutReplayingSuffixes() {
+        val fixture = Fixture()
+        val cache = CatalogSectionCache(fixture::portals)
+        val base = PortalCatalogQuery(searchText = "sede.dgt.gob.es")
+        val first = cache.sections(base, VERSION)
+        assertTrue(first.isNotEmpty())
+        val calls = fixture.calls
+        for (variant in listOf(
+            " sede.dgt.gob.es/ ", "SEDE.DGT.GOB.ES./path?foo=1",
+            "sede.dgt.gob.es:443/path#frag", "sede.dgt.gob.es?next=https://other.example/",
+            "sede.dgt.gob.es#top", "https://sede.dgt.gob.es/path",
+        )) {
+            val query = base.copy(searchText = variant)
+            assertSame(first, cache.sections(query, VERSION))
+            assertEquals(calls, fixture.calls)
+            assertEquals(first, catalogDiscoverySections(query, Fixture()::portals))
+        }
+        val invalid = base.copy(searchText = "séde.dgt.gob.es:443/path")
+        val rejected = cache.sections(invalid, VERSION)
+        assertTrue(rejected != first)
+        assertSame(rejected, cache.sections(base.copy(searchText = "sede.dgt.gob.es:65536/"), VERSION))
+        assertEquals(first, cache.sections(base, VERSION))
+    }
+
+    @Test
+    fun malformedPastedAddressesDoNotReuseValidHostSections() {
+        val fixture = Fixture()
+        val cache = CatalogSectionCache(fixture::portals)
+        val base = PortalCatalogQuery(searchText = "sede.dgt.gob.es")
+        val valid = cache.sections(base, VERSION)
+        assertTrue(valid.isNotEmpty())
+        val invalid = listOf(
+            "sede.dgt.gob.es:0/path", "https://sede.dgt.gob.es:0/path",
+            "sede.dgt.gob.es/bad path", "https://sede.dgt.gob.es/bad path",
+            "sede.dgt.gob.es?q=bad\tpath", "sede.dgt.gob.es#bad\u00a0path",
+        )
+        val rejected = cache.sections(base.copy(searchText = invalid.first()), VERSION)
+        assertTrue(rejected != valid)
+        val calls = fixture.calls
+        for (address in invalid) {
+            val query = base.copy(searchText = address)
+            assertEquals(address, "https://", canonicalCatalogSearch(address))
+            assertEquals(address, catalogDiscoverySections(query, Fixture()::portals), rejected)
+            assertSame(rejected, cache.sections(query, VERSION))
+            assertEquals(calls, fixture.calls)
+        }
+        assertEquals(valid, cache.sections(base.copy(searchText = "  sede.dgt.gob.es:1/path  "), VERSION))
+        val text = base.copy(searchText = "  SEDE\tELECTRÓNICA  ")
+        assertEquals(catalogDiscoverySections(text, Fixture()::portals), cache.sections(text, VERSION))
     }
 
     private fun keyboardVariant(text: String, random: Random): String {

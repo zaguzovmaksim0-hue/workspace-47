@@ -2,16 +2,13 @@ package dev.junta.firmamobile
 
 import dev.junta.firmamobile.signing.BundledBouncyCastle
 import kotlin.random.Random
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -36,7 +33,7 @@ class StartupWarmupTest {
     }
 
     @Test
-    fun successfulWarmupIsReusedAfterCatalogFailureAndConcurrentRetry() = runTest {
+    fun catalogFailureDoesNotInvalidateSuccessfulProcessWarmup() = runTest {
         var loads = 0
         val dependency = Any()
         val warmup = StartupWarmup(StandardTestDispatcher(testScheduler)) {
@@ -44,17 +41,12 @@ class StartupWarmupTest {
             delay(1)
             dependency
         }
-        assertTrue(runCatching {
-            loadStartup(
-                loadCatalog = { delay(5); error("catalog") },
-                warmup = warmup::get,
-            )
-        }.isFailure)
-        val results = List(10) {
-            async { loadStartup({ "catalog" }, warmup::get) }
-        }.awaitAll()
+        val warming = async { warmup.get() }
+        assertTrue(runCatching { delay(5); error("catalog") }.isFailure)
+        assertSame(dependency, warming.await())
+        val results = List(10) { async { warmup.get() } }.awaitAll()
         assertEquals(1, loads)
-        assertTrue(results.all { it.first == "catalog" && it.second === dependency })
+        assertTrue(results.all { it === dependency })
     }
 
     @Test
@@ -66,13 +58,14 @@ class StartupWarmupTest {
             dependency
         }
         assertTrue(runCatching { warmup.get() }.isFailure)
+        assertTrue(runCatching { warmup.requireWarmed() }.isFailure)
         assertSame(dependency, warmup.get())
         assertSame(dependency, warmup.get())
         assertEquals(2, loads)
     }
 
     @Test
-    fun cancellationPropagatesAndAllowsNewActivityToRetry() = runTest {
+    fun cancelledActivityAllowsNewActivityToRetry() = runTest {
         val entered = CompletableDeferred<Unit>()
         val release = CompletableDeferred<Unit>()
         var loads = 0
@@ -83,90 +76,68 @@ class StartupWarmupTest {
             release.await()
             dependency
         }
-        var published = false
-        val attempt = launch {
-            loadStartup({ "catalog" }, warmup::get)
-            published = true
-        }
+        val attempt = launch { warmup.get() }
         entered.await()
         attempt.cancelAndJoin()
         assertTrue(attempt.isCancelled)
-        assertFalse(published)
+        assertTrue(runCatching { warmup.requireWarmed() }.isFailure)
         release.complete(Unit)
+        assertSame(dependency, warmup.get())
         assertSame(dependency, warmup.get())
         assertEquals(2, loads)
     }
 
     @Test
-    fun selfCancelledWarmupCancelsCatalogWithoutWaitingForIt() = runTest {
-        val catalogEntered = CompletableDeferred<Unit>()
-        var catalogExited = false
-        val failure = runCatching {
-            loadStartup(
-                loadCatalog = {
-                    catalogEntered.complete(Unit)
-                    try {
-                        awaitCancellation()
-                    } finally {
-                        catalogExited = true
-                    }
-                },
-                warmup = {
-                    catalogEntered.await()
-                    throw CancellationException("warmup cancelled")
-                },
-            )
+    fun catalogPublishesWhileProviderIsHeld() = runTest {
+        val release = CompletableDeferred<Unit>()
+        val warmup = StartupWarmup(StandardTestDispatcher(testScheduler)) {
+            release.await()
+            Any()
         }
-        assertTrue(failure.exceptionOrNull() is CancellationException)
-        assertTrue(catalogExited)
+        val warming = async { warmup.get() }
+        val catalog = async { delay(1); "catalog" }
+        assertEquals("catalog", catalog.await())
+        assertFalse(warming.isCompleted)
+        assertTrue(runCatching { warmup.requireWarmed() }.isFailure)
+        release.complete(Unit)
+        assertSame(warming.await(), warmup.requireWarmed())
     }
 
     @Test
-    fun seededTimingPermutationsPublishOnlyAfterBothDependenciesSucceed() = runTest {
-        val random = Random(0x1105)
+    fun seededIndependentCompletionFailureAndCancellationPermutations() = runTest {
+        val random = Random(0x2401)
         repeat(120) {
             val catalogDelay = 2L * random.nextInt(1, 10)
             val warmupDelay = 2L * random.nextInt(1, 10) + 1
             val catalogFails = random.nextBoolean()
             val warmupFails = random.nextBoolean()
-            val cancellation = if (random.nextBoolean()) random.nextLong(0, 24) else null
+            val cancellation = random.nextLong(0, 24)
+            var loads = 0
+            var fail = warmupFails
             val dependency = Any()
             val warmup = StartupWarmup(StandardTestDispatcher(testScheduler)) {
+                loads++
                 delay(warmupDelay)
-                check(!warmupFails)
+                check(!fail)
                 dependency
             }
-            supervisorScope {
-                var publications = 0
-                val attempt = async {
-                    val ready = loadStartup(
-                        loadCatalog = { delay(catalogDelay); check(!catalogFails); "catalog" },
-                        warmup = warmup::get,
-                    )
-                    assertEquals("catalog", ready.first)
-                    assertSame(dependency, ready.second)
-                    publications++
-                }
-                val canceller = cancellation?.let { at ->
-                    launch { delay(at); attempt.cancel() }
-                }
-                val result = runCatching { attempt.await() }
-                canceller?.cancelAndJoin()
-                val lastCompletion = maxOf(catalogDelay, warmupDelay)
-                val definitelyCancelled = cancellation != null && cancellation < lastCompletion
-                val definitelyReady = cancellation == null || cancellation > lastCompletion
-                if (catalogFails || warmupFails || definitelyCancelled) {
-                    assertTrue(result.isFailure)
-                    assertEquals(0, publications)
-                } else if (definitelyReady) {
-                    assertTrue(result.isSuccess)
-                    assertEquals(1, publications)
-                }
-                assertEquals(result.isSuccess, publications == 1)
-                if (attempt.isCancelled && !catalogFails && !warmupFails) {
-                    assertTrue(result.exceptionOrNull() is CancellationException)
-                }
+            val catalog = async { runCatching { delay(catalogDelay); check(!catalogFails); "catalog" } }
+            val warming = async { runCatching { warmup.get() } }
+            val canceller = launch { delay(cancellation); warming.cancel() }
+            assertEquals(!catalogFails, catalog.await().isSuccess)
+            val result = runCatching { warming.await() }.getOrNull()
+            canceller.cancelAndJoin()
+            if (cancellation > warmupDelay && !warmupFails) {
+                assertSame(dependency, result?.getOrNull())
+                assertSame(dependency, warmup.requireWarmed())
             }
+            if (warmupFails) assertTrue(runCatching { warmup.requireWarmed() }.isFailure)
+            fail = false
+            assertSame(dependency, warmup.get())
+            val successfulLoads = loads
+            assertSame(dependency, warmup.get())
+            assertEquals(successfulLoads, loads)
+            assertTrue(loads in 1..2)
         }
     }
 }

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave22_client_auth_owner">Titular: %1$s</string>
+    <string name="wave22_client_auth_session">Si confirmes, la teva tria es pot recordar per a aquest servidor durant un màxim de 10 minuts.</string>
+</resources>

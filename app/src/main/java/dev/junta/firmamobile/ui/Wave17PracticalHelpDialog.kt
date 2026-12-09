@@ -19,9 +19,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
@@ -34,14 +37,28 @@ import dev.junta.firmamobile.ui.theme.JuntaHairline
 import dev.junta.firmamobile.ui.theme.JuntaInk
 import dev.junta.firmamobile.ui.theme.JuntaMutedInk
 import dev.junta.firmamobile.ui.theme.JuntaPaper
+import kotlin.math.roundToInt
+import kotlinx.coroutines.launch
 
-private data class HelpTopic(val id: String, val title: Int, val body: Int)
+private data class HelpTopic(val id: String, val title: Int, val body: Int, val action: Int)
 
 private val practicalHelpTopics = listOf(
-    HelpTopic("identify", R.string.wave17_help_identify_title, R.string.wave17_help_identify_body),
-    HelpTopic("autofirma", R.string.wave17_help_autofirma_title, R.string.wave17_help_autofirma_body),
-    HelpTopic("receipts", R.string.wave17_help_receipts_title, R.string.wave17_help_receipts_body),
-    HelpTopic("offline", R.string.wave17_help_offline_title, R.string.wave17_help_offline_body),
+    HelpTopic(
+        "identify", R.string.wave17_help_identify_title,
+        R.string.wave22_help_identify_steps, R.string.wave22_help_identify_action,
+    ),
+    HelpTopic(
+        "autofirma", R.string.wave17_help_autofirma_title,
+        R.string.wave22_help_autofirma_steps, R.string.wave22_help_autofirma_action,
+    ),
+    HelpTopic(
+        "receipts", R.string.wave17_help_receipts_title,
+        R.string.wave22_help_receipts_steps, R.string.wave22_help_receipts_action,
+    ),
+    HelpTopic(
+        "offline", R.string.wave17_help_offline_title,
+        R.string.wave22_help_offline_steps, R.string.wave22_help_offline_action,
+    ),
 )
 
 @Composable
@@ -56,33 +73,13 @@ internal fun Wave17PracticalHelpLink() {
     }
 }
 
-/** Purely local help: the only event is dismissing this window. */
+/** Purely local help: topic selection only changes the scroll position. */
 @Composable
 internal fun Wave17PracticalHelpDialog(onDismiss: () -> Unit) {
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(modifier = Modifier.fillMaxSize().testTag("wave17-practical-help-dialog"), color = JuntaPaper) {
             Column(Modifier.safeDrawingPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
-                Column(
-                    modifier = Modifier.weight(1f).widthIn(max = 640.dp).fillMaxWidth()
-                        .verticalScroll(rememberScrollState()).padding(20.dp)
-                        .testTag("wave17-help-scroll"),
-                    verticalArrangement = Arrangement.spacedBy(20.dp),
-                ) {
-                    Text(
-                        stringResource(R.string.wave17_help_link),
-                        color = JuntaInk,
-                        style = MaterialTheme.typography.headlineSmall,
-                        modifier = Modifier.semantics { heading() },
-                    )
-                    practicalHelpTopics.forEach { topic -> PracticalHelpTopic(topic) }
-                    HorizontalDivider(color = JuntaHairline)
-                    Text(
-                        stringResource(R.string.wave17_help_disclaimer),
-                        color = JuntaMutedInk,
-                        style = MaterialTheme.typography.bodyMedium,
-                        modifier = Modifier.testTag("wave17-help-disclaimer"),
-                    )
-                }
+                PracticalHelpContent(Modifier.weight(1f).widthIn(max = 640.dp).fillMaxWidth())
                 HorizontalDivider(color = JuntaHairline)
                 TextButton(
                     onClick = onDismiss,
@@ -97,8 +94,66 @@ internal fun Wave17PracticalHelpDialog(onDismiss: () -> Unit) {
 }
 
 @Composable
-private fun PracticalHelpTopic(topic: HelpTopic) {
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+private fun PracticalHelpContent(modifier: Modifier) {
+    val scroll = rememberScrollState()
+    val scope = rememberCoroutineScope()
+    val offsets = remember { mutableMapOf<String, Int>() }
+    Column(
+        modifier = modifier.verticalScroll(scroll).padding(20.dp).testTag("wave17-help-scroll"),
+    ) {
+        // All anchors share this unscrolled content coordinate space, even with large text.
+        Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
+            Text(
+                stringResource(R.string.wave17_help_link),
+                color = JuntaInk,
+                style = MaterialTheme.typography.headlineSmall,
+                modifier = Modifier.semantics { heading() },
+            )
+            HelpContents { topic ->
+                offsets[topic.id]?.let { offset -> scope.launch { scroll.scrollTo(offset) } }
+            }
+            practicalHelpTopics.forEach { topic ->
+                PracticalHelpTopic(
+                    topic,
+                    Modifier.onGloballyPositioned { offsets[topic.id] = it.positionInParent().y.roundToInt() },
+                )
+            }
+            HorizontalDivider(color = JuntaHairline)
+            Text(
+                stringResource(R.string.wave17_help_disclaimer),
+                color = JuntaMutedInk,
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.testTag("wave17-help-disclaimer"),
+            )
+        }
+    }
+}
+
+@Composable
+private fun HelpContents(onSelect: (HelpTopic) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(
+            stringResource(R.string.wave22_help_contents),
+            color = JuntaMutedInk,
+            style = MaterialTheme.typography.titleMedium,
+            modifier = Modifier.semantics { heading() },
+        )
+        practicalHelpTopics.forEach { topic ->
+            TextButton(
+                onClick = { onSelect(topic) },
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                    .testTag("wave22-help-jump-${topic.id}"),
+            ) {
+                Text(stringResource(topic.action), color = JuntaInk, modifier = Modifier.fillMaxWidth())
+            }
+        }
+        HorizontalDivider(color = JuntaHairline)
+    }
+}
+
+@Composable
+private fun PracticalHelpTopic(topic: HelpTopic, modifier: Modifier) {
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(
             stringResource(topic.title),
             color = JuntaInk,

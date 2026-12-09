@@ -25,7 +25,9 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.core.app.ActivityOptionsCompat
 import dev.junta.firmamobile.certificate.CertificateExpiryReminders
+import dev.junta.firmamobile.certificate.ReminderReadiness
 import dev.junta.firmamobile.certificate.ReminderSettingsSnapshot
+import kotlin.random.Random
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
@@ -196,5 +198,117 @@ class CertificateReminderSettingsTest {
         assertTrue(settings.state.blocked)
         assertTrue(settings.state.failed)
         assertFalse(settings.state.enabled)
+    }
+
+    @Test
+    fun refreshClearsFailureButKeepsActualDenialAndSnapshotFailure() = runTest {
+        var snapshot = ReminderSettingsSnapshot(false, true, false, false)
+        val settings = ReminderSettingsState(
+            load = { snapshot },
+            persist = { snapshot.copy(failed = true) },
+        )
+        settings.refresh()
+        assertTrue(settings.beginToggle(true))
+        assertEquals(Wave23ReminderStatusPresentation.WaitingPermission, settings.state.presentation())
+        settings.finishToggle(false, denied = true)
+        assertTrue(settings.state.failed)
+        assertTrue(settings.state.blocked)
+        snapshot = snapshot.copy(failed = true)
+        settings.refresh()
+        assertTrue(settings.state.failed)
+        snapshot = snapshot.copy(failed = false)
+        settings.refresh()
+        assertFalse(settings.state.failed)
+        assertTrue(settings.state.blocked)
+        snapshot = snapshot.copy(needsPermission = false)
+        settings.refresh()
+        assertFalse(settings.state.blocked)
+        assertFalse(settings.state.failed)
+        assertEquals(Wave23ReminderStatusPresentation.Settled, settings.state.presentation())
+    }
+
+    @Test
+    fun doubleToggleIsRejectedDuringPermissionWaitAndPersistence() = runTest {
+        val started = CompletableDeferred<Unit>()
+        val finish = CompletableDeferred<Unit>()
+        var writes = 0
+        val snapshot = ReminderSettingsSnapshot(false, true, false, false)
+        val settings = ReminderSettingsState(
+            load = { snapshot },
+            persist = {
+                writes++
+                started.complete(Unit)
+                finish.await()
+                snapshot.copy(enabled = it, needsPermission = false)
+            },
+        )
+        settings.refresh()
+        assertTrue(settings.beginToggle(true))
+        assertFalse(settings.beginToggle(true))
+        settings.refresh()
+        assertFalse(settings.state.enabled)
+        assertEquals(Wave23ReminderStatusPresentation.WaitingPermission, settings.state.presentation())
+        val save = launch { settings.finishToggle(true) }
+        started.await()
+        assertEquals(Wave23ReminderStatusPresentation.Saving, settings.state.presentation())
+        assertFalse(settings.state.enabled)
+        assertFalse(settings.beginToggle(false))
+        settings.save(false)
+        settings.finishToggle(false)
+        finish.complete(Unit)
+        save.join()
+        assertEquals(1, writes)
+        assertTrue(settings.state.enabled)
+        assertFalse(settings.state.busy)
+    }
+
+    @Test
+    fun seededRefreshTransitionsMirrorFreshSnapshots() = runTest {
+        val random = Random(2305)
+        var snapshot = ReminderSettingsSnapshot(false, false, false, false)
+        val settings = ReminderSettingsState(load = { snapshot }, persist = { snapshot.copy(failed = true) })
+        repeat(256) {
+            settings.save(false)
+            assertTrue(settings.state.failed)
+            snapshot = ReminderSettingsSnapshot(
+                enabled = random.nextBoolean(),
+                needsPermission = random.nextBoolean(),
+                blocked = random.nextBoolean(),
+                failed = random.nextBoolean(),
+                readiness = ReminderReadiness.DuePending,
+            )
+            settings.refresh()
+            assertEquals(snapshot.failed, settings.state.failed)
+            assertEquals(snapshot.blocked, settings.state.blocked)
+            assertEquals(snapshot.enabled, settings.state.enabled)
+            assertEquals(snapshot.readiness, settings.state.readiness)
+            assertEquals(!snapshot.failed && !snapshot.blocked, settings.state.showsSchedule())
+        }
+    }
+
+    @Test
+    fun restoredPermissionResultKeepsReservationAndCanRecoverLaunchFailure() = runTest {
+        var writes = 0
+        val snapshot = ReminderSettingsSnapshot(false, true, false, false)
+        val settings = ReminderSettingsState(
+            load = { snapshot },
+            persist = {
+                writes++
+                snapshot.copy(enabled = it, needsPermission = false)
+            },
+        )
+        settings.restorePermissionWait()
+        settings.refresh()
+        assertEquals(Wave23ReminderStatusPresentation.WaitingPermission, settings.state.presentation())
+        assertFalse(settings.beginToggle(true))
+        settings.finishToggle(true)
+        assertEquals(1, writes)
+        assertTrue(settings.state.enabled)
+        settings.refresh()
+        assertTrue(settings.beginToggle(true))
+        settings.failToggle()
+        assertEquals(Wave23ReminderStatusPresentation.Failed, settings.state.presentation())
+        settings.refresh()
+        assertEquals(Wave23ReminderStatusPresentation.Settled, settings.state.presentation())
     }
 }
