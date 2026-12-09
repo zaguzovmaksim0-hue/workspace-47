@@ -10,12 +10,16 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.SecureFlagPolicy
@@ -56,16 +60,11 @@ internal fun AfirmaRetrievalDialog(prompt: AfirmaRetrievalPrompt, onCancel: () -
             Text(stringResource(label))
         },
         text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            val scrollState = key(prompt.token, prompt.loading, prompt.problem) { rememberScrollState() }
+            Column(Modifier.verticalScroll(scrollState), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 source?.let { Text(stringResource(R.string.wave13_afirma_portal, it.afirmaSite)) }
-                if (prompt.loading) {
-                    LinearProgressIndicator(modifier = Modifier.testTag("afirma-retrieval-progress"))
-                    Text(stringResource(R.string.afirma_retrieval_loading))
-                } else {
-                    Text(stringResource(afirmaRetrievalProblemLabel(prompt.problem)))
-                    Text(stringResource(R.string.afirma_retrieval_restart))
-                }
-                if (source != null || server != null) AfirmaTechnicalDetails(prompt.token) {
+                RetrievalStatus(prompt.loading, prompt.problem)
+                if (source != null || server != null) RetrievalDetails(prompt.token, prompt.loading, prompt.problem) {
                     source?.let { Text(stringResource(R.string.afirma_retrieval_source, it.toString())) }
                     server?.let { Text(stringResource(R.string.afirma_retrieval_server, it.toString())) }
                 }
@@ -89,9 +88,53 @@ internal fun AfirmaTechnicalDetails(token: UUID, content: @Composable () -> Unit
     if (expanded) content()
 }
 
-internal fun afirmaRetrievalProblemLabel(problem: AfirmaRetrievalProblem?): Int = when (problem) {
+@Composable
+internal fun RetrievalStatus(loading: Boolean, problem: AfirmaRetrievalProblem?) {
+    if (loading) {
+        Text(
+            stringResource(R.string.afirma_retrieval_loading),
+            Modifier.testTag("afirma-retrieval-status").semantics { liveRegion = LiveRegionMode.Polite },
+        )
+        LinearProgressIndicator(modifier = Modifier.testTag("afirma-retrieval-progress"))
+    } else {
+        Text(stringResource(retrievalProblemLabel(problem)))
+        Text(stringResource(retrievalNextStep(problem)))
+    }
+}
+
+private fun retrievalProblemLabel(problem: AfirmaRetrievalProblem?): Int = when (problem) {
     AfirmaRetrievalProblem.UNSUPPORTED -> R.string.afirma_retrieval_unsupported
     AfirmaRetrievalProblem.CANCELLED -> R.string.afirma_retrieval_cancelled
     AfirmaRetrievalProblem.EXPIRED -> R.string.afirma_retrieval_expired
     else -> R.string.afirma_retrieval_failed
+}
+
+private fun retrievalNextStep(problem: AfirmaRetrievalProblem?): Int = when (problem) {
+    AfirmaRetrievalProblem.CANCELLED -> R.string.wave20_retrieval_cancelled_next
+    AfirmaRetrievalProblem.EXPIRED -> R.string.wave20_retrieval_expired_next
+    AfirmaRetrievalProblem.UNSUPPORTED -> R.string.wave20_retrieval_unsupported_next
+    else -> R.string.wave20_retrieval_failed_next
+}
+
+@Composable
+internal fun RetrievalDetails(
+    token: Any,
+    loading: Boolean,
+    problem: AfirmaRetrievalProblem?,
+    content: @Composable () -> Unit,
+) {
+    var expanded by remember(token, loading, problem) { mutableStateOf(false) }
+    TextButton(
+        onClick = { expanded = !expanded },
+        modifier = Modifier.testTag("afirma-retrieval-details-toggle"),
+    ) {
+        val label = if (expanded) R.string.wave20_retrieval_hide_details else R.string.wave20_retrieval_show_details
+        Text(stringResource(label))
+    }
+    if (expanded) {
+        Column(
+            Modifier.testTag("afirma-retrieval-details"),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) { content() }
+    }
 }

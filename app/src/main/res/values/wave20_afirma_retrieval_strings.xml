@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave20_retrieval_review">Revisa de dónde se descargará la solicitud y a quién se enviaría el resultado antes de continuar.</string>
+    <string name="wave20_retrieval_cancelled_next">Si quieres continuar el trámite, vuelve al portal o aplicación de origen e inicia una solicitud nueva.</string>
+    <string name="wave20_retrieval_expired_next">Vuelve al portal o aplicación de origen y genera una solicitud nueva. No reutilices esta.</string>
+    <string name="wave20_retrieval_unsupported_next">Consulta las opciones de firma del portal o pide ayuda a su servicio de asistencia.</string>
+    <string name="wave20_retrieval_failed_next">Comprueba la conexión y vuelve al portal o aplicación de origen para iniciar una solicitud nueva. No se repetirá esta descarga.</string>
+    <string name="wave20_retrieval_show_details">Ver detalles técnicos</string>
+    <string name="wave20_retrieval_hide_details">Ocultar detalles técnicos</string>
+</resources>

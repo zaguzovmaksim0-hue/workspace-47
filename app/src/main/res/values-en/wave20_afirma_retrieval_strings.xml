@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave20_retrieval_review">Before continuing, review where the request will be downloaded from and where the result would be sent.</string>
+    <string name="wave20_retrieval_cancelled_next">To continue, return to the original website or app and start a new request.</string>
+    <string name="wave20_retrieval_expired_next">Return to the original website or app and generate a new request. Do not reuse this one.</string>
+    <string name="wave20_retrieval_unsupported_next">Check the signing options on the website or contact its support team.</string>
+    <string name="wave20_retrieval_failed_next">Check your connection and return to the original website or app to start a new request. This download will not be repeated.</string>
+    <string name="wave20_retrieval_show_details">Show technical details</string>
+    <string name="wave20_retrieval_hide_details">Hide technical details</string>
+</resources>
