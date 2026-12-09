@@ -1,23 +1,29 @@
 package dev.junta.firmamobile.catalog
 
 import android.content.res.Configuration
-import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.border
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -26,7 +32,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
@@ -34,9 +43,11 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.junta.firmamobile.R
 import dev.junta.firmamobile.ui.theme.JuntaPaper
@@ -113,8 +124,7 @@ private fun regionPickerSpanishNames(nameResources: Map<PortalRegionCode, Int>):
     }
 }
 
-/** A pinned search header stays available while the other sheet content scrolls. */
-@OptIn(ExperimentalFoundationApi::class)
+/** The search has its own layout slot, so scroll and IME relocation cannot clip it. */
 @Composable
 internal fun RegionPickerSearchContent(
     selectedRegion: PortalRegionCode,
@@ -132,12 +142,50 @@ internal fun RegionPickerSearchContent(
     val listState = rememberLazyListState()
     val updateQuery: (String) -> Unit = { value ->
         query = value
-        // Start the new result set at the search header, after heading and location.
+        // Start each new result set after the scrollable heading and location action.
         listState.requestScrollToItem(2)
     }
+    val configuration = LocalConfiguration.current
+    val sideBySide = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE &&
+        configuration.screenWidthDp >= 600
+    val results: @Composable (Modifier) -> Unit = { modifier ->
+        RegionPickerResults(
+            listState, regions, localizedNames, heading, location, option, { updateQuery("") }, modifier,
+        )
+    }
+    // A short landscape IME leaves room for one row, not a vertical stack of two targets.
+    if (sideBySide) {
+        Row(Modifier.fillMaxSize()) {
+            Box(Modifier.weight(2f).padding(horizontal = 18.dp)) {
+                RegionPickerSearchField(query, updateQuery)
+            }
+            results(Modifier.weight(3f))
+        }
+    } else {
+        Column(Modifier.fillMaxSize()) {
+            Box(Modifier.fillMaxWidth().padding(horizontal = 18.dp)) {
+                RegionPickerSearchField(query, updateQuery)
+            }
+            results(Modifier.weight(1f))
+        }
+    }
+}
+
+@Suppress("LongParameterList")
+@Composable
+private fun RegionPickerResults(
+    listState: LazyListState,
+    regions: List<PortalRegionCode>,
+    localizedNames: Map<PortalRegionCode, String>,
+    heading: @Composable () -> Unit,
+    location: @Composable () -> Unit,
+    option: @Composable (PortalRegionCode, String) -> Unit,
+    onClear: () -> Unit,
+    modifier: Modifier,
+) {
     LazyColumn(
         state = listState,
-        modifier = Modifier.fillMaxSize().testTag("region-picker-list"),
+        modifier = modifier.fillMaxSize().testTag("region-picker-list"),
         contentPadding = PaddingValues(start = 18.dp, end = 18.dp, bottom = 30.dp),
         verticalArrangement = Arrangement.Top,
     ) {
@@ -147,14 +195,9 @@ internal fun RegionPickerSearchContent(
         item(key = "location") {
             Column(Modifier.padding(bottom = 4.dp)) { location() }
         }
-        stickyHeader(key = "search") {
-            Box(Modifier.fillMaxWidth().background(JuntaPaper)) {
-                RegionPickerSearchField(query, updateQuery)
-            }
-        }
         if (regions.isEmpty()) {
             item(key = "empty") {
-                Column(Modifier.padding(top = 4.dp)) { RegionPickerNoMatches { updateQuery("") } }
+                Column(Modifier.padding(top = 4.dp)) { RegionPickerNoMatches(onClear) }
             }
         }
         items(regions, key = { it.wireValue }, contentType = { "region-option" }) { region ->
@@ -166,24 +209,51 @@ internal fun RegionPickerSearchContent(
 @Composable
 private fun RegionPickerSearchField(query: String, onQueryChange: (String) -> Unit) {
     val focusManager = LocalFocusManager.current
-    OutlinedTextField(
+    val label = stringResource(R.string.wave18_region_picker_search)
+    val colors = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(12.dp)
+    var focused by remember { mutableStateOf(false) }
+    BasicTextField(
         value = query,
         onValueChange = onQueryChange,
-        modifier = Modifier.fillMaxWidth().background(JuntaPaper).testTag("region-picker-search"),
-        label = { Text(stringResource(R.string.wave18_region_picker_search)) },
+        modifier = Modifier.fillMaxWidth()
+            .onFocusChanged { focused = it.isFocused }
+            .semantics { contentDescription = label }
+            .testTag("region-picker-search"),
+        textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onSurface),
+        cursorBrush = SolidColor(colors.primary),
         singleLine = true,
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
         keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
-        trailingIcon = {
-            if (query.isNotEmpty()) {
-                IconButton(
-                    onClick = { onQueryChange("") },
-                    modifier = Modifier.testTag("region-picker-search-clear"),
-                ) {
-                    Icon(
-                        painterResource(R.drawable.ic_ui_close),
-                        contentDescription = stringResource(R.string.wave18_region_picker_clear),
-                    )
+        decorationBox = { inner ->
+            Row(
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                    .background(JuntaPaper, shape)
+                    .border(if (focused) 2.dp else 1.dp, if (focused) colors.primary else colors.outline, shape)
+                    .padding(start = 12.dp, end = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(Modifier.weight(1f).padding(vertical = 4.dp)) {
+                    if (query.isEmpty()) {
+                        Text(
+                            label,
+                            color = colors.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    inner()
+                }
+                if (query.isNotEmpty()) {
+                    IconButton(
+                        onClick = { onQueryChange("") },
+                        modifier = Modifier.size(48.dp).testTag("region-picker-search-clear"),
+                    ) {
+                        Icon(
+                            painterResource(R.drawable.ic_ui_close),
+                            contentDescription = stringResource(R.string.wave18_region_picker_clear),
+                        )
+                    }
                 }
             }
         },

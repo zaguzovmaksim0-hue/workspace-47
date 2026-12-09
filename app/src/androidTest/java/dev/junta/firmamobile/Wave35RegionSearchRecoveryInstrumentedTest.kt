@@ -165,7 +165,7 @@ class Wave35RegionSearchRecoveryInstrumentedTest {
         rule.onNodeWithTag("catalog-list").performScrollToNode(hasText(change))
         rule.onNodeWithText(change).performClick()
         val list = rule.onNodeWithTag("region-picker-list")
-        // Start with the search item at the viewport origin (heading and location precede it).
+        // Start with the first option; search occupies its own fixed slot.
         list.performScrollToIndex(2)
         val search = rule.onNodeWithTag(SEARCH)
         search.assertIsDisplayed().performClick()
@@ -230,19 +230,19 @@ class Wave35RegionSearchRecoveryInstrumentedTest {
             assertEquals("Search moved during forward scrolling", anchor, header.top, 1f)
             awaitIme(true)
             val viewport = list.fetchSemanticsNode().boundsInRoot
-            val available = viewport.bottom - header.bottom
+            val available = viewport.height
             assertTrue("No visible list area below search", available > 0f)
             val matches = rule.onAllNodes(target).fetchSemanticsNodes()
             val distance = if (matches.isEmpty()) {
-                available
+                available / 2f
             } else {
                 val row = rule.onNode(target)
                 val bounds = unclippedBoundsPx(row)
-                if (bounds.top >= header.bottom && bounds.bottom <= viewport.bottom) {
+                if (bounds.top >= viewport.top && bounds.bottom <= viewport.bottom) {
                     assertTrue("Target reached without forward scrolling", rule.runOnIdle { range.value() } > initial)
                     return
                 }
-                assertTrue("Target already behind the sticky search: $bounds", bounds.top >= header.bottom)
+                assertTrue("Target already above the results viewport: $bounds", bounds.top >= viewport.top)
                 bounds.bottom - viewport.bottom
             }
             val before = rule.runOnIdle { range.value() }
@@ -259,7 +259,13 @@ class Wave35RegionSearchRecoveryInstrumentedTest {
         search.assertIsFocused().assertIsDisplayed()
         val header = assertFullBounds(search)
         val viewport = list.fetchSemanticsNode().boundsInRoot
-        assertEquals("Search is not pinned to the viewport top", viewport.top, header.top, 1f)
+        if (header.right <= viewport.left) {
+            // Wide landscape: search and results share the same top, without overlapping.
+            assertEquals("Search is not aligned with results", viewport.top, header.top, 1f)
+        } else {
+            // Portrait: the fixed header ends exactly where the scrolling viewport starts.
+            assertEquals("Search is not pinned above results", viewport.top, header.bottom, 1f)
+        }
         return header
     }
 
@@ -273,8 +279,14 @@ class Wave35RegionSearchRecoveryInstrumentedTest {
         val viewport = list.fetchSemanticsNode().boundsInRoot
         val headerBounds = assertFullBounds(search)
         val rowBounds = assertFullBounds(row)
-        assertTrue("Row overlaps sticky search: $rowBounds / $headerBounds", rowBounds.top >= headerBounds.bottom)
-        assertTrue("Row outside vertical viewport: $rowBounds / $viewport", rowBounds.bottom <= viewport.bottom)
+        assertTrue(
+            "Row overlaps fixed search: $rowBounds / $headerBounds",
+            rowBounds.top >= headerBounds.bottom || rowBounds.left >= headerBounds.right,
+        )
+        assertTrue(
+            "Row outside vertical viewport: $rowBounds / $viewport",
+            rowBounds.top >= viewport.top && rowBounds.bottom <= viewport.bottom,
+        )
         assertTrue(
             "Row outside horizontal viewport",
             rowBounds.left >= viewport.left && rowBounds.right <= viewport.right,

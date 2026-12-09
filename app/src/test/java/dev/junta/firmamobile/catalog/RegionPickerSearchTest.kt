@@ -245,7 +245,7 @@ class RegionPickerSearchTest {
         option("Basque Country").assertIsDisplayed()
         rule.runOnIdle { assertTrue(selections.isEmpty()) }
 
-        scrollTo(hasTestTag("region-picker-search"))
+        rule.onNodeWithTag("region-picker-search").assertIsDisplayed()
         search.performClick().performTextReplacement("xyz-no-region")
         search.performImeAction()
         scrollTo(hasTestTag("region-picker-empty-clear"))
@@ -255,7 +255,7 @@ class RegionPickerSearchTest {
         option("Community of Madrid").assertIsSelected()
         rule.runOnIdle { assertTrue(selections.isEmpty()) }
 
-        scrollTo(hasTestTag("region-picker-search"))
+        rule.onNodeWithTag("region-picker-search").assertIsDisplayed()
         search.performClick().performTextReplacement("xyz-no-region")
         rule.onNodeWithTag("region-picker-search-clear").assertIsDisplayed().performClick()
         rule.onNodeWithTag("region-picker-empty").assertDoesNotExist()
@@ -307,7 +307,7 @@ class RegionPickerSearchTest {
         }
         rule.onNodeWithTag("catalog-list").performScrollToNode(hasText("Change"))
         rule.onNodeWithText("Change").performClick()
-        scrollTo(hasTestTag("region-picker-search"))
+        rule.onNodeWithTag("region-picker-search").assertIsDisplayed()
     }
 
     private fun scrollTo(matcher: SemanticsMatcher) =

@@ -17,6 +17,7 @@ import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assert
@@ -48,6 +49,7 @@ import dev.junta.firmamobile.catalog.PortalCatalogUiState
 import dev.junta.firmamobile.ui.theme.JuntaFirmaTheme
 import java.net.URI
 import java.util.Locale
+import kotlin.math.abs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -75,13 +77,21 @@ class Wave31CatalogCompactSearchInstrumentedTest(
         lateinit var pasteLabel: String
         lateinit var errorLabel: String
         ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
-            rule.waitUntil(timeoutMillis = 15_000) {
+            // SettingsProvider readback is not a Resources configuration delivery barrier.
+            // Allow the process to receive the real configuration, then recreate stale activities.
+            val scaleApplied = {
                 var actualScale = Float.NaN
-                scenario.onActivity { activity -> actualScale = activity.resources.configuration.fontScale }
-                actualScale == fontScale
+                scenario.onActivity { actualScale = it.resources.configuration.fontScale }
+                abs(actualScale - fontScale) < 0.01f
+            }
+            try {
+                rule.waitUntil(timeoutMillis = 5_000, condition = scaleApplied)
+            } catch (_: ComposeTimeoutException) {
+                scenario.recreate()
+                rule.waitUntil(timeoutMillis = 25_000, condition = scaleApplied)
             }
             scenario.onActivity { activity ->
-                assertEquals(fontScale, activity.resources.configuration.fontScale, 0f)
+                assertEquals(fontScale, activity.resources.configuration.fontScale, 0.01f)
                 val config = Configuration(activity.resources.configuration).apply {
                     setLocale(Locale.forLanguageTag(language))
                     screenWidthDp = widthDp
@@ -129,7 +139,7 @@ class Wave31CatalogCompactSearchInstrumentedTest(
                 val hintNode = rule.onNodeWithTag("catalog-address-hint")
                 assertReadable(hintNode, hint)
                 field.performScrollTo().assertIsDisplayed().assertWidthIsAtLeast(260.dp)
-                assertEquals(fontScale, field.fetchSemanticsNode().layoutInfo.density.fontScale, 0f)
+                assertEquals(fontScale, field.fetchSemanticsNode().layoutInfo.density.fontScale, 0.01f)
                 val listWidth = rule.onNodeWithTag("catalog-list").getUnclippedBoundsInRoot().width.value
                 assertEquals(widthDp.toFloat(), listWidth, 1f)
                 clear.assertDoesNotExist()
@@ -166,9 +176,16 @@ class Wave31CatalogCompactSearchInstrumentedTest(
                     clear.performScrollTo().assertIsDisplayed()
                     val fieldBounds = field.getUnclippedBoundsInRoot()
                     val clearBounds = clear.getUnclippedBoundsInRoot()
-                    // The editable area keeps at least 160dp even after its content padding.
-                    assertTrue(clearBounds.left - fieldBounds.left >= 192.dp)
-                    assertTrue(clearBounds.height >= 48.dp)
+                    // The separate action never overlaps the field; 192dp leaves 160dp after padding.
+                    field.assertWidthIsAtLeast(192.dp)
+                    clear.assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp)
+                    val density = clear.fetchSemanticsNode().layoutInfo.density
+                    with(density) {
+                        // Compare actual pixels against the rounded physical minimum, not float dp.
+                        assertTrue(clearBounds.height.roundToPx() >= 48.dp.roundToPx())
+                        assertTrue(clearBounds.width.roundToPx() >= 48.dp.roundToPx())
+                        assertTrue(clearBounds.left.roundToPx() >= fieldBounds.right.roundToPx())
+                    }
                     clear.performClick()
                     rule.runOnIdle { assertEquals("", state.value.searchText) }
                 }
