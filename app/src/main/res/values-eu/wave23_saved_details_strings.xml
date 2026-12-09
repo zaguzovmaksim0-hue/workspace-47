@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave23_saved_details_show">Erakutsi xehetasunak</string>
+    <string name="wave23_saved_details_hide">Ezkutatu xehetasunak</string>
+    <string name="wave23_saved_details_named">%1$s ziurtagiriaren xehetasunak</string>
+    <string name="wave23_saved_details_expanded">Zabalduta</string>
+    <string name="wave23_saved_details_collapsed">Tolestuta</string>
+</resources>

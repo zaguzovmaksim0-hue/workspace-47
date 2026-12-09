@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave23_saved_details_show">Mostra els detalls</string>
+    <string name="wave23_saved_details_hide">Amaga els detalls</string>
+    <string name="wave23_saved_details_named">Detalls del certificat %1$s</string>
+    <string name="wave23_saved_details_expanded">Desplegat</string>
+    <string name="wave23_saved_details_collapsed">Plegat</string>
+</resources>
