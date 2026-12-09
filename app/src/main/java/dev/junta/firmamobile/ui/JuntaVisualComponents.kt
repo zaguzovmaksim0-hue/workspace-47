@@ -24,6 +24,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -208,7 +209,8 @@ private fun FirmaWideKey(
                 Spacer(modifier = Modifier.width(8.dp))
             }
             Text(
-                text = text,
+                text = AnnotatedString(text),
+                modifier = Modifier.weight(1f, fill = false),
                 color = ink,
                 style = MaterialTheme.typography.labelLarge,
                 fontSize = 16.sp,

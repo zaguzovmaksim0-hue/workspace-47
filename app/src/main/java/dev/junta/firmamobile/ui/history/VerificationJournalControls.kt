@@ -24,6 +24,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -31,6 +32,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import dev.junta.firmamobile.R
 import dev.junta.firmamobile.history.OperationKind
@@ -40,6 +42,8 @@ import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 
+private const val JOURNAL_EXPANDED_FONT_SCALE = 1.5f
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun journalFilters(
@@ -47,22 +51,25 @@ internal fun journalFilters(
     counts: Map<VerificationJournalFilter, Int>,
     onSelect: (VerificationJournalFilter) -> Unit,
 ) {
+    // Large text gets a whole row rather than competing with adjacent filter labels.
+    val expanded = LocalDensity.current.fontScale >= JOURNAL_EXPANDED_FONT_SCALE
+    val width = if (expanded) Modifier.fillMaxWidth() else Modifier
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         VerificationJournalFilter.entries.forEach { filter ->
             val count = stringResource(R.string.wave11_journal_chip_count, counts.getValue(filter))
             FilterChip(
                 selected = filter == selected,
                 onClick = { onSelect(filter) },
-                label = { Text(stringResource(journalFilterResource(filter))) },
-                modifier = Modifier.heightIn(min = 48.dp).testTag("verification-journal-filter-${filter.name}")
+                label = { Text(AnnotatedString(stringResource(journalFilterResource(filter))), modifier = width) },
+                modifier = width.heightIn(min = 48.dp).testTag("verification-journal-filter-${filter.name}")
                     .semantics { stateDescription = count },
             )
         }
         if (selected != VerificationJournalFilter.ALL) {
             TextButton(
                 onClick = { onSelect(VerificationJournalFilter.ALL) },
-                modifier = Modifier.heightIn(min = 48.dp).testTag("verification-journal-show-all"),
-            ) { Text(stringResource(R.string.wave11_journal_reset)) }
+                modifier = width.heightIn(min = 48.dp).testTag("verification-journal-show-all"),
+            ) { Text(AnnotatedString(stringResource(R.string.wave11_journal_reset)), modifier = width) }
         }
     }
 }
@@ -99,19 +106,27 @@ internal fun journalFilteredScope(view: VerificationJournalView) {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun journalActions(state: VerificationJournalState, onExport: () -> Unit, onClearRequest: () -> Unit) {
+    val expanded = LocalDensity.current.fontScale >= JOURNAL_EXPANDED_FONT_SCALE
+    val width = if (expanded) Modifier.fillMaxWidth() else Modifier
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         OutlinedButton(
             onClick = onExport,
             enabled = state.canExport,
             shape = JuntaFieldShape,
-            modifier = Modifier.heightIn(min = 48.dp).testTag("verification-journal-export"),
-        ) { Text(stringResource(R.string.wave15_journal_export_all, state.snapshot.entries.size)) }
+            modifier = width.heightIn(min = 48.dp).testTag("verification-journal-export"),
+        ) {
+            Text(AnnotatedString(stringResource(R.string.wave15_journal_export_all, state.snapshot.entries.size)),
+                modifier = width)
+        }
         TextButton(
             onClick = onClearRequest,
             enabled = state.canClear,
             colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
-            modifier = Modifier.heightIn(min = 48.dp).testTag("verification-journal-clear"),
-        ) { Text(stringResource(R.string.wave15_journal_clear_all, state.snapshot.entries.size)) }
+            modifier = width.heightIn(min = 48.dp).testTag("verification-journal-clear"),
+        ) {
+            Text(AnnotatedString(stringResource(R.string.wave15_journal_clear_all, state.snapshot.entries.size)),
+                modifier = width)
+        }
     }
 }
 
@@ -155,13 +170,18 @@ internal fun journalDaySelector(
     val locale = LocalConfiguration.current.locales[0]
     val formatter = remember(locale) { DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale) }
     val choose: (JournalDayFilter) -> Unit = { expanded = false; onSelect(it) }
-    Box {
+    Box(modifier = Modifier.fillMaxWidth()) {
         OutlinedButton(
             onClick = { expanded = true },
-            modifier = Modifier.heightIn(min = 48.dp).testTag("verification-journal-day-selector"),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("verification-journal-day-selector"),
             shape = JuntaFieldShape,
         ) {
-            Text(stringResource(R.string.wave18_journal_day_label, journalDayLabel(selected, formatter)))
+            Text(
+                AnnotatedString(stringResource(
+                    R.string.wave18_journal_day_label, journalDayLabel(selected, formatter),
+                )),
+                modifier = Modifier.fillMaxWidth(),
+            )
         }
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             journalDayOption(JournalDayFilter.All, selected, formatter, "all", choose)
@@ -190,7 +210,7 @@ private fun journalDayOption(
     onSelect: (JournalDayFilter) -> Unit,
 ) {
     DropdownMenuItem(
-        text = { Text(journalDayLabel(option, formatter)) },
+        text = { Text(AnnotatedString(journalDayLabel(option, formatter)), modifier = Modifier.fillMaxWidth()) },
         onClick = { onSelect(option) },
         modifier = Modifier.heightIn(min = 48.dp).testTag("verification-journal-day-$tag")
             .semantics { this.selected = option == selected },
@@ -216,7 +236,9 @@ internal object JournalKindSelector {
                 shape = JuntaFieldShape,
             ) {
                 Text(
-                    stringResource(R.string.wave25_journal_kind_label, stringResource(journalKindResource(kind))),
+                    AnnotatedString(stringResource(
+                        R.string.wave25_journal_kind_label, stringResource(journalKindResource(kind)),
+                    )),
                     modifier = Modifier.fillMaxWidth().testTag("verification-journal-kind-label"),
                 )
             }
@@ -224,7 +246,7 @@ internal object JournalKindSelector {
                 (listOf(null) + OperationKind.entries).forEach { option ->
                     DropdownMenuItem(
                         text = {
-                            Text(stringResource(journalKindResource(option)), modifier = Modifier.fillMaxWidth())
+                            Text(AnnotatedString(stringResource(journalKindResource(option))), Modifier.fillMaxWidth())
                         },
                         onClick = { expanded = false; onSelect(option) },
                         modifier = Modifier.heightIn(min = 48.dp)
@@ -254,7 +276,7 @@ internal fun journalEmptyState(
     if (hasActiveFilters || view.isFilterEmpty) {
         TextButton(
             onClick = onReset,
-            modifier = Modifier.heightIn(min = 48.dp).testTag("verification-journal-reset-filters"),
-        ) { Text(stringResource(R.string.wave18_journal_reset_filters)) }
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("verification-journal-reset-filters"),
+        ) { Text(AnnotatedString(stringResource(R.string.wave18_journal_reset_filters)), Modifier.fillMaxWidth()) }
     }
 }

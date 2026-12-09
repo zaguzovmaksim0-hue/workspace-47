@@ -129,6 +129,7 @@ class Wave19CertificateChoiceGuidanceInstrumentedTest {
         val action = node.fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action!!
         val layouts = mutableListOf<TextLayoutResult>()
         rule.runOnIdle { assertTrue(action(layouts)) }
-        assertFalse(layouts.single().hasVisualOverflow)
+        val layout = layouts.single()
+        assertFalse("Text overflow: " + layout.layoutInput.text, layout.hasVisualOverflow)
     }
 }

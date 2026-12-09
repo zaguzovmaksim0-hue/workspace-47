@@ -118,7 +118,9 @@ class Wave21CatalogCompactAccessibilityTest {
             assertFullText(portal.displayName, 3)
             assertFullText(portal.organization, 2)
             assertFullText(portal.entryUrl.host, 0)
-            rule.onNodeWithTag("catalog-status-${portal.portalId.value}").performScrollTo().assertIsDisplayed()
+            // The clickable open surface intentionally merges the status into its accessible label.
+            rule.onNodeWithTag("catalog-status-${portal.portalId.value}", useUnmergedTree = true)
+                .performScrollTo().assertIsDisplayed()
             rule.onNodeWithTag("catalog-favorite-${portal.portalId.value}").performScrollTo().assertIsDisplayed()
                 .assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp).performTouchInput { click() }
             rule.runOnIdle {

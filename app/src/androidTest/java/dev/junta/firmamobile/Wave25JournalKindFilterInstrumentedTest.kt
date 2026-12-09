@@ -181,7 +181,7 @@ class Wave25JournalKindFilterInstrumentedTest {
         rule.runOnIdle {
             assertTrue(action(layouts))
             assertTrue(layouts.isNotEmpty())
-            layouts.forEach { assertFalse(it.hasVisualOverflow) }
+            layouts.forEach { assertFalse("Text overflow: " + it.layoutInput.text, it.hasVisualOverflow) }
             val bounds = semantics.boundsInRoot
             assertTrue("Text clipped horizontally", bounds.width + 1f >= semantics.size.width)
             assertTrue("Text clipped vertically", bounds.height + 1f >= semantics.size.height)

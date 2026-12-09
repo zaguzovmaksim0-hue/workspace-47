@@ -72,7 +72,7 @@ class Wave15VerificationJournalSmokeInstrumentedTest {
 
     private fun assertRows(expected: List<OperationJournalEntry>) {
         val row = SemanticsMatcher("journal entry") {
-            it.config.getOrNull(SemanticsProperties.TestTag)?.startsWith(ROW_TAG) == true
+            it.config.getOrNull(SemanticsProperties.TestTag)?.matches(ROW_TAG_PATTERN) == true
         }
         val tags = rule.onAllNodes(row, useUnmergedTree = true).fetchSemanticsNodes()
             .map { it.config[SemanticsProperties.TestTag] }.sorted()
@@ -84,5 +84,6 @@ class Wave15VerificationJournalSmokeInstrumentedTest {
 
     private companion object {
         const val ROW_TAG = "verification-journal-row-"
+        val ROW_TAG_PATTERN = Regex("^verification-journal-row-\\d+$")
     }
 }

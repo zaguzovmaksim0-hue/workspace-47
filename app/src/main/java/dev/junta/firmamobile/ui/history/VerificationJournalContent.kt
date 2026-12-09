@@ -44,6 +44,7 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
@@ -303,18 +304,21 @@ private fun journalRow(row: JournalDatedRow) {
         HorizontalDivider(color = JuntaHairline)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             journalOutcomeIcon(row.entry.outcome)
-            Text(stringResource(R.string.wave11_journal_entry_title, row.entry.sequence),
-                color = JuntaInk, style = MaterialTheme.typography.titleSmall)
+            Text(
+                AnnotatedString(stringResource(R.string.wave11_journal_entry_title, row.entry.sequence)),
+                modifier = Modifier.weight(1f, fill = false),
+                color = JuntaInk, style = MaterialTheme.typography.titleSmall,
+            )
         }
         Text(
-            stringResource(journalKindResource(row.entry.kind)),
+            AnnotatedString(stringResource(journalKindResource(row.entry.kind))),
             color = JuntaInk, style = MaterialTheme.typography.bodyMedium,
             modifier = Modifier.fillMaxWidth().testTag("verification-journal-row-kind-${row.entry.sequence}"),
         )
         FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(stringResource(outcomeResource(row.entry.outcome)),
+            Text(AnnotatedString(stringResource(outcomeResource(row.entry.outcome))),
                 color = JuntaInk, style = MaterialTheme.typography.bodyMedium)
-            Text(stamp, color = JuntaMutedInk, style = MaterialTheme.typography.bodySmall)
+            Text(AnnotatedString(stamp), color = JuntaMutedInk, style = MaterialTheme.typography.bodySmall)
         }
     }
 }
