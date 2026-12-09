@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave18_region_picker_search">Filtrar regiones</string>
+    <string name="wave18_region_picker_clear">Borrar búsqueda</string>
+    <string name="wave18_region_picker_no_matches">No hay regiones que coincidan con la búsqueda.</string>
+</resources>

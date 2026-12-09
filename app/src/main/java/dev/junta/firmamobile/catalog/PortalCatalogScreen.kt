@@ -213,57 +213,43 @@ private fun RegionPickerContent(
     onUseLocation: () -> Unit,
     onSelect: (PortalRegionCode) -> Unit,
 ) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 18.dp)
-            .padding(bottom = 18.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            JuntaIconBubble(iconRes = R.drawable.ic_ui_location, tone = JuntaTone.CORAL, size = 40.dp, iconSize = 20.dp)
-            Text(
-                text = stringResource(R.string.catalog_choose_region),
-                color = JuntaInk,
-                style = MaterialTheme.typography.headlineSmall,
-                modifier = Modifier.semantics { heading() },
+    RegionPickerSearchContent(
+        selectedRegion = selectedRegion,
+        nameResources = regionNameResources,
+        heading = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                JuntaIconBubble(
+                    iconRes = R.drawable.ic_ui_location, tone = JuntaTone.CORAL, size = 40.dp, iconSize = 20.dp,
+                )
+                Text(
+                    text = stringResource(R.string.catalog_choose_region),
+                    color = JuntaInk,
+                    style = MaterialTheme.typography.headlineSmall,
+                    modifier = Modifier.semantics { heading() },
+                )
+            }
+        },
+        location = {
+            JuntaPrimaryButton(
+                text = stringResource(
+                    if (locationLoading) R.string.catalog_locating else R.string.catalog_use_location,
+                ),
+                onClick = onUseLocation,
+                enabled = !locationLoading,
+                iconRes = R.drawable.ic_ui_location,
             )
-        }
-        JuntaPrimaryButton(
-            text = stringResource(
-                if (locationLoading) R.string.catalog_locating else R.string.catalog_use_location,
-            ),
-            onClick = onUseLocation,
-            enabled = !locationLoading,
-            iconRes = R.drawable.ic_ui_location,
-        )
-        RegionPickerOptions(selectedRegion, onSelect)
-    }
-}
-
-@Suppress("FunctionNaming")
-@Composable
-private fun RegionPickerOptions(
-    selectedRegion: PortalRegionCode,
-    onSelect: (PortalRegionCode) -> Unit,
-) {
-    val regions = listOf(PortalRegionCode.SPAIN) + PortalRegionCode.selectableRegions
-    LazyColumn(
-        modifier = Modifier.fillMaxWidth().heightIn(max = 520.dp),
-        contentPadding = PaddingValues(bottom = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        items(regions, key = { it.wireValue }, contentType = { "region-option" }) { region ->
+        },
+        option = { region, name ->
             RegionPickerOption(
-                name = region.localizedName(),
+                name = name,
                 selected = region == selectedRegion,
                 onClick = { onSelect(region) },
             )
-        }
-    }
+        },
+    )
 }
 
 @Suppress("FunctionNaming")
