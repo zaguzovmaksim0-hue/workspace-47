@@ -3,12 +3,14 @@ package dev.junta.firmamobile
 import android.Manifest
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Looper
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.WebView
 import androidx.activity.ComponentDialog
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
@@ -217,8 +219,10 @@ class MainActivityRootNavigationTest {
         // Exercise the actual button action through the Activity/VM/store, independently of
         // Robolectric's coordinate hit testing after lazy-list scroll. CatalogSimplicityTest
         // separately checks the physical tap on this search result.
-        star.performSemanticsAction(SemanticsActions.OnClick)
-        rule.waitUntil(20_000) { PortalId(id) in checkNotNull(persistedCatalog.value).favoritePortalIds }
+        star.performSemanticsAction(SemanticsActions.OnClick) { click ->
+            assertTrue("Favorite semantics action was not handled for $id", click())
+        }
+        awaitPersistedCatalog("favorite $id") { PortalId(id) in it.favoritePortalIds }
         assertTrue(checkNotNull(persistedCatalog.value).recentPortalIds.isEmpty())
         list.assertIsDisplayed()
         rule.waitUntil(20_000) {
@@ -236,10 +240,28 @@ class MainActivityRootNavigationTest {
         awaitBrowser()
         rule.onNodeWithContentDescription("Atrás").performClick()
         rule.onNodeWithTag("catalog-list").assertIsDisplayed()
-        rule.waitUntil(20_000) { checkNotNull(persistedCatalog.value).recentPortalIds.firstOrNull() == PortalId(id) }
+        awaitPersistedCatalog("recent $id") { it.recentPortalIds.firstOrNull() == PortalId(id) }
         openFromFilter("RECENT", id)
         assertLoadedUrl("https://reg.redsara.es/es/")
         assertBoundProfile("reg-age-redsara")
+    }
+
+    private fun awaitPersistedCatalog(description: String, condition: (CatalogPreferences) -> Boolean) {
+        try {
+            rule.waitUntil(20_000) {
+                // DataStore runs its edit transform on the caller's context (the VM's Main
+                // dispatcher). Robolectric pauses the Android looper; advancing Compose's
+                // clock alone does not drain work posted there by the IO actor.
+                shadowOf(Looper.getMainLooper()).idle()
+                persistedCatalog.value?.let(condition) == true
+            }
+        } catch (timeout: ComposeTimeoutException) {
+            throw AssertionError(
+                "Catalog did not persist $description; last observed=${persistedCatalog.value}, " +
+                    "fileExists=${catalogStoreFile.exists()}, fileBytes=${catalogStoreFile.length()}",
+                timeout,
+            )
+        }
     }
 
     private fun openFromFilter(filter: String, portalId: String) {
