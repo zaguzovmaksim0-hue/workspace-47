@@ -88,6 +88,10 @@ class NativeAfirmaConsentDialogTest {
         rule.onNodeWithTag("native-batch-documents-toggle").performScrollTo().performClick()
         rule.onNodeWithTag("native-batch-document-0").performScrollTo().assertTextEquals("Document 1")
         for (index in 1..31) {
+            if (index % 8 == 0) {
+                rule.onNodeWithTag("native-batch-document-$index").assertDoesNotExist()
+                rule.onNodeWithTag("native-batch-documents-more").performScrollTo().performClick()
+            }
             val id = "id-${32 - index}-" + "x".repeat(200)
             rule.onNodeWithTag("native-batch-document-$index").performScrollTo().assertIsDisplayed()
                 .assertTextEquals("Document ${index + 1} · ID: " + id.take(119) + "…")

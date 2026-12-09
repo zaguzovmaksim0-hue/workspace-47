@@ -19,6 +19,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.junta.firmamobile.R
 import dev.junta.firmamobile.afirma.servlet.AfirmaConsentPrompt
@@ -106,17 +107,35 @@ private fun ConsentIdentityField(label: String, value: String) {
     }
 }
 
+private const val BATCH_REVIEW_PAGE_SIZE = 8
+
+internal fun batchReviewOperationCounts(review: NativeBatchConsentReview): Map<String, Int> =
+    review.documents.groupingBy { it.operation }.eachCount()
+
 @Composable
 internal fun nativeBatchDocuments(review: NativeBatchConsentReview, token: java.util.UUID, delegated: Boolean) {
-    review.documents.map { it.operation }.distinct().forEach { operation ->
-        Text(stringResource(batchOperationLabel(operation, delegated)))
+    val counts = batchReviewOperationCounts(review)
+    val labels = counts.map { (operation, count) ->
+        stringResource(R.string.wave22_batch_operation_count,
+            stringResource(batchOperationLabels[operation] ?: R.string.wave22_batch_sign), count)
+    }
+    Text(labels.joinToString(" · "), Modifier.testTag("native-batch-operation-summary"),
+        style = MaterialTheme.typography.bodyMedium)
+    // Preserve the distinction between local and delegated countersigning.
+    if ("countersign" in counts) {
+        Text(stringResource(if (delegated) R.string.native_multiphase_countersign
+            else R.string.native_local_countersign), style = MaterialTheme.typography.bodySmall)
     }
     var expanded by remember(token) { mutableStateOf(false) }
+    var visibleCount by remember(token) { mutableStateOf(BATCH_REVIEW_PAGE_SIZE) }
     val state = stringResource(
         if (expanded) R.string.native_consent_expanded else R.string.native_consent_collapsed,
     )
     TextButton(
-        onClick = { expanded = !expanded },
+        onClick = {
+            expanded = !expanded
+            if (!expanded) visibleCount = BATCH_REVIEW_PAGE_SIZE
+        },
         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
             .testTag("native-batch-documents-toggle").semantics { stateDescription = state },
     ) {
@@ -125,22 +144,50 @@ internal fun nativeBatchDocuments(review: NativeBatchConsentReview, token: java.
         ))
     }
     if (expanded) {
-        Column(Modifier.fillMaxWidth().testTag("native-batch-documents"),
-            verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(stringResource(R.string.signing_batch_documents_explanation))
-            Text(stringResource(R.string.native_batch_evidence_notice))
-            review.documents.forEachIndexed { index, document ->
-                Text(stringResource(if (document.identifier.isEmpty()) R.string.signing_batch_document_number
-                    else R.string.signing_batch_document_identifier, index + 1, document.identifier),
-                    Modifier.testTag("native-batch-document-$index"))
-                Text(stringResource(batchOperationLabel(document.operation, delegated)))
-                val evidence = document.evidence
-                if (evidence == null) {
-                    Text(stringResource(R.string.native_batch_evidence_unavailable),
-                        Modifier.testTag("native-batch-document-unavailable-$index"))
-                }
+        BatchReviewPage(review, visibleCount) {
+            visibleCount = minOf(visibleCount + BATCH_REVIEW_PAGE_SIZE, review.documents.size)
+        }
+    }
+}
+
+@Composable
+private fun BatchReviewPage(review: NativeBatchConsentReview, visibleCount: Int, onMore: () -> Unit) {
+    val shown = minOf(visibleCount, review.documents.size)
+    Column(Modifier.fillMaxWidth().testTag("native-batch-documents"),
+        verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(stringResource(R.string.signing_batch_documents_explanation),
+            style = MaterialTheme.typography.bodySmall)
+        Text(stringResource(R.string.native_batch_evidence_notice), style = MaterialTheme.typography.bodySmall)
+        Text(stringResource(R.string.wave22_batch_visible_count, shown, review.documents.size),
+            Modifier.testTag("native-batch-visible-count"), style = MaterialTheme.typography.labelMedium)
+        review.documents.take(shown).forEachIndexed { index, document ->
+            BatchReviewRow(index, document)
+        }
+        if (shown < review.documents.size) {
+            TextButton(onClick = onMore, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                .testTag("native-batch-documents-more")) {
+                Text(stringResource(R.string.wave22_batch_show_more))
             }
         }
+    }
+}
+
+@Composable
+private fun BatchReviewRow(index: Int, document: NativeBatchConsentReview.Document) {
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(stringResource(if (document.identifier.isEmpty()) R.string.signing_batch_document_number
+            else R.string.signing_batch_document_identifier, index + 1, document.identifier),
+            Modifier.testTag("native-batch-document-$index"),
+            style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        val operation = stringResource(batchOperationLabels[document.operation] ?: R.string.wave22_batch_sign)
+        val unavailable = document.evidence == null
+        Text(
+            if (unavailable) stringResource(R.string.wave22_batch_operation_unavailable, operation)
+            else operation,
+            if (unavailable) Modifier.testTag("native-batch-document-unavailable-$index") else Modifier,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 
@@ -162,8 +209,7 @@ internal fun NativeBatchEvidenceDetails(review: NativeBatchConsentReview) {
     }
 }
 
-private fun batchOperationLabel(operation: String, delegated: Boolean): Int = when (operation) {
-    "cosign" -> R.string.native_multiphase_cosign
-    "countersign" -> if (delegated) R.string.native_multiphase_countersign else R.string.native_local_countersign
-    else -> R.string.native_afirma_sign
-}
+private val batchOperationLabels = mapOf(
+    "cosign" to R.string.wave22_batch_cosign,
+    "countersign" to R.string.wave22_batch_countersign,
+)

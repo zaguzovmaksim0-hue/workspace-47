@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave22_batch_sign">Sinadura berria</string>
+    <string name="wave22_batch_cosign">Sinadura gehitu</string>
+    <string name="wave22_batch_countersign">Aurreko sinadurak berretsi</string>
+    <string name="wave22_batch_operation_count">%1$s: %2$d</string>
+    <string name="wave22_batch_operation_unavailable">%1$s · Tamaina eta SHA-256 ez daude eskuragarri</string>
+    <string name="wave22_batch_visible_count">%1$d / %2$d dokumentu</string>
+    <string name="wave22_batch_show_more">Erakutsi gehiago</string>
+</resources>
