@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave17_signer_local_checked">Berrikuspenaren osotasuna lokalean egiaztatuta</string>
+    <string name="wave17_signer_local_not_verified">Berrikuspenaren osotasuna lokalean egiaztatu gabe</string>
+    <string name="wave17_signer_later_changes">Sinadura honen ondorengo aldaketak</string>
+    <string name="wave17_signer_expanded">Zabalduta</string>
+    <string name="wave17_signer_collapsed">Tolestuta</string>
+</resources>

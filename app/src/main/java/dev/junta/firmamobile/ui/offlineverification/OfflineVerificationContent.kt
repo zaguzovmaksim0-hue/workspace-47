@@ -23,6 +23,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.key
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -38,6 +39,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import dev.junta.firmamobile.R
@@ -233,7 +235,9 @@ private fun OfflineVerificationResult(presentation: OfflineVerificationPresentat
             Text(stringResource(presentation.scopeRes), style = MaterialTheme.typography.bodySmall)
             presentation.document?.let { document ->
                 if (document.signatures.isEmpty()) Text(stringResource(R.string.signature_verification_no_signatures))
-                document.signatures.forEachIndexed { i, signature -> OfflineSignerRow(i + 1, signature) }
+                key(document) {
+                    document.signatures.forEachIndexed { i, signature -> OfflineSignerRow(i + 1, signature) }
+                }
             }
         }
     }
@@ -299,18 +303,18 @@ private fun OfflineSignerRow(number: Int, signature: OfflineDocumentSignature) {
     val action = stringResource(
         if (expanded) R.string.wave11_verdict_hide_details else R.string.wave11_verdict_show_details,
     )
+    val disclosureState = stringResource(
+        if (expanded) R.string.wave17_signer_expanded else R.string.wave17_signer_collapsed,
+    )
     Row(
         modifier = Modifier.fillMaxWidth()
             .clickable(role = Role.Button, onClickLabel = action) { expanded = !expanded }
             .heightIn(min = 48.dp)
-            .testTag("offline-verification-signer-$number"),
+            .testTag("offline-verification-signer-$number")
+            .semantics { stateDescription = disclosureState },
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(
-            stringResource(R.string.signature_verification_signer, number, signature.signer),
-            modifier = Modifier.weight(1f),
-            fontWeight = FontWeight.Medium,
-        )
+        OfflineSignerHeader(number, signature, Modifier.weight(1f).padding(vertical = 6.dp))
         Icon(
             painterResource(R.drawable.ic_ui_expand_more), contentDescription = null,
             modifier = Modifier.size(24.dp).rotate(if (expanded) EXPANDED_ROTATION else 0f),
@@ -334,6 +338,29 @@ private fun OfflineSignerRow(number: Int, signature: OfflineDocumentSignature) {
             Text(
                 stringResource(R.string.signature_verification_later_changes),
                 style = MaterialTheme.typography.bodySmall,
+            )
+        }
+    }
+}
+
+@Composable
+private fun OfflineSignerHeader(number: Int, signature: OfflineDocumentSignature, modifier: Modifier) {
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(
+            stringResource(R.string.signature_verification_signer, number, signature.signer),
+            fontWeight = FontWeight.Medium,
+        )
+        val checkRes = if (signature.verified) {
+            R.string.wave17_signer_local_checked
+        } else {
+            R.string.wave17_signer_local_not_verified
+        }
+        Text(stringResource(checkRes), style = MaterialTheme.typography.bodySmall)
+        if (signature.laterChanges) {
+            Text(
+                stringResource(R.string.wave17_signer_later_changes),
+                style = MaterialTheme.typography.bodySmall,
+                fontWeight = FontWeight.Medium,
             )
         }
     }
