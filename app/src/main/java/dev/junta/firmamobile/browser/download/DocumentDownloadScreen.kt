@@ -28,6 +28,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import dev.junta.firmamobile.R
@@ -134,9 +135,14 @@ internal object DownloadPresentationUi {
         val collapsed = collapseDownloadSource(state)
         var expanded by remember(plan, collapsed) { mutableStateOf(!collapsed) }
         if (collapsed) {
+            val disclosureState = stringResource(
+                if (expanded) R.string.native_consent_expanded else R.string.native_consent_collapsed,
+            )
             TextButton(
                 onClick = { expanded = !expanded },
-                modifier = Modifier.testTag("download-source-toggle"),
+                modifier = Modifier.testTag("download-source-toggle").semantics {
+                    stateDescription = disclosureState
+                },
             ) {
                 Text(stringResource(
                     if (expanded) R.string.wave21_download_hide_source else R.string.wave21_download_show_source,
