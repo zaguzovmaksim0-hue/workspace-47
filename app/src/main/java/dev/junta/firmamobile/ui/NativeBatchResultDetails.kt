@@ -187,7 +187,11 @@ private fun BatchResultRow(index: Int, row: BatchSummaryRow) {
     ) {
         Text(text = stringResource(R.string.native_batch_id, index + 1, entry.documentLabel),
             modifier = Modifier.fillMaxWidth())
-        Text(text = stringResource(row.status.textResource), modifier = Modifier.fillMaxWidth(), style = MaterialTheme.typography.bodyLarge)
+        Text(
+            text = stringResource(row.status.textResource),
+            modifier = Modifier.fillMaxWidth(),
+            style = MaterialTheme.typography.bodyLarge,
+        )
         TextButton(
             onClick = { technicalExpanded = !technicalExpanded },
             modifier = Modifier.testTag("native-batch-technical-$index"),

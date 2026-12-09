@@ -86,7 +86,11 @@ private fun ExternalFetchSummary(prompt: ExternalAfirmaFetchPrompt) {
 }
 
 @Composable
-private fun ExternalFetchDetails(prompt: ExternalAfirmaFetchPrompt, server: okhttp3.HttpUrl?, destination: okhttp3.HttpUrl?) {
+private fun ExternalFetchDetails(
+    prompt: ExternalAfirmaFetchPrompt,
+    server: okhttp3.HttpUrl?,
+    destination: okhttp3.HttpUrl?,
+) {
     val unknown = stringResource(R.string.wave13_afirma_unknown)
     Text(stringResource(operationLabel(prompt.operation)))
     Text(stringResource(R.string.wave13_afirma_download_from, server?.afirmaSite ?: unknown))
