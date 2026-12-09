@@ -7,7 +7,9 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -121,8 +123,16 @@ class Wave20PortalSigningStatusTest {
         }
         for (active in listOf(SigningUiState.ConnectingSecurely(id), SigningUiState.Signing(id))) {
             rule.runOnIdle { state.value = active }
-            rule.onNodeWithTag("signing-status-progress").performScrollTo().assertIsDisplayed()
-                .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
+            rule.onNodeWithTag("signing-status-progress", useUnmergedTree = true)
+                .performScrollTo().assertIsDisplayed()
+                .assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo))
+                .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.LiveRegion))
+            val anyLiveRegion = SemanticsMatcher.keyIsDefined(SemanticsProperties.LiveRegion)
+            val polite = SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite)
+            rule.onAllNodes(anyLiveRegion, useUnmergedTree = true).assertCountEquals(1)
+            val summary = label(requireNotNull(portalSigningStatusCopy(active)).summary)
+            rule.onNode(polite, useUnmergedTree = true)
+                .performScrollTo().assertIsDisplayed().assertTextEquals(summary)
             rule.onNodeWithTag("signing-status-next-step").performScrollTo().assertIsDisplayed()
             rule.onNodeWithText(label(R.string.close)).assertDoesNotExist()
         }

@@ -89,7 +89,8 @@ class BrowserPageStatusTest {
             assertEquals(listOf("recover", "recover", "reload"), events)
             state.value = BrowserPageStatusState(browserError = BrowserErrorCode.SSL_ERROR)
         }
-        rule.onNodeWithText("No se pudo cargar el portal de forma segura.").assertIsDisplayed()
+        val tlsMessage = RuntimeEnvironment.getApplication().getString(R.string.wave31_tls_recovery_error)
+        rule.onNodeWithText(tlsMessage).assertIsDisplayed()
     }
 
     @Test
