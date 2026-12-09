@@ -482,29 +482,39 @@ class CertificateViewModel(
     ): CertificateUiState = cached.use { owned ->
         currentCoroutineContext().ensureActive()
         try {
-            when (val result = gateway.unlock(owned.password)) {
-                is CertificateLoadResult.Success -> {
-                    currentCoroutineContext().ensureActive()
-                    session.unlock(result.identity, owned.lease)
-                    CertificateUiState.Unlocked(reference, result.identity.summary)
-                }
-                is CertificateLoadResult.Failure -> {
-                    currentCoroutineContext().ensureActive()
-                    clearCache()
-                    session.lock()
-                    if (explicit) reference.restoreFailed(CertificateRestoreFailure.GenericFailure)
-                    else reference.toLockedState()
-                }
-            }
+            mapRestoredLoad(reference, owned, explicit, gateway.unlock(owned.password))
         } catch (cancellation: CancellationException) {
             throw cancellation
         } catch (_: Exception) {
-            currentCoroutineContext().ensureActive()
-            clearCache()
-            session.lock()
-            if (explicit) reference.restoreFailed(CertificateRestoreFailure.GenericFailure)
-            else reference.toLockedState()
+            failedOwnedRestore(reference, explicit)
         }
+    }
+
+    private suspend fun mapRestoredLoad(
+        reference: StoredCertificateReference,
+        owned: CachedCertificateUnlock,
+        explicit: Boolean,
+        result: CertificateLoadResult,
+    ): CertificateUiState {
+        currentCoroutineContext().ensureActive()
+        return when (result) {
+            is CertificateLoadResult.Success -> {
+                session.unlock(result.identity, owned.lease)
+                CertificateUiState.Unlocked(reference, result.identity.summary)
+            }
+            is CertificateLoadResult.Failure -> failedOwnedRestore(reference, explicit)
+        }
+    }
+
+    private suspend fun failedOwnedRestore(
+        reference: StoredCertificateReference,
+        explicit: Boolean,
+    ): CertificateUiState {
+        currentCoroutineContext().ensureActive()
+        clearCache()
+        session.lock()
+        return if (explicit) reference.restoreFailed(CertificateRestoreFailure.GenericFailure)
+        else reference.toLockedState()
     }
 
     private fun StoredCertificateReference.restoreFailed(

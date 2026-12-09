@@ -1,11 +1,16 @@
 package dev.junta.firmamobile.certificate
 
 import java.io.Closeable
+import java.io.IOException
+import java.nio.BufferUnderflowException
 import java.nio.ByteBuffer
 import java.nio.CharBuffer
 import java.nio.charset.CodingErrorAction
 import java.nio.charset.StandardCharsets
+import java.security.GeneralSecurityException
 import java.security.MessageDigest
+import java.security.ProviderException
+import java.time.DateTimeException
 import java.time.Duration
 import java.time.Instant
 import java.util.concurrent.atomic.AtomicLong
@@ -220,45 +225,12 @@ class EncryptedCertificateUnlockCache internal constructor(
             withContext(ioDispatcher) { clearAndReport() }
             unavailable(RestoreFailure.TemporarilyUnavailable)
         } else {
-            val restoreGeneration = synchronized(stateLock) {
+            val generation = synchronized(stateLock) {
                 if (restoreBlocked || clearsInProgress != 0) return unavailable(RestoreFailure.ExpiredOrMissing)
                 invalidationGeneration.get()
             }
-            val restored = AtomicReference<CachedCertificateUnlock?>(null)
-            try {
-                val result = withContext(ioDispatcher) {
-                    RestoreAttempt(restoreGeneration).restoreOnIo(reference, now).also {
-                        if (it is CertificateRestoreResult.Restored) {
-                            restored.set(it.unlock)
-                            onAllocated(it.unlock)
-                        }
-                    }
-                }
-                coroutineContext.ensureActive()
-                if (result is CertificateRestoreResult.Unavailable) result
-                else claimIfCurrent(restored, restoreGeneration)?.let { CertificateRestoreResult.Restored(it) }
-                    ?: unavailable(RestoreFailure.ExpiredOrMissing)
-            } finally {
-                restored.getAndSet(null)?.close()
-            }
+            RestoreAttempt(generation).restoreObserved(reference, now, onAllocated)
         }
-    }
-
-    // Linearize transfer of ownership with invalidate(); the finally block wipes denied handoffs.
-    private fun claimIfCurrent(
-        restored: AtomicReference<CachedCertificateUnlock?>,
-        generation: Long,
-    ): CachedCertificateUnlock? = synchronized(stateLock) {
-        val current = restored.get() ?: return@synchronized null
-        if (restoreBlocked || invalidationGeneration.get() != generation) return@synchronized null
-        val now = try {
-            sessionMonotonicNanos()
-        } catch (cancellation: CancellationException) {
-            throw cancellation
-        } catch (_: Exception) {
-            return@synchronized null
-        }
-        if (current.lease.isExpiredOrInvalid(now)) null else restored.getAndSet(null)
     }
 
     override fun invalidate() {
@@ -381,8 +353,51 @@ class EncryptedCertificateUnlockCache internal constructor(
         }
     }
 
+    // Ownership is linearized with invalidation; denied handoffs always wipe their allocation.
+    private inner class RestoreHandoff(private val generation: Long) : Closeable {
+        private val restored = AtomicReference<CachedCertificateUnlock?>(null)
+
+        fun capture(result: CertificateRestoreResult, onAllocated: (CachedCertificateUnlock) -> Unit) {
+            if (result is CertificateRestoreResult.Restored) {
+                restored.set(result.unlock)
+                onAllocated(result.unlock)
+            }
+        }
+
+        fun claim(): CachedCertificateUnlock? = synchronized(stateLock) {
+            val current = restored.get() ?: return@synchronized null
+            if (restoreBlocked || invalidationGeneration.get() != generation) return@synchronized null
+            val now = try {
+                sessionMonotonicNanos()
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (_: Exception) {
+                return@synchronized null
+            }
+            if (current.lease.isExpiredOrInvalid(now)) null else restored.getAndSet(null)
+        }
+
+        override fun close() {
+            restored.getAndSet(null)?.close()
+        }
+    }
+
     // The generation is bound to this attempt; no mutable failure reason escapes it.
     private inner class RestoreAttempt(private val generation: Long) {
+        suspend fun restoreObserved(
+            reference: StoredCertificateReference,
+            now: Instant,
+            onAllocated: (CachedCertificateUnlock) -> Unit,
+        ): CertificateRestoreResult = RestoreHandoff(generation).use { handoff ->
+            val result = withContext(ioDispatcher) {
+                restoreOnIo(reference, now).also { handoff.capture(it, onAllocated) }
+            }
+            coroutineContext.ensureActive()
+            if (result is CertificateRestoreResult.Unavailable) result
+            else handoff.claim()?.let { CertificateRestoreResult.Restored(it) }
+                ?: unavailable(RestoreFailure.ExpiredOrMissing)
+        }
+
         suspend fun restoreOnIo(
             reference: StoredCertificateReference,
             now: Instant,
@@ -390,25 +405,46 @@ class EncryptedCertificateUnlockCache internal constructor(
             var rawRecord: ByteArray? = null
             var parsed: ParsedRecord? = null
             return try {
-                val record = storage.read()
+                val record = restoreDependency { storage.read() }
                 rawRecord = record
                 if (record == null || !restoreIsCurrent()) {
                     unavailable(RestoreFailure.ExpiredOrMissing)
                 } else {
-                    val observedAtNanos = sessionMonotonicNanos()
+                    val observedAtNanos = restoreDependency { sessionMonotonicNanos() }
                     val parsedRecord = parseRecord(record)
                     parsed = parsedRecord
                     restoreParsed(reference, now, parsedRecord, observedAtNanos)
                 }
             } catch (cancellation: CancellationException) {
                 throw cancellation
-            } catch (failure: Exception) {
-                rejectAndClear(CertificateUnlockOutcome.fromException(failure).restoreFailure())
+            } catch (failure: RestoreDependencyFailure) {
+                rejectFailure(failure.original)
+            } catch (failure: IOException) {
+                rejectFailure(failure)
+            } catch (failure: GeneralSecurityException) {
+                rejectFailure(failure)
+            } catch (failure: ProviderException) {
+                rejectFailure(failure)
+            } catch (failure: SecurityException) {
+                rejectFailure(failure)
+            } catch (failure: IllegalArgumentException) {
+                rejectFailure(failure)
+            } catch (failure: IllegalStateException) {
+                rejectFailure(failure)
+            } catch (failure: BufferUnderflowException) {
+                rejectFailure(failure)
+            } catch (failure: DateTimeException) {
+                rejectFailure(failure)
+            } catch (failure: ArithmeticException) {
+                rejectFailure(failure)
             } finally {
                 rawRecord?.fill(0)
                 parsed?.clear()
             }
         }
+
+        private fun rejectFailure(failure: Exception): CertificateRestoreResult =
+            rejectAndClear(CertificateUnlockOutcome.fromException(failure).restoreFailure())
 
         private fun restoreIsCurrent(): Boolean = synchronized(stateLock) {
             !restoreBlocked && invalidationGeneration.get() == generation
@@ -441,7 +477,7 @@ class EncryptedCertificateUnlockCache internal constructor(
             val issuedAt = Instant.ofEpochMilli(parsed.issuedAtEpochMillis)
             val expiresAt = Instant.ofEpochMilli(parsed.expiresAtEpochMillis)
             if (!validRetention(issuedAt, expiresAt) || now.isBefore(issuedAt) || !now.isBefore(expiresAt)) return null
-            val boot = checkNotNull(bootTimeSource.read()) { "Device time unavailable" }
+            val boot = checkNotNull(restoreDependency { bootTimeSource.read() }) { "Device time unavailable" }
             val retentionNanos = Duration.between(issuedAt, expiresAt).toNanos()
             val ageNanos = boot.elapsedRealtimeNanos - parsed.elapsedRealtimeNanos
             return if (boot.bootCount != parsed.bootCount || ageNanos < 0L || ageNanos >= retentionNanos) {
@@ -468,12 +504,13 @@ class EncryptedCertificateUnlockCache internal constructor(
             parsed: ParsedRecord,
             lease: CertificateUnlockLease,
         ): CertificateRestoreResult {
-            val key = keyProvider.getExisting() ?: return unavailable(RestoreFailure.ReauthenticationRequired)
+            val key = restoreDependency { keyProvider.getExisting() }
+                ?: return unavailable(RestoreFailure.ReauthenticationRequired)
             val cipher = Cipher.getInstance(TRANSFORMATION)
             cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(GCM_TAG_BITS, parsed.iv))
             val outcome = if (keyProvider is TypedCertificateUnlockKeyProvider) {
-                keyProvider.authenticateCipherOutcome(cipher)
-            } else if (keyProvider.authenticateCipher(cipher)) {
+                restoreDependency { keyProvider.authenticateCipherOutcome(cipher) }
+            } else if (restoreDependency { keyProvider.authenticateCipher(cipher) }) {
                 CertificateUnlockOutcome.Authenticated
             } else CertificateUnlockOutcome.UnexpectedFailure
             coroutineContext.ensureActive()
@@ -679,6 +716,15 @@ class EncryptedCertificateUnlockCache internal constructor(
             }
         }
     }
+}
+
+private class RestoreDependencyFailure(val original: Exception) : IllegalStateException(original)
+
+// Implementations of the injectable storage, clock and key contracts can throw arbitrary
+// exceptions. Preserve the original classification and let cancellation and Errors escape.
+private inline fun <T> restoreDependency(block: () -> T): T = runCatching(block).getOrElse { failure ->
+    if (failure is CancellationException || failure !is Exception) throw failure
+    throw RestoreDependencyFailure(failure)
 }
 
 class AndroidKeystoreCertificateUnlockCache(

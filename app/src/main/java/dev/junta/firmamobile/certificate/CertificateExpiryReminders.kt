@@ -17,28 +17,38 @@ import kotlinx.coroutines.withContext
 /** Local presentation state only; never reads a PKCS#12 or unlocks a certificate. */
 internal class CertificateExpiryReminders(
     context: Context,
-    private val references: CertificateReferenceStore = PreferencesCertificateReferenceStore(
-        context.applicationContext.certificateReferenceDataStore,
-    ),
-    private val clock: Clock = Clock.systemUTC(),
-    private val zoneId: () -> ZoneId = ZoneId::systemDefault,
-    private val notifications: CertificateReminderNotifications =
-        CertificateReminderNotifications(context.applicationContext),
-    private val showNotification: (Int) -> Boolean = notifications::show,
-    preferencesSource: () -> SharedPreferences = {
-        context.applicationContext.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
-    },
+    references: CertificateReferenceStore,
+    clock: Clock,
+    zoneId: () -> ZoneId,
+    dependencies: ReminderDependencies,
 ) {
-    private val preferences by lazy(preferencesSource)
+    constructor(
+        context: Context,
+        references: CertificateReferenceStore = PreferencesCertificateReferenceStore(
+            context.applicationContext.certificateReferenceDataStore,
+        ),
+        clock: Clock = Clock.systemUTC(),
+        zoneId: () -> ZoneId = ZoneId::systemDefault,
+        showNotification: ((Int) -> Boolean)? = null,
+        preferencesSource: () -> SharedPreferences = {
+            context.applicationContext.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
+        },
+    ) : this(context, references, clock, zoneId, ReminderDependencies(
+        showNotification = showNotification,
+        preferencesSource = preferencesSource,
+    ))
 
-    fun isEnabled(): Boolean = try {
-        preferences.getBoolean(ENABLED, false)
-    } catch (_: ClassCastException) {
-        false
-    }
+    private val notifications = dependencies.notifications
+        ?: CertificateReminderNotifications(context.applicationContext)
+    private val reconciliation = ReminderReconciliation(
+        references, clock, zoneId, notifications, dependencies.showNotification ?: notifications::show,
+        dependencies.preferencesSource,
+    )
+
+    fun isEnabled(): Boolean = reconciliation.isEnabled()
 
     suspend fun setEnabled(enabled: Boolean): Boolean = withContext(Dispatchers.IO) {
-        mutex.withLock { saveEnabled(enabled) }
+        mutex.withLock { reconciliation.saveEnabled(enabled) }
     }
 
     suspend fun preparePermissionRequest(): Boolean = withContext(Dispatchers.IO) {
@@ -48,19 +58,67 @@ internal class CertificateExpiryReminders(
 
     suspend fun refreshSettings(): ReminderSettingsSnapshot = withContext(Dispatchers.IO) {
         mutex.withLock {
-            refreshSafely(deliver = false)
-            settingsSnapshot()
+            reconciliation.refreshSafely(deliver = false)
+            reconciliation.settingsSnapshot()
         }
     }
 
     suspend fun saveSettings(enabled: Boolean): ReminderSettingsSnapshot = withContext(Dispatchers.IO) {
         mutex.withLock {
-            val saved = saveEnabled(enabled)
-            settingsSnapshot(failed = !saved)
+            val saved = reconciliation.saveEnabled(enabled)
+            reconciliation.settingsSnapshot(failed = !saved)
         }
     }
 
-    private suspend fun saveEnabled(enabled: Boolean): Boolean {
+    suspend fun refresh(deliver: Boolean = false) = withContext(Dispatchers.IO) {
+        mutex.withLock { reconciliation.refreshSafely(deliver) }
+    }
+
+    // Serialize reference writes/deletion with delivery, not just their asynchronous UI effects.
+    suspend fun changeReference(change: suspend () -> Unit) = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            try {
+                change()
+            } finally {
+                withContext(NonCancellable) {
+                    reconciliation.refreshSafely(deliver = false)
+                }
+            }
+        }
+    }
+
+    private companion object {
+        // All instances, including a receiver racing a certificate replacement, share this lock.
+        val mutex = Mutex()
+        const val PREFERENCES = "certificate_expiry_reminders"
+    }
+}
+
+/** Optional notification and preference collaborators, grouped for deterministic tests. */
+internal data class ReminderDependencies(
+    val notifications: CertificateReminderNotifications? = null,
+    val showNotification: ((Int) -> Boolean)? = null,
+    val preferencesSource: () -> SharedPreferences,
+)
+
+/** Called under the facade's shared mutex for all state-changing operations. */
+private class ReminderReconciliation(
+    private val references: CertificateReferenceStore,
+    private val clock: Clock,
+    private val zoneId: () -> ZoneId,
+    private val notifications: CertificateReminderNotifications,
+    private val showNotification: (Int) -> Boolean,
+    preferencesSource: () -> SharedPreferences,
+) {
+    private val preferences by lazy(preferencesSource)
+
+    fun isEnabled(): Boolean = try {
+        preferences.getBoolean(ENABLED, false)
+    } catch (_: ClassCastException) {
+        false
+    }
+
+    suspend fun saveEnabled(enabled: Boolean): Boolean {
         val saved = preferences.edit().putBoolean(ENABLED, enabled).commit()
         if (saved) {
             refreshSafely(deliver = false)
@@ -71,7 +129,7 @@ internal class CertificateExpiryReminders(
         return saved
     }
 
-    private fun settingsSnapshot(failed: Boolean = false): ReminderSettingsSnapshot {
+    fun settingsSnapshot(failed: Boolean = false): ReminderSettingsSnapshot {
         val enabled = isEnabled()
         val needsPermission = !notifications.hasPermission()
         return ReminderSettingsSnapshot(
@@ -82,24 +140,7 @@ internal class CertificateExpiryReminders(
         )
     }
 
-    suspend fun refresh(deliver: Boolean = false) = withContext(Dispatchers.IO) {
-        mutex.withLock { refreshSafely(deliver) }
-    }
-
-    // Serialize reference writes/deletion with delivery, not just their asynchronous UI effects.
-    suspend fun changeReference(change: suspend () -> Unit) = withContext(Dispatchers.IO) {
-        mutex.withLock {
-            try {
-                change()
-            } finally {
-                withContext(NonCancellable) {
-                    refreshSafely(deliver = false)
-                }
-            }
-        }
-    }
-
-    private suspend fun refreshSafely(deliver: Boolean) {
+    suspend fun refreshSafely(deliver: Boolean) {
         if (!isEnabled()) {
             cancel()
             return
@@ -179,14 +220,7 @@ internal class CertificateExpiryReminders(
         }.toByteArray(Charsets.UTF_8)
         return Base64.getEncoder().encodeToString(MessageDigest.getInstance("SHA-256").digest(input))
     }
-
-    private companion object {
-        // All instances, including a receiver racing a certificate replacement, share this lock.
-        val mutex = Mutex()
-        const val PREFERENCES = "certificate_expiry_reminders"
-    }
 }
-
 
 // Validate even on reference replacement; corrupt history cannot authorize delivery.
 private fun readReminderLedger(preferences: SharedPreferences, key: String?): Set<Int> {
