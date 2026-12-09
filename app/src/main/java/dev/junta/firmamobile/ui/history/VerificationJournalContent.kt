@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.HorizontalDivider
@@ -31,6 +33,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -52,6 +55,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import dev.junta.firmamobile.R
 import dev.junta.firmamobile.history.LocalOutcome
+import dev.junta.firmamobile.history.OperationKind
 import dev.junta.firmamobile.ui.JuntaFieldShape
 import dev.junta.firmamobile.ui.theme.JuntaHairline
 import dev.junta.firmamobile.ui.theme.JuntaInk
@@ -111,61 +115,143 @@ internal fun verificationJournalContent(
     onExport: () -> Unit,
     onClear: () -> Boolean,
 ) {
-    var filters by remember { mutableStateOf(JournalFilters()) }
-    val dates = remember(state.snapshot, zone) { journalAvailableDates(state.snapshot, zone) }
-    val list = remember(state.snapshot, filters, zone, today) {
-        presentJournalList(state.snapshot, filters, zone, today)
-    }
     val scrollState = rememberLazyListState()
-    val scope = rememberCoroutineScope()
-    val shortJournal = state.snapshot.entries.size <= SHORT_JOURNAL_ROWS
-    val managementVisible by remember(scrollState) {
-        derivedStateOf {
-            val visible = scrollState.layoutInfo.visibleItemsInfo
-            visible.firstOrNull()?.key == MANAGEMENT_KEY ||
-                (!scrollState.canScrollForward && visible.any { it.key == MANAGEMENT_KEY })
+    val viewport = rememberSaveable(saver = JournalViewport.saver(scrollState)) { JournalViewport(scrollState) }
+    viewport.render(state, zone, today, onExport, onClear)
+}
+
+/** Keep the selected filters and the lazy viewport together; only explicit changes request a reset. */
+internal class JournalViewport(
+    val scrollState: LazyListState,
+    initialFilters: JournalFilters = JournalFilters(),
+) {
+    var filters by mutableStateOf(initialFilters)
+        private set
+
+    fun changeFilters(next: JournalFilters) {
+        if (next != filters) {
+            filters = next
+            // Override lazy key anchoring in the same remeasure as the new filtered rows.
+            scrollState.requestScrollToItem(0)
         }
     }
-    Column(modifier = Modifier.fillMaxWidth()) {
-        if (!shortJournal) {
-            val returnIndex = if (list.rows.isNotEmpty()) 1 else 0
-            val shortcutLabel = when {
-                !managementVisible -> R.string.wave21_journal_management
-                list.rows.isNotEmpty() -> R.string.wave21_journal_back_to_entries
-                else -> R.string.wave21_journal_back_to_overview
+
+    private fun resetAfterClear() {
+        filters = JournalFilters()
+        scrollState.requestScrollToItem(0)
+    }
+
+    @Composable
+    fun render(
+        state: VerificationJournalState,
+        zone: ZoneId,
+        today: LocalDate,
+        onExport: () -> Unit,
+        onClear: () -> Boolean,
+    ) {
+        val dates = remember(state.snapshot, zone) { journalAvailableDates(state.snapshot, zone) }
+        val list = remember(state.snapshot, filters, zone, today) {
+            presentJournalList(state.snapshot, filters, zone, today)
+        }
+        val clear: () -> Unit = { if (onClear()) resetAfterClear() }
+        Column(modifier = Modifier.fillMaxWidth()) {
+            if (state.snapshot.entries.size > SHORT_JOURNAL_ROWS) {
+                managementShortcut(list)
             }
-            JournalReadingSections.shortcut(shortcutLabel) {
-                scope.launch { scrollState.scrollToItem(if (managementVisible) returnIndex else list.rows.size + 1) }
+            LazyColumn(
+                state = scrollState,
+                modifier = Modifier.fillMaxWidth().heightIn(max = 480.dp).testTag("verification-journal-list"),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                journalItems(state, dates, list, onExport, clear)
             }
         }
-        LazyColumn(
-            state = scrollState,
-            modifier = Modifier.fillMaxWidth().heightIn(max = 480.dp).testTag("verification-journal-list"),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            item(key = "controls", contentType = "controls") {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    JournalReadingSections.overview(filters, dates, list) { filters = it }
-                    // Bounded group keeps short journals traversable by existing accessibility clients.
-                    if (shortJournal) {
-                        list.rows.forEach { row -> key(row.entry.sequence) { journalRow(row) } }
-                        JournalReadingSections.management(state, list.view, onExport) {
-                            if (onClear()) filters = JournalFilters()
-                        }
-                    }
+    }
+
+    @Composable
+    private fun managementShortcut(list: JournalListPresentation) {
+        val scope = rememberCoroutineScope()
+        val managementVisible by remember(scrollState) {
+            derivedStateOf {
+                val visible = scrollState.layoutInfo.visibleItemsInfo
+                visible.firstOrNull()?.key == MANAGEMENT_KEY ||
+                    (!scrollState.canScrollForward && visible.any { it.key == MANAGEMENT_KEY })
+            }
+        }
+        val returnIndex = if (list.rows.isNotEmpty()) 1 else 0
+        val shortcutLabel = when {
+            !managementVisible -> R.string.wave21_journal_management
+            list.rows.isNotEmpty() -> R.string.wave21_journal_back_to_entries
+            else -> R.string.wave21_journal_back_to_overview
+        }
+        JournalReadingSections.shortcut(shortcutLabel) {
+            scope.launch { scrollState.scrollToItem(if (managementVisible) returnIndex else list.rows.size + 1) }
+        }
+    }
+
+    private fun LazyListScope.journalItems(
+        state: VerificationJournalState,
+        dates: List<LocalDate>,
+        list: JournalListPresentation,
+        onExport: () -> Unit,
+        onClear: () -> Unit,
+    ) {
+        val shortJournal = state.snapshot.entries.size <= SHORT_JOURNAL_ROWS
+        item(key = "controls", contentType = "controls") {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                JournalReadingSections.overview(filters, dates, list, ::changeFilters)
+                if (shortJournal) {
+                    shortJournalRows(state, list, onExport, onClear)
                 }
             }
-            if (!shortJournal) {
-                items(list.rows, key = { it.entry.sequence }, contentType = { "operation" }) { journalRow(it) }
-                item(key = MANAGEMENT_KEY, contentType = MANAGEMENT_KEY) {
-                    JournalReadingSections.management(state, list.view, onExport) {
-                        if (onClear()) {
-                            filters = JournalFilters()
-                            scope.launch { scrollState.scrollToItem(0) }
-                        }
-                    }
-                }
+        }
+        if (!shortJournal) {
+            items(list.rows, key = { it.entry.sequence }, contentType = { "operation" }) { journalRow(it) }
+            item(key = MANAGEMENT_KEY, contentType = MANAGEMENT_KEY) {
+                JournalReadingSections.management(state, list.view, onExport, onClear)
             }
+        }
+    }
+
+    @Composable
+    private fun shortJournalRows(
+        state: VerificationJournalState,
+        list: JournalListPresentation,
+        onExport: () -> Unit,
+        onClear: () -> Unit,
+    ) {
+        // Bounded group keeps short journals traversable by existing accessibility clients.
+        list.rows.forEach { row -> key(row.entry.sequence) { journalRow(row) } }
+        JournalReadingSections.management(state, list.view, onExport, onClear)
+    }
+
+    companion object {
+        fun saver(scrollState: LazyListState) = listSaver<JournalViewport, String>(
+            save = { listOf(it.filters.outcome.name, encodeDay(it.filters.day), it.filters.kind?.name.orEmpty()) },
+            restore = {
+                JournalViewport(
+                    scrollState,
+                    JournalFilters(
+                        outcome = VerificationJournalFilter.valueOf(it[0]),
+                        day = decodeDay(it[1]),
+                        kind = it[2].takeIf(String::isNotEmpty)?.let { name -> OperationKind.valueOf(name) },
+                    ),
+                )
+            },
+        )
+
+        private fun encodeDay(day: JournalDayFilter): String = when (day) {
+            JournalDayFilter.All -> "all"
+            JournalDayFilter.Today -> "today"
+            JournalDayFilter.Yesterday -> "yesterday"
+            is JournalDayFilter.Date -> day.value.toString()
+        }
+
+        private fun decodeDay(day: String): JournalDayFilter = when (day) {
+            "all" -> JournalDayFilter.All
+            "today" -> JournalDayFilter.Today
+            "yesterday" -> JournalDayFilter.Yesterday
+            else -> JournalDayFilter.Date(LocalDate.parse(day))
         }
     }
 }
