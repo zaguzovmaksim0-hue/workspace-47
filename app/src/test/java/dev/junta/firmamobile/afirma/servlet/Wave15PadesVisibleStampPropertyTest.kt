@@ -10,7 +10,11 @@ import com.tom_roush.pdfbox.pdmodel.interactive.digitalsignature.PDSignature
 import com.tom_roush.pdfbox.pdmodel.interactive.digitalsignature.SignatureOptions
 import dev.junta.firmamobile.signing.syntheticEcIdentity
 import java.nio.charset.Charset
+import dev.junta.firmamobile.signing.LocalSignatureResult
+import dev.junta.firmamobile.signing.SigningAlgorithm
+import java.time.Clock
 import java.time.Instant
+import java.time.ZoneOffset
 import java.util.Calendar
 import java.util.TimeZone
 import kotlin.random.Random
@@ -115,6 +119,31 @@ class Wave15PadesVisibleStampPropertyTest {
             assertEquals("Synthetic EC Engine", lines.single().text)
             assertTrue(NativePadesVisibleWidget.matches(doc, signature, place, cert))
             assertFalse(NativePadesVisibleWidget.matches(doc, signature, place))
+        }
+    }
+
+    @Test fun engineSignsAndVerifiesVisibleCertificateOwnerInSavedPdf() {
+        val identity = syntheticEcIdentity()
+        val clock = Clock.fixed(identity.certificate.notBefore.toInstant().plusSeconds(60), ZoneOffset.UTC)
+        val engine = NativePadesEngine(clock = clock)
+        val original = nativePadesFixture()
+        val placement = NativePadesVisiblePlacement(1, 10, 10, 280, 90)
+        val options = NativePadesOptions(visiblePlacement = placement)
+        val algorithm = SigningAlgorithm.SHA256_WITH_ECDSA
+        val result = engine.sign(original, identity, algorithm, options)
+        assertTrue(result.toString(), result is LocalSignatureResult.Success)
+        (result as LocalSignatureResult.Success).signature.use { signature ->
+            signature.withBytes { signed ->
+                assertTrue(engine.verify(signed, original, identity.certificate, algorithm, options))
+                PDDocument.load(signed).use { doc ->
+                    val widget = doc.signatureFields.single().widgets.single()
+                    val lines = readLines(widget.appearance.normalAppearance.appearanceStream)
+                    assertEquals("Synthetic EC Engine", lines.dropLast(1).joinToString(" ") { it.text })
+                    assertTrue(NativePadesVisibleWidget.matches(doc, doc.signatureDictionaries.single(),
+                        placement, identity.certificate))
+                    assertFalse(NativePadesVisibleWidget.matches(doc, doc.signatureDictionaries.single(), placement))
+                }
+            }
         }
     }
 

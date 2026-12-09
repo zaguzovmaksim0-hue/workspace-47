@@ -67,7 +67,8 @@ class Wave15AfirmaMessagesUxTest {
         val batch = NativeBatchDescriptor(true, SigningAlgorithm.SHA256_WITH_RSA, false, items)
         val delegated = NativeBatchConsentReview.from(batch, false).documents
         assertEquals(operations, delegated.map { it.operation })
-        assertTrue(delegated.all { it.identifier == "Acta.pdf" && it.evidence == null })
+        assertEquals(listOf("Acta.pdf [#1]", "Acta.pdf [#2]", "Acta.pdf [#3]"), delegated.map { it.identifier })
+        assertTrue(delegated.all { it.evidence == null })
         assertNotNull(delegated.last().counterSignScope)
         assertEquals(ids, items.map { it.id })
         assertTrue(items.all { it.dataReference == "YWJj" })
@@ -78,6 +79,32 @@ class Wave15AfirmaMessagesUxTest {
             local.first().evidence!!.sha256,
         )
         assertTrue(local.drop(1).all { it.evidence == null })
+    }
+
+    @Test fun identicalOperationsAndBasenamesRemainDistinctWithoutExposingSecrets() {
+        val ids = listOf(
+            "https://user:password@portal.example/secret-one/Acta.pdf?token=private#fragment",
+            "https://portal.example/secret-two/Acta.pdf?token=other",
+            "Acta.pdf [#1]",
+            "https://portal.example/one/" + "💼".repeat(150) + ".pdf",
+            "https://portal.example/two/" + "💼".repeat(150) + ".pdf",
+        )
+        val items = ids.map { NativeBatchItem(it, "CAdES", "sign", "YWJj", emptyMap()) }
+        val batch = NativeBatchDescriptor(true, SigningAlgorithm.SHA256_WITH_RSA, false, items)
+        val documents = NativeBatchConsentReview.from(batch, false).documents
+        val labels = documents.map { it.identifier }
+        assertEquals(ids.size, labels.toSet().size)
+        assertEquals("Acta.pdf [#6]", labels[0])
+        assertEquals("Acta.pdf [#2]", labels[1])
+        assertEquals(ids[2], labels[2])
+        assertTrue(labels.drop(3).all { ".pdf [#" in it })
+        assertTrue(labels.all { it.codePointCount(0, it.length) <= 120 })
+        assertTrue(labels.none { label ->
+            listOf("password", "portal.example", "secret", "token", "private", "fragment").any { it in label }
+        })
+        assertTrue(documents.all { it.operation == "sign" && it.evidence == null })
+        assertEquals(ids, items.map { it.id })
+        assertEquals(labels, NativeBatchConsentReview.from(batch, false).documents.map { it.identifier })
     }
 
     @Test fun userCancellationIsNotReportedAsAReviewErrorAndLateDeliveryCannotRewriteIt() {

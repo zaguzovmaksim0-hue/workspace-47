@@ -21,6 +21,24 @@ internal object NativeBatchDisplayText {
         }
     }
 
+    /** Duplicate display names receive request-local numbers, never transport identifiers. */
+    fun uniqueDocumentLabels(ids: List<String>, maxCodePoints: Int): List<String> {
+        val labels = ids.map { documentLabel(it, maxCodePoints) }
+        val counts = labels.groupingBy { it }.eachCount()
+        val used = labels.toMutableSet()
+        return labels.mapIndexed { index, label ->
+            if (label.isEmpty() || counts.getValue(label) == 1) label
+            else uniqueLabel(ids[index], index, ids.size, maxCodePoints, used)
+        }
+    }
+
+    private fun uniqueLabel(raw: String, index: Int, batchSize: Int, maxCodePoints: Int,
+        used: MutableSet<String>): String =
+        generateSequence(index + 1) { it + batchSize }.map { number ->
+            val suffix = " [#$number]"
+            documentLabel(raw, maxCodePoints - suffix.length) + suffix
+        }.first { used.add(it) }
+
     private fun labelCandidate(source: String): String = when {
         WINDOWS_PATH.containsMatchIn(source) -> fileLeaf(source)
         ADDRESS_SCHEME.containsMatchIn(source) || source.startsWith("//") -> addressLeaf(source)

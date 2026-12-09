@@ -73,7 +73,9 @@ internal class NativePadesEngine(
                 }
                 SignatureOptions().use { size ->
                     size.setPreferredSignatureSize(SIGNATURE_SPACE)
-                    NativePadesVisibleWidget.addSignature(document, signature, size, options.visiblePlacement)
+                    NativePadesVisibleWidget.addSignature(
+                        document, signature, size, options.visiblePlacement, identity.certificate,
+                    )
                     val external = document.saveIncrementalForExternalSigning(output)
                     // The document cannot be mutated after this call.
                     range = external.content.use { digestBounded(it, maxOutputBytes, algorithm) }
@@ -128,7 +130,8 @@ internal class NativePadesEngine(
             if (signature.reason != options.reason || signature.location != options.location ||
                 signature.contactInfo != options.contact
             ) return false
-            if (!NativePadesVisibleWidget.matches(document, signature, options.visiblePlacement)) return false
+            if (!NativePadesVisibleWidget.matches(document, signature, options.visiblePlacement, certificate)
+            ) return false
             if (NativePadesWidgetHistory.capture(document, signature) != previous.second) return false
             val array = signature.cosObject.getDictionaryObject(COSName.BYTERANGE) as? com.tom_roush.pdfbox.cos.COSArray ?: return false
             if (array.size() != 4) return false
