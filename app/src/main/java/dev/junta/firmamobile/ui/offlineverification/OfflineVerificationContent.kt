@@ -58,8 +58,9 @@ internal fun OfflineVerificationContent(
 ) {
     val presentation = OfflineVerificationPresentation.from(state)
     val scroll = rememberScrollState()
-    LaunchedEffect(offlineVerificationStageRes(state)) {
-        scroll.scrollTo(0)
+    // Keep the current viewport while choosing inputs; only a new verdict takes focus.
+    LaunchedEffect(presentation != null) {
+        if (presentation != null) scroll.scrollTo(0)
     }
     Column(
         modifier = Modifier.verticalScroll(scroll),
@@ -73,14 +74,15 @@ internal fun OfflineVerificationContent(
         }
         if (presentation != null) {
             OfflineVerificationResult(presentation, onPickOriginal, state.picking == null && !state.busy)
-        } else {
+        }
+        OfflineVerificationInputs(state, onPickCms, onPickOriginal, controller::clearOriginal)
+        if (presentation == null) {
             Text(
                 text = stringResource(R.string.offline_verification_intro),
                 style = MaterialTheme.typography.bodyMedium,
             )
             OfflineVerificationNote(stringResource(R.string.wave11_verdict_offline_note))
         }
-        OfflineVerificationInputs(state, onPickCms, onPickOriginal, controller::clearOriginal)
         if (presentation != null) {
             TextButton(
                 onClick = controller::verify,

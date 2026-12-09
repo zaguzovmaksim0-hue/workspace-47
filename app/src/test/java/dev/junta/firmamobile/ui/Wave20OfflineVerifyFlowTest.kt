@@ -10,11 +10,13 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.text.TextLayoutResult
@@ -121,7 +123,13 @@ class Wave20OfflineVerifyFlowTest {
     }
 
     @Test
-    fun detachedSelectionRepeatAndCloseRequireExplicitActions() {
+    fun detachedSelectionRepeatAndCloseRequireExplicitActions() = exerciseDetachedFlow(fontScale = 1f)
+
+    @Test
+    fun fullDialogAtLargeFontKeepsPickVerifyRepeatAndCloseReachable() = exerciseDetachedFlow(fontScale = 2.0f)
+
+    private fun exerciseDetachedFlow(fontScale: Float) {
+        RuntimeEnvironment.setFontScale(fontScale)
         var calls = 0
         var terminals = 0
         var cmsPicks = 0
@@ -138,31 +146,41 @@ class Wave20OfflineVerifyFlowTest {
                         else OfflineCmsResult(OfflineCmsStatus.VERIFIED, 1)
                     })
             }
-            JuntaFirmaTheme {
-                if (visible.value) OfflineVerificationDialog(
-                    owner,
-                    { cmsPicks++; owner.choose(OfflineInputKind.CMS) },
-                    { originalPicks++; owner.choose(OfflineInputKind.ORIGINAL) },
-                    { closes++; visible.value = false },
-                )
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale)) {
+                JuntaFirmaTheme {
+                    if (visible.value) OfflineVerificationDialog(
+                        owner,
+                        { cmsPicks++; owner.choose(OfflineInputKind.CMS) },
+                        { originalPicks++; owner.choose(OfflineInputKind.ORIGINAL) },
+                        { closes++; visible.value = false },
+                    )
+                }
             }
         }
-        node("verify").assertIsNotEnabled()
-        click("pick-cms")
-        node("stage").assertTextEquals(text(R.string.wave20_offline_ready))
+        node("dialog").assertIsDisplayed()
+        node("verify").assertIsDisplayed().assertIsNotEnabled()
+        node("close").assertIsDisplayed()
+        clickScrollable("pick-cms")
+        node("stage").performScrollTo().assertIsDisplayed().assertTextEquals(text(R.string.wave20_offline_ready))
+        node("pick-original").performScrollTo().assertIsDisplayed().assertIsEnabled()
         rule.runOnIdle { assertEquals(0, calls) }
-        click("verify")
-        node("stage").assertTextEquals(text(R.string.wave20_offline_need_original))
-        click("pick-original")
+        clickFooter("verify")
+        node("stage").performScrollTo().assertIsDisplayed().assertTextEquals(text(R.string.wave20_offline_need_original))
+        clickScrollable("pick-original")
         rule.runOnIdle { assertEquals(1, calls) }
-        click("verify")
-        node("stage").assertTextEquals(text(R.string.wave20_offline_result_ready))
-        node("verify").assertTextEquals(text(R.string.wave20_offline_verify_again))
+        clickFooter("verify")
+        node("stage").performScrollTo().assertIsDisplayed().assertTextEquals(text(R.string.wave20_offline_result_ready))
+        node("verify").performScrollTo().assertIsDisplayed()
+            .assertTextEquals(text(R.string.wave20_offline_verify_again))
+        node("close").assertIsDisplayed()
         rule.runOnIdle { assertEquals(2, terminals) }
-        click("verify")
-        click("pick-cms")
+        clickScrollable("verify")
+        node("result").performScrollTo().assertIsDisplayed()
+        rule.runOnIdle { assertEquals(3, terminals) }
+        clickScrollable("pick-cms")
         node("result").assertDoesNotExist()
-        click("close")
+        clickFooter("close")
+        node("dialog").assertDoesNotExist()
         rule.runOnIdle {
             assertEquals(3, calls)
             assertEquals(3, terminals)
@@ -180,6 +198,11 @@ class Wave20OfflineVerifyFlowTest {
     }
 
     private fun node(suffix: String) = rule.onNodeWithTag("offline-verification-$suffix")
-    private fun click(suffix: String) = node(suffix).performSemanticsAction(SemanticsActions.OnClick)
+    private fun clickScrollable(suffix: String) =
+        node(suffix).performScrollTo().assertIsDisplayed().assertIsEnabled().performClick()
+
+    // The AlertDialog footer is fixed, not a descendant of the scroll container.
+    private fun clickFooter(suffix: String) =
+        node(suffix).assertIsDisplayed().assertIsEnabled().performClick()
     private fun text(id: Int) = RuntimeEnvironment.getApplication().getString(id)
 }
