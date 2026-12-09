@@ -1,8 +1,18 @@
 package dev.junta.firmamobile.browser.download
 
+import android.os.Build
+import android.os.Looper
+import androidx.annotation.WorkerThread
 import dev.junta.firmamobile.browser.PublicBrowserAddress
 import java.net.URI
 import java.util.UUID
+import java.util.concurrent.Future
+import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.ScheduledThreadPoolExecutor
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.coroutines.EmptyCoroutineContext
+import kotlinx.coroutines.Dispatchers
 import okhttp3.HttpUrl.Companion.toHttpUrl
 
 internal const val DOWNLOAD_HTTPS_PORT = 443
@@ -33,11 +43,31 @@ internal class DocumentDownloadPlan private constructor(
     val replaysForm: Boolean get() = form != null
     val isInline: Boolean get() = inline != null
 
+    private val discarded = AtomicBoolean(false)
+
     /** A staging record can exist before a document is valid for presentation. */
-    internal fun canPresent(): Boolean = inline?.let { it.bytes > 0 && it.file.length() == it.bytes } ?: true
+    internal fun canPresent(): Boolean = when {
+        inline != null -> !discarded.get() && inline.bytes in 1..MAX_BYTES
+        form != null || clientIdentity != null -> !discarded.get()
+        else -> true // A fresh ticket may explicitly offer the same stateless GET.
+    }
+
+    /** Check a claimed file on a worker before exposing Save. */
+    @WorkerThread internal fun completeOnDisk(): Boolean =
+        canPresent() && (inline == null || matchesLength(inline))
 
     /** Releases the form body and any document already staged for this offer. */
-    fun discard() { clientIdentity?.close(); form?.close(); inline?.close() }
+    fun discard() { beginDiscard()?.invoke() }
+
+    /** Retire resource ownership immediately; the caller must complete disposal outside its monitor. */
+    internal fun beginDiscard(): (() -> Unit)? {
+        if (!discarded.compareAndSet(false, true)) return null
+        return {
+            clientIdentity?.close()
+            form?.close()
+            inline?.let(DownloadStageIo::close)
+        }
+    }
 
     companion object {
         const val MAX_BYTES = 32L * 1024 * 1024
@@ -81,10 +111,19 @@ internal class DocumentDownloadPlan private constructor(
         fun inline(page: String, staged: StagedDocument, proposedName: String?, mimeType: String?, userAgent: String?): DocumentDownloadPlan? {
             val source = PublicBrowserAddress.parseNavigation(page.substringBefore('#'))
             val ua = agent(userAgent)
-            val complete = staged.bytes in 0..MAX_BYTES && staged.file.length() == staged.bytes
-            if (source == null || ua == null || !complete) { staged.close(); return null }
+            // The WebView callback only has the writer's receipt. Do not stat here on the UI
+            // thread; the model must revalidate it on IO after the one-shot claim.
+            val complete = staged.bytes in 0..MAX_BYTES &&
+                (DownloadStageIo.onMain() || matchesLength(staged))
+            if (source == null || ua == null || !complete) { DownloadStageIo.close(staged); return null }
             return DocumentDownloadPlan(null, origin(source), origin(source), DownloadFileName.safe(proposedName),
                 mime(mimeType), staged.bytes, ua, source, null, null, staged, null)
+        }
+
+        private fun matchesLength(staged: StagedDocument): Boolean = try {
+            staged.file.length() == staged.bytes
+        } catch (_: SecurityException) {
+            false
         }
 
         fun site(host: String): String {
@@ -103,31 +142,75 @@ internal class DocumentDownloadPlan private constructor(
     }
 }
 
-/** One short-lived in-process ticket: no URL/cookie is placed in an Intent.
- * Process death or a rejected launch discards the offer instead of replaying it. */
-internal class DownloadTicketStore(private val nowNanos: () -> Long = System::nanoTime) {
-    private class Slot(val token: String, val plan: DocumentDownloadPlan, val born: Long)
+/** File work never runs on Android's UI thread. JVM-only consumers have no Android looper. */
+internal object DownloadStageIo {
+    fun onMain(): Boolean = Build.VERSION.SDK_INT > 0 && Looper.getMainLooper().isCurrentThread
+
+    fun close(document: StagedDocument) {
+        if (onMain()) Dispatchers.IO.dispatch(EmptyCoroutineContext, Runnable { document.close() })
+        else document.close()
+    }
+}
+
+/** A slot owns a single offer. Claim/expiry/revoke detach its owner under the monitor;
+ * validation and disposal happen outside it, and a stale timer can never affect a new owner. */
+internal class DownloadTicketStore(
+    private val schedule: ((() -> Unit) -> Future<*>)?,
+    private val nowNanos: () -> Long,
+) {
+    constructor(nowNanos: () -> Long = System::nanoTime) : this(null, nowNanos)
+
+    private class Slot(val token: String, val plan: DocumentDownloadPlan, val born: Long, val timer: Future<*>?)
     private var slot: Slot? = null
-    /** On success the store owns [plan] until it is taken; otherwise the caller still does. */
-    @Synchronized fun offer(plan: DocumentDownloadPlan): String? {
-        expire()
-        if (slot != null || !plan.canPresent()) return null
-        return UUID.randomUUID().toString().also { slot = Slot(it, plan, nowNanos()) }
+
+    /** Caller retains ownership if the offer is refused. */
+    fun offer(plan: DocumentDownloadPlan): String? = withLiveSlot { now ->
+        if (slot != null || !plan.canPresent()) null else scheduleSlot(plan, now)
     }
-    @Synchronized fun take(token: String): DocumentDownloadPlan? {
-        expire()
-        val value = slot?.takeIf { it.token == token } ?: return null
+
+    private fun scheduleSlot(plan: DocumentDownloadPlan, now: Long): String? {
+        val token = UUID.randomUUID().toString()
+        return try {
+            val timer = schedule?.invoke { revoke(token) }
+            slot = Slot(token, plan, now, timer)
+            token
+        } catch (_: RejectedExecutionException) {
+            null
+        }
+    }
+
+    /** Claim is purely in memory, including on Activity creation. */
+    fun claim(token: String): DocumentDownloadPlan? = withLiveSlot {
+        slot?.takeIf { it.token == token }?.let { detach(it) }
+    }
+
+    /** On the UI thread take only transfers ownership; the model verifies staged bytes on IO.
+     * A worker consuming a file directly gets the existing synchronous validation contract. */
+    fun take(token: String): DocumentDownloadPlan? = claim(token)?.let { plan ->
+        if (DownloadStageIo.onMain() || plan.completeOnDisk()) plan else { plan.discard(); null }
+    }
+
+    fun revoke(token: String) {
+        val release = synchronized(this) { slot?.takeIf { it.token == token }?.let { detach(it).beginDiscard() } }
+        release?.invoke()
+    }
+
+    private inline fun <T> withLiveSlot(action: (Long) -> T): T {
+        var release: (() -> Unit)? = null
+        try {
+            return synchronized(this) {
+                val now = nowNanos()
+                val expired = slot?.takeUnless { now - it.born in 0 until TTL_NANOS }
+                release = expired?.let { detach(it).beginDiscard() }
+                action(now)
+            }
+        } finally { release?.invoke() }
+    }
+
+    private fun detach(owner: Slot): DocumentDownloadPlan {
         slot = null
-        return value.plan.takeIf(DocumentDownloadPlan::canPresent) ?: run { value.plan.discard(); null }
-    }
-    @Synchronized fun revoke(token: String) {
-        val value = slot?.takeIf { it.token == token } ?: return
-        slot = null; value.plan.discard()
-    }
-    private fun expire() {
-        val value = slot ?: return
-        val age = nowNanos() - value.born
-        if (age < 0 || age >= TTL_NANOS) { slot = null; value.plan.discard() }
+        owner.timer?.cancel(false)
+        return owner.plan
     }
 
     companion object {
@@ -136,4 +219,9 @@ internal class DownloadTicketStore(private val nowNanos: () -> Long = System::na
     }
 }
 
-internal object DocumentDownloadTickets { val store = DownloadTicketStore() }
+internal object DocumentDownloadTickets {
+    private val timer = ScheduledThreadPoolExecutor(1).apply { removeOnCancelPolicy = true }
+    val store = DownloadTicketStore({ task ->
+        timer.schedule(Runnable(task), DownloadTicketStore.TTL_MILLIS, TimeUnit.MILLISECONDS)
+    }, System::nanoTime)
+}
