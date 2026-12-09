@@ -11,6 +11,10 @@ import android.net.Uri
 import android.os.OperationCanceledException
 import android.provider.OpenableColumns
 import androidx.test.core.app.ApplicationProvider
+import dev.junta.firmamobile.certificate.CertificateSession
+import dev.junta.firmamobile.signing.LocalFileSigningController
+import dev.junta.firmamobile.signing.LocalFileSigningState
+import dev.junta.firmamobile.signing.LocalSigningFailure
 import kotlinx.coroutines.CancellationException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
@@ -134,6 +138,62 @@ class Wave26LocalSigningMetadataTest {
         assertEquals(0, fixture.provider.streamOpens)
     }
 
+    @Test
+    fun metadataPermissionRevocationFailsSelectionWithoutOpeningStream() {
+        val fixture = Fixture()
+        fixture.provider.queryFailure = SecurityException("revoked")
+        LocalFileSigningController(CertificateSession()).use { controller ->
+            fixture.load(controller, controller.begin())
+            assertEquals(LocalFileSigningState.Failed(LocalSigningFailure.ReadFailed), controller.state.value)
+            assertEquals(1, fixture.provider.projections.size)
+            assertEquals(0, fixture.provider.streamOpens)
+        }
+    }
+
+    @Test
+    fun metadataPlatformCancellationFailsSelectionAndClosesCursorWithoutOpeningStream() {
+        val fixture = Fixture()
+        fixture.provider.cursorFailure = OperationCanceledException()
+        LocalFileSigningController(CertificateSession()).use { controller ->
+            fixture.load(controller, controller.begin())
+            assertEquals(LocalFileSigningState.Failed(LocalSigningFailure.ReadFailed), controller.state.value)
+            assertEquals(1, fixture.provider.projections.size)
+            assertEquals(1, fixture.provider.closedCursors)
+            assertEquals(0, fixture.provider.streamOpens)
+        }
+    }
+
+    @Test
+    fun metadataCoroutineCancellationPropagatesAtLoadBoundary() {
+        val fixture = Fixture()
+        val cancelled = CancellationException("cancelled")
+        fixture.provider.queryFailure = cancelled
+        LocalFileSigningController(CertificateSession()).use { controller ->
+            val token = controller.begin()
+            assertSame(cancelled, assertThrows(CancellationException::class.java) {
+                fixture.load(controller, token)
+            })
+            assertEquals(1, fixture.provider.projections.size)
+            assertEquals(0, fixture.provider.streamOpens)
+        }
+    }
+
+    @Test
+    fun staleMetadataFailureDoesNotFailNewSelection() {
+        val fixture = Fixture()
+        fixture.provider.queryFailure = SecurityException("revoked")
+        LocalFileSigningController(CertificateSession()).use { controller ->
+            val stale = controller.begin()
+            val current = controller.begin()
+            fixture.load(controller, stale)
+            assertSame(LocalFileSigningState.Loading, controller.state.value)
+            fixture.load(controller, current)
+            assertEquals(LocalFileSigningState.Failed(LocalSigningFailure.ReadFailed), controller.state.value)
+            assertEquals(2, fixture.provider.projections.size)
+            assertEquals(0, fixture.provider.streamOpens)
+        }
+    }
+
     private class Fixture {
         private val context = ApplicationProvider.getApplicationContext<Context>()
         val provider = MetadataProvider()
@@ -143,7 +203,12 @@ class Wave26LocalSigningMetadataTest {
             ShadowContentResolver.registerProviderInternal(AUTHORITY, provider)
         }
 
-        fun read() = localSigningMetadata(context, Uri.parse("content://$AUTHORITY/document/test"), FALLBACK)
+        private val uri = Uri.parse("content://$AUTHORITY/document/test")
+
+        fun read() = localSigningMetadata(context, uri, FALLBACK)
+
+        fun load(controller: LocalFileSigningController, token: Long) =
+            loadLocalSigningFile(controller, token, context, uri, FALLBACK)
     }
 
     private class MetadataProvider : ContentProvider() {
@@ -196,7 +261,9 @@ class Wave26LocalSigningMetadataTest {
                     super.close()
                 }
             }.apply {
-                if (!empty) addRow(returned.map { if (it == OpenableColumns.DISPLAY_NAME) name else size }.toTypedArray())
+                if (!empty) {
+                    addRow(returned.map { if (it == OpenableColumns.DISPLAY_NAME) name else size }.toTypedArray())
+                }
             }
         }
 

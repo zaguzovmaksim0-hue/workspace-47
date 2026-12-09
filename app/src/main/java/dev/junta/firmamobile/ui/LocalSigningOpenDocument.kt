@@ -45,7 +45,9 @@ internal fun localSigningMetadata(context: Context, uri: Uri, fallback: String):
     val resolver = context.contentResolver
     return runCatching {
         try {
-            resolver.queryLocalSigningMetadata(uri, fallback, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE))
+            resolver.queryLocalSigningMetadata(
+                uri, fallback, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE),
+            )
         } catch (_: IllegalArgumentException) {
             resolver.queryLocalSigningMetadata(uri, fallback, arrayOf(OpenableColumns.DISPLAY_NAME))
         } catch (_: UnsupportedOperationException) {
@@ -88,7 +90,16 @@ internal fun loadLocalSigningFile(
     uri: Uri,
     fallback: String,
 ) {
-    val metadata = localSigningMetadata(context, uri, fallback)
+    val metadata = runCatching { localSigningMetadata(context, uri, fallback) }.getOrElse { error ->
+        when (error) {
+            is SecurityException, is OperationCanceledException -> {
+                // Claim the selection through load, including its stale/duplicate-token guard.
+                controller.load(token, fallback) { throw error }
+                return
+            }
+            else -> throw error
+        }
+    }
     controller.load(token, metadata.name, metadata.size) {
         require(uri.scheme == "content")
         checkNotNull(context.contentResolver.openInputStream(uri))
