@@ -53,44 +53,26 @@ internal fun BrowserConnectivityDiagnosticsSheet(
     target: ConnectivityDiagnosticTarget?,
     onClose: () -> Unit,
 ) {
+    BrowserConnectivityDiagnosticsSheet(target, DefaultPortalConnectivityProbe.engine::probe, onClose)
+}
+
+@Composable
+internal fun BrowserConnectivityDiagnosticsSheet(
+    target: ConnectivityDiagnosticTarget?,
+    probe: suspend (ConnectivityDiagnosticTarget?, (ConnectivityPhaseReport) -> Unit) -> ConnectivityDiagnosticResult,
+    onClose: () -> Unit,
+) {
     var runId by remember { mutableIntStateOf(0) }
     var reports by remember(target, runId) { mutableStateOf(emptyList<ConnectivityPhaseReport>()) }
     var result by remember(target, runId) { mutableStateOf<ConnectivityDiagnosticResult?>(null) }
     // Leaving composition (close, navigation or screen disposal) cancels the probe and its sockets.
     LaunchedEffect(target, runId) {
-        result = DefaultPortalConnectivityProbe.engine.probe(target) { reports = reports + it }
+        result = probe(target) { reports = reports + it }
     }
     AlertDialog(
         onDismissRequest = onClose,
         title = { Text(stringResource(R.string.connectivity_diagnose)) },
-        text = {
-            Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                target?.let {
-                    Text(it.host, style = MaterialTheme.typography.titleMedium)
-                    Text(stringResource(R.string.connectivity_port, it.port))
-                }
-                if (result == null) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                        Text(stringResource(R.string.connectivity_checking))
-                    }
-                }
-                ConnectivityPhase.entries.forEach { phase ->
-                    ConnectivityPhaseRow(phase, reports.firstOrNull { it.phase == phase })
-                }
-                result?.let { Text(stringResource(connectivityResultText(it))) }
-                Text(
-                    stringResource(R.string.connectivity_scope),
-                    style = MaterialTheme.typography.bodySmall,
-                )
-            }
-        },
+        text = { ConnectivitySummaryBody(target, reports, result) },
         confirmButton = {
             TextButton(onClick = { runId++ }, enabled = result != null && target != null) {
                 Text(stringResource(R.string.connectivity_again))
@@ -103,27 +85,97 @@ internal fun BrowserConnectivityDiagnosticsSheet(
 }
 
 @Composable
-private fun ConnectivityPhaseRow(phase: ConnectivityPhase, report: ConnectivityPhaseReport?) {
-    val status = when {
-        report == null -> stringResource(R.string.connectivity_pending)
-        report.passed -> stringResource(R.string.connectivity_pass, report.elapsedMs)
-        else -> stringResource(R.string.connectivity_fail, report.elapsedMs)
-    }
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
+private fun ConnectivitySummaryBody(
+    target: ConnectivityDiagnosticTarget?,
+    reports: List<ConnectivityPhaseReport>,
+    result: ConnectivityDiagnosticResult?,
+) {
+    Column(
+        modifier = Modifier.verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text(phase.name, style = MaterialTheme.typography.labelLarge)
+        ConnectivitySummary(result)
+        target?.let { Text(it.host, style = MaterialTheme.typography.titleMedium) }
+        Text(stringResource(R.string.connectivity_scope), style = MaterialTheme.typography.bodySmall)
+        ConnectivityDetails(target, reports, result)
+    }
+}
+
+@Composable
+private fun ConnectivitySummary(result: ConnectivityDiagnosticResult?) {
+    if (result == null) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+            Text(stringResource(R.string.connectivity_checking))
+        }
+    } else {
+        Text(stringResource(connectivityResultText(result)))
+        if (result == ConnectivityDiagnosticResult.InvalidTarget) {
+            Text(stringResource(R.string.wave19_connectivity_invalid_advice))
+        }
+    }
+}
+
+@Composable
+private fun ConnectivityDetails(
+    target: ConnectivityDiagnosticTarget?,
+    reports: List<ConnectivityPhaseReport>,
+    result: ConnectivityDiagnosticResult?,
+) {
+    var expanded by remember(target) { mutableStateOf(false) }
+    TextButton(onClick = { expanded = !expanded }, modifier = Modifier.fillMaxWidth()) {
+        Text(stringResource(if (expanded) R.string.wave19_connectivity_hide else R.string.wave19_connectivity_show))
+    }
+    if (expanded) {
+        target?.let { Text(stringResource(R.string.connectivity_port, it.port)) }
+        ConnectivityPhase.entries.forEach { phase ->
+            ConnectivityPhaseRow(phase, reports.firstOrNull { it.phase == phase }, result)
+        }
+    }
+}
+
+@Composable
+private fun ConnectivityPhaseRow(
+    phase: ConnectivityPhase,
+    report: ConnectivityPhaseReport?,
+    result: ConnectivityDiagnosticResult?,
+) {
+    val statusId = connectivityPhaseStatus(report, result)
+    val status = if (report == null) stringResource(statusId) else stringResource(statusId, report.elapsedMs)
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Text(stringResource(connectivityPhaseLabel(phase), phase.name), style = MaterialTheme.typography.labelLarge)
         Text(status)
     }
 }
 
-private fun connectivityResultText(result: ConnectivityDiagnosticResult): Int = when (result) {
+internal fun connectivityPhaseStatus(
+    report: ConnectivityPhaseReport?,
+    result: ConnectivityDiagnosticResult?,
+): Int = when {
+    report == null && result != null -> R.string.wave19_connectivity_not_checked
+    report == null -> R.string.connectivity_pending
+    report.passed -> R.string.connectivity_pass
+    else -> R.string.connectivity_fail
+}
+
+internal fun connectivityPhaseLabel(phase: ConnectivityPhase): Int = when (phase) {
+    ConnectivityPhase.DNS -> R.string.wave19_connectivity_phase_dns
+    ConnectivityPhase.TCP -> R.string.wave19_connectivity_phase_tcp
+    ConnectivityPhase.TLS -> R.string.wave19_connectivity_phase_tls
+}
+
+internal fun connectivityResultText(result: ConnectivityDiagnosticResult): Int = when (result) {
     ConnectivityDiagnosticResult.InvalidTarget -> R.string.connectivity_invalid
-    is ConnectivityDiagnosticResult.DnsFailed -> R.string.connectivity_dns_failed
-    is ConnectivityDiagnosticResult.TcpTimedOut -> R.string.connectivity_tcp_timeout
-    is ConnectivityDiagnosticResult.TcpRefusedOrUnreachable -> R.string.connectivity_tcp_failed
-    is ConnectivityDiagnosticResult.TlsFailed -> R.string.connectivity_tls_failed
+    is ConnectivityDiagnosticResult.DnsFailed -> R.string.wave19_connectivity_dns_advice
+    is ConnectivityDiagnosticResult.TcpTimedOut -> R.string.wave19_connectivity_timeout_advice
+    is ConnectivityDiagnosticResult.TcpRefusedOrUnreachable -> R.string.wave19_connectivity_tcp_advice
+    is ConnectivityDiagnosticResult.TlsFailed -> R.string.wave19_connectivity_tls_advice
     is ConnectivityDiagnosticResult.Reachable -> R.string.connectivity_reachable
-    ConnectivityDiagnosticResult.Cancelled -> R.string.connectivity_cancelled
+    ConnectivityDiagnosticResult.Cancelled -> R.string.wave19_connectivity_cancelled_advice
 }
