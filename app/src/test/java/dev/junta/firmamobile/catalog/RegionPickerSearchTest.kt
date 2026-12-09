@@ -102,7 +102,8 @@ class RegionPickerSearchTest {
         rule.runOnIdle { assertTrue(selections.isEmpty()) }
 
         scrollTo(hasTestTag("region-picker-search"))
-        search.performClick().performTextReplacement("xyz-no-region").performImeAction()
+        search.performClick().performTextReplacement("xyz-no-region")
+        search.performImeAction()
         scrollTo(hasTestTag("region-picker-empty-clear"))
         rule.onNodeWithTag("region-picker-empty-clear").assertIsDisplayed().performClick()
         rule.onNodeWithTag("region-picker-empty").assertDoesNotExist()
@@ -114,7 +115,8 @@ class RegionPickerSearchTest {
         search.performClick().performTextReplacement("xyz-no-region")
         rule.onNodeWithTag("region-picker-search-clear").assertIsDisplayed().performClick()
         rule.onNodeWithTag("region-picker-empty").assertDoesNotExist()
-        search.performClick().performTextReplacement("Catalonia").performImeAction()
+        search.performClick().performTextReplacement("Catalonia")
+        search.performImeAction()
         scrollTo(regionOption("Catalonia"))
         option("Catalonia").performClick()
         rule.runOnIdle { assertEquals(listOf(PortalRegionCode.CATALONIA), selections) }
@@ -127,7 +129,8 @@ class RegionPickerSearchTest {
         var locationCalls = 0
         openPicker(selections, fontScale = 2f, onLocation = { locationCalls++ })
         val search = rule.onNodeWithTag("region-picker-search")
-        search.assertIsDisplayed().performClick().performTextReplacement("xyz-no-region").performImeAction()
+        search.assertIsDisplayed().performClick().performTextReplacement("xyz-no-region")
+        search.performImeAction()
         scrollTo(hasTestTag("region-picker-empty-clear"))
         rule.onNodeWithTag("region-picker-empty-clear").assertIsDisplayed().performClick()
         scrollTo(hasText("Use my location"))
