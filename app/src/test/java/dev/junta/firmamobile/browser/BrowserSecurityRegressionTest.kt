@@ -226,7 +226,7 @@ class BrowserProfileSecurityRegressionTest {
         )
         assertTrue(
             "Global deletion must use a separate confirmed cleaner method within the forced cookie purge transaction",
-            "siteDataCleaner.clearAfterCompatibilityPurge" in screenSource &&
+            "siteDataCleaner.compatibility.clearAfterCompatibilityPurge" in screenSource &&
                 "forceCookiePurge = true" in screenSource,
         )
         assertFalse(
@@ -271,7 +271,7 @@ class BrowserProfileSecurityRegressionTest {
         assertTrue(
             "Global clear must invalidate the navigation epoch before starting global deletion",
             globalClearBlock.indexOf("advanceNavigationEpoch()") in
-                0 until globalClearBlock.indexOf("siteDataCleaner.clearAfterCompatibilityPurge"),
+                0 until globalClearBlock.indexOf("siteDataCleaner.compatibility.clearAfterCompatibilityPurge"),
         )
     }
 
@@ -354,7 +354,7 @@ class BrowserProfileSecurityRegressionTest {
         val afterSiteIndex = sessionBlock.indexOf("val afterSite: (SiteClearResult) -> Unit")
         val preferenceIndex = sessionBlock.indexOf("clientCertPreferenceCoordinator.requestClear")
         val publicIndex = sessionBlock.indexOf("siteDataCleaner.clearOrigin")
-        val profileIndex = sessionBlock.indexOf("siteDataCleaner.clearProfileSessionInTransaction")
+        val profileIndex = sessionBlock.indexOf("siteDataCleaner.compatibility.clearProfileSessionInTransaction")
         assertTrue("Public and profiled cleanup must lock and invalidate navigation before entering the transaction",
             lockIndex >= 0 && lockIndex < epochIndex && epochIndex < transactionIndex)
         assertTrue("Client certificate preferences must clear in the callback after site/profile cleanup",
@@ -383,7 +383,7 @@ class BrowserProfileSecurityRegressionTest {
             .substringBefore("    fun retireOwnedWebView(")
         val stopLoadingIndex = globalClearBlock.indexOf("stopLoading()")
         val clearCacheIndex = globalClearBlock.indexOf("clearCache(true)")
-        val globalDeletionIndex = globalClearBlock.indexOf("siteDataCleaner.clearAfterCompatibilityPurge")
+        val globalDeletionIndex = globalClearBlock.indexOf("siteDataCleaner.compatibility.clearAfterCompatibilityPurge")
 
         assertTrue("Current-site clear handler must be present", currentSiteBlock.isNotEmpty())
         assertTrue("Global clear handler must be present", globalClearBlock.isNotEmpty())
@@ -412,7 +412,7 @@ class BrowserProfileSecurityRegressionTest {
         val failureIndex = globalClearBlock.indexOf("globalClearResult = false")
         val nonNullBranchIndex = globalClearBlock.indexOf("} else {")
         val beginIndex = globalClearBlock.indexOf("globalDataClearLease.begin(webView)")
-        val globalDeletionIndex = globalClearBlock.indexOf("siteDataCleaner.clearAfterCompatibilityPurge")
+        val globalDeletionIndex = globalClearBlock.indexOf("siteDataCleaner.compatibility.clearAfterCompatibilityPurge")
 
         assertTrue(
             "Global clear completion ownership must be typed to a non-null WebView",
