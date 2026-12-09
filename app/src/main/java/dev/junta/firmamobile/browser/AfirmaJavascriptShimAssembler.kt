@@ -68,21 +68,28 @@ internal object AfirmaJavascriptShimAssembler {
         validateOrigin(configuration.staBatchOrigin)
         val result = StringBuilder()
         readers.forEach { open ->
-            open().use { reader ->
-                val start = result.length
-                val buffer = CharArray(DEFAULT_BUFFER_SIZE)
-                var count = reader.read(buffer, 0, minOf(buffer.size, templateLimit + 1 - result.length))
-                while (count != -1) {
-                    check(count in 1..buffer.size) { "Invalid shim reader progress" }
-                    result.append(buffer, 0, count)
-                    check(result.length <= templateLimit) { "Shim resources exceed template limit" }
-                    count = reader.read(buffer, 0, minOf(buffer.size, templateLimit + 1 - result.length))
-                }
-                check(result.substring(start).isNotBlank()) { "Blank shim fragment" }
-            }
+            open().use { reader -> appendFragment(result, reader) }
         }
         val template = result.toString()
         return assemble(configuration, template)
+    }
+
+    /** Same strict bounds and blank-fragment validation as the uncached assembly path. */
+    fun readFragment(reader: Reader): String = reader.use {
+        StringBuilder().apply { appendFragment(this, it) }.toString()
+    }
+
+    private fun appendFragment(result: StringBuilder, reader: Reader) {
+        val start = result.length
+        val buffer = CharArray(DEFAULT_BUFFER_SIZE)
+        var count = reader.read(buffer, 0, minOf(buffer.size, templateLimit + 1 - result.length))
+        while (count != -1) {
+            check(count in 1..buffer.size) { "Invalid shim reader progress" }
+            result.append(buffer, 0, count)
+            check(result.length <= templateLimit) { "Shim resources exceed template limit" }
+            count = reader.read(buffer, 0, minOf(buffer.size, templateLimit + 1 - result.length))
+        }
+        check(result.substring(start).isNotBlank()) { "Blank shim fragment" }
     }
 
     /** Pure transformation; no Context, resource access, mutable cache or installation. */

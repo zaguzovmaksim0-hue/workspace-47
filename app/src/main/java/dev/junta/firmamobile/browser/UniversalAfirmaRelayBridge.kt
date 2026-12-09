@@ -7,7 +7,6 @@ import androidx.webkit.ScriptHandler
 import androidx.webkit.WebMessageCompat
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
-import dev.junta.firmamobile.R
 import dev.junta.firmamobile.afirma.servlet.AfirmaRelayStore
 import dev.junta.firmamobile.afirma.servlet.AfirmaResultTransport
 import dev.junta.firmamobile.afirma.servlet.AfirmaServletInvocation
@@ -313,9 +312,7 @@ internal class UniversalAfirmaRelayBridge(
         if (!listenerSupported || !scriptSupported) {
             return AutoCloseable {}
         }
-        val script = webView.context.resources.openRawResource(R.raw.afirma_relay).use {
-            it.readBytes().toString(Charsets.UTF_8)
-        }
+        val script = StaticBridgeJavascript.relay(webView.context.resources)
         WebViewCompat.addWebMessageListener(
             webView,
             BRIDGE_NAME,
