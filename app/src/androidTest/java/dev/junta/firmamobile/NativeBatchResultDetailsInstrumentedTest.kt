@@ -1,11 +1,24 @@
 package dev.junta.firmamobile
 
+import android.content.Context
+import android.content.res.Configuration
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
@@ -13,12 +26,20 @@ import androidx.compose.ui.test.onChildren
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import dev.junta.firmamobile.afirma.servlet.NativeBatchReceipt
 import dev.junta.firmamobile.afirma.servlet.NativeBatchReceipt.Entry
 import dev.junta.firmamobile.afirma.servlet.NativeBatchReceipt.Origin
 import dev.junta.firmamobile.ui.NativeBatchResultDetails
+import java.util.Locale
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -37,12 +58,14 @@ class NativeBatchResultDetailsInstrumentedTest {
         withDetails(mutableStateOf(receipt)) { activity ->
             toggle.assertTextEquals(activity.getString(R.string.native_batch_details_show))
             details.assertDoesNotExist()
+            composeRule.onNodeWithTag("native-batch-summary").assertExists()
+            assertSummary(activity, 1, 2, 0)
             receipt.entries.indices.forEach { index ->
                 composeRule.onNodeWithTag("native-batch-result-$index").assertDoesNotExist()
             }
             composeRule.onAllNodes(hasClickAction()).assertCountEquals(1)
 
-            toggle.performClick()
+            toggle.performScrollTo().performClick()
 
             toggle.assertTextEquals(activity.getString(R.string.native_batch_details_hide))
             details.assertExists()
@@ -55,7 +78,10 @@ class NativeBatchResultDetailsInstrumentedTest {
                     assertText(activity, R.string.native_batch_description, description)
                 }
             }
-            composeRule.onNodeWithTag("native-batch-result-1").onChildren().assertCountEquals(3)
+            val children = composeRule.onNodeWithTag("native-batch-result-1").onChildren()
+            children.assertCountEquals(3)
+            children[1].assertTextEquals(activity.getString(R.string.native_batch_status_pre_failed))
+            children[2].assertTextEquals(activity.getString(R.string.native_batch_status, "ERROR_PRE"))
             composeRule.onAllNodes(hasClickAction()).assertCountEquals(1)
         }
     }
@@ -64,10 +90,10 @@ class NativeBatchResultDetailsInstrumentedTest {
     fun detailsCanBeCollapsedAgain() {
         val receipt = serviceReceipt()
         withDetails(mutableStateOf(receipt)) { activity ->
-            toggle.performClick()
+            toggle.performScrollTo().performClick()
             details.assertExists()
 
-            toggle.performClick()
+            toggle.performScrollTo().performClick()
 
             toggle.assertTextEquals(activity.getString(R.string.native_batch_details_show))
             details.assertDoesNotExist()
@@ -87,18 +113,19 @@ class NativeBatchResultDetailsInstrumentedTest {
         val current = mutableStateOf(original)
         val replacement = NativeBatchReceipt(Origin.LOCAL, listOf(localEntry))
         withDetails(current) { activity ->
-            toggle.performClick()
+            toggle.performScrollTo().performClick()
             details.assertExists()
 
             composeRule.runOnIdle { current.value = replacement }
 
             toggle.assertTextEquals(activity.getString(R.string.native_batch_details_show))
             details.assertDoesNotExist()
+            assertSummary(activity, 0, 0, 1)
             original.entries.indices.forEach { index ->
                 composeRule.onNodeWithTag("native-batch-result-$index").assertDoesNotExist()
             }
 
-            toggle.performClick()
+            toggle.performScrollTo().performClick()
 
             details.assertExists()
             assertText(activity, R.string.native_batch_origin_local)
@@ -117,6 +144,55 @@ class NativeBatchResultDetailsInstrumentedTest {
         }
     }
 
+    @Test
+    fun spanishAtTwoHundredPercentWrapsWithoutClippingAndResetsOnReplacement() {
+        val initial = NativeBatchReceipt(
+            Origin.SERVICE,
+            listOf(Entry("Documento de prueba.pdf", "OK", "Descripción de prueba")),
+        )
+        val current = mutableStateOf(initial)
+        withDetails(current, fontScale = 2f, spanish = true) { context ->
+            assertSummary(context, 1, 0, 0)
+            assertFullText(context, R.string.wave17_batch_summary_completed, 1)
+            assertFullText(context, R.string.wave17_batch_summary_caveat)
+            toggle.performScrollTo().performClick()
+            assertFullText(context, R.string.wave17_batch_status_ok)
+            assertFullText(context, R.string.native_batch_status, "OK")
+            assertFullText(context, R.string.native_batch_description, "Descripción de prueba")
+            toggle.performScrollTo().performClick()
+            details.assertDoesNotExist()
+            toggle.performScrollTo().performClick()
+            composeRule.runOnIdle {
+                current.value = NativeBatchReceipt(
+                    Origin.LOCAL,
+                    listOf(Entry("Otro documento.pdf", "DONE_BUT_NOT_SAVED_YET", null)),
+                )
+            }
+            details.assertDoesNotExist()
+            assertSummary(context, 0, 1, 0)
+            toggle.performScrollTo().performClick()
+            assertFullText(context, R.string.native_batch_status_pending_save)
+            assertFullText(context, R.string.native_batch_status, "DONE_BUT_NOT_SAVED_YET")
+        }
+    }
+
+    private fun assertSummary(context: Context, completed: Int, attention: Int, unknown: Int) {
+        assertText(context, R.string.wave17_batch_summary_completed, completed)
+        assertText(context, R.string.wave17_batch_summary_attention, attention)
+        assertText(context, R.string.wave17_batch_summary_unknown, unknown)
+    }
+
+    private fun assertFullText(context: Context, resource: Int, vararg args: Any) {
+        val node = composeRule.onNodeWithText(context.getString(resource, *args))
+        node.performScrollTo().assertIsDisplayed()
+        val layouts = mutableListOf<TextLayoutResult>()
+        node.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { action ->
+            assertTrue(action(layouts))
+        }
+        assertTrue(layouts.isNotEmpty())
+        layouts.forEach { assertFalse(it.hasVisualOverflow) }
+    }
+
     private fun serviceReceipt() = NativeBatchReceipt(
         Origin.SERVICE,
         listOf(
@@ -126,21 +202,39 @@ class NativeBatchResultDetailsInstrumentedTest {
         ),
     )
 
-    private fun assertText(activity: ComponentActivity, resource: Int, vararg args: Any) {
+    private fun assertText(activity: Context, resource: Int, vararg args: Any) {
         val expected = activity.getString(resource, *args)
         composeRule.onNodeWithText(expected).assertTextEquals(expected)
     }
 
-    private fun withDetails(receipt: State<NativeBatchReceipt>, check: (ComponentActivity) -> Unit) {
+    private fun withDetails(
+        receipt: State<NativeBatchReceipt>,
+        fontScale: Float? = null,
+        spanish: Boolean = false,
+        check: (Context) -> Unit,
+    ) {
         ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
-            lateinit var activity: ComponentActivity
-            scenario.onActivity {
-                activity = it
-                it.setContent {
-                    MaterialTheme { NativeBatchResultDetails(receipt.value) }
+            lateinit var context: Context
+            scenario.onActivity { activity ->
+                val configuration = Configuration(activity.resources.configuration)
+                if (spanish) configuration.setLocale(Locale.forLanguageTag("es-ES"))
+                context = if (spanish) activity.createConfigurationContext(configuration) else activity
+                activity.setContent {
+                    val density = LocalDensity.current
+                    CompositionLocalProvider(
+                        LocalContext provides context,
+                        LocalConfiguration provides configuration,
+                        LocalDensity provides Density(density.density, fontScale ?: density.fontScale),
+                    ) {
+                        MaterialTheme {
+                            Column(Modifier.widthIn(max = 320.dp).verticalScroll(rememberScrollState())) {
+                                NativeBatchResultDetails(receipt.value)
+                            }
+                        }
+                    }
                 }
             }
-            check(activity)
+            check(context)
         }
     }
 }

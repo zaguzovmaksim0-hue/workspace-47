@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave17_batch_summary_title">Signing summary</string>
+    <string name="wave17_batch_summary_completed">Signing completed as reported: %1$d</string>
+    <string name="wave17_batch_summary_attention">Need attention: %1$d</string>
+    <string name="wave17_batch_summary_unknown">Unknown outcome: %1$d</string>
+    <string name="wave17_batch_summary_caveat">These statuses alone do not confirm saving, delivery or acceptance by an authority.</string>
+    <string name="wave17_batch_status_ok">Signing completed as reported; saving not confirmed.</string>
+    <string name="wave17_batch_status_unknown">Unknown outcome; refer to the reported details.</string>
+</resources>

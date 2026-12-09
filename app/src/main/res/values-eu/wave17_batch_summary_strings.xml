@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave17_batch_summary_title">Sinaduren laburpena</string>
+    <string name="wave17_batch_summary_completed">Amaitutako sinadurak, emaitzaren arabera: %1$d</string>
+    <string name="wave17_batch_summary_attention">Arreta behar dutenak: %1$d</string>
+    <string name="wave17_batch_summary_unknown">Emaitza ezezaguna: %1$d</string>
+    <string name="wave17_batch_summary_caveat">Egoera horiek ez dute berez baieztatzen gordetzea, bidaltzea edo administrazioaren onarpena.</string>
+    <string name="wave17_batch_status_ok">Sinadura amaitu da jasotako kodearen arabera; gordetzea ez da baieztatu.</string>
+    <string name="wave17_batch_status_unknown">Emaitza ezezaguna; kontsultatu jasotako xehetasunak.</string>
+</resources>
