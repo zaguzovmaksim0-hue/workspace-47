@@ -31,7 +31,7 @@ function run(options, check) {
     writeFileSync(join(dir, 'gradlew'), `#!${process.execPath}\nrequire('node:fs').writeFileSync(process.env.GRADLE_ARGS, JSON.stringify(process.argv.slice(2))); process.exit(Number(process.env.MOCK_GRADLE_EXIT));\n`, { mode: 0o755 });
     const env = { ...process.env, PATH: bin + ':' + process.env.PATH,
       GITHUB_ACTIONS: 'true', CI: 'true', VERIFY_REF: 'synthetic-test-head',
-      MOCK_QEMU: '1', MOCK_GRADLE_EXIT: '0', CALLS: join(dir, 'calls.jsonl'),
+      MOCK_QEMU: '1', MOCK_GRADLE_EXIT: '0', W47_INSTRUMENTATION_SHARD: '', CALLS: join(dir, 'calls.jsonl'),
       WAKE_MARKER: join(dir, 'awake'), GRADLE_ARGS: join(dir, 'gradle-args.json'), ...options };
     const result = spawnSync('bash', [script], { cwd: dir, env, encoding: 'utf8', timeout: 20_000 });
     assert.equal(result.error, undefined);
@@ -79,15 +79,26 @@ test('does not start tests when the emulator never becomes awake', () => run({ M
 
 
 test('each configured AndroidJUnitRunner shard keeps the full synthetic selection', () => {
-  for (const index of ['0', '1', '2']) {
+  for (const index of ['0', '1', '2', '3', '4', '5']) {
     run({ W47_INSTRUMENTATION_SHARD: index }, ({ result, env }) => {
       assert.equal(result.status, 0, result.stderr);
       const args = JSON.parse(readFileSync(env.GRADLE_ARGS, 'utf8'));
       assert.deepEqual(args, ['connectedQaAndroidTest',
         '-Pandroid.testInstrumentationRunnerArguments.notClass=dev.junta.firmamobile.RealE2eInstrumentedTest',
-        '-Pandroid.testInstrumentationRunnerArguments.numShards=3',
+        '-Pandroid.testInstrumentationRunnerArguments.numShards=6',
         '-Pandroid.testInstrumentationRunnerArguments.shardIndex=' + index,
         '--no-daemon', '--console=plain']);
+    });
+  }
+});
+
+test('rejects invalid shard indices before adb or Gradle', () => {
+  for (const index of ['6', '-1', '10', '01', 'x', ' 5', '5 ']) {
+    run({ W47_INSTRUMENTATION_SHARD: index }, ({ result, calls, env }) => {
+      assert.equal(result.status, 64);
+      assert.match(result.stderr, /expected 0 through 5/);
+      assert.deepEqual(calls, []);
+      assert.equal(existsSync(env.GRADLE_ARGS), false);
     });
   }
 });
