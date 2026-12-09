@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave19_connectivity_show">Amosar detalles técnicos</string>
+    <string name="wave19_connectivity_hide">Agochar detalles técnicos</string>
+    <string name="wave19_connectivity_not_checked">Non comprobado</string>
+    <string name="wave19_connectivity_phase_dns">Atopar o enderezo do portal (%1$s)</string>
+    <string name="wave19_connectivity_phase_tcp">Conectar co servidor (%1$s)</string>
+    <string name="wave19_connectivity_phase_tls">Establecer unha conexión segura (%1$s)</string>
+    <string name="wave19_connectivity_dns_advice">Non se atopou o enderezo do portal. Comproba a conexión a internet e que o enderezo sexa correcto. Volve intentalo.</string>
+    <string name="wave19_connectivity_timeout_advice">O servidor non respondeu a tempo. Pode ser un problema temporal do portal ou da rede. Agarda un momento ou proba outra conexión.</string>
+    <string name="wave19_connectivity_tcp_advice">Non se puido conectar co servidor. Comproba a conexión a internet ou proba outra rede. O portal tamén podería estar temporalmente fóra de servizo.</string>
+    <string name="wave19_connectivity_tls_advice">Non se puido establecer unha conexión segura. Comproba a data e a hora do dispositivo. Se o problema continúa, volve ao portal oficial e consulta a súa axuda.</string>
+    <string name="wave19_connectivity_cancelled_advice">A comprobación cancelouse. Podes volver comprobar a conexión cando queiras.</string>
+    <string name="wave19_connectivity_invalid_advice">Abre o enderezo HTTPS oficial do portal e volve iniciar a comprobación.</string>
+</resources>

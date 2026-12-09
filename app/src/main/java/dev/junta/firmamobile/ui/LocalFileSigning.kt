@@ -6,6 +6,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -21,6 +23,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
@@ -201,11 +206,9 @@ private fun localFileSigningDialog(
             Column(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Text(stringResource(R.string.local_signing_scope))
-                Text(stringResource(R.string.wave16_local_limit))
                 localFileSigningDetails(state)
                 if (shareFailed) Text(stringResource(R.string.ux_w11_02_share_failed))
-                if (!pickerPending) {
+                if (LocalSigningPresentation.canChoose(state, pickerPending)) {
                     TextButton(
                         onClick = actions.choose,
                         modifier = consentActionModifier(),
@@ -258,18 +261,10 @@ private fun localSigningConfirmButton(
 @Composable
 private fun localFileSigningDetails(state: LocalFileSigningState) {
     when (state) {
-        is LocalFileSigningState.Review -> {
-            Text(stringResource(R.string.local_signing_name, state.name), Modifier.testTag("local-signing-name"))
-            Text(stringResource(R.string.signing_document_bytes, state.document.byteCount))
-            Text(stringResource(R.string.signing_document_sha256, state.document.sha256ForDisplay().orEmpty()))
-            Text(stringResource(R.string.signing_certificate, state.certificateOwner))
-            state.previewSource?.let {
-                Text(stringResource(R.string.ux_w11_02_pdf_format))
-                pdfPreview(it)
-            }
-        }
+        is LocalFileSigningState.Review -> LocalSigningPresentation.review(state)
         is LocalFileSigningState.Ready -> {
             Text(stringResource(R.string.local_signing_ready))
+            Text(stringResource(R.string.wave19_local_signature_filename, "${state.name}.csig"))
             if (state.retry == LocalSaveRetry.FAILED) Text(stringResource(R.string.ux_w11_02_save_failed))
         }
         is LocalFileSigningState.Saved -> {
@@ -277,12 +272,42 @@ private fun localFileSigningDetails(state: LocalFileSigningState) {
             state.destination?.let { Text(stringResource(R.string.local_signing_name, it.name)) }
         }
         is LocalFileSigningState.Failed -> Text(stringResource(state.reason.messageRes))
-        else -> Text(stringResource(when (state) {
-            LocalFileSigningState.Loading -> R.string.local_signing_loading
-            LocalFileSigningState.Signing -> R.string.local_signing_signing
-            LocalFileSigningState.Saving -> R.string.local_signing_saving
-            else -> R.string.local_signing_failed
-        }))
+        LocalFileSigningState.Loading -> LocalSigningPresentation.busy(R.string.local_signing_loading)
+        LocalFileSigningState.Signing -> LocalSigningPresentation.busy(R.string.local_signing_signing)
+        LocalFileSigningState.Saving -> LocalSigningPresentation.busy(R.string.local_signing_saving)
+        LocalFileSigningState.Idle -> Text(stringResource(R.string.local_signing_failed))
+    }
+}
+
+internal object LocalSigningPresentation {
+    fun canChoose(state: LocalFileSigningState, pickerPending: Boolean): Boolean =
+        !pickerPending && when (state) {
+            LocalFileSigningState.Loading, LocalFileSigningState.Signing, LocalFileSigningState.Saving -> false
+            else -> true
+        }
+
+    @Composable
+    fun review(state: LocalFileSigningState.Review) {
+        Text(stringResource(R.string.local_signing_name, state.name), Modifier.testTag("local-signing-name"))
+        Text(stringResource(R.string.signing_certificate, state.certificateOwner))
+        Text(stringResource(R.string.local_signing_scope))
+        Text(stringResource(R.string.signing_document_bytes, state.document.byteCount))
+        SigningTechnicalDetails(state, "local-signing-details-toggle", "local-signing-details") {
+            Text(stringResource(R.string.signing_document_sha256, state.document.sha256ForDisplay().orEmpty()))
+        }
+        state.previewSource?.let {
+            Text(stringResource(R.string.ux_w11_02_pdf_format))
+            pdfPreview(it)
+        }
+    }
+
+    @Composable
+    fun busy(message: Int) {
+        Text(
+            stringResource(message),
+            Modifier.testTag("local-signing-busy-status").semantics { liveRegion = LiveRegionMode.Polite },
+        )
+        LinearProgressIndicator(modifier = Modifier.fillMaxWidth().testTag("local-signing-progress"))
     }
 }
 

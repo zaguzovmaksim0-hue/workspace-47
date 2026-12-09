@@ -8,6 +8,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ApplicationProvider
 import dev.junta.firmamobile.R
 import dev.junta.firmamobile.testing.createComposeRule
@@ -49,24 +50,38 @@ class Wave12PortalInfoTest {
                 }
             }
         }
-        rule.onNodeWithTag(COPY_TAG).assertIsDisplayed()
+        val label = context.getString(R.string.wave12_portal_info_copy)
+        val copied = context.getString(R.string.wave21_site_info_copied)
+        val copy = rule.onNodeWithTag(COPY_TAG)
+        val feedback = rule.onNodeWithTag(FEEDBACK_TAG)
+        copy.performScrollTo().assertIsDisplayed().assertTextEquals(label)
+        feedback.assertTextEquals("")
         assertEquals("untouched", clipboard.primaryClip?.getItemAt(0)?.text?.toString())
-        rule.onNodeWithTag(COPY_TAG).performClick()
-        rule.onNodeWithTag(COPY_TAG).assertTextEquals(context.getString(R.string.wave12_portal_info_copied))
+        copy.performClick()
+        copy.assertTextEquals(label)
+        feedback.assertTextEquals(copied)
         rule.onNodeWithTag("browser-site-information").assertIsDisplayed()
         assertEquals("sede.portal.example", clipboard.primaryClip?.getItemAt(0)?.text?.toString())
 
         rule.runOnIdle { host.value = "" }
-        rule.onNodeWithTag(COPY_TAG).assertDoesNotExist()
+        copy.assertDoesNotExist()
+        feedback.assertDoesNotExist()
+        assertEquals("sede.portal.example", clipboard.primaryClip?.getItemAt(0)?.text?.toString())
         rule.runOnIdle { host.value = "cuenta.portal.example" }
-        rule.onNodeWithTag(COPY_TAG).assertTextEquals(context.getString(R.string.wave12_portal_info_copy))
-        rule.onNodeWithTag(COPY_TAG).performClick()
+        copy.performScrollTo().assertIsDisplayed().assertTextEquals(label)
+        feedback.assertTextEquals("")
+        copy.performClick()
+        copy.assertTextEquals(label)
+        feedback.assertTextEquals(copied)
+        rule.onNodeWithTag("browser-site-information").assertIsDisplayed()
         assertEquals("cuenta.portal.example", clipboard.primaryClip?.getItemAt(0)?.text?.toString())
 
         rule.runOnIdle { host.value = address }
-        rule.onNodeWithTag(COPY_TAG).assertDoesNotExist()
-        rule.onNodeWithTag("browser-site-information-close").performClick()
+        copy.assertDoesNotExist()
+        feedback.assertDoesNotExist()
+        rule.onNodeWithTag("browser-site-information-close").assertIsDisplayed().performClick()
         rule.onNodeWithTag("browser-site-information").assertDoesNotExist()
+        assertEquals("cuenta.portal.example", clipboard.primaryClip?.getItemAt(0)?.text?.toString())
     }
 
     @Test
@@ -98,5 +113,6 @@ class Wave12PortalInfoTest {
 
     private companion object {
         const val COPY_TAG = "browser-site-information-copy"
+        const val FEEDBACK_TAG = "browser-site-information-copy-feedback"
     }
 }

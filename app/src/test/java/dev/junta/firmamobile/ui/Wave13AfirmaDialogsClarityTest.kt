@@ -141,7 +141,7 @@ class Wave13AfirmaDisclosureUiTest {
         rule.onNodeWithText(app.getString(R.string.wave13_afirma_portal, "sede.example")).assertIsDisplayed()
         val endpoint = app.getString(R.string.afirma_retrieval_server, "https://firma.example/retrieve")
         rule.onNodeWithText(endpoint).assertDoesNotExist()
-        rule.onNodeWithTag("wave13-afirma-details-toggle").performClick()
+        rule.onNodeWithTag("afirma-retrieval-details-toggle").performClick()
         rule.onNodeWithText(endpoint).assertExists()
         rule.onAllNodesWithText("secret-123", substring = true).assertCountEquals(0)
         rule.runOnIdle { prompt.value = prompt.value.copy(token = UUID(0, 2)) }

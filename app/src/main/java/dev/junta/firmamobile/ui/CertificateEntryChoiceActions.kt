@@ -1,5 +1,6 @@
 package dev.junta.firmamobile.ui
 
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -39,6 +40,7 @@ internal val LocalCertificateEntryChoice = staticCompositionLocalOf<CertificateE
 @Composable
 internal fun certificateEntryChooser(state: CertificateUiState.Locked) {
     val actions = LocalCertificateEntryChoice.current
+    val enabled = actions.choiceEnabled
     val snapshot = rememberCertificateForegroundClock(
         Wave12CertificateChoicePresentation.clockReference(state.choices, Instant.now()),
     )
@@ -56,9 +58,11 @@ internal fun certificateEntryChooser(state: CertificateUiState.Locked) {
             modifier = Modifier.semantics { heading() },
         )
         Spacer(modifier = Modifier.height(12.dp))
+        CertificateChoiceGuidance(state.choices.size)
+        Spacer(modifier = Modifier.height(12.dp))
         presentation.rows(state.choices, snapshot.now).forEach { row ->
             key(row.choice.number) {
-                certificateEntryChoiceRow(row, enabled = actions != null) { actions?.onChoose?.invoke(row.choice) }
+                certificateEntryChoiceRow(row, enabled = enabled) { actions?.onChoose?.invoke(row.choice) }
             }
             Spacer(modifier = Modifier.height(10.dp))
         }
@@ -66,6 +70,26 @@ internal fun certificateEntryChooser(state: CertificateUiState.Locked) {
         JuntaOutlinedAction(
             text = stringResource(R.string.certificate_entry_cancel),
             onClick = { actions?.onCancel?.invoke() },
+            enabled = enabled,
+        )
+    }
+}
+
+internal val CertificateEntryChoiceActions?.choiceEnabled: Boolean
+    get() = this != null
+
+@Composable
+private fun CertificateChoiceGuidance(count: Int) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(
+            stringResource(R.string.wave19_choice_count, count),
+            color = JuntaInk,
+            style = MaterialTheme.typography.titleSmall,
+        )
+        Text(
+            stringResource(R.string.wave19_choice_guidance),
+            color = JuntaMutedInk,
+            style = MaterialTheme.typography.bodyMedium,
         )
     }
 }
@@ -106,14 +130,39 @@ private fun certificateEntryChoiceRow(
                 color = JuntaMutedInk,
                 style = MaterialTheme.typography.bodyMedium,
             )
-            Text(
-                stringResource(R.string.certificate_validity, row.from, row.until),
-                color = JuntaMutedInk,
-                style = MaterialTheme.typography.bodyMedium,
-            )
-            JuntaStatusPill(stringResource(row.status.labelRes()), row.status.choiceTone())
+            CertificateChoiceValidity(row)
         }
     }
+}
+
+@Composable
+private fun CertificateChoiceValidity(row: Wave12CertificateChoicePresentation.Row) {
+    Text(
+        stringResource(R.string.certificate_valid_from, row.from),
+        color = JuntaMutedInk,
+        style = MaterialTheme.typography.bodyMedium,
+    )
+    Text(
+        stringResource(R.string.certificate_valid_until, row.until),
+        color = JuntaInk,
+        style = MaterialTheme.typography.bodyMedium,
+        fontWeight = FontWeight.SemiBold,
+    )
+    JuntaStatusPill(stringResource(row.status.labelRes()), row.status.choiceTone())
+    row.status.choiceHintRes()?.let { hint ->
+        Text(
+            stringResource(hint),
+            color = JuntaMutedInk,
+            style = MaterialTheme.typography.bodyMedium,
+        )
+    }
+}
+
+@StringRes
+internal fun CertificateValidityStatus.choiceHintRes(): Int? = when (this) {
+    CertificateValidityStatus.EXPIRED -> R.string.wave19_choice_expired_hint
+    CertificateValidityStatus.NOT_YET_VALID -> R.string.wave19_choice_future_hint
+    CertificateValidityStatus.VALID, CertificateValidityStatus.EXPIRING_SOON -> null
 }
 
 private fun CertificateValidityStatus.choiceTone(): JuntaTone = when (this) {

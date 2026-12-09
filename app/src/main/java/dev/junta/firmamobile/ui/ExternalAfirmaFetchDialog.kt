@@ -5,11 +5,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -68,32 +68,40 @@ internal fun ExternalAfirmaFetchDialog(
 private fun ExternalFetchSummary(prompt: ExternalAfirmaFetchPrompt) {
     val server = remember(prompt.retrieval) { afirmaReviewAddress(prompt.retrieval) }
     val destination = remember(prompt.destination) { afirmaReviewAddress(prompt.destination) }
-    Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        when {
-            prompt.problem != null -> {
-                Text(stringResource(afirmaRetrievalProblemLabel(prompt.problem)))
-                Text(stringResource(R.string.external_afirma_fetch_restart))
-            }
-            prompt.loading -> {
-                LinearProgressIndicator()
-                Text(stringResource(R.string.afirma_retrieval_loading))
-            }
-            else -> Text(stringResource(R.string.wave13_afirma_external_notice))
-        }
-        Text(stringResource(operationLabel(prompt.operation)))
-        val unknown = stringResource(R.string.wave13_afirma_unknown)
-        Text(stringResource(R.string.wave13_afirma_download_from, server?.afirmaSite ?: unknown))
-        val recipient = destination?.afirmaSite ?: if (prompt.destination == null) {
-            stringResource(R.string.external_afirma_fetch_unknown_destination)
+    val reviewing = !prompt.loading && prompt.problem == null
+    val scrollState = key(prompt.token, prompt.loading, prompt.problem) { rememberScrollState() }
+    Column(Modifier.verticalScroll(scrollState), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (reviewing) {
+            Text(stringResource(R.string.wave20_retrieval_review))
+            Text(stringResource(R.string.external_afirma_fetch_warning))
+            ExternalFetchDetails(prompt, server, destination)
         } else {
-            unknown
-        }
-        Text(stringResource(R.string.wave13_afirma_result_to, recipient))
-        if (server != null || destination != null) AfirmaTechnicalDetails(prompt.token) {
-            server?.let { Text(stringResource(R.string.afirma_retrieval_server, it.toString())) }
-            destination?.let { Text(stringResource(R.string.native_afirma_destination, it.toString())) }
+            RetrievalStatus(prompt.loading, prompt.problem)
+            RetrievalDetails(prompt.token, prompt.loading, prompt.problem) {
+                ExternalFetchDetails(prompt, server, destination)
+                Text(stringResource(R.string.external_afirma_fetch_warning))
+            }
         }
     }
+}
+
+@Composable
+private fun ExternalFetchDetails(
+    prompt: ExternalAfirmaFetchPrompt,
+    server: okhttp3.HttpUrl?,
+    destination: okhttp3.HttpUrl?,
+) {
+    val unknown = stringResource(R.string.wave13_afirma_unknown)
+    Text(stringResource(operationLabel(prompt.operation)))
+    Text(stringResource(R.string.wave13_afirma_download_from, server?.afirmaSite ?: unknown))
+    val recipient = destination?.afirmaSite ?: if (prompt.destination == null) {
+        stringResource(R.string.external_afirma_fetch_unknown_destination)
+    } else {
+        unknown
+    }
+    Text(stringResource(R.string.wave13_afirma_result_to, recipient))
+    server?.let { Text(stringResource(R.string.afirma_retrieval_server, it.toString())) }
+    destination?.let { Text(stringResource(R.string.native_afirma_destination, it.toString())) }
 }
 
 private fun operationLabel(operation: AfirmaServletOperation): Int = when (operation) {

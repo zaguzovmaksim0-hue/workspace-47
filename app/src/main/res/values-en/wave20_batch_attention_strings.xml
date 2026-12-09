@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave20_batch_attention_filter">Need attention</string>
+    <string name="wave20_batch_all_filter">All</string>
+    <string name="wave20_batch_attention_empty">No documents need attention.</string>
+    <string name="wave20_batch_show_more">Show more</string>
+    <string name="wave20_batch_technical_show">Show technical details</string>
+    <string name="wave20_batch_technical_hide">Hide technical details</string>
+</resources>

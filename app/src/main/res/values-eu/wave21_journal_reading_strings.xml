@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave21_journal_short_scope">Saio honetako erregistro lokal ez-ofiziala.</string>
+    <string name="wave21_journal_management">Kudeatu erregistroa</string>
+    <string name="wave21_journal_back_to_entries">Itzuli sarreretara</string>
+    <string name="wave21_journal_back_to_overview">Itzuli laburpenera</string>
+</resources>

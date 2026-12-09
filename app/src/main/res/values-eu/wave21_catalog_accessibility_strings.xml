@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave21_catalog_personal_scope">Gordetako eta azken guneek eskualde guztiak hartzen dituzte.</string>
+    <string name="wave21_catalog_no_favorites">Oraindik ez duzu gogokorik</string>
+    <string name="wave21_catalog_no_favorites_hint">Markatu gune bat izarrarekin hemen gordetzeko.</string>
+    <string name="wave21_catalog_no_recents">Oraindik ez duzu azken gunerik</string>
+    <string name="wave21_catalog_no_recents_hint">Ireki gune bat hemen ager dadin.</string>
+</resources>

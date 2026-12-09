@@ -3,11 +3,13 @@ package dev.junta.firmamobile.ui
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -39,11 +41,18 @@ internal enum class BatchDisplayStatus(val category: BatchOutcomeCategory, val t
 
 internal data class BatchSummaryRow(val entry: NativeBatchReceipt.Entry, val status: BatchDisplayStatus)
 
+internal const val BATCH_RESULT_PAGE_SIZE = 8
+
 internal class NativeBatchSummary(receipt: NativeBatchReceipt) {
     val rows = receipt.entries.map { BatchSummaryRow(it, batchDisplayStatus(it.statusCode)) }
     val completedCount = rows.count { it.status.category == BatchOutcomeCategory.COMPLETED }
     val attentionCount = rows.count { it.status.category == BatchOutcomeCategory.ATTENTION }
     val unknownCount = rows.count { it.status.category == BatchOutcomeCategory.UNKNOWN }
+    val attentionRows = rows.withIndex().filter { it.value.status.category != BatchOutcomeCategory.COMPLETED }
+    val defaultAttentionOnly = attentionRows.isNotEmpty()
+
+    fun filteredRows(attentionOnly: Boolean): List<IndexedValue<BatchSummaryRow>> =
+        if (attentionOnly) attentionRows else rows.withIndex().toList()
 }
 
 private fun batchDisplayStatus(code: String): BatchDisplayStatus = when (code) {
@@ -93,20 +102,60 @@ internal fun NativeBatchResultDetails(receipt: NativeBatchReceipt) {
             )
         }
         if (expanded) {
-            Column(
-                modifier = Modifier.fillMaxWidth().testTag("native-batch-details"),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                val originResource = when (receipt.origin) {
-                    NativeBatchReceipt.Origin.LOCAL -> R.string.native_batch_origin_local
-                    NativeBatchReceipt.Origin.SERVICE -> R.string.native_batch_origin_service
-                }
-                Text(text = stringResource(originResource))
-                summary.rows.forEachIndexed { index, row ->
-                    BatchResultRow(index, row)
-                }
+            key(receipt) {
+                ExpandedBatchResults(receipt.origin, summary)
             }
         }
+    }
+}
+
+@Composable
+private fun ExpandedBatchResults(origin: NativeBatchReceipt.Origin, summary: NativeBatchSummary) {
+    var attentionOnly by remember { mutableStateOf(summary.defaultAttentionOnly) }
+    var visibleCount by remember(attentionOnly) { mutableStateOf(BATCH_RESULT_PAGE_SIZE) }
+    val filtered = remember(summary, attentionOnly) { summary.filteredRows(attentionOnly) }
+    Column(
+        modifier = Modifier.fillMaxWidth().testTag("native-batch-details"),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        val originResource = when (origin) {
+            NativeBatchReceipt.Origin.LOCAL -> R.string.native_batch_origin_local
+            NativeBatchReceipt.Origin.SERVICE -> R.string.native_batch_origin_service
+        }
+        Text(text = stringResource(originResource))
+        BatchResultFilters(attentionOnly) { attentionOnly = it }
+        if (filtered.isEmpty()) {
+            Text(stringResource(R.string.wave20_batch_attention_empty))
+        }
+        filtered.take(visibleCount).forEach { (index, row) ->
+            key(index) { BatchResultRow(index, row) }
+        }
+        if (filtered.size > visibleCount) {
+            TextButton(
+                onClick = { visibleCount += BATCH_RESULT_PAGE_SIZE },
+                modifier = Modifier.testTag("native-batch-show-more"),
+            ) {
+                Text(stringResource(R.string.wave20_batch_show_more))
+            }
+        }
+    }
+}
+
+@Composable
+private fun BatchResultFilters(attentionOnly: Boolean, onFilter: (Boolean) -> Unit) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        FilterChip(
+            selected = attentionOnly,
+            onClick = { onFilter(true) },
+            label = { Text(stringResource(R.string.wave20_batch_attention_filter), Modifier.fillMaxWidth()) },
+            modifier = Modifier.fillMaxWidth().testTag("native-batch-filter-attention"),
+        )
+        FilterChip(
+            selected = !attentionOnly,
+            onClick = { onFilter(false) },
+            label = { Text(stringResource(R.string.wave20_batch_all_filter), Modifier.fillMaxWidth()) },
+            modifier = Modifier.fillMaxWidth().testTag("native-batch-filter-all"),
+        )
     }
 }
 
@@ -131,27 +180,47 @@ private fun BatchSummaryCounts(summary: NativeBatchSummary) {
 @Composable
 private fun BatchResultRow(index: Int, row: BatchSummaryRow) {
     val entry = row.entry
+    var technicalExpanded by remember { mutableStateOf(false) }
     Column(
         modifier = Modifier.fillMaxWidth().testTag("native-batch-result-$index"),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Text(text = stringResource(R.string.native_batch_id, index + 1, entry.documentLabel),
             modifier = Modifier.fillMaxWidth())
-        Text(text = stringResource(row.status.textResource), modifier = Modifier.fillMaxWidth(),
-            style = MaterialTheme.typography.bodyLarge)
         Text(
-            text = stringResource(R.string.native_batch_status, entry.statusCode),
+            text = stringResource(row.status.textResource),
+            modifier = Modifier.fillMaxWidth(),
+            style = MaterialTheme.typography.bodyLarge,
+        )
+        TextButton(
+            onClick = { technicalExpanded = !technicalExpanded },
+            modifier = Modifier.testTag("native-batch-technical-$index"),
+        ) {
+            Text(stringResource(
+                if (technicalExpanded) R.string.wave20_batch_technical_hide
+                else R.string.wave20_batch_technical_show,
+            ))
+        }
+        if (technicalExpanded) {
+            BatchTechnicalDetails(entry)
+        }
+    }
+}
+
+@Composable
+private fun BatchTechnicalDetails(entry: NativeBatchReceipt.Entry) {
+    Text(
+        text = stringResource(R.string.native_batch_status, entry.statusCode),
+        modifier = Modifier.fillMaxWidth(),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    entry.description?.let { description ->
+        Text(
+            text = stringResource(R.string.native_batch_description, description),
             modifier = Modifier.fillMaxWidth(),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        entry.description?.let { description ->
-            Text(
-                text = stringResource(R.string.native_batch_description, description),
-                modifier = Modifier.fillMaxWidth(),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
     }
 }

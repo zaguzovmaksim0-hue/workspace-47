@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave20_cert_removal_title">Treu el certificat</string>
+    <string name="wave20_cert_removal_record_warning">Es traurà el registre desat de l\'aplicació. No s\'esborrarà el fitxer original ni es revocarà el certificat.</string>
+    <string name="wave20_cert_removal_key_warning">La clau s\'eliminarà de manera irreversible del KeyStore del dispositiu. Per recuperar-la cal una còpia .p12 o .pfx i la contrasenya. No s\'esborra el fitxer original ni es revoca el certificat.</string>
+</resources>

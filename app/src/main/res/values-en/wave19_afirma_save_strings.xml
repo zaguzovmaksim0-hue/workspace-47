@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave19_save_return">Return to portal</string>
+    <string name="wave19_save_location">Local destination: you will choose the location when you continue.</string>
+    <string name="wave19_save_working">Processing the save and its notification. Please wait.</string>
+    <string name="wave19_save_show_details">Show technical details</string>
+    <string name="wave19_save_hide_details">Hide technical details</string>
+    <string name="wave19_save_local_heading">Local save</string>
+    <string name="wave19_save_portal_heading">Portal notification</string>
+    <string name="wave19_save_next_step">Return to the portal and check the procedure status before repeating the operation.</string>
+    <string name="wave19_save_saved">The file was saved to the chosen location.</string>
+    <string name="wave19_save_not_sent">Sending the save status was not started.</string>
+    <string name="wave19_save_uncertain">Delivery of the save status to the portal could not be confirmed.</string>
+    <string name="wave19_save_no_reply">No reply server was specified for this save. Receipt by the portal is not confirmed.</string>
+    <string name="wave19_save_unknown">The save could not be confirmed. If you chose a location, it may contain an empty or incomplete file. No file was deleted and the operation will not be repeated automatically.</string>
+    <string name="wave19_save_saved_name">Saved file: %1$s</string>
+</resources>

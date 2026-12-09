@@ -1,0 +1,156 @@
+package dev.junta.firmamobile
+
+import android.content.res.Configuration
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertWidthIsAtLeast
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
+import androidx.test.core.app.ActivityScenario
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.filters.SdkSuppress
+import dev.junta.firmamobile.catalog.CatalogEmptyActions
+import dev.junta.firmamobile.catalog.CatalogFilterEmptyNotice
+import dev.junta.firmamobile.catalog.CatalogPortalCard
+import dev.junta.firmamobile.catalog.CatalogQuickFilters
+import dev.junta.firmamobile.catalog.PortalCatalogFilter
+import dev.junta.firmamobile.catalog.PortalCatalogItem
+import dev.junta.firmamobile.catalog.PortalCatalogRegionScope
+import dev.junta.firmamobile.catalog.PortalCatalogUiState
+import dev.junta.firmamobile.catalog.PortalGovernmentLevel
+import dev.junta.firmamobile.catalog.PortalId
+import dev.junta.firmamobile.catalog.PortalInventoryStatus
+import dev.junta.firmamobile.catalog.PortalMechanism
+import dev.junta.firmamobile.catalog.PortalRegionCode
+import dev.junta.firmamobile.catalog.PortalSupportStatus
+import dev.junta.firmamobile.catalog.PublicCatalogStatus
+import dev.junta.firmamobile.ui.theme.JuntaFirmaTheme
+import java.net.URI
+import java.time.LocalDate
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+@SdkSuppress(minSdkVersion = 36)
+class Wave21CatalogCompactAccessibilityTest {
+    @get:Rule val rule = createEmptyComposeRule()
+
+    @Test
+    fun selectedChoicesResetAndFavoriteAreReachableAt320DpAnd200Percent() {
+        val portal = longPortal()
+        val state = mutableStateOf(PortalCatalogUiState(
+            selectedRegion = PortalRegionCode.ANDALUSIA,
+            filter = PortalCatalogFilter.ELECTRONIC_SIGNATURE,
+            regionScope = PortalCatalogRegionScope.SELECTED_AND_NATIONAL,
+            searchText = "missing", favoritePortalIds = setOf(portal.portalId),
+        ))
+        var opened = 0
+        var toggled = 0
+        ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                activity.setContent {
+                    val config = Configuration(LocalConfiguration.current).apply { screenWidthDp = 320; fontScale = 2f }
+                    CompositionLocalProvider(
+                        LocalConfiguration provides config,
+                        LocalDensity provides Density(LocalDensity.current.density, 2f),
+                    ) {
+                        JuntaFirmaTheme {
+                            Column(Modifier.width(320.dp).verticalScroll(rememberScrollState())) {
+                                CatalogQuickFilters(state.value.copy(onSelectRegionScope = {
+                                    state.value = state.value.copy(regionScope = it)
+                                })) { state.value = state.value.copy(filter = it) }
+                                CatalogFilterEmptyNotice(state.value, CatalogEmptyActions(
+                                    clearText = { state.value = state.value.copy(searchText = "") },
+                                    resetFilters = { state.value = state.value.copy(
+                                        filter = PortalCatalogFilter.ALL, regionScope = PortalCatalogRegionScope.ALL,
+                                    ) },
+                                ))
+                                CatalogPortalCard(portal, portal.portalId in state.value.favoritePortalIds,
+                                    { opened++ }, {
+                                        toggled++
+                                        state.value = state.value.copy(favoritePortalIds = emptySet())
+                                    })
+                            }
+                        }
+                    }
+                }
+            }
+            rule.onNodeWithTag("catalog-filter-ELECTRONIC_SIGNATURE").assertIsDisplayed().assertIsSelected()
+            rule.onNodeWithTag("catalog-scope-SELECTED_AND_NATIONAL").assertIsDisplayed().assertIsSelected()
+            rule.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.HorizontalScrollAxisRange),
+                useUnmergedTree = true).assertCountEquals(0)
+            rule.onNodeWithTag("catalog-clear-filters").performScrollTo().assertIsDisplayed().performClick()
+            rule.onNodeWithTag("catalog-clear-search").performScrollTo().assertIsDisplayed().performClick()
+            rule.onNodeWithTag("catalog-filter-ALL").performScrollTo().assertIsSelected()
+            rule.onNodeWithTag("catalog-scope-ALL").performScrollTo().assertIsSelected()
+            rule.runOnIdle {
+                assertEquals("", state.value.searchText)
+                assertEquals(setOf(portal.portalId), state.value.favoritePortalIds)
+            }
+            assertFullText(portal.displayName, 3)
+            assertFullText(portal.organization, 2)
+            assertFullText(portal.entryUrl.host, 0)
+            rule.onNodeWithTag("catalog-status-${portal.portalId.value}").performScrollTo().assertIsDisplayed()
+            rule.onNodeWithTag("catalog-favorite-${portal.portalId.value}").performScrollTo().assertIsDisplayed()
+                .assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp).performTouchInput { click() }
+            rule.runOnIdle {
+                assertEquals(1, toggled)
+                assertEquals(0, opened)
+                assertTrue(state.value.favoritePortalIds.isEmpty())
+            }
+        }
+    }
+
+    private fun assertFullText(value: String, minimumLines: Int) {
+        val node = rule.onNodeWithText(value, useUnmergedTree = true)
+        node.performScrollTo().assertIsDisplayed()
+        val layouts = mutableListOf<TextLayoutResult>()
+        val action = node.fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action!!
+        rule.runOnIdle { assertTrue(action(layouts)) }
+        val layout = layouts.single()
+        assertFalse(value, layout.hasVisualOverflow)
+        assertTrue(layout.lineCount > minimumLines)
+        assertEquals(value.length, layout.getLineEnd(layout.lineCount - 1))
+    }
+
+    private fun longPortal() = PortalCatalogItem(
+        portalId = PortalId("wave21-long"), profileId = null,
+        displayName = "Solicitud de reconocimiento de derechos y prestaciones de protección internacional y documentación complementaria",
+        organization = "Dirección General de Atención a la Ciudadanía y Coordinación de los Servicios Públicos",
+        territory = "", governmentLevel = PortalGovernmentLevel.STATE, purpose = "",
+        observedMechanisms = setOf(PortalMechanism.CERTIFICATE_ACCESS, PortalMechanism.ELECTRONIC_SIGNATURE),
+        observedSignatureFormats = emptySet(), capabilities = emptySet(), signatureFormats = emptySet(),
+        catalogStatus = PublicCatalogStatus.E2E_VERIFIED, inventoryStatus = PortalInventoryStatus.VERIFIED_E2E,
+        limitations = "", supportStatus = PortalSupportStatus.VERIFIED_E2E,
+        entryUrl = URI("https://sede.example.invalid"), isEnabled = true,
+        lastVerifiedOn = LocalDate.of(2026, 1, 1),
+    )
+}

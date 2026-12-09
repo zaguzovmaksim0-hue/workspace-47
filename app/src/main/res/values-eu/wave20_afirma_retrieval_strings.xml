@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave20_retrieval_review">Jarraitu aurretik, egiaztatu eskaera nondik deskargatuko den eta emaitza nori bidaliko litzaiokeen.</string>
+    <string name="wave20_retrieval_cancelled_next">Izapidearekin jarraitzeko, itzuli jatorrizko webgunera edo aplikaziora eta hasi eskaera berri bat.</string>
+    <string name="wave20_retrieval_expired_next">Itzuli jatorrizko webgunera edo aplikaziora eta sortu eskaera berri bat. Ez berrerabili hau.</string>
+    <string name="wave20_retrieval_unsupported_next">Begiratu atariko sinadura-aukerak edo eskatu laguntza haren laguntza-zerbitzuari.</string>
+    <string name="wave20_retrieval_failed_next">Egiaztatu konexioa eta itzuli jatorrizko webgunera edo aplikaziora eskaera berri bat hasteko. Deskarga hau ez da errepikatuko.</string>
+    <string name="wave20_retrieval_show_details">Erakutsi xehetasun teknikoak</string>
+    <string name="wave20_retrieval_hide_details">Ezkutatu xehetasun teknikoak</string>
+</resources>

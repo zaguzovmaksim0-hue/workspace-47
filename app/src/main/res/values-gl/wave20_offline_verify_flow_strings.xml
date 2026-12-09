@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave20_offline_picking">Selección en curso. Escolle un ficheiro ou volve atrás.</string>
+    <string name="wave20_offline_need_original">Falta o orixinal. Selecciónao para continuar.</string>
+    <string name="wave20_offline_result_ready">Resultado dispoñible. Revísao ou escolle outro documento.</string>
+    <string name="wave20_offline_ready">Documento seleccionado. Preme Verificar.</string>
+    <string name="wave20_offline_choose_document">Escolle o documento que queres comprobar.</string>
+    <string name="wave20_offline_choose_another">Escoller outro documento</string>
+    <string name="wave20_offline_verify_again">Volver verificar</string>
+</resources>

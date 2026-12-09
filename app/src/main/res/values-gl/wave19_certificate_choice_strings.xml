@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave19_choice_count">Certificados atopados: %1$d</string>
+    <string name="wave19_choice_guidance">Compara o titular, o emisor e a data de caducidade. Para identificarte ou asinar, escolle normalmente un certificado do titular correcto que estea dentro do seu período de validez. O estado só indica a validez por datas.</string>
+    <string name="wave19_choice_expired_hint">Caducou. Normalmente precisarás un certificado vixente.</string>
+    <string name="wave19_choice_future_hint">O seu período de validez aínda non comezou.</string>
+</resources>

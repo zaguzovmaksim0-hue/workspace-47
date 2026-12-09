@@ -1,25 +1,40 @@
 package dev.junta.firmamobile.ui
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.key
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
 import dev.junta.firmamobile.R
 import dev.junta.firmamobile.afirma.servlet.AfirmaConsentPhase
 import dev.junta.firmamobile.afirma.servlet.AfirmaConsentProblem
 import dev.junta.firmamobile.afirma.servlet.AfirmaConsentPrompt
-import dev.junta.firmamobile.afirma.servlet.NativeMultiPhaseFormat
 import dev.junta.firmamobile.afirma.servlet.NativeCounterSignScope
 import dev.junta.firmamobile.afirma.servlet.NativeCounterSignTarget
+import dev.junta.firmamobile.afirma.servlet.NativeMultiPhaseFormat
+import java.util.UUID
 
 @Composable
 internal fun ConsentSignaturePolicy(prompt: AfirmaConsentPrompt) {
@@ -71,27 +86,99 @@ internal fun ConsentProgress(prompt: AfirmaConsentPrompt, review: Boolean, finis
     }
 }
 
+internal data class ConsentPreviewSelection(
+    val token: UUID,
+    val index: Int? = null,
+    val hadPdf: Boolean = index != null,
+) {
+    fun reconcile(token: UUID, keys: Set<Int>): ConsentPreviewSelection = ConsentPreviewSelection(
+        token,
+        index?.takeIf { this.token == token && it in keys } ?: keys.minOrNull(),
+        keys.isNotEmpty() || (this.token == token && hadPdf),
+    )
+}
+
 @Composable
 internal fun ConsentPdfPreview(prompt: AfirmaConsentPrompt, review: Boolean) {
-    var previewIndex by remember(prompt.token) { mutableStateOf(prompt.pdfPreviews.keys.firstOrNull()) }
+    var stored by remember { mutableStateOf(ConsentPreviewSelection(prompt.token)) }
+    val selection = stored.reconcile(prompt.token, prompt.pdfPreviews.keys)
+    val previewIndex = selection.index
+    // Render the reconciled selection immediately; persist fallback so a returning key
+    // cannot silently replace the document currently being reviewed.
+    SideEffect { stored = selection }
     if (prompt.details.format?.startsWith("PDF") == true) {
         Text(stringResource(R.string.native_afirma_pdf_prior_signatures))
     }
     if (review && (prompt.details.format?.contains("PAdES", ignoreCase = true) == true ||
-            prompt.pdfPreviews.isNotEmpty())) {
-        if (prompt.details.batchItems != null) {
-            prompt.pdfPreviews.keys.forEach { index ->
-                TextButton(onClick = { previewIndex = index }, modifier = consentActionModifier()) {
-                    Text(stringResource(R.string.signing_batch_document_number, index + 1))
+            selection.hadPdf)) {
+        if (prompt.pdfPreviews.size > 1 && previewIndex != null) {
+            key(prompt.token) {
+                ConsentPdfPicker.Selector(prompt.pdfPreviews.keys.sorted(), previewIndex) { index ->
+                    stored = selection.copy(index = index)
                 }
             }
-            previewIndex?.let { Text(stringResource(R.string.signing_batch_document_number, it + 1)) }
+        } else if (prompt.details.batchItems != null && previewIndex != null) {
+            Text(stringResource(R.string.signing_batch_document_number, previewIndex + 1))
         }
         key(prompt.token, previewIndex) { pdfPreview(previewIndex?.let(prompt.pdfPreviews::get)) }
     }
     prompt.details.visibleSignaturePage?.let { page ->
         Text(stringResource(R.string.native_afirma_pdf_visible_page, page),
             Modifier.testTag("native-afirma-pdf-visible-page"))
+    }
+}
+
+private object ConsentPdfPicker {
+    @Composable
+    fun Selector(indices: List<Int>, index: Int, onSelect: (Int) -> Unit) {
+        val position = indices.indexOf(index)
+        Row(Modifier.fillMaxWidth().testTag("native-pdf-selector"), verticalAlignment = Alignment.CenterVertically) {
+            ConsentPdfStep("‹", R.string.wave21_consent_pdf_previous, indices.getOrNull(position - 1),
+                "native-pdf-prev", onSelect)
+            Box(Modifier.weight(1f)) {
+                ConsentPdfMenu(indices, index, onSelect)
+            }
+            ConsentPdfStep("›", R.string.wave21_consent_pdf_next, indices.getOrNull(position + 1),
+                "native-pdf-next", onSelect)
+        }
+    }
+
+    @Composable
+    private fun ConsentPdfStep(symbol: String, label: Int, target: Int?, tag: String, onSelect: (Int) -> Unit) {
+        val description = stringResource(label)
+        TextButton(
+            onClick = { target?.let(onSelect) },
+            enabled = target != null,
+            contentPadding = PaddingValues(0.dp),
+            modifier = Modifier.size(48.dp).testTag(tag).semantics { contentDescription = description },
+        ) { Text(symbol) }
+    }
+
+    @Composable
+    private fun ConsentPdfMenu(indices: List<Int>, index: Int, onSelect: (Int) -> Unit) {
+        var expanded by remember(indices) { mutableStateOf(false) }
+        val description = stringResource(R.string.wave21_consent_pdf_choose, index + 1)
+        TextButton(
+            onClick = { expanded = true },
+            contentPadding = PaddingValues(0.dp),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("native-pdf-choose")
+                .semantics { contentDescription = description },
+        ) { Text(stringResource(R.string.wave21_consent_pdf_current, index + 1)) }
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+            modifier = Modifier.heightIn(max = 240.dp).testTag("native-pdf-options"),
+        ) {
+            indices.forEach { option ->
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.signing_batch_document_number, option + 1)) },
+                    trailingIcon = { RadioButton(selected = option == index, onClick = null) },
+                    onClick = { expanded = false; onSelect(option) },
+                    modifier = Modifier.heightIn(min = 48.dp).testTag("native-pdf-option-$option")
+                        .semantics { selected = option == index },
+                )
+            }
+        }
     }
 }
 

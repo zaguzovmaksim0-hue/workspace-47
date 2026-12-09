@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave21_catalog_personal_scope">Tus portales guardados y recientes abarcan todas las regiones.</string>
+    <string name="wave21_catalog_no_favorites">Aún no tienes favoritos</string>
+    <string name="wave21_catalog_no_favorites_hint">Marca un portal con la estrella para guardarlo aquí.</string>
+    <string name="wave21_catalog_no_recents">Aún no tienes portales recientes</string>
+    <string name="wave21_catalog_no_recents_hint">Abre un portal para que aparezca aquí.</string>
+</resources>

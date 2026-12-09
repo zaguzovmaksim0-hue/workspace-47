@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave20_retrieval_review">Abans de continuar, revisa des d’on es baixarà la sol·licitud i a qui s’enviaria el resultat.</string>
+    <string name="wave20_retrieval_cancelled_next">Si vols continuar el tràmit, torna al web o a l’aplicació d’origen i inicia una sol·licitud nova.</string>
+    <string name="wave20_retrieval_expired_next">Torna al web o a l’aplicació d’origen i genera una sol·licitud nova. No reutilitzis aquesta.</string>
+    <string name="wave20_retrieval_unsupported_next">Consulta les opcions de signatura del portal o demana ajuda al seu servei d’assistència.</string>
+    <string name="wave20_retrieval_failed_next">Comprova la connexió i torna al web o a l’aplicació d’origen per iniciar una sol·licitud nova. No es repetirà aquesta baixada.</string>
+    <string name="wave20_retrieval_show_details">Mostra els detalls tècnics</string>
+    <string name="wave20_retrieval_hide_details">Amaga els detalls tècnics</string>
+</resources>

@@ -1,11 +1,14 @@
 package dev.junta.firmamobile.catalog
 
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
@@ -17,6 +20,8 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -28,11 +33,45 @@ internal data class CatalogFilterPresentation(
     val selectedRegion: PortalRegionCode,
     val hasText: Boolean,
     val onSelectRegionScope: (PortalCatalogRegionScope) -> Unit,
+    val personalCollectionEmpty: Boolean = false,
 ) {
+    fun emptyCopy(): CatalogEmptyCopy = when {
+        personalCollectionEmpty && filter == PortalCatalogFilter.FAVORITES -> CatalogEmptyCopy(
+            R.string.wave21_catalog_no_favorites, R.string.wave21_catalog_no_favorites_hint,
+        )
+        personalCollectionEmpty && filter == PortalCatalogFilter.RECENT -> CatalogEmptyCopy(
+            R.string.wave21_catalog_no_recents, R.string.wave21_catalog_no_recents_hint,
+        )
+        filter == PortalCatalogFilter.FAVORITES -> CatalogEmptyCopy(
+            R.string.catalog_empty_title, R.string.catalog_filter_favorites_empty,
+        )
+        filter == PortalCatalogFilter.RECENT -> CatalogEmptyCopy(
+            R.string.catalog_empty_title, R.string.catalog_filter_recent_empty,
+        )
+        else -> CatalogEmptyCopy(R.string.catalog_empty_title, R.string.catalog_discovery_empty_hint)
+    }
+
+    fun availableEmptyActions(): List<CatalogEmptyAction> {
+        val filtered = filter != PortalCatalogFilter.ALL || regionScope != PortalCatalogRegionScope.ALL
+        return buildList {
+            if (hasText && !personalCollectionEmpty) add(CatalogEmptyAction.CLEAR_SEARCH)
+            when {
+                filter.isPersonal -> add(CatalogEmptyAction.SHOW_ALL)
+                hasText && filtered -> add(CatalogEmptyAction.CLEAR_FILTERS)
+                filtered -> add(CatalogEmptyAction.SHOW_ALL)
+            }
+        }
+    }
+
     companion object {
         fun from(state: PortalCatalogUiState) = CatalogFilterPresentation(
             state.filter, state.regionScope, state.selectedRegion,
             state.searchText.isNotBlank(), state.onSelectRegionScope,
+            personalCollectionEmpty = when (state.filter) {
+                PortalCatalogFilter.FAVORITES -> state.favoritePortalIds.isEmpty()
+                PortalCatalogFilter.RECENT -> state.recentPortalIds.isEmpty()
+                else -> false
+            },
         )
     }
 }
@@ -41,17 +80,56 @@ internal data class CatalogFilterPresentation(
 internal fun CatalogQuickFilters(state: PortalCatalogUiState, onSelect: (PortalCatalogFilter) -> Unit) =
     CatalogQuickFilters(CatalogFilterPresentation.from(state), onSelect)
 
+private const val COMPACT_CATALOG_WIDTH_DP = 360
+private const val LARGE_CATALOG_FONT_SCALE = 1.3f
+
+@Composable
+internal fun catalogUsesWrappedLayout(): Boolean =
+    LocalConfiguration.current.screenWidthDp <= COMPACT_CATALOG_WIDTH_DP ||
+        LocalDensity.current.fontScale >= LARGE_CATALOG_FONT_SCALE
+
 @Composable
 internal fun CatalogQuickFilters(state: CatalogFilterPresentation, onSelect: (PortalCatalogFilter) -> Unit) {
-    // One scrollable row leaves the first result and its favorite action within reach on a phone.
-    Row(
-        modifier = Modifier.padding(top = 8.dp).horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        catalogCollectionFilters.forEach { CatalogFilterChip(it, state.filter, onSelect) }
-        if (!state.filter.isPersonal) CatalogScopeChips(state)
-        catalogServiceFilters.forEach { CatalogFilterChip(it, state.filter, onSelect) }
+    if (catalogUsesWrappedLayout()) {
+        CatalogWrappedFilters(state, onSelect)
+    } else {
+        Row(
+            modifier = Modifier.padding(top = 8.dp).horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            catalogCollectionFilters.forEach { CatalogFilterChip(it, state.filter, onSelect) }
+            if (!state.filter.isPersonal) CatalogScopeChips(state)
+            catalogServiceFilters.forEach { CatalogFilterChip(it, state.filter, onSelect) }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun CatalogWrappedFilters(state: CatalogFilterPresentation, onSelect: (PortalCatalogFilter) -> Unit) {
+    // In the catalog LazyColumn the height is unbounded: only its parent scrolls.
+    // A bounded standalone host can scroll these same choices vertically.
+    BoxWithConstraints {
+        val scroll = if (constraints.hasBoundedHeight) {
+            Modifier.verticalScroll(rememberScrollState())
+        } else {
+            Modifier
+        }
+        Column(modifier = scroll.fillMaxWidth().padding(top = 8.dp)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                CatalogFilterChip(state.filter, state.filter, onSelect)
+                if (!state.filter.isPersonal) CatalogScopeChips(state, selectedFirst = true)
+            }
+            if (state.filter.isPersonal) {
+                Text(stringResource(R.string.wave21_catalog_personal_scope))
+            }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                quickCatalogFilters.filterNot { it == state.filter }.forEach {
+                    CatalogFilterChip(it, state.filter, onSelect)
+                }
+            }
+        }
     }
 }
 
@@ -70,8 +148,13 @@ private fun CatalogFilterChip(
 }
 
 @Composable
-private fun CatalogScopeChips(state: CatalogFilterPresentation) {
-    PortalCatalogRegionScope.entries.forEach { scope ->
+private fun CatalogScopeChips(state: CatalogFilterPresentation, selectedFirst: Boolean = false) {
+    val scopes = if (selectedFirst) {
+        PortalCatalogRegionScope.entries.sortedBy { it != state.regionScope }
+    } else {
+        PortalCatalogRegionScope.entries
+    }
+    scopes.forEach { scope ->
         val label = when {
             scope == PortalCatalogRegionScope.ALL -> R.string.catalog_discovery_all_regions
             state.selectedRegion == PortalRegionCode.SPAIN -> R.string.catalog_discovery_national_only
@@ -98,47 +181,46 @@ private fun PortalCatalogFilter.quickLabel(): Int = when (this) {
 internal fun CatalogFilterEmptyNotice(state: PortalCatalogUiState, actions: CatalogEmptyActions) =
     CatalogFilterEmptyNotice(CatalogFilterPresentation.from(state), actions)
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun CatalogFilterEmptyNotice(state: CatalogFilterPresentation, actions: CatalogEmptyActions) {
-    val copy = when (state.filter) {
-        PortalCatalogFilter.FAVORITES -> R.string.catalog_filter_favorites_empty
-        PortalCatalogFilter.RECENT -> R.string.catalog_filter_recent_empty
-        else -> R.string.catalog_discovery_empty_hint
-    }
+    val copy = state.emptyCopy()
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         CatalogEmptyNotice(
-            title = stringResource(R.string.catalog_empty_title),
-            text = stringResource(copy),
+            title = stringResource(copy.title),
+            text = stringResource(copy.hint),
             modifier = Modifier.padding(top = 22.dp),
         )
-        CatalogEmptyButtons(state, actions)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            state.availableEmptyActions().forEach { action ->
+                val (label, tag) = when (action) {
+                    CatalogEmptyAction.CLEAR_SEARCH -> R.string.catalog_discovery_clear_search to "catalog-clear-search"
+                    CatalogEmptyAction.CLEAR_FILTERS ->
+                        R.string.catalog_discovery_clear_filters to "catalog-clear-filters"
+                    CatalogEmptyAction.SHOW_ALL -> R.string.catalog_filter_reset to "catalog-filter-reset"
+                }
+                TextButton(onClick = { action.apply(actions) }, modifier = Modifier.testTag(tag)) {
+                    Text(stringResource(label))
+                }
+            }
+        }
     }
 }
 
+internal data class CatalogEmptyCopy(val title: Int, val hint: Int)
+
 internal data class CatalogEmptyActions(val clearText: () -> Unit, val resetFilters: () -> Unit)
 
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun CatalogEmptyButtons(state: CatalogFilterPresentation, actions: CatalogEmptyActions) {
-    val hasText = state.hasText
-    val filtered = state.filter != PortalCatalogFilter.ALL || state.regionScope != PortalCatalogRegionScope.ALL
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        if (hasText) {
-            TextButton(onClick = actions.clearText, modifier = Modifier.testTag("catalog-clear-search")) {
-                Text(stringResource(R.string.catalog_discovery_clear_search))
-            }
-        }
-        if (hasText && filtered) {
-            TextButton(onClick = actions.resetFilters, modifier = Modifier.testTag("catalog-clear-filters")) {
-                Text(stringResource(R.string.catalog_discovery_clear_filters))
-            }
-        }
-        if (filtered) {
-            TextButton(
-                onClick = { actions.resetFilters(); actions.clearText() },
-                modifier = Modifier.testTag("catalog-filter-reset"),
-            ) {
-                Text(stringResource(R.string.catalog_filter_reset))
+internal enum class CatalogEmptyAction {
+    CLEAR_SEARCH, CLEAR_FILTERS, SHOW_ALL;
+
+    fun apply(actions: CatalogEmptyActions) {
+        when (this) {
+            CLEAR_SEARCH -> actions.clearText()
+            CLEAR_FILTERS -> actions.resetFilters()
+            SHOW_ALL -> {
+                actions.resetFilters()
+                actions.clearText()
             }
         }
     }

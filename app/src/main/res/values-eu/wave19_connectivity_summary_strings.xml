@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave19_connectivity_show">Erakutsi xehetasun teknikoak</string>
+    <string name="wave19_connectivity_hide">Ezkutatu xehetasun teknikoak</string>
+    <string name="wave19_connectivity_not_checked">Egiaztatu gabe</string>
+    <string name="wave19_connectivity_phase_dns">Atariaren helbidea aurkitu (%1$s)</string>
+    <string name="wave19_connectivity_phase_tcp">Zerbitzariarekin konektatu (%1$s)</string>
+    <string name="wave19_connectivity_phase_tls">Konexio segurua ezarri (%1$s)</string>
+    <string name="wave19_connectivity_dns_advice">Ezin izan da atariaren helbidea aurkitu. Egiaztatu Interneteko konexioa eta helbidea zuzena dela. Saiatu berriro.</string>
+    <string name="wave19_connectivity_timeout_advice">Zerbitzariak ez du garaiz erantzun. Atariaren edo sarearen aldi baterako arazoa izan daiteke. Itxaron une batez edo probatu beste konexio bat.</string>
+    <string name="wave19_connectivity_tcp_advice">Ezin izan da zerbitzariarekin konektatu. Egiaztatu Interneteko konexioa edo probatu beste sare bat. Baliteke ataria aldi baterako erabilgarri ez egotea.</string>
+    <string name="wave19_connectivity_tls_advice">Ezin izan da konexio segurua ezarri. Egiaztatu gailuaren data eta ordua. Arazoak jarraitzen badu, itzuli atari ofizialera eta kontsultatu haren laguntza.</string>
+    <string name="wave19_connectivity_cancelled_advice">Egiaztapena bertan behera utzi da. Nahi duzunean egiazta dezakezu berriro konexioa.</string>
+    <string name="wave19_connectivity_invalid_advice">Ireki atariaren HTTPS helbide ofiziala eta hasi berriro egiaztapena.</string>
+</resources>

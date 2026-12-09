@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -17,6 +18,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -25,6 +28,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -33,6 +37,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -40,7 +46,11 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextMeasurer
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import dev.junta.firmamobile.R
 import dev.junta.firmamobile.ui.theme.JuntaHairline
@@ -335,7 +345,7 @@ private fun BrowserMenuItem(
                 text = text,
                 color = contentColor,
                 style = MaterialTheme.typography.bodyMedium,
-                maxLines = 1,
+                softWrap = true,
             )
         },
         leadingIcon = {
@@ -437,33 +447,116 @@ internal fun BrowserNoticeBanner(
             .testTag(BROWSER_NOTICE_TAG)
             .semantics { liveRegion = liveRegionMode },
     ) {
-        Row(
-            modifier = Modifier.padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(
-                painter = painterResource(R.drawable.ic_browser_warning),
-                contentDescription = null,
-                tint = accent,
-                modifier = Modifier.size(22.dp),
-            )
-            Text(
-                text = message,
-                style = MaterialTheme.typography.bodySmall,
-                maxLines = if (informational) Int.MAX_VALUE else 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-            if (onRetry != null) {
-                BrowserChromeIconButton(
-                    iconRes = R.drawable.ic_browser_reload,
-                    contentDescription = stringResource(R.string.browser_retry),
-                    tint = accent,
-                    onClick = onRetry,
+        BoxWithConstraints(Modifier.padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp)) {
+            val density = LocalDensity.current
+            val measurer = rememberTextMeasurer()
+            val style = MaterialTheme.typography.bodySmall
+            val compactWidth = with(density) {
+                (maxWidth - if (onRetry != null) 90.dp else 46.dp).roundToPx().coerceAtLeast(1)
+            }
+            val fits = BrowserNoticeLayoutPolicy.fitsPreview(measurer, style, message, compactWidth)
+            if (BrowserNoticeLayoutPolicy.useStacked(density.fontScale, maxWidth.value, fits)) {
+                val textWidth = with(density) { (maxWidth - 32.dp).roundToPx().coerceAtLeast(1) }
+                BrowserNoticeLayoutPolicy.Stacked(
+                    message, onRetry, accent,
+                    canExpand = !BrowserNoticeLayoutPolicy.fitsPreview(measurer, style, message, textWidth),
                 )
             } else {
-                Spacer(modifier = Modifier.size(4.dp))
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    BrowserNoticeLayoutPolicy.Warning(accent)
+                    Text(message, style = style, modifier = Modifier.weight(1f))
+                    if (onRetry != null) {
+                        BrowserChromeIconButton(
+                            R.drawable.ic_browser_reload, stringResource(R.string.browser_retry), onRetry, accent,
+                        )
+                    } else {
+                        Spacer(Modifier.size(4.dp))
+                    }
+                }
+            }
+        }
+    }
+}
+
+internal object BrowserNoticeLayoutPolicy {
+    private const val LARGE_FONT_SCALE = 1.3f
+    // Width after the banner's outer and inner horizontal padding.
+    private const val MIN_INLINE_CONTENT_WIDTH_DP = 280f
+    private const val PREVIEW_LINES = 2
+    private const val EXPANDED_HEIGHT_DIVISOR = 3
+
+    fun useStacked(fontScale: Float, contentWidthDp: Float, fitsPreview: Boolean): Boolean =
+        fontScale >= LARGE_FONT_SCALE || contentWidthDp < MIN_INLINE_CONTENT_WIDTH_DP || !fitsPreview
+
+    fun fitsPreview(measurer: TextMeasurer, style: TextStyle, message: String, widthPx: Int): Boolean =
+        !measurer.measure(
+            text = message,
+            style = style,
+            maxLines = PREVIEW_LINES,
+            constraints = Constraints(maxWidth = widthPx),
+        ).hasVisualOverflow
+
+    @Composable
+    fun Warning(accent: Color) {
+        Icon(
+            painter = painterResource(R.drawable.ic_browser_warning),
+            contentDescription = null,
+            tint = accent,
+            modifier = Modifier.size(22.dp),
+        )
+    }
+
+    @Composable
+    fun Stacked(message: String, onRetry: (() -> Unit)?, accent: Color, canExpand: Boolean) {
+        var expanded by remember(message) { mutableStateOf(false) }
+        val showFull = canExpand && expanded
+        Column(Modifier.fillMaxWidth()) {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Warning(accent)
+                val textModifier = if (showFull) {
+                    // Keep the portal visible even with a very long diagnostic and a short landscape viewport.
+                    val cap = minOf(128.dp, (LocalConfiguration.current.screenHeightDp / EXPANDED_HEIGHT_DIVISOR).dp)
+                    Modifier.weight(1f).heightIn(max = cap.coerceAtLeast(48.dp))
+                        .verticalScroll(rememberScrollState())
+                } else {
+                    Modifier.weight(1f)
+                }
+                Text(
+                    text = message,
+                    style = MaterialTheme.typography.bodySmall,
+                    maxLines = if (canExpand && !showFull) PREVIEW_LINES else Int.MAX_VALUE,
+                    overflow = if (canExpand && !showFull) TextOverflow.Ellipsis else TextOverflow.Clip,
+                    modifier = textModifier,
+                )
+            }
+            if (canExpand || onRetry != null) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.End,
+                ) {
+                    if (canExpand) {
+                        TextButton(
+                            onClick = { expanded = !showFull },
+                            modifier = Modifier.weight(1f, fill = false).heightIn(min = 48.dp),
+                        ) {
+                            Text(
+                                stringResource(
+                                    if (showFull) R.string.wave19_browser_notice_collapse
+                                    else R.string.wave19_browser_notice_expand,
+                                ),
+                            )
+                        }
+                    }
+                    if (onRetry != null) {
+                        BrowserChromeIconButton(
+                            R.drawable.ic_browser_reload, stringResource(R.string.browser_retry), onRetry, accent,
+                        )
+                    }
+                }
             }
         }
     }

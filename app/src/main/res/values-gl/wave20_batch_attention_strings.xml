@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave20_batch_attention_filter">Requiren atención</string>
+    <string name="wave20_batch_all_filter">Todos</string>
+    <string name="wave20_batch_attention_empty">Non hai documentos que requiran atención.</string>
+    <string name="wave20_batch_show_more">Amosar máis</string>
+    <string name="wave20_batch_technical_show">Amosar detalles técnicos</string>
+    <string name="wave20_batch_technical_hide">Agochar detalles técnicos</string>
+</resources>

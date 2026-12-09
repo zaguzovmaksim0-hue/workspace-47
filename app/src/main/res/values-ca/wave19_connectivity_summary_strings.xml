@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave19_connectivity_show">Mostra els detalls tècnics</string>
+    <string name="wave19_connectivity_hide">Amaga els detalls tècnics</string>
+    <string name="wave19_connectivity_not_checked">No comprovat</string>
+    <string name="wave19_connectivity_phase_dns">Trobar l’adreça del portal (%1$s)</string>
+    <string name="wave19_connectivity_phase_tcp">Connectar amb el servidor (%1$s)</string>
+    <string name="wave19_connectivity_phase_tls">Establir una connexió segura (%1$s)</string>
+    <string name="wave19_connectivity_dns_advice">No s’ha trobat l’adreça del portal. Comprova la connexió a internet i que l’adreça sigui correcta. Torna-ho a provar.</string>
+    <string name="wave19_connectivity_timeout_advice">El servidor no ha respost a temps. Pot ser un problema temporal del portal o de la xarxa. Espera un moment o prova una altra connexió.</string>
+    <string name="wave19_connectivity_tcp_advice">No s’ha pogut connectar amb el servidor. Comprova la connexió a internet o prova una altra xarxa. El portal també podria estar temporalment fora de servei.</string>
+    <string name="wave19_connectivity_tls_advice">No s’ha pogut establir una connexió segura. Comprova la data i l’hora del dispositiu. Si el problema persisteix, torna al portal oficial i consulta’n l’ajuda.</string>
+    <string name="wave19_connectivity_cancelled_advice">La comprovació s’ha cancel·lat. Pots tornar a comprovar la connexió quan vulguis.</string>
+    <string name="wave19_connectivity_invalid_advice">Obre l’adreça HTTPS oficial del portal i torna a iniciar la comprovació.</string>
+</resources>

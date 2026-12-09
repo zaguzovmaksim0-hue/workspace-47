@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave21_catalog_personal_scope">Os teus sitios gardados e recentes abranguen todas as rexións.</string>
+    <string name="wave21_catalog_no_favorites">Aínda non tes favoritos</string>
+    <string name="wave21_catalog_no_favorites_hint">Marca un sitio coa estrela para gardalo aquí.</string>
+    <string name="wave21_catalog_no_recents">Aínda non tes sitios recentes</string>
+    <string name="wave21_catalog_no_recents_hint">Abre un sitio para que apareza aquí.</string>
+</resources>

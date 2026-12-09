@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave19_connectivity_show">Show technical details</string>
+    <string name="wave19_connectivity_hide">Hide technical details</string>
+    <string name="wave19_connectivity_not_checked">Not checked</string>
+    <string name="wave19_connectivity_phase_dns">Find the portal address (%1$s)</string>
+    <string name="wave19_connectivity_phase_tcp">Connect to the server (%1$s)</string>
+    <string name="wave19_connectivity_phase_tls">Establish a secure connection (%1$s)</string>
+    <string name="wave19_connectivity_dns_advice">The portal address could not be found. Check your internet connection and the address, then try again.</string>
+    <string name="wave19_connectivity_timeout_advice">The server did not respond in time. This may be a temporary portal or network issue. Wait a moment or try another connection.</string>
+    <string name="wave19_connectivity_tcp_advice">The server could not be reached. Check your internet connection or try another network. The portal may also be temporarily unavailable.</string>
+    <string name="wave19_connectivity_tls_advice">A secure connection could not be established. Check the date and time on your device. If this continues, return to the official portal and consult its help.</string>
+    <string name="wave19_connectivity_cancelled_advice">The check was cancelled. You can check the connection again whenever you are ready.</string>
+    <string name="wave19_connectivity_invalid_advice">Open the official HTTPS address of the portal and start the check again.</string>
+</resources>

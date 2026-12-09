@@ -11,6 +11,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AlertDialogDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ProvideTextStyle
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -20,6 +21,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
@@ -28,13 +30,40 @@ private const val LARGE_CONSENT_FONT_SCALE = 1.5f
 private const val NARROW_CONSENT_WIDTH_DP = 360
 
 @Composable
-private fun compactConsentLayout(): Boolean =
+internal fun compactConsentLayout(): Boolean =
     LocalDensity.current.fontScale >= LARGE_CONSENT_FONT_SCALE ||
         LocalConfiguration.current.screenWidthDp <= NARROW_CONSENT_WIDTH_DP
 
 @Composable
 internal fun consentActionModifier(modifier: Modifier = Modifier): Modifier =
     (if (compactConsentLayout()) modifier.fillMaxWidth() else modifier).heightIn(min = 48.dp)
+
+/** Reserve the available button width instead of rounding intrinsic text width down. */
+@Composable
+internal fun ConsentActionLabel(text: String) {
+    Text(text, modifier = if (compactConsentLayout()) Modifier.fillMaxWidth() else Modifier,
+        textAlign = TextAlign.Center, softWrap = true)
+}
+
+@Composable
+internal fun ConsentDialogActions(
+    compact: Boolean,
+    confirm: @Composable () -> Unit,
+    dismiss: @Composable () -> Unit,
+) {
+    if (compact) {
+        Column(
+            Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+            horizontalAlignment = Alignment.End,
+        ) {
+            confirm()
+            dismiss()
+        }
+    } else {
+        confirm()
+    }
+}
 
 /** Keep actions outside the scrolling review, including when a large heading needs several lines. */
 @Suppress("LongParameterList")
@@ -80,18 +109,7 @@ internal fun AccessibleConsentDialog(
             }
         },
         confirmButton = {
-            if (compact) {
-                Column(
-                    Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                    horizontalAlignment = Alignment.End,
-                ) {
-                    confirmButton()
-                    dismissButton()
-                }
-            } else {
-                confirmButton()
-            }
+            ConsentDialogActions(compact, confirmButton, dismissButton)
         },
         dismissButton = if (compact) null else dismissButton,
     )

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave21_catalog_personal_scope">Your saved and recent sites cover all regions.</string>
+    <string name="wave21_catalog_no_favorites">No favourites yet</string>
+    <string name="wave21_catalog_no_favorites_hint">Star a site to save it here.</string>
+    <string name="wave21_catalog_no_recents">No recent sites yet</string>
+    <string name="wave21_catalog_no_recents_hint">Open a site to see it here.</string>
+</resources>

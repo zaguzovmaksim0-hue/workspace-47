@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave19_save_return">Volver al portal</string>
+    <string name="wave19_save_location">Destino local: elegirás la ubicación al continuar.</string>
+    <string name="wave19_save_working">Procesando el guardado y su notificación. Espera un momento.</string>
+    <string name="wave19_save_show_details">Mostrar detalles técnicos</string>
+    <string name="wave19_save_hide_details">Ocultar detalles técnicos</string>
+    <string name="wave19_save_local_heading">Guardado local</string>
+    <string name="wave19_save_portal_heading">Notificación al portal</string>
+    <string name="wave19_save_next_step">Vuelve al portal y comprueba el estado del trámite antes de repetir la operación.</string>
+    <string name="wave19_save_saved">El archivo se ha guardado en la ubicación elegida.</string>
+    <string name="wave19_save_not_sent">No se inició el envío del estado del guardado.</string>
+    <string name="wave19_save_uncertain">No se puede confirmar la entrega del estado del guardado al portal.</string>
+    <string name="wave19_save_no_reply">No se indicó un servidor de respuesta para este guardado. No se confirma la recepción por el portal.</string>
+    <string name="wave19_save_unknown">No se pudo confirmar el guardado. Si elegiste una ubicación, puede contener un archivo vacío o incompleto. No se ha eliminado ningún archivo ni se repetirá automáticamente.</string>
+    <string name="wave19_save_saved_name">Archivo guardado: %1$s</string>
+</resources>

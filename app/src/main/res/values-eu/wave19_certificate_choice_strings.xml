@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave19_choice_count">Aurkitutako ziurtagiriak: %1$d</string>
+    <string name="wave19_choice_guidance">Alderatu titularra, jaulkitzailea eta iraungitze-data. Identifikatzeko edo sinatzeko, aukeratu normalean titular egokiaren ziurtagiria, balio-epearen barruan dagoena. Egoerak daten araberako baliozkotasuna baino ez du adierazten.</string>
+    <string name="wave19_choice_expired_hint">Iraungita dago. Normalean indarrean dagoen ziurtagiria beharko duzu.</string>
+    <string name="wave19_choice_future_hint">Balio-epea ez da oraindik hasi.</string>
+</resources>

@@ -19,6 +19,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
@@ -54,7 +55,7 @@ class NativeBatchResultDetailsInstrumentedTest {
     private val details get() = composeRule.onNodeWithTag("native-batch-details")
 
     @Test
-    fun startsCollapsedAndOpeningShowsAllRowsWithOnlyTheToggleAction() {
+    fun startsCollapsedAndOpeningShowsAttentionThenAllRowsWithTechnicalDetails() {
         val receipt = serviceReceipt()
         withDetails(mutableStateOf(receipt)) { activity ->
             toggle.assertTextEquals(activity.getString(R.string.native_batch_details_show))
@@ -71,19 +72,30 @@ class NativeBatchResultDetailsInstrumentedTest {
             toggle.assertTextEquals(activity.getString(R.string.native_batch_details_hide))
             details.assertExists()
             assertText(activity, R.string.native_batch_origin_service)
+            composeRule.onNodeWithTag("native-batch-filter-attention").assertIsSelected()
+            composeRule.onNodeWithTag("native-batch-result-0").assertDoesNotExist()
+            composeRule.onNodeWithTag("native-batch-result-1").assertExists()
+            composeRule.onNodeWithTag("native-batch-result-2").assertExists()
+            composeRule.onNodeWithTag("native-batch-filter-all").performScrollTo().performClick().assertIsSelected()
             receipt.entries.forEachIndexed { index, entry ->
                 composeRule.onNodeWithTag("native-batch-result-$index").assertExists()
                 assertText(activity, R.string.native_batch_id, index + 1, entry.documentLabel)
+                composeRule.onNodeWithText(activity.getString(R.string.native_batch_status, entry.statusCode))
+                    .assertDoesNotExist()
+                openTechnical(index)
                 assertText(activity, R.string.native_batch_status, entry.statusCode)
                 entry.description?.let { description ->
                     assertText(activity, R.string.native_batch_description, description)
                 }
             }
             val children = composeRule.onNodeWithTag("native-batch-result-1").onChildren()
-            children.assertCountEquals(3)
+            children.assertCountEquals(4)
             children[1].assertTextEquals(activity.getString(R.string.native_batch_status_pre_failed))
-            children[2].assertTextEquals(activity.getString(R.string.native_batch_status, "ERROR_PRE"))
-            composeRule.onAllNodes(hasClickAction()).assertCountEquals(1)
+            children[3].assertTextEquals(activity.getString(R.string.native_batch_status, "ERROR_PRE"))
+            composeRule.onAllNodes(hasClickAction()).assertCountEquals(6)
+            openTechnical(1)
+            composeRule.onNodeWithText(activity.getString(R.string.native_batch_status, "ERROR_PRE"))
+                .assertDoesNotExist()
         }
     }
 
@@ -116,6 +128,8 @@ class NativeBatchResultDetailsInstrumentedTest {
         withDetails(current) { activity ->
             toggle.performScrollTo().performClick()
             details.assertExists()
+            composeRule.onNodeWithTag("native-batch-filter-all").performScrollTo().performClick().assertIsSelected()
+            openTechnical(0)
 
             composeRule.runOnIdle { current.value = replacement }
 
@@ -132,6 +146,10 @@ class NativeBatchResultDetailsInstrumentedTest {
             assertText(activity, R.string.native_batch_origin_local)
             composeRule.onNodeWithTag("native-batch-result-0").assertExists()
             assertText(activity, R.string.native_batch_id, 1, localEntry.documentLabel)
+            composeRule.onNodeWithTag("native-batch-filter-attention").assertIsSelected()
+            composeRule.onNodeWithText(activity.getString(R.string.native_batch_status, localEntry.statusCode))
+                .assertDoesNotExist()
+            openTechnical(0)
             assertText(activity, R.string.native_batch_status, localEntry.statusCode)
             assertText(activity, R.string.native_batch_description, localEntry.description!!)
             composeRule.onNodeWithTag("native-batch-result-1").assertDoesNotExist()
@@ -158,6 +176,8 @@ class NativeBatchResultDetailsInstrumentedTest {
             assertFullText(context, R.string.wave17_batch_summary_caveat)
             toggle.performScrollTo().performClick()
             assertFullText(context, R.string.wave17_batch_status_ok)
+            composeRule.onNodeWithTag("native-batch-filter-all").assertIsSelected()
+            openTechnical(0)
             assertFullText(context, R.string.native_batch_status, "OK")
             assertFullText(context, R.string.native_batch_description, "Descripción de prueba")
             toggle.performScrollTo().performClick()
@@ -173,6 +193,8 @@ class NativeBatchResultDetailsInstrumentedTest {
             assertSummary(context, 0, 1, 0)
             toggle.performScrollTo().performClick()
             assertFullText(context, R.string.native_batch_status_pending_save)
+            composeRule.onNodeWithTag("native-batch-filter-attention").assertIsSelected()
+            openTechnical(0)
             assertFullText(context, R.string.native_batch_status, "DONE_BUT_NOT_SAVED_YET")
         }
     }
@@ -185,10 +207,15 @@ class NativeBatchResultDetailsInstrumentedTest {
             withDetails(receipt, fontScale = 2f, spanish = true, maxWidth = width) { context ->
                 toggle.performScrollTo().performClick()
                 assertFullText(context, R.string.native_batch_id, 1, entry.documentLabel)
+                openTechnical(0)
                 assertFullText(context, R.string.native_batch_status, entry.statusCode)
                 assertFullText(context, R.string.native_batch_description, checkNotNull(entry.description))
             }
         }
+    }
+
+    private fun openTechnical(index: Int) {
+        composeRule.onNodeWithTag("native-batch-technical-$index").performScrollTo().performClick()
     }
 
     private fun assertSummary(context: Context, completed: Int, attention: Int, unknown: Int) {

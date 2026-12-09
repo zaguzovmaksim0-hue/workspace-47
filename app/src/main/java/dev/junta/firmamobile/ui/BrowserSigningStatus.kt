@@ -1,14 +1,7 @@
 package dev.junta.firmamobile.ui
 
 import androidx.annotation.StringRes
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.res.stringResource
 import dev.junta.firmamobile.R
 import dev.junta.firmamobile.signing.SigningErrorCode
 import dev.junta.firmamobile.signing.SigningUiState
@@ -23,15 +16,16 @@ internal fun browserSigningStatus(
         is SigningUiState.Signing,
         is SigningUiState.ConnectingSecurely,
         is SigningUiState.Completed,
+        is SigningUiState.Failed,
         -> SigningStatusDialog(state = signingState, onDismiss = onDismiss)
 
-        is SigningUiState.Failed -> BrowserSigningOutcome(signingState, onDismiss)
         SigningUiState.Idle,
         is SigningUiState.AwaitingConfirmation,
         -> Unit
     }
 }
 
+/** Legacy Wave 14 title mapping; the shared dialog refines uncertain outcomes. */
 @StringRes
 internal fun browserFailureTitleRes(code: SigningErrorCode): Int =
     if (code == SigningErrorCode.USER_CANCELLED) R.string.wave14_status_cancelled else R.string.signing_failed_title
@@ -52,25 +46,4 @@ internal fun browserFailureSummaryRes(code: SigningErrorCode): Int = when (code)
     SigningErrorCode.NETWORK_RESULT_UNCERTAIN -> R.string.signing_network_result_uncertain_copy
     SigningErrorCode.RESULT_DELIVERY_FAILED -> R.string.signing_result_delivery_failed_copy
     SigningErrorCode.LOCAL_SIGNATURE_FAILED, SigningErrorCode.PROTOCOL_FAILED -> R.string.signing_failed_copy
-}
-
-@Composable
-private fun BrowserSigningOutcome(failure: SigningUiState.Failed, onDismiss: () -> Unit) {
-    var expanded by remember(failure.requestId, failure.code) { mutableStateOf(false) }
-    AccessibleConsentDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(browserFailureTitleRes(failure.code))) },
-        text = {
-            Text(stringResource(browserFailureSummaryRes(failure.code)))
-            TextButton(onClick = { expanded = !expanded }) {
-                val label = if (expanded) R.string.native_consent_hide_details else R.string.native_consent_show_details
-                Text(stringResource(label))
-            }
-            if (expanded) Text(stringResource(R.string.signing_closed_error_code, failure.code.name))
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss, modifier = consentActionModifier()) { Text(stringResource(R.string.close)) }
-        },
-        dismissButton = {},
-    )
 }
