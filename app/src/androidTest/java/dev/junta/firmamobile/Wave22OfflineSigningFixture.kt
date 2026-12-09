@@ -3,6 +3,7 @@ package dev.junta.firmamobile
 import android.content.ContentValues
 import android.content.Context
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.Environment
 import android.provider.MediaStore
@@ -87,9 +88,26 @@ internal class Wave22OfflineSigningFixture {
             put(MediaStore.MediaColumns.IS_PENDING, 1)
         }
         val uri = checkNotNull(resolver.insert(downloads, values))
-        return wave22WithCleanup({ check(resolver.delete(uri, null, null) == 1) { "Fixture URI not deleted: $uri" } }) {
-            block(uri)
+        return wave22WithCleanup({ deleteDocument(uri) }) { block(uri) }
+    }
+
+    private fun deleteDocument(uri: Uri) {
+        // These E2E tests run on API 36; the app itself supports API 26.
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) error("Pending-aware cleanup requires API 30+")
+        val args = Bundle().apply {
+            putInt(MediaStore.QUERY_ARG_MATCH_PENDING, MediaStore.MATCH_INCLUDE)
         }
+        wave22DeleteDocument(
+            uri = uri,
+            delete = { includePending ->
+                if (includePending) resolver.delete(uri, args) else resolver.delete(uri, null, null)
+            },
+            isAbsent = {
+                checkNotNull(resolver.query(uri, arrayOf(MediaStore.MediaColumns._ID), args, null)) {
+                    "Cannot verify absence of fixture URI: $uri"
+                }.use { !it.moveToFirst() }
+            },
+        )
     }
 
     fun name(uri: Uri): String =
@@ -134,6 +152,12 @@ internal class Wave22OfflineSigningFixture {
         instrumentation.uiAutomation.executeShellCommand(command).use { descriptor ->
             FileInputStream(descriptor.fileDescriptor).bufferedReader().use { it.readText().trim() }
         }
+}
+
+/** A zero-row delete is not proof of absence: pending rows may be hidden by default. */
+internal fun wave22DeleteDocument(uri: Uri, delete: (Boolean) -> Int, isAbsent: () -> Boolean) {
+    val deleted = delete(false).let { if (it == 0) delete(true) else it }
+    check(deleted >= 1 || (deleted == 0 && isAbsent())) { "Fixture URI not deleted: $uri" }
 }
 
 /** Cleanup failures never replace the original assertion/exception. Nested scopes clean independently. */
