@@ -1,0 +1,265 @@
+package dev.junta.firmamobile
+
+import android.app.LocaleManager
+import android.content.res.Configuration
+import android.net.Uri
+import android.os.LocaleList
+import android.os.ParcelFileDescriptor
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.height
+import androidx.compose.ui.unit.width
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.filters.SdkSuppress
+import androidx.test.platform.app.InstrumentationRegistry
+import dev.junta.firmamobile.certificate.CertificateSummary
+import dev.junta.firmamobile.certificate.StoredCertificateReference
+import dev.junta.firmamobile.ui.AppRoot
+import dev.junta.firmamobile.ui.CertificateUiState
+import java.time.Instant
+import java.time.temporal.ChronoUnit
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/** Real API 36 display, font scaling and per-app locales; only synthetic certificate metadata. */
+@RunWith(AndroidJUnit4::class)
+@SdkSuppress(minSdkVersion = 36, maxSdkVersion = 36)
+class Wave36HomeStatusCompactInstrumentedTest {
+    @get:Rule val rule = createEmptyComposeRule()
+    private val instrumentation = InstrumentationRegistry.getInstrumentation()
+    private val context = instrumentation.targetContext
+    private val localeManager = requireNotNull(context.getSystemService(LocaleManager::class.java))
+
+    @Test fun homeHeaderAt320DpAnd200PercentAndNormalViewport() {
+        val originalLocales = localeManager.applicationLocales
+        val originalScale = shell("settings get system font_scale").trim()
+        val originalSize = overrideValue("wm size", "Override size", Regex("[0-9]+x[0-9]+"))
+        val originalDensity = overrideValue("wm density", "Override density", Regex("[0-9]+"))
+        val originalConfig = Configuration(context.resources.configuration)
+        check(originalScale == "null" || originalScale.toFloatOrNull()?.isFinite() == true)
+        var primary: Throwable? = null
+        try {
+            shell("wm density 160")
+            val cases = fixtures()
+            setViewport(320, 720, 2f)
+            for (language in LANGUAGES) {
+                setLocale(LocaleList.forLanguageTags(language))
+                cases.forEach { exercise(it, language, 320, 2f) }
+            }
+            setViewport(390, 844, 1f)
+            for (language in LANGUAGES) {
+                setLocale(LocaleList.forLanguageTags(language))
+                exercise(cases.first(), language, 390, 1f)
+                exercise(cases.first { it.state is CertificateUiState.Unlocked }, language, 390, 1f)
+            }
+        } catch (failure: Throwable) {
+            primary = failure
+            throw failure
+        } finally {
+            restoreIndependently(
+                primary,
+                listOf(
+                    { setLocale(originalLocales, awaitLanguage = false) },
+                    {
+                        shell(if (originalScale == "null") "settings delete system font_scale"
+                            else "settings put system font_scale $originalScale")
+                        assertEquals(originalScale, shell("settings get system font_scale").trim())
+                    },
+                    {
+                        shell("wm size ${originalSize ?: "reset"}")
+                        assertEquals(originalSize, overrideValue("wm size", "Override size", Regex("[0-9]+x[0-9]+")))
+                    },
+                    {
+                        shell("wm density ${originalDensity ?: "reset"}")
+                        assertEquals(originalDensity, overrideValue("wm density", "Override density", Regex("[0-9]+")))
+                    },
+                    {
+                        rule.waitUntil(timeoutMillis = TIMEOUT) {
+                            val restored = context.resources.configuration
+                            restored.fontScale == originalConfig.fontScale &&
+                                restored.screenWidthDp == originalConfig.screenWidthDp &&
+                                restored.screenHeightDp == originalConfig.screenHeightDp &&
+                                restored.densityDpi == originalConfig.densityDpi &&
+                                restored.locales == originalConfig.locales
+                        }
+                    },
+                ),
+            )
+        }
+    }
+
+    private fun setViewport(width: Int, height: Int, scale: Float) {
+        shell("wm size ${width}x$height")
+        val sizePattern = Regex("[0-9]+x[0-9]+")
+        val effectiveSize = overrideValue("wm size", "Override size", sizePattern)
+            ?: overrideValue("wm size", "Physical size", sizePattern)
+        assertEquals("${width}x$height", effectiveSize)
+        shell("settings put system font_scale $scale")
+        assertEquals(scale, shell("settings get system font_scale").trim().toFloat(), 0f)
+        rule.waitUntil(timeoutMillis = TIMEOUT) {
+            val config = context.resources.configuration
+            config.screenWidthDp == width && config.fontScale == scale && config.densityDpi == 160
+        }
+    }
+
+    private fun setLocale(locales: LocaleList, awaitLanguage: Boolean = true) {
+        localeManager.applicationLocales = locales
+        rule.waitUntil(timeoutMillis = TIMEOUT) {
+            localeManager.applicationLocales.toLanguageTags() == locales.toLanguageTags()
+        }
+        assertEquals(locales.toLanguageTags(), localeManager.applicationLocales.toLanguageTags())
+        if (awaitLanguage && !locales.isEmpty) {
+            rule.waitUntil(timeoutMillis = TIMEOUT) {
+                context.resources.configuration.locales[0].language == locales[0].language
+            }
+        }
+    }
+
+    private fun restoreIndependently(primary: Throwable?, actions: List<() -> Unit>) {
+        var failure = primary
+        actions.forEach { restore ->
+            try {
+                restore()
+            } catch (cleanup: Throwable) {
+                if (failure == null) failure = cleanup
+                else if (failure !== cleanup) failure?.addSuppressed(cleanup)
+            }
+        }
+        if (primary == null) failure?.let { throw it }
+    }
+
+    private fun exercise(case: HeaderCase, language: String, width: Int, scale: Float) {
+        withWave14Content({ AppRoot(case.state) }) { activity ->
+            val config = activity.resources.configuration
+            assertEquals(width, config.screenWidthDp)
+            assertEquals(scale, config.fontScale, 0f)
+            assertEquals(language, config.locales[0].language)
+            assertEquals(language, localeManager.applicationLocales[0].language)
+
+            val brand = rule.onNodeWithTag("jfm-brand-title")
+                .assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
+                .assertTextEquals(activity.getString(R.string.app_name))
+                .performScrollTo().assertIsDisplayed()
+            val brandBounds = assertFullBounds(brand, width)
+            val disclosure = activity.getString(R.string.unofficial_disclosure)
+            val disclosureBounds = assertFullText(disclosure, width, scale)
+            val status = activity.getString(case.statusRes)
+            val statusBounds = assertFullText(status, width, scale, singleLine = scale == 1f)
+            rule.onAllNodesWithText(status).assertCountEquals(1)
+            rule.onNodeWithText(status)
+                .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
+            assertTrue("Disclosure must follow wordmark", disclosureBounds.top >= brandBounds.bottom - 1f)
+            if (width == 320) {
+                assertTrue("Status must stack below disclosure", statusBounds.top >= disclosureBounds.bottom - 1f)
+            } else {
+                assertTrue("Normal status must stay beside the brand", statusBounds.left >= disclosureBounds.right - 1f)
+                assertTrue("Normal status must not stack", statusBounds.top < disclosureBounds.bottom)
+            }
+            val validity = rule.onNodeWithTag("certificate-validity-status")
+            if (case.validityRes == null) {
+                validity.assertDoesNotExist()
+            } else {
+                validity.assertTextEquals(activity.getString(case.validityRes))
+                    .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
+                    .performScrollTo().assertIsDisplayed()
+                val validityBounds = assertFullBounds(validity, width)
+                assertTrue(validityBounds.top >= statusBounds.bottom - 1f)
+            }
+            if (case.state is CertificateUiState.Unlocked) {
+                rule.onNodeWithTag("home-open-portals").performScrollTo().assertIsDisplayed()
+            }
+        }
+    }
+
+    private fun assertFullText(text: String, width: Int, scale: Float, singleLine: Boolean = false): Rect {
+        val node = rule.onNodeWithText(text, useUnmergedTree = true).performScrollTo().assertIsDisplayed()
+        val layouts = mutableListOf<TextLayoutResult>()
+        node.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { assertTrue(it(layouts)) }
+        assertEquals(1, layouts.size)
+        val layout = layouts.single()
+        assertEquals(text, layout.layoutInput.text.text)
+        assertEquals(scale, layout.layoutInput.density.fontScale, 0f)
+        assertFalse("Visual overflow: $text", layout.hasVisualOverflow)
+        assertEquals(text.length, layout.getLineEnd(layout.lineCount - 1))
+        if (singleLine) assertEquals(1, layout.lineCount)
+        val bounds = assertFullBounds(node, width)
+        assertEquals(layout.size.width.toFloat(), bounds.width, 2f)
+        assertEquals(layout.size.height.toFloat(), bounds.height, 2f)
+        return bounds
+    }
+
+    private fun assertFullBounds(node: SemanticsNodeInteraction, width: Int): Rect {
+        val unclipped = node.getUnclippedBoundsInRoot()
+        val bounds = node.fetchSemanticsNode().boundsInRoot
+        val density = rule.density
+        assertTrue(unclipped.width > 0.dp && unclipped.height > 0.dp)
+        assertTrue(unclipped.left >= 0.dp && unclipped.right <= width.dp)
+        assertEquals(density.run { unclipped.width.toPx() }, bounds.width, 1f)
+        assertEquals(density.run { unclipped.height.toPx() }, bounds.height, 1f)
+        return bounds
+    }
+
+    private fun fixtures(): List<HeaderCase> {
+        val now = Instant.now()
+        val valid = CertificateSummary("Fixture Owner", "Fixture CA",
+            now.minus(365, ChronoUnit.DAYS), now.plus(365, ChronoUnit.DAYS))
+        val expired = valid.copy(validUntil = now.minus(30, ChronoUnit.DAYS))
+        val future = valid.copy(validFrom = now.plus(30, ChronoUnit.DAYS))
+        fun reference(summary: CertificateSummary) = StoredCertificateReference(
+            Uri.parse("content://fixture/active"), "fixture.p12", "application/x-pkcs12", 100, summary,
+        )
+        return listOf(
+            HeaderCase(CertificateUiState.NoCertificate(), R.string.home_status_none, null),
+            HeaderCase(CertificateUiState.Locked(reference(valid), valid, null),
+                R.string.home_status_locked, R.string.certificate_validity_valid),
+            HeaderCase(CertificateUiState.Unlocked(reference(valid), valid), R.string.home_status_ready, null),
+            HeaderCase(CertificateUiState.Locked(reference(expired), expired, null),
+                R.string.home_status_locked, R.string.certificate_validity_expired),
+            HeaderCase(CertificateUiState.Unlocked(reference(expired), expired),
+                R.string.home_status_ready, R.string.certificate_validity_expired),
+            HeaderCase(CertificateUiState.Locked(reference(future), future, null),
+                R.string.home_status_locked, R.string.certificate_validity_not_yet_valid),
+            HeaderCase(CertificateUiState.Unlocked(reference(future), future),
+                R.string.home_status_ready, R.string.certificate_validity_not_yet_valid),
+        )
+    }
+
+    private fun overrideValue(command: String, prefix: String, pattern: Regex): String? {
+        val value = shell(command).lineSequence().firstOrNull { it.startsWith("$prefix:") }
+            ?.substringAfter(':')?.trim()
+        check(value == null || pattern.matches(value))
+        return value
+    }
+
+    private fun shell(command: String): String = ParcelFileDescriptor.AutoCloseInputStream(
+        instrumentation.uiAutomation.executeShellCommand(command),
+    ).bufferedReader().use { it.readText() }
+
+    private data class HeaderCase(val state: CertificateUiState, val statusRes: Int, val validityRes: Int?)
+
+    private companion object {
+        const val TIMEOUT = 25_000L
+        val LANGUAGES = listOf("es", "en", "ca", "eu", "gl")
+    }
+}
