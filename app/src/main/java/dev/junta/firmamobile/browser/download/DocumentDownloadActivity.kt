@@ -41,9 +41,9 @@ class DocumentDownloadActivity : ComponentActivity() {
         }
         model = ViewModelProvider(this, object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
-            override fun <T : ViewModel> create(modelClass: Class<T>): T = DocumentDownloadModel(
-                intent.getStringExtra(TICKET)?.let(DocumentDownloadTickets.store::take),
-                File(cacheDir, "browser-documents"),
+            override fun <T : ViewModel> create(modelClass: Class<T>): T = DocumentDownloadModel.forActivity(
+                intent.getStringExtra(TICKET)?.let(DocumentDownloadTickets.store::claim),
+                applicationContext,
             ) as T
         })[DocumentDownloadModel::class.java]
         setContent {
@@ -71,14 +71,7 @@ class DocumentDownloadActivity : ComponentActivity() {
         private const val TICKET = "download-ticket"
         internal fun prepare(context: Context, plan: DocumentDownloadPlan): Intent? {
             val ticket = DocumentDownloadTickets.store.offer(plan) ?: return null
-            val handler = android.os.Handler(android.os.Looper.getMainLooper())
-            val expiry = Runnable { DocumentDownloadTickets.store.revoke(ticket) }
-            return if (handler.postDelayed(expiry, DownloadTicketStore.TTL_MILLIS)) {
-                Intent(context, DocumentDownloadActivity::class.java).putExtra(TICKET, ticket)
-            } else {
-                DocumentDownloadTickets.store.revoke(ticket)
-                null
-            }
+            return Intent(context, DocumentDownloadActivity::class.java).putExtra(TICKET, ticket)
         }
         internal fun revoke(intent: Intent) { intent.getStringExtra(TICKET)?.let(DocumentDownloadTickets.store::revoke) }
     }
@@ -88,17 +81,31 @@ internal enum class DocumentDownloadState { OFFER, FETCHING, READY, PICKING, COP
 
 /** Rotation retains only in-process state. A killed process cannot silently
  * reconstruct an authenticated GET; the user must generate a fresh download. */
-internal class DocumentDownloadModel(
+internal class DocumentDownloadModel private constructor(
     val plan: DocumentDownloadPlan?,
-    private val directory: File,
-    private val fetch: suspend (DocumentDownloadPlan, File, (Long) -> Unit) -> StagedDocument = { p, dir, progress ->
-        DocumentDownloadTransport().fetch(p, dir, progress)
-    },
+    private val directory: () -> File,
+    private val release: (StagedDocument) -> Unit,
+    private val fetch: suspend (DocumentDownloadPlan, File, (Long) -> Unit) -> StagedDocument,
 ) : ViewModel() {
-    // A document the page already held needs no request: it is ready to save.
+    constructor(plan: DocumentDownloadPlan?, directory: File) :
+        this(plan, { directory }, DownloadStageIo::close, ::fetchDownload)
+
+    /** Custom worker transports retain their synchronous release contract for the files they return. */
+    constructor(
+        plan: DocumentDownloadPlan?,
+        directory: File,
+        fetch: suspend (DocumentDownloadPlan, File, (Long) -> Unit) -> StagedDocument,
+    ) : this(plan, { directory }, StagedDocument::close, fetch)
+
+    companion object {
+        fun forActivity(plan: DocumentDownloadPlan?, context: Context) = DocumentDownloadModel(
+            plan, { File(context.cacheDir, "browser-documents") }, DownloadStageIo::close, ::fetchDownload,
+        )
+    }
+
     var state by mutableStateOf(when {
         plan == null -> DocumentDownloadState.EXPIRED
-        plan.isInline -> DocumentDownloadState.READY
+        plan.isInline -> DocumentDownloadState.FETCHING
         else -> DocumentDownloadState.OFFER
     })
         private set
@@ -113,39 +120,59 @@ internal class DocumentDownloadModel(
     private var staged: StagedDocument? = plan?.inline
     private var job: Job? = null
 
+    init {
+        if (plan?.isInline == true) job = viewModelScope.launch {
+            val complete = withContext(Dispatchers.IO) { plan.completeOnDisk() }
+            if (state == DocumentDownloadState.FETCHING) {
+                if (!complete) releaseCurrent()
+                state = if (complete) DocumentDownloadState.READY else DocumentDownloadState.EXPIRED
+            }
+        }
+    }
+
     fun start() {
         val request = plan ?: return
         if (state != DocumentDownloadState.OFFER) return
         state = DocumentDownloadState.FETCHING
         job = viewModelScope.launch {
+            // Do not return a closeable across withContext: cancellation during dispatch
+            // back to Main would otherwise lose the freshly-created private file.
+            var pending: StagedDocument? = null
             try {
-                // Only our private prefix is eligible for recovery cleanup.
                 withContext(Dispatchers.IO) {
-                    StagedDocument.pruneStale(directory, System.currentTimeMillis())
+                    val cache = directory()
+                    StagedDocument.pruneStale(cache, System.currentTimeMillis())
+                    pending = fetch(request, cache, progressReporter())
                 }
-                var lastPublished = 0L
-                val result = fetch(request, directory) { count ->
-                    val now = System.nanoTime()
-                    if (now - lastPublished >= 100_000_000L) {
-                        lastPublished = now
-                        viewModelScope.launch { if (state == DocumentDownloadState.FETCHING) received = count }
-                    }
+                if (state == DocumentDownloadState.FETCHING) {
+                    val result = checkNotNull(pending)
+                    staged = result
+                    pending = null
+                    fileName = result.fileName ?: request.fileName
+                    received = result.bytes
+                    state = DocumentDownloadState.READY
                 }
-                if (state != DocumentDownloadState.FETCHING) { result.close(); return@launch }
-                staged = result
-                fileName = result.fileName ?: request.fileName
-                received = result.bytes
-                state = DocumentDownloadState.READY
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (failure: Exception) {
                 problem = (failure as? DocumentDownloadException)?.problem ?: DocumentDownloadProblem.NETWORK
                 state = DocumentDownloadState.FAILED
             } finally {
-                // A form body is sent at most once; clear it from memory now.
-                request.discard()
+                pending?.let(release)
             }
         }.also { running -> running.invokeOnCompletion { request.discard() } }
     }
+
+    private fun progressReporter(): (Long) -> Unit {
+        var lastPublished = 0L
+        return { count ->
+            val now = System.nanoTime()
+            if (now - lastPublished >= 100_000_000L) {
+                lastPublished = now
+                viewModelScope.launch { if (state == DocumentDownloadState.FETCHING) received = count }
+            }
+        }
+    }
+
     fun beginPicker(): Boolean {
         if (state !in setOf(DocumentDownloadState.READY, DocumentDownloadState.SAVE_FAILED) || staged == null) return false
         state = DocumentDownloadState.PICKING
@@ -175,9 +202,7 @@ internal class DocumentDownloadModel(
                     committed = true
                     checkNotNull(SavedDownloadActions.read(resolver, uri, receipt.bytes))
                 }
-                source.close(); staged = null
-                saved = finished
-                state = DocumentDownloadState.SAVED
+                finishSave(finished)
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (_: Exception) { recoverableFailure = true }
             finally {
@@ -194,11 +219,35 @@ internal class DocumentDownloadModel(
             }
         }
     }
+    private suspend fun finishSave(finished: SavedDownloadActions) {
+        // Detach once before crossing dispatchers; close and cancellation cannot own the same file.
+        val completed = staged
+        staged = null
+        if (completed != null) withContext(NonCancellable + Dispatchers.IO) { releaseOwned(completed) }
+        if (state == DocumentDownloadState.COPYING) {
+            saved = finished
+            state = DocumentDownloadState.SAVED
+        }
+    }
+
     fun cancel() {
         state = DocumentDownloadState.EXPIRED
         saved = null
-        job?.cancel(); staged?.close(); staged = null
+        job?.cancel(); releaseCurrent()
         plan?.discard()
+    }
+    private fun releaseCurrent() {
+        val owned = staged
+        staged = null
+        owned?.let(::releaseOwned)
+    }
+    private fun releaseOwned(source: StagedDocument) {
+        val owner = plan
+        if (owner != null && source === owner.inline) owner.discard() else release(source)
     }
     override fun onCleared() { cancel() }
 }
+
+private suspend fun fetchDownload(
+    plan: DocumentDownloadPlan, directory: File, progress: (Long) -> Unit,
+): StagedDocument = DocumentDownloadTransport().fetch(plan, directory, progress)
