@@ -16,6 +16,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -36,18 +38,43 @@ import dev.junta.firmamobile.R
 import dev.junta.firmamobile.browser.PublicBrowserAddress
 import java.net.URI
 
-/** Transient user input: neither revealing the host nor expanding details grants any permission. */
+// Above the parser's 8,192-character limit: preserve accepted URLs without saving unbounded pastes in Activity state.
+private const val SAVED_DRAFT_LIMIT = 16 * 1024
+
+private val publicDraftSaver = Saver<String, String>(
+    save = { publicWebSavedDraft(it) },
+    restore = { it },
+)
+
+internal fun publicWebSavedDraft(raw: String): String = when {
+    raw.length <= SAVED_DRAFT_LIMIT -> raw
+    raw.isBlank() -> ""
+    else -> {
+        val end = SAVED_DRAFT_LIMIT - 1
+        raw.take(if (raw[end - 1].isHighSurrogate()) end - 1 else end) + "…"
+    }
+}
+
+/** Restore only the text, never an authorization or pending navigation. Recompute admission and error on restore. */
 @Composable
 internal fun PublicWebOpenDialog(onOpen: (URI) -> Unit, onDismiss: () -> Unit) {
-    var address by remember { mutableStateOf("") }
+    var address by rememberSaveable(stateSaver = publicDraftSaver) { mutableStateOf("") }
     val submittedAddress = address
     val admitted = remember(submittedAddress) { PublicBrowserAddress.parseUserInput(submittedAddress) }
     val rejected = submittedAddress.isNotBlank() && admitted == null
     val decision = rememberDialogDecision()
-    val dismiss = { decision.deliver(onDismiss) }
+    val dismiss = {
+        decision.deliver {
+            address = ""
+            onDismiss()
+        }
+    }
     val submit: () -> Unit = {
         currentPublicAddress(decision.open, address, submittedAddress, admitted)?.let { uri ->
-            decision.deliver { onOpen(uri) }
+            decision.deliver {
+                address = ""
+                onOpen(uri)
+            }
         }
     }
     AccessibleConsentDialog(
