@@ -87,12 +87,13 @@ class Wave30HttpAuthRetryOfflineE2eInstrumentedTest {
         ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
             val fixture = Fixture()
             try {
-                awaitCookieCleanup(scenario)
                 scenario.onActivity { activity ->
                     assertEquals(scale, activity.resources.configuration.fontScale, 0f)
                     assertEquals(320, activity.resources.configuration.screenWidthDp)
                     fixture.attach(activity)
                 }
+                // WebView registration may start persisted cookie recovery; wait before the first loadUrl.
+                awaitCookieCleanup(scenario)
                 waitUntil("Attached and focused WebView") {
                     var ready = false
                     scenario.onActivity {
