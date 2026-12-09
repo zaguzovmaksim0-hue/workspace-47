@@ -193,8 +193,9 @@ internal fun BrowserLayout(
     var confirmDeleteAllData by remember { mutableStateOf(false) }
 
     val cookieMenu = rememberCookieCompatibilityMenu(cookieCompatibility, cookieNavigationEpoch) {
-        cookieConsentAllowed() && siteInfoWithCertificate == null && !confirmClearCurrentSite &&
-            !confirmClearSession && !confirmDeleteAllData
+        cookieConsentAllowed() && !browserLayoutDialogOpen(
+            siteInfoWithCertificate, confirmClearCurrentSite, confirmClearSession, confirmDeleteAllData,
+        )
     }
 
     Scaffold(
@@ -262,14 +263,9 @@ internal fun BrowserLayout(
     }
 
     siteInfoWithCertificate?.let { includeCertificate ->
-        val summary = if (includeCertificate || compact) {
-            val status = if (certificateAvailable) {
-                stringResource(R.string.browser_certificate_status, certificateDisplayNameText(certificateOwner))
-            } else {
-                stringResource(R.string.browser_no_unlocked_certificate)
-            }
-            "$trustLabel\n$status"
-        } else trustLabel
+        val summary = browserLayoutTrustSummary(
+            includeCertificate || compact, certificateAvailable, certificateOwner, trustLabel,
+        )
         BrowserSiteInformationDialog(
             profileName = profileName,
             host = BrowserAddressPresentation.exactHostOf(currentUrl).orEmpty(),
@@ -384,3 +380,26 @@ private fun viewportToolbar(
         }
     }
 }
+
+@Composable
+private fun browserLayoutTrustSummary(
+    includeCertificate: Boolean,
+    certificateAvailable: Boolean,
+    certificateOwner: String,
+    trustLabel: String,
+): String {
+    if (!includeCertificate) return trustLabel
+    val status = if (certificateAvailable) {
+        stringResource(R.string.browser_certificate_status, certificateDisplayNameText(certificateOwner))
+    } else {
+        stringResource(R.string.browser_no_unlocked_certificate)
+    }
+    return "$trustLabel\n$status"
+}
+
+private fun browserLayoutDialogOpen(
+    siteInfoWithCertificate: Boolean?,
+    confirmClearCurrentSite: Boolean,
+    confirmClearSession: Boolean,
+    confirmDeleteAllData: Boolean,
+): Boolean = siteInfoWithCertificate != null || confirmClearCurrentSite || confirmClearSession || confirmDeleteAllData
