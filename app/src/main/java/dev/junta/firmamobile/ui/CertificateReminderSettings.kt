@@ -68,7 +68,7 @@ internal fun certificateReminderSettings() {
 @Composable
 internal fun certificateReminderSettings(settings: ReminderSettingsState, onOpenSettings: () -> Unit) {
     val scope = rememberCoroutineScope()
-    var visible by remember { mutableStateOf(false) }
+    var visible by rememberSaveable { mutableStateOf(false) }
     var permissionRequested by rememberSaveable { mutableStateOf(false) }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (permissionRequested) {

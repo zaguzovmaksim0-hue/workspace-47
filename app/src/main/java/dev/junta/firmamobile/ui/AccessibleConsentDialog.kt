@@ -28,6 +28,7 @@ import androidx.compose.ui.window.DialogProperties
 
 private const val LARGE_CONSENT_FONT_SCALE = 1.5f
 private const val NARROW_CONSENT_WIDTH_DP = 360
+private const val SHORT_CONSENT_HEIGHT_DP = 480
 
 @Composable
 internal fun compactConsentLayout(): Boolean =
@@ -83,6 +84,8 @@ internal fun AccessibleConsentDialog(
     bodyModifier: Modifier = Modifier,
 ) {
     val compact = compactConsentLayout()
+    // Short wide windows need scrolling review content, not taller stacked actions.
+    val scrollHeading = compact || LocalConfiguration.current.screenHeightDp <= SHORT_CONSENT_HEIGHT_DP
     val headingContent: @Composable () -> Unit = {
         Box(Modifier.semantics { heading() }) { title() }
     }
@@ -93,15 +96,15 @@ internal fun AccessibleConsentDialog(
         shape = shape,
         containerColor = containerColor,
         tonalElevation = tonalElevation,
-        icon = if (compact) null else icon,
-        title = if (compact) null else headingContent,
+        icon = if (scrollHeading) null else icon,
+        title = if (scrollHeading) null else headingContent,
         text = {
             Column(
                 (if (compact) Modifier.fillMaxWidth() else bodyModifier)
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                if (compact) {
+                if (scrollHeading) {
                     icon?.let { Box(Modifier.align(Alignment.CenterHorizontally)) { it() } }
                     ProvideTextStyle(MaterialTheme.typography.headlineSmall) { headingContent() }
                 }

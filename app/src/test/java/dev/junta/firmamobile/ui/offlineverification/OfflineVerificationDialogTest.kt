@@ -5,8 +5,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -44,11 +46,14 @@ class OfflineVerificationDialogTest {
         val source = SyntheticOfflineDocument(OfflineCmsFixtures.signed(byteArrayOf(3), listOf(signer)))
         showDialog(source)
         rule.onNodeWithTag("offline-verification-verify").assertIsNotEnabled()
+        assertOneClose()
         rule.onNodeWithTag("offline-verification-pick-cms").performScrollTo().performClick()
         rule.runOnIdle { assertEquals(0, source.opens) }
         rule.onNodeWithTag("offline-verification-result").assertDoesNotExist()
+        assertOneClose()
         rule.onNodeWithTag("offline-verification-verify").assertIsEnabled().performClick()
         awaitOutcome(OfflineVerificationOutcome.VERIFIED)
+        assertOneClose()
         rule.onNodeWithText(text(R.string.signature_verification_scope)).assertExists()
         rule.onNodeWithText(text(R.string.offline_verification_verified)).performScrollTo().assertExists()
         rule.onNodeWithText("Firmas con integridad comprobada: 1").assertExists()
@@ -69,6 +74,7 @@ class OfflineVerificationDialogTest {
         rule.onNodeWithTag("offline-verification-pick-cms").performScrollTo().performClick()
         rule.onNodeWithTag("offline-verification-verify").performClick()
         awaitOutcome(OfflineVerificationOutcome.DETACHED_CONTENT_REQUIRED)
+        assertOneClose()
         rule.onNodeWithText(text(R.string.offline_verification_detached_required)).performScrollTo().assertExists()
         rule.onNodeWithTag("offline-verification-pick-original").performScrollTo().performClick()
         rule.onNodeWithTag("offline-verification-result").assertDoesNotExist()
@@ -153,6 +159,11 @@ class OfflineVerificationDialogTest {
         }
         rule.onNodeWithText(text(R.string.signature_verification_unsigned_changes)).performScrollTo().assertExists()
         first.fill(0); second.fill(0)
+    }
+
+    private fun assertOneClose() {
+        rule.onAllNodesWithTag("offline-verification-close", useUnmergedTree = true).assertCountEquals(1)
+        rule.onNodeWithTag("offline-verification-close").assertIsEnabled()
     }
 
     private fun showDialog(cms: OfflineDocumentSource, original: OfflineDocumentSource? = null) {

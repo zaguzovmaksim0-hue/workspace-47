@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave31_tls_recovery_error">A secure connection could not be established. Check the official portal address and the date and time on your device. Try again later. If you were submitting a form, check the receipt or the status of your submission before sending it again.</string>
+</resources>

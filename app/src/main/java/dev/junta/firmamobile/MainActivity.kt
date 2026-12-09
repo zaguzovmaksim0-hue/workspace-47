@@ -140,7 +140,12 @@ class MainActivity : ComponentActivity() {
                 checkUriPermission(uri, android.os.Process.myPid(), android.os.Process.myUid(),
                     Intent.FLAG_GRANT_READ_URI_PERMISSION) == PackageManager.PERMISSION_GRANTED
             },
-            launch = { intent -> withBrowserExternalReturn(onToken = { browserFileReturnToken = it }) { browserFilePicker.launch(intent) } },
+            launch = { intent ->
+                withBrowserExternalReturn(onToken = { browserFileReturnToken = it }) {
+                    browserFilePicker.launch(intent)
+                }
+            },
+            permissionDispatcher = Dispatchers.IO,
         )
     }
 
@@ -178,7 +183,7 @@ class MainActivity : ComponentActivity() {
     private val activityPortalBusy: () -> Boolean = {
         signing?.hasOwner() == true || pendingExternalApp != null || pendingExternalHandoff != null ||
             certificatePanelVisible || certificateReturnToken != null || documentDownloadReturnToken != null ||
-            browserFileReturnToken != null || nativeSaveLedger.busy
+            browserFileReturnToken != null || browserFileChooser.pickerBusy || nativeSaveLedger.busy
     }
     private var startupJob: kotlinx.coroutines.Job? = null
     private lateinit var catalogRepository: PortalCatalogRepository

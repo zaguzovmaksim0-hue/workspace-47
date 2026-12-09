@@ -40,6 +40,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -244,7 +245,10 @@ private fun CatalogFavoriteStar(
         style = style,
         shape = CircleShape,
         faceModifier = Modifier.size(width = 38.dp, height = 41.dp),
-        modifier = modifier.semantics { contentDescription = label },
+        modifier = modifier.semantics {
+            contentDescription = label
+            selected = isFavorite
+        },
     ) {
         Icon(
             painter = painterResource(if (isFavorite) R.drawable.ic_ui_star else R.drawable.ic_ui_star_outline),

@@ -36,6 +36,47 @@ internal object CatalogTaskAliases {
                 phrases = "notificacions|jakinarazpenak|expedients|espedienteak",
             ),
         )
+        // Everyday procedure vocabulary in es, en, ca, eu and gl (in that order).
+        addAll(
+            tasks(
+                "age-sepe-sede-directa",
+                phrases = "prestación por desempleo|solicitar el paro|" +
+                    "unemployment benefit|unemployment benefits|" +
+                    "prestació per desocupació|subsidi d'atur|" +
+                    "langabezia prestazioa|langabezia-sorospena|" +
+                    "prestación por desemprego|subsidio por desemprego",
+            ),
+        )
+        addAll(
+            tasks(
+                "tgss-importass",
+                phrases = "informe de vida laboral|bases de cotización|" +
+                    "employment history|contribution record|" +
+                    "cotitzacions|bases de cotització|" +
+                    "lan-bizitza|kotizazio-oinarriak|" +
+                    "informe da vida laboral|cotizacións",
+            ),
+        )
+        addAll(
+            tasks(
+                "aeat-sede",
+                phrases = "datos censales|mis datos censales|" +
+                    "census data|tax census|" +
+                    "les meves dades censals|cens tributari|" +
+                    "errolda datuak|zerga errolda|" +
+                    "os meus datos censuais|censo tributario",
+            ),
+        )
+        addAll(
+            tasks(
+                "age-mi-carpeta-ciudadana",
+                phrases = "notificaciones oficiales|mis expedientes|" +
+                    "official notifications|my administrative files|" +
+                    "notificacions oficials|els meus expedients|" +
+                    "jakinarazpen ofizialak|nire espedienteak|" +
+                    "notificacións oficiais|os meus expedientes",
+            ),
+        )
         addAll(
             tasks(
                 "age-muface-sede",

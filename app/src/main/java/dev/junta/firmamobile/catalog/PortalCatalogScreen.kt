@@ -56,16 +56,22 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -394,6 +400,8 @@ private fun locationDialogDismissButton(
 private val CatalogShape = RoundedCornerShape(16.dp)
 
 private val SearchShape = RoundedCornerShape(18.dp)
+private const val COMPACT_SEARCH_WIDTH_DP = 360
+private const val COMPACT_SEARCH_FONT_SCALE = 1.5f
 
 @Composable
 private fun PortalCatalogSection.localizedTitle(): String = when (kind) {
@@ -822,6 +830,9 @@ private fun CatalogSearchAddressField(
     val context = LocalContext.current
     val addressInput = address.input
     val canOpenAddress = actions.onOpenPublicWeb != null
+    val compact = LocalConfiguration.current.screenWidthDp <= COMPACT_SEARCH_WIDTH_DP ||
+        LocalDensity.current.fontScale >= COMPACT_SEARCH_FONT_SCALE
+    val onPaste = { address.paste(readCatalogClipboardText(context)) }
 
     fun openTypedAddress() {
         if (actions.onOpenPublicWeb == null) return
@@ -835,15 +846,36 @@ private fun CatalogSearchAddressField(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        if (compact) {
+            val hint = stringResource(R.string.catalog_search_or_address)
+            val example = stringResource(R.string.wave12_catalog_address_example, CatalogAddressInput.EXAMPLE_HOST)
+            Text(
+                AnnotatedString("$hint\n$example"),
+                modifier = Modifier.fillMaxWidth().testTag("catalog-address-hint"),
+                style = MaterialTheme.typography.bodyMedium,
+                color = JuntaInk,
+            )
+        }
         CatalogSearchTextField(
             addressInput = addressInput,
+            compact = compact,
             canOpenAddress = canOpenAddress,
-            onSearchTextChange = address::edit,
-            onPaste = { address.paste(readCatalogClipboardText(context)) },
-            onClear = address::clear,
-            onOpenAddress = ::openTypedAddress,
-            onHideKeyboard = actions.onHideKeyboard,
+            actions = CatalogSearchTextActions(
+                onSearchTextChange = address::edit,
+                onPaste = onPaste,
+                onClear = address::clear,
+                onOpenAddress = ::openTypedAddress,
+                onHideKeyboard = actions.onHideKeyboard,
+            ),
         )
+        if (compact && addressInput.text.isEmpty()) {
+            OutlinedButton(
+                onClick = onPaste,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("catalog-address-paste"),
+            ) {
+                Text(AnnotatedString(stringResource(R.string.catalog_address_paste)))
+            }
+        }
         val addressIntent = looksLikeCatalogAddress(addressInput.text)
         val canShowOpenButton = !address.suppressAddressOpening &&
             addressInput.canSubmit &&
@@ -854,22 +886,125 @@ private fun CatalogSearchAddressField(
     }
 }
 
-@Suppress("LongParameterList", "FunctionNaming", "LongMethod")
+private data class CatalogSearchTextActions(
+    val onSearchTextChange: (String) -> Unit,
+    val onPaste: () -> Unit,
+    val onClear: () -> Unit,
+    val onOpenAddress: () -> Unit,
+    val onHideKeyboard: () -> Unit,
+)
+
+@Suppress("FunctionNaming")
 @Composable
 private fun CatalogSearchTextField(
     addressInput: CatalogAddressInput,
+    compact: Boolean,
     canOpenAddress: Boolean,
-    onSearchTextChange: (String) -> Unit,
-    onPaste: () -> Unit,
-    onClear: () -> Unit,
-    onOpenAddress: () -> Unit,
-    onHideKeyboard: () -> Unit,
+    actions: CatalogSearchTextActions,
 ) {
     val isAddress = addressInput.destination != null || looksLikeCatalogAddress(addressInput.text)
     val isError = addressInput.error != null
     val errorMessage = addressInput.error?.let { stringResource(it.messageRes) }
+    val searchHint = stringResource(R.string.catalog_search_or_address)
     val interaction = remember { MutableInteractionSource() }
-    val colors = OutlinedTextFieldDefaults.colors(
+    BasicTextField(
+        value = addressInput.text,
+        onValueChange = actions.onSearchTextChange,
+        modifier = Modifier
+            .fillMaxWidth()
+            .semantics {
+                if (compact) contentDescription = searchHint
+                if (errorMessage != null) error(errorMessage)
+            }
+            .testTag("public-web-address"),
+        textStyle = MaterialTheme.typography.bodyLarge.copy(color = JuntaInk),
+        cursorBrush = SolidColor(if (isError) MaterialTheme.colorScheme.error else Firma.accent),
+        keyboardOptions = KeyboardOptions(
+            capitalization = KeyboardCapitalization.None,
+            autoCorrectEnabled = false,
+            keyboardType = KeyboardType.Uri,
+            imeAction = if (isAddress && canOpenAddress) ImeAction.Go else ImeAction.Done,
+        ),
+        keyboardActions = KeyboardActions(
+            onGo = { actions.onOpenAddress() },
+            onDone = { actions.onHideKeyboard() },
+        ),
+        singleLine = true,
+        interactionSource = interaction,
+        decorationBox = { innerTextField ->
+            CatalogSearchDecoration.Content(addressInput, compact, actions, interaction, innerTextField)
+        },
+    )
+}
+
+private object CatalogSearchDecoration {
+    @Suppress("FunctionNaming")
+    @Composable
+    fun Content(
+        addressInput: CatalogAddressInput,
+        compact: Boolean,
+        actions: CatalogSearchTextActions,
+        interaction: MutableInteractionSource,
+        innerTextField: @Composable () -> Unit,
+    ) {
+        val isError = addressInput.error != null
+        val colors = colors()
+        OutlinedTextFieldDefaults.DecorationBox(
+            value = addressInput.text,
+            innerTextField = innerTextField,
+            enabled = true,
+            singleLine = true,
+            visualTransformation = VisualTransformation.None,
+            interactionSource = interaction,
+            isError = isError,
+            placeholder = if (compact) null else ({
+                Column {
+                    Text(
+                        stringResource(R.string.catalog_search_or_address),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        stringResource(R.string.wave12_catalog_address_example, CatalogAddressInput.EXAMPLE_HOST),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+            }),
+            leadingIcon = if (compact) null else ({
+                Icon(
+                    painter = painterResource(R.drawable.ic_ui_search),
+                    contentDescription = null,
+                    modifier = Modifier.size(20.dp),
+                )
+            }),
+            trailingIcon = if (compact && addressInput.text.isEmpty() && !isError) null else ({
+                CatalogSearchFieldActions(
+                    addressInput.text,
+                    addressInput.error,
+                    actions.onPaste.takeUnless { compact },
+                    actions.onClear,
+                )
+            }),
+            supportingText = addressInput.error?.let { error -> { CatalogAddressErrorText(error) } },
+            colors = colors,
+            contentPadding = OutlinedTextFieldDefaults.contentPadding(top = 13.dp, bottom = 13.dp),
+            container = {
+                Box(modifier = Modifier.fillMaxSize().firmaBodyRecess(SearchShape, depth = 3.dp))
+                OutlinedTextFieldDefaults.Container(
+                    enabled = true,
+                    isError = isError,
+                    interactionSource = interaction,
+                    colors = colors,
+                    shape = SearchShape,
+                    focusedBorderThickness = 2.dp,
+                    unfocusedBorderThickness = 1.dp,
+                )
+            },
+        )
+    }
+
+    @Composable
+    private fun colors() = OutlinedTextFieldDefaults.colors(
         focusedTextColor = JuntaInk,
         unfocusedTextColor = JuntaInk,
         errorTextColor = JuntaInk,
@@ -888,75 +1023,6 @@ private fun CatalogSearchTextField(
         unfocusedPlaceholderColor = JuntaMutedInk,
         errorPlaceholderColor = JuntaMutedInk,
     )
-    BasicTextField(
-        value = addressInput.text,
-        onValueChange = onSearchTextChange,
-        modifier = Modifier
-            .fillMaxWidth()
-            .semantics { if (errorMessage != null) error(errorMessage) }
-            .testTag("public-web-address"),
-        textStyle = MaterialTheme.typography.bodyLarge.copy(color = JuntaInk),
-        cursorBrush = SolidColor(if (isError) MaterialTheme.colorScheme.error else Firma.accent),
-        keyboardOptions = KeyboardOptions(
-            capitalization = KeyboardCapitalization.None,
-            autoCorrectEnabled = false,
-            keyboardType = KeyboardType.Uri,
-            imeAction = if (isAddress && canOpenAddress) ImeAction.Go else ImeAction.Done,
-        ),
-        keyboardActions = KeyboardActions(
-            onGo = { onOpenAddress() },
-            onDone = { onHideKeyboard() },
-        ),
-        singleLine = true,
-        interactionSource = interaction,
-        decorationBox = { innerTextField ->
-            OutlinedTextFieldDefaults.DecorationBox(
-                value = addressInput.text,
-                innerTextField = innerTextField,
-                enabled = true,
-                singleLine = true,
-                visualTransformation = VisualTransformation.None,
-                interactionSource = interaction,
-                isError = isError,
-                placeholder = {
-                    Column {
-                        Text(
-                            stringResource(R.string.catalog_search_or_address),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            stringResource(R.string.wave12_catalog_address_example, CatalogAddressInput.EXAMPLE_HOST),
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                    }
-                },
-                leadingIcon = {
-                    Icon(
-                        painter = painterResource(R.drawable.ic_ui_search),
-                        contentDescription = null,
-                        modifier = Modifier.size(20.dp),
-                    )
-                },
-                trailingIcon = { CatalogSearchFieldActions(addressInput.text, addressInput.error, onPaste, onClear) },
-                supportingText = addressInput.error?.let { error -> { CatalogAddressErrorText(error) } },
-                colors = colors,
-                contentPadding = OutlinedTextFieldDefaults.contentPadding(top = 13.dp, bottom = 13.dp),
-                container = {
-                    Box(modifier = Modifier.fillMaxSize().firmaBodyRecess(SearchShape, depth = 3.dp))
-                    OutlinedTextFieldDefaults.Container(
-                        enabled = true,
-                        isError = isError,
-                        interactionSource = interaction,
-                        colors = colors,
-                        shape = SearchShape,
-                        focusedBorderThickness = 2.dp,
-                        unfocusedBorderThickness = 1.dp,
-                    )
-                },
-            )
-        },
-    )
 }
 
 /** Keep paste available for an empty draft, even when an error also needs a clear action. */
@@ -965,14 +1031,14 @@ private fun CatalogSearchTextField(
 private fun CatalogSearchFieldActions(
     searchText: String,
     error: CatalogAddressInput.Error?,
-    onPaste: () -> Unit,
+    onPaste: (() -> Unit)?,
     onClear: () -> Unit,
 ) {
     Row(
         modifier = Modifier.padding(end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (searchText.isEmpty()) {
+        if (searchText.isEmpty() && onPaste != null) {
             FirmaCompactKey(
                 onClick = onPaste,
                 style = FirmaKeyStyle.GRAPHITE,
@@ -1018,8 +1084,8 @@ internal val CatalogAddressInput.Error.messageRes: Int
 private fun CatalogAddressErrorText(error: CatalogAddressInput.Error?) {
     if (error == null) return
     Text(
-        stringResource(error.messageRes),
-        modifier = Modifier.testTag("catalog-address-error"),
+        AnnotatedString(stringResource(error.messageRes)),
+        modifier = Modifier.testTag("catalog-address-error").semantics { liveRegion = LiveRegionMode.Polite },
     )
 }
 

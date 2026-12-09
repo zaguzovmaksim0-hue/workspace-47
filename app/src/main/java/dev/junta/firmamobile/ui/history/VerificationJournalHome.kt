@@ -16,11 +16,14 @@ import java.time.Instant
 internal fun verificationJournalHome(journal: InMemoryOperationJournal) {
     var verificationVisible by remember { mutableStateOf(false) }
     var journalVisible by remember { mutableStateOf(false) }
+    val viewport = JournalViewport.rememberViewport()
     if (verificationVisible) OfflineVerificationDialog(
         onTerminal = { journal.append(OperationKind.VERIFY, it, Instant.now()) },
         onDismiss = { verificationVisible = false },
     )
-    if (journalVisible) verificationJournalDialog(journal, onDismiss = { journalVisible = false })
+    if (journalVisible) {
+        verificationJournalDialog(journal, viewport, onDismiss = { journalVisible = false })
+    }
     OfflineVerificationEntry(onClick = { verificationVisible = true })
     verificationJournalEntry(onClick = { journalVisible = true })
 }

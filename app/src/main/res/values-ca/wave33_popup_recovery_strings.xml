@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave33_popup_depth">Tanca una finestra oberta.</string>
+    <string name="wave33_popup_busy">Espera que acabi l’operació.</string>
+    <string name="wave33_popup_owner">Torna a la finestra activa.</string>
+    <string name="wave33_popup_page">Deixa carregar la pàgina i toca l’enllaç.</string>
+    <string name="wave33_popup_lease">Espera un moment i reobre l’enllaç.</string>
+    <string name="wave33_popup_unknown">Comprova si s’ha obert una altra finestra.</string>
+</resources>

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave33_popup_depth">Pecha unha xanela aberta.</string>
+    <string name="wave33_popup_busy">Agarda a que remate a operación.</string>
+    <string name="wave33_popup_owner">Volve á xanela activa.</string>
+    <string name="wave33_popup_page">Deixa cargar a páxina e toca a ligazón.</string>
+    <string name="wave33_popup_lease">Agarda un pouco e reabre a ligazón.</string>
+    <string name="wave33_popup_unknown">Comproba se se abriu outra xanela.</string>
+</resources>

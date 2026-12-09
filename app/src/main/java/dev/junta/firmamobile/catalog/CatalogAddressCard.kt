@@ -21,7 +21,9 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -124,7 +126,9 @@ private fun AddressGuidance(state: CatalogAddressInput) {
     when {
         error != null -> Text(
             stringResource(error.messageRes),
-            modifier = Modifier.fillMaxWidth().testTag("catalog-address-error"),
+            modifier = Modifier.fillMaxWidth()
+                .testTag("catalog-address-error")
+                .semantics { liveRegion = LiveRegionMode.Polite },
         )
         host != null -> Text(
             stringResource(R.string.catalog_address_destination, host),

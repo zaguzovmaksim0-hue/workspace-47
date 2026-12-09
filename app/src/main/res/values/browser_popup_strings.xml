@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="browser_popup_confirmation_title">¿Abrir una ventana nueva?</string>
-    <string name="browser_popup_confirmation_message">Esta página solicita abrir otra ventana sin una pulsación directa. El destino todavía no está confirmado. Si aceptas, se abrirá una ventana independiente, sin heredar los permisos de esta página. Abrirla no autoriza el uso de tu certificado.</string>
+    <string name="browser_popup_confirmation_message">Esta página quiere abrir otra ventana, aunque no has pulsado para abrirla.\n\nAún no sabemos qué página se abrirá.\n\nLa nueva ventana se abrirá por separado. Los permisos de esta página no se aplican a la nueva. Abrirla no da permiso para usar tu certificado.</string>
     <string name="browser_popup_confirmation_open">Abrir ventana</string>
     <string name="browser_popup_confirmation_cancel">Cancelar</string>
 </resources>

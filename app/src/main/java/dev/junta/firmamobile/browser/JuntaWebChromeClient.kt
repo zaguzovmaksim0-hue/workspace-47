@@ -1,51 +1,53 @@
 package dev.junta.firmamobile.browser
 
-import android.os.Message
+import android.net.Uri
 import android.webkit.GeolocationPermissions
 import android.webkit.JsPromptResult
 import android.webkit.JsResult
 import android.webkit.PermissionRequest
+import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebView
-import dev.junta.firmamobile.ui.showPopupBlockFeedback
-
-internal sealed interface PopupWindowDecision {
-    /** Chromium's handoff is already handled, including a completed null handoff. */
-    data object Handled : PopupWindowDecision
-    data class Blocked(val reason: PopupBlockReason?) : PopupWindowDecision
-}
-
-/** Pass through the existing Boolean listener, preserving a single authoritative create call. */
-internal fun interface PopupWindowRequest : (WebView, Boolean, Boolean, Message) -> Boolean {
-    fun request(view: WebView, dialog: Boolean, gesture: Boolean, message: Message): PopupWindowDecision
-
-    override fun invoke(view: WebView, dialog: Boolean, gesture: Boolean, message: Message): Boolean =
-        request(view, dialog, gesture, message) == PopupWindowDecision.Handled
-}
-
-private fun WebView.mayAnnouncePopupBlock(userGesture: Boolean): Boolean =
-    userGesture && isShown && hasWindowFocus()
 
 class JuntaWebChromeClient(
-    var progressListener: (Int) -> Unit = {},
+    progressListener: (Int) -> Unit = {},
 ) : WebChromeClient() {
-    var fileChooser: ((WebView, android.webkit.ValueCallback<Array<android.net.Uri>>, FileChooserParams) -> Boolean)? = null
+    internal val callbackSlots = ChromeCallbackSlots(progressListener)
+
+    var progressListener: (Int) -> Unit
+        get() = callbackSlots.progressListener
+        set(value) { callbackSlots.progressListener = value }
+    var fileChooser: ((WebView, ValueCallback<Array<Uri>>, FileChooserParams) -> Boolean)?
+        get() = callbackSlots.fileChooser
+        set(value) { callbackSlots.fileChooser = value }
 
     override fun onShowFileChooser(
         webView: WebView,
-        filePathCallback: android.webkit.ValueCallback<Array<android.net.Uri>>,
+        filePathCallback: ValueCallback<Array<Uri>>,
         fileChooserParams: FileChooserParams,
-    ): Boolean = fileChooser?.invoke(webView, filePathCallback, fileChooserParams) ?: false
-
-    override fun onProgressChanged(view: WebView, newProgress: Int) {
-        progressListener(newProgress.coerceIn(0, 100))
+    ): Boolean {
+        if (!acceptsOwnerCallbacks(webView)) return false
+        // Once admitted, the owner is responsible for settling the chooser even if it retires reentrantly.
+        return fileChooser?.invoke(webView, filePathCallback, fileChooserParams) ?: false
     }
 
-    var createWindow: ((WebView, Boolean, Boolean, android.os.Message) -> Boolean)? = null
-    var closeWindow: ((WebView) -> Unit)? = null
-    internal var onPopupBlocked: (WebView, PopupBlockReason?) -> Unit = ::showPopupBlockFeedback
+    override fun onProgressChanged(view: WebView, newProgress: Int) {
+        if (acceptsOwnerCallbacks(view)) progressListener(newProgress.coerceIn(0, 100))
+    }
 
-    override fun onCloseWindow(window: WebView) { closeWindow?.invoke(window) }
+    var createWindow: ((WebView, Boolean, Boolean, android.os.Message) -> Boolean)?
+        get() = callbackSlots.createWindow
+        set(value) { callbackSlots.createWindow = value }
+    var closeWindow: ((WebView) -> Unit)?
+        get() = callbackSlots.closeWindow
+        set(value) { callbackSlots.closeWindow = value }
+    internal var onPopupBlocked: (WebView, PopupBlockReason?) -> Unit
+        get() = callbackSlots.onPopupBlocked
+        set(value) { callbackSlots.onPopupBlocked = value }
+
+    override fun onCloseWindow(window: WebView) {
+        if (acceptsOwnerCallbacks(window)) closeWindow?.invoke(window)
+    }
 
     override fun onCreateWindow(
         view: WebView,
@@ -53,8 +55,9 @@ class JuntaWebChromeClient(
         isUserGesture: Boolean,
         resultMsg: android.os.Message,
     ): Boolean {
+        if (!acceptsOwnerCallbacks(view)) return false
         val decision = when (val handler = createWindow) {
-            null -> return false
+            null -> null
             is PopupWindowRequest -> handler.request(view, isDialog, isUserGesture, resultMsg)
             else -> if (handler(view, isDialog, isUserGesture, resultMsg)) {
                 PopupWindowDecision.Handled
@@ -63,7 +66,9 @@ class JuntaWebChromeClient(
             }
         }
         // Background pages and unprompted scripts must not interrupt another action.
-        if (decision is PopupWindowDecision.Blocked && view.mayAnnouncePopupBlock(isUserGesture)) {
+        if (decision is PopupWindowDecision.Blocked && acceptsOwnerCallbacks(view) &&
+            view.mayAnnouncePopupBlock(isUserGesture)
+        ) {
             val reason = decision.reason ?: PopupBlockReason.MISSING_VALID_OWNER_URL.takeIf {
                 PublicBrowserAddress.parseNavigation(view.url.orEmpty()) == null
             }

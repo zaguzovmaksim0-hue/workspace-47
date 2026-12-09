@@ -70,7 +70,11 @@ class Wave21SiteInfoFeedbackTest {
                     if (success) R.string.wave21_site_info_copied else R.string.wave21_site_info_copy_failed,
                     state.message,
                 )
-                if (random.nextBoolean()) state = state.copy(message = null)
+                val message = context.getString(state.message!!)
+                assertEquals(
+                    if (index == 0) message else "$message (${index + 1})",
+                    state.displayText(message),
+                )
                 for (invalid in listOf("", "https://$host?p=1", "$host/path", "$host#fragment", "user@$host")) {
                     assertFalse(copyPortalHost(context, invalid, "Address"))
                     assertEquals(1, clipboard.primaryClip!!.itemCount)
@@ -119,15 +123,15 @@ class Wave21SiteInfoFeedbackTest {
         rule.mainClock.advanceTimeBy(1800)
         copy.performClick()
         rule.mainClock.advanceTimeBy(1000)
-        feedback.assertTextEquals(copied)
+        feedback.assertTextEquals("$copied (2)")
         copy.assertTextEquals(label)
         assertEquals(bounds, copy.getUnclippedBoundsInRoot())
         assertEquals(closeBounds, close.getUnclippedBoundsInRoot())
         rule.mainClock.advanceTimeBy(1700)
-        feedback.assertTextEquals("")
+        feedback.assertTextEquals("$copied (2)")
         copy.performClick()
         rule.mainClock.advanceTimeBy(100)
-        feedback.assertTextEquals(copied)
+        feedback.assertTextEquals("$copied (3)")
         // Dialog content is a separate Android window. Let the rule synchronize both
         // compositions when changing the host, after the virtual-time assertions.
         rule.mainClock.autoAdvance = true
@@ -142,6 +146,76 @@ class Wave21SiteInfoFeedbackTest {
         rule.waitForIdle()
         rule.onNodeWithTag("browser-site-information").assertDoesNotExist()
         assertEquals("sede.example.es", clipboard.primaryClip!!.getItemAt(0).text.toString())
+        rule.runOnIdle {
+            host.value = "sede.example.es"
+            open.value = true
+        }
+        feedback.assertTextEquals("")
+        copy.performScrollTo().performClick()
+        feedback.assertTextEquals(copied)
+    }
+
+    @Test
+    fun seededDialogTransitionsRetainAndReplaceResultsUntilIdentityOrSessionChanges() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val host = mutableStateOf("sede.example.es")
+        val profile = mutableStateOf("Portal A")
+        val open = mutableStateOf(true)
+        val allowCopy = mutableStateOf(true)
+        rule.setContent {
+            JuntaFirmaTheme {
+                if (open.value) {
+                    BrowserSiteInformationDialog(
+                        profile.value, host.value, "Current site",
+                        copyHost = { ctx, address, label ->
+                            allowCopy.value && copyPortalHost(ctx, address, label)
+                        },
+                    ) { open.value = false }
+                }
+            }
+        }
+        val copy = rule.onNodeWithTag(COPY)
+        val close = rule.onNodeWithTag(CLOSE)
+        val feedback = rule.onNodeWithTag(FEEDBACK)
+        val polite = SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite)
+        val copied = context.getString(R.string.wave21_site_info_copied)
+        val failed = context.getString(R.string.wave21_site_info_copy_failed)
+        var expected = ""
+        var attempts = 0
+        val random = Random(3205)
+        // Guaranteed edge sequence, followed by reproducible mixed transitions.
+        val events = listOf(0, 0, 2, 1, 1, 2, 3, 0, 4, 1, 5, 0) +
+            List(24) { random.nextInt(6) }
+        events.forEachIndexed { index, event ->
+            when (event) {
+                0, 1 -> {
+                    rule.runOnIdle { allowCopy.value = event == 0 }
+                    copy.performScrollTo().performClick()
+                    attempts++
+                    val message = if (event == 0) copied else failed
+                    expected = if (attempts == 1) message else "$message ($attempts)"
+                }
+                2 -> rule.mainClock.advanceTimeBy(3_001)
+                3 -> {
+                    rule.runOnIdle { host.value = "portal$index.example.es" }
+                    attempts = 0
+                    expected = ""
+                }
+                4 -> {
+                    close.performClick()
+                    feedback.assertDoesNotExist()
+                    rule.runOnIdle { open.value = true }
+                    attempts = 0
+                    expected = ""
+                }
+                5 -> {
+                    rule.runOnIdle { profile.value = "Portal $index" }
+                    attempts = 0
+                    expected = ""
+                }
+            }
+            feedback.assertTextEquals(expected).assert(polite)
+        }
     }
 
     private companion object {

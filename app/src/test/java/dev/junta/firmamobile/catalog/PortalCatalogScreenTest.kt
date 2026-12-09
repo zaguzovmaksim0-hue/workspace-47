@@ -617,6 +617,8 @@ class PortalCatalogScreenTest {
 
         val label = org.robolectric.RuntimeEnvironment.getApplication()
             .getString(dev.junta.firmamobile.R.string.catalog_favorite_add_description, portal.displayName)
+        rule.onNode(hasScrollToIndexAction())
+            .performScrollToNode(hasTestTag("catalog-favorite-${portal.portalId.value}"))
         rule.onAllNodesWithTag("catalog-favorite-${portal.portalId.value}").assertCountEquals(1)
         val verifiedCount = if (portal.supportStatus == PortalSupportStatus.VERIFIED_E2E &&
             portal.lastVerifiedOn != null) 1 else 0

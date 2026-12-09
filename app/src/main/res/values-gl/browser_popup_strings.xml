@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="browser_popup_confirmation_title">Abrir unha ventá nova?</string>
-    <string name="browser_popup_confirmation_message">Esta páxina solicita abrir outra ventá sen unha pulsación directa. O destino aínda non está confirmado. Se aceptas, abrirase unha ventá independente, sen herdar os permisos desta páxina. Abrila non autoriza o uso do teu certificado.</string>
+    <string name="browser_popup_confirmation_message">Esta páxina quere abrir outra ventá, aínda que non premeches para abrila.\n\nAínda non sabemos que páxina se abrirá.\n\nA nova ventá abrirase por separado. Os permisos desta páxina non se aplican á nova. Abrila non dá permiso para usar o teu certificado.</string>
     <string name="browser_popup_confirmation_open">Abrir ventá</string>
     <string name="browser_popup_confirmation_cancel">Cancelar</string>
 </resources>

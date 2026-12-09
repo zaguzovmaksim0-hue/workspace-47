@@ -2,6 +2,7 @@ package dev.junta.firmamobile.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -14,6 +15,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import dev.junta.firmamobile.R
 import dev.junta.firmamobile.afirma.AfirmaRequest
@@ -29,7 +32,7 @@ internal fun CertificateSelectionConfirmationDialog(
     val confirmArmed = rememberConsentArmed(Unit)
     AccessibleConsentDialog(
         onDismissRequest = onCancel,
-        title = { Text(stringResource(R.string.certificate_selection_title)) },
+        title = { Text(AnnotatedString(stringResource(R.string.certificate_selection_title))) },
         text = {
             FilterObscuredTouches()
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -40,12 +43,21 @@ internal fun CertificateSelectionConfirmationDialog(
             }
         },
         confirmButton = {
-            Button(onClick = onContinue, enabled = confirmArmed, modifier = consentActionModifier()) {
-                Text(stringResource(R.string.certificate_selection_confirm))
+            Button(
+                onClick = onContinue,
+                enabled = confirmArmed,
+                modifier = consentActionModifier(Modifier.testTag("certificate-selection-confirm")),
+            ) {
+                ConsentActionLabel(AnnotatedString(stringResource(R.string.certificate_selection_confirm)))
             }
         },
         dismissButton = {
-            TextButton(onClick = onCancel, modifier = consentActionModifier()) { Text(stringResource(R.string.cancel)) }
+            TextButton(
+                onClick = onCancel,
+                modifier = consentActionModifier(Modifier.testTag("certificate-selection-cancel")),
+            ) {
+                ConsentActionLabel(AnnotatedString(stringResource(R.string.cancel)))
+            }
         },
     )
 }
@@ -81,7 +93,7 @@ internal fun ClientAuthConfirmationDialog(
     AccessibleConsentDialog(
         onDismissRequest = actions.onCancel,
         modifier = Modifier.testTag("client-auth-confirmation"),
-        title = { Text(stringResource(R.string.interactive_tls_title)) },
+        title = { Text(AnnotatedString(stringResource(R.string.interactive_tls_title))) },
         text = {
             FilterObscuredTouches()
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -97,15 +109,18 @@ internal fun ClientAuthConfirmationDialog(
         },
         confirmButton = {
             if (certificate.fingerprint == null) {
-                Button(onClick = actions.onUnlock, modifier = consentActionModifier()) {
-                    Text(stringResource(R.string.interactive_tls_unlock))
+                Button(
+                    onClick = actions.onUnlock,
+                    modifier = consentActionModifier(Modifier.testTag("client-auth-confirmation-unlock")),
+                ) {
+                    ConsentActionLabel(AnnotatedString(stringResource(R.string.interactive_tls_unlock)))
                 }
             } else Button(
                 onClick = actions.onContinue,
                 enabled = confirmArmed,
                 modifier = consentActionModifier(Modifier.testTag("client-auth-confirmation-continue")),
             ) {
-                Text(stringResource(R.string.continue_to_portal))
+                ConsentActionLabel(AnnotatedString(stringResource(R.string.continue_to_portal)))
             }
         },
         dismissButton = {
@@ -113,9 +128,20 @@ internal fun ClientAuthConfirmationDialog(
                 onClick = actions.onCancel,
                 modifier = consentActionModifier(Modifier.testTag("client-auth-confirmation-cancel")),
             ) {
-                Text(stringResource(R.string.cancel))
+                ConsentActionLabel(AnnotatedString(stringResource(R.string.cancel)))
             }
         },
+    )
+}
+
+// Match the shared consent layout, using the annotated paragraph path on API 36.
+@Composable
+private fun ConsentActionLabel(text: AnnotatedString) {
+    Text(
+        text = text,
+        modifier = if (compactConsentLayout()) Modifier.fillMaxWidth() else Modifier,
+        textAlign = TextAlign.Center,
+        softWrap = true,
     )
 }
 

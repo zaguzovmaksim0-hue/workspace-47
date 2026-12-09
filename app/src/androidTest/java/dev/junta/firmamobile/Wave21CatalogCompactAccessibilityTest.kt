@@ -1,6 +1,7 @@
 package dev.junta.firmamobile
 
 import android.content.res.Configuration
+import android.os.ParcelFileDescriptor
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Column
@@ -12,14 +13,19 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertContentDescriptionEquals
+import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertWidthIsAtLeast
+import androidx.compose.ui.test.assertWidthIsEqualTo
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -33,6 +39,7 @@ import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SdkSuppress
+import androidx.test.platform.app.InstrumentationRegistry
 import dev.junta.firmamobile.catalog.CatalogEmptyActions
 import dev.junta.firmamobile.catalog.CatalogFilterEmptyNotice
 import dev.junta.firmamobile.catalog.CatalogPortalCard
@@ -51,6 +58,7 @@ import dev.junta.firmamobile.catalog.PublicCatalogStatus
 import dev.junta.firmamobile.ui.theme.JuntaFirmaTheme
 import java.net.URI
 import java.time.LocalDate
+import kotlin.random.Random
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -130,6 +138,125 @@ class Wave21CatalogCompactAccessibilityTest {
             }
         }
     }
+
+    @Test
+    fun favoriteSelectionTransitionsAt320DpAndRealSystemFontScales() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val original = shell("settings get system font_scale").trim()
+        val originalScale = context.resources.configuration.fontScale
+        check(original == "null" || original.toFloatOrNull()?.isFinite() == true)
+        try {
+            for (scale in listOf(1f, 2f)) {
+                shell("settings put system font_scale $scale")
+                assertEquals(scale, shell("settings get system font_scale").trim().toFloat(), 0f)
+                rule.waitUntil(timeoutMillis = 25_000L) {
+                    context.resources.configuration.fontScale == scale
+                }
+                exerciseFavoriteTransitions(scale)
+            }
+        } finally {
+            shell(
+                if (original == "null") "settings delete system font_scale"
+                else "settings put system font_scale $original",
+            )
+            assertEquals(original, shell("settings get system font_scale").trim())
+            rule.waitUntil(timeoutMillis = 25_000L) {
+                context.resources.configuration.fontScale == originalScale
+            }
+        }
+    }
+
+    private fun exerciseFavoriteTransitions(scale: Float) {
+        val random = Random(3002)
+        val concrete = longPortal()
+        val seeded = List(3) { index ->
+            concrete.copy(
+                portalId = PortalId("wave30-seeded-$index"),
+                displayName = "Portal ${random.nextInt(1000, 10000)} ${concrete.displayName}",
+            )
+        }
+        val portals = listOf(concrete) + seeded
+        val favorites = mutableStateOf(emptySet<PortalId>())
+        val toggles = mutableListOf<PortalId>()
+        val opens = mutableListOf<PortalId>()
+        ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
+            val labels = mutableMapOf<PortalId, Pair<String, String>>()
+            scenario.onActivity { activity ->
+                assertEquals(scale, activity.resources.configuration.fontScale, 0f)
+                portals.forEach { portal ->
+                    labels[portal.portalId] = activity.getString(
+                        R.string.catalog_favorite_add_description, portal.displayName,
+                    ) to activity.getString(R.string.catalog_favorite_remove_description, portal.displayName)
+                }
+                activity.setContent {
+                    val config = Configuration(LocalConfiguration.current).apply { screenWidthDp = 320 }
+                    CompositionLocalProvider(LocalConfiguration provides config) {
+                        JuntaFirmaTheme {
+                            Column(
+                                Modifier.width(320.dp).testTag("wave30-catalog-width")
+                                    .verticalScroll(rememberScrollState()),
+                            ) {
+                                portals.forEach { portal ->
+                                    CatalogPortalCard(
+                                        portal = portal,
+                                        isFavorite = portal.portalId in favorites.value,
+                                        onOpen = { opens.add(it.portalId) },
+                                        onToggleFavorite = {
+                                            toggles.add(it.portalId)
+                                            favorites.value = if (it.portalId in favorites.value) {
+                                                favorites.value - it.portalId
+                                            } else {
+                                                favorites.value + it.portalId
+                                            }
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            rule.onNodeWithTag("wave30-catalog-width").assertWidthIsEqualTo(320.dp)
+            val expectedToggles = mutableListOf<PortalId>()
+            for (portal in listOf(concrete) + seeded.shuffled(random)) {
+                val (addLabel, removeLabel) = labels.getValue(portal.portalId)
+                assertFavoriteState(portal, false, addLabel)
+                repeat(if (portal == concrete) 1 else random.nextInt(1, 4)) {
+                    rule.onNodeWithTag("catalog-favorite-${portal.portalId.value}")
+                        .performTouchInput { click() }
+                    expectedToggles.add(portal.portalId)
+                    assertFavoriteState(portal, true, removeLabel)
+                    rule.runOnIdle {
+                        assertEquals(expectedToggles, toggles)
+                        assertEquals(setOf(portal.portalId), favorites.value)
+                        assertTrue(opens.isEmpty())
+                    }
+                    rule.onNodeWithTag("catalog-favorite-${portal.portalId.value}")
+                        .performTouchInput { click() }
+                    expectedToggles.add(portal.portalId)
+                    assertFavoriteState(portal, false, addLabel)
+                    rule.runOnIdle {
+                        assertEquals(expectedToggles, toggles)
+                        assertTrue(favorites.value.isEmpty())
+                        assertTrue(opens.isEmpty())
+                    }
+                }
+            }
+        }
+    }
+
+    private fun assertFavoriteState(portal: PortalCatalogItem, selected: Boolean, label: String) {
+        rule.onNodeWithTag("catalog-favorite-${portal.portalId.value}")
+            .performScrollTo().assertIsDisplayed().assertHasClickAction()
+            .assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp)
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Selected, selected))
+            .assertContentDescriptionEquals(label)
+    }
+
+    private fun shell(command: String): String =
+        ParcelFileDescriptor.AutoCloseInputStream(
+            InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand(command),
+        ).bufferedReader().use { it.readText() }
 
     private fun assertFullText(value: String, minimumLines: Int) {
         val node = rule.onNodeWithText(value, useUnmergedTree = true)

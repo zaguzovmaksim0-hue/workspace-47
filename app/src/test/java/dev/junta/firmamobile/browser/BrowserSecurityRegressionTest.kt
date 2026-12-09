@@ -846,13 +846,20 @@ class BrowserSecurityRegressionTest {
 
     @Test
     fun trustedWebViewExplicitlyDisablesGeolocation() {
-        val source = projectSource(
+        val webViewSource = projectSource(
             "app/src/main/java/dev/junta/firmamobile/browser/TrustedJuntaWebView.kt",
+        )
+        val supportSource = projectSource(
+            "app/src/main/java/dev/junta/firmamobile/browser/TrustedWebViewSupport.kt",
         )
 
         assertTrue(
+            "TrustedJuntaWebView must apply shared trusted browser settings",
+            "settings.configureTrustedBrowserSettings()" in webViewSource,
+        )
+        assertTrue(
             "WebView geolocation must be explicitly disabled in production settings",
-            "setGeolocationEnabled(false)" in source,
+            "setGeolocationEnabled(false)" in supportSource,
         )
     }
 

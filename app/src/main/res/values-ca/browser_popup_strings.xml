@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="browser_popup_confirmation_title">Voleu obrir una finestra nova?</string>
-    <string name="browser_popup_confirmation_message">Aquesta pàgina demana obrir una altra finestra sense una pulsació directa. El destí encara no està confirmat. Si ho accepteu, s’obrirà una finestra independent, sense heretar els permisos d’aquesta pàgina. Obrir-la no autoritza l’ús del vostre certificat.</string>
+    <string name="browser_popup_confirmation_message">Aquesta pàgina vol obrir una altra finestra, tot i que no heu premut per obrir-la.\n\nEncara no sabem quina pàgina s’obrirà.\n\nLa finestra nova s’obrirà per separat. Els permisos d’aquesta pàgina no s’apliquen a la nova. Obrir-la no dona permís per utilitzar el vostre certificat.</string>
     <string name="browser_popup_confirmation_open">Obre la finestra</string>
     <string name="browser_popup_confirmation_cancel">Cancel·la</string>
 </resources>

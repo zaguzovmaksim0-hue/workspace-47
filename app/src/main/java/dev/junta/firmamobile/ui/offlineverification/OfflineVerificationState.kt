@@ -20,6 +20,7 @@ internal data class OfflineVerificationState(
     val outcome: OfflineVerificationOutcome? = null,
     val verifiedSigners: Int = 0,
     val document: OfflineDocumentVerification? = null,
+    val verdictGeneration: Long = 0L,
 ) {
     val canVerify: Boolean get() = cmsSelected && !busy && picking == null
     val hasSelection: Boolean get() = cmsSelected || originalSelected

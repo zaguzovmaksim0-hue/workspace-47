@@ -11,8 +11,12 @@ import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import java.io.IOException
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.retryWhen
 
 enum class CatalogRegionSelectionSource { MANUAL, LOCATION }
 
@@ -43,12 +47,29 @@ val Context.catalogPreferencesDataStore: DataStore<Preferences> by preferencesDa
 class PreferencesCatalogPreferencesStore(
     private val dataStore: DataStore<Preferences>,
 ) : CatalogPreferencesStore {
-    override fun preferences(validPortalIds: Set<PortalId>): Flow<CatalogPreferences> =
-        dataStore.data
-            .catch { error ->
-                if (error is IOException) emit(emptyPreferences()) else throw error
-            }
-            .map { preferences -> preferences.toCatalogPreferences(validPortalIds) }
+    override fun preferences(validPortalIds: Set<PortalId>): Flow<CatalogPreferences> = flow {
+        // Each collector owns its cache and retry schedule; a failed read must never write to disk.
+        var lastKnown = CatalogPreferences()
+        var retryDelay = INITIAL_RETRY_DELAY_MS
+        emitAll(
+            dataStore.data
+                .map { preferences -> preferences.toCatalogPreferences(validPortalIds) }
+                .onEach { preferences ->
+                    lastKnown = preferences
+                    retryDelay = INITIAL_RETRY_DELAY_MS
+                }
+                .retryWhen { error, _ ->
+                    if (error is IOException) {
+                        emit(lastKnown)
+                        delay(retryDelay)
+                        retryDelay = (retryDelay * 2).coerceAtMost(MAX_RETRY_DELAY_MS)
+                        true
+                    } else {
+                        false
+                    }
+                },
+        )
+    }
 
     override suspend fun selectRegion(
         region: PortalRegionCode,
@@ -141,6 +162,8 @@ class PreferencesCatalogPreferencesStore(
     }
 
     private companion object {
+        const val INITIAL_RETRY_DELAY_MS = 250L
+        const val MAX_RETRY_DELAY_MS = 4_000L
         const val RECENT_SEPARATOR = "|"
         const val MAX_RECENT_PORTALS = 8
         const val MAX_FAVORITE_PORTALS = 256

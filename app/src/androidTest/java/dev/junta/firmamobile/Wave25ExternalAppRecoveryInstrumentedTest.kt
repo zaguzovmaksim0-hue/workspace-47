@@ -5,12 +5,16 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
@@ -19,6 +23,8 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.DpRect
+import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SdkSuppress
@@ -141,15 +147,24 @@ class Wave25ExternalAppRecoveryInstrumentedTest {
         for (tag in listOf(OPEN, WEB, CANCEL)) {
             rule.onAllNodesWithTag(tag, useUnmergedTree = true).assertCountEquals(if (tag in tags) 1 else 0)
         }
-        for (tag in tags) {
+        val scrollMatcher = hasAnyAncestor(hasTestTag("external-app-dialog")) and
+            SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange)
+        rule.onAllNodes(scrollMatcher, useUnmergedTree = true).assertCountEquals(1)
+        val scroll = rule.onNode(scrollMatcher, useUnmergedTree = true)
+        // Compare content coordinates rather than requiring every action to fit in the viewport at once.
+        val bounds = tags.map { tag ->
             val node = rule.onNodeWithTag(tag).performScrollTo().assertIsDisplayed()
             if (tag == OPEN && !canOpen) node.assertIsNotEnabled() else node.assertIsEnabled()
-            assertFullBounds(node)
             assertFullText(checkNotNull(labels[tag]))
+            node.performScrollTo().assertIsDisplayed()
+            assertFullBounds(node)
+            val rect = node.getUnclippedBoundsInRoot()
+            assertTrue("Action width: $tag", rect.right - rect.left >= 48.dp)
+            assertTrue("Action height: $tag", rect.bottom - rect.top >= 48.dp)
+            val range = scroll.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange]
+            val offset = rule.density.run { range.value().toDp() }
+            DpRect(rect.left, rect.top + offset, rect.right, rect.bottom + offset)
         }
-        // All actions fit simultaneously, are stacked in priority order and share the available width.
-        val bounds = tags.map { rule.onNodeWithTag(it).getUnclippedBoundsInRoot() }
-        tags.forEach { assertFullBounds(rule.onNodeWithTag(it)) }
         bounds.zipWithNext().forEach { (upper, lower) ->
             assertTrue(upper.bottom <= lower.top)
             assertEquals(upper.left, lower.left)

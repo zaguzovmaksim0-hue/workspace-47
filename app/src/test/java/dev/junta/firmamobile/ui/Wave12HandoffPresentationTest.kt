@@ -1,7 +1,6 @@
 package dev.junta.firmamobile.ui
 
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -75,14 +74,14 @@ class Wave12HandoffPresentationTest {
             }
         }
         val technical = rule.onNodeWithText("es.example.uninstalled", substring = true)
-        technical.assertExists().assertIsNotDisplayed()
+        technical.assertDoesNotExist()
         rule.onNodeWithText("otro.es", substring = true).assertIsDisplayed()
         rule.onNodeWithTag("handoff-details-toggle").performScrollTo().performClick()
         technical.performScrollTo().assertIsDisplayed()
         rule.onNodeWithTag("handoff-details-toggle").performScrollTo().performClick()
-        technical.assertIsNotDisplayed()
+        technical.assertDoesNotExist()
         assertEquals(0, opened)
-        rule.onNodeWithTag("external-app-open").performClick()
+        rule.onNodeWithTag("external-app-open").performScrollTo().performClick()
         assertEquals(1, opened)
     }
 

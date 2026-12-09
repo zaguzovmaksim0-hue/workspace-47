@@ -30,22 +30,25 @@ internal object OfflineVerificationWorker {
             var original: ByteArray? = null
             try {
                 cms = BoundedOfflineDocument.read(cmsSource, OfflineInputKind.CMS) { context.ensureActive() }
+                context.ensureActive()
+                // XML can contain a literal PDF marker in its first 1 KiB.
+                val isXml = OfflineXmlPrefix.matches(cms)
+                val isPdf = !isXml && OfflinePadesVerifier.isPdf(cms)
+                if (isPdf && originalSource != null) {
+                    context.ensureActive()
+                    return@withLock OfflineVerificationCompletion(OfflineVerificationOutcome.INVALID)
+                }
                 original = originalSource?.let { source ->
                     BoundedOfflineDocument.read(source, OfflineInputKind.ORIGINAL) { context.ensureActive() }
                 }
                 context.ensureActive()
-                // XML can contain a literal PDF marker in its first 1 KiB.
-                val result = if (OfflineXmlPrefix.matches(cms)) {
-                    xmlCompletion(cms, original)
-                } else if (OfflinePadesVerifier.isPdf(cms)) {
-                    if (original != null) {
-                        OfflineVerificationCompletion(OfflineVerificationOutcome.INVALID)
-                    } else {
+                val result = when {
+                    isXml -> xmlCompletion(cms, original)
+                    isPdf -> {
                         val pdf = OfflinePadesVerifier.verify(cms)
                         completion(OfflineCmsResult(pdf.status, pdf.verifiedSigners)).copy(document = pdf.document)
                     }
-                } else {
-                    completion(verifyCms(cms, original))
+                    else -> completion(verifyCms(cms, original))
                 }
                 context.ensureActive()
                 result

@@ -59,6 +59,8 @@ class BrowserPageStatusTest {
             BrowserPageStatusState(
                 browserError = BrowserErrorCode.NETWORK_ERROR,
                 clientCertPreferenceState = ClientCertPreferenceBarrierState.FAILED,
+                compatibilityError = true,
+                interactionNotice = "stale upload",
             ),
         )
         val events = mutableListOf<String>()
@@ -66,6 +68,8 @@ class BrowserPageStatusTest {
 
         rule.onNodeWithText("No se pudo preparar una sesión nueva de certificado. Vuelve a iniciar el acceso.")
             .assertIsDisplayed()
+        assertLiveRegion(LiveRegionMode.Assertive)
+        rule.onNodeWithText("stale upload", substring = true).assertDoesNotExist()
         rule.onNodeWithContentDescription("Reintentar").performClick()
         rule.runOnIdle {
             assertEquals(listOf("recover"), events)
@@ -85,7 +89,40 @@ class BrowserPageStatusTest {
             assertEquals(listOf("recover", "recover", "reload"), events)
             state.value = BrowserPageStatusState(browserError = BrowserErrorCode.SSL_ERROR)
         }
-        rule.onNodeWithText("No se pudo cargar el portal de forma segura.").assertIsDisplayed()
+        val tlsMessage = RuntimeEnvironment.getApplication().getString(R.string.wave31_tls_recovery_error)
+        rule.onNodeWithText(tlsMessage).assertIsDisplayed()
+    }
+
+    @Test
+    fun compatibilityNoticeSuppressesPageRetryAndStaleCertificateErrorRecovery() {
+        val recovery = PortalErrorRecoveryPolicy.resolve(
+            null, PortalNetworkCondition.FAILED, "GET", "https://sede.example/",
+        )
+        val state = mutableStateOf(
+            BrowserPageStatusState(
+                compatibilityError = true,
+                browserError = BrowserErrorCode.NETWORK_ERROR,
+                recovery = recovery,
+                retryAllowed = true,
+                dedicatedClientAuth = true,
+                pageLoading = true,
+                slowLoad = true,
+                interactionNotice = "stale upload",
+            ),
+        )
+        val events = mutableListOf<String>()
+        showStatus(state, events)
+        val message = RuntimeEnvironment.getApplication().getString(R.string.browser_compatibility_error)
+        rule.onNodeWithText(message).assertIsDisplayed()
+        assertLiveRegion(LiveRegionMode.Assertive)
+        rule.onNodeWithText("stale upload", substring = true).assertDoesNotExist()
+        rule.onNodeWithContentDescription("Reintentar").assertDoesNotExist()
+        rule.runOnIdle {
+            state.value = state.value.copy(browserError = BrowserErrorCode.CLIENT_CERT_PREFERENCES)
+        }
+        rule.onNodeWithText(message).assertIsDisplayed()
+        rule.onNodeWithContentDescription("Reintentar").assertDoesNotExist()
+        rule.runOnIdle { assertEquals(emptyList<String>(), events) }
     }
 
     @Test
@@ -117,6 +154,36 @@ class BrowserPageStatusTest {
         rule.runOnIdle { state.value = recoveryState(null, "GET", url) }
         rule.onNodeWithContentDescription("Reintentar").performClick()
         rule.runOnIdle { assertEquals(listOf("reload"), events) }
+    }
+
+    @Test
+    fun ordinaryLoadAndSlowNoticeKeepTheirConfirmedGetRetryRules() {
+        val confirmedGet = requireNotNull(
+            PortalErrorRecoveryPolicy.resolve(null, PortalNetworkCondition.FAILED, "GET", "https://sede.example/"),
+        )
+        val post = requireNotNull(
+            PortalErrorRecoveryPolicy.resolve(null, PortalNetworkCondition.FAILED, "POST", null),
+        )
+        val loading = BrowserPageStatusState(pageLoading = true, slowLoad = true, recovery = confirmedGet)
+        val slow = browserPageNoticePresentation(loading, null, "recovery", "slow")
+        assertEquals(
+            BrowserPageNoticePresentation("recovery", LiveRegionMode.Polite, BrowserPageNoticeAction.RETRY_SLOW),
+            slow,
+        )
+        val failure = loading.copy(browserError = BrowserErrorCode.NETWORK_ERROR)
+        val load = browserPageNoticePresentation(failure, "network", "recovery", "slow")
+        assertEquals(
+            BrowserPageNoticePresentation("recovery", LiveRegionMode.Assertive, BrowserPageNoticeAction.RETRY),
+            load,
+        )
+        assertEquals(
+            null,
+            browserPageNoticePresentation(loading.copy(recovery = post), null, "recovery", "slow")?.action,
+        )
+        assertEquals(
+            null,
+            browserPageNoticePresentation(failure.copy(recovery = post), "network", "recovery", "slow")?.action,
+        )
     }
 
     @Test
@@ -201,8 +268,10 @@ class BrowserPageStatusTest {
     fun clearingNoticeKeepsItsPriorityAndLoadingFollowsCurrentPreparation() {
         val state = mutableStateOf(
             BrowserPageStatusState(
-                compatibilityError = true,
                 clientCertPreferenceState = ClientCertPreferenceBarrierState.CLEARING,
+                interactionNotice = "stale upload",
+                pageLoading = true,
+                slowLoad = true,
             ),
         )
         val events = mutableListOf<String>()
@@ -211,6 +280,18 @@ class BrowserPageStatusTest {
         rule.onNodeWithText("Preparando una sesión nueva de certificado…").assertIsDisplayed()
         assertLiveRegion(LiveRegionMode.Polite)
         rule.onNodeWithTag(BROWSER_LOADING_TAG).assertIsDisplayed()
+        rule.onNodeWithContentDescription("Reintentar").assertDoesNotExist()
+
+        rule.onNodeWithText("stale upload", substring = true).assertDoesNotExist()
+        rule.runOnIdle {
+            state.value = state.value.copy(
+                compatibilityError = true,
+                browserError = BrowserErrorCode.NETWORK_ERROR,
+            )
+        }
+        rule.onNodeWithText("Preparando una sesión nueva de certificado…").assertIsDisplayed()
+        assertLiveRegion(LiveRegionMode.Polite)
+        rule.onNodeWithText("stale upload", substring = true).assertDoesNotExist()
         rule.onNodeWithContentDescription("Reintentar").assertDoesNotExist()
 
         rule.runOnIdle { state.value = BrowserPageStatusState(clientAuthPreparing = true) }
@@ -394,11 +475,8 @@ class BrowserPageStatusTest {
 
     @Test
     fun seededNoticePriorityAcrossTerminalAndLoadingStates() {
-        val cases = listOf(
-            BrowserPageStatusState(),
-            BrowserPageStatusState(compatibilityError = true),
-            BrowserPageStatusState(clientCertPreferenceState = ClientCertPreferenceBarrierState.FAILED),
-        ) + BrowserErrorCode.entries.map { BrowserPageStatusState(browserError = it) } +
+        val cases = listOf(BrowserPageStatusState()) +
+            BrowserErrorCode.entries.map { BrowserPageStatusState(browserError = it) } +
             NavigationBlockReason.entries.map { BrowserPageStatusState(blockedReason = it) }
         val recoveries = listOf(
             null,
@@ -407,10 +485,11 @@ class BrowserPageStatusTest {
         )
         val flags = listOf(false, true)
         val interactions = listOf(null, "upload", "primary", "slow", "recovery")
-        val clearingCases = cases
-            .filter { it.clientCertPreferenceState == ClientCertPreferenceBarrierState.IDLE }
-            .map { it.copy(clientCertPreferenceState = ClientCertPreferenceBarrierState.CLEARING) }
-        val matrix = (cases + clearingCases)
+        val matrix = cases
+            .flatMap { base ->
+                ClientCertPreferenceBarrierState.entries.map { base.copy(clientCertPreferenceState = it) }
+            }
+            .flatMap { base -> flags.map { base.copy(compatibilityError = it) } }
             .flatMap { base -> flags.map { base.copy(pageLoading = it) } }
             .flatMap { base -> flags.map { base.copy(slowLoad = it) } }
             .flatMap { base -> flags.map { base.copy(retryAllowed = it) } }
@@ -424,23 +503,26 @@ class BrowserPageStatusTest {
         val error = state.browserError
         val certificateFailed = state.clientCertPreferenceState == ClientCertPreferenceBarrierState.FAILED
         val terminal = state.compatibilityError || state.blockedReason != null || error != null || certificateFailed
-        val slow = state.pageLoading && state.slowLoad && !terminal
+        val idle = state.clientCertPreferenceState == ClientCertPreferenceBarrierState.IDLE
+        val slow = idle && state.pageLoading && state.slowLoad && !terminal
         val confirmedRetry = state.retryAllowed && (state.recovery == null || state.recovery.retryGetUrl != null)
         val recoveryText = if (state.recovery != null) "recovery" else null
         if (state.clientCertPreferenceState == ClientCertPreferenceBarrierState.CLEARING) {
-            assertClearingNoticeCase(state, terminal, recoveryText)
+            assertClearingNoticeCase(state, recoveryText)
             return
         }
         val primary = if (terminal) "primary" else null
-        val expectedPrimary = if (error in listOf(BrowserErrorCode.NETWORK_ERROR, BrowserErrorCode.HTTP_ERROR) &&
-            recoveryText != null
+        val expectedPrimary = if (idle && !state.compatibilityError &&
+            error in listOf(BrowserErrorCode.NETWORK_ERROR, BrowserErrorCode.HTTP_ERROR) && recoveryText != null
         ) recoveryText else primary
         val expectedText = linkedSetOf<String>()
         expectedPrimary?.let { expectedText.add(it) }
         if (slow) expectedText.add(recoveryText ?: "slow")
         if (!terminal) state.interactionNotice?.let { expectedText.add(it) }
         val expectedAction = when {
-            certificateFailed || error == BrowserErrorCode.CLIENT_CERT_PREFERENCES -> BrowserPageNoticeAction.RECOVER
+            certificateFailed -> BrowserPageNoticeAction.RECOVER
+            state.compatibilityError -> null
+            error == BrowserErrorCode.CLIENT_CERT_PREFERENCES -> BrowserPageNoticeAction.RECOVER
             error == BrowserErrorCode.BLANK_DOCUMENT -> BrowserPageNoticeAction.RETRY
             error == BrowserErrorCode.NETWORK_ERROR && state.dedicatedClientAuth -> BrowserPageNoticeAction.RETRY
             error != null && confirmedRetry -> BrowserPageNoticeAction.RETRY
@@ -464,13 +546,10 @@ class BrowserPageStatusTest {
 
     private fun assertClearingNoticeCase(
         state: BrowserPageStatusState,
-        terminal: Boolean,
         recoveryText: String?,
     ) {
-        val expectedMessage = listOfNotNull("clearing", state.interactionNotice.takeUnless { terminal })
-            .distinct().joinToString("\n")
         val actual = browserPageNoticePresentation(state, "clearing", recoveryText, "slow")
-        assertEquals(state.toString(), expectedMessage, actual?.message)
+        assertEquals(state.toString(), "clearing", actual?.message)
         assertEquals(state.toString(), true, actual?.informational)
         assertEquals(state.toString(), LiveRegionMode.Polite, actual?.liveRegionMode)
         assertEquals(state.toString(), null, actual?.action)

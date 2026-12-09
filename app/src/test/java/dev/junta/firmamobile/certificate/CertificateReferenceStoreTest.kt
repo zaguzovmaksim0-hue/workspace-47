@@ -9,8 +9,10 @@ import java.time.Instant
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.After
@@ -130,6 +132,40 @@ class CertificateReferenceStoreTest {
         val failure = runCatching { PreferencesCertificateReferenceStore(dataStore).read() }.exceptionOrNull()
         assertTrue("Foreign URI must fail closed", failure is IllegalArgumentException)
         assertEquals("https://example.invalid/cert.p12", dataStore.data.first()[stringPreferencesKey("uri")])
+    }
+
+    @Test
+    fun concurrentLegacyReadAndAppendKeepOneMigrationIdentityOnRealDataStore() = runTest {
+        scope.cancel()
+        scope = CoroutineScope(SupervisorJob() + UnconfinedTestDispatcher(testScheduler))
+        val dataStore = dataStore(temporaryFolder.newFile("legacy-race.preferences_pb"))
+        dataStore.edit {
+            it[stringPreferencesKey("uri")] = "content://documents/legacy-race"
+            it[stringPreferencesKey("display_name")] = "legacy.p12"
+            it[stringPreferencesKey("mime_type")] = "application/x-pkcs12"
+        }
+        val worker = StandardTestDispatcher(testScheduler)
+        val reader = PreferencesCertificateReferenceStore(dataStore, worker)
+        val writer = PreferencesCertificateReferenceStore(dataStore, worker)
+        val migration = async { reader.readCatalog() }
+        val append = async {
+            writer.add(StoredCertificateReference(
+                Uri.parse("content://documents/added"),
+                "added.p12",
+                "application/x-pkcs12",
+                null,
+                null,
+            ))
+        }
+        val observed = migration.await()
+        val added = append.await()
+        val final = writer.readCatalog()
+        assertEquals(2, final.entries.size)
+        assertEquals(observed.active, final.active)
+        assertEquals(1L, final.active?.revision)
+        assertTrue(added in final.entries)
+        assertTrue(observed.entries.all { it in final.entries })
+        assertEquals(setOf("catalog"), dataStore.data.first().asMap().keys.map { it.name }.toSet())
     }
 
     private fun dataStore(file: File) = PreferenceDataStoreFactory.create(

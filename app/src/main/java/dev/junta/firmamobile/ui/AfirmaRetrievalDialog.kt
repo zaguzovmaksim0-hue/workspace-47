@@ -2,6 +2,7 @@ package dev.junta.firmamobile.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -62,18 +63,26 @@ internal fun AfirmaRetrievalDialog(prompt: AfirmaRetrievalPrompt, onCancel: () -
         text = {
             val scrollState = key(prompt.token, prompt.loading, prompt.problem) { rememberScrollState() }
             Column(Modifier.verticalScroll(scrollState), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                source?.let { Text(stringResource(R.string.wave13_afirma_portal, it.afirmaSite)) }
+                source?.let {
+                    Text(stringResource(R.string.wave13_afirma_portal, it.afirmaSite), Modifier.fillMaxWidth())
+                }
                 RetrievalStatus(prompt.loading, prompt.problem)
                 if (source != null || server != null) RetrievalDetails(prompt.token, prompt.loading, prompt.problem) {
-                    source?.let { Text(stringResource(R.string.afirma_retrieval_source, it.toString())) }
-                    server?.let { Text(stringResource(R.string.afirma_retrieval_server, it.toString())) }
+                    source?.let {
+                        Text(stringResource(R.string.afirma_retrieval_source, it.toString()), Modifier.fillMaxWidth())
+                    }
+                    server?.let {
+                        Text(stringResource(R.string.afirma_retrieval_server, it.toString()), Modifier.fillMaxWidth())
+                    }
                 }
             }
         },
         confirmButton = {
             TextButton(
                 onClick = if (prompt.loading) onCancel else onClose,
-                modifier = Modifier.testTag(if (prompt.loading) "afirma-retrieval-cancel" else "afirma-retrieval-close"),
+                modifier = Modifier.testTag(
+                    if (prompt.loading) "afirma-retrieval-cancel" else "afirma-retrieval-close",
+                ),
             ) { Text(stringResource(if (prompt.loading) R.string.cancel else R.string.native_afirma_close)) }
         },
     )
@@ -90,15 +99,18 @@ internal fun AfirmaTechnicalDetails(token: UUID, content: @Composable () -> Unit
 
 @Composable
 internal fun RetrievalStatus(loading: Boolean, problem: AfirmaRetrievalProblem?) {
+    val label = if (loading) R.string.afirma_retrieval_loading else retrievalProblemLabel(problem)
+    Text(
+        stringResource(label),
+        Modifier.fillMaxWidth().testTag("afirma-retrieval-status").semantics { liveRegion = LiveRegionMode.Polite },
+    )
     if (loading) {
-        Text(
-            stringResource(R.string.afirma_retrieval_loading),
-            Modifier.testTag("afirma-retrieval-status").semantics { liveRegion = LiveRegionMode.Polite },
-        )
         LinearProgressIndicator(modifier = Modifier.testTag("afirma-retrieval-progress"))
     } else {
-        Text(stringResource(retrievalProblemLabel(problem)))
-        Text(stringResource(retrievalNextStep(problem)))
+        Text(
+            stringResource(retrievalNextStep(problem)),
+            Modifier.fillMaxWidth().testTag("afirma-retrieval-next-step"),
+        )
     }
 }
 

@@ -25,6 +25,8 @@ internal fun tryShareLocalSignature(launch: () -> Unit): Boolean = try {
     false
 } catch (_: SecurityException) {
     false
+} catch (_: IllegalArgumentException) {
+    false
 }
 
 internal fun shareLocalSignature(context: Context, destination: LocalSigningDestination): Boolean =

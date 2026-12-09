@@ -14,7 +14,11 @@ import dev.junta.firmamobile.signing.LocalFileSigningState
 import dev.junta.firmamobile.signing.LocalSigningDestination
 import kotlinx.coroutines.CancellationException
 
-private const val LOCAL_SIGNING_NAME_MAX_CHARS = 160
+private const val DESTINATION_NAME_MAX_CHARS = 165
+private const val DESTINATION_NAME_MAX_BYTES = 255
+// Reserve five UTF-16 units and UTF-8 bytes for the .csig suffix added by the picker.
+private const val SOURCE_NAME_MAX_CHARS = DESTINATION_NAME_MAX_CHARS - 5
+private const val SOURCE_NAME_MAX_BYTES = DESTINATION_NAME_MAX_BYTES - 5
 
 internal object LocalSigningOpenDocument : ActivityResultContracts.OpenDocument() {
     override fun createIntent(context: Context, input: Array<String>): Intent =
@@ -28,30 +32,58 @@ internal fun localSigningName(context: Context, uri: Uri, fallback: String): Str
     require(uri.scheme == "content")
     context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
         if (!cursor.moveToFirst()) return@use null
-        sanitizeLocalSigningName(cursor.getString(0))
+        sanitizeDestinationName(cursor.getString(0))
     }
-}.getOrNull() ?: fallback
+}.getOrNull() ?: sanitizeDestinationName(fallback) ?: "unnamed"
 
-private fun sanitizeLocalSigningName(name: String?): String? =
-    name?.take(LOCAL_SIGNING_NAME_MAX_CHARS)?.filter {
-        !it.isISOControl() && Character.getType(it) != Character.FORMAT.toInt()
-    }?.replace('/', '_')?.replace('\\', '_')?.trim()?.ifBlank { null }
+private fun sanitizeDestinationName(name: String?): String? =
+    sanitizeLocalSigningName(name, DESTINATION_NAME_MAX_CHARS, DESTINATION_NAME_MAX_BYTES)
+
+private fun sanitizeLocalSigningName(
+    name: String?,
+    maxChars: Int = SOURCE_NAME_MAX_CHARS,
+    maxBytes: Int = SOURCE_NAME_MAX_BYTES,
+): String? {
+    val raw = name.orEmpty()
+    val result = StringBuilder()
+    var index = 0
+    var bytes = 0
+    while (index < raw.length && result.length < maxChars) {
+        val codePoint = raw.codePointAt(index)
+        index += Character.charCount(codePoint)
+        val type = Character.getType(codePoint)
+        if (!Character.isISOControl(codePoint) && type != Character.FORMAT.toInt() &&
+            type != Character.SURROGATE.toInt()
+        ) {
+            val part =
+                if (codePoint == '/'.code || codePoint == '\\'.code) "_" else String(Character.toChars(codePoint))
+            val partBytes = part.toByteArray(Charsets.UTF_8).size
+            if (result.length + part.length > maxChars ||
+                bytes + partBytes > maxBytes
+            ) break
+            result.append(part)
+            bytes += partBytes
+        }
+    }
+    return result.toString().trimStart().trimEnd { it == '.' || it.isWhitespace() }.ifBlank { null }
+}
 
 internal data class LocalSigningMetadata(val name: String, val size: Long?)
 
 internal fun localSigningMetadata(context: Context, uri: Uri, fallback: String): LocalSigningMetadata {
-    val unknown = LocalSigningMetadata(fallback, null)
+    val safeFallback = sanitizeLocalSigningName(fallback) ?: "unnamed"
+    val unknown = LocalSigningMetadata(safeFallback, null)
     if (uri.scheme != "content") return unknown
     val resolver = context.contentResolver
     return runCatching {
         try {
             resolver.queryLocalSigningMetadata(
-                uri, fallback, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE),
+                uri, safeFallback, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE),
             )
         } catch (_: IllegalArgumentException) {
-            resolver.queryLocalSigningMetadata(uri, fallback, arrayOf(OpenableColumns.DISPLAY_NAME))
+            resolver.queryLocalSigningMetadata(uri, safeFallback, arrayOf(OpenableColumns.DISPLAY_NAME))
         } catch (_: UnsupportedOperationException) {
-            resolver.queryLocalSigningMetadata(uri, fallback, arrayOf(OpenableColumns.DISPLAY_NAME))
+            resolver.queryLocalSigningMetadata(uri, safeFallback, arrayOf(OpenableColumns.DISPLAY_NAME))
         } ?: unknown
     }.getOrElse { error ->
         when (error) {

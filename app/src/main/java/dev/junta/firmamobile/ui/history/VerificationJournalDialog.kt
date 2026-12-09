@@ -25,13 +25,31 @@ import dev.junta.firmamobile.ui.JuntaTone
 
 @Composable
 internal fun verificationJournalDialog(journal: InMemoryOperationJournal, onDismiss: () -> Unit) {
+    verificationJournalDialog(journal, JournalViewport.rememberViewport(), onDismiss)
+}
+
+@Composable
+internal fun verificationJournalDialog(
+    journal: InMemoryOperationJournal,
+    viewport: JournalViewport,
+    onDismiss: () -> Unit,
+) {
     val scope = rememberCoroutineScope()
     val controller = remember(journal, scope) { VerificationJournalController(journal, scope) }
-    verificationJournalDialog(controller, onDismiss)
+    verificationJournalDialog(controller, viewport, onDismiss)
 }
 
 @Composable
 internal fun verificationJournalDialog(controller: VerificationJournalController, onDismiss: () -> Unit) {
+    verificationJournalDialog(controller, JournalViewport.rememberViewport(), onDismiss)
+}
+
+@Composable
+internal fun verificationJournalDialog(
+    controller: VerificationJournalController,
+    viewport: JournalViewport,
+    onDismiss: () -> Unit,
+) {
     val state by controller.state.collectAsState()
     DisposableEffect(controller) { onDispose { controller.close() } }
     state.exportTicket?.let { journalCreateDocumentPicker(controller, it) }
@@ -44,7 +62,9 @@ internal fun verificationJournalDialog(controller: VerificationJournalController
         title = { Text(stringResource(R.string.verification_journal_title), textAlign = TextAlign.Center) },
         text = {
             key(controller) {
-                verificationJournalContent(state, onExport = { controller.beginExport() }, onClear = controller::clear)
+                verificationJournalContent(
+                    state, onExport = { controller.beginExport() }, onClear = controller::clear, viewport = viewport,
+                )
             }
         },
         confirmButton = {

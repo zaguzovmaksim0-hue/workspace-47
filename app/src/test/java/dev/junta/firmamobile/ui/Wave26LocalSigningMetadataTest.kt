@@ -19,6 +19,7 @@ import kotlinx.coroutines.CancellationException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -71,6 +72,158 @@ class Wave26LocalSigningMetadataTest {
             assertEquals(1, provider.closedCursors)
             assertEquals(0, provider.streamOpens)
         }
+    }
+
+    @Test
+    fun filenamePreservesCompleteCodePointsAtBothLimits() {
+        val fixture = Fixture()
+        val cases = listOf(
+            "a".repeat(159) + "😀tail" to "a".repeat(159),
+            "a".repeat(158) + "😀tail" to "a".repeat(158) + "😀",
+            "漢".repeat(83) + "😀tail" to "漢".repeat(83),
+            "漢".repeat(82) + "😀tail" to "漢".repeat(82) + "😀",
+            "漢".repeat(200) to "漢".repeat(83),
+            "a".repeat(159) + ".tail" to "a".repeat(159),
+            "a".repeat(159) + " tail" to "a".repeat(159),
+            "  informe.final.pdf  " to "informe.final.pdf",
+            "café_署名😀.pdf" to "café_署名😀.pdf",
+            "a/b\\c\u0000\u007f\u202ed.pdf" to "a_b_cd.pdf",
+            "\uD800x\uDC00.pdf" to "x.pdf",
+            "a\uDB40\uDC01b.pdf" to "ab.pdf",
+            " \t\u0000\u202e " to FALLBACK,
+            " ... " to FALLBACK,
+            "" to FALLBACK,
+        )
+        cases.forEach { (raw, expected) ->
+            val actual = fixture.readName(raw)
+            assertEquals(expected, actual)
+            assertPortableSignatureName(actual)
+        }
+    }
+
+    @Test
+    fun destinationPreservesCompleteSignatureSuffixAtBothLimits() {
+        val fixture = Fixture()
+        val names = listOf(
+            "漢".repeat(83) + ".csig" to 254,
+            "漢".repeat(83) + "a.csig" to 255,
+            "a".repeat(160) + ".csig" to 165,
+            ".hidden.csig" to 12,
+            "document.csig.csig" to 18,
+        )
+        names.forEach { (name, expectedBytes) ->
+            val actual = fixture.readDestinationName(name)
+            assertEquals(name, actual)
+            assertTrue(actual.endsWith(".csig"))
+            assertEquals(expectedBytes, actual.toByteArray(Charsets.UTF_8).size)
+            assertEquals(name, fixture.readDestinationName(null, name))
+        }
+        val source = fixture.readName("document.csig")
+        assertEquals("document.csig", source)
+        assertEquals("document.csig.csig", fixture.readDestinationName("$source.csig"))
+    }
+
+    @Test
+    fun destinationSanitizesAndBoundsProviderNameAndFallbackIdentically() {
+        val fixture = Fixture()
+        val cases = listOf(
+            "a".repeat(165) + "tail" to "a".repeat(165),
+            "漢".repeat(85) + "tail" to "漢".repeat(85),
+            "a".repeat(164) + "😀" to "a".repeat(164),
+            "漢".repeat(84) + "😀" to "漢".repeat(84),
+            "  .hidden/署名\\.csig  " to ".hidden_署名_.csig",
+            ".".repeat(165) + "tail" to FALLBACK,
+            " ".repeat(165) + "tail" to FALLBACK,
+            " ... " to FALLBACK,
+            "" to FALLBACK,
+        )
+        cases.forEach { (raw, expected) ->
+            assertEquals(expected, fixture.readDestinationName(raw))
+            assertEquals(expected, fixture.readDestinationName(null, raw))
+        }
+        assertEquals(FALLBACK, fixture.readName(".".repeat(160) + "tail"))
+        assertEquals(FALLBACK, fixture.readName(" ".repeat(160) + "tail"))
+        assertEquals(".hidden", fixture.readName(".hidden"))
+    }
+
+    @Test
+    fun unsafeFallbackIsAlsoBoundedAndNonBlank() {
+        val fixture = Fixture()
+        val fallback = "漢".repeat(200) + "/\uD800"
+        assertEquals("漢".repeat(83), fixture.readName("", fallback))
+        assertEquals(FALLBACK, fixture.readName("", " .\u0000 "))
+        assertPortableSignatureName(fixture.readName("", fallback))
+    }
+
+    @Test
+    fun multilingualNamesRespectUtf8Budget() {
+        val fixture = Fixture()
+        val names = listOf(
+            "información española y pingüino ",
+            "col·lecció d’arxius i qüestió ",
+            "agiriaren izena euskara ñ ",
+            "documentación galega e mañá ",
+            "a\u0301e\u0308n\u0303",
+        )
+        names.forEach { sample ->
+            val raw = sample.repeat(150)
+            val actual = fixture.readName(raw)
+            assertTrue(raw.startsWith(actual))
+            assertTrue(actual.length < raw.length)
+            assertPortableSignatureName(actual)
+        }
+    }
+
+    @Test
+    fun seededUnicodeFilenameContract() {
+        val fixture = Fixture()
+        val random = Random(3201)
+        val tokens = listOf(
+            "a", "Z", "9", ".", " ", "ñ", "é", "ü", "\u0301", "\u0327", "漢", "署",
+            "😀", "𐐷", "\u0000", "\u001f", "\u007f", "\u0085", "\u202e",
+            "\uD800", "\uDC00", "\uDB40\uDC01", "/", "\\",
+        )
+        repeat(600) { iteration ->
+            val count = when (iteration % 6) {
+                0 -> 0
+                1 -> random.nextInt(1, 25)
+                2 -> random.nextInt(150, 170)
+                3 -> random.nextInt(240, 270)
+                4 -> random.nextInt(500, 2000)
+                else -> random.nextInt(1, 500)
+            }
+            val raw = buildString {
+                repeat(count) { append(tokens.random(random)) }
+            }
+            val stem = fixture.readName(raw)
+            assertPortableSignatureName(stem)
+            val saved = fixture.readDestinationName("$stem.csig")
+            assertEquals("$stem.csig", saved)
+            assertTrue(saved.endsWith(".csig"))
+            assertPortableName(saved, 165, 255)
+
+            val destination = fixture.readDestinationName(raw)
+            assertPortableName(destination, 165, 255)
+            assertEquals(destination, fixture.readDestinationName(null, raw))
+        }
+    }
+
+    private fun assertPortableSignatureName(stem: String) {
+        assertPortableName(stem, 160, 250)
+        assertPortableName("$stem.csig", 165, 255)
+    }
+
+    private fun assertPortableName(name: String, maxChars: Int, maxBytes: Int) {
+        assertTrue(name.isNotBlank())
+        assertTrue(!name.first().isWhitespace())
+        assertTrue(!name.endsWith('.') && !name.last().isWhitespace())
+        assertTrue(name.length <= maxChars)
+        assertTrue(Charsets.UTF_8.newEncoder().canEncode(name))
+        assertTrue(name.toByteArray(Charsets.UTF_8).size <= maxBytes)
+        assertTrue('/' !in name && '\\' !in name)
+        assertTrue(name.codePoints().noneMatch {
+            Character.isISOControl(it) || Character.getType(it) == Character.FORMAT.toInt()
+        })
     }
 
     @Test
@@ -206,6 +359,16 @@ class Wave26LocalSigningMetadataTest {
         private val uri = Uri.parse("content://$AUTHORITY/document/test")
 
         fun read() = localSigningMetadata(context, uri, FALLBACK)
+
+        fun readName(raw: String, fallback: String = FALLBACK): String {
+            provider.reset(listOf(OpenableColumns.DISPLAY_NAME), raw, null, null)
+            return localSigningMetadata(context, uri, fallback).name
+        }
+
+        fun readDestinationName(raw: String?, fallback: String = FALLBACK): String {
+            provider.reset(listOf(OpenableColumns.DISPLAY_NAME), raw, null, null)
+            return localSigningName(context, uri, fallback)
+        }
 
         fun load(controller: LocalFileSigningController, token: Long) =
             loadLocalSigningFile(controller, token, context, uri, FALLBACK)

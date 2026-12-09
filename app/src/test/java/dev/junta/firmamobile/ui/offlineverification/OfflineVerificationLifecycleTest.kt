@@ -222,7 +222,7 @@ class OfflineVerificationLifecycleTest {
         assertEquals(listOf(1 to 2, 1 to 2), inputs)
         assertEquals(2, cms.opens)
         assertEquals(2, original.opens)
-        assertEquals(committed, owner.state.value)
+        assertEquals(committed.copy(verdictGeneration = committed.verdictGeneration + 1), owner.state.value)
         owner.close()
     }
 

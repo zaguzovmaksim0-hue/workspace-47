@@ -244,9 +244,14 @@ fun BrowserScreen(
             trustController.navigate(validatedEntryUrl).activeProfileId,
         )
     }
-    val desktopPreferences = remember(context) { DesktopSitePreferences(context) }
-    var desktopSite by remember(selectedServiceId, entryUrl, popupTransport) {
-        mutableStateOf(desktopPreferences.initialMode(selectedServiceId, popupTransport?.initialDesktopSite))
+    val desktopPreferences = remember(context.applicationContext) {
+        DesktopSitePreferences(context.applicationContext)
+    }
+    val desktopStartup = remember(context, lifecycleOwner, selectedServiceId, entryUrl, popupTransport) {
+        desktopPreferences.startup(selectedServiceId, popupTransport?.initialDesktopSite)
+    }
+    LaunchedEffect(desktopStartup) {
+        desktopStartup.prepare { desktopPreferences.initialMode(selectedServiceId) }
     }
     var desktopReloadOwner by remember(selectedServiceId, entryUrl, popupTransport) {
         mutableStateOf<Pair<WebView, Long>?>(null)
@@ -585,7 +590,7 @@ fun BrowserScreen(
             activePopup == null && !popupClearLease.preserving &&
             (clientCertPreferenceState != ClientCertPreferenceBarrierState.IDLE || clientAuthPreparing)
 
-    val browserViewBlocked = clientCertPreferenceBlocked || sessionExitInProgress
+    val browserViewBlocked = clientCertPreferenceBlocked || sessionExitInProgress || !desktopStartup.ready
 
     val activitySaveHost = LocalAfirmaSavePickerHost.current
     val nativeSaveHost = activitySaveHost ?: rememberLocalAfirmaSavePickerHost()
@@ -2034,7 +2039,7 @@ fun BrowserScreen(
                         }
                         return@afterCleanup
                     }
-                    trusted?.setDesktopSite(desktopSite)
+                    trusted?.setDesktopSite(desktopStartup.mode == true)
                     val target = view?.url
                     // Reloading a still-displayed previous page is not a retry of a stalled GET.
                     val retryTarget = when {
@@ -2051,8 +2056,8 @@ fun BrowserScreen(
         }
     }
     fun applyDesktopToggle() {
-        desktopSite = !desktopSite
-        desktopPreferences.rememberMode(selectedServiceId, desktopSite, isPopup = popupTransport != null)
+        val enabled = desktopStartup.toggle()
+        desktopPreferences.rememberMode(selectedServiceId, enabled, isPopup = popupTransport != null)
         if (webViewRef.get() != null) reloadBrowser()
     }
     fun activeRecovery(): PortalRecoveryFeedback? {
@@ -2104,7 +2109,7 @@ fun BrowserScreen(
             onExitBrowser()
         },
         onReload = ::reloadBrowser,
-        desktopSite = desktopSite,
+        desktopSite = desktopStartup.mode == true,
         onToggleDesktopSite = {
             val owner = webViewRef.get()
             if (owner == null) applyDesktopToggle()
@@ -2193,7 +2198,7 @@ fun BrowserScreen(
                     siteClearResult = siteClearResult,
                     globalClearResult = globalClearResult,
                     clientAuthPreparing = clientAuthPreparing,
-                    pageLoading = pageLoading || loadFeedback.pending,
+                    pageLoading = pageLoading || loadFeedback.pending || !desktopStartup.ready,
                     slowLoad = loadFeedback.slow,
                     recovery = recovery,
                     retryAllowed = recovery?.retryGetUrl != null,
@@ -2241,7 +2246,7 @@ fun BrowserScreen(
                     }
                     val cookieHandoff = pendingCookieHandoff.getAndSet(null)
                     TrustedJuntaWebView(context, popupParentCookies, cookieHandoff).also { webView ->
-                        webView.setDesktopSite(desktopSite)
+                        webView.setDesktopSite(checkNotNull(desktopStartup.mode))
                         webView.layoutParams = ViewGroup.LayoutParams(
                             ViewGroup.LayoutParams.MATCH_PARENT,
                             ViewGroup.LayoutParams.MATCH_PARENT,
@@ -2340,7 +2345,7 @@ fun BrowserScreen(
                                 val transfer = BrowserPopupTransport.create(
                                     owner,
                                     message,
-                                    initialDesktopSite = desktopSite,
+                                    initialDesktopSite = desktopStartup.mode == true,
                                 ) {
                                     activePopup?.token == token && activePopup?.requiresConfirmation == false &&
                                         popupLease.canAttach(token) &&

@@ -3,6 +3,7 @@ package dev.junta.firmamobile.browser
 import android.content.Context
 import dev.junta.firmamobile.profile.ProfileId
 import kotlin.random.Random
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -32,7 +33,7 @@ class DesktopSitePreferencesTest {
     }
 
     @Test
-    fun defaultsAndPersistenceAreIndependent() {
+    fun defaultsAndPersistenceAreIndependent() = runBlocking {
         val preferences = DesktopSitePreferences(context)
         assertFalse(preferences.initialMode(first))
         assertFalse(preferences.initialMode(second))
@@ -47,7 +48,7 @@ class DesktopSitePreferencesTest {
     }
 
     @Test
-    fun seededChangesNeverPersistUnknownPublicOrPopupModes() {
+    fun seededChangesNeverPersistUnknownPublicOrPopupModes() = runBlocking {
         val random = Random(1502)
         val expected = mutableMapOf(first to false, second to false)
         repeat(128) {

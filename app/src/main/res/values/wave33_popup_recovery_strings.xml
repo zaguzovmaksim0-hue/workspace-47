@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave33_popup_depth">Cierra una ventana abierta.</string>
+    <string name="wave33_popup_busy">Espera a que termine la operación.</string>
+    <string name="wave33_popup_owner">Vuelve a la ventana activa.</string>
+    <string name="wave33_popup_page">Deja cargar la página y toca el enlace.</string>
+    <string name="wave33_popup_lease">Espera un poco y reabre el enlace.</string>
+    <string name="wave33_popup_unknown">Comprueba si se abrió otra ventana.</string>
+</resources>

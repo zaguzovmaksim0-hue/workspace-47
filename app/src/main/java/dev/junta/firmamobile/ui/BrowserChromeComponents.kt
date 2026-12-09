@@ -238,20 +238,20 @@ internal fun BrowserServiceIdentity(
         verticalArrangement = Arrangement.Center,
     ) {
         Text(
-            text = profileName,
+            text = androidx.compose.ui.text.AnnotatedString(profileName),
             color = JuntaInk,
             style = MaterialTheme.typography.titleMedium,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.testTag(BROWSER_PROFILE_TITLE_TAG),
+            softWrap = true,
+            modifier = Modifier.fillMaxWidth().testTag(BROWSER_PROFILE_TITLE_TAG),
         )
         Text(
-            text = stringResource(R.string.browser_host_and_trust, host, trustLabel),
+            text = androidx.compose.ui.text.AnnotatedString(
+                stringResource(R.string.browser_host_and_trust, host, trustLabel),
+            ),
             color = JuntaMutedInk,
             style = MaterialTheme.typography.bodySmall,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(top = 2.dp).testTag(BROWSER_PROFILE_STATUS_TAG),
+            softWrap = true,
+            modifier = Modifier.fillMaxWidth().padding(top = 2.dp).testTag(BROWSER_PROFILE_STATUS_TAG),
         )
     }
 }
