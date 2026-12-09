@@ -17,7 +17,7 @@ PREFIX_SHA256 = "9dbddb0539fe24a38cc557bfc972e353c6bb720b81466194d40c48b01a1e770
 # intentionally updates imports, menu wrapping and adaptive notice layout.
 # API 36 emulator layout fixes adjust menu text measurement and wrap the certificate label.
 # The toolbar owner and its adjacent helpers remain byte-identical.
-SUFFIX_SHA256 = "cf31a892fc9e3d036f7ca978d8717a53e7893bf6ed3f7e47edab44332e51ccb0"
+SUFFIX_SHA256 = "cc20adc6c6325f776d94e04947ce6df50aabf614d8ae576f864193ef40ec1084"
 TOOLBAR_BASELINE_IDS_SHA256 = "9ca0193c52e0b4cf91c6d0be793d7f0df36f816a068a0abcb6c00261f6a0d06a"
 OWNER = "IndustrialBrowserTopBar"
 HELPERS = ("browserToolbarSurface", "browserToolbarControls")
