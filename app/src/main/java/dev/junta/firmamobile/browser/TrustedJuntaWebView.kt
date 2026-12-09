@@ -3,11 +3,9 @@ package dev.junta.firmamobile.browser
 import android.annotation.SuppressLint
 import android.content.Context
 import android.net.Uri
-import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
-import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import dev.junta.firmamobile.BuildConfig
@@ -24,7 +22,7 @@ class TrustedJuntaWebView internal constructor(
 ) : CookieNetworkWebView(context) {
     constructor(context: Context) : this(context, null)
     private val defaultUserAgent = settings.userAgentString.orEmpty()
-    private val chrome = JuntaWebChromeClient()
+    internal override val chrome = JuntaWebChromeClient()
     internal var uploadChooserOutcomeListener: (UploadChooserOutcome) -> Unit = {}
     private val downloads = dev.junta.firmamobile.browser.download.BrowserDownloadCapture(this)
     private var httpAuthClient: HttpAuthWebViewClient? = null
@@ -43,27 +41,23 @@ class TrustedJuntaWebView internal constructor(
             client,
             downloads::observe,
             downloads::observePopup,
-            ::invalidatePopupDownload,
+            {
+                // HttpAuthWebViewClient marks the renderer gone before calling this invalidation.
+                if (isCookieRetired) chrome.retireCallbacks()
+                downloads.invalidatePopup()
+            },
             downloads::popupPageStarted,
         )
         httpAuthClient = wrapped
         super.setWebViewClient(wrapped)
     }
 
-    private fun invalidatePopupDownload() {
-        // HttpAuthWebViewClient marks the renderer gone before calling this invalidation.
-        if (isCookieRetired) retireChromeCallbacks()
-        downloads.invalidatePopup()
-    }
-
-    internal override fun retireChromeCallbacks() = chrome.retireCallbacks()
-
     private var nativeReleaseScheduled = false
 
     internal fun beginNativeRelease(): Boolean {
         if (nativeReleaseScheduled || isNativeReleased) return false
         nativeReleaseScheduled = true
-        retireChromeCallbacks()
+        chrome.retireCallbacks()
         thirdPartyCookies.retirementActions.revokeNativeCookieLease()
         downloads.invalidatePopup()
         return true
@@ -71,7 +65,7 @@ class TrustedJuntaWebView internal constructor(
 
     override fun destroy() {
         if (isNativeReleased) return
-        retireChromeCallbacks()
+        chrome.retireCallbacks()
         thirdPartyCookies.release()
         onCookieCleanupRetired = null
         isNativeReleased = true
@@ -151,37 +145,4 @@ class TrustedJuntaWebView internal constructor(
     ) {
         if (chrome.acceptsOwnerCallbacks(this)) chrome.fileChooser = listener
     }
-}
-
-@SuppressLint("SetJavaScriptEnabled")
-@Suppress("DEPRECATION")
-private fun WebSettings.configureTrustedBrowserSettings() {
-    javaScriptEnabled = true
-    domStorageEnabled = true
-    useWideViewPort = true
-    loadWithOverviewMode = true
-    safeBrowsingEnabled = true
-    mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
-    allowFileAccess = false
-    allowContentAccess = false
-    allowFileAccessFromFileURLs = false
-    allowUniversalAccessFromFileURLs = false
-    javaScriptCanOpenWindowsAutomatically = false
-    setSupportMultipleWindows(false)
-    setGeolocationEnabled(false)
-    mediaPlaybackRequiresUserGesture = true
-}
-
-internal fun TrustedJuntaWebView.destroyForCookieCleanup(): Boolean {
-    if (nativeDestroyed) return true
-    retireChromeCallbacks()
-    val listener = onCookieCleanupRetired
-    onCookieCleanupRetired = null
-    val released = runCatching { listener?.invoke() }.isSuccess
-    val destroyed = runCatching {
-        (parent as? ViewGroup)?.removeView(this)
-        destroy()
-        nativeDestroyed
-    }.getOrDefault(false)
-    return released && destroyed
 }
