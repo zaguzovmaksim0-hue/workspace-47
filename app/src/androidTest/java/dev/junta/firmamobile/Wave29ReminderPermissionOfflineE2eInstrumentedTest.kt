@@ -1,6 +1,7 @@
 package dev.junta.firmamobile
 
 import android.Manifest
+import android.accessibilityservice.AccessibilityServiceInfo
 import android.app.Instrumentation
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -72,7 +73,9 @@ class Wave29ReminderPermissionOfflineE2eInstrumentedTest {
         wave22WithCleanup({ restoreFont(rawScale, originalScale) }) {
             reminders.withIsolatedState(snapshot, { permission.restore(originalPermission) }) {
                 TestCertificateDependencies.install(unlockCache = NoOpCertificateUnlockCache).use {
-                    for (scale in listOf(1f, 2f)) exercise(scale)
+                    system.withAccessibilityWindows {
+                        for (scale in listOf(1f, 2f)) exercise(scale)
+                    }
                 }
             }
         }
@@ -377,11 +380,30 @@ private class Wave29NotificationSystem(
     private val automation = instrumentation.uiAutomation
     private val notifications = context.getSystemService(NotificationManager::class.java)
 
+    fun withAccessibilityWindows(exercise: () -> Unit) {
+        val originalFlags = automation.serviceInfo.flags
+        wave22WithCleanup({
+            automation.serviceInfo = automation.serviceInfo.apply { flags = originalFlags }
+            assertEquals(originalFlags, automation.serviceInfo.flags)
+        }) {
+            automation.serviceInfo = automation.serviceInfo.apply {
+                flags = flags or AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS or
+                    AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
+            }
+            exercise()
+        }
+    }
+
     fun denyPrompt() {
         tapWhenReady("permission controller deny button") { root ->
             val owner = root.packageName.toString()
             if (owner.endsWith(".permissioncontroller")) {
-                root.findAccessibilityNodeInfosByViewId("$owner:id/permission_deny_button").singleOrNull()
+                // The Google controller uses the AOSP resource namespace, not its runtime package.
+                listOf("com.android.permissioncontroller", owner).distinct()
+                    .flatMap { root.findAccessibilityNodeInfosByViewId("$it:id/permission_deny_button") }
+                    .filter { it.isReadyToTap() }
+                    .distinct()
+                    .singleOrNull()
             } else null
         }
         waitFor("permission denial and app foreground") {
@@ -478,13 +500,20 @@ private class Wave29NotificationSystem(
 
     private fun AccessibilityNodeInfo.isReadyToTap() = isVisibleToUser && isEnabled && isClickable
 
+    private fun readyNode(select: (AccessibilityNodeInfo) -> AccessibilityNodeInfo?): AccessibilityNodeInfo? {
+        val active = automation.rootInActiveWindow?.let(select)
+        if (active?.isReadyToTap() == true) return active
+        return automation.windows.mapNotNull { it.root?.let(select) }
+            .filter { it.isReadyToTap() }
+            .distinct()
+            .singleOrNull()
+    }
+
     private fun tapWhenReady(description: String, select: (AccessibilityNodeInfo) -> AccessibilityNodeInfo?) {
         waitFor(description) {
-            val initial = automation.rootInActiveWindow?.let(select) ?: return@waitFor false
-            if (!initial.isReadyToTap()) return@waitFor false
+            if (readyNode(select) == null) return@waitFor false
             // Read the current window again; an old node may move during Settings layout.
-            val fresh = automation.rootInActiveWindow?.let(select) ?: return@waitFor false
-            if (!fresh.isReadyToTap()) return@waitFor false
+            val fresh = readyNode(select) ?: return@waitFor false
             val bounds = Rect()
             fresh.getBoundsInScreen(bounds)
             if (bounds.isEmpty) return@waitFor false
