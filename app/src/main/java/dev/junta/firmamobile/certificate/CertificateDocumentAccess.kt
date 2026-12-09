@@ -102,6 +102,7 @@ internal fun isCertificateProviderDocument(uri: Uri): Boolean =
 
 private val PROVIDER_AUTHORITY = Regex("(?:[0-9]+@)?[A-Za-z0-9._-]+")
 
+// SQL NULL must stay unknown: getLong() can otherwise return zero for a cloud document.
 private fun android.database.Cursor.optionalIndex(column: String): Int? =
     getColumnIndex(column).takeIf { it >= 0 && !isNull(it) }
 
