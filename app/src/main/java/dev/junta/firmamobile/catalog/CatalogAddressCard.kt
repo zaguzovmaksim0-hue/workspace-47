@@ -3,6 +3,7 @@ package dev.junta.firmamobile.catalog
 import android.content.ClipboardManager
 import android.content.Context
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.sizeIn
@@ -16,6 +17,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -24,13 +26,14 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.junta.firmamobile.R
 import dev.junta.firmamobile.ui.JuntaElevatedPanel
 import dev.junta.firmamobile.ui.JuntaFieldShape
 import dev.junta.firmamobile.ui.JuntaPrimaryButton
 import dev.junta.firmamobile.ui.theme.JuntaInk
+
+private const val LARGE_ADDRESS_FONT_SCALE = 1.3f
 
 /** Small inline component, never a modal address dialog. */
 @Composable
@@ -48,30 +51,48 @@ internal fun CatalogAddressCard(
                 stringResource(R.string.catalog_address_title),
                 color = JuntaInk,
                 style = MaterialTheme.typography.titleMedium,
-                modifier = Modifier.semantics { heading() },
+                modifier = Modifier.fillMaxWidth().semantics { heading() },
             )
-            OutlinedTextField(
-                value = state.text,
-                onValueChange = onEdit,
-                label = { Text(stringResource(R.string.catalog_address_label)) },
-                singleLine = true,
-                enabled = !state.opening,
-                isError = state.error != null,
-                shape = JuntaFieldShape,
-                keyboardOptions = KeyboardOptions(
-                    capitalization = KeyboardCapitalization.None,
-                    autoCorrectEnabled = false,
-                    keyboardType = KeyboardType.Uri,
-                    imeAction = ImeAction.Go,
-                ),
-                keyboardActions = KeyboardActions(onGo = { onSubmit() }),
-                modifier = Modifier.fillMaxWidth().testTag("public-web-address"),
-                trailingIcon = { AddressEditAction(state, onClear, onPaste) },
-                supportingText = { AddressGuidance(state) },
-            )
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val availableWidth = maxWidth
+                val separateActions = availableWidth < 360.dp ||
+                    LocalDensity.current.fontScale >= LARGE_ADDRESS_FONT_SCALE
+                Column {
+                    CatalogAddressField(state, onEdit, onSubmit, trailing = if (separateActions) null else {
+                        { AddressEditAction(state, onClear, onPaste) }
+                    })
+                    if (separateActions) AddressEditAction(state, onClear, onPaste)
+                }
+            }
             AddressOpenButton(state, onSubmit, Modifier.fillMaxWidth())
         }
     }
+}
+
+@Composable
+private fun CatalogAddressField(
+    state: CatalogAddressInput,
+    onEdit: (String) -> Unit,
+    onSubmit: () -> Unit,
+    trailing: (@Composable () -> Unit)?,
+) {
+    OutlinedTextField(
+        value = state.text,
+        onValueChange = onEdit,
+        label = { Text(stringResource(R.string.catalog_address_label)) },
+        singleLine = true,
+        enabled = !state.opening,
+        isError = state.error != null,
+        shape = JuntaFieldShape,
+        keyboardOptions = KeyboardOptions(
+            capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false,
+            keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go,
+        ),
+        keyboardActions = KeyboardActions(onGo = { onSubmit() }),
+        modifier = Modifier.fillMaxWidth().testTag("public-web-address"),
+        trailingIcon = trailing,
+        supportingText = { AddressGuidance(state) },
+    )
 }
 
 @Composable
@@ -103,16 +124,16 @@ private fun AddressGuidance(state: CatalogAddressInput) {
     when {
         error != null -> Text(
             stringResource(error.messageRes),
-            modifier = Modifier.testTag("catalog-address-error"),
+            modifier = Modifier.fillMaxWidth().testTag("catalog-address-error"),
         )
         host != null -> Text(
             stringResource(R.string.catalog_address_destination, host),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.testTag("catalog-address-host"),
+            softWrap = true,
+            modifier = Modifier.fillMaxWidth().testTag("catalog-address-host"),
         )
         state.text.isEmpty() -> Text(
             stringResource(R.string.wave12_catalog_address_example, CatalogAddressInput.EXAMPLE_HOST),
+            modifier = Modifier.fillMaxWidth(),
         )
     }
 }

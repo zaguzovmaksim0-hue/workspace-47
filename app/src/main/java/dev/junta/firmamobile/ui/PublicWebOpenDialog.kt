@@ -1,7 +1,14 @@
 package dev.junta.firmamobile.ui
 
+import androidx.annotation.StringRes
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -12,8 +19,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.SecureFlagPolicy
 import dev.junta.firmamobile.R
@@ -28,35 +39,72 @@ internal fun PublicWebOpenDialog(onOpen: (URI) -> Unit, onDismiss: () -> Unit) {
     val admitted = remember(submittedAddress) { PublicBrowserAddress.parseUserInput(submittedAddress) }
     val decision = rememberDialogDecision()
     val dismiss = { decision.deliver(onDismiss) }
+    val submit: () -> Unit = {
+        currentPublicAddress(decision.open, address, submittedAddress, admitted)?.let { uri ->
+            decision.deliver { onOpen(uri) }
+        }
+    }
     AccessibleConsentDialog(
         onDismissRequest = dismiss,
         modifier = Modifier.testTag("public-web-open-dialog"),
         properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
-        title = { Text(stringResource(R.string.public_web_open_title)) },
+        title = { Text(stringResource(R.string.public_web_open_title), Modifier.fillMaxWidth()) },
         text = {
-            OutlinedTextField(
-                value = address, onValueChange = { address = it },
-                modifier = Modifier.fillMaxWidth().testTag("public-web-address"),
-                label = { Text(stringResource(R.string.wave12_handoff_address)) },
-                singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-            )
+            PublicAddressField(address, { address = it }, decision.open, submit)
             val host = ConsentDisplayText.host(admitted?.host)
-            Text(host?.let { stringResource(R.string.wave12_handoff_web_destination, it) }
-                ?: stringResource(R.string.wave12_handoff_web_prompt))
+            Text(
+                host?.let { stringResource(R.string.wave12_handoff_web_destination, it) }
+                    ?: stringResource(R.string.wave12_handoff_web_prompt),
+                modifier = Modifier.fillMaxWidth().testTag("public-web-destination"),
+            )
             HandoffTechnicalDetails(stringResource(R.string.public_web_open_hint))
         },
         confirmButton = {
-            TextButton(
-                enabled = decision.open && admitted != null,
-                onClick = {
-                    if (admitted != null && address == submittedAddress) decision.deliver { onOpen(admitted) }
-                },
-                modifier = consentActionModifier(Modifier.testTag("public-web-open-confirm")),
-            ) { Text(stringResource(R.string.public_browsing_open)) }
+            PublicAddressAction(
+                R.string.public_browsing_open, decision.open && admitted != null, submit,
+                Modifier.testTag("public-web-open-confirm"),
+            )
         },
-        dismissButton = {
-            TextButton(onClick = dismiss, enabled = decision.open, modifier = consentActionModifier()) {
-                Text(stringResource(R.string.cancel))
+        dismissButton = { PublicAddressAction(R.string.cancel, decision.open, dismiss) },
+    )
+}
+
+@Composable
+private fun PublicAddressAction(
+    @StringRes label: Int,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    // Keep regular buttons content-sized. A stacked action already has exact full-width constraints.
+    TextButton(
+        onClick = onClick, enabled = enabled, modifier = consentActionModifier(modifier).width(IntrinsicSize.Max),
+    ) {
+        Text(stringResource(label), Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
+    }
+}
+
+/** Both submit gestures must act on exactly the draft that was validated, while the dialog is still open. */
+internal fun currentPublicAddress(open: Boolean, current: String, validated: String, admitted: URI?): URI? =
+    admitted?.takeIf { open && current == validated }
+
+@Composable
+private fun PublicAddressField(address: String, onEdit: (String) -> Unit, enabled: Boolean, submit: () -> Unit) {
+    OutlinedTextField(
+        value = address, onValueChange = onEdit, enabled = enabled,
+        modifier = Modifier.fillMaxWidth().testTag("public-web-address"),
+        label = { Text(stringResource(R.string.wave12_handoff_address)) },
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
+        keyboardActions = KeyboardActions(onGo = { submit() }),
+        trailingIcon = if (address.isEmpty()) null else {
+            {
+                IconButton(
+                    onClick = { onEdit("") }, enabled = enabled,
+                    modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp).testTag("public-web-address-clear"),
+                ) {
+                    Icon(painterResource(R.drawable.ic_ui_close), stringResource(R.string.catalog_address_clear))
+                }
             }
         },
     )
