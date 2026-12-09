@@ -9,14 +9,14 @@
     <string name="offline_verification_cms_selected">Signature selected</string>
     <string name="offline_verification_cms_missing">No signature selected</string>
     <string name="offline_verification_pick_original">Select optional original</string>
-    <string name="offline_verification_original_selected">Original selected, even if empty</string>
+    <string name="offline_verification_original_selected">Original file selected</string>
     <string name="offline_verification_original_missing">No original selected</string>
     <string name="offline_verification_clear_original">Remove original</string>
     <string name="offline_verification_verify">Verify</string>
     <string name="offline_verification_close">Close</string>
     <string name="offline_verification_cancel">Cancel and clear selection</string>
     <string name="offline_verification_progress">Checking integrity…</string>
-    <string name="offline_verification_cancellation_note">Cancelling discards the result and clears owned bytes when the operation exits. Some providers or computations cannot be interrupted immediately and may delay the next check.</string>
+    <string name="offline_verification_cancellation_note">Cancelling discards the result and clears the temporary data from this check when it ends. Some file reads or calculations may take time to stop and delay the next check.</string>
     <string name="offline_verification_verified">Signature integrity checked. This does not establish certificate trust or validity.</string>
     <string name="offline_verification_signer_count">Signatures with checked integrity: %1$d</string>
     <string name="offline_verification_invalid">Integrity not checked: invalid signature, changed content or incorrect original. For PDF or CMS with included content, remove the optional original.</string>

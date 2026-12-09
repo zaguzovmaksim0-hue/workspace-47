@@ -12,7 +12,7 @@
     <string name="certificate_status_locked_title">Certificat protegit</string>
     <string name="certificate_status_locked_copy">Introdueix la contrasenya i tria el termini de desbloqueig en aquest dispositiu.</string>
     <string name="certificate_status_unlocking_copy">S’està comprovant la identitat localment.</string>
-    <string name="certificate_status_unlocked_copy">La sessió es tanca quan acaba el termini triat.</string>
+    <string name="certificate_status_unlocked_copy">El certificat es bloquejarà quan acabi el termini triat. La sessió del portal pot continuar oberta.</string>
     <string name="certificate_loading">Carregant el certificat…</string>
     <string name="certificate_selected">Certificat seleccionat: %1$s</string>
     <string name="certificate_password">Contrasenya del certificat</string>
@@ -87,7 +87,7 @@
     <string name="browser_play_store_blocked">S’ha bloquejat l’intent d’obrir AutoFirma o Google Play.</string>
     <string name="browser_navigation_blocked">S’ha bloquejat una navegació no permesa.</string>
     <string name="browser_afirma_frame_unsupported">No es pot verificar l’origen de la sol·licitud de signatura dins d’un marc. Obre el tràmit a la pàgina principal i torna-ho a provar.</string>
-    <string name="afirma_request_observed_title">Sol·licitud de signatura interceptada</string>
+    <string name="afirma_request_observed_title">Sol·licitud de signatura amb AutoFirma</string>
     <string name="afirma_request_site">Lloc: %1$s</string>
     <string name="afirma_request_certificate">Certificat: %1$s</string>
     <string name="afirma_request_format">Format: %1$s</string>
@@ -112,12 +112,12 @@
     <string name="signing_in_progress_copy">No tanquis l’aplicació.</string>
     <string name="signing_secure_connection_copy">Connectant de manera segura amb el servei de signatura…</string>
     <string name="signing_service_unavailable_copy">No s’ha pogut connectar amb el servei de signatura de la Junta. Torna-ho a provar més tard.</string>
-    <string name="signing_unsupported_certificate_key_copy">Aquest certificat fa servir una clau de corba el·líptica (EC). De moment, els portals només admeten signar amb certificats RSA.</string>
+    <string name="signing_unsupported_certificate_key_copy">Aquesta operació no admet la clau d’aquest certificat (EC). Tria un certificat RSA compatible i torna-ho a provar.</string>
     <string name="signing_network_result_uncertain_copy">No podem confirmar si el portal ha rebut el resultat. Comprova el teu expedient o justificant al portal abans de tornar a signar.</string>
     <string name="signing_result_delivery_failed_copy">No s’ha pogut lliurar el resultat a la pàgina. No podem confirmar si el portal ha rebut el resultat. Comprova el teu expedient o justificant al portal abans de tornar a signar.</string>
     <string name="signing_request_expired_copy">La sol·licitud ha caducat. No podem confirmar si el portal ha rebut el resultat. Comprova el teu expedient o justificant al portal abans de tornar a signar.</string>
     <string name="signing_completed_title">Signatura enviada al portal</string>
-    <string name="signing_completed_copy">L’aplicació ha lliurat el resultat a la pàgina. L’accés només acaba quan el portal ho confirma.</string>
+    <string name="signing_completed_copy">Firma Mobile ha lliurat el resultat a la pàgina. Comprova que el portal ha acceptat l’operació i, si has presentat un tràmit, desa’n el justificant.</string>
     <string name="signing_failed_title">No s’ha pogut completar la signatura</string>
     <string name="signing_failed_copy">No s’ha pogut completar l’operació. Comprova l’estat del tràmit al portal abans de tornar a signar.</string>
     <string name="signing_closed_error_code">Codi: %1$s</string>
@@ -335,7 +335,7 @@
     </plurals>
     <string name="certificate_auth_title">Protegir el desbloqueig desat</string>
     <string name="certificate_auth_subtitle">Confirma amb biometria o amb el PIN, el patró o la contrasenya del dispositiu.</string>
-    <string name="certificate_auth_help">Desar i recuperar el desbloqueig requereix la confirmació del dispositiu. Si cancel·les en desar-lo, només es conserva la sessió en memòria.</string>
+    <string name="certificate_auth_help">Per desar o recuperar el desbloqueig, confirma la teva identitat amb la biometria o el bloqueig de pantalla del dispositiu. Si cancel·les en desar-lo, només podràs utilitzar el certificat durant la sessió actual.</string>
     <string name="certificate_auth_unsupported">A Android 8–10 el desbloqueig no es desa entre reinicis de l\'aplicació. Introdueix la contrasenya del certificat.</string>
     <string name="certificate_restore_saved">Recuperar el desbloqueig desat</string>
     <string name="error_catalog_full">El catàleg de certificats és ple. Elimina un certificat desat per afegir-ne un altre.</string>
@@ -358,7 +358,7 @@
     <string name="browser_desktop_site">Versió d’escriptori</string>
     <string name="connectivity_diagnose">Diagnostica la connexió</string>
     <string name="connectivity_port">Port %1$d</string>
-    <string name="connectivity_checking">S’estan comprovant DNS, TCP i TLS…</string>
+    <string name="connectivity_checking">S’està comprovant si el dispositiu troba el portal i s’hi pot connectar de manera segura…</string>
     <string name="connectivity_pass">✓ Correcte · %1$d ms</string>
     <string name="connectivity_fail">✗ Error · %1$d ms</string>
     <string name="connectivity_pending">— Pendent</string>
@@ -367,9 +367,9 @@
     <string name="connectivity_tcp_timeout">El servidor no ha respost a temps en aquest port. Pot ser un problema d’encaminament, del tallafoc o de la regió de la VPN. Prova amb un servidor VPN a Espanya o desactiva-la.</string>
     <string name="connectivity_tcp_failed">No s’ha pogut establir la connexió TCP. Comprova la xarxa i el tallafoc o prova una altra connexió.</string>
     <string name="connectivity_tls_failed">La negociació TLS no s’ha completat de manera segura. Pot ser un problema del certificat del servidor o que el portal exigeixi un certificat de client.</string>
-    <string name="connectivity_reachable">El servidor ha respost a DNS, TCP i TLS. El problema pot ser del portal o de la sessió. Torna al navegador i prova de carregar la pàgina de nou.</string>
+    <string name="connectivity_reachable">La connexió bàsica amb el servidor funciona. Això no confirma que la pàgina o el tràmit estiguin disponibles. Torna al navegador i prova-ho de nou.</string>
     <string name="connectivity_cancelled">Comprovació cancel·lada.</string>
     <string name="connectivity_again">Torna a comprovar</string>
     <string name="connectivity_close">Tanca</string>
-    <string name="connectivity_scope">Prova directa d’una adreça pública, sense peticions web ni certificats de client de l’aplicació. Pot seguir una ruta diferent de la del navegador.</string>
+    <string name="connectivity_scope">Aquesta prova comprova la connexió amb una adreça pública sense obrir la pàgina ni fer servir el teu certificat. Pot seguir una ruta diferent de la del navegador.</string>
 </resources>

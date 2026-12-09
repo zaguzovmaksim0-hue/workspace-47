@@ -12,7 +12,7 @@
     <string name="certificate_status_locked_title">Certificado protexido</string>
     <string name="certificate_status_locked_copy">Introduce o contrasinal e escolle o prazo de desbloqueo neste dispositivo.</string>
     <string name="certificate_status_unlocking_copy">Estase comprobando a identidade localmente.</string>
-    <string name="certificate_status_unlocked_copy">A sesión péchase ao rematar o prazo escollido.</string>
+    <string name="certificate_status_unlocked_copy">O certificado bloquearase ao rematar o prazo escollido. A sesión do portal pode seguir aberta.</string>
     <string name="certificate_loading">Cargando o certificado…</string>
     <string name="certificate_selected">Certificado seleccionado: %1$s</string>
     <string name="certificate_password">Contrasinal do certificado</string>
@@ -87,7 +87,7 @@
     <string name="browser_play_store_blocked">Bloqueouse o intento de abrir AutoFirma ou Google Play.</string>
     <string name="browser_navigation_blocked">Bloqueouse unha navegación non permitida.</string>
     <string name="browser_afirma_frame_unsupported">Non se pode verificar a orixe da solicitude de sinatura dentro dun marco. Abre o trámite na páxina principal e téntao de novo.</string>
-    <string name="afirma_request_observed_title">Solicitude de sinatura interceptada</string>
+    <string name="afirma_request_observed_title">Solicitude de sinatura con AutoFirma</string>
     <string name="afirma_request_site">Sitio: %1$s</string>
     <string name="afirma_request_certificate">Certificado: %1$s</string>
     <string name="afirma_request_format">Formato: %1$s</string>
@@ -112,12 +112,12 @@
     <string name="signing_in_progress_copy">Non peches a aplicación.</string>
     <string name="signing_secure_connection_copy">Conectando de forma segura co servizo de sinatura…</string>
     <string name="signing_service_unavailable_copy">Non se puido conectar co servizo de sinatura da Junta. Téntao de novo máis tarde.</string>
-    <string name="signing_unsupported_certificate_key_copy">Este certificado usa unha clave de curva elíptica (EC). Polo de agora, os portais só admiten asinar con certificados RSA.</string>
+    <string name="signing_unsupported_certificate_key_copy">Esta operación non admite a clave deste certificado (EC). Escolle un certificado RSA compatible e téntao de novo.</string>
     <string name="signing_network_result_uncertain_copy">Non podemos confirmar se o portal recibiu o resultado. Comproba o teu expediente ou xustificante no portal antes de volver asinar.</string>
     <string name="signing_result_delivery_failed_copy">Non se puido entregar o resultado á páxina. Non podemos confirmar se o portal recibiu o resultado. Comproba o teu expediente ou xustificante no portal antes de volver asinar.</string>
     <string name="signing_request_expired_copy">A solicitude caducou. Non podemos confirmar se o portal recibiu o resultado. Comproba o teu expediente ou xustificante no portal antes de volver asinar.</string>
     <string name="signing_completed_title">Sinatura enviada ao portal</string>
-    <string name="signing_completed_copy">A aplicación entregou o resultado á páxina. O acceso só remata cando o portal o confirma.</string>
+    <string name="signing_completed_copy">Firma Mobile entregou o resultado á páxina. Comproba que o portal aceptou a operación e, se presentaches un trámite, garda o seu xustificante.</string>
     <string name="signing_failed_title">Non se puido completar a sinatura</string>
     <string name="signing_failed_copy">Non se puido completar a operación. Comproba o estado do trámite no portal antes de volver asinar.</string>
     <string name="signing_closed_error_code">Código: %1$s</string>
@@ -335,7 +335,7 @@
     </plurals>
     <string name="certificate_auth_title">Protexer o desbloqueo gardado</string>
     <string name="certificate_auth_subtitle">Confirma con biometría ou co PIN, padrón ou contrasinal do dispositivo.</string>
-    <string name="certificate_auth_help">Gardar e recuperar o desbloqueo require confirmación do dispositivo. Se cancelas ao gardalo, só se conserva a sesión en memoria.</string>
+    <string name="certificate_auth_help">Para gardar ou recuperar o desbloqueo, confirma a túa identidade coa biometría ou co bloqueo de pantalla do dispositivo. Se cancelas ao gardalo, só poderás usar o certificado durante a sesión actual.</string>
     <string name="certificate_auth_unsupported">En Android 8–10 o desbloqueo non se garda entre reinicios da aplicación. Introduce o contrasinal do certificado.</string>
     <string name="certificate_restore_saved">Recuperar o desbloqueo gardado</string>
     <string name="error_catalog_full">O catálogo de certificados está cheo. Elimina un certificado gardado para engadir outro.</string>
@@ -358,7 +358,7 @@
     <string name="browser_desktop_site">Versión de escritorio</string>
     <string name="connectivity_diagnose">Diagnosticar a conexión</string>
     <string name="connectivity_port">Porto %1$d</string>
-    <string name="connectivity_checking">Comprobando DNS, TCP e TLS…</string>
+    <string name="connectivity_checking">Comprobando se o dispositivo atopa o portal e pode conectarse de forma segura…</string>
     <string name="connectivity_pass">✓ Correcto · %1$d ms</string>
     <string name="connectivity_fail">✗ Erro · %1$d ms</string>
     <string name="connectivity_pending">— Pendente</string>
@@ -367,9 +367,9 @@
     <string name="connectivity_tcp_timeout">O servidor non respondeu a tempo neste porto. Pode ser un problema de encamiñamento, da devasa ou da rexión da VPN. Proba cun servidor VPN en España ou desactívaa.</string>
     <string name="connectivity_tcp_failed">Non se puido establecer a conexión TCP. Comproba a rede e a devasa ou proba outra conexión.</string>
     <string name="connectivity_tls_failed">A negociación TLS non se completou de forma segura. Pode haber un problema co certificado do servidor ou o portal pode esixir un certificado de cliente.</string>
-    <string name="connectivity_reachable">O servidor respondeu nos niveis DNS, TCP e TLS. O problema pode estar no portal ou na sesión. Volve ao navegador e tenta cargar a páxina de novo.</string>
+    <string name="connectivity_reachable">A conexión básica co servidor funciona. Isto non confirma que a páxina ou o trámite estean dispoñibles. Volve ao navegador e téntao de novo.</string>
     <string name="connectivity_cancelled">Comprobación cancelada.</string>
     <string name="connectivity_again">Volver comprobar</string>
     <string name="connectivity_close">Pechar</string>
-    <string name="connectivity_scope">Proba directa dun enderezo público, sen peticións web nin certificados de cliente da aplicación. Pode seguir unha ruta diferente da do navegador.</string>
+    <string name="connectivity_scope">Esta proba comproba a conexión cun enderezo público sen abrir a páxina nin usar o teu certificado. Pode seguir unha ruta diferente da do navegador.</string>
 </resources>

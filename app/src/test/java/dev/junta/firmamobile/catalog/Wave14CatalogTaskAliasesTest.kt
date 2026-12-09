@@ -134,9 +134,21 @@ class Wave14CatalogTaskAliasesTest {
 
     private companion object {
         val examples = mapOf(
-            "age-sepe-sede-directa" to listOf("paro", "prestación", "prestaciones", "desempleo", "subsidio", "inem"),
+            "age-sepe-sede-directa" to listOf(
+                "paro", "prestación", "prestaciones", "desempleo", "subsidio", "inem",
+                "atur", "prestació d'atur", "langabezia", "langabezia-prestazioa", "desemprego",
+                "subsidio de desemprego",
+            ),
             "tgss-importass" to listOf("vida laboral", "cotización", "cotizaciones", "importass"),
-            "age-mi-carpeta-ciudadana" to listOf("carpeta ciudadana", "expedientes", "notificaciones"),
+            "age-mi-carpeta-ciudadana" to listOf(
+                "carpeta ciudadana", "expedientes", "notificaciones",
+                "notificacions", "jakinarazpenak", "expedients", "espedienteak",
+            ),
+            "age-muface-sede" to listOf("talonari de receptes"),
+            "aeat-sede" to listOf("dades censals", "datos censuais", "zentsu-datuak"),
+            "age-direccion-general-del-catastro" to listOf(
+                "cadastre", "katastroa", "discrepàncies cadastrals", "discrepancias catastrais",
+            ),
         )
 
         val removed = mapOf(

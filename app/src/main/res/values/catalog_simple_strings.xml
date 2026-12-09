@@ -5,8 +5,8 @@
     <string name="catalog_filter_all">Todos</string>
     <string name="catalog_filter_favorites">Solo favoritos</string>
     <string name="catalog_filter_recent">Solo recientes</string>
-    <string name="catalog_filter_favorites_empty">Sin favoritos coincidentes. Usa la estrella.</string>
-    <string name="catalog_filter_recent_empty">Sin recientes coincidentes. Abre un portal.</string>
+    <string name="catalog_filter_favorites_empty">No hay favoritos que coincidan. Cambia la búsqueda o añade un portal a favoritos con la estrella.</string>
+    <string name="catalog_filter_recent_empty">No hay portales recientes que coincidan. Cambia la búsqueda o abre un portal para añadirlo a recientes.</string>
     <string name="catalog_filter_reset">Ver todos los portales</string>
     <string name="catalog_destination_host">Se abrirá %1$s</string>
 </resources>
