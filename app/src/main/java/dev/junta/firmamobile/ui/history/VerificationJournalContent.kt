@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -23,10 +24,13 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -56,8 +60,10 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
+import kotlinx.coroutines.launch
 
 private const val SHORT_JOURNAL_ROWS = 3
+private const val MANAGEMENT_KEY = "management"
 
 @Composable
 internal fun verificationJournalContent(state: VerificationJournalState, onExport: () -> Unit, onClear: () -> Boolean) {
@@ -109,49 +115,143 @@ internal fun verificationJournalContent(
     val list = remember(state.snapshot, filters, zone, today) {
         presentJournalList(state.snapshot, filters.outcome, zone, filters.day, today)
     }
-    LazyColumn(
-        modifier = Modifier.fillMaxWidth().heightIn(max = 480.dp).testTag("verification-journal-list"),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        item(key = "controls", contentType = "controls") {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                journalDaySelector(filters.day, dates) { filters = filters.copy(day = it) }
-                journalFilters(filters.outcome, list.counts) { filters = filters.copy(outcome = it) }
-                journalCount(list.view)
-                journalFilteredScope(list.view)
-                journalManagement(state, onExport) { if (onClear()) filters = JournalFilters() }
-                journalScopeAndLimits()
-                journalEmptyState(list.view, filters.day) { filters = JournalFilters() }
-                // Keep a short summary together for accessibility traversal. Never eagerly compose a long journal.
-                if (list.rows.size <= SHORT_JOURNAL_ROWS) {
-                    list.rows.forEach { row -> key(row.entry.sequence) { journalRow(row) } }
+    val scrollState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    val shortJournal = state.snapshot.entries.size <= SHORT_JOURNAL_ROWS
+    val managementVisible by remember(scrollState) {
+        derivedStateOf {
+            val visible = scrollState.layoutInfo.visibleItemsInfo
+            visible.firstOrNull()?.key == MANAGEMENT_KEY ||
+                (!scrollState.canScrollForward && visible.any { it.key == MANAGEMENT_KEY })
+        }
+    }
+    Column(modifier = Modifier.fillMaxWidth()) {
+        if (!shortJournal) {
+            JournalReadingSections.shortcut(managementVisible) {
+                scope.launch { scrollState.scrollToItem(if (managementVisible) 0 else list.rows.size + 1) }
+            }
+        }
+        LazyColumn(
+            state = scrollState,
+            modifier = Modifier.fillMaxWidth().heightIn(max = 480.dp).testTag("verification-journal-list"),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            item(key = "controls", contentType = "controls") {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    JournalReadingSections.overview(filters, dates, list) { filters = it }
+                    // Bounded group keeps short journals traversable by existing accessibility clients.
+                    if (shortJournal) {
+                        list.rows.forEach { row -> key(row.entry.sequence) { journalRow(row) } }
+                        JournalReadingSections.management(state, list.view, onExport) {
+                            if (onClear()) filters = JournalFilters()
+                        }
+                    }
+                }
+            }
+            if (!shortJournal) {
+                items(list.rows, key = { it.entry.sequence }, contentType = { "operation" }) { journalRow(it) }
+                item(key = MANAGEMENT_KEY, contentType = MANAGEMENT_KEY) {
+                    JournalReadingSections.management(state, list.view, onExport) {
+                        if (onClear()) {
+                            filters = JournalFilters()
+                            scope.launch { scrollState.scrollToItem(0) }
+                        }
+                    }
                 }
             }
         }
-        if (list.rows.size > SHORT_JOURNAL_ROWS) {
-            items(list.rows, key = { it.entry.sequence }, contentType = { "operation" }) { journalRow(it) }
+    }
+}
+
+private object JournalReadingSections {
+    @Composable
+    fun shortcut(managementVisible: Boolean, onClick: () -> Unit) {
+        TextButton(
+            onClick = onClick,
+            modifier = Modifier.heightIn(min = 48.dp).testTag("verification-journal-management-shortcut"),
+        ) {
+            Text(stringResource(if (managementVisible) R.string.wave21_journal_back_to_entries
+                else R.string.wave21_journal_management))
+        }
+    }
+
+    @Composable
+    fun overview(
+        filters: JournalFilters,
+        dates: List<LocalDate>,
+        list: JournalListPresentation,
+        onChange: (JournalFilters) -> Unit,
+    ) {
+        Column(
+            modifier = Modifier.testTag("verification-journal-overview"),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text(stringResource(R.string.wave21_journal_short_scope), color = JuntaMutedInk,
+                style = MaterialTheme.typography.bodySmall)
+            journalDaySelector(filters.day, dates) { onChange(filters.copy(day = it)) }
+            journalCount(list.view)
+            journalFilters(filters.outcome, list.counts) { onChange(filters.copy(outcome = it)) }
+            journalEmptyState(list.view, filters.day) { onChange(JournalFilters()) }
+        }
+    }
+
+    @Composable
+    fun management(
+        state: VerificationJournalState,
+        view: VerificationJournalView,
+        onExport: () -> Unit,
+        onClear: () -> Unit,
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().testTag("verification-journal-management"),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            HorizontalDivider(color = JuntaHairline)
+            Text(stringResource(R.string.wave21_journal_management), color = JuntaInk,
+                style = MaterialTheme.typography.titleSmall, modifier = Modifier.semantics { heading() })
+            journalFilteredScope(view)
+            journalManagement(state, onExport, onClear)
+            journalScopeAndLimits()
         }
     }
 }
 
 @Composable
 private fun journalManagement(state: VerificationJournalState, onExport: () -> Unit, onClear: () -> Unit) {
-    // A fast export can complete between frames: never carry an old clear confirmation across this change.
-    var confirmingClear by remember(state.snapshot, state.canClear, state.exportStatus) { mutableStateOf(false) }
-    journalActions(state, onExport) { if (state.canClear) confirmingClear = true }
-    if (confirmingClear && state.canClear) {
+    // Never carry a pending confirmation across a snapshot or export-status change.
+    val confirmation = remember(state.snapshot, state.canClear, state.exportStatus) { JournalClearConfirmation(state) }
+    val currentState by rememberUpdatedState(state)
+    DisposableEffect(confirmation) { onDispose { confirmation.cancel() } }
+    journalActions(state, onExport, confirmation::request)
+    if (confirmation.pending && state.canClear) {
         journalClearConfirmation(
             totalCount = state.snapshot.entries.size,
-            onCancel = { confirmingClear = false },
-            onConfirm = {
-                if (confirmingClear && state.canClear) {
-                    confirmingClear = false
-                    onClear()
-                }
-            },
+            onCancel = confirmation::cancel,
+            onConfirm = { confirmation.confirm(currentState, onClear) },
         )
     }
     journalExportStatus(state.exportStatus)
+}
+
+/** UI-only, single-use intent tied to the exact detached snapshot and export state. */
+internal class JournalClearConfirmation(private val requestedFor: VerificationJournalState) {
+    var pending by mutableStateOf(false)
+        private set
+
+    fun request() {
+        pending = requestedFor.canClear
+    }
+
+    fun cancel() {
+        pending = false
+    }
+
+    fun confirm(current: VerificationJournalState, onClear: () -> Unit) {
+        val valid = pending && current.canClear && current.snapshot === requestedFor.snapshot &&
+            current.exportStatus == requestedFor.exportStatus
+        cancel()
+        if (valid) onClear()
+    }
 }
 
 @Composable

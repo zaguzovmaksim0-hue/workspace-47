@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wave21_journal_short_scope">Registre local no oficial d’aquesta sessió.</string>
+    <string name="wave21_journal_management">Gestiona el registre</string>
+    <string name="wave21_journal_back_to_entries">Torna a les entrades</string>
+</resources>

@@ -30,6 +30,7 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import dev.junta.firmamobile.R
 import dev.junta.firmamobile.ui.JuntaFieldShape
@@ -47,16 +48,13 @@ internal fun journalFilters(
 ) {
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         VerificationJournalFilter.entries.forEach { filter ->
+            val count = stringResource(R.string.wave11_journal_chip_count, counts.getValue(filter))
             FilterChip(
                 selected = filter == selected,
                 onClick = { onSelect(filter) },
-                label = {
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(stringResource(journalFilterResource(filter)))
-                        Text(stringResource(R.string.wave11_journal_chip_count, counts.getValue(filter)))
-                    }
-                },
-                modifier = Modifier.heightIn(min = 48.dp).testTag("verification-journal-filter-${filter.name}"),
+                label = { Text(stringResource(journalFilterResource(filter))) },
+                modifier = Modifier.heightIn(min = 48.dp).testTag("verification-journal-filter-${filter.name}")
+                    .semantics { stateDescription = count },
             )
         }
         if (selected != VerificationJournalFilter.ALL) {
