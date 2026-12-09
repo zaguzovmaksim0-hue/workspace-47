@@ -19,11 +19,20 @@ import dev.junta.firmamobile.R
 internal fun BrowserPopupConfirmationDialog(onConfirm: () -> Unit, onCancel: () -> Unit) {
     AccessibleConsentDialog(
         onDismissRequest = onCancel,
-        title = { Text(stringResource(R.string.browser_popup_confirmation_title)) },
+        title = {
+            Text(
+                text = AnnotatedString(stringResource(R.string.browser_popup_confirmation_title)),
+                modifier = Modifier.fillMaxWidth(),
+            )
+        },
+        bodyModifier = Modifier.fillMaxWidth(),
         text = {
             FilterObscuredTouches()
-            // Keep all three paragraphs in the scrolling consent review.
-            Text(AnnotatedString(stringResource(R.string.browser_popup_confirmation_message)))
+            // Keep the localized paragraphs together; no trusted origin is known for this request.
+            Text(
+                text = AnnotatedString(stringResource(R.string.browser_popup_confirmation_message)),
+                modifier = Modifier.fillMaxWidth(),
+            )
         },
         confirmButton = {
             TextButton(onClick = onConfirm, modifier = consentActionModifier(Modifier.widthIn(min = 48.dp))) {
