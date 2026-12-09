@@ -75,6 +75,7 @@ class PortalCatalogViewModel(
     private val locationState = MutableStateFlow(CatalogLocationState.IDLE)
     private var detectionJob: Job? = null
     private val userMessage = MutableStateFlow<CatalogUserMessage?>(null)
+    private val sectionCache = CatalogSectionCache(repository::portals)
 
     // Only actual catalog inputs rebuild/search the catalog. Location progress
     // and snackbar dismissal must not repeat normalization, sorting or grouping.
@@ -99,7 +100,7 @@ class PortalCatalogViewModel(
             filter = selection.filter,
             regionScope = selection.regionScope,
             onSelectRegionScope = selectScope,
-            sections = catalogDiscoverySections(query, repository::portals),
+            sections = sectionCache.sections(query, repository.bundledCatalogVersion),
             searchRevision = search.revision,
             searchReset = search.external,
         )
@@ -328,7 +329,7 @@ internal fun buildFilteredPortalSections(
         query.selectedRegion ?: PortalRegionCode.SPAIN,
         query.favoritePortalIds,
         query.recentPortalIds,
-        query.searchText.isNotBlank(),
+        canonicalCatalogSearch(query.searchText).isNotEmpty(),
     )
 }
 

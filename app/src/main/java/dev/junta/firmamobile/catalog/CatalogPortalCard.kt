@@ -266,7 +266,9 @@ private fun CatalogPortalVerifiedLine(portal: PortalCatalogItem) {
     val verifiedOn = portal.lastVerifiedOn?.takeIf { portal.supportStatus == PortalSupportStatus.VERIFIED_E2E }
         ?: return
     val locale = LocalConfiguration.current.locales[0]
-    val date = verifiedOn.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale))
+    val date = remember(verifiedOn, locale) {
+        verifiedOn.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale))
+    }
     Row(
         modifier = Modifier.padding(top = 6.dp).testTag("catalog-status-${portal.portalId.value}"),
         verticalAlignment = Alignment.CenterVertically,

@@ -89,6 +89,50 @@ class CatalogComputationTest {
         } finally { Dispatchers.resetMain() }
     }
 
+    @Test
+    fun equivalentEditsAndRepeatedResetsPublishRawTextAndNewestRevisionWithoutRebuildingSections() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        Dispatchers.setMain(dispatcher)
+        try {
+            val repo = repository()
+            val vm = PortalCatalogViewModel(
+                repo, Store(), RegionDetector { RegionDetectionResult.Unavailable }, dispatcher,
+            )
+            val collection = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.state.collect() }
+            advanceUntilIdle()
+            val full = vm.state.value.sections
+            vm.updateSearchText("sede electrónica")
+            advanceUntilIdle()
+            val searched = vm.state.value.sections
+            assertTrue(searched.isNotEmpty())
+            val older = CatalogSearchUpdate("wrong", CatalogSearchClock.next(), false)
+            val newer = CatalogSearchUpdate("  SEDE\tELECTRONICA ", CatalogSearchClock.next(), false)
+            vm.searchSink.publish(newer)
+            vm.searchSink.publish(older)
+            advanceUntilIdle()
+            assertEquals(newer.text, vm.state.value.searchText)
+            assertEquals(newer.revision, vm.state.value.searchRevision)
+            assertFalse(vm.state.value.searchReset)
+            assertSame(searched, vm.state.value.sections)
+
+            vm.updateSearchText("")
+            advanceUntilIdle()
+            val cleared = vm.state.value.sections
+            assertEquals(full, cleared)
+            val firstReset = vm.state.value.searchRevision
+            vm.updateSearchText("")
+            vm.searchSink.publish(newer)
+            advanceUntilIdle()
+            assertTrue(vm.state.value.searchRevision > firstReset)
+            assertTrue(vm.state.value.searchReset)
+            assertEquals("", vm.state.value.searchText)
+            assertSame(cleared, vm.state.value.sections)
+            collection.cancel()
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
     private class Store : CatalogPreferencesStore {
         val current = MutableStateFlow(CatalogPreferences())
         override fun preferences(validPortalIds: Set<PortalId>): Flow<CatalogPreferences> = current

@@ -32,7 +32,11 @@ internal fun catalogDiscoverySections(
     }
     // Search shows each hit once. An out-of-region saved hit remains discoverable even when
     // typing, but a hit already in the geography (or Favorites) must not be repeated.
-    val seen = if (query.searchText.isNotBlank()) scoped.mapTo(mutableSetOf()) { it.portalId } else null
+    val seen = if (canonicalCatalogSearch(query.searchText).isNotEmpty()) {
+        scoped.mapTo(mutableSetOf()) { it.portalId }
+    } else {
+        null
+    }
     return personal.flatMap { filter ->
         val personalQuery = global.copy(filter = filter)
         val rows = portals(personalQuery).filter { seen == null || seen.add(it.portalId) }

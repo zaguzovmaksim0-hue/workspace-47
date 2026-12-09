@@ -22,8 +22,27 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import dev.junta.firmamobile.R
 
+internal data class CatalogFilterPresentation(
+    val filter: PortalCatalogFilter,
+    val regionScope: PortalCatalogRegionScope,
+    val selectedRegion: PortalRegionCode,
+    val hasText: Boolean,
+    val onSelectRegionScope: (PortalCatalogRegionScope) -> Unit,
+) {
+    companion object {
+        fun from(state: PortalCatalogUiState) = CatalogFilterPresentation(
+            state.filter, state.regionScope, state.selectedRegion,
+            state.searchText.isNotBlank(), state.onSelectRegionScope,
+        )
+    }
+}
+
 @Composable
-internal fun CatalogQuickFilters(state: PortalCatalogUiState, onSelect: (PortalCatalogFilter) -> Unit) {
+internal fun CatalogQuickFilters(state: PortalCatalogUiState, onSelect: (PortalCatalogFilter) -> Unit) =
+    CatalogQuickFilters(CatalogFilterPresentation.from(state), onSelect)
+
+@Composable
+internal fun CatalogQuickFilters(state: CatalogFilterPresentation, onSelect: (PortalCatalogFilter) -> Unit) {
     // One scrollable row leaves the first result and its favorite action within reach on a phone.
     Row(
         modifier = Modifier.padding(top = 8.dp).horizontalScroll(rememberScrollState()),
@@ -51,7 +70,7 @@ private fun CatalogFilterChip(
 }
 
 @Composable
-private fun CatalogScopeChips(state: PortalCatalogUiState) {
+private fun CatalogScopeChips(state: CatalogFilterPresentation) {
     PortalCatalogRegionScope.entries.forEach { scope ->
         val label = when {
             scope == PortalCatalogRegionScope.ALL -> R.string.catalog_discovery_all_regions
@@ -76,7 +95,11 @@ private fun PortalCatalogFilter.quickLabel(): Int = when (this) {
 }
 
 @Composable
-internal fun CatalogFilterEmptyNotice(state: PortalCatalogUiState, actions: CatalogEmptyActions) {
+internal fun CatalogFilterEmptyNotice(state: PortalCatalogUiState, actions: CatalogEmptyActions) =
+    CatalogFilterEmptyNotice(CatalogFilterPresentation.from(state), actions)
+
+@Composable
+internal fun CatalogFilterEmptyNotice(state: CatalogFilterPresentation, actions: CatalogEmptyActions) {
     val copy = when (state.filter) {
         PortalCatalogFilter.FAVORITES -> R.string.catalog_filter_favorites_empty
         PortalCatalogFilter.RECENT -> R.string.catalog_filter_recent_empty
@@ -96,8 +119,8 @@ internal data class CatalogEmptyActions(val clearText: () -> Unit, val resetFilt
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun CatalogEmptyButtons(state: PortalCatalogUiState, actions: CatalogEmptyActions) {
-    val hasText = state.searchText.isNotBlank()
+private fun CatalogEmptyButtons(state: CatalogFilterPresentation, actions: CatalogEmptyActions) {
+    val hasText = state.hasText
     val filtered = state.filter != PortalCatalogFilter.ALL || state.regionScope != PortalCatalogRegionScope.ALL
     FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         if (hasText) {
@@ -121,17 +144,21 @@ private fun CatalogEmptyButtons(state: PortalCatalogUiState, actions: CatalogEmp
     }
 }
 
-internal fun LazyListScope.catalogFlatRows(state: PortalCatalogUiState, actions: CatalogSectionActions) {
+internal fun LazyListScope.catalogFlatRows(
+    sections: List<PortalCatalogSection>,
+    favoritePortalIds: Set<PortalId>,
+    actions: CatalogSectionActions,
+) {
     items(
-        items = state.sections.flatMap { it.items },
+        items = sections.flatMap { it.items },
         key = { portal -> "filtered-portal-${portal.portalId.value}" },
         contentType = { "portal-card" },
     ) { portal ->
         CatalogPortalCard(
             portal = portal,
-            isFavorite = portal.portalId in state.favoritePortalIds,
+            isFavorite = portal.portalId in favoritePortalIds,
             onOpen = actions.onOpenPortal,
-            onToggleFavorite = { actions.onToggleFavorite(it.portalId) },
+            onToggleFavorite = actions.onToggleFavorite,
         )
     }
 }

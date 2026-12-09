@@ -65,12 +65,14 @@ internal fun rememberSyncedCatalogAddressInput(
         val incoming = if (sink != null) current else legacy.receive(state.searchText)
         incoming?.let { draft.value = draft.value.receive(it) }
     }
-    return CatalogAddressController(draft) { event ->
-        if (sink != null) {
-            sink.publish(event)
-        } else {
-            legacy.published(event)
-            onSearchTextChange(event.text)
+    return remember(draft, legacy, onSearchTextChange) {
+        CatalogAddressController(draft) { event ->
+            if (sink != null) {
+                sink.publish(event)
+            } else {
+                legacy.published(event)
+                onSearchTextChange(event.text)
+            }
         }
     }
 }

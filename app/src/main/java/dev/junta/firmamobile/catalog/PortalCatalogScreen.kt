@@ -132,7 +132,8 @@ fun PortalCatalogScreen(
     }
 
     CatalogOverlays(
-        state = state,
+        selectedRegion = state.selectedRegion,
+        locationLoading = state.locationState == CatalogLocationState.LOADING,
         regionPickerVisible = regionPickerVisible,
         onSelectRegion = onSelectRegion,
         onUseLocation = onUseLocation,
@@ -160,7 +161,8 @@ fun PortalCatalogScreen(
 @Suppress("LongParameterList", "FunctionNaming")
 @Composable
 private fun CatalogOverlays(
-    state: PortalCatalogUiState,
+    selectedRegion: PortalRegionCode,
+    locationLoading: Boolean,
     regionPickerVisible: Boolean,
     onSelectRegion: (PortalRegionCode) -> Unit,
     onUseLocation: () -> Unit,
@@ -168,8 +170,8 @@ private fun CatalogOverlays(
 ) {
     if (regionPickerVisible) {
         RegionPickerSheet(
-            selectedRegion = state.selectedRegion,
-            locationLoading = state.locationState == CatalogLocationState.LOADING,
+            selectedRegion = selectedRegion,
+            locationLoading = locationLoading,
             onUseLocation = { onDismissRegionPicker(); onUseLocation() },
             onDismiss = onDismissRegionPicker,
             onSelect = { region ->
@@ -479,59 +481,83 @@ private fun CatalogScreenContent(
 ) {
     val focusManager = LocalFocusManager.current
     val listState = rememberLazyListState()
-    val searching = state.searchText.isNotBlank()
-    var expandedSectionKeys by rememberSaveable(
+    val snapshot = CatalogListSnapshot.from(state)
+    val expandedSections = rememberSaveable(
         state.selectedRegion.wireValue,
-        searching,
+        snapshot.searching,
     ) { mutableStateOf(setOf<String>()) }
-    val syncedAddress = rememberSyncedCatalogAddressInput(
-        state = state,
-        onSearchTextChange = onSearchTextChange,
-    )
-
+    val syncedAddress = rememberSyncedCatalogAddressInput(state, onSearchTextChange)
+    val actions = remember(expandedSections, onToggleFavorite, onOpenPortal) {
+        CatalogSectionActions(
+            onToggleSection = { key ->
+                val expanded = expandedSections.value
+                expandedSections.value = when {
+                    key in expanded -> expanded - key
+                    key.startsWith("REGION-") -> expanded.filterNot { it.startsWith("REGION-") }.toSet() + key
+                    else -> expanded + key
+                }
+            },
+            onToggleFavorite = { onToggleFavorite(it.portalId) },
+            onOpenPortal = onOpenPortal,
+        )
+    }
+    val scopeSelector = state.onSelectRegionScope
+    val emptyActions = remember(syncedAddress, onSelectFilter, scopeSelector) {
+        CatalogEmptyActions(
+            clearText = syncedAddress::resetSearch,
+            resetFilters = {
+                onSelectFilter(PortalCatalogFilter.ALL)
+                scopeSelector(PortalCatalogRegionScope.ALL)
+            },
+        )
+    }
+    val expandedSectionKeys = expandedSections.value
+    val listContent: LazyListScope.() -> Unit = remember(
+        snapshot, expandedSectionKeys, actions, emptyActions, syncedAddress, focusManager,
+        onOpenPublicWeb, onBackToCertificate, onChangeRegion, onSelectFilter,
+    ) {
+        {
+            CatalogTopItems(
+                snapshot = snapshot,
+                address = syncedAddress,
+                onOpenPublicWeb = onOpenPublicWeb,
+                onHideKeyboard = { focusManager.clearFocus() },
+                onBackToCertificate = onBackToCertificate,
+                onChangeRegion = onChangeRegion,
+                onSelectFilter = onSelectFilter,
+            )
+            CatalogResults(snapshot, expandedSectionKeys, actions, emptyActions)
+        }
+    }
     LazyColumn(
         state = listState,
         modifier = Modifier.fillMaxSize().safeDrawingPadding().imePadding().testTag("catalog-list"),
         contentPadding = PaddingValues(start = 20.dp, top = 14.dp, end = 20.dp, bottom = 88.dp),
-    ) {
-        CatalogTopItems(
-            state = state,
-            address = syncedAddress,
-            onOpenPublicWeb = onOpenPublicWeb,
-            onHideKeyboard = { focusManager.clearFocus() },
-            onBackToCertificate = onBackToCertificate,
-            onChangeRegion = onChangeRegion,
-            onSelectFilter = onSelectFilter,
-        )
-        CatalogResults(
-            state = state,
-            expandedSectionKeys = expandedSectionKeys,
-            actions = CatalogSectionActions(
-                onToggleSection = { key ->
-                    expandedSectionKeys = when {
-                        key in expandedSectionKeys -> expandedSectionKeys - key
-                        key.startsWith("REGION-") ->
-                            expandedSectionKeys.filterNot { it.startsWith("REGION-") }.toSet() + key
-                        else -> expandedSectionKeys + key
-                    }
-                },
-                onToggleFavorite = onToggleFavorite,
-                onOpenPortal = onOpenPortal,
-            ),
-            emptyActions = CatalogEmptyActions(
-                clearText = syncedAddress::resetSearch,
-                resetFilters = {
-                    onSelectFilter(PortalCatalogFilter.ALL)
-                    state.onSelectRegionScope(PortalCatalogRegionScope.ALL)
-                },
-            ),
+        content = listContent,
+    )
+}
+
+private data class CatalogListSnapshot(
+    val sections: List<PortalCatalogSection>,
+    val favoritePortalIds: Set<PortalId>,
+    val catalogLoading: Boolean,
+    val searching: Boolean,
+    val filters: CatalogFilterPresentation,
+) {
+    companion object {
+        fun from(state: PortalCatalogUiState) = CatalogListSnapshot(
+            sections = state.sections,
+            favoritePortalIds = state.favoritePortalIds,
+            catalogLoading = state.catalogLoading,
+            searching = canonicalCatalogSearch(state.searchText).isNotEmpty(),
+            filters = CatalogFilterPresentation.from(state),
         )
     }
 }
 
 @Suppress("LongParameterList", "FunctionNaming")
 private fun LazyListScope.CatalogTopItems(
-    state: PortalCatalogUiState,
+    snapshot: CatalogListSnapshot,
     address: CatalogAddressController,
     onOpenPublicWeb: ((java.net.URI) -> Unit)?,
     onHideKeyboard: () -> Unit,
@@ -540,13 +566,13 @@ private fun LazyListScope.CatalogTopItems(
     onSelectFilter: (PortalCatalogFilter) -> Unit,
 ) {
     item(key = "catalog-header", contentType = "catalog-header") {
-        val sections = state.sections
+        val sections = snapshot.sections
         val serviceCount = remember(sections) {
             sections.flatMapTo(HashSet()) { section -> section.items.map { it.portalId } }.size
         }
         CatalogHero(
-            regionName = state.selectedRegion.localizedName(),
-            serviceCount = serviceCount.takeUnless { state.catalogLoading },
+            regionName = snapshot.filters.selectedRegion.localizedName(),
+            serviceCount = serviceCount.takeUnless { snapshot.catalogLoading },
             onBack = onBackToCertificate,
             onChangeRegion = onChangeRegion,
         )
@@ -562,24 +588,24 @@ private fun LazyListScope.CatalogTopItems(
         )
     }
     item(key = "catalog-filters", contentType = "catalog-filters") {
-        CatalogQuickFilters(state, onSelectFilter)
+        CatalogQuickFilters(snapshot.filters, onSelectFilter)
     }
 }
 
 @Suppress("FunctionNaming")
 private fun LazyListScope.CatalogResults(
-    state: PortalCatalogUiState,
+    snapshot: CatalogListSnapshot,
     expandedSectionKeys: Set<String>,
     actions: CatalogSectionActions,
     emptyActions: CatalogEmptyActions,
 ) {
     when {
-        state.catalogLoading -> CatalogLoadingItem()
-        state.sections.isEmpty() -> CatalogEmptyItem(state, emptyActions)
-        state.filter != PortalCatalogFilter.ALL -> catalogFlatRows(state, actions)
+        snapshot.catalogLoading -> CatalogLoadingItem()
+        snapshot.sections.isEmpty() -> CatalogEmptyItem(snapshot.filters, emptyActions)
+        snapshot.filters.filter != PortalCatalogFilter.ALL ->
+            catalogFlatRows(snapshot.sections, snapshot.favoritePortalIds, actions)
         else -> CatalogSections(
-            state = state,
-            searching = state.searchText.isNotBlank(),
+            snapshot = snapshot,
             expandedSectionKeys = expandedSectionKeys,
             actions = actions,
         )
@@ -595,9 +621,9 @@ private fun LazyListScope.CatalogLoadingItem() {
 }
 
 @Suppress("FunctionNaming")
-private fun LazyListScope.CatalogEmptyItem(state: PortalCatalogUiState, actions: CatalogEmptyActions) {
+private fun LazyListScope.CatalogEmptyItem(filters: CatalogFilterPresentation, actions: CatalogEmptyActions) {
     item(key = "catalog-empty", contentType = "catalog-empty") {
-        CatalogFilterEmptyNotice(state, actions)
+        CatalogFilterEmptyNotice(filters, actions)
     }
 }
 
@@ -610,17 +636,16 @@ private fun LazyListScope.CatalogFooterCopyItem() {
 
 @Suppress("FunctionNaming")
 private fun LazyListScope.CatalogSections(
-    state: PortalCatalogUiState,
-    searching: Boolean,
+    snapshot: CatalogListSnapshot,
     expandedSectionKeys: Set<String>,
     actions: CatalogSectionActions,
 ) {
-    state.sections.forEach { section ->
+    snapshot.sections.forEach { section ->
         CatalogSection(
             section = section,
-            searching = searching,
+            searching = snapshot.searching,
             expandedSectionKeys = expandedSectionKeys,
-            favoritePortalIds = state.favoritePortalIds,
+            favoritePortalIds = snapshot.favoritePortalIds,
             actions = actions,
         )
     }
@@ -666,7 +691,7 @@ private fun LazyListScope.CatalogSection(
                 portal = portal,
                 isFavorite = portal.portalId in favoritePortalIds,
                 onOpen = actions.onOpenPortal,
-                onToggleFavorite = { actions.onToggleFavorite(it.portalId) },
+                onToggleFavorite = actions.onToggleFavorite,
             )
         }
     }
@@ -674,7 +699,7 @@ private fun LazyListScope.CatalogSection(
 
 internal data class CatalogSectionActions(
     val onToggleSection: (String) -> Unit,
-    val onToggleFavorite: (PortalId) -> Unit,
+    val onToggleFavorite: (PortalCatalogItem) -> Unit,
     val onOpenPortal: (PortalCatalogItem) -> Unit,
 )
 
