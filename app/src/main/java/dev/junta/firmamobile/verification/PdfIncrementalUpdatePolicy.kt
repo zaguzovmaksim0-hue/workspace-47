@@ -148,16 +148,14 @@ internal object PdfIncrementalUpdatePolicy {
         }
     }
 
-    @Suppress("ReturnCount")
-    private fun existingObjectsMatch(base: PdfDocSnapshot, target: PdfDocSnapshot): Boolean {
-        for ((objNum, baseHash) in base.objectHashes) {
-            if (objNum == target.catalogObjNum || objNum in target.dssObjNums) continue
-            val targetHash = target.objectHashes[objNum]
-                ?: if (objNum in base.dssObjNums) continue else return false
-            if (!MessageDigest.isEqual(baseHash, targetHash)) return false
+    private fun existingObjectsMatch(base: PdfDocSnapshot, target: PdfDocSnapshot): Boolean =
+        base.objectHashes.all { (objNum, baseHash) ->
+            when {
+                objNum == target.catalogObjNum || objNum in target.dssObjNums -> true
+                objNum !in target.objectHashes -> objNum in base.dssObjNums
+                else -> MessageDigest.isEqual(baseHash, target.objectHashes.getValue(objNum))
+            }
         }
-        return true
-    }
 
     private fun collectDocTimestampObjNums(
         doc: PDDocument,
