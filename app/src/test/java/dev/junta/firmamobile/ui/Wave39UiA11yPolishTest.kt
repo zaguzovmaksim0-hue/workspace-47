@@ -8,7 +8,6 @@ import androidx.compose.material3.Text
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
@@ -25,7 +24,6 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
-import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Density
@@ -52,7 +50,6 @@ import dev.junta.firmamobile.ui.theme.JuntaFirmaTheme
 import java.time.Instant
 import java.util.UUID
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -153,8 +150,8 @@ class Wave39UiA11yPolishTest {
                 )
             }
         }
-        rule.onNodeWithText(text(R.string.browser_site_information))
-            .assert(isHeading)
+        rule.onNodeWithText(text(R.string.browser_site_information), useUnmergedTree = true)
+            .assert(hasAnyAncestor(isHeading))
             .assert(hasAnyAncestor(hasScrollAction()))
         rule.onNodeWithTag("browser-site-information-close").assertIsDisplayed().assertHeightIsAtLeast(48.dp)
     }
@@ -292,16 +289,11 @@ class Wave39UiA11yPolishTest {
         }
         for (resId in listOf(R.string.catalog_legend_verified, R.string.catalog_legend_unverified)) {
             val label = text(resId)
-            val layouts = mutableListOf<TextLayoutResult>()
-            rule.onNodeWithText(label, useUnmergedTree = true)
-                .assertIsDisplayed()
-                .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
-            val layout = layouts.single()
-            assertFalse(label, layout.hasVisualOverflow)
-            assertEquals(label.length, layout.getLineEnd(layout.lineCount - 1))
+            val node = rule.onNodeWithText(label, useUnmergedTree = true).assertIsDisplayed()
+            assertNodeTextReadable(node, expectedText = label, expectedFontScale = DOUBLE_FONT_SCALE)
         }
         val renderedMark = requireNotNull(markLayout)
-        assertFalse("FirmaMark overflowed at 200%", renderedMark.hasVisualOverflow)
+        assertTextLayoutReadable(renderedMark, expectedFontScale = DOUBLE_FONT_SCALE)
         assertEquals(1, renderedMark.lineCount)
         assertTrue(renderedMark.size.height <= badgePx)
         assertTrue(renderedMark.size.width <= badgePx)

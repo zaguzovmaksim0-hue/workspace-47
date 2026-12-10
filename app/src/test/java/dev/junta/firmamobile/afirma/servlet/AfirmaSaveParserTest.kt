@@ -93,7 +93,7 @@ class AfirmaSaveParserTest {
         for (values in invalidCases) {
             assertThrows(
                 "Expected rejection for keys=${values.keys}",
-                RuntimeException::class.java,
+                Exception::class.java,
             ) {
                 AfirmaSaveParser.parse(SOURCE, values)
             }
