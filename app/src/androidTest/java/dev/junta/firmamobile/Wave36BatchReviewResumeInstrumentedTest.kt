@@ -1,6 +1,8 @@
 package dev.junta.firmamobile
 
+import android.content.res.Configuration
 import android.os.ParcelFileDescriptor
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -30,6 +32,7 @@ import dev.junta.firmamobile.signing.NormalizedBatchSigningDocument
 import dev.junta.firmamobile.signing.SigningUiState
 import dev.junta.firmamobile.ui.SigningConfirmationDialog
 import java.util.UUID
+import kotlin.math.abs
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -50,7 +53,7 @@ class Wave36BatchReviewResumeInstrumentedTest {
                 SigningConfirmationDialog(current.value, { decisions += "confirm" }, { decisions += "cancel" })
             }) { activity ->
                 assertEquals(320, activity.resources.configuration.screenWidthDp)
-                assertEquals(2f, activity.resources.configuration.fontScale, 0f)
+                assertEquals(2f, activity.resources.configuration.fontScale, 0.01f)
                 click(TOGGLE)
                 repeat(15) { click(NEXT) }
                 assertLastPage(activity)
@@ -123,38 +126,86 @@ class Wave36BatchReviewResumeInstrumentedTest {
         val original = shell("settings get system font_scale").trim()
         val originalScale = context.resources.configuration.fontScale
         check(original == "null" || original.toFloatOrNull()?.isFinite() == true)
+        var primary: Throwable? = null
         try {
             shell("settings put system font_scale 2.0")
             assertEquals(2f, shell("settings get system font_scale").trim().toFloat(), 0f)
-            rule.waitUntil(TIMEOUT) { context.resources.configuration.fontScale == 2f }
+            rule.waitUntil(TIMEOUT) { abs(context.resources.configuration.fontScale - 2f) < 0.01f }
             block()
+        } catch (failure: Throwable) {
+            primary = failure
+            throw failure
         } finally {
-            shell(if (original == "null") "settings delete system font_scale"
-                else "settings put system font_scale $original")
-            assertEquals(original, shell("settings get system font_scale").trim())
-            rule.waitUntil(TIMEOUT) { context.resources.configuration.fontScale == originalScale }
+            restoreAll(primary, listOf(
+                {
+                    shell(if (original == "null") "settings delete system font_scale"
+                        else "settings put system font_scale $original")
+                    assertEquals(original, shell("settings get system font_scale").trim())
+                },
+                {
+                    rule.waitUntil(TIMEOUT) {
+                        abs(context.resources.configuration.fontScale - originalScale) < 0.01f
+                    }
+                },
+            ))
         }
     }
 
     private fun withCompactViewport(block: () -> Unit) {
+        val context = instrumentation.targetContext
+        val windowManager = checkNotNull(context.getSystemService(WindowManager::class.java))
+        val originalConfig = Configuration(context.resources.configuration)
+        val originalBounds = windowManager.maximumWindowMetrics.bounds
         val originalSize = overrideValue("wm size", "Override size", Regex("[0-9]+x[0-9]+"))
         val originalDensity = overrideValue("wm density", "Override density", Regex("[0-9]+"))
+        var primary: Throwable? = null
         try {
             shell("wm density 160")
             shell("wm size 320x720")
             rule.waitUntil(TIMEOUT) {
-                instrumentation.targetContext.resources.configuration.screenWidthDp == 320
+                val config = context.resources.configuration
+                val bounds = windowManager.maximumWindowMetrics.bounds
+                config.screenWidthDp == 320 && config.densityDpi == 160 &&
+                    bounds.width() == 320 && bounds.height() == 720
             }
             block()
+        } catch (failure: Throwable) {
+            primary = failure
+            throw failure
         } finally {
+            restoreAll(primary, listOf(
+                {
+                    shell("wm size ${originalSize ?: "reset"}")
+                    assertEquals(originalSize, overrideValue("wm size", "Override size", Regex("[0-9]+x[0-9]+")))
+                },
+                {
+                    shell("wm density ${originalDensity ?: "reset"}")
+                    assertEquals(originalDensity, overrideValue("wm density", "Override density", Regex("[0-9]+")))
+                },
+                {
+                    rule.waitUntil(TIMEOUT) {
+                        val restored = context.resources.configuration
+                        restored.screenWidthDp == originalConfig.screenWidthDp &&
+                            restored.screenHeightDp == originalConfig.screenHeightDp &&
+                            restored.densityDpi == originalConfig.densityDpi &&
+                            windowManager.maximumWindowMetrics.bounds == originalBounds
+                    }
+                },
+            ))
+        }
+    }
+
+    private fun restoreAll(primary: Throwable?, actions: List<() -> Unit>) {
+        var failure = primary
+        for (action in actions) {
             try {
-                shell("wm size ${originalSize ?: "reset"}")
-                assertEquals(originalSize, overrideValue("wm size", "Override size", Regex("[0-9]+x[0-9]+")))
-            } finally {
-                shell("wm density ${originalDensity ?: "reset"}")
-                assertEquals(originalDensity, overrideValue("wm density", "Override density", Regex("[0-9]+")))
+                action()
+            } catch (cleanup: Throwable) {
+                if (failure == null) failure = cleanup
+                else if (failure !== cleanup) failure.addSuppressed(cleanup)
             }
         }
+        if (primary == null) failure?.let { throw it }
     }
 
     private fun batch(id: Long, count: Int = 128) = SigningUiState.AwaitingConfirmation(

@@ -1,7 +1,9 @@
 package dev.junta.firmamobile
 
+import android.content.res.Configuration
 import android.os.ParcelFileDescriptor
 import android.view.KeyEvent
+import android.view.WindowManager
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
@@ -16,6 +18,7 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
+import kotlin.math.abs
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -69,6 +72,10 @@ class Wave36PracticalHelpRecreationInstrumentedTest {
             dialog.assertIsDisplayed()
             assertTopic(scenario, "offline", R.string.wave22_help_offline_steps)
             instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+            rule.waitUntil(timeoutMillis = TIMEOUT) {
+                rule.onAllNodesWithTag("wave17-practical-help-dialog").fetchSemanticsNodes().isEmpty()
+            }
+            rule.waitForIdle()
             dialog.assertDoesNotExist()
             scenario.recreate()
             awaitHelp()
@@ -87,14 +94,21 @@ class Wave36PracticalHelpRecreationInstrumentedTest {
         val node = dialog.assertIsDisplayed().fetchSemanticsNode()
         rule.runOnIdle {
             val density = node.layoutInfo.density
-            assertEquals(fontScale, density.fontScale, 0f)
+            assertEquals(fontScale, density.fontScale, 0.01f)
             assertEquals(320f, node.boundsInRoot.width / density.density, 1f)
         }
     }
 
     private fun assertTopic(scenario: ActivityScenario<MainActivity>, topic: String, bodyRes: Int) {
-        // No scroll on the heading: the selected anchor must already be visible.
-        rule.onNodeWithTag("wave17-help-$topic-title").assertIsDisplayed()
+        // No scroll on the heading: wait for the restored topic anchor to scroll into view.
+        val titleTag = "wave17-help-$topic-title"
+        rule.waitUntil(timeoutMillis = TIMEOUT) {
+            runCatching {
+                rule.onNodeWithTag(titleTag).assertIsDisplayed()
+                true
+            }.getOrDefault(false)
+        }
+        rule.onNodeWithTag(titleTag).assertIsDisplayed()
             .assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
         lateinit var body: String
         scenario.onActivity { body = it.getString(bodyRes) }
@@ -104,43 +118,93 @@ class Wave36PracticalHelpRecreationInstrumentedTest {
     }
 
     private fun withFontScale(scale: Float, block: () -> Unit) {
+        val context = instrumentation.targetContext
         val original = shell("settings get system font_scale")
-        val originalScale = instrumentation.targetContext.resources.configuration.fontScale
+        val originalScale = context.resources.configuration.fontScale
         check(original == "null" || original.toFloatOrNull()?.isFinite() == true)
+        var primary: Throwable? = null
         try {
             shell("settings put system font_scale $scale")
             assertEquals(scale, shell("settings get system font_scale").toFloat(), 0f)
             rule.waitUntil(timeoutMillis = TIMEOUT) {
-                val config = instrumentation.targetContext.resources.configuration
-                config.fontScale == scale && config.screenWidthDp == 320
+                val config = context.resources.configuration
+                abs(config.fontScale - scale) < 0.01f && config.screenWidthDp == 320
             }
             block()
+        } catch (failure: Throwable) {
+            primary = failure
+            throw failure
         } finally {
-            shell(if (original == "null") "settings delete system font_scale"
-                else "settings put system font_scale $original")
-            assertEquals(original, shell("settings get system font_scale"))
-            rule.waitUntil(timeoutMillis = TIMEOUT) {
-                instrumentation.targetContext.resources.configuration.fontScale == originalScale
-            }
+            restoreAll(primary, listOf(
+                {
+                    shell(if (original == "null") "settings delete system font_scale"
+                        else "settings put system font_scale $original")
+                    assertEquals(original, shell("settings get system font_scale"))
+                },
+                {
+                    rule.waitUntil(timeoutMillis = TIMEOUT) {
+                        abs(context.resources.configuration.fontScale - originalScale) < 0.01f
+                    }
+                },
+            ))
         }
     }
 
     private fun withNarrowDisplay(block: () -> Unit) {
+        val context = instrumentation.targetContext
+        val windowManager = checkNotNull(context.getSystemService(WindowManager::class.java))
+        val originalConfig = Configuration(context.resources.configuration)
+        val originalBounds = windowManager.maximumWindowMetrics.bounds
         val originalSize = overrideValue("wm size", "Override size", Regex("[0-9]+x[0-9]+"))
         val originalDensity = overrideValue("wm density", "Override density", Regex("[0-9]+"))
+        var primary: Throwable? = null
         try {
             shell("wm density 160")
             shell("wm size 320x720")
+            rule.waitUntil(timeoutMillis = TIMEOUT) {
+                val config = context.resources.configuration
+                val bounds = windowManager.maximumWindowMetrics.bounds
+                config.screenWidthDp == 320 && config.densityDpi == 160 &&
+                    bounds.width() == 320 && bounds.height() == 720
+            }
             block()
+        } catch (failure: Throwable) {
+            primary = failure
+            throw failure
         } finally {
+            restoreAll(primary, listOf(
+                {
+                    shell("wm size ${originalSize ?: "reset"}")
+                    assertEquals(originalSize, overrideValue("wm size", "Override size", Regex("[0-9]+x[0-9]+")))
+                },
+                {
+                    shell("wm density ${originalDensity ?: "reset"}")
+                    assertEquals(originalDensity, overrideValue("wm density", "Override density", Regex("[0-9]+")))
+                },
+                {
+                    rule.waitUntil(timeoutMillis = TIMEOUT) {
+                        val restored = context.resources.configuration
+                        restored.screenWidthDp == originalConfig.screenWidthDp &&
+                            restored.screenHeightDp == originalConfig.screenHeightDp &&
+                            restored.densityDpi == originalConfig.densityDpi &&
+                            windowManager.maximumWindowMetrics.bounds == originalBounds
+                    }
+                },
+            ))
+        }
+    }
+
+    private fun restoreAll(primary: Throwable?, actions: List<() -> Unit>) {
+        var failure = primary
+        for (action in actions) {
             try {
-                shell("wm size ${originalSize ?: "reset"}")
-                assertEquals(originalSize, overrideValue("wm size", "Override size", Regex("[0-9]+x[0-9]+")))
-            } finally {
-                shell("wm density ${originalDensity ?: "reset"}")
-                assertEquals(originalDensity, overrideValue("wm density", "Override density", Regex("[0-9]+")))
+                action()
+            } catch (cleanup: Throwable) {
+                if (failure == null) failure = cleanup
+                else if (failure !== cleanup) failure.addSuppressed(cleanup)
             }
         }
+        if (primary == null) failure?.let { throw it }
     }
 
     private fun overrideValue(command: String, prefix: String, pattern: Regex): String? {

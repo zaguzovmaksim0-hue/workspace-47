@@ -15,6 +15,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -30,7 +31,9 @@ import dev.junta.firmamobile.afirma.servlet.AfirmaFallbackPrompt
 import dev.junta.firmamobile.ui.NativeAfirmaFallbackDialog
 import dev.junta.firmamobile.ui.theme.JuntaFirmaTheme
 import java.util.UUID
+import kotlin.math.abs
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -70,7 +73,10 @@ class Wave36FallbackSubmissionClarityInstrumentedTest {
             restoreAll(primary, listOf(
                 {
                     localeManager.applicationLocales = originalLocales
-                    assertEquals(originalLocales, localeManager.applicationLocales)
+                    rule.waitUntil(timeoutMillis = TIMEOUT) {
+                        localeManager.applicationLocales.toLanguageTags() == originalLocales.toLanguageTags()
+                    }
+                    assertEquals(originalLocales.toLanguageTags(), localeManager.applicationLocales.toLanguageTags())
                 },
                 {
                     shell(if (originalFont == "null") "settings delete system font_scale"
@@ -96,7 +102,10 @@ class Wave36FallbackSubmissionClarityInstrumentedTest {
         for ((language, copy) in expectedCopy) {
             val locales = LocaleList.forLanguageTags(language)
             localeManager.applicationLocales = locales
-            assertEquals(locales, localeManager.applicationLocales)
+            rule.waitUntil(timeoutMillis = TIMEOUT) {
+                localeManager.applicationLocales.toLanguageTags() == locales.toLanguageTags()
+            }
+            assertEquals(locales.toLanguageTags(), localeManager.applicationLocales.toLanguageTags())
             for (scale in listOf(1f, 2f)) {
                 shell("settings put system font_scale $scale")
                 assertEquals(scale, shell("settings get system font_scale").trim().toFloat(), 0f)
@@ -111,7 +120,9 @@ class Wave36FallbackSubmissionClarityInstrumentedTest {
     private fun awaitConfiguration(language: String, scale: Float, width: Int) {
         rule.waitUntil(timeoutMillis = TIMEOUT) {
             val config = context.resources.configuration
-            config.locales[0].language == language && config.fontScale == scale && config.screenWidthDp == width
+            config.locales[0].language == language &&
+                abs(config.fontScale - scale) < 0.01f &&
+                config.screenWidthDp == width
         }
     }
 
@@ -125,7 +136,7 @@ class Wave36FallbackSubmissionClarityInstrumentedTest {
             scenario.onActivity { activity ->
                 val config = activity.resources.configuration
                 assertEquals(language, config.locales[0].language)
-                assertEquals(scale, config.fontScale, 0f)
+                assertEquals(scale, config.fontScale, 0.01f)
                 assertEquals(WIDTH, config.screenWidthDp)
                 assertEquals(guidance, activity.getString(case.resource))
                 close = activity.getString(R.string.native_afirma_close)
@@ -152,6 +163,10 @@ class Wave36FallbackSubmissionClarityInstrumentedTest {
             assertActions(case, close, official)
             rule.runOnIdle { assertTrue(events.isEmpty()) }
             instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+            rule.waitUntil(timeoutMillis = TIMEOUT) {
+                rule.onAllNodesWithTag(PRIMARY).fetchSemanticsNodes().isEmpty()
+            }
+            rule.waitForIdle()
             rule.onNodeWithTag(PRIMARY).assertDoesNotExist()
             rule.runOnIdle { assertEquals(listOf(CLOSE), events) }
             show()
@@ -171,12 +186,23 @@ class Wave36FallbackSubmissionClarityInstrumentedTest {
         for (other in Case.entries.filter { it != case }) {
             rule.onNodeWithText(copy.guidance(other), useUnmergedTree = true).assertDoesNotExist()
         }
-        val node = rule.onNodeWithText(copy.guidance(case), useUnmergedTree = true)
+        val expected = copy.guidance(case)
+        val node = rule.onNodeWithText(expected, useUnmergedTree = true)
             .performScrollTo().assertIsDisplayed()
         val layouts = mutableListOf<TextLayoutResult>()
-        node.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
-        assertTrue("Guidance has no text layout", layouts.isNotEmpty())
-        assertTrue("Guidance text overflows its layout", layouts.none { it.hasVisualOverflow })
+        node.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { assertTrue(it(layouts)) }
+        assertEquals("Guidance must expose one text layout", 1, layouts.size)
+        val layout = layouts.single()
+        assertEquals(expected, layout.layoutInput.text.text)
+        // On API 36 fractional glyph metrics can set hasVisualOverflow despite complete lines.
+        assertEquals(expected.length, layout.getLineEnd(layout.lineCount - 1))
+        for (line in 0 until layout.lineCount) {
+            assertFalse("Ellipsized guidance: $expected", layout.isLineEllipsized(line))
+            assertTrue("Clipped left: $expected", layout.getLineLeft(line) >= -1f)
+            assertTrue("Clipped right: $expected", layout.getLineRight(line) <= layout.size.width + 1f)
+            assertTrue("Clipped top: $expected", layout.getLineTop(line) >= -1f)
+            assertTrue("Clipped bottom: $expected", layout.getLineBottom(line) <= layout.size.height + 1f)
+        }
     }
 
     private fun assertActions(case: Case, close: String, official: String) {
