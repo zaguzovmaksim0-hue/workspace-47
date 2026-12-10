@@ -1023,19 +1023,7 @@ private object CatalogSearchDecoration {
             visualTransformation = VisualTransformation.None,
             interactionSource = interaction,
             isError = isError,
-            placeholder = if (compact) null else ({
-                Column {
-                    Text(
-                        stringResource(R.string.catalog_search_or_address),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        stringResource(R.string.wave12_catalog_address_example, CatalogAddressInput.EXAMPLE_HOST),
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                }
-            }),
+            placeholder = if (compact) null else ({ Placeholder() }),
             leadingIcon = if (compact) null else ({
                 Icon(
                     painter = painterResource(R.drawable.ic_ui_search),
@@ -1067,6 +1055,21 @@ private object CatalogSearchDecoration {
                 )
             },
         )
+    }
+
+    @Composable
+    private fun Placeholder() {
+        Column {
+            Text(
+                stringResource(R.string.catalog_search_or_address),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                stringResource(R.string.wave12_catalog_address_example, CatalogAddressInput.EXAMPLE_HOST),
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
     }
 
     @Composable

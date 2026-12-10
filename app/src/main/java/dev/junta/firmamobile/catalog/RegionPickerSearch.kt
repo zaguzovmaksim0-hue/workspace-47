@@ -125,6 +125,8 @@ private fun regionPickerSpanishNames(nameResources: Map<PortalRegionCode, Int>):
 }
 
 private const val REGION_PICKER_SIDE_BY_SIDE_WIDTH_DP = 600
+private const val REGION_PICKER_SEARCH_WEIGHT = 2f
+private const val REGION_PICKER_RESULTS_WEIGHT = 3f
 
 internal data class RegionPickerLayout(
     val sideBySide: Boolean,
@@ -178,10 +180,10 @@ internal fun RegionPickerSearchContent(
     // A short landscape IME leaves room for one row, not a vertical stack of two targets.
     if (layout.sideBySide) {
         Row(Modifier.fillMaxSize()) {
-            Box(Modifier.weight(2f).padding(horizontal = 18.dp)) {
+            Box(Modifier.weight(REGION_PICKER_SEARCH_WEIGHT).padding(horizontal = 18.dp)) {
                 RegionPickerSearchField(query, updateQuery)
             }
-            results(Modifier.weight(3f))
+            results(Modifier.weight(REGION_PICKER_RESULTS_WEIGHT))
         }
     } else {
         Column(Modifier.fillMaxSize()) {

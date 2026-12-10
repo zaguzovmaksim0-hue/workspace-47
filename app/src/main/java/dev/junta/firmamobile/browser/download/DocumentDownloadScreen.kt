@@ -148,9 +148,11 @@ internal object DownloadPresentationUi {
                 },
                 contentPadding = PaddingValues(horizontal = 12.dp),
             ) {
-                DownloadActionLabel(stringResource(
-                    if (expanded) R.string.wave21_download_hide_source else R.string.wave21_download_show_source,
-                ))
+                ActionLabel(
+                    stringResource(
+                        if (expanded) R.string.wave21_download_hide_source else R.string.wave21_download_show_source,
+                    ),
+                )
             }
         }
         if (expanded) {
@@ -161,6 +163,16 @@ internal object DownloadPresentationUi {
                 ),
                 modifier = Modifier.testTag("download-source"),
             )
+        }
+    }
+
+    @Composable
+    fun ActionLabel(label: String) {
+        Box(
+            modifier = Modifier.heightIn(min = 48.dp).padding(vertical = 8.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(label)
         }
     }
 }
@@ -240,19 +252,23 @@ private fun DownloadActions(
         onClick = onStart, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("download-start"),
         contentPadding = PaddingValues(horizontal = 24.dp),
     ) {
-        DownloadActionLabel(stringResource(if (plan.replaysForm) R.string.document_download_start_form
-            else R.string.document_download_start))
+        DownloadPresentationUi.ActionLabel(
+            stringResource(
+                if (plan.replaysForm) R.string.document_download_start_form
+                else R.string.document_download_start,
+            ),
+        )
     }
     if (canSaveDownload(state)) Button(
         onClick = onSave, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("download-save"),
         contentPadding = PaddingValues(horizontal = 24.dp),
-    ) { DownloadActionLabel(stringResource(R.string.document_download_save)) }
+    ) { DownloadPresentationUi.ActionLabel(stringResource(R.string.document_download_save)) }
     val closeLabel = downloadCloseLabel(state)
     if (closeLabel != null) OutlinedButton(
         onClick = onClose, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("download-close"),
         contentPadding = PaddingValues(horizontal = 24.dp),
     ) {
-        DownloadActionLabel(stringResource(closeLabel))
+        DownloadPresentationUi.ActionLabel(stringResource(closeLabel))
     }
 }
 
@@ -274,13 +290,13 @@ private fun SavedReceiptContent(saved: SavedDownloadActions, suggestedName: Stri
         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("download-open"),
         contentPadding = PaddingValues(horizontal = 24.dp),
     ) {
-        DownloadActionLabel(stringResource(R.string.saved_receipt_open))
+        DownloadPresentationUi.ActionLabel(stringResource(R.string.saved_receipt_open))
     }
     OutlinedButton(onClick = { action(SavedDownloadAction.SHARE) },
         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("download-share"),
         contentPadding = PaddingValues(horizontal = 24.dp),
     ) {
-        DownloadActionLabel(stringResource(R.string.saved_receipt_share))
+        DownloadPresentationUi.ActionLabel(stringResource(R.string.saved_receipt_share))
     }
     failure?.let {
         val message = if (it == SavedDownloadAction.OPEN) R.string.saved_receipt_open_failed
@@ -292,16 +308,6 @@ private fun SavedReceiptContent(saved: SavedDownloadActions, suggestedName: Stri
         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("download-close"),
         contentPadding = PaddingValues(horizontal = 24.dp),
     ) {
-        DownloadActionLabel(stringResource(R.string.saved_receipt_return))
-    }
-}
-
-@Composable
-private fun DownloadActionLabel(label: String) {
-    Box(
-        modifier = Modifier.heightIn(min = 48.dp).padding(vertical = 8.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(label)
+        DownloadPresentationUi.ActionLabel(stringResource(R.string.saved_receipt_return))
     }
 }

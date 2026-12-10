@@ -277,7 +277,9 @@ private fun OfflineVerificationResult(
             presentation.document?.let { document ->
                 if (document.signatures.isEmpty()) Text(stringResource(R.string.signature_verification_no_signatures))
                 key(document) {
-                    document.signatures.forEachIndexed { i, signature -> OfflineSignerRow(i + 1, signature) }
+                    document.signatures.forEachIndexed { i, signature ->
+                        OfflineSignerSection.SignerRow(i + 1, signature)
+                    }
                 }
             }
         }
@@ -337,74 +339,76 @@ private fun OfflineResultSurface(tone: OfflineVerdictTone, content: @Composable 
     }
 }
 
-@Composable
-private fun OfflineSignerRow(number: Int, signature: OfflineDocumentSignature) {
-    // Do not persist signer identities or disclosure state across documents or process recreation.
-    var expanded by remember(signature, number) { mutableStateOf(false) }
-    val action = stringResource(
-        if (expanded) R.string.wave11_verdict_hide_details else R.string.wave11_verdict_show_details,
-    )
-    val disclosureState = stringResource(
-        if (expanded) R.string.wave17_signer_expanded else R.string.wave17_signer_collapsed,
-    )
-    Row(
-        modifier = Modifier.fillMaxWidth()
-            .clickable(role = Role.Button, onClickLabel = action) { expanded = !expanded }
-            .heightIn(min = 48.dp)
-            .testTag("offline-verification-signer-$number")
-            .semantics { stateDescription = disclosureState },
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        OfflineSignerHeader(number, signature, Modifier.weight(1f).padding(vertical = 6.dp))
-        Icon(
-            painterResource(R.drawable.ic_ui_expand_more), contentDescription = null,
-            modifier = Modifier.size(24.dp).rotate(if (expanded) EXPANDED_ROTATION else 0f),
+private object OfflineSignerSection {
+    private const val EXPANDED_ROTATION = 180f
+
+    @Composable
+    fun SignerRow(number: Int, signature: OfflineDocumentSignature) {
+        // Do not persist signer identities or disclosure state across documents or process recreation.
+        var expanded by remember(signature, number) { mutableStateOf(false) }
+        val action = stringResource(
+            if (expanded) R.string.wave11_verdict_hide_details else R.string.wave11_verdict_show_details,
         )
-    }
-    if (expanded) {
-        Text(
-            stringResource(
-                R.string.signature_verification_date,
-                signature.claimedTime ?: stringResource(R.string.signature_verification_unknown_time),
-            ),
-            style = MaterialTheme.typography.bodySmall,
+        val disclosureState = stringResource(
+            if (expanded) R.string.wave17_signer_expanded else R.string.wave17_signer_collapsed,
         )
-        val statusRes = if (signature.verified) {
-            R.string.signature_verification_valid
-        } else {
-            R.string.offline_verification_revision_invalid
-        }
-        Text(stringResource(statusRes), style = MaterialTheme.typography.bodySmall)
-        if (signature.laterChanges) {
-            Text(
-                stringResource(R.string.signature_verification_later_changes),
-                style = MaterialTheme.typography.bodySmall,
+        Row(
+            modifier = Modifier.fillMaxWidth()
+                .clickable(role = Role.Button, onClickLabel = action) { expanded = !expanded }
+                .heightIn(min = 48.dp)
+                .testTag("offline-verification-signer-$number")
+                .semantics { stateDescription = disclosureState },
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            SignerHeader(number, signature, Modifier.weight(1f).padding(vertical = 6.dp))
+            Icon(
+                painterResource(R.drawable.ic_ui_expand_more), contentDescription = null,
+                modifier = Modifier.size(24.dp).rotate(if (expanded) EXPANDED_ROTATION else 0f),
             )
         }
-    }
-}
-
-@Composable
-private fun OfflineSignerHeader(number: Int, signature: OfflineDocumentSignature, modifier: Modifier) {
-    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(
-            stringResource(R.string.signature_verification_signer, number, signature.signer),
-            fontWeight = FontWeight.Medium,
-        )
-        val checkRes = if (signature.verified) {
-            R.string.wave17_signer_local_checked
-        } else {
-            R.string.wave17_signer_local_not_verified
-        }
-        Text(stringResource(checkRes), style = MaterialTheme.typography.bodySmall)
-        if (signature.laterChanges) {
+        if (expanded) {
             Text(
-                stringResource(R.string.wave17_signer_later_changes),
+                stringResource(
+                    R.string.signature_verification_date,
+                    signature.claimedTime ?: stringResource(R.string.signature_verification_unknown_time),
+                ),
                 style = MaterialTheme.typography.bodySmall,
+            )
+            val statusRes = if (signature.verified) {
+                R.string.signature_verification_valid
+            } else {
+                R.string.offline_verification_revision_invalid
+            }
+            Text(stringResource(statusRes), style = MaterialTheme.typography.bodySmall)
+            if (signature.laterChanges) {
+                Text(
+                    stringResource(R.string.signature_verification_later_changes),
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+        }
+    }
+
+    @Composable
+    private fun SignerHeader(number: Int, signature: OfflineDocumentSignature, modifier: Modifier) {
+        Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(
+                stringResource(R.string.signature_verification_signer, number, signature.signer),
                 fontWeight = FontWeight.Medium,
             )
+            val checkRes = if (signature.verified) {
+                R.string.wave17_signer_local_checked
+            } else {
+                R.string.wave17_signer_local_not_verified
+            }
+            Text(stringResource(checkRes), style = MaterialTheme.typography.bodySmall)
+            if (signature.laterChanges) {
+                Text(
+                    stringResource(R.string.wave17_signer_later_changes),
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.Medium,
+                )
+            }
         }
     }
 }
-
-private const val EXPANDED_ROTATION = 180f
