@@ -118,7 +118,9 @@ class Wave21ReceiptDownloadAccessibilityTest {
                 save.assertDoesNotExist()
                 close.performScrollTo().assertIsDisplayed()
                 rule.runOnIdle {
-                    state.value = DownloadPresentation(DocumentDownloadState.FAILED, 1024, DocumentDownloadProblem.NETWORK)
+                    state.value = DownloadPresentation(
+                        DocumentDownloadState.FAILED, 1024, DocumentDownloadProblem.NETWORK,
+                    )
                 }
                 status.performScrollTo().assert(polite).assertTextEquals(label(R.string.wave17_download_network))
                 rule.onNodeWithTag("download-recovery-hint").performScrollTo().assertIsDisplayed()
@@ -262,7 +264,7 @@ class Wave21ReceiptDownloadAccessibilityTest {
     private fun assertDisclosure(expanded: Boolean, labels: DisclosureLabels) {
         val expected = if (expanded) labels.expanded else labels.collapsed
         rule.onNodeWithTag("download-source-toggle").performScrollTo().assertIsDisplayed()
-            .assertHasClickAction()
+            .assertHasClickAction().assertHeightIsAtLeast(48.dp)
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, expected))
         val source = rule.onNodeWithTag("download-source")
         if (expanded) source.performScrollTo().assertIsDisplayed().assertTextEquals(labels.source)
