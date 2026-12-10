@@ -32,7 +32,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
@@ -68,7 +67,7 @@ internal fun BrowserSiteInformationDialog(
         title = {
             Text(
                 AnnotatedString(stringResource(R.string.browser_site_information)),
-                modifier = Modifier.fillMaxWidth().semantics { heading() },
+                modifier = Modifier.fillMaxWidth(),
                 style = MaterialTheme.typography.titleLarge,
                 textAlign = TextAlign.Center,
             )
@@ -184,7 +183,13 @@ private fun copyMessageId(success: Boolean) =
 internal data class SiteInfoCopyFeedback(val attemptId: Long = 0, val message: Int? = null) {
     init {
         require(attemptId >= 0L) { "Copy feedback attemptId must be non-negative" }
-        require(attemptId == 0L || message != null) { "Recorded copy feedback requires a message resource" }
+        if (attemptId == 0L) {
+            require(message == null) { "Initial copy feedback must not carry a message" }
+        } else {
+            require(message == R.string.wave21_site_info_copied || message == R.string.wave21_site_info_copy_failed) {
+                "Recorded copy feedback must use a valid copy outcome resource"
+            }
+        }
     }
 
     // A stable polite live region must receive different text even for consecutive

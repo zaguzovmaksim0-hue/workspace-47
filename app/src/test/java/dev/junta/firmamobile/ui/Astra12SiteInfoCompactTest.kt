@@ -32,6 +32,7 @@ import dev.junta.firmamobile.ui.theme.JuntaFirmaTheme
 import kotlin.random.Random
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -76,6 +77,7 @@ class Astra12SiteInfoCompactTest {
             val noticeTitle = app.getString(R.string.browser_consent_title)
             val noticeCopy = app.getString(R.string.browser_consent_explanation)
             rule.onAllNodes(hasScrollAction()).assertCountEquals(1)
+            rule.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading), true).assertCountEquals(2)
             val review = rule.onNode(hasScrollAction() and hasAnyDescendant(hasText(title)), useUnmergedTree = true)
             assertTrue(review.getUnclippedBoundsInRoot().height > 0.dp)
             val close = rule.onNodeWithTag(CLOSE).assertIsDisplayed().assertHasClickAction()
@@ -92,7 +94,7 @@ class Astra12SiteInfoCompactTest {
             )
             for (label in labels) {
                 val node = rule.onNodeWithText(label, useUnmergedTree = true).performScrollTo().assertIsDisplayed()
-                assertNodeTextReadable(node, expectedText = label, expectedFontScale = 2f)
+                assertNodeTextReadable(node, expectedText = label, requireBoundedWidth = true, expectedFontScale = 2f)
             }
             val copy = rule.onNodeWithTag(COPY).performScrollTo().assertIsDisplayed().assertHasClickAction()
             val bounds = copy.getUnclippedBoundsInRoot()
@@ -103,11 +105,13 @@ class Astra12SiteInfoCompactTest {
             assertNodeTextReadable(
                 feedback,
                 expectedText = app.getString(R.string.wave21_site_info_copied),
+                requireBoundedWidth = true,
                 expectedFontScale = 2f,
             )
             assertNodeTextReadable(
                 rule.onNodeWithText(app.getString(R.string.close), useUnmergedTree = true),
                 expectedText = app.getString(R.string.close),
+                requireBoundedWidth = true,
                 expectedFontScale = 2f,
             )
             assertEquals(fixed, close.getUnclippedBoundsInRoot())
@@ -167,6 +171,12 @@ class Astra12SiteInfoCompactTest {
         }
         assertEquals(SiteInfoCopyFeedback(), CopyFeedbackSaver.restore(listOf(-1L, true)))
         assertEquals(SiteInfoCopyFeedback(), CopyFeedbackSaver.restore(listOf("bad")))
+        assertThrows(IllegalArgumentException::class.java) { SiteInfoCopyFeedback(-1L, null) }
+        assertThrows(IllegalArgumentException::class.java) {
+            SiteInfoCopyFeedback(0L, R.string.wave21_site_info_copied)
+        }
+        assertThrows(IllegalArgumentException::class.java) { SiteInfoCopyFeedback(1L, null) }
+        assertThrows(IllegalArgumentException::class.java) { SiteInfoCopyFeedback(1L, R.string.close) }
     }
 
     private fun launchHost(): ActivityScenario<ComponentActivity> {

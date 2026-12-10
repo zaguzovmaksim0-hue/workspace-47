@@ -121,6 +121,15 @@ class Astra13SigningStatusCompactTest {
         val copy = requireNotNull(portalSigningStatusCopy(state))
         rule.onAllNodes(hasScrollAction()).assertCountEquals(1)
         rule.onAllNodes(live, true).assertCountEquals(1)
+        val closeText = labels.getString(R.string.close)
+        val close = rule.onNodeWithText(closeText)
+        val fixedClose = if (copy.terminal) {
+            close.assertIsDisplayed().assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp)
+                .getUnclippedBoundsInRoot()
+        } else {
+            close.assertDoesNotExist()
+            null
+        }
         val titleText = labels.getString(copy.title)
         val summaryText = labels.getString(copy.summary)
         val nextStepHeading = labels.getString(R.string.wave20_signing_next_step)
@@ -144,6 +153,7 @@ class Astra13SigningStatusCompactTest {
         val nextStep = rule.onNodeWithTag("signing-status-next-step", useUnmergedTree = true)
             .performScrollTo().assertIsDisplayed().assertTextEquals(nextStepText)
         assertNodeTextReadable(nextStep, nextStepText, requireBoundedWidth = true, expectedFontScale = 2f)
+        fixedClose?.let { assertEquals(it, close.assertIsDisplayed().getUnclippedBoundsInRoot()) }
 
         if (state is SigningUiState.Failed) {
             val toggle = rule.onNodeWithTag("signing-error-details-toggle")
@@ -152,21 +162,17 @@ class Astra13SigningStatusCompactTest {
             val details = rule.onNodeWithTag("signing-error-details", useUnmergedTree = true)
                 .performScrollTo().assertIsDisplayed()
             assertNodeTextReadable(details, requireBoundedWidth = true, expectedFontScale = 2f)
+            fixedClose?.let { assertEquals(it, close.assertIsDisplayed().getUnclippedBoundsInRoot()) }
             assertTextFits(minNonEmptyNodes = 6)
             toggle.performScrollTo().performClick()
         }
-        val closeText = labels.getString(R.string.close)
-        val close = rule.onNodeWithText(closeText)
-        if (copy.terminal) {
-            close.assertIsDisplayed().assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp)
-            val reviewBottom = rule.onNode(hasScrollAction()).getUnclippedBoundsInRoot().bottom
-            assertTrue(reviewBottom <= close.getUnclippedBoundsInRoot().top)
+        fixedClose?.let { bounds ->
+            assertEquals(bounds, close.assertIsDisplayed().getUnclippedBoundsInRoot())
+            assertTrue(rule.onNode(hasScrollAction()).getUnclippedBoundsInRoot().bottom <= bounds.top)
             assertNodeTextReadable(
                 rule.onNodeWithText(closeText, useUnmergedTree = true), closeText,
                 requireBoundedWidth = true, expectedFontScale = 2f,
             )
-        } else {
-            close.assertDoesNotExist()
         }
         assertTextFits(minNonEmptyNodes = if (copy.terminal) 5 else 4)
     }

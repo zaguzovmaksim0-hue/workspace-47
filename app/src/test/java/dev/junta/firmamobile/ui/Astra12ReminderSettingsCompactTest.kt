@@ -155,6 +155,6 @@ class Astra12ReminderSettingsCompactTest {
 
     private fun assertTextFits() {
         val text = rule.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.GetTextLayoutResult), true)
-        assertAllTextLayoutsReadable(text, minNonEmptyNodes = 3, expectedFontScale = 2f)
+        assertAllTextLayoutsReadable(text, minNonEmptyNodes = 3, requireBoundedWidth = true, expectedFontScale = 2f)
     }
 }
