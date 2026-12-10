@@ -124,6 +124,26 @@ private fun regionPickerSpanishNames(nameResources: Map<PortalRegionCode, Int>):
     }
 }
 
+private const val REGION_PICKER_SIDE_BY_SIDE_WIDTH_DP = 600
+
+internal data class RegionPickerLayout(
+    val sideBySide: Boolean,
+    val showDragHandle: Boolean,
+) {
+    init {
+        require(!sideBySide || !showDragHandle) {
+            "Side-by-side landscape region picker must omit the drag handle to preserve vertical height."
+        }
+    }
+
+    companion object {
+        fun resolve(isLandscape: Boolean, screenWidthDp: Int): RegionPickerLayout = RegionPickerLayout(
+            sideBySide = isLandscape && screenWidthDp >= REGION_PICKER_SIDE_BY_SIDE_WIDTH_DP,
+            showDragHandle = !isLandscape,
+        )
+    }
+}
+
 /** The search has its own layout slot, so scroll and IME relocation cannot clip it. */
 @Composable
 internal fun RegionPickerSearchContent(
@@ -146,15 +166,17 @@ internal fun RegionPickerSearchContent(
         listState.requestScrollToItem(2)
     }
     val configuration = LocalConfiguration.current
-    val sideBySide = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE &&
-        configuration.screenWidthDp >= 600
+    val layout = RegionPickerLayout.resolve(
+        isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE,
+        screenWidthDp = configuration.screenWidthDp,
+    )
     val results: @Composable (Modifier) -> Unit = { modifier ->
         RegionPickerResults(
             listState, regions, localizedNames, heading, location, option, { updateQuery("") }, modifier,
         )
     }
     // A short landscape IME leaves room for one row, not a vertical stack of two targets.
-    if (sideBySide) {
+    if (layout.sideBySide) {
         Row(Modifier.fillMaxSize()) {
             Box(Modifier.weight(2f).padding(horizontal = 18.dp)) {
                 RegionPickerSearchField(query, updateQuery)

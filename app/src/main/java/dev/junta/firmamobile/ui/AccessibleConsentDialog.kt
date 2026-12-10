@@ -30,10 +30,42 @@ private const val LARGE_CONSENT_FONT_SCALE = 1.5f
 private const val NARROW_CONSENT_WIDTH_DP = 360
 private const val SHORT_CONSENT_HEIGHT_DP = 480
 
+internal data class ConsentDialogLayout(
+    val compact: Boolean,
+    val scrollHeading: Boolean,
+    val fillReviewWidth: Boolean,
+) {
+    init {
+        require(!compact || scrollHeading) {
+            "Compact consent layouts must scroll the heading with the review body."
+        }
+        require(!scrollHeading || fillReviewWidth) {
+            "Scrolling consent headings must fill the review width."
+        }
+    }
+
+    companion object {
+        fun resolve(fontScale: Float, screenWidthDp: Int, screenHeightDp: Int): ConsentDialogLayout {
+            val compact = fontScale >= LARGE_CONSENT_FONT_SCALE || screenWidthDp <= NARROW_CONSENT_WIDTH_DP
+            val scrollHeading = compact || screenHeightDp <= SHORT_CONSENT_HEIGHT_DP
+            return ConsentDialogLayout(
+                compact = compact,
+                scrollHeading = scrollHeading,
+                fillReviewWidth = scrollHeading,
+            )
+        }
+    }
+}
+
 @Composable
-internal fun compactConsentLayout(): Boolean =
-    LocalDensity.current.fontScale >= LARGE_CONSENT_FONT_SCALE ||
-        LocalConfiguration.current.screenWidthDp <= NARROW_CONSENT_WIDTH_DP
+internal fun compactConsentLayout(): Boolean {
+    val configuration = LocalConfiguration.current
+    return ConsentDialogLayout.resolve(
+        fontScale = LocalDensity.current.fontScale,
+        screenWidthDp = configuration.screenWidthDp,
+        screenHeightDp = configuration.screenHeightDp,
+    ).compact
+}
 
 @Composable
 internal fun consentActionModifier(modifier: Modifier = Modifier): Modifier =
@@ -83,16 +115,22 @@ internal fun AccessibleConsentDialog(
     tonalElevation: Dp = AlertDialogDefaults.TonalElevation,
     bodyModifier: Modifier = Modifier,
 ) {
-    val compact = compactConsentLayout()
+    val configuration = LocalConfiguration.current
     // Short wide windows need scrolling review content, not taller stacked actions.
-    val scrollHeading = compact || LocalConfiguration.current.screenHeightDp <= SHORT_CONSENT_HEIGHT_DP
+    val layout = ConsentDialogLayout.resolve(
+        fontScale = LocalDensity.current.fontScale,
+        screenWidthDp = configuration.screenWidthDp,
+        screenHeightDp = configuration.screenHeightDp,
+    )
+    val compact = layout.compact
+    val scrollHeading = layout.scrollHeading
     val headingContent: @Composable () -> Unit = {
         val headingModifier = if (scrollHeading) Modifier.fillMaxWidth() else Modifier
         Box(headingModifier.semantics { heading() }) { title() }
     }
     val reviewModifier = when {
         compact -> Modifier.fillMaxWidth()
-        scrollHeading -> bodyModifier.fillMaxWidth()
+        layout.fillReviewWidth -> bodyModifier.fillMaxWidth()
         else -> bodyModifier
     }
     AlertDialog(

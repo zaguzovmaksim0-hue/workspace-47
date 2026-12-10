@@ -209,7 +209,11 @@ private fun RegionPickerSheet(
     onSelect: (PortalRegionCode) -> Unit,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+    val configuration = LocalConfiguration.current
+    val pickerLayout = RegionPickerLayout.resolve(
+        isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE,
+        screenWidthDp = configuration.screenWidthDp,
+    )
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
@@ -217,7 +221,7 @@ private fun RegionPickerSheet(
         containerColor = JuntaPaper,
         contentColor = JuntaInk,
         // Keep the handle in portrait; reclaim its height in the short landscape viewport.
-        dragHandle = if (landscape) null else ({ BottomSheetDefaults.DragHandle() }),
+        dragHandle = if (pickerLayout.showDragHandle) ({ BottomSheetDefaults.DragHandle() }) else null,
     ) {
         RegionPickerContent(selectedRegion, locationLoading, onUseLocation, onSelect)
     }
@@ -888,6 +892,30 @@ private data class CatalogSearchTextActions(
     val onHideKeyboard: () -> Unit,
 )
 
+internal data class CatalogSearchSlotLayout(
+    val showTrailingActions: Boolean,
+    val showSiblingClear: Boolean,
+    val showCompactPaste: Boolean,
+) {
+    init {
+        require(!(showTrailingActions && showSiblingClear)) {
+            "Catalog address clear action cannot appear in both trailingIcon and sibling row."
+        }
+        require(!(showTrailingActions && showCompactPaste)) {
+            "Compact paste button cannot coexist with expanded trailing actions."
+        }
+    }
+
+    companion object {
+        fun resolve(compact: Boolean, hasText: Boolean, hasError: Boolean): CatalogSearchSlotLayout =
+            CatalogSearchSlotLayout(
+                showTrailingActions = !compact,
+                showSiblingClear = compact && (hasText || hasError),
+                showCompactPaste = compact && !hasText,
+            )
+    }
+}
+
 private object CatalogSearchFieldLayout {
     @Composable
     fun Content(
@@ -896,6 +924,11 @@ private object CatalogSearchFieldLayout {
         canOpenAddress: Boolean,
         textActions: CatalogSearchTextActions,
     ) {
+        val slots = CatalogSearchSlotLayout.resolve(
+            compact = compact,
+            hasText = addressInput.text.isNotEmpty(),
+            hasError = addressInput.error != null,
+        )
         // Material's trailing-icon slot is constrained by the single-line field.
         // In compact mode the clear action has its own measured, independent target.
         Row(verticalAlignment = Alignment.Top) {
@@ -906,11 +939,11 @@ private object CatalogSearchFieldLayout {
                 actions = textActions,
                 modifier = Modifier.weight(1f),
             )
-            if (compact && (addressInput.text.isNotEmpty() || addressInput.error != null)) {
+            if (slots.showSiblingClear) {
                 CatalogClearAddressButton(onClear = textActions.onClear)
             }
         }
-        if (compact && addressInput.text.isEmpty()) {
+        if (slots.showCompactPaste) {
             OutlinedButton(
                 onClick = textActions.onPaste,
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("catalog-address-paste"),
@@ -976,6 +1009,11 @@ private object CatalogSearchDecoration {
         innerTextField: @Composable () -> Unit,
     ) {
         val isError = addressInput.error != null
+        val slots = CatalogSearchSlotLayout.resolve(
+            compact = compact,
+            hasText = addressInput.text.isNotEmpty(),
+            hasError = isError,
+        )
         val colors = colors()
         OutlinedTextFieldDefaults.DecorationBox(
             value = addressInput.text,
@@ -1005,7 +1043,7 @@ private object CatalogSearchDecoration {
                     modifier = Modifier.size(20.dp),
                 )
             }),
-            trailingIcon = if (compact) null else ({
+            trailingIcon = if (!slots.showTrailingActions) null else ({
                 CatalogSearchFieldActions(
                     addressInput.text,
                     addressInput.error,

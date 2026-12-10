@@ -185,7 +185,8 @@ class Wave23PortalUploadOfflineE2eInstrumentedTest {
             var diagnostic = ""
             scenario.onActivity {
                 diagnostic = "url=${host.web().url};progress=${host.web().progress};" +
-                    "intercepted=${host.client.intercepted.get()};networkAllowed=${SessionThirdPartyCookies.admitsNetwork()}"
+                    "intercepted=${host.client.intercepted.get()};" +
+                    "networkAllowed=${SessionThirdPartyCookies.admitsNetwork()}"
             }
             throw AssertionError("Offline document $page did not finish: $diagnostic", failure)
         }
