@@ -14,6 +14,7 @@ import androidx.activity.OnBackPressedCallback
 import androidx.test.core.app.ActivityScenario
 import androidx.test.espresso.Espresso.onView
 import androidx.test.espresso.action.ViewActions.click
+import androidx.test.espresso.action.ViewActions.closeSoftKeyboard
 import androidx.test.espresso.action.ViewActions.replaceText
 import androidx.test.espresso.action.ViewActions.scrollTo
 import androidx.test.espresso.assertion.ViewAssertions.doesNotExist
@@ -200,6 +201,9 @@ class Wave30HttpAuthRetryOfflineE2eInstrumentedTest {
     private fun action(scenario: ActivityScenario<ComponentActivity>, resource: Int) {
         lateinit var label: String
         scenario.onActivity { label = it.getString(resource) }
+        // The last credential field may still own the IME at 200% font scale.
+        // Dismiss only the keyboard, then exercise the actual native button.
+        field(PASSWORD).perform(closeSoftKeyboard())
         onView(withText(label)).inRoot(isDialog()).perform(click())
     }
 

@@ -52,7 +52,7 @@ class Wave18RegionPickerSearchInstrumentedTest {
             rule.onNodeWithText(change).performClick()
             scrollTo(madrid)
             rule.onNode(madrid).assertIsSelected()
-            scrollTo(hasTestTag("region-picker-search"))
+            rule.onNodeWithTag("region-picker-search").assertIsDisplayed()
             val search = rule.onNodeWithTag("region-picker-search")
             search.assertIsNotFocused()
             InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
@@ -61,7 +61,7 @@ class Wave18RegionPickerSearchInstrumentedTest {
             rule.runOnIdle { assertTrue(selections.isEmpty()) }
 
             rule.onNodeWithText(change).performClick()
-            scrollTo(hasTestTag("region-picker-search"))
+            rule.onNodeWithTag("region-picker-search").assertIsDisplayed()
             search.performClick().performTextReplacement("xyz-no-region")
             search.performImeAction()
             scrollTo(hasTestTag("region-picker-empty-clear"))
@@ -70,7 +70,7 @@ class Wave18RegionPickerSearchInstrumentedTest {
             rule.onNode(madrid).assertIsSelected()
             rule.runOnIdle { assertTrue(selections.isEmpty()) }
 
-            scrollTo(hasTestTag("region-picker-search"))
+            rule.onNodeWithTag("region-picker-search").assertIsDisplayed()
             search.performClick().performTextReplacement("  PAIS   VASCO ")
             search.performImeAction()
             scrollTo(basque)

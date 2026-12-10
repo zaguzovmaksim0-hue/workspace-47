@@ -1,5 +1,6 @@
 package dev.junta.firmamobile.catalog
 
+import android.content.res.Configuration
 import androidx.activity.compose.BackHandler
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
@@ -29,6 +30,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -207,12 +209,19 @@ private fun RegionPickerSheet(
     onSelect: (PortalRegionCode) -> Unit,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val configuration = LocalConfiguration.current
+    val pickerLayout = RegionPickerLayout.resolve(
+        isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE,
+        screenWidthDp = configuration.screenWidthDp,
+    )
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
         containerColor = JuntaPaper,
         contentColor = JuntaInk,
+        // Keep the handle in portrait; reclaim its height in the short landscape viewport.
+        dragHandle = if (pickerLayout.showDragHandle) ({ BottomSheetDefaults.DragHandle() }) else null,
     ) {
         RegionPickerContent(selectedRegion, locationLoading, onUseLocation, onSelect)
     }
@@ -857,26 +866,14 @@ private fun CatalogSearchAddressField(
                 color = JuntaInk,
             )
         }
-        CatalogSearchTextField(
-            addressInput = addressInput,
-            compact = compact,
-            canOpenAddress = canOpenAddress,
-            actions = CatalogSearchTextActions(
-                onSearchTextChange = address::edit,
-                onPaste = onPaste,
-                onClear = address::clear,
-                onOpenAddress = ::openTypedAddress,
-                onHideKeyboard = actions.onHideKeyboard,
-            ),
+        val textActions = CatalogSearchTextActions(
+            onSearchTextChange = address::edit,
+            onPaste = onPaste,
+            onClear = address::clear,
+            onOpenAddress = ::openTypedAddress,
+            onHideKeyboard = actions.onHideKeyboard,
         )
-        if (compact && addressInput.text.isEmpty()) {
-            OutlinedButton(
-                onClick = onPaste,
-                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("catalog-address-paste"),
-            ) {
-                Text(AnnotatedString(stringResource(R.string.catalog_address_paste)))
-            }
-        }
+        CatalogSearchFieldLayout.Content(addressInput, compact, canOpenAddress, textActions)
         val addressIntent = looksLikeCatalogAddress(addressInput.text)
         val canShowOpenButton = !address.suppressAddressOpening &&
             addressInput.canSubmit &&
@@ -895,6 +892,68 @@ private data class CatalogSearchTextActions(
     val onHideKeyboard: () -> Unit,
 )
 
+internal data class CatalogSearchSlotLayout(
+    val showTrailingActions: Boolean,
+    val showSiblingClear: Boolean,
+    val showCompactPaste: Boolean,
+) {
+    init {
+        require(!(showTrailingActions && showSiblingClear)) {
+            "Catalog address clear action cannot appear in both trailingIcon and sibling row."
+        }
+        require(!(showTrailingActions && showCompactPaste)) {
+            "Compact paste button cannot coexist with expanded trailing actions."
+        }
+    }
+
+    companion object {
+        fun resolve(compact: Boolean, hasText: Boolean, hasError: Boolean): CatalogSearchSlotLayout =
+            CatalogSearchSlotLayout(
+                showTrailingActions = !compact,
+                showSiblingClear = compact && (hasText || hasError),
+                showCompactPaste = compact && !hasText,
+            )
+    }
+}
+
+private object CatalogSearchFieldLayout {
+    @Composable
+    fun Content(
+        addressInput: CatalogAddressInput,
+        compact: Boolean,
+        canOpenAddress: Boolean,
+        textActions: CatalogSearchTextActions,
+    ) {
+        val slots = CatalogSearchSlotLayout.resolve(
+            compact = compact,
+            hasText = addressInput.text.isNotEmpty(),
+            hasError = addressInput.error != null,
+        )
+        // Material's trailing-icon slot is constrained by the single-line field.
+        // In compact mode the clear action has its own measured, independent target.
+        Row(verticalAlignment = Alignment.Top) {
+            CatalogSearchTextField(
+                addressInput = addressInput,
+                compact = compact,
+                canOpenAddress = canOpenAddress,
+                actions = textActions,
+                modifier = Modifier.weight(1f),
+            )
+            if (slots.showSiblingClear) {
+                CatalogClearAddressButton(onClear = textActions.onClear)
+            }
+        }
+        if (slots.showCompactPaste) {
+            OutlinedButton(
+                onClick = textActions.onPaste,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("catalog-address-paste"),
+            ) {
+                Text(AnnotatedString(stringResource(R.string.catalog_address_paste)))
+            }
+        }
+    }
+}
+
 @Suppress("FunctionNaming")
 @Composable
 private fun CatalogSearchTextField(
@@ -902,6 +961,7 @@ private fun CatalogSearchTextField(
     compact: Boolean,
     canOpenAddress: Boolean,
     actions: CatalogSearchTextActions,
+    modifier: Modifier = Modifier,
 ) {
     val isAddress = addressInput.destination != null || looksLikeCatalogAddress(addressInput.text)
     val isError = addressInput.error != null
@@ -911,7 +971,7 @@ private fun CatalogSearchTextField(
     BasicTextField(
         value = addressInput.text,
         onValueChange = actions.onSearchTextChange,
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .semantics {
                 if (compact) contentDescription = searchHint
@@ -949,6 +1009,11 @@ private object CatalogSearchDecoration {
         innerTextField: @Composable () -> Unit,
     ) {
         val isError = addressInput.error != null
+        val slots = CatalogSearchSlotLayout.resolve(
+            compact = compact,
+            hasText = addressInput.text.isNotEmpty(),
+            hasError = isError,
+        )
         val colors = colors()
         OutlinedTextFieldDefaults.DecorationBox(
             value = addressInput.text,
@@ -958,19 +1023,7 @@ private object CatalogSearchDecoration {
             visualTransformation = VisualTransformation.None,
             interactionSource = interaction,
             isError = isError,
-            placeholder = if (compact) null else ({
-                Column {
-                    Text(
-                        stringResource(R.string.catalog_search_or_address),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        stringResource(R.string.wave12_catalog_address_example, CatalogAddressInput.EXAMPLE_HOST),
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                }
-            }),
+            placeholder = if (compact) null else ({ Placeholder() }),
             leadingIcon = if (compact) null else ({
                 Icon(
                     painter = painterResource(R.drawable.ic_ui_search),
@@ -978,11 +1031,11 @@ private object CatalogSearchDecoration {
                     modifier = Modifier.size(20.dp),
                 )
             }),
-            trailingIcon = if (compact && addressInput.text.isEmpty() && !isError) null else ({
+            trailingIcon = if (!slots.showTrailingActions) null else ({
                 CatalogSearchFieldActions(
                     addressInput.text,
                     addressInput.error,
-                    actions.onPaste.takeUnless { compact },
+                    actions.onPaste,
                     actions.onClear,
                 )
             }),
@@ -1002,6 +1055,21 @@ private object CatalogSearchDecoration {
                 )
             },
         )
+    }
+
+    @Composable
+    private fun Placeholder() {
+        Column {
+            Text(
+                stringResource(R.string.catalog_search_or_address),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                stringResource(R.string.wave12_catalog_address_example, CatalogAddressInput.EXAMPLE_HOST),
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
     }
 
     @Composable
@@ -1057,18 +1125,24 @@ private fun CatalogSearchFieldActions(
             }
         }
         if (searchText.isNotEmpty() || error != null) {
-            IconButton(
-                onClick = onClear,
-                modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)
-                    .testTag("catalog-address-clear"),
-            ) {
-                Icon(
-                    painter = painterResource(R.drawable.ic_ui_close),
-                    contentDescription = stringResource(R.string.catalog_address_clear),
-                    tint = JuntaMutedInk,
-                )
-            }
+            CatalogClearAddressButton(onClear)
         }
+    }
+}
+
+@Suppress("FunctionNaming")
+@Composable
+private fun CatalogClearAddressButton(onClear: () -> Unit) {
+    IconButton(
+        onClick = onClear,
+        modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+            .testTag("catalog-address-clear"),
+    ) {
+        Icon(
+            painter = painterResource(R.drawable.ic_ui_close),
+            contentDescription = stringResource(R.string.catalog_address_clear),
+            tint = JuntaMutedInk,
+        )
     }
 }
 

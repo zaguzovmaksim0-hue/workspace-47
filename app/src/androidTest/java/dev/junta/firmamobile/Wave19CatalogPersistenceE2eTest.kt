@@ -6,6 +6,7 @@ import android.view.ViewGroup
 import android.webkit.WebView
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasAnyAncestor
@@ -33,6 +34,7 @@ import androidx.webkit.ProxyConfig
 import androidx.webkit.ProxyController
 import androidx.webkit.WebViewFeature
 import dev.junta.firmamobile.catalog.CatalogPreferences
+import dev.junta.firmamobile.catalog.CatalogPreferencesStore
 import dev.junta.firmamobile.catalog.CatalogRegionSelectionSource
 import dev.junta.firmamobile.catalog.PortalCatalogRepository
 import dev.junta.firmamobile.catalog.PortalId
@@ -45,6 +47,7 @@ import java.io.FileInputStream
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.util.UUID
+import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
@@ -99,7 +102,13 @@ class Wave19CatalogPersistenceE2eTest {
                 File(directory, "catalog.preferences_pb")
             }
             val store = PreferencesCatalogPreferencesStore(dataStore)
-            app.catalogPreferencesStoreForTest = store
+            val toggleCalls = ConcurrentLinkedQueue<PortalId>()
+            app.catalogPreferencesStoreForTest = object : CatalogPreferencesStore by store {
+                override suspend fun toggleFavorite(portalId: PortalId) {
+                    toggleCalls.add(portalId)
+                    store.toggleFavorite(portalId)
+                }
+            }
             assertEquals(CatalogPreferences(), readPreferences(store))
             shell("settings put system font_scale $fontScale")
             assertEquals(fontScale, shell("settings get system font_scale").trim().toFloat(), 0.01f)
@@ -108,7 +117,7 @@ class Wave19CatalogPersistenceE2eTest {
                 withCleanup({ clearProxy() }) {
                     trapTraffic(sink)
                     ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-                        exerciseCatalog(scenario, store, fontScale)
+                        exerciseCatalog(scenario, store, fontScale, toggleCalls)
                     }
                 }
             }
@@ -180,6 +189,7 @@ class Wave19CatalogPersistenceE2eTest {
         scenario: ActivityScenario<MainActivity>,
         store: PreferencesCatalogPreferencesStore,
         fontScale: Float,
+        toggleCalls: ConcurrentLinkedQueue<PortalId>,
     ) {
         enterCatalog(scenario, fontScale)
         chooseRegion()
@@ -198,11 +208,30 @@ class Wave19CatalogPersistenceE2eTest {
 
         selectFilter("FAVORITES")
         assertOnlyRows(setOf(AEAT, SOCIAL))
-        // Exercise the displayed star's real accessibility action, not a coordinate
-        // tap that can miss while the restored lazy viewport is settling.
-        showFavoriteAction(SOCIAL, R.string.catalog_favorite_remove_description)
-            .performSemanticsAction(SemanticsActions.OnClick)
-        // Wait until the removed card leaves the filtered collection.
+        // Resolve the exact filtered row by stable key after the restored viewport settles.
+        val list = rule.onNodeWithTag("catalog-list")
+        val indexForKey = list.fetchSemanticsNode().config[SemanticsProperties.IndexForKey]
+        val socialKey = "filtered-portal-$SOCIAL"
+        val socialIndex = rule.runOnIdle { indexForKey(socialKey) }
+        assertTrue("Missing Social Security favourite", socialIndex >= 0)
+        list.performScrollToIndex(socialIndex)
+        val star = showFavoriteAction(SOCIAL, R.string.catalog_favorite_remove_description)
+        star.assertIsSelected()
+        // Invoke exactly once and check the action acknowledgement before waiting for disk.
+        star.performSemanticsAction(SemanticsActions.OnClick) { action ->
+            assertTrue("Remove favourite action was rejected", action())
+        }
+        rule.waitForIdle()
+        // Keep driving the Compose clock until the filtered collection observes the write.
+        try {
+            rule.waitUntil(TIMEOUT) {
+                val currentIndex = list.fetchSemanticsNode().config[SemanticsProperties.IndexForKey]
+                rule.runOnIdle { currentIndex(socialKey) == -1 }
+            }
+        } catch (failure: ComposeTimeoutException) {
+            throw AssertionError("Remove favourite did not update filtered rows; toggle calls=$toggleCalls", failure)
+        }
+        assertEquals(listOf(PortalId(AEAT), PortalId(SOCIAL), PortalId(SOCIAL)), toggleCalls.toList())
         awaitPreferences(store, setOf(PortalId(AEAT)))
         assertFavorites(setOf(AEAT))
         selectFilter("RECENT")
@@ -424,7 +453,10 @@ class Wave19CatalogPersistenceE2eTest {
                 }
             }
         } catch (failure: TimeoutCancellationException) {
-            throw AssertionError("Catalogue persistence at $stage: expected favourites=$favorites; observed=$latest", failure)
+            throw AssertionError(
+                "Catalogue persistence at $stage: expected favourites=$favorites; observed=$latest",
+                failure,
+            )
         }
     }
 

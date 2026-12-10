@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
@@ -46,7 +47,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.junta.firmamobile.R
-import dev.junta.firmamobile.ui.FirmaCompactKey
+import dev.junta.firmamobile.ui.FirmaKey
 import dev.junta.firmamobile.ui.FirmaDivider
 import dev.junta.firmamobile.ui.FirmaKeyStyle
 import dev.junta.firmamobile.ui.FirmaLed
@@ -93,8 +94,8 @@ internal fun CatalogPortalCard(
                     displayName = portal.displayName,
                     isFavorite = isFavorite,
                     onToggle = { onToggleFavorite(portal) },
-                    modifier = Modifier.align(Alignment.Top).padding(top = 8.dp)
-                        .testTag("catalog-favorite-${portal.portalId.value}"),
+                    modifier = Modifier.align(Alignment.Top).padding(top = 8.dp),
+                    tag = "catalog-favorite-${portal.portalId.value}",
                 )
             }
         }
@@ -215,6 +216,7 @@ private fun CatalogFavoriteStar(
     displayName: String,
     isFavorite: Boolean,
     onToggle: () -> Unit,
+    tag: String,
     modifier: Modifier = Modifier,
 ) {
     val label = stringResource(
@@ -222,6 +224,39 @@ private fun CatalogFavoriteStar(
         displayName,
     )
     val haptics = LocalHapticFeedback.current
+    val interaction = remember { MutableInteractionSource() }
+    // The tagged 48dp target owns the sole click action; the animated key is only its face.
+    Box(
+        modifier = modifier
+            .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+            .testTag(tag)
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                role = Role.Button,
+                onClickLabel = label,
+                onClick = {
+                    onToggle()
+                    haptics.performHapticFeedback(
+                        if (isFavorite) HapticFeedbackType.ToggleOff else HapticFeedbackType.ToggleOn,
+                    )
+                },
+            )
+            .semantics {
+                contentDescription = label
+                selected = isFavorite
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        CatalogFavoriteStarFace(isFavorite, interaction)
+    }
+}
+
+@Composable
+private fun CatalogFavoriteStarFace(
+    isFavorite: Boolean,
+    interaction: MutableInteractionSource,
+) {
     val pop = remember { Animatable(1f) }
     var shownFavorite by remember { mutableStateOf(isFavorite) }
     LaunchedEffect(isFavorite) {
@@ -237,29 +272,21 @@ private fun CatalogFavoriteStar(
         )
     }
     val style = if (isFavorite) FirmaKeyStyle.ORANGE else FirmaKeyStyle.LIGHT
-    FirmaCompactKey(
-        onClick = {
-            haptics.performHapticFeedback(if (isFavorite) HapticFeedbackType.ToggleOff else HapticFeedbackType.ToggleOn)
-            onToggle()
-        },
+    FirmaKey(
+        onClick = null,
         style = style,
         shape = CircleShape,
-        faceModifier = Modifier.size(width = 38.dp, height = 41.dp),
-        modifier = modifier.semantics(mergeDescendants = true) {
-            contentDescription = label
-            selected = isFavorite
-        },
+        modifier = Modifier.size(width = 38.dp, height = 41.dp),
+        interactionSource = interaction,
     ) {
         Icon(
             painter = painterResource(if (isFavorite) R.drawable.ic_ui_star else R.drawable.ic_ui_star_outline),
             contentDescription = null,
             tint = if (isFavorite) Firma.keyOrangeInk else JuntaMutedInk,
-            modifier = Modifier
-                .size(19.dp)
-                .graphicsLayer {
-                    scaleX = pop.value
-                    scaleY = pop.value
-                },
+            modifier = Modifier.size(19.dp).graphicsLayer {
+                scaleX = pop.value
+                scaleY = pop.value
+            },
         )
     }
 }

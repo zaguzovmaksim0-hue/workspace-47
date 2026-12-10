@@ -48,6 +48,7 @@ import dev.junta.firmamobile.ui.AccessibleConsentDialog
 import dev.junta.firmamobile.ui.ConsentActionLabel
 import dev.junta.firmamobile.ui.consentActionModifier
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -262,7 +263,16 @@ class Wave35ShortConsentViewportInstrumentedTest {
         val layouts = mutableListOf<TextLayoutResult>()
         node.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
         val layout = layouts.single()
-        assertTrue("Truncated text: ${layout.layoutInput.text}", !layout.hasVisualOverflow)
+        val text = layout.layoutInput.text
+        // On API 36 fractional glyph metrics can set hasVisualOverflow despite complete lines.
+        // Assert actual coverage and bounds, including ellipsis and vertical clipping.
+        for (line in 0 until layout.lineCount) {
+            assertFalse("Ellipsized text: $text", layout.isLineEllipsized(line))
+            assertTrue("Clipped left: $text", layout.getLineLeft(line) >= -1f)
+            assertTrue("Clipped right: $text", layout.getLineRight(line) <= layout.size.width + 1f)
+            assertTrue("Clipped top: $text", layout.getLineTop(line) >= -1f)
+            assertTrue("Clipped bottom: $text", layout.getLineBottom(line) <= layout.size.height + 1f)
+        }
         assertEquals(layout.layoutInput.text.length, layout.getLineEnd(layout.lineCount - 1))
         return layout
     }

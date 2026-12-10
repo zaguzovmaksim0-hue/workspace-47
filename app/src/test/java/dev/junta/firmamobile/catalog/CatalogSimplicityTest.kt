@@ -14,6 +14,7 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.click
@@ -26,6 +27,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
@@ -154,6 +156,44 @@ class CatalogSimplicityTest {
             .assertContentDescriptionEquals(label)
             .performClick()
         rule.runOnIdle { assertEquals(listOf(portal.portalId), favorites) }
+    }
+
+    @Test fun filteredFavoriteSemanticsRemovesOnlyTheTargetAfterScrolling() {
+        val first = repo.portals().single { it.portalId == PortalId("aeat-sede") }
+        val second = repo.portals().single { it.portalId == PortalId("seguridad-social-sede") }
+        val items = mutableStateOf(listOf(first, second))
+        rule.setContent {
+            JuntaFirmaTheme {
+                PortalCatalogScreen(
+                    state = PortalCatalogUiState(
+                        filter = PortalCatalogFilter.FAVORITES,
+                        favoritePortalIds = items.value.mapTo(mutableSetOf()) { it.portalId },
+                        sections = listOf(PortalCatalogSection(PortalCatalogSectionKind.FAVORITES, items.value)),
+                    ),
+                    onSearchTextChange = {}, onSelectRegion = {}, onUseLocation = {},
+                    onOpenLocationSettings = {}, onOpenAppSettings = {}, onDismissLocationMessage = {},
+                    onToggleFavorite = { id ->
+                        favorites += id
+                        items.value = items.value.filterNot { it.portalId == id }
+                    },
+                    onOpenPortal = { opened += repo.resolveOpenTarget(it) },
+                    onBackToCertificate = {}, onUserMessageShown = {},
+                )
+            }
+        }
+        val list = rule.onNodeWithTag("catalog-list")
+        list.performScrollToNode(hasTestTag("catalog-verification-copy"))
+        val tag = "catalog-favorite-${second.portalId.value}"
+        list.performScrollToNode(hasTestTag(tag))
+        rule.onNodeWithTag(tag).performScrollTo().assertIsSelected()
+            .performSemanticsAction(SemanticsActions.OnClick) { assertTrue(it()) }
+        rule.onNodeWithTag(tag).assertDoesNotExist()
+        list.performScrollToNode(hasTestTag("catalog-favorite-${first.portalId.value}"))
+        rule.onNodeWithTag("catalog-favorite-${first.portalId.value}").assertIsSelected()
+        rule.runOnIdle {
+            assertEquals(listOf(second.portalId), favorites)
+            assertTrue(opened.isEmpty())
+        }
     }
 
     @Test fun releaseFallbackCardOpensCanonicalAddressWithoutBinding() {

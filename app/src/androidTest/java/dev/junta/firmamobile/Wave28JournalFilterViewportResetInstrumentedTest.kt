@@ -38,7 +38,6 @@ import dev.junta.firmamobile.ui.history.verificationJournalHome
 import dev.junta.firmamobile.ui.theme.JuntaFirmaTheme
 import java.time.LocalDate
 import java.time.ZoneId
-import kotlin.math.roundToInt
 import kotlin.random.Random
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -214,12 +213,14 @@ class Wave28JournalFilterViewportResetInstrumentedTest {
             selectRestorationFilters()
             assertRestorationFilters()
             node("list").performScrollToIndex(6)
+            node("row-41").assertIsDisplayed()
+            val aligned = homeRowOffset()
+            assertEquals(0f, aligned, 1f)
             node("list").performSemanticsAction(SemanticsActions.ScrollBy) { scrollBy ->
                 assertTrue(scrollBy(0f, 37f))
             }
-            val before = homePosition()
-            assertEquals(6, before.first)
-            assertTrue("Expected a nonzero intra-row offset: $before", before.second > 0)
+            val before = homeRowOffset()
+            assertEquals("Expected a 37 px intra-row scroll", aligned - 37f, before, 1f)
             node("row-41").assertIsDisplayed()
 
             closeJournal()
@@ -278,14 +279,16 @@ class Wave28JournalFilterViewportResetInstrumentedTest {
         node("kind-selector").performScrollTo().performClick()
         node("kind-VERIFY").performScrollTo().performClick()
         node("filter-COMPLETED").performScrollTo().performClick()
-        assertEquals(0 to 0, homePosition())
+        node("overview").assertIsDisplayed()
+        val axis = node("list").fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange]
+        assertEquals(0f, rule.runOnIdle { axis.value() }, 0f)
     }
 
-    private fun assertRestoredHome(before: Pair<Int, Int>) {
-        assertEquals(before, homePosition())
-        assertRestorationFilters()
+    private fun assertRestoredHome(before: Float) {
         node("row-41").assertIsDisplayed()
-        assertEquals(before, homePosition())
+        assertEquals(before, homeRowOffset(), 1f)
+        assertRestorationFilters()
+        assertEquals(before, homeRowOffset(), 1f)
     }
 
     private fun assertRestorationFilters() {
@@ -301,13 +304,13 @@ class Wave28JournalFilterViewportResetInstrumentedTest {
         }
     }
 
-    private fun homePosition(): Pair<Int, Int> {
+    private fun homeRowOffset(): Float {
         rule.waitForIdle()
-        val axis = node("list").fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange]
-        val position = rule.runOnIdle { axis.value() }
-        // Lazy list semantics encodes index + offset / 100000, with ample precision at index 6.
-        val index = position.toInt()
-        return index to ((position - index) * 100_000f).roundToInt()
+        val list = node("list").fetchSemanticsNode()
+        val row = node("row-41").fetchSemanticsNode()
+        // ScrollAxisRange is an estimated accessibility coordinate, not an encoded index/offset.
+        // Unclipped geometry of the known stable key measures its actual offset inside the viewport.
+        return rule.runOnIdle { row.positionInRoot.y - list.positionInRoot.y }
     }
 
     private fun awaitScale(scale: Float) {

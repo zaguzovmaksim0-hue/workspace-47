@@ -109,6 +109,11 @@ class Wave34CookieCompatibilityCycleOfflineE2eInstrumentedTest {
                     view.settings.blockNetworkLoads = true
                     view.settings.safeBrowsingEnabled = false
                     view.webViewClient = WebViewClient()
+                }
+                val view = checkNotNull(owned)
+                awaitBrowserFixtureCookieCleanup(scenario)
+                scenario.onActivity { activity ->
+                    assertTrue("New root must own an available cookie session", view.thirdPartyCookies.available)
                     activity.setContent {
                         JuntaFirmaTheme {
                             Column {
@@ -135,8 +140,6 @@ class Wave34CookieCompatibilityCycleOfflineE2eInstrumentedTest {
                         }
                     }
                 }
-                val view = checkNotNull(owned)
-                awaitCleanup(scenario)
                 scenario.onActivity {
                     // The HTTPS identity is synthetic; the document bytes are supplied locally.
                     view.loadDataWithBaseURL(URL, HTML, "text/html", "UTF-8", URL)
@@ -157,7 +160,7 @@ class Wave34CookieCompatibilityCycleOfflineE2eInstrumentedTest {
 
     private fun assertDefault(scenario: ActivityScenario<ComponentActivity>, view: TrustedJuntaWebView) {
         scenario.onActivity {
-            assertTrue(view.thirdPartyCookies.available)
+            assertTrue("Loaded root must retain exclusive cookie availability", view.thirdPartyCookies.available)
             assertFalse(view.thirdPartyCookies.enabled)
             assertFalse(view.thirdPartyCookies.acceptanceEnabled)
             assertFalse(CookieManager.getInstance().acceptThirdPartyCookies(view))
@@ -207,7 +210,7 @@ class Wave34CookieCompatibilityCycleOfflineE2eInstrumentedTest {
     }
 
     private fun assertCleaned(scenario: ActivityScenario<ComponentActivity>, view: TrustedJuntaWebView) {
-        awaitCleanup(scenario)
+        awaitBrowserFixtureCookieCleanup(scenario)
         scenario.onActivity {
             assertFalse(view.thirdPartyCookies.enabled)
             assertFalse(view.thirdPartyCookies.acceptanceEnabled)
@@ -224,14 +227,14 @@ class Wave34CookieCompatibilityCycleOfflineE2eInstrumentedTest {
                 (view.parent as? ViewGroup)?.removeView(view)
                 view.destroy()
             }
-            awaitCleanup(scenario)
+            awaitBrowserFixtureCookieCleanup(scenario)
         }) {
             var wasEnabled = false
             scenario.onActivity {
                 wasEnabled = view.thirdPartyCookies.enabled
                 view.thirdPartyCookies.reset()
             }
-            awaitCleanup(scenario)
+            awaitBrowserFixtureCookieCleanup(scenario)
             if (wasEnabled) {
                 assertCleaned(scenario, view)
             } else {
@@ -242,19 +245,6 @@ class Wave34CookieCompatibilityCycleOfflineE2eInstrumentedTest {
                 }
             }
         }
-    }
-
-    private fun awaitCleanup(scenario: ActivityScenario<ComponentActivity>) {
-        val completed = CountDownLatch(1)
-        val success = AtomicBoolean()
-        scenario.onActivity {
-            SessionThirdPartyCookies.afterCleanup {
-                success.set(it)
-                completed.countDown()
-            }
-        }
-        assertTrue("Compatibility cleanup timed out", completed.await(TIMEOUT, TimeUnit.MILLISECONDS))
-        assertTrue("Compatibility cleanup did not succeed", success.get())
     }
 
     private fun shell(command: String): String =

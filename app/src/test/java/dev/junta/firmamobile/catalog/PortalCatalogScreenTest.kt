@@ -27,7 +27,6 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
@@ -222,9 +221,11 @@ class PortalCatalogScreenTest {
             substring = true,
         ).performClick()
         rule.onNodeWithText("Elige tu región").assertIsDisplayed()
-        rule.onNodeWithText("Buscar región").assertDoesNotExist()
+        rule.onNodeWithTag("region-picker-search").assertIsDisplayed()
         // The catalogue behind the sheet may show an "Aragón" section header too; pick the region option.
-        rule.onNode(hasText("Aragón") and SemanticsMatcher.keyIsDefined(SemanticsProperties.Selected)).performClick()
+        val aragon = hasText("Aragón") and SemanticsMatcher.keyIsDefined(SemanticsProperties.Selected)
+        rule.onNodeWithTag("region-picker-list").performScrollToNode(aragon)
+        rule.onNode(aragon).assertIsDisplayed().performClick()
 
         rule.runOnIdle { assertEquals(PortalRegionCode.ARAGON, selected) }
     }
