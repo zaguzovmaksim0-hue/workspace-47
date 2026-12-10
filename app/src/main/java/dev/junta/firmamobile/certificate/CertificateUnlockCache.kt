@@ -326,6 +326,16 @@ class EncryptedCertificateUnlockCache internal constructor(
                 cipherText = cipher.doFinal(plainBytes)
                 require(cipherText.size in MIN_CIPHERTEXT_BYTES..MAX_CIPHERTEXT_BYTES)
                 record = createRecord(authenticatedHeader, iv, cipherText)
+                if (!isCommitLeaseValid(
+                        initialBootTime = currentBootTime,
+                        commitBootTime = bootTimeSource.read(),
+                        observedAtMonotonicNanos = observedAtMonotonicNanos,
+                        retentionNanos = retentionNanos,
+                    )
+                ) {
+                    clearIfCurrent(storeGeneration)
+                    return false
+                }
                 val published = storage.write(record) && synchronized(stateLock) {
                     if (invalidationGeneration.get() != storeGeneration || clearsInProgress != 0) false
                     else {
@@ -596,6 +606,20 @@ class EncryptedCertificateUnlockCache internal constructor(
         fun validRetention(issuedAt: Instant, expiresAt: Instant): Boolean = runCatching {
             expiresAt.isAfter(issuedAt) && Duration.between(issuedAt, expiresAt) <= MAX_RETENTION
         }.getOrDefault(false)
+
+        fun isCommitLeaseValid(
+            initialBootTime: CertificateUnlockBootTime,
+            commitBootTime: CertificateUnlockBootTime?,
+            observedAtMonotonicNanos: Long,
+            retentionNanos: Long,
+        ): Boolean = if (commitBootTime == null) {
+            false
+        } else {
+            val ageNanos = commitBootTime.elapsedRealtimeNanos - observedAtMonotonicNanos
+            commitBootTime.bootCount == initialBootTime.bootCount &&
+                commitBootTime.elapsedRealtimeNanos >= initialBootTime.elapsedRealtimeNanos &&
+                ageNanos in 0L until retentionNanos
+        }
 
         fun createAuthenticatedHeader(
             issuedAt: Instant,
