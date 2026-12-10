@@ -855,16 +855,6 @@ private fun restoreWave40ShimHardening(actual: String): String = actual
             "  });",
     )
     .replace(
-        "        const result = Reflect.apply(method, this, args);\n" +
-            "        if (call === \"BATCH_CREATE\") {\n" +
-            "          rememberMelillaBatchCreate(args);\n" +
-            "        } else if (call === \"BATCH_ADD_DOCUMENT\") {\n" +
-            "          rememberMelillaBatchDocument(args);\n" +
-            "        }\n" +
-            "        return result;",
-        "        return Reflect.apply(method, this, args);",
-    )
-    .replace(
         "    try {\n" +
             "      bridge.postMessage(JSON.stringify({\n" +
             "        type: \"AFIRMA_URI\",\n" +
