@@ -150,7 +150,13 @@
         if (interceptSevillaAtseSetupCall(call, args) || interceptUgrSetupCall(call, args)) {
           return undefined;
         }
-        return Reflect.apply(method, this, args);
+        const result = Reflect.apply(method, this, args);
+        if (call === "BATCH_CREATE") {
+          rememberMelillaBatchCreate(args);
+        } else if (call === "BATCH_ADD_DOCUMENT") {
+          rememberMelillaBatchDocument(args);
+        }
+        return result;
       }
       const previousRequestId = activeProbeRequestId;
       activeProbeRequestId = observedRequestId;
@@ -383,13 +389,17 @@
     if (!uriRequestId) {
       return false;
     }
-    bridge.postMessage(JSON.stringify({
-      type: "AFIRMA_URI",
-      requestId: uriRequestId,
-      documentId: window.FirmaMobileFrameDocumentId || null,
-      uri: value
-    }));
-    return true;
+    try {
+      bridge.postMessage(JSON.stringify({
+        type: "AFIRMA_URI",
+        requestId: uriRequestId,
+        documentId: window.FirmaMobileFrameDocumentId || null,
+        uri: value
+      }));
+      return true;
+    } catch (_) {
+      return false;
+    }
   }
 
   Object.defineProperty(window, "__jfmDispatchAfirmaUri", {
@@ -408,24 +418,82 @@
 
   const NativeWebSocket = window.WebSocket;
   if (typeof NativeWebSocket === "function") {
-    function isBlockedLoopbackWebSocket(value) {
+    const NativeURL = typeof URL === "function" ? URL : null;
+    const nativeUrlProto = NativeURL && NativeURL.prototype;
+    const nativeUrlProtocolDesc = nativeUrlProto ?
+      Object.getOwnPropertyDescriptor(nativeUrlProto, "protocol") : null;
+    const nativeUrlHostnameDesc = nativeUrlProto ?
+      Object.getOwnPropertyDescriptor(nativeUrlProto, "hostname") : null;
+    const nativeUrlProtocolGetter = nativeUrlProtocolDesc && nativeUrlProtocolDesc.get;
+    const nativeUrlHostnameGetter = nativeUrlHostnameDesc && nativeUrlHostnameDesc.get;
+    const NativeDOMException = typeof DOMException === "function" ? DOMException : Error;
+    const nativeReflectConstruct = Reflect.construct;
+    const nativeCall = Function.prototype.call;
+    const nativeToLowerCase = String.prototype.toLowerCase;
+    const nativeReplace = String.prototype.replace;
+    const nativeEndsWith = String.prototype.endsWith;
+    const nativeRegExpTest = RegExp.prototype.test;
+    const trailingDotsPattern = /\.+$/;
+    const ipv4LoopbackPattern = /^(?:127|0)(?:\.\d{1,3}){3}$/;
+    const ipv6LoopbackPattern =
+      /^\[::(?:ffff:)?(?:(?:127|0)(?:\.\d{1,3}){3}|7f[0-9a-f]{2}:[0-9a-f]{1,4}|[0-9a-f]{1,2}:[0-9a-f]{1,4})\]$/;
+
+    function isBlockedLoopbackHost(hostname) {
+      const lowered = nativeCall.call(nativeToLowerCase, hostname);
+      const host = nativeCall.call(nativeReplace, lowered, trailingDotsPattern, "");
+      return host === "localhost" || nativeCall.call(nativeEndsWith, host, ".localhost") ||
+        nativeCall.call(nativeRegExpTest, ipv4LoopbackPattern, host) ||
+        host === "[::1]" || host === "[0:0:0:0:0:0:0:1]" ||
+        host === "[::]" || host === "[0:0:0:0:0:0:0:0]" ||
+        nativeCall.call(nativeRegExpTest, ipv6LoopbackPattern, host);
+    }
+
+    function isBlockedLoopbackWebSocket(urlString) {
+      if (!NativeURL) {
+        return true;
+      }
+      let parsed;
       try {
-        const parsed = new URL(String(value), window.location.href);
-        const host = parsed.hostname.toLowerCase();
-        return (parsed.protocol === "ws:" || parsed.protocol === "wss:") &&
-          (host === "127.0.0.1" || host === "localhost" || host === "[::1]");
+        parsed = new NativeURL(urlString, window.location.href);
       } catch (_) {
-        return false;
+        try {
+          parsed = new NativeURL(urlString);
+        } catch (__) {
+          return false;
+        }
+      }
+      try {
+        const protocol = typeof nativeUrlProtocolGetter === "function" ?
+          nativeCall.call(nativeUrlProtocolGetter, parsed) : parsed.protocol;
+        if (typeof protocol !== "string") {
+          return true;
+        }
+        if (protocol !== "ws:" && protocol !== "wss:" &&
+            protocol !== "http:" && protocol !== "https:") {
+          return false;
+        }
+        const rawHostname = typeof nativeUrlHostnameGetter === "function" ?
+          nativeCall.call(nativeUrlHostnameGetter, parsed) : parsed.hostname;
+        if (typeof rawHostname !== "string" || rawHostname.length === 0) {
+          return true;
+        }
+        return isBlockedLoopbackHost(rawHostname);
+      } catch (_) {
+        return true;
       }
     }
 
     function JfmWebSocket(url, protocols) {
-      if (isBlockedLoopbackWebSocket(url)) {
-        observeBranch("WEBSOCKET");
-        throw new DOMException("Local signing WebSocket blocked", "SecurityError");
+      if (arguments.length === 0) {
+        return nativeReflectConstruct(NativeWebSocket, [], new.target || JfmWebSocket);
       }
-      const args = protocols === undefined ? [url] : [url, protocols];
-      return Reflect.construct(NativeWebSocket, args, new.target || JfmWebSocket);
+      const urlString = String(url);
+      if (isBlockedLoopbackWebSocket(urlString)) {
+        observeBranch("WEBSOCKET");
+        throw new NativeDOMException("Local signing WebSocket blocked", "SecurityError");
+      }
+      const args = protocols === undefined ? [urlString] : [urlString, protocols];
+      return nativeReflectConstruct(NativeWebSocket, args, new.target || JfmWebSocket);
     }
     Object.setPrototypeOf(JfmWebSocket, NativeWebSocket);
     JfmWebSocket.prototype = NativeWebSocket.prototype;

@@ -14,9 +14,10 @@ internal object DownloadFileName {
     private val EXT = Regex("[A-Za-z0-9]{1,10}")
     private val activeExtensions = setOf(
         "apk", "apks", "xapk", "apkm", "aab", "dex", "exe", "msi", "msix", "msixbundle", "msp", "com",
-        "bat", "cmd", "scr", "pif", "lnk", "url", "js", "jse", "vbs", "vbe", "wsf", "hta", "ps1", "reg",
-        "sh", "bash", "jar", "appimage", "desktop", "dmg", "pkg", "ipa",
-        "elf", "so", "psm1", "dll", "sys", "cpl", "wsh", "sct", "app", "command", "html", "htm",
+        "bat", "cmd", "scr", "pif", "lnk", "url", "js", "mjs", "cjs", "jse", "vbs", "vbe", "wsf", "hta",
+        "ps1", "reg", "sh", "bash", "jar", "appimage", "desktop", "dmg", "pkg", "ipa", "elf", "so",
+        "psm1", "dll", "sys", "cpl", "wsh", "sct", "app", "command", "html", "htm", "xhtml", "xht",
+        "shtml", "mhtml", "mht", "svg", "svgz", "chm",
     )
     private val ignoredTypes = setOf(
         Character.FORMAT.toInt(), Character.SURROGATE.toInt(),

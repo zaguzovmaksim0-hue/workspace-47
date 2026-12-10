@@ -137,6 +137,7 @@
     <string name="catalog_favorite_saved">Gardado</string>
     <string name="catalog_open">Abrir</string>
     <string name="catalog_open_failed">Non se atopou unha aplicación para abrir este sitio.</string>
+    <string name="catalog_preferences_save_failed">Non se puideron gardar os cambios.</string>
     <string name="catalog_choose_region">Escolle a túa rexión</string>
     <string name="catalog_section_favorites">Favoritos</string>
     <string name="catalog_section_recent">Recentes</string>

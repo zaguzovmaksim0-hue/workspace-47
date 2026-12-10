@@ -39,6 +39,9 @@
         return /(?:^|[;#])scheme=afirma(?:;|$)/i.test(value) ||
             /(?:^|[;#])package=es\.gob\.afirma(?:;|$)/i.test(value);
     }
+    function coerceSrcValue(value) {
+        return typeof window.URL === "function" && value instanceof window.URL ? String(value) : value;
+    }
     function valid(frame, value) {
         return live() && frame.ownerDocument === document && typeof value === "string" &&
             value.length <= maxUriChars && isRecognizedAfirmaUri(value);
@@ -113,7 +116,7 @@
         set: function (value) {
             var frame = this;
             var original = function () { src.set.call(frame, value); };
-            if (!intercept(frame, value, original)) original();
+            if (!intercept(frame, coerceSrcValue(value), original)) original();
         },
         enumerable: src.enumerable,
         configurable: src.configurable
@@ -143,11 +146,26 @@
             var frame = this;
             var original = function () { setAttribute.call(frame, name, value); };
             if (typeof name !== "string" || name.toLowerCase() !== "src" ||
-                    !intercept(frame, value, original)) original();
+                    !intercept(frame, coerceSrcValue(value), original)) original();
         },
         writable: true,
         configurable: true
     });
+    var setAttributeNS = prototype.setAttributeNS;
+    if (typeof setAttributeNS === "function") {
+        Object.defineProperty(prototype, "setAttributeNS", {
+            value: function (namespace, name, value) {
+                var frame = this;
+                var original = function () { setAttributeNS.call(frame, namespace, name, value); };
+                if ((namespace !== null && namespace !== "") || typeof name !== "string" ||
+                        name.toLowerCase() !== "src" || !intercept(frame, coerceSrcValue(value), original)) {
+                    original();
+                }
+            },
+            writable: true,
+            configurable: true
+        });
+    }
 
     // The browser's live iframe collection skips arbitrary ordinary DOM nodes.
     // Yield every 128 frames; a mutation during a sweep requests another pass.

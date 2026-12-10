@@ -6,8 +6,35 @@
     const euskadiClientAuthTarget =
       "https://eidas2.izenpe.com/cert-authn-external-validation/authenticate";
     const euskadiFormContentType = "application/x-www-form-urlencoded";
+    const euskadiSettlementType = "EUSKADI_CLIENT_AUTH_POST_SETTLED";
+    const euskadiTerminalStatuses = Object.freeze(Object.assign(Object.create(null), {
+      COMPLETED: true,
+      FAILED: true,
+      CANCELLED: true,
+      REJECTED: true,
+      EXPIRED: true
+    }));
+    let inFlightEuskadiRequestId = null;
 
-    let euskadiClientAuthPostSent = false;
+    function releaseEuskadiClientAuthPostLatch(expectedRequestId) {
+      if (expectedRequestId !== undefined && inFlightEuskadiRequestId !== expectedRequestId) {
+        return false;
+      }
+      inFlightEuskadiRequestId = null;
+      return true;
+    }
+
+    handleEuskadiClientAuthPostSettlement = (result) => {
+      if (!result || result.type !== euskadiSettlementType) {
+        return false;
+      }
+      if (typeof result.requestId !== "string" ||
+          typeof result.status !== "string" ||
+          euskadiTerminalStatuses[result.status] !== true) {
+        return false;
+      }
+      return releaseEuskadiClientAuthPostLatch(result.requestId);
+    };
 
     function isSafeEuskadiOpaqueRequest(value) {
       if (typeof value !== "string" || value.length < 1 || value.length > 4096) {
@@ -54,13 +81,13 @@
       if (!isSafeEuskadiOpaqueRequest(requestValue) ||
           typeof correlationValue !== "string" ||
           !canonicalUuidPattern.test(correlationValue) ||
-          euskadiClientAuthPostSent || !bridge || typeof bridge.postMessage !== "function") {
+          inFlightEuskadiRequestId !== null || !bridge || typeof bridge.postMessage !== "function") {
         return true;
       }
 
       const requestId = secureRequestId();
       if (!requestId || !canonicalUuidPattern.test(requestId)) return true;
-      euskadiClientAuthPostSent = true;
+      inFlightEuskadiRequestId = requestId;
       try {
         bridge.postMessage(JSON.stringify({
           type: "EUSKADI_CLIENT_AUTH_POST",
@@ -73,7 +100,7 @@
           x_correlation_id: correlationValue
         }));
       } catch (_) {
-        euskadiClientAuthPostSent = false;
+        releaseEuskadiClientAuthPostLatch(requestId);
       }
       // The normal WebView never sends this POST; native replays the exact form body only in the isolated TLS WebView.
       return true;
@@ -100,6 +127,13 @@
             event.stopImmediatePropagation();
           }
         }, true);
+        // Only clear the latch on non-persisted document teardown; focus/pageshow
+        // never release an in-flight native authentication operation.
+        window.addEventListener("pagehide", event => {
+          if (!event || event.persisted !== true) {
+            releaseEuskadiClientAuthPostLatch();
+          }
+        });
       } catch (_) {
         // If the exact hook cannot be installed, do not add any broader fallback interception.
       }

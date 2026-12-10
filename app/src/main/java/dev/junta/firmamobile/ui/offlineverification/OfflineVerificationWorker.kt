@@ -5,6 +5,7 @@ import dev.junta.firmamobile.signing.XsigVerifier
 import dev.junta.firmamobile.verification.OfflineCmsResult
 import dev.junta.firmamobile.verification.OfflineCmsStatus
 import dev.junta.firmamobile.verification.OfflinePadesVerifier
+import java.security.cert.X509Certificate
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -22,6 +23,7 @@ internal object OfflineVerificationWorker {
     suspend fun verify(
         cmsSource: OfflineDocumentSource,
         originalSource: OfflineDocumentSource?,
+        trustedTsaCertificates: Set<X509Certificate>? = null,
         verifyCms: (ByteArray, ByteArray?) -> OfflineCmsResult,
     ): OfflineVerificationCompletion {
         val context = currentCoroutineContext()
@@ -45,7 +47,7 @@ internal object OfflineVerificationWorker {
                 val result = when {
                     isXml -> xmlCompletion(cms, original)
                     isPdf -> {
-                        val pdf = OfflinePadesVerifier.verify(cms)
+                        val pdf = OfflinePadesVerifier.verify(cms, trustedTsaCertificates)
                         completion(OfflineCmsResult(pdf.status, pdf.verifiedSigners)).copy(document = pdf.document)
                     }
                     else -> completion(verifyCms(cms, original))
@@ -55,6 +57,8 @@ internal object OfflineVerificationWorker {
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: OfflineInputTooLargeException) {
+                OfflineVerificationCompletion(OfflineVerificationOutcome.LIMIT_EXCEEDED)
+            } catch (_: OutOfMemoryError) {
                 OfflineVerificationCompletion(OfflineVerificationOutcome.LIMIT_EXCEEDED)
             } catch (_: Exception) {
                 // Provider/crypto exception messages can contain document or certificate data.

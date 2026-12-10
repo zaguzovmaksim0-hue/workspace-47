@@ -1,20 +1,17 @@
 package dev.junta.firmamobile.afirma.servlet
 
-import dev.junta.firmamobile.network.PublicIpAddressPolicy
+import dev.junta.firmamobile.network.BoundedPublicDns
 import dev.junta.firmamobile.network.chainCompletingSslContext
 import dev.junta.firmamobile.network.chainCompletingTrustManager
 import java.io.IOException
-import java.net.InetAddress
 import java.net.Proxy
 import java.net.URI
-import java.net.UnknownHostException
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.resume
 import kotlinx.coroutines.suspendCancellableCoroutine
 import okhttp3.Call
 import okhttp3.Callback
-import okhttp3.ConnectionPool
 import okhttp3.CookieJar
 import okhttp3.Dns
 import okhttp3.EventListener
@@ -59,16 +56,19 @@ internal object AfirmaEndpointPolicy {
     fun recipient(uri: URI): String = canonical(uri).newBuilder().query(null).build().toString()
 
     private val DNS = Regex("[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+", RegexOption.IGNORE_CASE)
+    private val NUMERIC_TLD = Regex("(?:[0-9]+|0x[0-9a-f]+)", RegexOption.IGNORE_CASE)
+    private val BLOCKED_TLDS = setOf("localhost", "local", "internal", "arpa")
     fun accepts(uri: URI): Boolean = runCatching {
         val text = uri.toASCIIString()
         val host = uri.host ?: return false
         val port = if (uri.port == -1) 443 else uri.port
+        val tld = host.substringAfterLast('.').lowercase(java.util.Locale.ROOT)
         uri.scheme.equals("https", true) && !uri.isOpaque &&
             uri.rawUserInfo == null && uri.rawFragment == null &&
             text.length <= 8192 && text.none { it.isISOControl() || it == '\\' } &&
             host.length <= 253 && DNS.matches(host) &&
             host.any { !it.isDigit() && it != '.' } &&
-            !host.endsWith(".localhost", true) && !host.endsWith(".local", true) && port in 1..65535
+            tld !in BLOCKED_TLDS && !NUMERIC_TLD.matches(tld) && port in 1..65535
     }.getOrDefault(false)
 }
 
@@ -78,7 +78,7 @@ internal object AfirmaEndpointPolicy {
  * must not also be supplied by the endpoint URL (ambiguous duplicate params).
  */
 internal class AfirmaServletTransport(
-    private val dns: Dns = publicDns(),
+    private val dns: Dns = BoundedPublicDns.publicDns("Non-public intermediate server"),
     private val clientBuilder: () -> OkHttpClient.Builder = {
         OkHttpClient.Builder()
             .sslSocketFactory(chainCompletingSslContext.socketFactory, chainCompletingTrustManager)
@@ -111,6 +111,7 @@ internal class AfirmaServletTransport(
         }
         val bodyStarted = AtomicBoolean(false)
         val client = clientBuilder()
+            .dispatcher(BoundedPublicDns.AFIRMA_SERVLET_LANE.dispatcher)
             .proxy(Proxy.NO_PROXY)
             .dns(dns)
             .cookieJar(CookieJar.NO_COOKIES)
@@ -119,44 +120,47 @@ internal class AfirmaServletTransport(
             .followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false)
             .connectTimeout(15, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS)
             .writeTimeout(30, TimeUnit.SECONDS).callTimeout(45, TimeUnit.SECONDS)
-            .connectionPool(ConnectionPool(0, 1, TimeUnit.MILLISECONDS))
+            .connectionPool(BoundedPublicDns.SHARED_EPHEMERAL_CONNECTION_POOL)
             .eventListener(object : EventListener() {
                 override fun requestBodyStart(call: Call) { bodyStarted.set(true) }
             }).build()
         val call = client.newCall(request)
         return suspendCancellableCoroutine { continuation ->
-            continuation.invokeOnCancellation { call.cancel() }
-            call.enqueue(object : Callback {
-                override fun onFailure(call: Call, e: IOException) {
-                    client.connectionPool.evictAll()
-                    client.dispatcher.executorService.shutdown()
-                    if (continuation.isActive) continuation.resume(
-                        if (bodyStarted.get()) AfirmaDeliveryResult.UNCERTAIN else AfirmaDeliveryResult.NOT_SENT,
-                    )
-                }
-
-                override fun onResponse(call: Call, response: Response) {
-                    val value = response.use {
-                        try {
-                            val body = it.body
-                            if (it.code != 200) return@use AfirmaDeliveryResult.REJECTED
-                            val source = body.source()
-                            if (source.request(MAX_ACK_BYTES + 1L)) return@use AfirmaDeliveryResult.REJECTED
-                            val bytes = source.readByteArray()
-                            try {
-                                if (bytes.size <= MAX_ACK_BYTES && bytes.toString(Charsets.US_ASCII).trim() == "OK") {
-                                    AfirmaDeliveryResult.ACKNOWLEDGED
-                                } else AfirmaDeliveryResult.REJECTED
-                            } finally { bytes.fill(0) }
-                        } catch (_: IOException) {
-                            AfirmaDeliveryResult.UNCERTAIN
-                        }
+            val prepared = BoundedPublicDns.AFIRMA_SERVLET_LANE.prepare(
+                call = call,
+                deadlineMillis = TimeUnit.SECONDS.toMillis(45),
+                callback = object : Callback {
+                    override fun onFailure(call: Call, e: IOException) {
+                        if (continuation.isActive) continuation.resume(
+                            if (bodyStarted.get()) AfirmaDeliveryResult.UNCERTAIN else AfirmaDeliveryResult.NOT_SENT,
+                        )
                     }
-                    client.connectionPool.evictAll()
-                    client.dispatcher.executorService.shutdown()
-                    if (continuation.isActive) continuation.resume(value)
-                }
-            })
+
+                    override fun onResponse(call: Call, response: Response) {
+                        val value = response.use {
+                            try {
+                                val body = it.body
+                                if (it.code != 200) return@use AfirmaDeliveryResult.REJECTED
+                                val source = body.source()
+                                if (source.request(MAX_ACK_BYTES + 1L)) return@use AfirmaDeliveryResult.REJECTED
+                                val bytes = source.readByteArray()
+                                try {
+                                    val ackOk = bytes.size <= MAX_ACK_BYTES &&
+                                        bytes.toString(Charsets.US_ASCII).trim() == "OK"
+                                    if (ackOk) {
+                                        AfirmaDeliveryResult.ACKNOWLEDGED
+                                    } else AfirmaDeliveryResult.REJECTED
+                                } finally { bytes.fill(0) }
+                            } catch (_: IOException) {
+                                AfirmaDeliveryResult.UNCERTAIN
+                            }
+                        }
+                        if (continuation.isActive) continuation.resume(value)
+                    }
+                },
+            )
+            continuation.invokeOnCancellation { prepared.abandon() }
+            prepared.start()
         }
     }
 
@@ -183,66 +187,69 @@ internal class AfirmaServletTransport(
             throw AfirmaRetrievalException(AfirmaRetrievalProblem.NOT_SENT)
         }
         val sent = AtomicBoolean(false)
-        val client = clientBuilder().proxy(Proxy.NO_PROXY).dns(dns).cookieJar(CookieJar.NO_COOKIES)
+        val client = clientBuilder().dispatcher(BoundedPublicDns.AFIRMA_SERVLET_LANE.dispatcher)
+            .proxy(Proxy.NO_PROXY).dns(dns).cookieJar(CookieJar.NO_COOKIES)
             .authenticator(okhttp3.Authenticator.NONE).proxyAuthenticator(okhttp3.Authenticator.NONE)
             .followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false)
             .connectTimeout(15, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS)
             .writeTimeout(30, TimeUnit.SECONDS).callTimeout(45, TimeUnit.SECONDS)
-            .connectionPool(ConnectionPool(0, 1, TimeUnit.MILLISECONDS))
+            .connectionPool(BoundedPublicDns.SHARED_EPHEMERAL_CONNECTION_POOL)
             .eventListener(object : EventListener() { override fun requestBodyStart(call: Call) { sent.set(true) } })
             .build()
         val call = client.newCall(request)
         return suspendCancellableCoroutine { continuation ->
-            continuation.invokeOnCancellation { call.cancel() }
-            call.enqueue(object : Callback {
-                private fun cleanup() {
-                    client.connectionPool.evictAll()
-                    client.dispatcher.executorService.shutdown()
-                }
-                override fun onFailure(call: Call, e: IOException) {
-                    cleanup()
-                    if (continuation.isActive) continuation.resumeWith(Result.failure(AfirmaRetrievalException(
-                        if (sent.get()) AfirmaRetrievalProblem.UNCERTAIN else AfirmaRetrievalProblem.NOT_SENT,
-                    )))
-                }
-                override fun onResponse(call: Call, response: Response) {
-                    var owned: AfirmaRetrievedBytes? = null
-                    var failure: AfirmaRetrievalException? = null
-                    try {
-                        response.use {
-                            if (it.code != 200) throw AfirmaRetrievalException(AfirmaRetrievalProblem.UNAVAILABLE)
-                            val body = it.body
-                            if (body.contentLength() > AfirmaDeferredInvocation.MAX_WIRE_BYTES) {
-                                throw AfirmaRetrievalException(AfirmaRetrievalProblem.TOO_LARGE)
-                            }
-                            val stream = body.source()
-                            if (stream.request(AfirmaDeferredInvocation.MAX_WIRE_BYTES + 1L)) {
-                                throw AfirmaRetrievalException(AfirmaRetrievalProblem.TOO_LARGE)
-                            }
-                            val bytes = stream.readByteArray()
-                            if (bytes.isEmpty()) throw AfirmaRetrievalException(AfirmaRetrievalProblem.INVALID)
-                            if (bytes.size >= 4 && bytes[0].toInt().toChar().equals('e', true) &&
-                                bytes[1].toInt().toChar().equals('r', true) && bytes[2].toInt().toChar().equals('r', true) && bytes[3] == 45.toByte()
-                            ) {
-                                bytes.fill(0)
-                                throw AfirmaRetrievalException(AfirmaRetrievalProblem.UNAVAILABLE)
-                            }
-                            owned = AfirmaRetrievedBytes(bytes)
-                        }
-                    } catch (e: AfirmaRetrievalException) { failure = e }
-                    catch (_: IOException) { failure = AfirmaRetrievalException(AfirmaRetrievalProblem.UNCERTAIN) }
-                    catch (_: Exception) { failure = AfirmaRetrievalException(AfirmaRetrievalProblem.INVALID) }
-                    finally { cleanup() }
-                    val value = owned
-                    if (value != null) {
-                        if (continuation.isActive) {
-                            continuation.resume(value, onCancellation = { _, result, _ -> result.close() })
-                        } else value.close()
-                    } else if (continuation.isActive) {
-                        continuation.resumeWith(Result.failure(failure ?: AfirmaRetrievalException(AfirmaRetrievalProblem.INVALID)))
+            val prepared = BoundedPublicDns.AFIRMA_SERVLET_LANE.prepare(
+                call = call,
+                deadlineMillis = TimeUnit.SECONDS.toMillis(45),
+                callback = object : Callback {
+                    override fun onFailure(call: Call, e: IOException) {
+                        if (continuation.isActive) continuation.resumeWith(Result.failure(AfirmaRetrievalException(
+                            if (sent.get()) AfirmaRetrievalProblem.UNCERTAIN else AfirmaRetrievalProblem.NOT_SENT,
+                        )))
                     }
-                }
-            })
+                    override fun onResponse(call: Call, response: Response) {
+                        var owned: AfirmaRetrievedBytes? = null
+                        var failure: AfirmaRetrievalException? = null
+                        try {
+                            response.use {
+                                if (it.code != 200) throw AfirmaRetrievalException(AfirmaRetrievalProblem.UNAVAILABLE)
+                                val body = it.body
+                                if (body.contentLength() > AfirmaDeferredInvocation.MAX_WIRE_BYTES) {
+                                    throw AfirmaRetrievalException(AfirmaRetrievalProblem.TOO_LARGE)
+                                }
+                                val stream = body.source()
+                                if (stream.request(AfirmaDeferredInvocation.MAX_WIRE_BYTES + 1L)) {
+                                    throw AfirmaRetrievalException(AfirmaRetrievalProblem.TOO_LARGE)
+                                }
+                                val bytes = stream.readByteArray()
+                                if (bytes.isEmpty()) throw AfirmaRetrievalException(AfirmaRetrievalProblem.INVALID)
+                                if (bytes.size >= 4 && bytes[0].toInt().toChar().equals('e', true) &&
+                                    bytes[1].toInt().toChar().equals('r', true) &&
+                                    bytes[2].toInt().toChar().equals('r', true) &&
+                                    bytes[3] == 45.toByte()
+                                ) {
+                                    bytes.fill(0)
+                                    throw AfirmaRetrievalException(AfirmaRetrievalProblem.UNAVAILABLE)
+                                }
+                                owned = AfirmaRetrievedBytes(bytes)
+                            }
+                        } catch (e: AfirmaRetrievalException) { failure = e }
+                        catch (_: IOException) { failure = AfirmaRetrievalException(AfirmaRetrievalProblem.UNCERTAIN) }
+                        catch (_: Exception) { failure = AfirmaRetrievalException(AfirmaRetrievalProblem.INVALID) }
+                        val value = owned
+                        if (value != null) {
+                            if (continuation.isActive) {
+                                continuation.resume(value, onCancellation = { _, result, _ -> result.close() })
+                            } else value.close()
+                        } else if (continuation.isActive) {
+                            val err = failure ?: AfirmaRetrievalException(AfirmaRetrievalProblem.INVALID)
+                            continuation.resumeWith(Result.failure(err))
+                        }
+                    }
+                },
+            )
+            continuation.invokeOnCancellation { prepared.abandon() }
+            prepared.start()
         }
     }
 
@@ -251,14 +258,5 @@ internal class AfirmaServletTransport(
         val RESERVED_QUERY_KEYS = setOf("op", "v", "id", "dat")
         const val MAX_RESULT_CHARS = AFIRMA_MAX_RESULT_CHARS
         const val MAX_ACK_BYTES = 256
-        fun publicDns(): Dns = object : Dns {
-            override fun lookup(hostname: String): List<InetAddress> {
-                val addresses = Dns.SYSTEM.lookup(hostname)
-                if (addresses.isEmpty() || addresses.any { !PublicIpAddressPolicy.isPublicRoutable(it) }) {
-                    throw UnknownHostException("Non-public intermediate server")
-                }
-                return addresses
-            }
-        }
     }
 }

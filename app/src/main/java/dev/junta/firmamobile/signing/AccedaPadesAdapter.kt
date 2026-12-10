@@ -1,7 +1,26 @@
 package dev.junta.firmamobile.signing
 
+import com.tom_roush.pdfbox.cos.COSArray
+import com.tom_roush.pdfbox.cos.COSBase
+import com.tom_roush.pdfbox.cos.COSBoolean
+import com.tom_roush.pdfbox.cos.COSDictionary
+import com.tom_roush.pdfbox.cos.COSDocument
+import com.tom_roush.pdfbox.cos.COSFloat
+import com.tom_roush.pdfbox.cos.COSInteger
+import com.tom_roush.pdfbox.cos.COSName
+import com.tom_roush.pdfbox.cos.COSNull
+import com.tom_roush.pdfbox.cos.COSObject
+import com.tom_roush.pdfbox.cos.COSString
+import com.tom_roush.pdfbox.io.MemoryUsageSetting
+import com.tom_roush.pdfbox.pdmodel.PDDocument
+import com.tom_roush.pdfbox.pdmodel.interactive.digitalsignature.PDSignature
+import dev.junta.firmamobile.afirma.servlet.NativeCmsBounds
+import dev.junta.firmamobile.afirma.servlet.NativePdfRevisionRange
+import dev.junta.firmamobile.afirma.servlet.NativePdfSignatureHistory
 import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
+import java.security.MessageDigest
 import java.security.Provider
 import java.security.cert.X509Certificate
 import java.time.Clock
@@ -201,24 +220,16 @@ internal data class PadesPreSignMaterial(
 
 internal object PadesDetachedCodec {
     const val CONTENTS_HEX_CHARS = 16384
+    internal const val PDFBOX_MEMORY_BYTES = 16L * 1024 * 1024
+    private const val MIN_HEX_CHARS = 4
+    private const val BYTE_RANGE_FIELDS = 4
+    private const val BYTE_RANGE_LAST = 3
     private const val MAX_PDF_SIZE = AccedaPadesAdapter.MAX_PDF_BYTES
     // CMS covers both segments, but not the '<...>' signature slot.
     private const val MAX_SIGNED_PDF_SIZE = MAX_PDF_SIZE + CONTENTS_HEX_CHARS + 2
     private const val HEX_DIGITS = "0123456789ABCDEF"
     private val PDF_HEADER = byteArrayOf(0x25, 0x50, 0x44, 0x46, 0x2D) // %PDF-
-    private val OBJ_DEF_REGEX = Regex("""(?:^|\n)(\d+)\s+(\d+)\s+obj\b""")
-    private val ROOT_REF_REGEX = Regex("""/Root\s+(\d+)\s+\d+\s+R""")
-    private val PAGES_REF_REGEX = Regex("""/Pages\s+(\d+)\s+\d+\s+R""")
-    private val ACRO_FORM_REF_REGEX = Regex("""/AcroForm\s+(\d+)\s+\d+\s+R""")
-    private val FIELDS_ARRAY_REGEX = Regex("""/Fields\s*\[\s*([\s\S]*?)\s*\]""")
-    private val ANNOTS_ARRAY_REGEX = Regex("""/Annots\s*\[\s*([\s\S]*?)\s*\]""")
-    private val STARTXREF_REGEX = Regex("""startxref\s+(\d+)\s+%%EOF""")
-    private val BYTE_RANGE_REGEX = Regex("""/ByteRange\s*\[\s*0\s+(\d+)\s+(\d+)\s+(\d+)\s*\]""")
     private val OBJ_REF_REGEX = Regex("""(\d+)\s+\d+\s+R""")
-    private val TRAILER_DICT_REGEX = Regex("""trailer\s*<<([\s\S]*?)>>\s*(?:startxref|$)""")
-    private val INFO_REF_REGEX = Regex("""/Info\s+(\d+\s+\d+\s+R)""")
-    private val ID_ARRAY_REGEX = Regex("""/ID\s*(\[[\s\S]*?\])""")
-    private val SIG_FLAGS_REGEX = Regex("""/SigFlags\s+\d+""")
 
     fun createPreSign(
         pdfBytes: ByteArray,
@@ -229,10 +240,8 @@ internal object PadesDetachedCodec {
     ): PadesPreSignMaterial {
         require(pdfBytes.size in 32..MAX_PDF_SIZE)
         require(pdfBytes.startsWithBytes(PDF_HEADER))
-        val pdfText = String(pdfBytes, Charsets.ISO_8859_1)
-        require(pdfText.contains("%%EOF"))
 
-        val parsedDoc = parsePdfDocument(pdfText, pdfBytes.size)
+        val parsedDoc = AccedaPdfParser.parseForSigning(pdfBytes)
 
         val dateStr = DateTimeFormatter.ofPattern("yyyyMMddHHmmss'Z'")
             .withZone(ZoneOffset.UTC)
@@ -261,11 +270,12 @@ internal object PadesDetachedCodec {
         val fieldName = "Signature" + (parsedDoc.existingFieldCount + 1)
 
         val updatedCatalogObj: ByteArray? = if (existingAcroFormNum == null) {
-            val catalogBodyWithoutAcroForm = parsedDoc.catalogBody.replace(ACRO_FORM_REF_REGEX, "").trim()
+            val catalogEntries = parsedDoc.catalogBodyWithoutAcroForm
+            val separator = if (catalogEntries.isEmpty()) "" else "\n"
             (
                 "${parsedDoc.rootObjNum} 0 obj\n" +
                     "<<\n" +
-                    catalogBodyWithoutAcroForm + "\n" +
+                    catalogEntries + separator +
                     "/AcroForm $acroFormObjNum 0 R\n" +
                     ">>\n" +
                     "endobj\n"
@@ -284,20 +294,14 @@ internal object PadesDetachedCodec {
                     "endobj\n"
             ).toByteArray(Charsets.ISO_8859_1)
         } else {
-            val existingBody = parsedDoc.existingAcroFormBody ?: ""
-            val bodyWithoutSigFlags = existingBody.replace(SIG_FLAGS_REGEX, "").trim()
-            val bodyWithField = if (FIELDS_ARRAY_REGEX.containsMatchIn(bodyWithoutSigFlags)) {
-                FIELDS_ARRAY_REGEX.replace(bodyWithoutSigFlags) { match ->
-                    val inner = match.groupValues[1].trim()
-                    if (inner.isEmpty()) "/Fields [ $sigFieldObjNum 0 R ]" else "/Fields [ $inner $sigFieldObjNum 0 R ]"
-                }
-            } else {
-                "$bodyWithoutSigFlags\n/Fields [ $sigFieldObjNum 0 R ]"
-            }
+            val fieldsLine = formatRefArray("/Fields", parsedDoc.existingFieldEntries, sigFieldObjNum)
+            val otherEntries = parsedDoc.existingAcroFormOtherEntries
+            val prefix = if (otherEntries.isEmpty()) "" else "$otherEntries\n"
             (
                 "$acroFormObjNum 0 obj\n" +
                     "<<\n" +
-                    bodyWithField + "\n" +
+                    prefix +
+                    "$fieldsLine\n" +
                     "/SigFlags 3\n" +
                     ">>\n" +
                     "endobj\n"
@@ -305,19 +309,14 @@ internal object PadesDetachedCodec {
         }
 
         val updatedPageObj: ByteArray = run {
-            val pageBody = parsedDoc.firstPageBody
-            val bodyWithAnnot = if (ANNOTS_ARRAY_REGEX.containsMatchIn(pageBody)) {
-                ANNOTS_ARRAY_REGEX.replace(pageBody) { match ->
-                    val inner = match.groupValues[1].trim()
-                    if (inner.isEmpty()) "/Annots [ $sigFieldObjNum 0 R ]" else "/Annots [ $inner $sigFieldObjNum 0 R ]"
-                }
-            } else {
-                "$pageBody\n/Annots [ $sigFieldObjNum 0 R ]"
-            }
+            val annotsLine = formatRefArray("/Annots", parsedDoc.firstPageAnnotEntries, sigFieldObjNum)
+            val otherEntries = parsedDoc.firstPageOtherEntries
+            val prefix = if (otherEntries.isEmpty()) "" else "$otherEntries\n"
             (
                 "${parsedDoc.firstPageObjNum} 0 obj\n" +
                     "<<\n" +
-                    bodyWithAnnot + "\n" +
+                    prefix +
+                    "$annotsLine\n" +
                     ">>\n" +
                     "endobj\n"
             ).toByteArray(Charsets.ISO_8859_1)
@@ -523,188 +522,79 @@ internal object PadesDetachedCodec {
     ): Boolean = runCatching {
         require(signatureDocument.size in 32..MAX_SIGNED_PDF_SIZE)
         require(signatureDocument.startsWithBytes(PDF_HEADER))
-        val text = String(signatureDocument, Charsets.ISO_8859_1)
-        require(text.contains("%%EOF"))
-
-        val parsed = parsePdfDocument(text, signatureDocument.size)
-
-        val catalogBody = parsed.catalogBody
-        val acroFormChunk: String = if (parsed.existingAcroFormObjNum != null) {
-            parsed.existingAcroFormBody ?: return false
-        } else {
-            val inlineMatch = Regex("""/AcroForm\s*<<([\s\S]*?)>>""").find(catalogBody)
-                ?: return false
-            inlineMatch.groupValues[1]
-        }
-
-        val fieldsMatch = FIELDS_ARRAY_REGEX.find(acroFormChunk) ?: return false
-        val fieldRefs = OBJ_REF_REGEX.findAll(fieldsMatch.groupValues[1])
-            .map { it.groupValues[1].toInt() }
-            .toList()
-        require(fieldRefs.isNotEmpty())
-
-        val pageBody = parsed.firstPageBody
-        val annotsMatch = ANNOTS_ARRAY_REGEX.find(pageBody) ?: return false
-        val pageAnnotRefs = OBJ_REF_REGEX.findAll(annotsMatch.groupValues[1])
-            .map { it.groupValues[1].toInt() }
-            .toSet()
-
-        // This is the writer postcondition: only the field just appended by createPreSign
-        // must cover this entire revision. Prior signatures refer to earlier file lengths.
-        val fieldNum = fieldRefs.last()
-        val fieldBody = parsed.objectBodies[fieldNum] ?: return false
-        if (!fieldBody.contains("/FT /Sig") && !fieldBody.contains("/FT/Sig")) return false
-        if (!fieldBody.contains("/Widget")) return false
-        if (!pageAnnotRefs.contains(fieldNum)) return false
-
-        val vMatch = Regex("""/V\s+(\d+)\s+\d+\s+R""").find(fieldBody) ?: return false
-        val sigDictNum = vMatch.groupValues[1].toInt()
-        val sigDictBody = parsed.objectBodies[sigDictNum] ?: return false
-        if (!sigDictBody.contains("/Type /Sig") && !sigDictBody.contains("/Type/Sig")) return false
-
-        val brMatch = BYTE_RANGE_REGEX.find(sigDictBody) ?: return false
-        val off1 = brMatch.groupValues[1].toInt()
-        val off2 = brMatch.groupValues[2].toInt()
-        val len2 = brMatch.groupValues[3].toInt()
-
-        require(off1 in 1 until signatureDocument.size)
-        require(off2 in (off1 + 3) until signatureDocument.size)
-        require(len2 == signatureDocument.size - off2)
-        require(off1 + len2 <= MAX_PDF_SIZE)
-        require(signatureDocument[off1] == '<'.code.toByte())
-        require(signatureDocument[off2 - 1] == '>'.code.toByte())
-
-        val hexChars = String(
-            signatureDocument,
-            off1 + 1,
-            (off2 - 1) - (off1 + 1),
-            Charsets.US_ASCII,
-        )
-        val cmsBytes = extractCmsDerFromPaddedHex(hexChars)
-
-        val byteRangeData = ByteArray(off1 + len2)
-        System.arraycopy(signatureDocument, 0, byteRangeData, 0, off1)
-        System.arraycopy(signatureDocument, off2, byteRangeData, off1, len2)
-
-        try {
-            CadesDetachedCodec.validate(
-                signatureDocument = cmsBytes,
-                detachedContent = byteRangeData,
-                expectedContentBytes = byteRangeData.size,
-                expectedCertificateFingerprint = expectedCertificateFingerprint,
-                provider = provider,
-                signingAlgorithm = signingAlgorithm,
+        val memory = MemoryUsageSetting.setupMainMemoryOnly(PDFBOX_MEMORY_BYTES)
+        PDDocument.load(signatureDocument, "", null, null, memory).use { document ->
+            val history = checkNotNull(NativePdfSignatureHistory.inspect(signatureDocument, document))
+            require(history.isNotEmpty() && history.last().revisionEnd == signatureDocument.size)
+            val sig = checkNotNull(
+                document.signatureDictionaries.singleOrNull { candidate ->
+                    val br = candidate.byteRange
+                    br?.size == BYTE_RANGE_FIELDS &&
+                        br[2].toLong() + br[BYTE_RANGE_LAST] == signatureDocument.size.toLong()
+                },
             )
-        } finally {
-            cmsBytes.fill(0)
-            byteRangeData.fill(0)
+            require(sig.filter == PDSignature.FILTER_ADOBE_PPKLITE.name)
+            require(sig.subFilter == PDSignature.SUBFILTER_ETSI_CADES_DETACHED.name)
+            AccedaPdfParser.requireWidgetBoundToFirstPage(document, sig)
+            val range = AccedaPdfParser.readByteRange(sig)
+            val off1 = range[1]
+            val off2 = range[2]
+            val len2 = range[BYTE_RANGE_LAST]
+            require(range[0] == 0 && off1 in 1 until signatureDocument.size)
+            require(off2 in (off1 + 3) until signatureDocument.size && len2 == signatureDocument.size - off2)
+            require(off1 + len2 <= MAX_PDF_SIZE)
+            require(signatureDocument[off1] == '<'.code.toByte() && signatureDocument[off2 - 1] == '>'.code.toByte())
+            val hexChars = String(signatureDocument, off1 + 1, (off2 - 1) - (off1 + 1), Charsets.US_ASCII)
+            val cmsBytes = extractCmsDerFromPaddedHex(hexChars)
+            val fromGap = sig.getContents(signatureDocument)
+            val rawContents = checkNotNull(sig.contents?.copyOf())
+            val byteRangeData = checkNotNull(NativePdfRevisionRange.extract(signatureDocument, range))
+            try {
+                require(MessageDigest.isEqual(fromGap, rawContents))
+                CadesDetachedCodec.validate(
+                    signatureDocument = cmsBytes,
+                    detachedContent = byteRangeData,
+                    expectedContentBytes = byteRangeData.size,
+                    expectedCertificateFingerprint = expectedCertificateFingerprint,
+                    provider = provider,
+                    signingAlgorithm = signingAlgorithm,
+                )
+            } finally {
+                fromGap.fill(0)
+                rawContents.fill(0)
+                cmsBytes.fill(0)
+                byteRangeData.fill(0)
+            }
         }
     }.getOrDefault(false)
 
-    private fun extractCmsDerFromPaddedHex(hexString: String): ByteArray {
+    internal fun extractCmsDerFromPaddedHex(hexString: String): ByteArray {
+        require(hexString.length in MIN_HEX_CHARS..CONTENTS_HEX_CHARS && hexString.length % 2 == 0)
         val rawBytes = hexString.hexToBytes()
         return try {
-            ASN1InputStream(ByteArrayInputStream(rawBytes)).use { stream ->
-                val obj = stream.readObject() ?: error("Empty ASN.1 structure")
-                obj.encoded
+            val rootLength = checkNotNull(NativeCmsBounds.paddedRootLength(rawBytes, CONTENTS_HEX_CHARS / 2))
+            for (index in rootLength until rawBytes.size) {
+                require(rawBytes[index] == 0.toByte())
+            }
+            val bounded = rawBytes.copyOf(rootLength)
+            try {
+                ASN1InputStream(ByteArrayInputStream(bounded)).use { stream ->
+                    val obj = stream.readObject() ?: error("Empty ASN.1 structure")
+                    val encoded = obj.encoded
+                    require(encoded.size == rootLength)
+                    encoded
+                }
+            } finally {
+                bounded.fill(0)
             }
         } finally {
             rawBytes.fill(0)
         }
     }
 
-    private data class ParsedPdf(
-        val maxObjNum: Int,
-        val lastXrefOffset: Long,
-        val rootObjNum: Int,
-        val pagesObjNum: Int,
-        val firstPageObjNum: Int,
-        val catalogBody: String,
-        val firstPageBody: String,
-        val existingAcroFormObjNum: Int?,
-        val existingAcroFormBody: String?,
-        val existingFieldCount: Int,
-        val infoSnippet: String?,
-        val idSnippet: String?,
-        val objectBodies: Map<Int, String>,
-    )
-
-    private fun parsePdfDocument(text: String, fileSize: Int): ParsedPdf {
-        val lastXrefOffset = STARTXREF_REGEX.findAll(text)
-            .lastOrNull()?.groupValues?.get(1)?.toLongOrNull()
-            ?: error("Missing startxref before %%EOF")
-        require(lastXrefOffset in 0L until fileSize.toLong())
-
-        val trailerMatches = TRAILER_DICT_REGEX.findAll(text).toList()
-        require(trailerMatches.isNotEmpty()) { "Missing trailer dictionary" }
-        val lastTrailer = trailerMatches.last().groupValues[1]
-
-        val rootObjNum = ROOT_REF_REGEX.find(lastTrailer)?.groupValues?.get(1)?.toIntOrNull()
-            ?: error("Missing /Root in trailer")
-
-        val infoSnippet = INFO_REF_REGEX.find(lastTrailer)?.value
-        val idSnippet = ID_ARRAY_REGEX.find(lastTrailer)?.value
-
-        val objectBodies = mutableMapOf<Int, String>()
-        var maxObjNum = 0
-
-        val objMatches = OBJ_DEF_REGEX.findAll(text).toList()
-        for (m in objMatches) {
-            val num = m.groupValues[1].toInt()
-            maxObjNum = maxOf(maxObjNum, num)
-            val startIdx = m.range.last + 1
-            val endIdx = text.indexOf("endobj", startIdx)
-            if (endIdx != -1) {
-                val rawObj = text.substring(startIdx, endIdx)
-                val dictStart = rawObj.indexOf("<<")
-                val dictEnd = rawObj.lastIndexOf(">>")
-                if (dictStart != -1 && dictEnd != -1 && dictEnd > dictStart) {
-                    objectBodies[num] = rawObj.substring(dictStart + 2, dictEnd).trim()
-                } else {
-                    objectBodies[num] = rawObj.trim()
-                }
-            }
-        }
-
-        val catalogBody = objectBodies[rootObjNum] ?: error("Missing catalog object $rootObjNum")
-        val pagesObjNum = PAGES_REF_REGEX.find(catalogBody)?.groupValues?.get(1)?.toIntOrNull()
-            ?: error("Missing /Pages in catalog")
-
-        val firstPageObjNum = resolveFirstPage(pagesObjNum, objectBodies)
-
-        val firstPageBody = objectBodies[firstPageObjNum] ?: error("Missing first page object $firstPageObjNum")
-
-        val existingAcroFormObjNum = ACRO_FORM_REF_REGEX.find(catalogBody)?.groupValues?.get(1)?.toIntOrNull()
-        val existingAcroFormBody = existingAcroFormObjNum?.let { objectBodies[it] }
-
-        val existingFieldCount = if (existingAcroFormBody != null) {
-            FIELDS_ARRAY_REGEX.find(existingAcroFormBody)?.groupValues?.get(1)?.let { fieldsStr ->
-                OBJ_REF_REGEX.findAll(fieldsStr).count()
-            } ?: 0
-        } else {
-            0
-        }
-
-        return ParsedPdf(
-            maxObjNum = maxObjNum,
-            lastXrefOffset = lastXrefOffset,
-            rootObjNum = rootObjNum,
-            pagesObjNum = pagesObjNum,
-            firstPageObjNum = firstPageObjNum,
-            catalogBody = catalogBody,
-            firstPageBody = firstPageBody,
-            existingAcroFormObjNum = existingAcroFormObjNum,
-            existingAcroFormBody = existingAcroFormBody,
-            existingFieldCount = existingFieldCount,
-            infoSnippet = infoSnippet,
-            idSnippet = idSnippet,
-            objectBodies = objectBodies,
-        )
-    }
-
     private val PAGE_TYPE_REGEX = Regex("""/Type\s*/Page\b""")
 
-    private val KIDS_ARRAY_REGEX = Regex("""/Kids\s*\[\s*([\s\S]*?)\s*\]""")
+    private val KIDS_ARRAY_REGEX = Regex("""/Kids\s*\[\s*([\s\S]*?)\s*]""")
 
     internal fun resolveFirstPage(nodeNum: Int, objectBodies: Map<Int, String>): Int {
         var current = nodeNum
@@ -719,6 +609,13 @@ internal object PadesDetachedCodec {
         }
         error("Repeated page node")
     }
+
+    private fun formatRefArray(key: String, existingEntries: List<String>, newObjNum: Int): String =
+        if (existingEntries.isEmpty()) {
+            "$key [ $newObjNum 0 R ]"
+        } else {
+            "$key [ ${existingEntries.joinToString(" ")} $newObjNum 0 R ]"
+        }
 
     private fun ByteArray.startsWithBytes(prefix: ByteArray): Boolean {
         if (size < prefix.size) return false
@@ -739,5 +636,262 @@ internal object PadesDetachedCodec {
             result[i] = ((high shl 4) or low).toByte()
         }
         return result
+    }
+}
+
+private data class AccedaParsedPdf(
+    val maxObjNum: Int,
+    val lastXrefOffset: Long,
+    val rootObjNum: Int,
+    val firstPageObjNum: Int,
+    val catalogBodyWithoutAcroForm: String,
+    val firstPageOtherEntries: String,
+    val firstPageAnnotEntries: List<String>,
+    val existingAcroFormObjNum: Int?,
+    val existingAcroFormOtherEntries: String,
+    val existingFieldEntries: List<String>,
+    val existingFieldCount: Int,
+    val infoSnippet: String?,
+    val idSnippet: String?,
+)
+
+private object AccedaPdfParser {
+    private const val BYTE_RANGE_FIELDS = 4
+    private const val MAX_OBJ_HEADROOM = 4
+
+    fun parseForSigning(pdfBytes: ByteArray): AccedaParsedPdf {
+        val memory = MemoryUsageSetting.setupMainMemoryOnly(PadesDetachedCodec.PDFBOX_MEMORY_BYTES)
+        return PDDocument.load(pdfBytes, "", null, null, memory).use { document ->
+            val priorSignatures = checkNotNull(NativePdfSignatureHistory.inspect(pdfBytes, document))
+            require(priorSignatures.size < NativePdfSignatureHistory.MAX_SIGNATURES)
+            extractStructure(pdfBytes, document)
+        }
+    }
+
+    fun readByteRange(signature: PDSignature): IntArray {
+        val array = checkNotNull(signature.cosObject.getDictionaryObject(COSName.BYTERANGE) as? COSArray)
+        require(array.size() == BYTE_RANGE_FIELDS)
+        return IntArray(BYTE_RANGE_FIELDS) { index ->
+            val value = checkNotNull((array.getObject(index) as? COSInteger)?.longValue())
+            require(value in 0L..Int.MAX_VALUE.toLong())
+            value.toInt()
+        }
+    }
+
+    fun requireWidgetBoundToFirstPage(document: PDDocument, signature: PDSignature) {
+        val field = checkNotNull(
+            document.signatureFields.singleOrNull { it.signature?.cosObject === signature.cosObject },
+        )
+        require(field.cosObject.getNameAsString(COSName.FT) == COSName.SIG.name)
+        require(field.cosObject.getNameAsString(COSName.SUBTYPE) == "Widget")
+        val annots = checkNotNull(document.getPage(0).cosObject.getDictionaryObject(COSName.ANNOTS) as? COSArray)
+        val linked = (0 until annots.size()).any { annots.getObject(it) === field.cosObject }
+        require(linked)
+    }
+
+    private fun extractStructure(pdfBytes: ByteArray, document: PDDocument): AccedaParsedPdf {
+        val cosDoc = document.document
+        val lastXrefOffset = cosDoc.startXref
+        require(lastXrefOffset in 0L until pdfBytes.size.toLong())
+        val trailer = cosDoc.trailer
+        val maxObjNum = maxObjectNumber(cosDoc, trailer)
+        val rootRef = trailer.getItem(COSName.ROOT) as? COSObject ?: error("Missing /Root in trailer")
+        val rootObjNum = requireGenZeroObjNum(rootRef)
+        val catalogDict = document.documentCatalog.cosObject
+        val firstPageDict = document.getPage(0).cosObject
+        val firstPageObjNum = findGenZeroObjectNumber(cosDoc, firstPageDict)
+            ?: error("Missing generation-0 indirect first page object")
+
+        val acroFormItem = catalogDict.getItem(COSName.ACRO_FORM)
+        val existingAcroFormObj = when (acroFormItem) {
+            null -> null
+            is COSObject -> acroFormItem
+            else -> error("Inline /AcroForm is not supported")
+        }
+        val existingAcroFormObjNum = existingAcroFormObj?.let { requireGenZeroObjNum(it) }
+        val existingAcroFormDict = existingAcroFormObj?.let {
+            checkNotNull(it.`object` as? COSDictionary) { "Invalid /AcroForm target" }
+        }
+        val existingFieldsArray = existingAcroFormDict?.let { requireOptionalArray(it, COSName.FIELDS) }
+        val existingFieldEntries = existingFieldsArray?.let { AccedaCosSerializer.serializeArrayItems(it) }.orEmpty()
+        val firstPageAnnotsArray = requireOptionalArray(firstPageDict, COSName.ANNOTS)
+        val firstPageAnnotEntries = firstPageAnnotsArray?.let { AccedaCosSerializer.serializeArrayItems(it) }.orEmpty()
+
+        return AccedaParsedPdf(
+            maxObjNum = maxObjNum,
+            lastXrefOffset = lastXrefOffset,
+            rootObjNum = rootObjNum,
+            firstPageObjNum = firstPageObjNum,
+            catalogBodyWithoutAcroForm = AccedaCosSerializer.serializeDictionaryBody(
+                catalogDict,
+                excludeKeys = setOf(COSName.ACRO_FORM),
+            ),
+            firstPageOtherEntries = AccedaCosSerializer.serializeDictionaryBody(
+                firstPageDict,
+                excludeKeys = setOf(COSName.ANNOTS),
+            ),
+            firstPageAnnotEntries = firstPageAnnotEntries,
+            existingAcroFormObjNum = existingAcroFormObjNum,
+            existingAcroFormOtherEntries = existingAcroFormDict?.let {
+                AccedaCosSerializer.serializeDictionaryBody(it, excludeKeys = setOf(COSName.FIELDS, COSName.SIG_FLAGS))
+            }.orEmpty(),
+            existingFieldEntries = existingFieldEntries,
+            existingFieldCount = existingFieldsArray?.size() ?: 0,
+            infoSnippet = formatInfoSnippet(trailer),
+            idSnippet = formatIdSnippet(trailer),
+        )
+    }
+
+    private fun requireOptionalArray(dict: COSDictionary, key: COSName): COSArray? {
+        if (!dict.containsKey(key)) return null
+        return checkNotNull(dict.getDictionaryObject(key) as? COSArray) { "Invalid /${key.name} entry" }
+    }
+
+    private fun maxObjectNumber(cosDoc: COSDocument, trailer: COSDictionary): Int {
+        val xrefMax = cosDoc.xrefTable.keys.maxOfOrNull { it.number } ?: 0L
+        val trailerSize = (trailer.getDictionaryObject(COSName.SIZE) as? COSInteger)?.longValue() ?: 0L
+        val highest = maxOf(xrefMax, trailerSize - 1L)
+        require(highest in 1L..(Int.MAX_VALUE - MAX_OBJ_HEADROOM).toLong())
+        return highest.toInt()
+    }
+
+    private fun findGenZeroObjectNumber(cosDoc: COSDocument, target: COSDictionary): Int? {
+        for (obj in cosDoc.objects) {
+            if (obj.`object` === target) {
+                require(obj.generationNumber == 0 && obj.objectNumber in 1L..Int.MAX_VALUE.toLong())
+                return obj.objectNumber.toInt()
+            }
+        }
+        return null
+    }
+
+    private fun requireGenZeroObjNum(obj: COSObject): Int {
+        require(obj.generationNumber == 0 && obj.objectNumber in 1L..Int.MAX_VALUE.toLong())
+        return obj.objectNumber.toInt()
+    }
+
+    private fun formatInfoSnippet(trailer: COSDictionary): String? {
+        val info = trailer.getItem(COSName.INFO) as? COSObject ?: return null
+        return "/Info ${info.objectNumber} ${info.generationNumber} R"
+    }
+
+    private fun formatIdSnippet(trailer: COSDictionary): String? {
+        val idArray = trailer.getDictionaryObject(COSName.ID) as? COSArray
+        val first = if (idArray?.size() == 2) idArray.getObject(0) as? COSString else null
+        val second = if (first != null) idArray?.getObject(1) as? COSString else null
+        return if (first != null && second != null) {
+            "/ID [${AccedaCosSerializer.serializeString(first)}${AccedaCosSerializer.serializeString(second)}]"
+        } else {
+            null
+        }
+    }
+}
+
+private object AccedaCosSerializer {
+    private const val MAX_DEPTH = 16
+    private const val HEX_CHARS = "0123456789ABCDEF"
+    private const val BYTE_MASK = 0xFF
+    private const val NIBBLE_SHIFT = 4
+    private const val NIBBLE_MASK = 0xF
+    private const val PRINTABLE_MIN = 0x21
+    private const val PRINTABLE_MAX = 0x7E
+    private const val TAB = 0x09
+    private const val LF = 0x0A
+    private const val CR = 0x0D
+    private val NAME_ESCAPED_BYTES = setOf(
+        '#'.code, '/'.code, '('.code, ')'.code, '<'.code, '>'.code, '['.code, ']'.code, '{'.code, '}'.code, '%'.code,
+    )
+
+    fun serializeDictionaryBody(
+        dict: COSDictionary,
+        excludeKeys: Set<COSName> = emptySet(),
+        depth: Int = 0,
+    ): String {
+        require(depth < MAX_DEPTH) { "COS dictionary nesting limit exceeded" }
+        val sb = StringBuilder()
+        for ((key, value) in dict.entrySet()) {
+            if (key in excludeKeys) continue
+            if (sb.isNotEmpty()) sb.append('\n')
+            sb.append(serializeName(key)).append(' ').append(serializeValue(value, depth + 1))
+        }
+        return sb.toString()
+    }
+
+    fun serializeArrayItems(array: COSArray, depth: Int = 0): List<String> =
+        List(array.size()) { index -> serializeValue(array.get(index), depth + 1) }
+
+    fun serializeString(value: COSString): String {
+        if (value.forceHexForm) {
+            val raw = value.bytes
+            val sb = StringBuilder(raw.size * 2 + 2).append('<')
+            for (b in raw) {
+                val v = b.toInt() and BYTE_MASK
+                sb.append(HEX_CHARS[v ushr NIBBLE_SHIFT]).append(HEX_CHARS[v and NIBBLE_MASK])
+            }
+            return sb.append('>').toString()
+        }
+        val raw = value.bytes
+        return buildString(raw.size + 2) {
+            append('(')
+            for (b in raw) {
+                appendLiteralByte(this, b.toInt() and BYTE_MASK)
+            }
+            append(')')
+        }
+    }
+
+    private fun appendLiteralByte(sb: StringBuilder, value: Int) {
+        when (value) {
+            '('.code -> sb.append("\\(")
+            ')'.code -> sb.append("\\)")
+            '\\'.code -> sb.append("\\\\")
+            LF -> sb.append("\\n")
+            CR -> sb.append("\\r")
+            TAB -> sb.append("\\t")
+            0 -> sb.append("\\000")
+            else -> sb.append(value.toChar())
+        }
+    }
+
+    private fun serializeValue(value: COSBase, depth: Int): String {
+        require(depth < MAX_DEPTH) { "COS nesting limit exceeded" }
+        return when (value) {
+            is COSObject -> "${value.objectNumber} ${value.generationNumber} R"
+            is COSName -> serializeName(value)
+            is COSInteger -> value.longValue().toString()
+            is COSFloat -> serializeFloat(value)
+            is COSBoolean -> if (value.value) "true" else "false"
+            is COSNull -> "null"
+            is COSString -> serializeString(value)
+            is COSArray -> serializeArray(value, depth)
+            is COSDictionary -> "<< ${serializeDictionaryBody(value, depth = depth)} >>"
+            else -> error("Unsupported COS type: ${value.javaClass.simpleName}")
+        }
+    }
+
+    private fun serializeFloat(value: COSFloat): String = ByteArrayOutputStream().use { out ->
+        value.writePDF(out)
+        String(out.toByteArray(), Charsets.US_ASCII)
+    }
+
+    private fun serializeArray(array: COSArray, depth: Int): String = buildString {
+        append("[ ")
+        for (i in 0 until array.size()) {
+            if (i > 0) append(' ')
+            append(serializeValue(array.get(i), depth + 1))
+        }
+        append(" ]")
+    }
+
+    private fun serializeName(name: COSName): String = buildString {
+        append('/')
+        for (b in name.name.toByteArray(Charsets.UTF_8)) {
+            val v = b.toInt() and BYTE_MASK
+            if (v in PRINTABLE_MIN..PRINTABLE_MAX && v !in NAME_ESCAPED_BYTES) {
+                append(v.toChar())
+            } else {
+                append('#').append(HEX_CHARS[v ushr NIBBLE_SHIFT]).append(HEX_CHARS[v and NIBBLE_MASK])
+            }
+        }
     }
 }

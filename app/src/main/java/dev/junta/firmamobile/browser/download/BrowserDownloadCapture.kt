@@ -33,6 +33,7 @@ import org.json.JSONArray
 internal class BrowserDownloadCapture(private val view: WebView) {
     private val evidence = DownloadRequestEvidence()
     private val main = Handler(Looper.getMainLooper())
+    private val scriptToken = DownloadPageScript.newToken()
     private var launcher: ((WebView, Intent) -> Boolean)? = null
     private var canRespond: () -> Boolean = { false }
     private var clientIdentity: (java.net.URI, String) -> ClientTlsIdentity? = { _, _ -> null }
@@ -85,7 +86,7 @@ internal class BrowserDownloadCapture(private val view: WebView) {
         }
         if (pageScript == null && launch != null) pageScript = runCatching {
             if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
-                WebViewCompat.addDocumentStartJavaScript(view, DownloadPageScript.SOURCE, setOf("*"))
+                WebViewCompat.addDocumentStartJavaScript(view, DownloadPageScript.source(scriptToken), setOf("*"))
             } else null
         }.getOrNull()
     }
@@ -324,7 +325,7 @@ internal class BrowserDownloadCapture(private val view: WebView) {
         private val formCookies = browserCookies()
 
         override fun begin() {
-            evaluate("$HANDLE_CHECK ? ${DownloadPageScript.HANDLE}.form(${JSONArray(listOf(url)).toString().removeSurrounding("[", "]")}) : null") { json ->
+            evaluate(DownloadPageScript.formCall(scriptToken, url)) { json ->
                 when (val lookup = FormSubmission.fromPageRecord(json, url)) {
                     is FormSubmission.Lookup.Found -> {
                         val plan = DocumentDownloadPlan.create(page, url, name, mimeType, length, userAgent,
@@ -343,14 +344,13 @@ internal class BrowserDownloadCapture(private val view: WebView) {
         private val mimeType: String?, private val userAgent: String?,
     ) : PageRead(DownloadFailureReason.BLOB_OR_FRAME_UNAVAILABLE) {
         private val id = UUID.randomUUID().toString()
-        private val quotedUrl = JSONArray(listOf(url)).toString().removeSurrounding("[", "]")
         private val writer = BlobWriter(view.context) {
             main.post { if (!cancelled) fail(DownloadFailureReason.DOCUMENT_UNAVAILABLE) }
         }
         private val deadline = System.nanoTime() + 60_000_000_000L
 
         override fun begin() {
-            evaluate("$HANDLE_CHECK ? ${DownloadPageScript.HANDLE}.read($quotedUrl, '$id') : false") { started ->
+            evaluate(DownloadPageScript.readCall(scriptToken, url, id)) { started ->
                 if (started == "true") poll() else fail(unavailable)
             }
         }
@@ -369,7 +369,7 @@ internal class BrowserDownloadCapture(private val view: WebView) {
 
         private fun poll() {
             if (!withinDeadline()) return
-            evaluate("$HANDLE_CHECK ? ${DownloadPageScript.HANDLE}.poll('$id', $quotedUrl) : 'missing'") { state ->
+            evaluate(DownloadPageScript.pollCall(scriptToken, id, url)) { state ->
                 when {
                     state == "pending" -> retry(150, ::poll)
                     state == "too-large" -> fail(DownloadFailureReason.SIZE_LIMIT_EXCEEDED)
@@ -415,7 +415,7 @@ internal class BrowserDownloadCapture(private val view: WebView) {
                 return
             }
             val length = BlobChunkProtocol.length(offset, metadata.size)
-            evaluate("$HANDLE_CHECK ? ${DownloadPageScript.HANDLE}.chunk('$id', $offset, $length) : null") { data ->
+            evaluate(DownloadPageScript.chunkCall(scriptToken, id, offset, length)) { data ->
                 when {
                     data == "pending" -> retry(CHUNK_POLL_MILLIS) { chunk(offset, metadata) }
                     data == null -> fail(unavailable)
@@ -455,7 +455,7 @@ internal class BrowserDownloadCapture(private val view: WebView) {
         }
 
         private fun releasePage() {
-            runCatching { view.evaluateJavascript("$HANDLE_CHECK && ${DownloadPageScript.HANDLE}.done('$id')", null) }
+            runCatching { view.evaluateJavascript(DownloadPageScript.doneCall(scriptToken, id), null) }
         }
     }
 
@@ -505,7 +505,6 @@ internal class BrowserDownloadCapture(private val view: WebView) {
                 ?: runCatching { URLUtil.guessFileName(url, null, mimeType) }.getOrNull()
 
         const val CHUNK_POLL_MILLIS = 10L
-        const val HANDLE_CHECK = "(typeof ${DownloadPageScript.HANDLE} === 'object')"
         fun decodeLabel(value: String): String? = runCatching { URLDecoder.decode(value, "UTF-8") }
             .getOrNull()?.takeIf { it.isNotEmpty() }
 

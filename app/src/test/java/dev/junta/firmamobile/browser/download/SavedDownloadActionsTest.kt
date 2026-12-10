@@ -69,6 +69,44 @@ class SavedDownloadActionsTest {
         assertIntents(saved, uri, "application/pdf")
     }
 
+    @Test fun activeProviderMimeTypesAreDowngradedToOctetStreamEvenWithPdfDisplayName() {
+        val activeMimes = listOf(
+            "text/html",
+            "text/html; charset=utf-8",
+            "application/xhtml+xml",
+            "image/svg+xml",
+            "text/javascript",
+            "application/javascript",
+            "application/vnd.android.package-archive",
+            "application/x-sh",
+            "application/java-archive",
+        )
+        val uri = Uri.parse("content://receipts.example/document/active")
+        for (mime in activeMimes) {
+            val saved = requireNotNull(SavedDownloadActions.confirmed(uri, "Factura.pdf", mime, 64))
+            assertIntents(saved, uri, "application/octet-stream")
+        }
+    }
+
+    @Test fun spanishEadminDocumentMatrixPreservesMimeAndDisplayNameForOpenAndShare() {
+        val matrix = listOf(
+            Triple("justificante.pdf", "application/pdf", "application/pdf"),
+            Triple("declaracion.xml", "application/xml", "application/xml"),
+            Triple("declaracion.xml", "text/xml", "text/xml"),
+            Triple("firma.xsig", "application/xml", "application/xml"),
+            Triple("firma.csig", "application/pkcs7-signature", "application/pkcs7-signature"),
+            Triple("firma.p7s", "application/pkcs7-signature", "application/pkcs7-signature"),
+            Triple("expediente.zip", "application/zip", "application/zip"),
+        )
+        for ((index, entry) in matrix.withIndex()) {
+            val (name, providerType, expectedMime) = entry
+            val uri = Uri.parse("content://receipts.example/document/eadmin/$index")
+            val saved = requireNotNull(SavedDownloadActions.confirmed(uri, name, providerType, 128))
+            assertEquals(name, saved.displayName)
+            assertIntents(saved, uri, expectedMime)
+        }
+    }
+
     @Test fun providerMimeAndValidatedFinalExtensionDetermineBothIntentsSeed2605() {
         val random = Random(2605)
         val names = listOf(

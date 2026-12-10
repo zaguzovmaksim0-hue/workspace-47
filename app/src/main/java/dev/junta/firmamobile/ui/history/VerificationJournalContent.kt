@@ -57,6 +57,7 @@ import dev.junta.firmamobile.R
 import dev.junta.firmamobile.history.LocalOutcome
 import dev.junta.firmamobile.history.OperationKind
 import dev.junta.firmamobile.ui.JuntaFieldShape
+import dev.junta.firmamobile.ui.primaryLocale
 import dev.junta.firmamobile.ui.theme.JuntaHairline
 import dev.junta.firmamobile.ui.theme.JuntaInk
 import dev.junta.firmamobile.ui.theme.JuntaMutedInk
@@ -404,7 +405,7 @@ private fun journalExportStatus(status: JournalExportStatus) {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun journalRow(row: JournalDatedRow) {
-    val locale = LocalConfiguration.current.locales[0]
+    val locale = primaryLocale(LocalConfiguration.current)
     val date = remember(locale) { DateTimeFormatter.ofLocalizedDate(FormatStyle.LONG).withLocale(locale) }
     val time = remember(locale) { DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).withLocale(locale) }
     row.heading?.let {

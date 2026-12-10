@@ -61,7 +61,7 @@ class DocumentDownloadActivity : ComponentActivity() {
                         if (model.beginPicker()) try {
                             destination.launch(Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
                                 addCategory(Intent.CATEGORY_OPENABLE)
-                                type = model.plan?.mimeType ?: "application/octet-stream"
+                                type = DownloadMimePolicy.safe(model.plan?.mimeType)
                                 putExtra(Intent.EXTRA_TITLE, model.fileName ?: "documento.bin")
                             })
                         } catch (_: Exception) { model.pickerCancelled() }

@@ -17,6 +17,7 @@ import java.util.Date
 import javax.net.ssl.SSLSocket
 import javax.net.ssl.SSLSocketFactory
 import kotlin.random.Random
+import okhttp3.Dns
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -185,6 +186,7 @@ class NetworkPoliciesAndSocketFactoryPropertyTest {
             setOf(approved),
             ProfileHttpCancellation(),
             outer,
+            relayDns = Dns { listOf(InetAddress.getByAddress(byteArrayOf(93, 184.toByte(), 216.toByte(), 34))) },
         ).createSocket()
     }
 

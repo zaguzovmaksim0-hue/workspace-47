@@ -2,6 +2,7 @@ package dev.junta.firmamobile.browser.download
 
 import java.nio.ByteBuffer
 import java.nio.charset.CodingErrorAction
+import java.util.Locale
 
 /** RFC 6266 parameters and RFC 8187 ext-value. Invalid extended values may use a legacy filename. */
 internal object ContentDispositionFileName {
@@ -41,12 +42,21 @@ internal object ContentDispositionFileName {
     private fun parameters(header: String, start: Int): Map<String, String>? {
         var offset = start
         val params = mutableMapOf<String, String>()
-        while (offset < header.length) {
+        var valid = true
+        while (offset < header.length && valid) {
             val match = parameter.matchAt(header, offset) ?: bareFilename.matchAt(header, offset)
-            if (match == null || params.put(match.groupValues[1].lowercase(), match.groupValues[2]) != null) return null
-            offset = match.range.last + 1
+            if (match == null) {
+                valid = false
+            } else {
+                val key = match.groupValues[1].lowercase(Locale.ROOT)
+                if (params.put(key, match.groupValues[2]) != null) {
+                    valid = false
+                } else {
+                    offset = match.range.last + 1
+                }
+            }
         }
-        return params
+        return if (valid) params else null
     }
 
     private fun decodeLegacy(value: String): String =

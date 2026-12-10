@@ -135,9 +135,7 @@ internal class DocumentDownloadPlan private constructor(
         private fun agent(value: String?) = value.orEmpty().takeIf { ua ->
             ua.length <= 2048 && ua.all { it.code in 0x20..0x7e }
         }
-        private fun mime(value: String?) = value?.substringBefore(';')?.trim()?.lowercase(java.util.Locale.ROOT)
-            ?.takeIf { it.length <= 127 && MIME.matches(it) } ?: "application/octet-stream"
-        private val MIME = Regex("[a-z0-9!#$&^_.+-]+/[a-z0-9!#$&^_.+-]+")
+        private fun mime(value: String?) = DownloadMimePolicy.safe(value)
         private fun standardPort(uri: URI) = uri.port == -1 || uri.port == DOWNLOAD_HTTPS_PORT
         private fun origin(uri: URI): String {
             val host = uri.host.lowercase(java.util.Locale.ROOT)

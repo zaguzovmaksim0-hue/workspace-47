@@ -291,7 +291,7 @@ class CertificateRepositoryTest {
         // The catalogue refuses a second entry for one URI, so replacing the active entry with it fails.
         val result = repository.select(saved.uri)
 
-        assertSelectionFailure(CertificateSelectionErrorCode.STORAGE_FAILURE, result)
+        assertSelectionFailure(CertificateSelectionErrorCode.ALREADY_SAVED, result)
         assertTrue(access.released.isEmpty())
         assertEquals(listOf(active.uri, saved.uri), catalog.readCatalog().entries.map { it.reference?.uri })
         assertEquals(active, catalog.read())

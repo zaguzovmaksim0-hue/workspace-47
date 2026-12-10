@@ -237,3 +237,74 @@ func TestFixedUpstreamDialerClosesTypedNilPeer(t *testing.T) {
 		t.Fatal("typed nil peer was not rejected and closed")
 	}
 }
+
+func TestFixedUpstreamDialerDeduplicatesIdenticalPublicIPs(t *testing.T) {
+	ip := netip.MustParseAddr("8.8.8.8")
+	resolver := &fakeResolver{addrs: []netip.Addr{ip, ip}}
+	conn := &fakeConn{remote: &net.TCPAddr{IP: net.ParseIP("8.8.8.8"), Port: 443}}
+	dialer := &fakeTCPDialer{conn: conn}
+
+	got, chosen, err := NewFixedUpstreamDialer(resolver, dialer).DialContext(context.Background())
+	if err != nil || got != conn || chosen != ip {
+		t.Fatalf("DialContext() = (%v, %v, %v), want deduplicated dial to 8.8.8.8", got, chosen, err)
+	}
+	if dialer.calls != 1 {
+		t.Fatalf("dial calls = %d, want 1", dialer.calls)
+	}
+}
+
+type multiAttemptTCPDialer struct {
+	attempts []string
+	fn       func(ctx context.Context, attempt int, address string) (net.Conn, error)
+}
+
+func (d *multiAttemptTCPDialer) DialContext(ctx context.Context, _, address string) (net.Conn, error) {
+	d.attempts = append(d.attempts, address)
+	return d.fn(ctx, len(d.attempts), address)
+}
+
+func TestFixedUpstreamDialerFailsOverToNextPublicIPOnDialError(t *testing.T) {
+	first := netip.MustParseAddr("1.1.1.1")
+	second := netip.MustParseAddr("8.8.8.8")
+	resolver := &fakeResolver{addrs: []netip.Addr{second, first}}
+	successConn := &fakeConn{remote: &net.TCPAddr{IP: net.ParseIP("8.8.8.8"), Port: 443}}
+	dialer := &multiAttemptTCPDialer{
+		fn: func(_ context.Context, attempt int, _ string) (net.Conn, error) {
+			if attempt == 1 {
+				return nil, errors.New("unreachable")
+			}
+			return successConn, nil
+		},
+	}
+
+	got, chosen, err := NewFixedUpstreamDialer(resolver, dialer).DialContext(context.Background())
+	if err != nil || got != successConn || chosen != second {
+		t.Fatalf("DialContext() = (%v, %v, %v), want failover to %v", got, chosen, err, second)
+	}
+	if len(dialer.attempts) != 2 || dialer.attempts[0] != "1.1.1.1:443" || dialer.attempts[1] != "8.8.8.8:443" {
+		t.Fatalf("attempts = %v, want [1.1.1.1:443 8.8.8.8:443]", dialer.attempts)
+	}
+}
+
+func TestFixedUpstreamDialerReservesBudgetForNextPublicIP(t *testing.T) {
+	first := netip.MustParseAddr("1.1.1.1")
+	second := netip.MustParseAddr("8.8.8.8")
+	resolver := &fakeResolver{addrs: []netip.Addr{second, first}}
+	successConn := &fakeConn{remote: &net.TCPAddr{IP: net.ParseIP("8.8.8.8"), Port: 443}}
+	dialer := &multiAttemptTCPDialer{
+		fn: func(ctx context.Context, attempt int, _ string) (net.Conn, error) {
+			if attempt == 1 {
+				<-ctx.Done()
+				return nil, ctx.Err()
+			}
+			return successConn, nil
+		},
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	got, chosen, err := NewFixedUpstreamDialer(resolver, dialer).DialContext(ctx)
+	if err != nil || got != successConn || chosen != second {
+		t.Fatalf("DialContext() = (%v, %v, %v), want failover after bounded first attempt", got, chosen, err)
+	}
+}

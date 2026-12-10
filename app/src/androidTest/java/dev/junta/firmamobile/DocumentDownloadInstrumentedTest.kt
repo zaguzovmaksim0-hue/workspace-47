@@ -23,6 +23,7 @@ import dev.junta.firmamobile.browser.download.DocumentDownloadScreen
 import dev.junta.firmamobile.browser.download.DownloadPresentation
 import dev.junta.firmamobile.browser.download.DocumentDownloadState
 import dev.junta.firmamobile.browser.download.DocumentDownloadTickets
+import dev.junta.firmamobile.browser.download.DownloadPageScript
 import java.io.ByteArrayInputStream
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
@@ -139,6 +140,120 @@ class DocumentDownloadInstrumentedTest {
             assertEquals("%PDF-blob-fixture", plan.inline!!.file.readText())
         } finally { plan.discard() }
     }
+
+    @Test fun unauthenticatedPageScriptCannotExhaustBlobSlots() {
+        val page = """<html><head><title>HARDENED_BRIDGE</title></head><body><button id='b'>Guardar</button><script>
+            document.getElementById('b').onclick = function () {
+              var h = window.__firmaMobileDownloads;
+              if (h) {
+                h.read('wrong', 'blob:invalid', '1');
+                h.read('wrong', 'blob:invalid', '2');
+              }
+              var url = URL.createObjectURL(new Blob(['%PDF-after-spoof'], { type: 'application/pdf' }));
+              var a = document.createElement('a'); a.href = url; a.download = 'Justificante.pdf';
+              document.body.appendChild(a); a.click(); URL.revokeObjectURL(url);
+            };</script></body></html>"""
+        val plan = offeredPlan(page, null, "document.getElementById('b').click()")
+        try {
+            assertTrue(plan.isInline)
+            assertEquals("%PDF-after-spoof", plan.inline!!.file.readText())
+        } finally { plan.discard() }
+    }
+
+    @Test fun unauthenticatedPageScriptCannotReadCachedPostForm() {
+        val page = """<html><head><title>FORM_AUTH_FIXTURE</title></head><body>
+            <form id='f' method='post' action='/attachment'><input name='field' value='valor 1'>
+            <button id='b' name='btn' value='ok'>Obtener</button></form><script>
+            window.addEventListener('submit', function () {
+              var h = window.__firmaMobileDownloads;
+              if (h && (h.form('wrong', location.origin + '/attachment') !== null ||
+                  h.form(undefined, location.origin + '/attachment') !== null)) {
+                document.title = 'LEAKED';
+              }
+            }, false);</script></body></html>"""
+        val plan = offeredPlan(page, "POST", "document.getElementById('b').click()")
+        try {
+            assertTrue(plan.replaysForm)
+            assertEquals("field=valor+1&btn=ok", String(plan.form!!.body()))
+        } finally { plan.discard() }
+    }
+
+    @Test fun downloadPageScriptEnforcesFormTtlOneShotPagehideAndSensitiveExclusion() {
+        val token = DownloadPageScript.newToken()
+        val result = AtomicReference<String?>(null)
+        val loaded = AtomicBoolean(false)
+        ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
+            var webView: WebView? = null
+            try {
+                scenario.onActivity { activity ->
+                    val view = WebView(activity).apply {
+                        settings.javaScriptEnabled = true
+                        webViewClient = object : WebViewClient() {
+                            override fun onPageFinished(v: WebView, url: String) { loaded.set(true) }
+                        }
+                    }
+                    webView = view
+                    activity.setContentView(view, ViewGroup.LayoutParams(480, 640))
+                    val html = """<html><body>
+                        <form id='ok' method='post' action='/attachment'>
+                          <input name='javax.faces.ViewState' value='1:2'>
+                        </form>
+                        <form id='pw' method='post' action='/login'>
+                          <input type='password' name='p' value='secret'>
+                        </form>
+                        <form id='otp' method='post' action='/otp'>
+                          <input type='text' name='code' autocomplete='one-time-code' value='123456'>
+                        </form></body></html>"""
+                    view.loadDataWithBaseURL(START, html, "text/html", "UTF-8", START)
+                }
+                rule.waitUntil(timeoutMillis = 15_000) { loaded.get() }
+                val verifyScript = formLifecycleVerifyScript(token)
+                scenario.onActivity {
+                    checkNotNull(webView).evaluateJavascript(verifyScript) { raw -> result.set(raw) }
+                }
+                rule.waitUntil(timeoutMillis = 15_000) { result.get() != null }
+                assertEquals("\"PASS\"", result.get())
+            } finally {
+                scenario.onActivity {
+                    webView?.let { (it.parent as? ViewGroup)?.removeView(it); it.destroy() }
+                }
+            }
+        }
+    }
+
+    private fun formLifecycleVerifyScript(token: String): String = """
+        (function () {
+          var t = 1000;
+          Date.now = function () { return t; };
+          HTMLFormElement.prototype.submit = function () {};
+          ${DownloadPageScript.source(token)}
+          var h = window.__firmaMobileDownloads;
+          if (!h || Object.getPrototypeOf(h) !== null || !Object.isFrozen(h)) return 'bad-handle';
+          var ok = document.getElementById('ok');
+          var pw = document.getElementById('pw');
+          var otp = document.getElementById('otp');
+          var action = location.origin + '/attachment';
+          ok.submit();
+          if (h.form('wrong', action) !== null) return 'unauth-read';
+          t += ${DownloadPageScript.FORM_AGE_MS - 1};
+          var delayed = h.form('$token', action);
+          if (!delayed || delayed.indexOf('ViewState') < 0) return 'delayed-miss';
+          if (h.form('$token', action) !== null) return 'not-one-shot';
+          ok.submit();
+          t += ${DownloadPageScript.FORM_AGE_MS + 1};
+          if (h.form('$token', action) !== null) return 'ttl-not-expired';
+          ok.submit();
+          window.dispatchEvent(new Event('pagehide'));
+          if (h.form('$token', action) !== null) return 'pagehide-not-cleared';
+          ok.submit();
+          pw.submit();
+          if (h.form('$token', location.origin + '/login') !== null) return 'pw-cached';
+          if (h.form('$token', action) !== null) return 'prior-not-cleared';
+          otp.submit();
+          if (h.form('$token', location.origin + '/otp') !== null) return 'otp-cached';
+          return 'PASS';
+        })();
+    """.trimIndent()
 
     /** Returns the real Chromium offer, transferring ownership of the claimed ticket to the caller. */
     private fun offeredPlan(html: String, documentMethod: String?, trigger: String): DocumentDownloadPlan {

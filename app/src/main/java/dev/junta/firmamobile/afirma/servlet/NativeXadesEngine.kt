@@ -3,6 +3,7 @@ package dev.junta.firmamobile.afirma.servlet
 import dev.junta.firmamobile.certificate.UnlockedIdentity
 import dev.junta.firmamobile.signing.acceptsCertificate
 import dev.junta.firmamobile.signing.ecAlgorithm
+import dev.junta.firmamobile.signing.isValidSignerLeafCertificate
 import dev.junta.firmamobile.signing.JcaLocalSignatureEngine
 import dev.junta.firmamobile.signing.LocalSignature
 import dev.junta.firmamobile.signing.LocalSignatureError
@@ -190,7 +191,7 @@ internal class NativeXadesEngine(private val clock: Clock = Clock.systemUTC()) {
                     decode(one(ref, DS, "DigestValue").textContent, MAX_DIGEST_BYTES)
                 ))
             }
-            require(algorithm.acceptsCertificate(certificate))
+            require(algorithm.acceptsCertificate(certificate) && isValidSignerLeafCertificate(certificate))
             val signatureValue = decode(one(signature, DS, "SignatureValue").textContent, MAX_SIGNATURE_BYTES)
             Signature.getInstance(algorithm.jcaName()).run {
                 initVerify(certificate.publicKey)

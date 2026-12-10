@@ -1,6 +1,7 @@
 package dev.junta.firmamobile.ui
 
 import android.app.Activity
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.runtime.mutableStateOf
@@ -181,6 +182,55 @@ class NativeAfirmaSaveFlowTest {
         assertEquals(AfirmaSaveOutcome.CANCELLED, flow.pending!!.outcome)
         assertFalse(ledger.interrupted)
         assertTrue(runCatching { save.takePayload() }.isFailure)
+        flow.invalidate()
+        assertFalse(flow.hasPending)
+    }
+
+    @Test fun pickerLaunchFailureRollsBackLedgerAndAllowsSubsequentSave() = runTest {
+        val failures = listOf<RuntimeException>(
+            ActivityNotFoundException("No document picker"),
+            SecurityException("Picker blocked"),
+            IllegalStateException("Launcher unregistered"),
+        )
+        for (failure in failures) {
+            val ledger = SavePickerLedger(mutableStateOf(null))
+            val flow = flow(ledger)
+            val save = request()
+            assertTrue(flow.offer(save))
+            val pending = checkNotNull(flow.pending)
+            assertFalse(flow.launchPicker(pending) { throw failure })
+            runCurrent()
+            assertEquals(SavePhase.FINISHED, pending.phase)
+            assertEquals(AfirmaSaveOutcome.FAILED, pending.outcome)
+            assertFalse(ledger.busy)
+            assertFalse(ledger.outstanding)
+            assertFalse(ledger.interrupted)
+            assertTrue(runCatching { save.takePayload() }.isFailure)
+            flow.invalidate()
+            assertFalse(flow.hasPending)
+            val next = request()
+            assertTrue(flow.offer(next))
+            flow.invalidate()
+        }
+    }
+
+    @Test fun pickerLaunchReturnsFalseWhenCallerWrapperReportsFailureDirectly() = runTest {
+        val ledger = SavePickerLedger(mutableStateOf(null))
+        val flow = flow(ledger)
+        val save = request()
+        assertTrue(flow.offer(save))
+        val pending = checkNotNull(flow.pending)
+        val launched = flow.launchPicker(pending) {
+            // Mirrors BrowserScreen wrapper catching launch failure and calling pickerResult directly.
+            flow.pickerResult(null, failed = true)
+        }
+        assertFalse(launched)
+        runCurrent()
+        assertEquals(SavePhase.FINISHED, pending.phase)
+        assertEquals(AfirmaSaveOutcome.FAILED, pending.outcome)
+        assertFalse(ledger.busy)
+        assertFalse(ledger.outstanding)
+        assertFalse(ledger.interrupted)
         flow.invalidate()
         assertFalse(flow.hasPending)
     }

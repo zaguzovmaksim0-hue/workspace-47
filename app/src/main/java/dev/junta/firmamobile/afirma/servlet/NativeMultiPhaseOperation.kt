@@ -267,10 +267,10 @@ internal class NativeMultiPhaseOperation(
                 check(signed is LocalSignatureResult.Success)
                 val encoded = signed.signature.use { it.withBytes { data -> Base64.getEncoder().encodeToString(data) } }
                 checkpoint()
-                retainedSignatureChars += encoded.length
-                require(retainedSignatureChars <= NativeAfirmaLimits.BATCH_SIGNATURE_CHARS) {
+                require(retainedSignatureChars + encoded.length <= NativeAfirmaLimits.BATCH_SIGNATURE_CHARS) {
                     "Local batch result exceeds budget"
                 }
+                retainedSignatureChars += encoded.length
                 rows += linkedMapOf("id" to item.id, "result" to "DONE_AND_SAVED", "signature" to encoded)
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (_: Exception) {
@@ -335,13 +335,15 @@ private fun markSkipped(rows: List<MutableMap<String, Any?>>) {
 }
 
 private fun hasLocalPolicy(item: NativeBatchItem): Boolean {
-    val supportedFormat = item.format.equals("CAdES", true) || NativePadesOptions.acceptsFormat(item.format)
-    val supportedOperation = item.operation in setOf("sign", "cosign") ||
-        item.operation == "countersign" && item.format.equals("CAdES", true)
-    return supportedFormat && supportedOperation &&
-        item.extraProperties.keys.any { name ->
-            name in NativeCadesPolicy.PROPERTY_NAMES || name == NativeSignaturePolicyExpansion.PROPERTY
-        }
+    val supported = when {
+        item.format.equals("CAdES", true) -> item.operation in setOf("sign", "cosign", "countersign")
+        NativePadesOptions.acceptsFormat(item.format) -> item.operation in setOf("sign", "cosign")
+        NativeXadesOptions.acceptsFormat(item.format) -> item.operation == "sign"
+        else -> false
+    }
+    return supported && item.extraProperties.keys.any { name ->
+        name in NativeCadesPolicy.PROPERTY_NAMES || name == NativeSignaturePolicyExpansion.PROPERTY
+    }
 }
 
 

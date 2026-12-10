@@ -253,6 +253,12 @@ private suspend fun DataStore<Preferences>.editOnWorker(
 
 private fun StoredCertificateCatalog.withFile(reference: StoredCertificateReference): StoredCertificateCatalog {
     val previous = active
+    if (entries.any { it.id != previous?.id && it.reference?.uri == reference.uri }) {
+        throw CertificateCatalogException(CertificateSelectionErrorCode.ALREADY_SAVED)
+    }
+    if (previous == null && entries.size >= CertificateReferenceCatalogCodec.MAX_ENTRIES) {
+        throw CertificateCatalogException(CertificateSelectionErrorCode.CATALOG_FULL)
+    }
     val entry = if (previous != null) {
         val changed = previous.reference?.copy(summary = null) != reference.copy(summary = null)
         previous.copy(

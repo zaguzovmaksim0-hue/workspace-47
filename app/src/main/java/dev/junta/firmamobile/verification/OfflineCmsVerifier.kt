@@ -1,6 +1,7 @@
 package dev.junta.firmamobile.verification
 
 import dev.junta.firmamobile.signing.BundledBouncyCastle
+import dev.junta.firmamobile.signing.isValidSignerLeafCertificate
 import java.security.PublicKey
 import org.bouncycastle.cert.X509CertificateHolder
 import org.bouncycastle.cert.jcajce.JcaX509CertificateConverter
@@ -148,6 +149,7 @@ private object OfflineCmsVerification {
             val policySupported = OfflineCmsAttributePolicy.validate(signer, matchedCertificate, declaredDigestOids)
 
             val certificate = converter.getCertificate(matchedCertificate)
+            require(isValidSignerLeafCertificate(certificate)) { "Invalid CMS signer leaf certificate" }
             val publicKey = certificate.publicKey
             OfflineCmsAlgorithmPolicy.validatePublicKey(digestOid, signatureOid, publicKey)
             candidates.add(OfflineCmsSignerCandidate(signer, publicKey, policySupported))

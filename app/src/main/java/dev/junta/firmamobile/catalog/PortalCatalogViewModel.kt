@@ -3,6 +3,7 @@ package dev.junta.firmamobile.catalog
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import java.io.IOException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -28,7 +29,7 @@ enum class CatalogLocationState {
     OUTSIDE_SPAIN,
 }
 
-enum class CatalogUserMessage { OPEN_FAILED, LOCATION_DETECTED }
+enum class CatalogUserMessage { OPEN_FAILED, LOCATION_DETECTED, PREFERENCES_SAVE_FAILED }
 
 enum class PortalCatalogSectionKind {
     FAVORITES,
@@ -62,6 +63,7 @@ data class PortalCatalogUiState(
     val viewport: CatalogViewportState? = null,
 )
 
+@Suppress("TooManyFunctions")
 class PortalCatalogViewModel(
     private val repository: PortalCatalogRepository,
     private val preferencesStore: CatalogPreferencesStore,
@@ -120,7 +122,9 @@ class PortalCatalogViewModel(
     )
 
     init {
-        viewModelScope.launch { preferencesStore.sanitize(repository.portalIds) }
+        viewModelScope.launch {
+            runCatchingMaintenancePreferencesWrite { preferencesStore.sanitize(repository.portalIds) }
+        }
     }
 
     fun updateSearchText(value: String) {
@@ -148,18 +152,40 @@ class PortalCatalogViewModel(
         detectionJob?.cancel()
         locationState.value = CatalogLocationState.IDLE
         viewModelScope.launch {
-            preferencesStore.selectRegion(region, CatalogRegionSelectionSource.MANUAL)
+            runCatchingUserPreferencesWrite {
+                preferencesStore.selectRegion(region, CatalogRegionSelectionSource.MANUAL)
+            }
         }
     }
 
     fun toggleFavorite(portalId: PortalId) {
         if (portalId !in repository.portalIds) return
-        viewModelScope.launch { preferencesStore.toggleFavorite(portalId) }
+        viewModelScope.launch {
+            runCatchingUserPreferencesWrite { preferencesStore.toggleFavorite(portalId) }
+        }
     }
 
     fun recordOpened(portalId: PortalId) {
         if (portalId !in repository.portalIds) return
-        viewModelScope.launch { preferencesStore.recordRecent(portalId) }
+        viewModelScope.launch {
+            runCatchingMaintenancePreferencesWrite { preferencesStore.recordRecent(portalId) }
+        }
+    }
+
+    private suspend inline fun runCatchingUserPreferencesWrite(crossinline write: suspend () -> Unit) {
+        try {
+            write()
+        } catch (_: IOException) {
+            userMessage.value = CatalogUserMessage.PREFERENCES_SAVE_FAILED
+        }
+    }
+
+    private suspend inline fun runCatchingMaintenancePreferencesWrite(crossinline write: suspend () -> Unit) {
+        try {
+            write()
+        } catch (_: IOException) {
+            // Nonessential maintenance/history writes degrade silently without crashing viewModelScope.
+        }
     }
 
     fun detectRegion() {

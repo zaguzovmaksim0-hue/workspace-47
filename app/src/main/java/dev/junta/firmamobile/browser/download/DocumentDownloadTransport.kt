@@ -1,13 +1,12 @@
 package dev.junta.firmamobile.browser.download
 
 import dev.junta.firmamobile.browser.PublicBrowserAddress
-import dev.junta.firmamobile.network.PublicIpAddressPolicy
+import dev.junta.firmamobile.network.BoundedPublicDns
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 import java.net.Proxy
-import java.net.UnknownHostException
 import java.security.KeyStore
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
@@ -19,7 +18,6 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import okhttp3.Authenticator
 import okhttp3.Call
 import okhttp3.Callback
-import okhttp3.ConnectionPool
 import okhttp3.Cookie
 import okhttp3.CookieJar
 import okhttp3.Dns
@@ -64,7 +62,7 @@ internal class StagedDocument(
  * response: a GET, or the resubmission of the form the user confirmed. HTTPS
  * redirects are followed hop by hop, each checked like the first address. */
 internal class DocumentDownloadTransport(
-    private val dns: Dns = publicDns(),
+    private val dns: Dns = BoundedPublicDns.publicDns("Public document server required"),
     private val clientBuilder: () -> OkHttpClient.Builder = { OkHttpClient.Builder() },
     private val trustManager: () -> X509TrustManager = ::systemTrustManager,
     /** Every hop must be an address the browser could have opened: public HTTPS. */
@@ -112,7 +110,7 @@ internal class DocumentDownloadTransport(
             StagedDocument.abandon(file)
             throw transferFailure(failure)
         } finally {
-            base?.let { it.connectionPool.evictAll(); it.dispatcher.executorService.shutdown() }
+            base?.connectionPool?.evictAll()
         }
     }
 
@@ -161,11 +159,13 @@ internal class DocumentDownloadTransport(
         }
     }
 
-    private fun baseClient(): OkHttpClient = clientBuilder().proxy(Proxy.NO_PROXY).dns(dns)
+    private fun baseClient(): OkHttpClient = clientBuilder()
+        .dispatcher(BoundedPublicDns.DOCUMENT_DOWNLOAD_LANE.dispatcher)
+        .proxy(Proxy.NO_PROXY).dns(dns)
         .cookieJar(CookieJar.NO_COOKIES).authenticator(Authenticator.NONE).proxyAuthenticator(Authenticator.NONE)
         .followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false)
         .connectTimeout(15, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS).callTimeout(120, TimeUnit.SECONDS)
-        .connectionPool(ConnectionPool(0, 1, TimeUnit.MILLISECONDS))
+        .connectionPool(BoundedPublicDns.SHARED_EPHEMERAL_CONNECTION_POOL)
         .addNetworkInterceptor { chain ->
             // OkHttp can follow 503 Retry-After:0 even with ordinary connection
             // retries disabled. Never send any hop of the chain twice.
@@ -216,70 +216,98 @@ internal class DocumentDownloadTransport(
         suspendCancellableCoroutine { continuation ->
             val file = destination.file
             val call = client.newCall(request)
-            continuation.invokeOnCancellation { call.cancel() }
-            plan.clientIdentity?.transfer?.watchCancellation { call.cancel() }
-            call.enqueue(object : Callback {
-                override fun onFailure(call: Call, e: IOException) {
-                    if (continuation.isActive) continuation.resumeWith(Result.failure(DocumentDownloadException(DocumentDownloadProblem.NETWORK)))
-                }
-                override fun onResponse(call: Call, response: Response) {
-                    var outcome: Outcome? = null
-                    var problem = DocumentDownloadProblem.NETWORK
-                    try {
-                        response.use {
-                            received.save(request.url, it.headers("Set-Cookie"))
-                            when {
-                                it.code in REDIRECT_CODES -> {
-                                    val next = it.header("Location")?.let(request.url::resolve)
-                                        ?.takeIf { location -> location.isHttps }
-                                        ?: throw DocumentDownloadException(DocumentDownloadProblem.REDIRECT)
-                                    outcome = Outcome.Redirect(next.newBuilder().fragment(null).build(), it.code)
-                                    return@use
-                                }
-                                it.code in 300..399 -> throw DocumentDownloadException(DocumentDownloadProblem.REDIRECT)
-                                it.code == 401 || it.code == 403 -> throw DocumentDownloadException(DocumentDownloadProblem.AUTHENTICATION)
-                                it.code != 200 -> throw DocumentDownloadException(DocumentDownloadProblem.SERVER)
-                            }
-                            val body = it.body
-                            val length = body.contentLength()
-                            if (length > DocumentDownloadPlan.MAX_BYTES) throw DocumentDownloadException(DocumentDownloadProblem.TOO_LARGE)
-                            // A login/error HTML page is not silently saved as the PDF
-                            // that the browser said was being downloaded.
-                            val type = body.contentType()?.let { t -> t.type + "/" + t.subtype }
-                            if (type == "text/html" && plan.mimeType != "text/html") {
-                                throw DocumentDownloadException(DocumentDownloadProblem.NOT_DOCUMENT)
-                            }
-                            if (!continuation.isActive) throw DocumentDownloadException(DocumentDownloadProblem.CANCELLED)
-                            val receipt = body.byteStream().use { input -> file.outputStream().use { output ->
-                                copyReceipt(input, output, length,
-                                    active = {
-                                        continuation.isActive && !call.isCanceled() &&
-                                            plan.clientIdentity?.isAuthorized() != false
-                                    }, progress = destination.progress)
-                            } }
-                            if (!continuation.isActive) throw DocumentDownloadException(DocumentDownloadProblem.CANCELLED)
-                            val name = DownloadFileName.fromContentDisposition(
-                                it.headers("Content-Disposition").singleOrNull(),
+            val prepared = BoundedPublicDns.DOCUMENT_DOWNLOAD_LANE.prepare(
+                call = call,
+                deadlineMillis = TimeUnit.SECONDS.toMillis(120),
+                callback = object : Callback {
+                    override fun onFailure(call: Call, e: IOException) {
+                        if (continuation.isActive) {
+                            continuation.resumeWith(
+                                Result.failure(DocumentDownloadException(DocumentDownloadProblem.NETWORK)),
                             )
-                            outcome = Outcome.Done(StagedDocument(file, receipt.bytes, receipt.sha256, name))
                         }
-                    } catch (failure: DocumentDownloadException) { problem = failure.problem }
-                    catch (_: Exception) { problem = if (file.length() >= DocumentDownloadPlan.MAX_BYTES) DocumentDownloadProblem.TOO_LARGE else DocumentDownloadProblem.NETWORK }
-                    val result = outcome
-                    when {
-                        result == null -> {
-                            // The caller may already have abandoned the file on
-                            // cancellation; remove anything this callback wrote since.
-                            StagedDocument.abandon(file)
-                            if (continuation.isActive) continuation.resumeWith(Result.failure(DocumentDownloadException(problem)))
-                        }
-                        continuation.isActive -> continuation.resume(result, onCancellation = { _, value, _ ->
-                            (value as? Outcome.Done)?.staged?.close()
-                        })
-                        else -> (result as? Outcome.Done)?.staged?.close()
                     }
-                }
-            })
+                    @Suppress("LongMethod")
+                    override fun onResponse(call: Call, response: Response) {
+                        var outcome: Outcome? = null
+                        var problem = DocumentDownloadProblem.NETWORK
+                        try {
+                            response.use {
+                                received.save(request.url, it.headers("Set-Cookie"))
+                                when {
+                                    it.code in REDIRECT_CODES -> {
+                                        val next = it.header("Location")?.let(request.url::resolve)
+                                            ?.takeIf { location -> location.isHttps }
+                                            ?: throw DocumentDownloadException(DocumentDownloadProblem.REDIRECT)
+                                        outcome = Outcome.Redirect(next.newBuilder().fragment(null).build(), it.code)
+                                        return@use
+                                    }
+                                    it.code in 300..399 -> {
+                                        throw DocumentDownloadException(DocumentDownloadProblem.REDIRECT)
+                                    }
+                                    it.code == 401 || it.code == 403 -> {
+                                        throw DocumentDownloadException(DocumentDownloadProblem.AUTHENTICATION)
+                                    }
+                                    it.code != 200 -> throw DocumentDownloadException(DocumentDownloadProblem.SERVER)
+                                }
+                                val body = it.body
+                                val length = body.contentLength()
+                                if (length > DocumentDownloadPlan.MAX_BYTES) {
+                                    throw DocumentDownloadException(DocumentDownloadProblem.TOO_LARGE)
+                                }
+                                // A login/error HTML page is not silently saved as the PDF
+                                // that the browser said was being downloaded.
+                                val type = body.contentType()?.let { t -> t.type + "/" + t.subtype }
+                                if (type == "text/html" && plan.mimeType != "text/html") {
+                                    throw DocumentDownloadException(DocumentDownloadProblem.NOT_DOCUMENT)
+                                }
+                                if (!continuation.isActive) {
+                                    throw DocumentDownloadException(DocumentDownloadProblem.CANCELLED)
+                                }
+                                val receipt = body.byteStream().use { input -> file.outputStream().use { output ->
+                                    copyReceipt(input, output, length,
+                                        active = {
+                                            continuation.isActive && !call.isCanceled() &&
+                                                plan.clientIdentity?.isAuthorized() != false
+                                        }, progress = destination.progress)
+                                } }
+                                if (!continuation.isActive) {
+                                    throw DocumentDownloadException(DocumentDownloadProblem.CANCELLED)
+                                }
+                                val name = DownloadFileName.fromContentDisposition(
+                                    it.headers("Content-Disposition").singleOrNull(),
+                                )
+                                outcome = Outcome.Done(StagedDocument(file, receipt.bytes, receipt.sha256, name))
+                            }
+                        } catch (failure: DocumentDownloadException) { problem = failure.problem }
+                        catch (_: Exception) {
+                            problem = if (file.length() >= DocumentDownloadPlan.MAX_BYTES) {
+                                DocumentDownloadProblem.TOO_LARGE
+                            } else {
+                                DocumentDownloadProblem.NETWORK
+                            }
+                        }
+                        val result = outcome
+                        when {
+                            result == null -> {
+                                // The caller may already have abandoned the file on
+                                // cancellation; remove anything this callback wrote since.
+                                StagedDocument.abandon(file)
+                                if (continuation.isActive) {
+                                    continuation.resumeWith(Result.failure(DocumentDownloadException(problem)))
+                                }
+                            }
+                            continuation.isActive -> continuation.resume(result, onCancellation = { _, value, _ ->
+                                (value as? Outcome.Done)?.staged?.close()
+                            })
+                            else -> (result as? Outcome.Done)?.staged?.close()
+                        }
+                    }
+                },
+            )
+            continuation.invokeOnCancellation { prepared.abandon() }
+            plan.clientIdentity?.transfer?.watchCancellation { prepared.cancelCall() }
+            prepared.start()
         }
 
     companion object {
@@ -312,16 +340,6 @@ internal class DocumentDownloadTransport(
         private fun systemTrustManager(): X509TrustManager =
             TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm()).apply { init(null as KeyStore?) }
                 .trustManagers.filterIsInstance<X509TrustManager>().first()
-
-        private fun publicDns(): Dns = object : Dns {
-            override fun lookup(hostname: String): List<java.net.InetAddress> {
-                val addresses = Dns.SYSTEM.lookup(hostname)
-                if (addresses.isEmpty() || addresses.any { !PublicIpAddressPolicy.isPublicRoutable(it) }) {
-                    throw UnknownHostException("Public document server required")
-                }
-                return addresses
-            }
-        }
     }
 }
 

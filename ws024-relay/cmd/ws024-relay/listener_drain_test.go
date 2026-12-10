@@ -26,8 +26,12 @@ type drainListener struct {
 
 func (l *drainListener) Accept() (net.Conn, error) {
 	if l.sessions > 0 {
+		n := l.sessions
 		l.sessions--
-		return &blockingConn{}, nil
+		return &blockingConn{remote: &net.TCPAddr{
+			IP:   net.IPv4(198, 51, 100, byte(n)),
+			Port: 10000 + n,
+		}}, nil
 	}
 	close(l.accepting)
 	select {

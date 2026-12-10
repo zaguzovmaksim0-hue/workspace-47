@@ -1,13 +1,33 @@
 package dev.junta.firmamobile.signing
 
+import java.math.BigInteger
 import java.security.PrivateKey
 import java.security.Provider
 import java.security.SecureRandom
 import java.security.Signature
 import java.security.cert.X509Certificate
 import java.security.interfaces.ECPrivateKey
+import java.security.interfaces.RSAKey
 import java.security.interfaces.RSAPrivateKey
+import java.security.interfaces.RSAPublicKey
 import org.bouncycastle.cert.X509CertificateHolder
+
+private const val MIN_RSA_KEY_BITS = 2_048
+private const val MAX_RSA_KEY_BITS = 8_192
+private const val MIN_RSA_EXPONENT_VALUE = 3L
+private val MIN_RSA_EXPONENT = BigInteger.valueOf(MIN_RSA_EXPONENT_VALUE)
+
+private fun isAcceptedRsaModulus(key: RSAKey): Boolean =
+    key.modulus.bitLength() in MIN_RSA_KEY_BITS..MAX_RSA_KEY_BITS
+
+internal fun isValidRsaPublicKey(key: RSAPublicKey): Boolean =
+    isAcceptedRsaModulus(key) &&
+        key.publicExponent >= MIN_RSA_EXPONENT &&
+        key.publicExponent.testBit(0)
+
+internal fun isValidSignerLeafCertificate(certificate: X509Certificate): Boolean =
+    certificate.basicConstraints < 0 &&
+        (certificate.keyUsage?.let { it.getOrNull(0) == true || it.getOrNull(1) == true } ?: true)
 
 internal fun SigningAlgorithm.ecAlgorithm(): SoftwareEcSignatureAlgorithm? = when (this) {
     SigningAlgorithm.SHA256_WITH_ECDSA -> SoftwareEcSignatureAlgorithm.P256_SHA256
@@ -19,7 +39,8 @@ internal fun SigningAlgorithm.ecAlgorithm(): SoftwareEcSignatureAlgorithm? = whe
 internal fun SigningAlgorithm.acceptsCertificate(certificate: X509Certificate): Boolean = runCatching {
     val ec = ecAlgorithm()
     if (ec == null) {
-        certificate.publicKey.algorithm.equals("RSA", true)
+        val rsaKey = certificate.publicKey as? RSAPublicKey ?: return@runCatching false
+        rsaKey.algorithm.equals("RSA", true) && isValidRsaPublicKey(rsaKey)
     } else {
         SoftwareEcCurvePolicy.publicSpec(certificate, SoftwareEcCurvePolicy.parameters(ec)) != null &&
             ec.hasNamedDomain(certificate)
@@ -41,7 +62,7 @@ private fun SoftwareEcSignatureAlgorithm.hasNamedDomain(certificate: X509Certifi
 internal fun SigningAlgorithm.acceptsPrivateKey(key: PrivateKey): Boolean = runCatching {
     val ec = ecAlgorithm()
     if (ec == null) {
-        key.algorithm.equals("RSA", true)
+        key.algorithm.equals("RSA", true) && (key !is RSAKey || isAcceptedRsaModulus(key))
     } else {
         SoftwareEcCurvePolicy.acceptsHandle(key, SoftwareEcCurvePolicy.parameters(ec))
     }

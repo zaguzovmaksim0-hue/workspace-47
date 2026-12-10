@@ -100,7 +100,7 @@ internal class NativeCadesHistory private constructor(
             require(simpleParameters(signer.digestAlgorithmID) &&
                 simpleParameters(signer.toASN1Structure().digestEncryptionAlgorithm))
             val algorithm = checkNotNull(
-                NativePdfSignerAlgorithms.fromOids(signer.digestAlgOID, signer.encryptionAlgOID),
+                NativePdfSignerAlgorithms.fromOids(signer.digestAlgOID, signer.encryptionAlgOID, allowSha1 = true),
             )
             require(algorithm.acceptsCertificate(
                 JcaX509CertificateConverter().setProvider(provider).getCertificate(cert),

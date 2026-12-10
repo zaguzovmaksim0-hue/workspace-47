@@ -9,14 +9,25 @@ import java.net.InetSocketAddress
 import java.net.Socket
 import java.net.SocketAddress
 import java.net.SocketException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
 import java.security.MessageDigest
 import java.security.cert.X509Certificate
 import java.util.Base64
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.ScheduledFuture
+import java.util.concurrent.ScheduledThreadPoolExecutor
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import javax.net.SocketFactory
 import javax.net.ssl.HttpsURLConnection
+import javax.net.ssl.SSLParameters
 import javax.net.ssl.SSLPeerUnverifiedException
 import javax.net.ssl.SSLSocket
 import javax.net.ssl.SSLSocketFactory
+import okhttp3.Dns
 
 internal data class SecureTunnelRelay(
     val host: String,
@@ -73,6 +84,7 @@ private fun Set<InetAddress>.checkedTargets(): Set<InetAddress> = toSet().also {
     }
 }
 
+@Suppress("LongParameterList")
 internal class SecureTunnelSocketFactory(
     relay: SecureTunnelRelay,
     private val credentialProvider: TunnelCredentialProvider,
@@ -80,6 +92,8 @@ internal class SecureTunnelSocketFactory(
     approvedUpstreamAddresses: Set<InetAddress>,
     private val cancellation: ProfileHttpCancellation,
     private val outerSocketFactory: SecureTunnelOuterSocketFactory = PlatformOuterSocketFactory,
+    private val relayDns: Dns = Dns.SYSTEM,
+    private val nanoClock: () -> Long = System::nanoTime,
 ) : SocketFactory() {
     private val relay = relay.copy(spkiPins = relay.spkiPins.toSet())
     private val expectedUpstreamHost = expectedUpstreamHost.also {
@@ -96,6 +110,8 @@ internal class SecureTunnelSocketFactory(
         approvedUpstreamAddresses = approvedUpstreamAddresses,
         cancellation = cancellation,
         outerSocketFactory = outerSocketFactory,
+        relayDns = relayDns,
+        nanoClock = nanoClock,
     )
 
     override fun createSocket(host: String?, port: Int): Socket = unsupported()
@@ -119,6 +135,7 @@ internal class SecureTunnelSocketFactory(
     }
 }
 
+@Suppress("LongParameterList")
 internal class TunnelBackedSocket(
     private val relay: SecureTunnelRelay,
     private val credentialProvider: TunnelCredentialProvider,
@@ -126,6 +143,8 @@ internal class TunnelBackedSocket(
     approvedUpstreamAddresses: Set<InetAddress>,
     private val cancellation: ProfileHttpCancellation,
     private val outerSocketFactory: SecureTunnelOuterSocketFactory,
+    private val relayDns: Dns = Dns.SYSTEM,
+    private val nanoClock: () -> Long = System::nanoTime,
 ) : Socket() {
     private val approvedUpstreamAddresses = approvedUpstreamAddresses.checkedTargets()
     private val lock = Any()
@@ -144,6 +163,7 @@ internal class TunnelBackedSocket(
     private var closed = false
     private var connecting = false
     private var connected = false
+    private var connectTimedOut = false
     private var inputShutdown = false
     private var outputShutdown = false
     private var logicalAddress: InetAddress? = null
@@ -155,55 +175,221 @@ internal class TunnelBackedSocket(
     override fun connect(endpoint: SocketAddress?, timeout: Int) {
         if (timeout < 0) throw IllegalArgumentException("timeout < 0")
         val accepted = validateEndpoint(endpoint)
+        val deadlineNanos = if (timeout > 0) {
+            nanoClock() + TimeUnit.MILLISECONDS.toNanos(timeout.toLong())
+        } else {
+            0L
+        }
         synchronized(lock) {
             if (closed) throw SocketException("Socket is closed")
             if (connected || connecting || outerSocket != null || rawSocket != null) {
                 throw SocketException("Socket is already connected")
             }
             connecting = true
+            connectTimedOut = false
+        }
+        val deadlineFuture = scheduleConnectDeadline(timeout)
+        try {
+            connectThroughRelay(accepted, timeout, deadlineNanos)
+        } catch (error: SocketTimeoutException) {
+            throw error
+        } catch (error: IOException) {
+            val timedOut = synchronized(lock) { connectTimedOut }
+            if (timedOut) {
+                throw SocketTimeoutException("Tunnel connect timed out").apply { initCause(error) }
+            }
+            throw error
+        } finally {
+            deadlineFuture?.cancel(false)
+            if (!isConnected) close()
+        }
+    }
+
+    private fun scheduleConnectDeadline(timeout: Int): ScheduledFuture<*>? {
+        if (timeout <= 0) return null
+        return CONNECT_DEADLINE_EXECUTOR.schedule(
+            { onConnectDeadlineExpired() },
+            timeout.toLong(),
+            TimeUnit.MILLISECONDS,
+        )
+    }
+
+    internal fun onConnectDeadlineExpired() {
+        val outerToClose: SSLSocket?
+        val rawToClose: Socket?
+        val registration: Closeable?
+        synchronized(lock) {
+            if (connected || closed) return
+            connectTimedOut = true
+            closed = true
+            connecting = false
+            outerToClose = outerSocket
+            outerSocket = null
+            rawToClose = rawSocket
+            rawSocket = null
+            registration = cancellationRegistration
+            cancellationRegistration = null
+        }
+        dispatchNonBlockingAbort(rawToClose, outerToClose, registration)
+    }
+
+    private fun dispatchNonBlockingAbort(
+        rawToClose: Socket?,
+        outerToClose: SSLSocket?,
+        registration: Closeable?,
+    ) {
+        val cleanup = Runnable {
+            try {
+                // Tear down the raw transport first so blocked TLS handshakes or
+                // close_notify writes unblock promptly without stalling cleanup.
+                closeQuietly(rawToClose)
+            } finally {
+                try {
+                    closeQuietly(outerToClose)
+                } finally {
+                    registration?.close()
+                }
+            }
         }
         try {
+            CONNECT_ABORT_EXECUTOR.execute(cleanup)
+        } catch (_: RejectedExecutionException) {
+            Thread(cleanup, "ws024-tunnel-abort-fallback").apply { isDaemon = true }.start()
+        }
+    }
+
+    @Suppress("CyclomaticComplexMethod", "ThrowsCount")
+    private fun connectThroughRelay(
+        accepted: InetSocketAddress,
+        timeout: Int,
+        deadlineNanos: Long,
+    ) {
+        val candidates = resolveRelayAddresses(timeout, deadlineNanos)
+        synchronized(lock) {
+            if (closed || connectTimedOut || cancellation.isCancelled()) {
+                throw SocketException("Socket is closed")
+            }
+            val registration = cancellation.register(::close)
+            if (closed || connectTimedOut) {
+                registration.close()
+                throw SocketException("Socket is closed")
+            }
+            cancellationRegistration = registration
+        }
+
+        val raw = dialFirstReachableRelay(candidates, timeout, deadlineNanos)
+        val outer = outerSocketFactory.createTlsSocket(raw, relay)
+        synchronized(lock) {
+            if (closed || connectTimedOut || cancellation.isCancelled()) {
+                closeQuietly(outer)
+                throw SocketException("Socket is closed")
+            }
+            outerSocket = outer
+            // Retain ownership of both layers. TLS shutdown may fail before closing its delegate.
+            outer.soTimeout = if (timeout > 0) remainingBudgetMillis(timeout, deadlineNanos) else pendingSoTimeout
+            outer.tcpNoDelay = pendingTcpNoDelay
+            outer.keepAlive = pendingKeepAlive
+        }
+
+        configureAndVerifyOuterTls(outer)
+        if (timeout > 0) {
+            val connectTimeout = remainingBudgetMillis(timeout, deadlineNanos)
+            synchronized(lock) {
+                if (closed || connectTimedOut || cancellation.isCancelled()) {
+                    throw SocketException("Socket is closed")
+                }
+                outer.soTimeout = connectTimeout
+            }
+        }
+        establishConnect(outer)
+        synchronized(lock) {
+            if (connectTimedOut || closed || cancellation.isCancelled()) {
+                throw SocketException("Socket is closed")
+            }
+            if (timeout > 0 && deadlineNanos - nanoClock() <= 0L) {
+                connectTimedOut = true
+                throw SocketTimeoutException("Tunnel connect timed out")
+            }
+            outer.soTimeout = pendingSoTimeout
+            logicalAddress = accepted.address
+            logicalPort = accepted.port
+            connected = true
+            connecting = false
+        }
+    }
+
+    @Suppress("CyclomaticComplexMethod", "NestedBlockDepth", "ThrowsCount", "InstanceOfCheckForException")
+    private fun dialFirstReachableRelay(
+        candidates: List<InetAddress>,
+        timeout: Int,
+        deadlineNanos: Long,
+    ): Socket {
+        var lastError: IOException? = null
+        for ((index, candidate) in candidates.withIndex()) {
             val raw = outerSocketFactory.createRawSocket()
             synchronized(lock) {
-                if (closed) {
+                if (closed || connectTimedOut || cancellation.isCancelled()) {
                     closeQuietly(raw)
                     throw SocketException("Socket is closed")
                 }
                 rawSocket = raw
-                val registration = cancellation.register(::close)
-                if (closed) {
-                    registration.close()
-                    throw SocketException("Socket is closed")
+            }
+            val relayAddr = InetAddress.getByAddress(relay.host, candidate.address)
+            try {
+                val remainingMillis = remainingBudgetMillis(timeout, deadlineNanos)
+                val remainingCandidates = candidates.size - index
+                val attemptTimeout = if (timeout == 0 || remainingCandidates <= 1) {
+                    remainingMillis
+                } else {
+                    (remainingMillis / remainingCandidates).coerceAtLeast(1)
                 }
-                cancellationRegistration = registration
-            }
-
-            raw.connect(InetSocketAddress(relay.host, relay.port), timeout)
-            val outer = outerSocketFactory.createTlsSocket(raw, relay)
-            synchronized(lock) {
-                if (closed || cancellation.isCancelled()) {
-                    closeQuietly(outer)
-                    throw SocketException("Socket is closed")
+                raw.connect(InetSocketAddress(relayAddr, relay.port), attemptTimeout)
+                return raw
+            } catch (error: IOException) {
+                synchronized(lock) {
+                    if (rawSocket === raw) rawSocket = null
                 }
-                outerSocket = outer
-                // Retain ownership of both layers. TLS shutdown may fail before closing its delegate.
-                outer.soTimeout = pendingSoTimeout
-                outer.tcpNoDelay = pendingTcpNoDelay
-                outer.keepAlive = pendingKeepAlive
+                closeQuietly(raw)
+                val aborted = synchronized(lock) { closed || connectTimedOut } || cancellation.isCancelled()
+                val overallExpired = timeout > 0 && deadlineNanos - nanoClock() <= 0L
+                val hasMore = index + 1 < candidates.size
+                if (aborted || overallExpired || !hasMore) {
+                    if (overallExpired && error !is SocketTimeoutException) {
+                        throw SocketTimeoutException("Tunnel connect timed out").apply { initCause(error) }
+                    }
+                    throw error
+                }
+                lastError = error
             }
-
-            configureAndVerifyOuterTls(outer)
-            establishConnect(outer)
-            synchronized(lock) {
-                if (closed || cancellation.isCancelled()) throw SocketException("Socket is closed")
-                logicalAddress = accepted.address
-                logicalPort = accepted.port
-                connected = true
-                connecting = false
-            }
-        } finally {
-            if (!isConnected) close()
         }
+        throw lastError ?: SocketException("Unable to reach relay")
+    }
+
+    private fun remainingBudgetMillis(timeout: Int, deadlineNanos: Long): Int {
+        if (timeout == 0) return 0
+        val remainingNanos = deadlineNanos - nanoClock()
+        if (remainingNanos <= 0L) throw SocketTimeoutException("Tunnel connect timed out")
+        return TimeUnit.NANOSECONDS.toMillis(remainingNanos).coerceIn(1L, Int.MAX_VALUE.toLong()).toInt()
+    }
+
+    private fun resolveRelayAddresses(timeout: Int, deadlineNanos: Long): List<InetAddress> {
+        val dnsTimeoutMillis = if (timeout > 0) {
+            minOf(BoundedPublicDns.DEFAULT_DNS_TIMEOUT_MILLIS, remainingBudgetMillis(timeout, deadlineNanos).toLong())
+        } else {
+            BoundedPublicDns.DEFAULT_DNS_TIMEOUT_MILLIS
+        }
+        val addresses = BoundedPublicDns.resolveWithDeadline(
+            host = relay.host,
+            timeoutMillis = dnsTimeoutMillis,
+            cancellation = cancellation,
+            resolver = relayDns::lookup,
+        )
+        val vetted = addresses
+            .filter(PublicIpAddressPolicy::isPublicRoutable)
+            .distinct()
+            .take(MAX_RELAY_ADDRESS_ATTEMPTS)
+        if (vetted.isEmpty()) throw UnknownHostException("Non-public relay address")
+        return vetted
     }
 
     private fun validateEndpoint(endpoint: SocketAddress?): InetSocketAddress {
@@ -228,6 +414,7 @@ internal class TunnelBackedSocket(
         }.toTypedArray()
         configureHttp11Alpn(outer)
         outer.startHandshake()
+        verifyHttp11Alpn(outer)
         val session = outer.session
         if (!HttpsURLConnection.getDefaultHostnameVerifier().verify(relay.host, session)) {
             throw SSLPeerUnverifiedException("Relay hostname verification failed")
@@ -245,16 +432,42 @@ internal class TunnelBackedSocket(
     private fun configureHttp11Alpn(outer: SSLSocket) {
         val parameters = outer.sslParameters
         try {
-            val setter = parameters.javaClass.getMethod(
-                "setApplicationProtocols",
-                Array<String>::class.java,
-            )
+            val setter = try {
+                SSLParameters::class.java.getMethod(
+                    "setApplicationProtocols",
+                    Array<String>::class.java,
+                )
+            } catch (_: NoSuchMethodException) {
+                parameters.javaClass.getMethod(
+                    "setApplicationProtocols",
+                    Array<String>::class.java,
+                )
+            }
             setter.invoke(parameters, arrayOf<String>(HTTP_1_1_ALPN))
             outer.sslParameters = parameters
         } catch (_: ReflectiveOperationException) {
             throw SSLPeerUnverifiedException("Relay ALPN is unavailable")
         } catch (_: RuntimeException) {
             throw SSLPeerUnverifiedException("Relay ALPN is unavailable")
+        }
+    }
+
+    @Suppress("ThrowsCount")
+    private fun verifyHttp11Alpn(outer: SSLSocket) {
+        val negotiated = try {
+            val getter = try {
+                SSLSocket::class.java.getMethod("getApplicationProtocol")
+            } catch (_: NoSuchMethodException) {
+                outer.javaClass.getMethod("getApplicationProtocol")
+            }
+            getter.invoke(outer) as? String
+        } catch (_: ReflectiveOperationException) {
+            throw SSLPeerUnverifiedException("Relay ALPN is unavailable")
+        } catch (_: RuntimeException) {
+            throw SSLPeerUnverifiedException("Relay ALPN is unavailable")
+        }
+        if (negotiated != HTTP_1_1_ALPN) {
+            throw SSLPeerUnverifiedException("Relay ALPN mismatch")
         }
     }
 
@@ -392,6 +605,23 @@ internal class TunnelBackedSocket(
     }
 
     private companion object {
+        private val abortThreadCounter = AtomicInteger(1)
+        val CONNECT_DEADLINE_EXECUTOR = ScheduledThreadPoolExecutor(1) { task ->
+            Thread(task, "ws024-tunnel-deadline").apply { isDaemon = true }
+        }.apply {
+            removeOnCancelPolicy = true
+        }
+        val CONNECT_ABORT_EXECUTOR = ThreadPoolExecutor(
+            2,
+            8,
+            30L,
+            TimeUnit.SECONDS,
+            LinkedBlockingQueue(256),
+            { task ->
+                Thread(task, "ws024-tunnel-abort-${abortThreadCounter.getAndIncrement()}").apply { isDaemon = true }
+            },
+        ).apply { allowCoreThreadTimeOut(true) }
+        const val MAX_RELAY_ADDRESS_ATTEMPTS = 4
         const val HTTPS_PORT = 443
         const val TLS_1_2 = "TLSv1.2"
         const val TLS_1_3 = "TLSv1.3"

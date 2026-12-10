@@ -22,7 +22,7 @@ object PortalRegionResolver {
         if (value.length > MAX_FIELD_LENGTH) return null
         // IGN names such as Araba/Álava are synonyms, not two alternative regions.
         val parts = value.split('/')
-        return parts.map { part -> part.aliasCandidates().firstNotNullOfOrNull(REGION_ALIASES::get) }
+        return parts.mapNotNull { part -> part.aliasCandidates().firstNotNullOfOrNull(REGION_ALIASES::get) }
             .distinct().singleOrNull()
     }
 

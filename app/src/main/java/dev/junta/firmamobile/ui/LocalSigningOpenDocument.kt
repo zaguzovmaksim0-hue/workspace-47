@@ -6,12 +6,14 @@ import android.content.Intent
 import android.database.Cursor
 import android.net.Uri
 import android.os.OperationCanceledException
+import android.os.ParcelFileDescriptor
 import android.provider.DocumentsContract
 import android.provider.OpenableColumns
 import androidx.activity.result.contract.ActivityResultContracts
 import dev.junta.firmamobile.signing.LocalFileSigningController
 import dev.junta.firmamobile.signing.LocalFileSigningState
 import dev.junta.firmamobile.signing.LocalSigningDestination
+import java.io.OutputStream
 import kotlinx.coroutines.CancellationException
 
 private const val DESTINATION_NAME_MAX_CHARS = 165
@@ -29,10 +31,11 @@ internal object LocalSigningOpenDocument : ActivityResultContracts.OpenDocument(
 }
 
 internal fun localSigningName(context: Context, uri: Uri, fallback: String): String = runCatching {
-    require(uri.scheme == "content")
+    require(uri.scheme == ContentResolver.SCHEME_CONTENT)
     context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
-        if (!cursor.moveToFirst()) return@use null
-        sanitizeDestinationName(cursor.getString(0))
+        val index = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+        if (index < 0 || !cursor.moveToFirst()) return@use null
+        sanitizeDestinationName(cursor.getString(index))
     }
 }.getOrNull() ?: sanitizeDestinationName(fallback) ?: "unnamed"
 
@@ -138,6 +141,56 @@ internal fun loadLocalSigningFile(
     }
 }
 
+internal data class LocalSigningOutput(val stream: OutputStream, val discardable: Boolean)
+
+/**
+ * Matches [dev.junta.firmamobile.ui.history.SafJournalExportDestination]: known provider metadata must
+ * not contradict emptiness, and the append-only ("wa") handle must positively prove `statSize == 0L`.
+ * Providers that reject append or report an unknown descriptor size fail closed without truncating
+ * existing bytes, and [saveLocalSigningFile] keeps the signature retryable (`retryOnFailure = true`).
+ */
+internal fun openEmptyLocalSigningOutput(
+    context: Context,
+    uri: Uri,
+    sourceUri: Uri,
+    descriptorSize: (ParcelFileDescriptor) -> Long = { it.statSize },
+): LocalSigningOutput {
+    require(uri.scheme == ContentResolver.SCHEME_CONTENT && !uri.authority.isNullOrBlank() && uri != sourceUri)
+    val resolver = context.contentResolver
+    val declaredSize = queryDocumentSize(resolver, uri)
+    require(declaredSize == null || declaredSize == 0L)
+    // Open append-only ("wa") so an existing non-empty file is never silently truncated.
+    val descriptor = checkNotNull(resolver.openFileDescriptor(uri, "wa"))
+    var transferred = false
+    val stream = try {
+        require(descriptorSize(descriptor) == 0L)
+        ParcelFileDescriptor.AutoCloseOutputStream(descriptor).also { transferred = true }
+    } finally {
+        if (!transferred) descriptor.close()
+    }
+    return LocalSigningOutput(stream = stream, discardable = DocumentsContract.isDocumentUri(context, uri))
+}
+
+private fun queryDocumentSize(resolver: ContentResolver, uri: Uri): Long? = runCatching {
+    resolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { cursor ->
+        val index = cursor.getColumnIndex(OpenableColumns.SIZE)
+        val hasRow = index >= 0 && cursor.moveToFirst()
+        val isInteger = hasRow && !cursor.isNull(index) &&
+            cursor.getType(index) == Cursor.FIELD_TYPE_INTEGER
+        if (isInteger) {
+            cursor.getLong(index).takeIf { it >= 0L }
+        } else {
+            null
+        }
+    }
+}.getOrElse { error ->
+    when (error) {
+        is SecurityException, is CancellationException, is OperationCanceledException -> throw error
+        is RuntimeException -> null
+        else -> throw error
+    }
+}
+
 internal fun saveLocalSigningFile(
     controller: LocalFileSigningController,
     token: Long,
@@ -157,15 +210,8 @@ internal fun saveLocalSigningFile(
         retryOnFailure = true,
         destination = { LocalSigningDestination(uri.toString(), localSigningName(context, uri, suggestedName)) },
     ) {
-        require(uri.scheme == "content" && uri != sourceUri)
-        val size = runCatching {
-            resolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use {
-                if (it.moveToFirst() && !it.isNull(0)) it.getLong(0) else null
-            }
-        }.getOrNull()
-        require(size == null || size == 0L)
-        val stream = checkNotNull(resolver.openOutputStream(uri, "wt"))
-        discardable = size == 0L && DocumentsContract.isDocumentUri(context, uri)
-        stream
+        val output = openEmptyLocalSigningOutput(context, uri, sourceUri)
+        discardable = output.discardable
+        output.stream
     }
 }

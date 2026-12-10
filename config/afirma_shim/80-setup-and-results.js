@@ -41,7 +41,7 @@
   }
 
   function receiveMiniAppletResult(event) {
-    if (!functionalSigningEnabled || !event || typeof event.data !== "string") {
+    if (!event || typeof event.data !== "string") {
       return;
     }
     let result;
@@ -52,6 +52,13 @@
     }
     if (!result || typeof result.requestId !== "string" ||
         !canonicalUuidPattern.test(result.requestId)) {
+      return;
+    }
+    if (euskadiClientAuthPostEnabled && result.type === "EUSKADI_CLIENT_AUTH_POST_SETTLED") {
+      handleEuskadiClientAuthPostSettlement(result);
+      return;
+    }
+    if (!functionalSigningEnabled) {
       return;
     }
     if (result.type === "MINIAPPLET_BATCH_RESULT") {
@@ -97,7 +104,7 @@
     rejectDirectCall(errorCallback, errorCode);
   }
 
-  if (functionalSigningEnabled && bridge) {
+  if ((functionalSigningEnabled || euskadiClientAuthPostEnabled) && bridge) {
     bridge.onmessage = receiveMiniAppletResult;
   }
 

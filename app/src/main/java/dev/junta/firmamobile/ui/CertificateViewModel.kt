@@ -22,6 +22,7 @@ import dev.junta.firmamobile.certificate.StoredCertificateReference
 import java.time.Clock
 import java.time.Duration
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineStart
@@ -35,6 +36,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 class CertificateViewModel(
     private val gateway: CertificateGateway,
@@ -53,10 +56,15 @@ class CertificateViewModel(
     val savedCertificates: StateFlow<SavedCertificatesUiState> = mutableSaved.asStateFlow()
 
     // Refreshes run on the ViewModel main dispatcher; only the latest request may publish.
+    private val savedCatalogMutex = Mutex()
+    private val durableSelectionMutex = Mutex()
     private var savedRefreshRevision = 0L
+    private var stateGeneration = 0L
     private var operationJob: Job? = null
     private var revocationJob: Job? = null
     private var restoreSuppressed = false
+    private var inFlightSelectionReference: StoredCertificateReference? = null
+    private var pendingSelectionReconciliation = false
     private var pendingChoice: PendingChoice? = null
     private var choiceExpiryJob: Job? = null
 
@@ -69,10 +77,8 @@ class CertificateViewModel(
 
     /** Verified revocation before the stored selection changes. An unverified saved unlock could otherwise
      * restore without a password once the same file is chosen again, so the change is refused instead. */
-    private suspend fun revokeCacheBeforeSelectionChange(): Boolean {
-        revocationJob?.join()
-        return withContext(ioDispatcher) { runCatching { unlockCache.clearAndReport() }.getOrDefault(false) }
-    }
+    private suspend fun revokeCacheBeforeSelectionChange(): Boolean =
+        withContext(ioDispatcher) { runCatching { unlockCache.clearAndReport() }.getOrDefault(false) }
 
     init {
         require(!unlockDuration.isNegative && !unlockDuration.isZero)
@@ -93,38 +99,58 @@ class CertificateViewModel(
     fun switchToSavedCertificate(entry: StoredCertificateEntry) =
         changeSelection(entry.takeIf { it.signingKey != null }) { gateway.activate(entry) }
 
+    @Suppress("CyclomaticComplexMethod")
     private fun changeSelection(
         key: StoredCertificateEntry? = null,
         change: suspend () -> CertificateSelectionResult,
     ) {
-        cancelCurrentOperation()
+        val interruptedSelection =
+            mutableState.value is CertificateUiState.LoadingReference || pendingSelectionReconciliation
+        val generation = cancelCurrentOperation()
         restoreSuppressed = true
         unlockCache.invalidate()
         session.forget()
-        val previous = mutableState.value.referenceOrNull()
+        val previous = mutableState.value.referenceOrNull() ?: inFlightSelectionReference
+        inFlightSelectionReference = previous
+        pendingSelectionReconciliation = interruptedSelection
         mutableState.value = CertificateUiState.LoadingReference
         operationJob = viewModelScope.launch {
-            mutableState.value = try {
-                if (!revokeCacheBeforeSelectionChange()) {
-                    previous.keptAfterRefusedChange()
-                } else if (key != null) {
-                    if (gateway.activateKey(key)) CertificateUiState.NoCertificate()
-                    else previous.keptAfterRefusedChange()
-                } else when (val result = change()) {
-                    is CertificateSelectionResult.Success -> result.reference.toLockedState()
-                    is CertificateSelectionResult.Failure -> {
-                        val error = result.code.toUiError()
-                        previous?.toLockedState(error)
-                            ?: CertificateUiState.NoCertificate(error)
-                    }
+            revocationJob?.join()
+            val nextState = durableSelectionMutex.withLock {
+                currentCoroutineContext().ensureActive()
+                val authoritativePrevious = if (interruptedSelection || pendingSelectionReconciliation) {
+                    runCatching { gateway.currentReference() }.getOrElse { previous }
+                } else {
+                    previous
                 }
-            } catch (cancellation: CancellationException) {
-                throw cancellation
-            } catch (_: Exception) {
-                previous?.toLockedState(CertificateUiError.STORAGE_FAILURE)
-                    ?: CertificateUiState.NoCertificate(CertificateUiError.STORAGE_FAILURE)
+                try {
+                    if (!revokeCacheBeforeSelectionChange()) {
+                        authoritativePrevious.keptAfterRefusedChange()
+                    } else if (key != null) {
+                        if (gateway.activateKey(key)) CertificateUiState.NoCertificate()
+                        else authoritativePrevious.keptAfterRefusedChange()
+                    } else when (val result = change()) {
+                        is CertificateSelectionResult.Success -> result.reference.toLockedState()
+                        is CertificateSelectionResult.Failure -> {
+                            val error = result.code.toUiError()
+                            authoritativePrevious?.toLockedState(error)
+                                ?: CertificateUiState.NoCertificate(error)
+                        }
+                    }
+                } catch (cancellation: CancellationException) {
+                    throw cancellation
+                } catch (_: Exception) {
+                    authoritativePrevious?.toLockedState(CertificateUiError.STORAGE_FAILURE)
+                        ?: CertificateUiState.NoCertificate(CertificateUiError.STORAGE_FAILURE)
+                }
             }
-            refreshSavedCertificates()
+            currentCoroutineContext().ensureActive()
+            if (stateGeneration == generation) {
+                inFlightSelectionReference = null
+                pendingSelectionReconciliation = false
+                mutableState.value = nextState
+                refreshSavedCertificates()
+            }
         }
     }
 
@@ -137,24 +163,32 @@ class CertificateViewModel(
 
     fun removeSavedCertificate(entry: StoredCertificateEntry) = changeSavedCertificates {
         if (entry.signingKey != null && gateway.currentKeyEntry() == entry) {
-            forgetSelection { gateway.forget(entry) }
+            val outcome = CompletableDeferred<CertificateUiError?>()
+            val forgetJob = forgetSelection(refreshCatalog = false, outcome = outcome) { gateway.forget(entry) }
+            forgetJob.join()
+            if (forgetJob.isCancelled) throw CancellationException("Active key removal superseded")
+            outcome.await()
+        } else if (gateway.savedCertificateSnapshot().savedEntries.none { it.id == entry.id }) {
+            null
         } else {
             gateway.removeInactive(entry)
+            null
         }
-        null
     }
 
     // Inactive edits leave signing alone; removing the selected key uses forgetSelection and revokes its unlock.
     private fun changeSavedCertificates(change: suspend () -> CertificateUiError?) {
         viewModelScope.launch {
-            val error = try {
-                change()
-            } catch (cancellation: CancellationException) {
-                throw cancellation
-            } catch (_: Exception) {
-                CertificateUiError.STORAGE_FAILURE
+            savedCatalogMutex.withLock {
+                val error = try {
+                    change()
+                } catch (cancellation: CancellationException) {
+                    throw cancellation
+                } catch (_: Exception) {
+                    CertificateUiError.STORAGE_FAILURE
+                }
+                refreshSavedCertificates(error)
             }
-            refreshSavedCertificates(error)
         }
     }
 
@@ -317,14 +351,18 @@ class CertificateViewModel(
     }
 
     fun lock() {
-        cancelCurrentOperation()
+        val generation = cancelCurrentOperation()
         restoreSuppressed = true
         session.lock()
         unlockCache.invalidate()
         val current = mutableState.value
-        val reference = current.referenceOrNull()
+        val needsReconciliation = current is CertificateUiState.LoadingReference || pendingSelectionReconciliation
+        val reference = current.referenceOrNull() ?: inFlightSelectionReference
+        inFlightSelectionReference = null
+        pendingSelectionReconciliation = needsReconciliation
         if (reference != null) {
-            mutableState.value = reference.toLockedState(current.summaryOrNull()).copy(revocationPending = true)
+            val summary = current.summaryOrNull() ?: reference.summary
+            mutableState.value = reference.toLockedState(summary).copy(revocationPending = true)
         }
         val previous = revocationJob
         val job = viewModelScope.launch(start = CoroutineStart.LAZY) {
@@ -332,10 +370,27 @@ class CertificateViewModel(
             val revoked = withContext(NonCancellable + ioDispatcher) {
                 runCatching { unlockCache.clearAndReport() }.getOrDefault(false)
             }
-            val latest = mutableState.value as? CertificateUiState.Locked
-            if (revocationJob === currentCoroutineContext()[Job] && latest != null && latest.reference == reference) {
-                mutableState.value = latest.copy(revocationPending = false,
-                    error = if (revoked) null else CertificateUiError.STORAGE_FAILURE)
+            val authoritative = if (needsReconciliation && stateGeneration == generation) {
+                durableSelectionMutex.withLock {
+                    withContext(NonCancellable) {
+                        runCatching { gateway.currentReference() }.getOrElse { reference }
+                    }
+                }
+            } else {
+                reference
+            }
+            if (revocationJob === currentCoroutineContext()[Job] && stateGeneration == generation) {
+                val error = if (revoked) null else CertificateUiError.STORAGE_FAILURE
+                val latest = mutableState.value
+                if (needsReconciliation) {
+                    pendingSelectionReconciliation = false
+                    mutableState.value = authoritative?.toLockedState(authoritative.summary)
+                        ?.copy(revocationPending = false, error = error)
+                        ?: CertificateUiState.NoCertificate(error)
+                    refreshSavedCertificates()
+                } else if (latest is CertificateUiState.Locked && latest.reference == reference) {
+                    mutableState.value = latest.copy(revocationPending = false, error = error)
+                }
             }
         }
         revocationJob = job
@@ -392,31 +447,62 @@ class CertificateViewModel(
         restoreFromCache(reference)
     }
 
-    fun forget() = forgetSelection { gateway.forget() }
+    fun forget() {
+        forgetSelection { gateway.forget() }
+    }
 
-    private fun forgetSelection(remove: suspend () -> Unit) {
-        cancelCurrentOperation()
+    private fun forgetSelection(
+        refreshCatalog: Boolean = true,
+        outcome: CompletableDeferred<CertificateUiError?>? = null,
+        remove: suspend () -> Unit,
+    ): Job {
+        val interruptedSelection =
+            mutableState.value is CertificateUiState.LoadingReference || pendingSelectionReconciliation
+        val generation = cancelCurrentOperation()
         restoreSuppressed = true
         unlockCache.invalidate()
         session.forget()
-        val previous = mutableState.value.referenceOrNull()
+        val previous = mutableState.value.referenceOrNull() ?: inFlightSelectionReference
+        inFlightSelectionReference = previous
+        pendingSelectionReconciliation = interruptedSelection
         mutableState.value = CertificateUiState.LoadingReference
-        operationJob = viewModelScope.launch {
-            mutableState.value = try {
-                if (revokeCacheBeforeSelectionChange()) {
-                    remove()
-                    CertificateUiState.NoCertificate()
+        val job = viewModelScope.launch {
+            var removeError: CertificateUiError? = null
+            revocationJob?.join()
+            val nextState = durableSelectionMutex.withLock {
+                currentCoroutineContext().ensureActive()
+                val authoritativePrevious = if (interruptedSelection || pendingSelectionReconciliation) {
+                    runCatching { gateway.currentReference() }.getOrElse { previous }
                 } else {
-                    previous.keptAfterRefusedChange()
+                    previous
                 }
-            } catch (cancellation: CancellationException) {
-                throw cancellation
-            } catch (_: Exception) {
-                previous?.toLockedState(CertificateUiError.STORAGE_FAILURE)
-                    ?: CertificateUiState.NoCertificate(CertificateUiError.STORAGE_FAILURE)
+                try {
+                    if (revokeCacheBeforeSelectionChange()) {
+                        remove()
+                        CertificateUiState.NoCertificate()
+                    } else {
+                        removeError = CertificateUiError.STORAGE_FAILURE
+                        authoritativePrevious.keptAfterRefusedChange()
+                    }
+                } catch (cancellation: CancellationException) {
+                    throw cancellation
+                } catch (_: Exception) {
+                    removeError = CertificateUiError.STORAGE_FAILURE
+                    authoritativePrevious?.toLockedState(CertificateUiError.STORAGE_FAILURE)
+                        ?: CertificateUiState.NoCertificate(CertificateUiError.STORAGE_FAILURE)
+                }
             }
-            refreshSavedCertificates()
+            currentCoroutineContext().ensureActive()
+            if (stateGeneration == generation) {
+                inFlightSelectionReference = null
+                pendingSelectionReconciliation = false
+                mutableState.value = nextState
+                outcome?.complete(removeError)
+                if (refreshCatalog) refreshSavedCertificates()
+            }
         }
+        operationJob = job
+        return job
     }
 
     private suspend fun loadReferenceAndRestore(): CertificateUiState = try {
@@ -536,10 +622,11 @@ class CertificateViewModel(
         }
     }
 
-    private fun cancelCurrentOperation() {
+    private fun cancelCurrentOperation(): Long {
         operationJob?.cancel()
         operationJob = null
         dropPendingChoice()
+        return ++stateGeneration
     }
 
     private fun cancelUnlockOperation() {
@@ -550,6 +637,7 @@ class CertificateViewModel(
 
     override fun onCleared() {
         cancelCurrentOperation()
+        inFlightSelectionReference = null
         session.lock()
         super.onCleared()
     }

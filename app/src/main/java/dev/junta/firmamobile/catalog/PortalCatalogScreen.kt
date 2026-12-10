@@ -465,11 +465,13 @@ private fun CatalogUserMessageEffect(
 ) {
     val openFailureMessage = stringResource(R.string.catalog_open_failed)
     val locationDetectedMessage = stringResource(R.string.catalog_location_detected)
+    val preferencesSaveFailedMessage = stringResource(R.string.catalog_preferences_save_failed)
 
     LaunchedEffect(userMessage) {
         val message = when (userMessage) {
             CatalogUserMessage.OPEN_FAILED -> openFailureMessage
             CatalogUserMessage.LOCATION_DETECTED -> locationDetectedMessage
+            CatalogUserMessage.PREFERENCES_SAVE_FAILED -> preferencesSaveFailedMessage
             null -> null
         }
         if (message != null) {

@@ -17,8 +17,19 @@ class NativePdfSignerAlgorithmsTest {
     @Test
     fun allEightValidPairs() {
         for ((digest, signature, expected) in cases) {
-            assertEquals("$digest / $rsa", expected, NativePdfSignerAlgorithms.fromOids(digest, rsa))
-            assertEquals("$digest / $signature", expected, NativePdfSignerAlgorithms.fromOids(digest, signature))
+            if (expected == SigningAlgorithm.SHA1_WITH_RSA) {
+                assertNull("$digest / $rsa default", NativePdfSignerAlgorithms.fromOids(digest, rsa))
+                assertNull("$digest / $signature default", NativePdfSignerAlgorithms.fromOids(digest, signature))
+                assertEquals("$digest / $rsa", expected, NativePdfSignerAlgorithms.fromOids(digest, rsa, true))
+                assertEquals(
+                    "$digest / $signature",
+                    expected,
+                    NativePdfSignerAlgorithms.fromOids(digest, signature, true),
+                )
+            } else {
+                assertEquals("$digest / $rsa", expected, NativePdfSignerAlgorithms.fromOids(digest, rsa))
+                assertEquals("$digest / $signature", expected, NativePdfSignerAlgorithms.fromOids(digest, signature))
+            }
         }
     }
 

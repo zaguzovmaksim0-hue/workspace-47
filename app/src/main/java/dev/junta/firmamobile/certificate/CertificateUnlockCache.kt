@@ -313,10 +313,12 @@ class EncryptedCertificateUnlockCache internal constructor(
                 referenceDigest = referenceDigest,
             )
             val cipher = synchronized(persistenceLock) {
-                if (invalidationGeneration.get() != storeGeneration) return false
-                Cipher.getInstance(TRANSFORMATION).apply { init(Cipher.ENCRYPT_MODE, keyProvider.getOrCreate()) }
+                initEncryptCipher(keyProvider, storage) { invalidationGeneration.get() == storeGeneration }
+            } ?: return false
+            if (!keyProvider.authenticateCipher(cipher)) {
+                clearIfCurrent(storeGeneration)
+                return false
             }
-            if (!keyProvider.authenticateCipher(cipher)) return false
             kotlinx.coroutines.currentCoroutineContext().ensureActive()
             synchronized(persistenceLock) {
                 if (invalidationGeneration.get() != storeGeneration) return false
@@ -350,6 +352,7 @@ class EncryptedCertificateUnlockCache internal constructor(
                 published
             }
         } catch (cancellation: CancellationException) {
+            clearIfCurrent(storeGeneration)
             throw cancellation
         } catch (_: Exception) {
             clearIfCurrent(storeGeneration)
@@ -515,8 +518,8 @@ class EncryptedCertificateUnlockCache internal constructor(
             lease: CertificateUnlockLease,
         ): CertificateRestoreResult {
             val key = restoreDependency { keyProvider.getExisting() }
-                ?: return unavailable(RestoreFailure.ReauthenticationRequired)
-            val cipher = Cipher.getInstance(TRANSFORMATION)
+                ?: return rejectAndClear(RestoreFailure.ReauthenticationRequired)
+            val cipher = Cipher.getInstance(AES_GCM_TRANSFORMATION)
             cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(GCM_TAG_BITS, parsed.iv))
             val outcome = if (keyProvider is TypedCertificateUnlockKeyProvider) {
                 restoreDependency { keyProvider.authenticateCipherOutcome(cipher) }
@@ -588,7 +591,6 @@ class EncryptedCertificateUnlockCache internal constructor(
             'U'.code.toByte(), 'C'.code.toByte(), '0'.code.toByte(), '0'.code.toByte(),
             '2'.code.toByte())
         val MAX_RETENTION: Duration = Duration.ofHours(24)
-        const val TRANSFORMATION = "AES/GCM/NoPadding"
         const val SHA_256 = "SHA-256"
         const val DIGEST_BYTES = 32
         const val GCM_IV_BYTES = 12
@@ -738,6 +740,48 @@ class EncryptedCertificateUnlockCache internal constructor(
             } finally {
                 if (decoded.hasArray()) decoded.array().fill('\u0000')
             }
+        }
+    }
+}
+
+private const val AES_GCM_TRANSFORMATION = "AES/GCM/NoPadding"
+
+private fun initEncryptCipher(
+    keyProvider: CertificateUnlockKeyProvider,
+    storage: CertificateUnlockRecordStorage,
+    isCurrent: () -> Boolean,
+): Cipher? = if (!isCurrent()) {
+    null
+} else {
+    try {
+        Cipher.getInstance(AES_GCM_TRANSFORMATION).apply {
+            init(Cipher.ENCRYPT_MODE, keyProvider.getOrCreate())
+        }
+    } catch (failure: GeneralSecurityException) {
+        retryEncryptCipherAfterInvalidation(failure, keyProvider, storage, isCurrent)
+    } catch (failure: ProviderException) {
+        retryEncryptCipherAfterInvalidation(failure, keyProvider, storage, isCurrent)
+    }
+}
+
+private fun retryEncryptCipherAfterInvalidation(
+    failure: Exception,
+    keyProvider: CertificateUnlockKeyProvider,
+    storage: CertificateUnlockRecordStorage,
+    isCurrent: () -> Boolean,
+): Cipher? {
+    if (CertificateUnlockOutcome.fromException(failure) != CertificateUnlockOutcome.KeyInvalidated) {
+        throw failure
+    }
+    if (!isCurrent()) return null
+    val revoked = keyProvider.revoke()
+    runCatching { storage.clear() }
+    if (!revoked) throw failure
+    return if (!isCurrent()) {
+        null
+    } else {
+        Cipher.getInstance(AES_GCM_TRANSFORMATION).apply {
+            init(Cipher.ENCRYPT_MODE, keyProvider.getOrCreate())
         }
     }
 }

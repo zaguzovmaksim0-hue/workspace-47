@@ -144,9 +144,14 @@ private fun schemeLessAuthority(value: String): String =
     value.substringBefore('/').substringBefore('?').substringBefore('#')
 
 private fun isDomainLikeAuthority(authority: String): Boolean {
-    val host = authority.substringBefore(':')
-    return authority.none(Char::isWhitespace) &&
-        '.' in host.removeSuffix(".") && domainLikeQuery.matches(host)
+    val host = authority.substringBefore(':').removeSuffix(".")
+    if (authority.any(Char::isWhitespace) || '.' !in host || !domainLikeQuery.matches(host)) return false
+    val labels = host.split('.')
+    val tld = labels.last()
+    return labels.none(String::isEmpty) &&
+        tld.length >= 2 &&
+        tld.any(Char::isLetter) &&
+        !labels.all { it.length == 1 }
 }
 
 private fun isCatalogAddressQuery(value: String): Boolean =

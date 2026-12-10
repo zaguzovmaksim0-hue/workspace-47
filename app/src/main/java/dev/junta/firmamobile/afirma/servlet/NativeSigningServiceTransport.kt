@@ -1,21 +1,18 @@
 package dev.junta.firmamobile.afirma.servlet
 
 import dev.junta.firmamobile.certificate.BoundedClearingAccumulator
-import dev.junta.firmamobile.network.PublicIpAddressPolicy
+import dev.junta.firmamobile.network.BoundedPublicDns
 import dev.junta.firmamobile.network.chainCompletingSslContext
 import dev.junta.firmamobile.network.chainCompletingTrustManager
 import java.io.IOException
-import java.net.InetAddress
 import java.net.Proxy
 import java.net.URI
-import java.net.UnknownHostException
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.suspendCancellableCoroutine
 import okhttp3.Authenticator
 import okhttp3.Call
 import okhttp3.Callback
-import okhttp3.ConnectionPool
 import okhttp3.CookieJar
 import okhttp3.Dns
 import okhttp3.FormBody
@@ -33,11 +30,7 @@ internal fun interface NativeSigningServiceTransport {
 }
 
 internal class NativeHttpsSigningService(
-    private val dns: Dns = Dns { hostname ->
-        val addresses = InetAddress.getAllByName(hostname).toList()
-        if (addresses.isEmpty() || addresses.any { !PublicIpAddressPolicy.isPublicRoutable(it) }) throw UnknownHostException("Non-public signing service")
-        addresses
-    },
+    private val dns: Dns = BoundedPublicDns.publicDns("Non-public signing service"),
     private val clientBuilder: () -> OkHttpClient.Builder = {
         OkHttpClient.Builder()
             .sslSocketFactory(chainCompletingSslContext.socketFactory, chainCompletingTrustManager)
@@ -63,37 +56,44 @@ internal class NativeHttpsSigningService(
         }
         val request = Request.Builder().url(AfirmaEndpointPolicy.canonical(endpoint)).post(body).build()
         require(request.url.queryParameterNames.none { name -> form.keys.any { it.equals(name, true) } })
-        val client = clientBuilder().proxy(Proxy.NO_PROXY).dns(dns).cookieJar(CookieJar.NO_COOKIES)
+        val client = clientBuilder().dispatcher(BoundedPublicDns.NATIVE_SIGNING_LANE.dispatcher)
+            .proxy(Proxy.NO_PROXY).dns(dns).cookieJar(CookieJar.NO_COOKIES)
             .authenticator(Authenticator.NONE).proxyAuthenticator(Authenticator.NONE)
             .followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false)
             .connectTimeout(15, TimeUnit.SECONDS).readTimeout(45, TimeUnit.SECONDS)
             .writeTimeout(30, TimeUnit.SECONDS).callTimeout(60, TimeUnit.SECONDS)
-            .connectionPool(ConnectionPool(0, 1, TimeUnit.MILLISECONDS)).build()
+            .connectionPool(BoundedPublicDns.SHARED_EPHEMERAL_CONNECTION_POOL).build()
         val call = client.newCall(request)
         return suspendCancellableCoroutine { continuation ->
-            continuation.invokeOnCancellation { call.cancel() }
-            fun releaseClient() { client.connectionPool.evictAll(); client.dispatcher.executorService.shutdown() }
-            call.enqueue(object : Callback {
-                override fun onFailure(call: Call, e: IOException) {
-                    releaseClient()
-                    if (continuation.isActive) continuation.resumeWith(Result.failure(NativeServiceException(sent.get())))
-                }
-                override fun onResponse(call: Call, response: Response) {
-                    var result: AfirmaRetrievedBytes? = null
-                    var failure: Exception? = null
-                    try {
-                        response.use {
-                            if (it.code != 200) throw NativeServiceException(sent.get(), it.code)
-                            result = readResponse(it.body, maxResponse, sent.get())
+            val prepared = BoundedPublicDns.NATIVE_SIGNING_LANE.prepare(
+                call = call,
+                deadlineMillis = TimeUnit.SECONDS.toMillis(60),
+                callback = object : Callback {
+                    override fun onFailure(call: Call, e: IOException) {
+                        if (continuation.isActive) {
+                            continuation.resumeWith(Result.failure(NativeServiceException(sent.get())))
                         }
-                    } catch (e: Exception) { failure = e }
-                    finally { releaseClient() }
-                    val owned = result
-                    if (owned != null) {
-                        continuation.resume(owned, onCancellation = { _, value, _ -> value.close() })
-                    } else if (continuation.isActive) continuation.resumeWith(Result.failure(failure ?: NativeServiceException(sent.get())))
-                }
-            })
+                    }
+                    override fun onResponse(call: Call, response: Response) {
+                        var result: AfirmaRetrievedBytes? = null
+                        var failure: Exception? = null
+                        try {
+                            response.use {
+                                if (it.code != 200) throw NativeServiceException(sent.get(), it.code)
+                                result = readResponse(it.body, maxResponse, sent.get())
+                            }
+                        } catch (e: Exception) { failure = e }
+                        val owned = result
+                        if (owned != null) {
+                            continuation.resume(owned, onCancellation = { _, value, _ -> value.close() })
+                        } else if (continuation.isActive) {
+                            continuation.resumeWith(Result.failure(failure ?: NativeServiceException(sent.get())))
+                        }
+                    }
+                },
+            )
+            continuation.invokeOnCancellation { prepared.abandon() }
+            prepared.start()
         }
     }
 

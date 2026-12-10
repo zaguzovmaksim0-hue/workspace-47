@@ -47,6 +47,7 @@ internal object XsigProfileClassifier {
         if (references.size != 3 || references.any { !hasAllowedUri(it) }) return@runCatching null
 
         val certificate = embeddedCertificate(signature) ?: return@runCatching null
+        if (!isValidSignerLeafCertificate(certificate)) return@runCatching null
         val algorithm = signatureAlgorithm(signedInfo) ?: return@runCatching null
         if (!algorithm.acceptsCertificate(certificate)) return@runCatching null
         val certificateV2 = hasCertificateV2(signature)
@@ -206,7 +207,6 @@ internal object XsigProfileClassifier {
             .singleOrNull { it.namespaceURI == NativeSigningXml.DS && it.localName == "SignatureMethod" }
             ?: return null
         return when (method.getAttribute("Algorithm")) {
-            "http://www.w3.org/2000/09/xmldsig#rsa-sha1" -> SigningAlgorithm.SHA1_WITH_RSA
             "http://www.w3.org/2001/04/xmldsig-more#rsa-sha256" -> SigningAlgorithm.SHA256_WITH_RSA
             "http://www.w3.org/2001/04/xmldsig-more#rsa-sha384" -> SigningAlgorithm.SHA384_WITH_RSA
             "http://www.w3.org/2001/04/xmldsig-more#rsa-sha512" -> SigningAlgorithm.SHA512_WITH_RSA
