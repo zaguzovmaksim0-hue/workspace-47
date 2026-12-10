@@ -13,7 +13,7 @@
     <string name="verification_journal_kind_verify">Verificació CMS/PDF/XML local</string>
     <string name="verification_journal_completed">Completada (només integritat local)</string>
     <string name="verification_journal_cancelled">Cancel·lada</string>
-    <string name="verification_journal_failed">Fallida</string>
+    <string name="verification_journal_failed">Fallada</string>
     <string name="verification_journal_row">Núm. %1$d · %2$s · %3$s · %4$s</string>
     <string name="verification_journal_choosing">Tria una destinació JSON o cancel·la.</string>
     <string name="verification_journal_writing">S’està exportant el diari…</string>
@@ -23,7 +23,7 @@
     <string name="verification_journal_filter_all">Totes</string>
     <string name="verification_journal_filter_completed">Completades</string>
     <string name="verification_journal_filter_cancelled">Cancel·lades</string>
-    <string name="verification_journal_filter_failed">Fallides</string>
+    <string name="verification_journal_filter_failed">Fallades</string>
     <string name="verification_journal_count">%1$d de %2$d comprovacions</string>
     <string name="verification_journal_filter_empty">No hi ha comprovacions amb aquest resultat.</string>
     <string name="verification_journal_show_all">Mostra-les totes</string>

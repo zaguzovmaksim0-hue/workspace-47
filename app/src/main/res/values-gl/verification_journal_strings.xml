@@ -26,7 +26,7 @@
     <string name="verification_journal_filter_failed">Fallidas</string>
     <string name="verification_journal_count">%1$d de %2$d comprobacións</string>
     <string name="verification_journal_filter_empty">Non hai comprobacións con este resultado.</string>
-    <string name="verification_journal_show_all">Mostrar todas</string>
+    <string name="verification_journal_show_all">Amosar todas</string>
     <string name="verification_journal_clear_warning">Queres borrar todas as comprobacións do diario desta sesión? As copias xa exportadas manteranse.</string>
     <string name="verification_journal_clear_confirm">Confirmar o borrado</string>
     <string name="verification_journal_clear_cancel">Cancelar</string>

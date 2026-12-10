@@ -6,12 +6,14 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.graphics.Bitmap
 import android.net.http.SslError
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.Message
 import android.text.InputType
 import android.view.KeyEvent
 import android.view.View
+import android.view.Window
 import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
 import android.webkit.ClientCertRequest
@@ -152,10 +154,13 @@ internal class HttpAuthWebViewClient(
             user.text.clear(); secret.text.clear()
             controller.cancel(prompt.token)
         }
-        window.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        hardenDialogWindow(window.window)
         window.show()
-        window.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-        window.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+        hardenDialogWindow(window.window)
+        window.window?.decorView?.filterTouchesWhenObscured = true
+        val confirmButton = window.getButton(AlertDialog.BUTTON_POSITIVE)
+        confirmButton.filterTouchesWhenObscured = true
+        confirmButton.setOnClickListener {
             if (window.window?.decorView?.hasWindowFocus() != true) return@setOnClickListener
             val userValue = user.text.toString(); val secretValue = secret.text.toString()
             if (!BrowserHttpAuthController.validCredentials(userValue, secretValue)) {
@@ -248,5 +253,17 @@ internal class HttpAuthWebViewClient(
             context = next
         }
         return null
+    }
+}
+
+private fun hardenDialogWindow(dialogWindow: Window?) {
+    if (dialogWindow == null) return
+    dialogWindow.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        try {
+            dialogWindow.setHideOverlayWindows(true)
+        } catch (_: SecurityException) {
+            // If overlay hiding is unavailable, filterTouchesWhenObscured still rejects obscured touches.
+        }
     }
 }
