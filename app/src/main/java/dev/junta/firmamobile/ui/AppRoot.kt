@@ -184,34 +184,12 @@ private const val HOME_HEADER_LARGE_FONT_SCALE = 1.5f
 
 /** Lowercase wordmark, the disclosure under it and the device status LED. */
 @Suppress("FunctionNaming") // Compose UI naming convention.
-@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 private fun HomeHeader(state: CertificateUiState, snapshot: CertificateClockSnapshot) {
     val appName = stringResource(R.string.app_name)
     val (statusRes, led) = homeStatus(state)
     val compact = LocalConfiguration.current.screenWidthDp <= HOME_HEADER_NARROW_WIDTH_DP ||
         LocalConfiguration.current.fontScale >= HOME_HEADER_LARGE_FONT_SCALE
-    val brand: @Composable (Modifier) -> Unit = { modifier ->
-        Column(modifier = modifier) {
-            Box(Modifier.testTag("jfm-brand-title").clearAndSetSemantics {
-                testTagsAsResourceId = true
-                text = AnnotatedString(appName)
-                heading()
-            }) {
-                Text(
-                    text = AnnotatedString(appName.lowercase(currentLocale())),
-                    modifier = Modifier.testTag("jfm-brand-rendered"),
-                    color = JuntaInk,
-                    style = MaterialTheme.typography.headlineSmall,
-                    fontSize = 21.sp, letterSpacing = (-0.4).sp,
-                )
-            }
-            Text(
-                text = AnnotatedString(stringResource(R.string.unofficial_disclosure)),
-                color = JuntaMutedInk, style = MaterialTheme.typography.bodySmall, fontSize = 12.sp,
-            )
-        }
-    }
     val status: @Composable (Modifier) -> Unit = { modifier ->
         Row(
             modifier = modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
@@ -228,12 +206,12 @@ private fun HomeHeader(state: CertificateUiState, snapshot: CertificateClockSnap
     }
     Column(modifier = Modifier.fillMaxWidth()) {
         if (compact) {
-            brand(Modifier.fillMaxWidth())
+            HomeBrand(appName, Modifier.fillMaxWidth())
             Spacer(modifier = Modifier.height(8.dp))
             status(Modifier.fillMaxWidth())
         } else {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                brand(Modifier.weight(1f))
+                HomeBrand(appName, Modifier.weight(1f))
                 Spacer(modifier = Modifier.width(12.dp))
                 status(Modifier)
             }
@@ -244,6 +222,30 @@ private fun HomeHeader(state: CertificateUiState, snapshot: CertificateClockSnap
                 CertificateValidityLabel(validity, Modifier.align(Alignment.End))
             }
         }
+    }
+}
+
+@OptIn(ExperimentalComposeUiApi::class)
+@Composable
+private fun HomeBrand(appName: String, modifier: Modifier) {
+    Column(modifier = modifier) {
+        Box(Modifier.testTag("jfm-brand-title").clearAndSetSemantics {
+            testTagsAsResourceId = true
+            text = AnnotatedString(appName)
+            heading()
+        }) {
+            Text(
+                text = AnnotatedString(appName.lowercase(currentLocale())),
+                modifier = Modifier.testTag("jfm-brand-rendered"),
+                color = JuntaInk,
+                style = MaterialTheme.typography.headlineSmall,
+                fontSize = 21.sp, letterSpacing = (-0.4).sp,
+            )
+        }
+        Text(
+            text = AnnotatedString(stringResource(R.string.unofficial_disclosure)),
+            color = JuntaMutedInk, style = MaterialTheme.typography.bodySmall, fontSize = 12.sp,
+        )
     }
 }
 
