@@ -66,10 +66,12 @@ internal object OfflineCmsAlgorithmPolicy {
         }
     }
 
+    /** Modern offline verification digest policy: SHA-256, SHA-384, or SHA-512 with absent/NULL parameters. */
+    fun isSupportedDigestIdentifier(identifier: AlgorithmIdentifier): Boolean =
+        digestName(identifier.getAlgorithm().getId()) != null && hasNullOrAbsentParameters(identifier)
+
     fun validateDigestIdentifier(identifier: AlgorithmIdentifier) {
-        if (digestName(identifier.getAlgorithm().getId()) == null ||
-            !hasNullOrAbsentParameters(identifier)
-        ) {
+        if (!isSupportedDigestIdentifier(identifier)) {
             throw OfflineCmsUnsupportedProfileException()
         }
     }

@@ -52,6 +52,11 @@ internal class CertificateSigningSnapshot(
     private val observer: SensitiveCertificateFingerprintObserver =
         SensitiveCertificateFingerprintObserver {},
 ) : Closeable {
+    init {
+        require(fingerprint.size == SHA_256_BYTES)
+        require(generation >= 0L)
+    }
+
     private var ownedFingerprint: ByteArray? = fingerprint
 
     @Synchronized
@@ -64,6 +69,10 @@ internal class CertificateSigningSnapshot(
         fingerprint.fill(0)
         observer.onCleared(fingerprint.all { it == 0.toByte() })
         ownedFingerprint = null
+    }
+
+    private companion object {
+        const val SHA_256_BYTES = 32
     }
 }
 

@@ -588,3 +588,375 @@ func TestPumpUsesEarlierAcceptedSessionDeadlineInsteadOfRestartingBudget(t *test
 	assertBlockingConnStopped(t, downstream)
 	assertBlockingConnStopped(t, upstream)
 }
+
+type fakePumpClock struct {
+	mu      sync.Mutex
+	now     time.Time
+	created chan *fakePumpTimer
+}
+
+func newFakePumpClock(start time.Time) *fakePumpClock {
+	return &fakePumpClock{
+		now:     start,
+		created: make(chan *fakePumpTimer, 4),
+	}
+}
+
+func (c *fakePumpClock) Now() time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.now
+}
+
+func (c *fakePumpClock) Advance(d time.Duration) {
+	c.mu.Lock()
+	c.now = c.now.Add(d)
+	c.mu.Unlock()
+}
+
+func (c *fakePumpClock) NewTimer(d time.Duration) pumpTimer {
+	t := &fakePumpTimer{
+		ch:     make(chan time.Time, 1),
+		resets: make(chan time.Duration, 8),
+	}
+	t.resets <- d
+	c.created <- t
+	return t
+}
+
+func (c *fakePumpClock) clock() pumpClock {
+	return pumpClock{now: c.Now, newTimer: c.NewTimer}
+}
+
+type fakePumpTimer struct {
+	ch     chan time.Time
+	resets chan time.Duration
+}
+
+func (t *fakePumpTimer) C() <-chan time.Time { return t.ch }
+func (t *fakePumpTimer) Reset(d time.Duration) bool {
+	t.resets <- d
+	return true
+}
+func (t *fakePumpTimer) Stop() bool         { return true }
+func (t *fakePumpTimer) fire(at time.Time)  { t.ch <- at }
+
+type steppedReader struct {
+	chunks      chan []byte
+	readEntered chan struct{}
+	closed      <-chan struct{}
+}
+
+func (r *steppedReader) Read(p []byte) (int, error) {
+	select {
+	case r.readEntered <- struct{}{}:
+	case <-r.closed:
+		return 0, net.ErrClosed
+	}
+	select {
+	case chunk, ok := <-r.chunks:
+		if !ok {
+			return 0, io.EOF
+		}
+		return copy(p, chunk), nil
+	case <-r.closed:
+		return 0, net.ErrClosed
+	}
+}
+
+func awaitChan[T any](t *testing.T, ch <-chan T, done <-chan error, label string) T {
+	t.Helper()
+	select {
+	case v := <-ch:
+		return v
+	case err := <-done:
+		t.Fatalf("pump exited early while waiting for %s: %v", label, err)
+	case <-time.After(time.Second):
+		t.Fatalf("timed out waiting for %s", label)
+	}
+	var zero T
+	return zero
+}
+
+func TestPumpIdleRechecksMonotonicLastWriteAndClampsToSessionDeadline(t *testing.T) {
+	t.Run("recent_write_rearms_and_clamps_to_session_deadline", func(t *testing.T) {
+		start := time.Unix(1_700_000_000, 0).UTC()
+		fc := newFakePumpClock(start)
+		downstream := newBlockingConn()
+		upstream := newBlockingConn()
+		t.Cleanup(func() {
+			_ = downstream.Close()
+			_ = upstream.Close()
+		})
+		reader := &steppedReader{
+			chunks:      make(chan []byte, 4),
+			readEntered: make(chan struct{}, 16),
+			closed:      downstream.closed,
+		}
+		limits := PumpLimits{
+			IdleTimeout:          100 * time.Millisecond,
+			MaxSessionDuration:   250 * time.Millisecond,
+			MaxBytesPerDirection: 1024,
+		}
+
+		done := make(chan error, 1)
+		go func() {
+			_, err := pumpWithClock(
+				context.Background(),
+				downstream,
+				reader,
+				upstream,
+				limits,
+				func() []byte { return make([]byte, 64) },
+				fc.clock(),
+			)
+			done <- err
+		}()
+
+		idleTimer := awaitChan(t, fc.created, done, "idle timer creation")
+		if got := awaitChan(t, idleTimer.resets, done, "initial idle timer"); got != 100*time.Millisecond {
+			t.Fatalf("initial idle timer = %v, want 100ms", got)
+		}
+		awaitChan(t, reader.readEntered, done, "initial reader entry")
+
+		// Successful write at T+80ms; timer fires at T+100ms -> must re-arm for 80ms (T+180ms).
+		fc.Advance(80 * time.Millisecond)
+		reader.chunks <- []byte("a")
+		awaitChan(t, reader.readEntered, done, "post-write reader entry 1")
+
+		fc.Advance(20 * time.Millisecond)
+		idleTimer.fire(fc.Now())
+		if got := awaitChan(t, idleTimer.resets, done, "re-armed idle timer"); got != 80*time.Millisecond {
+			t.Fatalf("re-armed idle timer = %v, want 80ms", got)
+		}
+
+		// Successful write at T+170ms -> idle deadline T+270ms clamps to session deadline T+250ms.
+		fc.Advance(70 * time.Millisecond)
+		reader.chunks <- []byte("b")
+		awaitChan(t, reader.readEntered, done, "post-write reader entry 2")
+
+		fc.Advance(10 * time.Millisecond)
+		idleTimer.fire(fc.Now())
+		if got := awaitChan(t, idleTimer.resets, done, "clamped idle timer"); got != 70*time.Millisecond {
+			t.Fatalf("clamped idle timer = %v, want 70ms", got)
+		}
+
+		// Firing at T+250ms classifies as session duration, not idle timeout.
+		fc.Advance(70 * time.Millisecond)
+		idleTimer.fire(fc.Now())
+		select {
+		case err := <-done:
+			if !errors.Is(err, errPumpSessionDuration) {
+				t.Fatalf("pumpWithClock() error = %v, want errPumpSessionDuration", err)
+			}
+		case <-time.After(time.Second):
+			t.Fatal("pumpWithClock did not terminate at clamped session deadline")
+		}
+	})
+
+	t.Run("genuine_idle_expires_at_last_write_plus_idle_timeout", func(t *testing.T) {
+		start := time.Unix(1_700_000_000, 0).UTC()
+		fc := newFakePumpClock(start)
+		downstream := newBlockingConn()
+		upstream := newBlockingConn()
+		t.Cleanup(func() {
+			_ = downstream.Close()
+			_ = upstream.Close()
+		})
+		reader := &steppedReader{
+			chunks:      make(chan []byte, 4),
+			readEntered: make(chan struct{}, 16),
+			closed:      downstream.closed,
+		}
+		limits := PumpLimits{
+			IdleTimeout:          100 * time.Millisecond,
+			MaxSessionDuration:   250 * time.Millisecond,
+			MaxBytesPerDirection: 1024,
+		}
+
+		done := make(chan error, 1)
+		go func() {
+			_, err := pumpWithClock(
+				context.Background(),
+				downstream,
+				reader,
+				upstream,
+				limits,
+				func() []byte { return make([]byte, 64) },
+				fc.clock(),
+			)
+			done <- err
+		}()
+
+		idleTimer := awaitChan(t, fc.created, done, "idle timer creation")
+		awaitChan(t, idleTimer.resets, done, "initial idle timer")
+		awaitChan(t, reader.readEntered, done, "initial reader entry")
+
+		fc.Advance(40 * time.Millisecond)
+		reader.chunks <- []byte("x")
+		awaitChan(t, reader.readEntered, done, "post-write reader entry")
+
+		fc.Advance(60 * time.Millisecond)
+		idleTimer.fire(fc.Now())
+		if got := awaitChan(t, idleTimer.resets, done, "re-armed idle timer"); got != 40*time.Millisecond {
+			t.Fatalf("re-armed idle timer = %v, want 40ms", got)
+		}
+
+		fc.Advance(40 * time.Millisecond)
+		idleTimer.fire(fc.Now())
+		select {
+		case err := <-done:
+			if !errors.Is(err, errPumpIdleTimeout) {
+				t.Fatalf("pumpWithClock() error = %v, want errPumpIdleTimeout", err)
+			}
+		case <-time.After(time.Second):
+			t.Fatal("pumpWithClock did not terminate on idle expiry")
+		}
+	})
+
+	t.Run("initial_timers_subtract_delay_between_start_and_arm", func(t *testing.T) {
+		start := time.Unix(1_700_000_000, 0).UTC()
+		fc := newFakePumpClock(start)
+		var nowCalls atomic.Int32
+		clock := pumpClock{
+			now: func() time.Time {
+				if nowCalls.Add(1) == 2 {
+					fc.Advance(30 * time.Millisecond)
+				}
+				return fc.Now()
+			},
+			newTimer: fc.NewTimer,
+		}
+		downstream := newBlockingConn()
+		upstream := newBlockingConn()
+		t.Cleanup(func() {
+			_ = downstream.Close()
+			_ = upstream.Close()
+		})
+		limits := PumpLimits{
+			IdleTimeout:          100 * time.Millisecond,
+			MaxSessionDuration:   250 * time.Millisecond,
+			MaxBytesPerDirection: 1024,
+		}
+
+		done := make(chan error, 1)
+		go func() {
+			_, err := pumpWithClock(
+				context.Background(),
+				downstream,
+				downstream,
+				upstream,
+				limits,
+				func() []byte { return make([]byte, 64) },
+				clock,
+			)
+			done <- err
+		}()
+
+		idleTimer := awaitChan(t, fc.created, done, "idle timer creation")
+		sessionTimer := awaitChan(t, fc.created, done, "session timer creation")
+		if got := awaitChan(t, idleTimer.resets, done, "initial idle wait"); got != 70*time.Millisecond {
+			t.Fatalf("initial idle timer = %v, want 70ms", got)
+		}
+		if got := awaitChan(t, sessionTimer.resets, done, "initial session wait"); got != 220*time.Millisecond {
+			t.Fatalf("initial session timer = %v, want 220ms", got)
+		}
+
+		fc.Advance(220 * time.Millisecond)
+		sessionTimer.fire(fc.Now())
+		select {
+		case err := <-done:
+			if !errors.Is(err, errPumpSessionDuration) {
+				t.Fatalf("pumpWithClock() error = %v, want errPumpSessionDuration", err)
+			}
+		case <-time.After(time.Second):
+			t.Fatal("pumpWithClock did not terminate on session timer")
+		}
+	})
+}
+
+type barrierCloseWriteConn struct {
+	*memoryConn
+	entered chan struct{}
+	release <-chan struct{}
+}
+
+func (c *barrierCloseWriteConn) CloseWrite() error {
+	c.closeWriteCalls.Add(1)
+	c.entered <- struct{}{}
+	<-c.release
+	return nil
+}
+
+func TestPumpDeterministicPrecedenceOnSimultaneousCompletionAndCancellation(t *testing.T) {
+	cases := []struct {
+		name    string
+		cause   error
+		wantErr error
+	}{
+		{name: "context_canceled", cause: nil, wantErr: context.Canceled},
+		{name: "session_duration_cause", cause: errPumpSessionDuration, wantErr: errPumpSessionDuration},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			for iter := range 64 {
+				start := time.Unix(1_700_000_000, 0).UTC()
+				fc := newFakePumpClock(start)
+				release := make(chan struct{})
+				var releaseOnce sync.Once
+				unblock := func() { releaseOnce.Do(func() { close(release) }) }
+				defer unblock()
+
+				downstream := &barrierCloseWriteConn{
+					memoryConn: newMemoryConn([]byte("down")),
+					entered:    make(chan struct{}, 1),
+					release:    release,
+				}
+				upstream := &barrierCloseWriteConn{
+					memoryConn: newMemoryConn([]byte("up")),
+					entered:    make(chan struct{}, 1),
+					release:    release,
+				}
+				ctx, cancel := context.WithCancelCause(context.Background())
+
+				done := make(chan error, 1)
+				go func() {
+					_, err := pumpWithClock(
+						ctx,
+						downstream,
+						downstream,
+						upstream,
+						testPumpLimits(),
+						func() []byte { return make([]byte, 64) },
+						fc.clock(),
+					)
+					done <- err
+				}()
+
+				awaitChan(t, downstream.entered, done, "downstream CloseWrite barrier")
+				awaitChan(t, upstream.entered, done, "upstream CloseWrite barrier")
+				cancel(tc.cause)
+				unblock()
+
+				select {
+				case err := <-done:
+					if !errors.Is(err, tc.wantErr) {
+						t.Fatalf("iter %d: pumpWithClock() error = %v, want %v", iter, err, tc.wantErr)
+					}
+				case <-time.After(time.Second):
+					t.Fatalf("iter %d: pumpWithClock did not return", iter)
+				}
+			}
+		})
+	}
+
+	t.Run("normalize_preserves_session_duration_cause_before_deadline", func(t *testing.T) {
+		now := time.Unix(1_700_000_000, 0).UTC()
+		ctx, cancel := context.WithCancelCause(context.Background())
+		cancel(errPumpSessionDuration)
+		if got := normalizePumpOutcome(ctx, now, now.Add(time.Minute), nil); !errors.Is(got, errPumpSessionDuration) {
+			t.Fatalf("normalizePumpOutcome() = %v, want errPumpSessionDuration", got)
+		}
+	})
+}

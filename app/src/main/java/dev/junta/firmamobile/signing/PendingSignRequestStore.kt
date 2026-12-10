@@ -86,6 +86,12 @@ class PendingSignRequestStore internal constructor(
         maxEntries = maxReplayEntries,
     )
 
+    init {
+        require(replayRetention >= lifetime) {
+            "Replay retention must be at least request lifetime"
+        }
+    }
+
     @Synchronized
     fun put(request: NormalizedSignRequest): PendingSignSummary {
         val isCurrentId = pending?.summary?.requestId == request.requestId
@@ -95,56 +101,42 @@ class PendingSignRequestStore internal constructor(
             throw IllegalArgumentException("Duplicate signing request ID")
         }
         if (MonotonicSecurityTime.isExpiredOrInvalid(
-                request.observedAtMonotonicNanos,
-                lifetimeNanos,
-                monotonicNanos(),
+                request.observedAtMonotonicNanos, lifetimeNanos, monotonicNanos(),
             )
         ) {
             request.close()
             throw IllegalArgumentException("Signing request is already expired")
         }
-        if (request.payloadSize > MAX_PAYLOAD_BYTES ||
-            request.safeDescription.length > MAX_SAFE_DESCRIPTION_CHARS
-        ) {
+        if (request.payloadSize > MAX_PAYLOAD_BYTES || request.safeDescription.length > MAX_SAFE_DESCRIPTION_CHARS) {
             request.close()
             throw IllegalArgumentException("Signing request exceeds a closed bound")
         }
-
         if (!replayLedger.recordNew(request.requestId)) {
             request.close()
             throw IllegalStateException("Signing request replay window is full")
         }
-        val payload = try {
-            request.payloadCopy()
+        var payload: ByteArray? = null
+        var fingerprint: ByteArray? = null
+        var owned = false
+        try {
+            val copiedPayload = try { request.payloadCopy().also { payload = it } } finally { request.close() }
+            val computedFingerprint = digest(copiedPayload).also { fingerprint = it }
+            val summary = PendingSignSummary(
+                requestId = request.requestId, context = request.context, algorithm = request.algorithm,
+                format = request.format, safeDescription = request.safeDescription,
+                expiresAt = request.context.observedAt.plus(lifetime),
+                observedAtMonotonicNanos = request.observedAtMonotonicNanos, lifetimeNanos = lifetimeNanos,
+            )
+            // Only a fully admitted replacement owns the right to cancel the previous consent.
+            clearPending(ConsumeError.CANCELLED)
+            pending = StoredRequest(
+                request.protocolId, request.documentConsentOwner, summary, copiedPayload, computedFingerprint,
+            )
+            owned = true
+            return summary
         } finally {
-            request.close()
+            if (!owned) wipeCopies(payload, fingerprint)
         }
-        val fingerprint = try {
-            digest(payload)
-        } catch (error: RuntimeException) {
-            payload.clearAndReport()
-            throw error
-        }
-        val summary = PendingSignSummary(
-            requestId = request.requestId,
-            context = request.context,
-            algorithm = request.algorithm,
-            format = request.format,
-            safeDescription = request.safeDescription,
-            expiresAt = request.context.observedAt.plus(lifetime),
-            observedAtMonotonicNanos = request.observedAtMonotonicNanos,
-            lifetimeNanos = lifetimeNanos,
-        )
-        // Only a fully admitted replacement owns the right to cancel the previous consent.
-        clearPending(ConsumeError.CANCELLED)
-        pending = StoredRequest(
-            protocolId = request.protocolId,
-            documentConsentOwner = request.documentConsentOwner,
-            summary = summary,
-            payload = payload,
-            fingerprint = fingerprint,
-        )
-        return summary
     }
 
     @Synchronized
@@ -225,10 +217,20 @@ class PendingSignRequestStore internal constructor(
 
     private fun clearPending(reason: ConsumeError) {
         val current = pending ?: return
-        current.payload.clearAndReport()
-        current.fingerprint.clearAndReport()
-        replayLedger.refresh(current.summary.requestId)
         pending = null
+        try {
+            wipeCopies(current.payload, current.fingerprint)
+        } finally {
+            replayLedger.refresh(current.summary.requestId)
+        }
+    }
+
+    private fun wipeCopies(payload: ByteArray?, fingerprint: ByteArray?) {
+        try {
+            payload?.clearAndReport()
+        } finally {
+            fingerprint?.clearAndReport()
+        }
     }
 
     private fun isExpired(summary: PendingSignSummary): Boolean =
@@ -243,7 +245,12 @@ class PendingSignRequestStore internal constructor(
 
     private fun ByteArray.clearAndReport() {
         fill(0)
-        observer.onCleared(all { it == 0.toByte() })
+        val allZero = all { it == 0.toByte() }
+        try {
+            observer.onCleared(allZero)
+        } catch (_: RuntimeException) {
+            // Diagnostic observer failures must not interrupt zeroization or state transitions.
+        }
     }
 
     private data class StoredRequest(

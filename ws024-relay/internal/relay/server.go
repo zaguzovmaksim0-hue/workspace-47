@@ -187,9 +187,11 @@ func (server *Server) ServeConn(ctx context.Context, raw net.Conn) error {
 	return server.ServeConnWithRelease(ctx, raw, func() {})
 }
 
-// ServeConnWithRelease releases the caller's active-connection slot after
-// session teardown, before recording the audit outcome. The callback must
-// return promptly; it is called exactly once, including on early rejection.
+// ServeConnWithRelease takes ownership of any non-nil raw connection on entry,
+// closing it before returning even on early argument or peer rejection. It
+// releases the caller's active-connection slot after session teardown, before
+// recording the audit outcome. The callback must return promptly; it is called
+// exactly once, including on early rejection.
 func (server *Server) ServeConnWithRelease(ctx context.Context, raw net.Conn, releaseConnection func()) error {
 	var once sync.Once
 	release := func() {
@@ -198,7 +200,11 @@ func (server *Server) ServeConnWithRelease(ctx context.Context, raw net.Conn, re
 		}
 	}
 	defer release()
-	if server == nil || ctx == nil || raw == nil {
+	if nilInterface(raw) {
+		return errServerConnection
+	}
+	if server == nil || nilInterface(ctx) {
+		_ = raw.Close()
 		return errServerConnection
 	}
 	peer, ok := normalizedPeer(raw.RemoteAddr())
@@ -283,9 +289,7 @@ func (server *Server) serveSession(ctx context.Context, raw net.Conn, peer netip
 		return AuditResultInternalFailure, PumpResult{}, errServerResponse
 	}
 	pumpResult, pumpErr := server.pump(ctx, downstream, reader, upstream, server.pumpLimits)
-	if errors.Is(context.Cause(ctx), errPumpSessionDuration) || !server.now().Before(sessionDeadline) {
-		pumpErr = errPumpSessionDuration
-	}
+	pumpErr = normalizePumpOutcome(ctx, server.now(), sessionDeadline, pumpErr)
 	if pumpErr != nil {
 		return auditResultForPumpError(pumpErr), pumpResult, errServerPump
 	}

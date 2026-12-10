@@ -156,6 +156,9 @@ internal object OfflinePadesVerifier {
         signer: SignerInformation,
         certificate: X509CertificateHolder,
     ): OfflineCmsStatus = try {
+        // Offline verification enforces modern SHA-2 digests; legacy SHA-1 remains in NativePdfSignerAlgorithms
+        // for signing and history compatibility only.
+        OfflineCmsAlgorithmPolicy.validateDigestIdentifier(signer.toASN1Structure().digestAlgorithm)
         val algorithm = checkNotNull(NativePdfSignerAlgorithms.fromOids(signer.digestAlgOID, signer.encryptionAlgOID))
         val leaf = JcaX509CertificateConverter().setProvider(BundledBouncyCastle.provider).getCertificate(certificate)
         require(algorithm.acceptsCertificate(leaf))

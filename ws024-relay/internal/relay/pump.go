@@ -6,6 +6,7 @@ import (
 	"io"
 	"net"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -82,6 +83,34 @@ type closeWriter interface {
 	CloseWrite() error
 }
 
+type pumpTimer interface {
+	C() <-chan time.Time
+	Reset(time.Duration) bool
+	Stop() bool
+}
+
+type realPumpTimer struct {
+	timer *time.Timer
+}
+
+func (t *realPumpTimer) C() <-chan time.Time        { return t.timer.C }
+func (t *realPumpTimer) Reset(d time.Duration) bool { return t.timer.Reset(d) }
+func (t *realPumpTimer) Stop() bool                 { return t.timer.Stop() }
+
+type pumpClock struct {
+	now      func() time.Time
+	newTimer func(time.Duration) pumpTimer
+}
+
+func defaultPumpClock() pumpClock {
+	return pumpClock{
+		now: time.Now,
+		newTimer: func(d time.Duration) pumpTimer {
+			return &realPumpTimer{timer: time.NewTimer(d)}
+		},
+	}
+}
+
 func pumpWithBufferFactory(
 	ctx context.Context,
 	downstream net.Conn,
@@ -90,7 +119,28 @@ func pumpWithBufferFactory(
 	limits PumpLimits,
 	bufferFactory func() []byte,
 ) (PumpResult, error) {
-	if !validPumpParameters(ctx, downstream, downstreamReader, upstream, limits, bufferFactory) {
+	return pumpWithClock(
+		ctx,
+		downstream,
+		downstreamReader,
+		upstream,
+		limits,
+		bufferFactory,
+		defaultPumpClock(),
+	)
+}
+
+func pumpWithClock(
+	ctx context.Context,
+	downstream net.Conn,
+	downstreamReader io.Reader,
+	upstream net.Conn,
+	limits PumpLimits,
+	bufferFactory func() []byte,
+	clock pumpClock,
+) (PumpResult, error) {
+	if !validPumpParameters(ctx, downstream, downstreamReader, upstream, limits, bufferFactory) ||
+		clock.now == nil || clock.newTimer == nil {
 		return PumpResult{}, errInvalidPumpLimits
 	}
 
@@ -111,23 +161,47 @@ func pumpWithBufferFactory(
 			_ = upstream.Close()
 		})
 	}
-	if err := ctx.Err(); err != nil {
+
+	started := clock.now()
+	sessionDeadline := started.Add(limits.MaxSessionDuration)
+	useSessionTimer := true
+	if deadline, ok := ctx.Deadline(); ok && !deadline.After(sessionDeadline) {
+		sessionDeadline = deadline
+		useSessionTimer = false
+	}
+	if err := normalizePumpOutcome(ctx, started, sessionDeadline, nil); err != nil {
 		closeBoth()
 		return PumpResult{}, err
 	}
 
-	activity := make(chan struct{}, 1)
+	// Track the latest successful write as a monotonic offset from started so
+	// idle expiry is rechecked against actual progress and never relies on
+	// timer-consumer scheduling.
+	var lastWriteNanos atomic.Int64
+	recordWrite := func() {
+		elapsed := int64(clock.now().Sub(started))
+		for {
+			prev := lastWriteNanos.Load()
+			if elapsed <= prev {
+				return
+			}
+			if lastWriteNanos.CompareAndSwap(prev, elapsed) {
+				return
+			}
+		}
+	}
+
 	results := make(chan pumpDirectionResult, 2)
 	var workers sync.WaitGroup
 	workers.Add(2)
 
 	go func() {
 		defer workers.Done()
-		n, err := copyPumpDirection(
+		n, err := copyPumpDirectionWithActivity(
 			downstreamReader,
 			upstream,
 			limits.MaxBytesPerDirection,
-			activity,
+			recordWrite,
 			downstreamBuffer,
 		)
 		if err == nil {
@@ -141,11 +215,11 @@ func pumpWithBufferFactory(
 	}()
 	go func() {
 		defer workers.Done()
-		n, err := copyPumpDirection(
+		n, err := copyPumpDirectionWithActivity(
 			upstream,
 			downstream,
 			limits.MaxBytesPerDirection,
-			activity,
+			recordWrite,
 			upstreamBuffer,
 		)
 		if err == nil {
@@ -158,22 +232,32 @@ func pumpWithBufferFactory(
 		}
 	}()
 
-	idleTimer := time.NewTimer(limits.IdleTimeout)
+	armNow := clock.now()
+	initialIdleWait := earlierDeadline(started.Add(limits.IdleTimeout), sessionDeadline).Sub(armNow)
+	if initialIdleWait < 0 {
+		initialIdleWait = 0
+	}
+	idleTimer := clock.newTimer(initialIdleWait)
+	defer stopPumpTimer(idleTimer)
+
 	// An earlier accepted-session deadline is already running in the context.
 	// Only standalone callers (or stricter pump limits) need a separate timer.
 	var sessionDone <-chan time.Time
-	if deadline, ok := ctx.Deadline(); !ok || time.Until(deadline) > limits.MaxSessionDuration {
-		sessionTimer := time.NewTimer(limits.MaxSessionDuration)
-		defer stopTimer(sessionTimer)
-		sessionDone = sessionTimer.C
+	if useSessionTimer {
+		sessionWait := sessionDeadline.Sub(armNow)
+		if sessionWait < 0 {
+			sessionWait = 0
+		}
+		sessionTimer := clock.newTimer(sessionWait)
+		defer stopPumpTimer(sessionTimer)
+		sessionDone = sessionTimer.C()
 	}
-	defer stopTimer(idleTimer)
 
 	var result PumpResult
 	var terminalErr error
 	completed := 0
 	ctxDone := ctx.Done()
-	idleDone := idleTimer.C
+	idleDone := idleTimer.C()
 	terminate := func(err error) {
 		if terminalErr != nil {
 			return
@@ -207,29 +291,52 @@ func pumpWithBufferFactory(
 				continue
 			}
 
-		case <-activity:
-			if terminalErr == nil {
-				resetTimer(idleTimer, limits.IdleTimeout)
-			}
-
 		case <-idleDone:
-			terminate(errPumpIdleTimeout)
+			now := clock.now()
+			if !now.Before(sessionDeadline) {
+				terminate(errPumpSessionDuration)
+				continue
+			}
+			lastWrite := started.Add(time.Duration(lastWriteNanos.Load()))
+			idleDeadline := lastWrite.Add(limits.IdleTimeout)
+			if !now.Before(idleDeadline) {
+				terminate(errPumpIdleTimeout)
+				continue
+			}
+			nextWait := earlierDeadline(idleDeadline, sessionDeadline).Sub(now)
+			resetPumpTimer(idleTimer, nextWait)
 
 		case <-sessionDone:
 			terminate(errPumpSessionDuration)
 
 		case <-ctxDone:
-			if errors.Is(context.Cause(ctx), errPumpSessionDuration) {
-				terminate(errPumpSessionDuration)
-			} else {
-				terminate(ctx.Err())
-			}
+			terminate(normalizePumpOutcome(ctx, clock.now(), sessionDeadline, nil))
 		}
 	}
 
 	workers.Wait()
 	closeBoth()
-	return result, terminalErr
+
+	// Linearization point: once both direction workers have joined, apply
+	// deterministic terminal precedence regardless of select order.
+	return result, normalizePumpOutcome(ctx, clock.now(), sessionDeadline, terminalErr)
+}
+
+// normalizePumpOutcome applies deterministic terminal precedence at a single
+// linearization point: session duration > context cancellation > direction or
+// idle failure > clean completion. Checking ctx.Err() before context.Cause(ctx)
+// ensures a concurrent errPumpSessionDuration cause is never downgraded.
+func normalizePumpOutcome(ctx context.Context, now, sessionDeadline time.Time, pumpErr error) error {
+	if errors.Is(pumpErr, errPumpSessionDuration) || !now.Before(sessionDeadline) {
+		return errPumpSessionDuration
+	}
+	if err := ctx.Err(); err != nil {
+		if errors.Is(context.Cause(ctx), errPumpSessionDuration) {
+			return errPumpSessionDuration
+		}
+		return err
+	}
+	return pumpErr
 }
 
 func halfCloseDestination(dst net.Conn) error {
@@ -265,6 +372,18 @@ func copyPumpDirection(
 	activity chan<- struct{},
 	buffer []byte,
 ) (int64, error) {
+	return copyPumpDirectionWithActivity(src, dst, maxBytes, func() {
+		notePumpActivity(activity)
+	}, buffer)
+}
+
+func copyPumpDirectionWithActivity(
+	src io.Reader,
+	dst io.Writer,
+	maxBytes int64,
+	onActivity func(),
+	buffer []byte,
+) (int64, error) {
 	var copied int64
 	emptyReads := 0
 
@@ -284,7 +403,7 @@ func copyPumpDirection(
 				allowed = int(remaining)
 			}
 			if allowed > 0 {
-				written, writeErr := writeAllWithActivity(dst, buffer[:allowed], activity)
+				written, writeErr := writeAllWithActivity(dst, buffer[:allowed], onActivity)
 				copied += int64(written)
 				if writeErr != nil {
 					clear(buffer[:n])
@@ -316,13 +435,13 @@ func writeAll(dst io.Writer, data []byte) (int, error) {
 }
 
 // A successful partial write is activity even before the whole input buffer drains.
-func writeAllWithActivity(dst io.Writer, data []byte, activity chan<- struct{}) (int, error) {
+func writeAllWithActivity(dst io.Writer, data []byte, onActivity func()) (int, error) {
 	written := 0
 	for written < len(data) {
 		n, err := dst.Write(data[written:])
 		written += n
-		if n > 0 {
-			notePumpActivity(activity)
+		if n > 0 && onActivity != nil {
+			onActivity()
 		}
 		if err != nil {
 			return written, err
@@ -341,14 +460,23 @@ func notePumpActivity(activity chan<- struct{}) {
 	}
 }
 
-func resetTimer(timer *time.Timer, duration time.Duration) {
+func resetPumpTimer(timer pumpTimer, duration time.Duration) {
 	if !timer.Stop() {
 		select {
-		case <-timer.C:
+		case <-timer.C():
 		default:
 		}
 	}
 	timer.Reset(duration)
+}
+
+func stopPumpTimer(timer pumpTimer) {
+	if !timer.Stop() {
+		select {
+		case <-timer.C():
+		default:
+		}
+	}
 }
 
 func stopTimer(timer *time.Timer) {

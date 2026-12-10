@@ -1,19 +1,32 @@
 package dev.junta.firmamobile.ui
 
 import androidx.annotation.StringRes
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.SecureFlagPolicy
 import dev.junta.firmamobile.R
 import dev.junta.firmamobile.signing.SigningErrorCode
 import dev.junta.firmamobile.signing.SigningUiState
@@ -86,12 +99,18 @@ internal fun SigningStatusDialog(
     val copy = portalSigningStatusCopy(state) ?: return
     AccessibleConsentDialog(
         onDismissRequest = { if (copy.terminal) onDismiss() },
-        properties = DialogProperties(dismissOnBackPress = copy.terminal, dismissOnClickOutside = copy.terminal),
-        title = { Text(stringResource(copy.title)) },
+        properties = DialogProperties(
+            dismissOnBackPress = copy.terminal,
+            dismissOnClickOutside = copy.terminal,
+            securePolicy = SecureFlagPolicy.SecureOn,
+        ),
+        bodyModifier = Modifier.fillMaxWidth(),
+        title = { Text(AnnotatedString(stringResource(copy.title)), modifier = Modifier.fillMaxWidth()) },
         text = {
+            // Keep the same live node when progress gives way to the final outcome.
             Text(
-                stringResource(copy.summary),
-                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                AnnotatedString(stringResource(copy.summary)),
+                modifier = Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
             )
             if (!copy.terminal) {
                 LinearProgressIndicator(
@@ -104,7 +123,7 @@ internal fun SigningStatusDialog(
         confirmButton = {
             if (copy.terminal) {
                 TextButton(onClick = onDismiss, modifier = consentActionModifier()) {
-                    Text(stringResource(R.string.close))
+                    StatusActionLabel(R.string.close)
                 }
             }
         },
@@ -116,18 +135,54 @@ internal fun SigningStatusDialog(
 private fun SigningNextStep(@StringRes step: Int) {
     SigningSummaryCard {
         Text(
-            stringResource(R.string.wave20_signing_next_step),
+            AnnotatedString(stringResource(R.string.wave20_signing_next_step)),
+            modifier = Modifier.fillMaxWidth(),
             style = MaterialTheme.typography.labelLarge,
         )
-        Text(stringResource(step), modifier = Modifier.testTag("signing-status-next-step"))
+        Text(
+            AnnotatedString(stringResource(step)),
+            modifier = Modifier.fillMaxWidth().testTag("signing-status-next-step"),
+        )
     }
 }
 
 @Composable
 private fun SigningFailureDetails(state: SigningUiState.Failed) {
-    SigningTechnicalDetails(
-        state.requestId to state.code, "signing-error-details-toggle", "signing-error-details",
+    var expanded by remember(state.requestId, state.code) { mutableStateOf(false) }
+    val description = stringResource(
+        if (expanded) R.string.native_consent_expanded else R.string.native_consent_collapsed,
+    )
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.medium,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        color = MaterialTheme.colorScheme.surface,
     ) {
-        Text(stringResource(R.string.signing_closed_error_code, state.code.name))
+        Column {
+            TextButton(
+                onClick = { expanded = !expanded },
+                modifier = consentActionModifier(Modifier.fillMaxWidth().testTag("signing-error-details-toggle"))
+                    .semantics { stateDescription = description },
+            ) {
+                StatusActionLabel(
+                    if (expanded) R.string.native_consent_hide_details else R.string.native_consent_show_details,
+                )
+            }
+            if (expanded) {
+                Text(
+                    AnnotatedString(stringResource(R.string.signing_closed_error_code, state.code.name)),
+                    modifier = Modifier.fillMaxWidth().padding(12.dp).testTag("signing-error-details"),
+                )
+            }
+        }
     }
+}
+
+@Composable
+private fun StatusActionLabel(@StringRes label: Int) {
+    Text(
+        AnnotatedString(stringResource(label)),
+        modifier = if (compactConsentLayout()) Modifier.fillMaxWidth() else Modifier,
+        textAlign = TextAlign.Center,
+    )
 }

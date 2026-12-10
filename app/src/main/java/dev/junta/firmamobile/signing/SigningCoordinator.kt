@@ -106,6 +106,7 @@ class SigningCoordinator internal constructor(
 
     private var pending: Operation? = null
     private var active: Operation? = null
+    private var closed = false
 
     @Synchronized
     fun prepare(
@@ -194,27 +195,41 @@ class SigningCoordinator internal constructor(
         operation: Operation,
         delay: Duration,
     ): SigningPreparationResult.Rejected? {
-        pending = operation
-        try {
-            operation.attachExpiry(expiryScheduler.schedule(delay) { expirePending(operation) })
-        } catch (_: Exception) {
-            if (pending === operation) {
-                pending = null
-                pendingStore.clear(ConsumeError.CANCELLED)
-                operation.clearSensitive()
-                return reject(request, operation.reply, SigningErrorCode.PROTOCOL_FAILED)
+        val rejected = if (closed) {
+            pendingStore.clear(ConsumeError.CANCELLED)
+            operation.clearSensitive()
+            reject(request, operation.reply, SigningErrorCode.PROTOCOL_FAILED)
+        } else {
+            pending = operation
+            val failed = try {
+                operation.attachExpiry(expiryScheduler.schedule(delay) { expirePending(operation) })
+                false
+            } catch (_: Exception) {
+                true
+            }
+            when {
+                failed && pending === operation -> {
+                    pending = null
+                    pendingStore.clear(ConsumeError.CANCELLED)
+                    operation.clearSensitive()
+                    reject(request, operation.reply, SigningErrorCode.PROTOCOL_FAILED)
+                }
+                !closed && pending === operation -> null
+                else -> SigningPreparationResult.Rejected(
+                    operation.cancellationCode() ?: SigningErrorCode.REQUEST_EXPIRED,
+                )
             }
         }
-        return if (pending === operation) null else {
-            SigningPreparationResult.Rejected(operation.cancellationCode() ?: SigningErrorCode.REQUEST_EXPIRED)
-        }
+        return rejected
     }
 
     suspend fun confirm(requestId: UUID): SigningExecutionResult {
         val operation = synchronized(this) {
+            if (closed) return@synchronized null
             val candidate = pending
             if (candidate == null || candidate.summary.requestId != requestId) return@synchronized null
             candidate.cancelExpiry()
+            if (closed || pending !== candidate) return@synchronized null
             candidate.documentConsent.dismissDisplay()
             pending = null
             active = candidate
@@ -253,6 +268,8 @@ class SigningCoordinator internal constructor(
             if (!consentMatches) return fail(operation, SigningErrorCode.PAYLOAD_CHANGED)
             val identity = certificateSession.identityForSigning(operation.certificateSnapshot)
                 ?: return fail(operation, SigningErrorCode.CERTIFICATE_LOCKED)
+            val revocableIdentity = certificateSession.revocableIdentityForSigning(operation.certificateSnapshot)
+                ?: return fail(operation, SigningErrorCode.CERTIFICATE_LOCKED)
             val preSign = when (
                 val prepared = runPhase(discard = { result: ProtocolPrepareResult ->
                     if (result is ProtocolPrepareResult.Success) result.preSign.close()
@@ -270,12 +287,16 @@ class SigningCoordinator internal constructor(
                         if (result is LocalSignatureResult.Success) result.signature.close()
                     }) {
                         ownedPreSign.withBytesToSign { bytes ->
-                            localSignatureEngine.sign(bytes, identity, request.algorithm)
+                            localSignatureEngine.sign(bytes, revocableIdentity, request.algorithm)
                         }
                     }
                 ) {
                     is LocalSignatureResult.Failure -> {
-                        return fail(operation, SigningErrorCode.LOCAL_SIGNATURE_FAILED)
+                        return fail(
+                            operation,
+                            operationValidationError(operation, identity)
+                                ?: SigningErrorCode.LOCAL_SIGNATURE_FAILED,
+                        )
                     }
                     is LocalSignatureResult.Success -> local.signature
                 }
@@ -322,7 +343,7 @@ class SigningCoordinator internal constructor(
             }
             if (!delivered) {
                 synchronized(this) {
-                    if (active === operation && operation.cancellationCode() == null) {
+                    if (!closed && active === operation && operation.cancellationCode() == null) {
                         mutableState.value = SigningUiState.Failed(
                             operation.summary.requestId,
                             SigningErrorCode.RESULT_DELIVERY_FAILED,
@@ -334,7 +355,9 @@ class SigningCoordinator internal constructor(
             synchronized(this) {
                 if (active === operation) {
                     active = null
-                    mutableState.value = SigningUiState.Completed(requestId)
+                    if (!closed) {
+                        mutableState.value = SigningUiState.Completed(requestId)
+                    }
                 }
             }
             return SigningExecutionResult.Delivered(requestId)
@@ -376,34 +399,35 @@ class SigningCoordinator internal constructor(
     @Synchronized
     internal fun onTunnelRouteEvent(requestId: UUID, event: TunnelRouteEvent): Boolean {
         val operation = active ?: return false
-        if (operation.summary.requestId != requestId || operation.cancellationCode() != null) {
+        if (closed || operation.summary.requestId != requestId || operation.cancellationCode() != null) {
             return false
         }
 
         if (event.route == ProfileHttpRoute.SECURE_TUNNEL) {
-            mutableState.value = when (event.stage) {
-                TunnelRouteStage.TUNNEL_CONNECTING -> when (val current = mutableState.value) {
-                    is SigningUiState.Signing -> if (current.requestId == requestId) {
-                        SigningUiState.ConnectingSecurely(requestId)
-                    } else {
-                        current
-                    }
-                    else -> current
-                }
-                TunnelRouteStage.TUNNEL_ESTABLISHED,
-                TunnelRouteStage.TUNNEL_FAILED,
-                -> when (val current = mutableState.value) {
-                    is SigningUiState.ConnectingSecurely -> if (current.requestId == requestId) {
-                        SigningUiState.Signing(requestId)
-                    } else {
-                        current
-                    }
-                    else -> current
-                }
-                TunnelRouteStage.DIRECT_FAILED_PRE_HTTP -> mutableState.value
-            }
+            mutableState.value = nextTunnelUiState(mutableState.value, requestId, event.stage)
         }
         return true
+    }
+
+    private fun nextTunnelUiState(
+        current: SigningUiState,
+        requestId: UUID,
+        stage: TunnelRouteStage,
+    ): SigningUiState = when (stage) {
+        TunnelRouteStage.TUNNEL_CONNECTING ->
+            if (current is SigningUiState.Signing && current.requestId == requestId) {
+                SigningUiState.ConnectingSecurely(requestId)
+            } else {
+                current
+            }
+        TunnelRouteStage.TUNNEL_ESTABLISHED,
+        TunnelRouteStage.TUNNEL_FAILED,
+        -> if (current is SigningUiState.ConnectingSecurely && current.requestId == requestId) {
+            SigningUiState.Signing(requestId)
+        } else {
+            current
+        }
+        TunnelRouteStage.DIRECT_FAILED_PRE_HTTP -> current
     }
 
     fun cancel(
@@ -442,12 +466,21 @@ class SigningCoordinator internal constructor(
     }
 
     override fun close() {
-        cancel(SigningCancelReason.BACKGROUND)
-        synchronized(this) {
-            pendingStore.clear(ConsumeError.CANCELLED)
+        val cancelled = synchronized(this) {
+            closed = true
+            val candidate = pending ?: active
+            val claimed = candidate?.takeIf {
+                it.claimCancellation(SigningCancelReason.BACKGROUND.code)
+            }
             pending?.clearSensitive()
             pending = null
+            pendingStore.clear(ConsumeError.CANCELLED)
+            active?.documentConsent?.close()
             mutableState.value = SigningUiState.Idle
+            claimed
+        }
+        if (cancelled != null) {
+            runCatching { cancelled.reply.abandon() }
         }
     }
 
@@ -455,6 +488,7 @@ class SigningCoordinator internal constructor(
         request: NormalizedSignRequest,
         reply: SigningReplySink,
     ): SigningErrorCode? {
+        if (closed) return SigningErrorCode.PROTOCOL_FAILED
         if (reply.requestId != request.requestId) return SigningErrorCode.INVALID_REQUEST
         val profileId = runCatching { ProfileId(request.context.profileId) }.getOrNull()
             ?: return SigningErrorCode.PROFILE_NOT_ACTIVE
@@ -512,7 +546,9 @@ class SigningCoordinator internal constructor(
     ): SigningPreparationResult.Rejected {
         request.close()
         if (reply !== pending?.reply && reply !== active?.reply) runCatching { reply.failure(code) }
-        if (pending == null && active == null) mutableState.value = SigningUiState.Failed(request.requestId, code)
+        if (!closed && pending == null && active == null) {
+            mutableState.value = SigningUiState.Failed(request.requestId, code)
+        }
         return SigningPreparationResult.Rejected(code)
     }
 
@@ -526,7 +562,7 @@ class SigningCoordinator internal constructor(
         }
         val cancellationCode = operation.cancellationCode()
         synchronized(this) {
-            if (active === operation && cancellationCode == null) {
+            if (!closed && active === operation && cancellationCode == null) {
                 mutableState.value = SigningUiState.Failed(operation.summary.requestId, code)
             }
         }
@@ -551,7 +587,7 @@ class SigningCoordinator internal constructor(
 
     @Synchronized
     private fun isActive(operation: Operation): Boolean =
-        active === operation && operation.cancellationCode() == null
+        !closed && active === operation && operation.cancellationCode() == null
 
     private fun operationValidationError(
         operation: Operation,

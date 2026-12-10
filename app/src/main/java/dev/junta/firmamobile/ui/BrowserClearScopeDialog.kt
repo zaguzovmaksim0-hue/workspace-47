@@ -5,22 +5,25 @@ import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -32,10 +35,13 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import dev.junta.firmamobile.R
+import dev.junta.firmamobile.browser.CookiePortalOrigin
+import dev.junta.firmamobile.browser.PublicBrowserAddress
 
 private const val COMPACT_FONT_SCALE = 1.5f
 private const val COMPACT_WIDTH_DP = 360
@@ -74,6 +80,9 @@ internal enum class BrowserClearScopeMode(
     fun host(currentUrl: String): String? =
         if (this == ALL_DATA) null else BrowserAddressPresentation.exactHostOf(currentUrl)
 
+    fun reviewOrigin(currentUrl: String): CookiePortalOrigin? =
+        if (this == ALL_DATA) null else PublicBrowserAddress.parseNavigation(currentUrl)?.let(CookiePortalOrigin::from)
+
     @StringRes
     fun consequence(currentOriginOnly: Boolean): Int =
         if (this == SESSION && currentOriginOnly) R.string.browser_clear_current_origin_session_copy else copy
@@ -103,47 +112,23 @@ internal fun BrowserClearScopeDialog(
     onDismiss: () -> Unit,
     onConfirm: () -> Unit,
     options: BrowserClearScopeOptions,
-) {
-    var decided by remember(mode, mode.host(currentUrl), options) { mutableStateOf(false) }
-    val dismiss = {
-        if (!decided) {
+) = key(mode.name, mode.reviewOrigin(currentUrl), options) {
+    // Only remember consumption and scroll for this review; the caller always supplies the current scope.
+    var decided by rememberSaveable { mutableStateOf(false) }
+    // Disposing the old window invalidates callbacks, but must not consume an undecided restored review.
+    val window = rememberDialogDecision()
+    val choose = { action: () -> Unit ->
+        if (!decided) window.deliver {
             decided = true
-            onDismiss()
+            action()
         }
     }
-    val confirm = {
-        if (!decided) {
-            decided = true
-            onConfirm()
-        }
-    }
+    val dismiss = { choose(onDismiss) }
+    val confirm = { choose(onConfirm) }
     val body: @Composable () -> Unit = {
         ClearScopeDetails(mode, currentUrl, options.currentOriginOnly, options.consequenceOverride)
     }
-    val configuration = LocalConfiguration.current
-    val compact = usesClearScopeSingleScroll(configuration, LocalDensity.current.fontScale)
-    if (compact) {
-        ClearScopeScrollableDialog(mode, !decided, dismiss, confirm, body)
-    } else {
-        AlertDialog(
-            onDismissRequest = dismiss,
-            modifier = Modifier.testTag("browser-clear-scope-dialog"),
-            title = {
-                Text(
-                    stringResource(mode.title),
-                    modifier = Modifier.testTag("browser-clear-scope-title").semantics { heading() },
-                )
-            },
-            text = {
-                Column(
-                    modifier = Modifier.verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) { body() }
-            },
-            confirmButton = { ClearScopeAction(mode.confirm, true, !decided, confirm) },
-            dismissButton = { ClearScopeAction(R.string.cancel, false, !decided, dismiss) },
-        )
-    }
+    ClearScopeScrollableDialog(mode, !decided, dismiss, confirm, body)
 }
 
 @Composable
@@ -154,25 +139,40 @@ private fun ClearScopeScrollableDialog(
     confirm: () -> Unit,
     body: @Composable () -> Unit,
 ) {
+    val compact = usesClearScopeSingleScroll(LocalConfiguration.current, LocalDensity.current.fontScale)
     Dialog(onDismissRequest = dismiss) {
         Surface(
             modifier = Modifier.fillMaxWidth().testTag("browser-clear-scope-dialog"),
             shape = MaterialTheme.shapes.extraLarge,
             color = MaterialTheme.colorScheme.surface,
         ) {
-            Column(
-                modifier = Modifier.testTag("browser-clear-scope-scroll")
-                    .verticalScroll(rememberScrollState()).padding(24.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Text(
-                    stringResource(mode.title),
-                    modifier = Modifier.testTag("browser-clear-scope-title").semantics { heading() },
-                    style = MaterialTheme.typography.headlineSmall,
-                )
-                body()
-                ClearScopeAction(mode.confirm, true, enabled, confirm, Modifier.fillMaxWidth())
-                ClearScopeAction(R.string.cancel, false, enabled, dismiss, Modifier.fillMaxWidth())
+            Column(Modifier.fillMaxWidth()) {
+                val scrollTag = if (compact) Modifier.testTag("browser-clear-scope-scroll") else Modifier
+                Column(
+                    modifier = Modifier.fillMaxWidth().weight(1f, fill = false).then(scrollTag)
+                        .verticalScroll(rememberScrollState()).padding(24.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Text(
+                        AnnotatedString(stringResource(mode.title)),
+                        modifier = Modifier.fillMaxWidth().testTag("browser-clear-scope-title").semantics { heading() },
+                        style = MaterialTheme.typography.headlineSmall,
+                    )
+                    body()
+                    if (compact) {
+                        ClearScopeAction(mode.confirm, true, enabled, confirm, Modifier.fillMaxWidth())
+                        ClearScopeAction(R.string.cancel, false, enabled, dismiss, Modifier.fillMaxWidth())
+                    }
+                }
+                if (!compact) {
+                    FlowRow(
+                        Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, bottom = 16.dp),
+                        horizontalArrangement = Arrangement.End,
+                    ) {
+                        ClearScopeAction(R.string.cancel, false, enabled, dismiss)
+                        ClearScopeAction(mode.confirm, true, enabled, confirm)
+                    }
+                }
             }
         }
     }
@@ -187,7 +187,7 @@ private fun ClearScopeAction(
     modifier: Modifier = Modifier,
 ) {
     TextButton(
-        modifier = modifier.heightIn(min = 48.dp)
+        modifier = modifier.heightIn(min = 48.dp).widthIn(min = 48.dp)
             .testTag(if (isConfirm) "browser-clear-scope-confirm" else "browser-clear-scope-cancel"),
         enabled = enabled,
         onClick = onClick,
@@ -198,7 +198,11 @@ private fun ClearScopeAction(
             modifier = Modifier.heightIn(min = 48.dp).padding(vertical = 8.dp),
             contentAlignment = Alignment.Center,
         ) {
-            Text(stringResource(label), textAlign = TextAlign.Center)
+            Text(
+                AnnotatedString(stringResource(label)),
+                modifier = if (compactConsentLayout()) Modifier.fillMaxWidth() else Modifier,
+                textAlign = TextAlign.Center,
+            )
         }
     }
 }
@@ -217,8 +221,8 @@ private fun ClearScopeDetails(
         else -> stringResource(R.string.wave18_clear_scope_host, host)
     }
     Text(
-        scope,
-        modifier = Modifier.testTag("browser-clear-scope-target"),
+        AnnotatedString(scope),
+        modifier = Modifier.fillMaxWidth().testTag("browser-clear-scope-target"),
         style = MaterialTheme.typography.titleMedium,
     )
     ClearScopeBullet(consequenceOverride ?: mode.consequence(currentOriginOnly), "browser-clear-scope-consequence")
@@ -232,14 +236,14 @@ private fun ClearScopeDetails(
 
 @Composable
 private fun ClearScopeBullet(@StringRes text: Int, tag: String) {
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
-            "•",
+            AnnotatedString("•"),
             modifier = Modifier.clearAndSetSemantics { hideFromAccessibility() },
             style = MaterialTheme.typography.bodyMedium,
         )
         Text(
-            stringResource(text),
+            AnnotatedString(stringResource(text)),
             modifier = Modifier.weight(1f).testTag(tag),
             style = MaterialTheme.typography.bodyMedium,
         )

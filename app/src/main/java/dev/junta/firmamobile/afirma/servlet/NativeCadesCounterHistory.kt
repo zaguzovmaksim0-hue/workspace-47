@@ -89,7 +89,7 @@ internal object NativeCadesCounterHistory {
             for (value in 0 until values.size()) {
                 val encoded = values.getObjectAt(value).toASN1Primitive().getEncoded(ASN1Encoding.DER)
                 try {
-                    require(NativePdfTimestampIntegrity.verify(encoded, signature))
+                    require(NativePdfTimestampIntegrity.verify(encoded, signature, allowLegacySha1 = true))
                 } finally { encoded.fill(0) }
             }
         }

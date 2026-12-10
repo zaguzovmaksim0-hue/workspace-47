@@ -1257,3 +1257,143 @@ func TestServerResponseDeadlineReleasesResourcesBeforeAudit(t *testing.T) {
 		})
 	}
 }
+
+type typedNilContext struct{ context.Context }
+
+func TestServeConnWithReleaseOwnsAndClosesConnOnInvalidInputs(t *testing.T) {
+	fixture := newServerFixture(t)
+	tcpAddr := &net.TCPAddr{IP: net.ParseIP("198.51.100.20"), Port: 43123}
+
+	cases := []struct {
+		name         string
+		server       *Server
+		ctx          context.Context
+		newConn      func() (net.Conn, *serverTestConn)
+		wantCloseCnt int
+	}{
+		{
+			name:   "nil server closes non-nil conn",
+			server: nil,
+			ctx:    context.Background(),
+			newConn: func() (net.Conn, *serverTestConn) {
+				c := &serverTestConn{remote: tcpAddr}
+				return c, c
+			},
+			wantCloseCnt: 1,
+		},
+		{
+			name:   "nil context closes non-nil conn",
+			server: fixture.server,
+			ctx:    nil,
+			newConn: func() (net.Conn, *serverTestConn) {
+				c := &serverTestConn{remote: tcpAddr}
+				return c, c
+			},
+			wantCloseCnt: 1,
+		},
+		{
+			name:   "typed nil context closes non-nil conn",
+			server: fixture.server,
+			ctx:    (*typedNilContext)(nil),
+			newConn: func() (net.Conn, *serverTestConn) {
+				c := &serverTestConn{remote: tcpAddr}
+				return c, c
+			},
+			wantCloseCnt: 1,
+		},
+		{
+			name:   "nil conn releases slot without panic",
+			server: fixture.server,
+			ctx:    context.Background(),
+			newConn: func() (net.Conn, *serverTestConn) {
+				return nil, nil
+			},
+			wantCloseCnt: 0,
+		},
+		{
+			name:   "typed nil conn releases slot without panic",
+			server: fixture.server,
+			ctx:    context.Background(),
+			newConn: func() (net.Conn, *serverTestConn) {
+				var c *serverTestConn
+				return c, nil
+			},
+			wantCloseCnt: 0,
+		},
+		{
+			name:   "non-TCP peer closes conn and releases slot",
+			server: fixture.server,
+			ctx:    context.Background(),
+			newConn: func() (net.Conn, *serverTestConn) {
+				c := &serverTestConn{remote: testAddr("not-tcp")}
+				return c, c
+			},
+			wantCloseCnt: 1,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			conn, tracker := tc.newConn()
+			releaseCalls := 0
+			err := tc.server.ServeConnWithRelease(tc.ctx, conn, func() { releaseCalls++ })
+			if !errors.Is(err, errServerConnection) {
+				t.Fatalf("ServeConnWithRelease() error = %v, want errServerConnection", err)
+			}
+			if releaseCalls != 1 {
+				t.Fatalf("releaseCalls = %d, want 1", releaseCalls)
+			}
+			if tracker != nil && tracker.closedCount() != tc.wantCloseCnt {
+				t.Fatalf("closedCount = %d, want %d", tracker.closedCount(), tc.wantCloseCnt)
+			}
+		})
+	}
+}
+
+func TestServerNormalizesSimultaneousPumpSuccessAndContextCancellation(t *testing.T) {
+	fixture := newServerFixture(t)
+	parentCtx, cancelParent := context.WithCancel(context.Background())
+	defer cancelParent()
+
+	fixture.pump = func(
+		ctx context.Context,
+		downstream net.Conn,
+		downstreamReader io.Reader,
+		upstream net.Conn,
+		limits PumpLimits,
+	) (PumpResult, error) {
+		cancelParent()
+		return PumpResult{DownstreamToUpstreamBytes: 12, UpstreamToDownstreamBytes: 34}, nil
+	}
+
+	clientRaw, serverRaw := net.Pipe()
+	defer clientRaw.Close()
+	defer serverRaw.Close()
+	raw := &remoteAddrConn{Conn: serverRaw, remote: &net.TCPAddr{IP: net.ParseIP("198.51.100.20"), Port: 43123}}
+
+	serverDone := make(chan error, 1)
+	go func() {
+		serverDone <- fixture.server.ServeConn(parentCtx, raw)
+	}()
+
+	tlsClient := fixture.handshake(t, clientRaw)
+	_ = tlsClient.SetDeadline(time.Now().Add(2 * time.Second))
+	if _, err := io.WriteString(tlsClient, validConnectWithCredential("qa-secret")); err != nil {
+		t.Fatalf("Write() error = %v", err)
+	}
+	if got := readHeader(t, tlsClient); got != successConnectResponse {
+		t.Fatalf("response = %q, want 200", got)
+	}
+
+	select {
+	case err := <-serverDone:
+		if !errors.Is(err, errServerPump) {
+			t.Fatalf("ServeConn() error = %v, want errServerPump on canceled context", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("ServeConn() did not return after simultaneous pump completion and cancellation")
+	}
+	if fixture.audit.lastResult != AuditResultPumpIOFailure {
+		t.Fatalf("audit result = %v, want %v", fixture.audit.lastResult, AuditResultPumpIOFailure)
+	}
+}
