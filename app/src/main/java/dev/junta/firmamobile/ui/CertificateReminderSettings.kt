@@ -12,10 +12,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.Switch
@@ -142,41 +139,42 @@ internal fun certificateReminderSettingsDialog(
     onDismiss: () -> Unit,
     onRetry: () -> Unit = {},
 ) {
-    val presentation = state.presentation()
-    AlertDialog(
+    AccessibleConsentDialog(
         onDismissRequest = onDismiss,
         icon = { JuntaIconBubble(iconRes = R.drawable.ic_ui_bell, tone = JuntaTone.SAFFRON) },
         title = {
-            Text(stringResource(R.string.certificate_reminder_settings), Modifier.fillMaxWidth(),
-                textAlign = TextAlign.Center)
+            Text(
+                stringResource(R.string.certificate_reminder_settings),
+                modifier = Modifier.fillMaxWidth(),
+                textAlign = TextAlign.Center,
+            )
         },
+        bodyModifier = Modifier.fillMaxWidth(),
         text = {
-            Column(
-                modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                ReminderStatusCard(state, onToggle)
-                if (state.isLoaded && !state.busy && state.blocked) {
-                    Text(stringResource(R.string.certificate_reminder_blocked), Modifier.fillMaxWidth())
-                    TextButton(
-                        onClick = onOpenSettings,
-                        modifier = consentActionModifier(Modifier.testTag("certificate-reminder-system-settings")),
-                    ) {
-                        ConsentActionLabel(stringResource(R.string.certificate_reminder_system_settings))
-                    }
+            ReminderStatusCard(state, onToggle)
+            if (state.isLoaded && !state.busy && state.blocked) {
+                Text(
+                    stringResource(R.string.certificate_reminder_blocked),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                )
+                TextButton(
+                    onClick = onOpenSettings,
+                    modifier = consentActionModifier(Modifier.testTag("certificate-reminder-system-settings")),
+                ) {
+                    ConsentActionLabel(stringResource(R.string.certificate_reminder_system_settings))
                 }
-                if (presentation == Wave23ReminderStatusPresentation.Failed) {
-                    Text(
-                        stringResource(R.string.certificate_reminder_save_failed),
-                        modifier = Modifier.fillMaxWidth(),
-                        color = MaterialTheme.colorScheme.error,
-                    )
-                    TextButton(
-                        onClick = onRetry,
-                        modifier = consentActionModifier(Modifier.testTag("certificate-reminder-retry")),
-                    ) {
-                        ConsentActionLabel(stringResource(R.string.wave23_reminder_retry))
-                    }
+            }
+            if (state.presentation() == Wave23ReminderStatusPresentation.Failed) {
+                Text(
+                    stringResource(R.string.certificate_reminder_save_failed),
+                    modifier = Modifier.fillMaxWidth(),
+                    color = MaterialTheme.colorScheme.error,
+                )
+                TextButton(
+                    onClick = onRetry,
+                    modifier = consentActionModifier(Modifier.testTag("certificate-reminder-retry")),
+                ) {
+                    ConsentActionLabel(stringResource(R.string.wave23_reminder_retry))
                 }
             }
         },
@@ -188,6 +186,7 @@ internal fun certificateReminderSettingsDialog(
                 ConsentActionLabel(stringResource(R.string.certificate_reminder_done))
             }
         },
+        dismissButton = {},
     )
 }
 
@@ -204,7 +203,11 @@ private fun ReminderStatusCard(state: CertificateReminderSettingsUiState, onTogg
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(stringResource(R.string.certificate_reminder_toggle), style = MaterialTheme.typography.bodyMedium)
+                Text(
+                    stringResource(R.string.certificate_reminder_toggle),
+                    modifier = Modifier.fillMaxWidth(),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
                 Text(
                     stringResource(state.statusLabel()),
                     Modifier.fillMaxWidth(),

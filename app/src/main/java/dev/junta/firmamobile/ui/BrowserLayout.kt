@@ -55,6 +55,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -185,13 +186,23 @@ internal fun BrowserLayout(
         cookieCompatibility?.invalidatePending()
         siteInfoWithCertificate = true
     }
-    var confirmClearCurrentSite by remember(currentUrl) { mutableStateOf(false) }
-    var confirmClearSession by remember(currentUrl, clearCurrentOriginOnly) { mutableStateOf(false) }
-    var confirmDeleteAllData by remember { mutableStateOf(false) }
+    val cookieSessionEnabled = cookieCompatibility?.sessionEnabled == true
+    var pendingClearReview by rememberSaveable(stateSaver = BrowserClearScopeOwnerStateSaver) {
+        mutableStateOf<BrowserClearScopeOwnerState?>(null)
+    }
+    val activeClearReview = pendingClearReview?.takeIf {
+        it.matches(currentUrl, clearCurrentOriginOnly, cookieSessionEnabled)
+    }
+    LaunchedEffect(pendingClearReview, activeClearReview) {
+        if (pendingClearReview != null && activeClearReview == null) pendingClearReview = null
+    }
 
     val cookieMenu = rememberCookieCompatibilityMenu(cookieCompatibility, cookieNavigationEpoch) {
         cookieConsentAllowed() && !browserLayoutDialogOpen(
-            siteInfoWithCertificate, confirmClearCurrentSite, confirmClearSession, confirmDeleteAllData,
+            siteInfoWithCertificate,
+            activeClearReview?.mode == BrowserClearScopeMode.CURRENT_SITE,
+            activeClearReview?.mode == BrowserClearScopeMode.SESSION,
+            activeClearReview?.mode == BrowserClearScopeMode.ALL_DATA,
         )
     }
 
@@ -213,15 +224,24 @@ internal fun BrowserLayout(
                     onLockCertificate = onLockCertificate,
                     onClearCurrentSiteRequested = {
                         cookieCompatibility?.invalidatePending()
-                        confirmClearCurrentSite = true
+                        pendingClearReview = BrowserClearScopeOwnerState.forLiveScope(
+                            BrowserClearScopeMode.CURRENT_SITE, currentUrl, clearCurrentOriginOnly,
+                            cookieSessionEnabled,
+                        )
                     },
                     onClearSessionRequested = {
                         cookieCompatibility?.invalidatePending()
-                        confirmClearSession = true
+                        pendingClearReview = BrowserClearScopeOwnerState.forLiveScope(
+                            BrowserClearScopeMode.SESSION, currentUrl, clearCurrentOriginOnly,
+                            cookieSessionEnabled,
+                        )
                     },
                     onDeleteAllBrowserDataRequested = {
                         cookieCompatibility?.invalidatePending()
-                        confirmDeleteAllData = true
+                        pendingClearReview = BrowserClearScopeOwnerState.forLiveScope(
+                            BrowserClearScopeMode.ALL_DATA, currentUrl, clearCurrentOriginOnly,
+                            cookieSessionEnabled,
+                        )
                     },
                     onOpenInBrowser = onOpenInBrowser,
                     onShowSiteInformation = showInfo,
@@ -271,47 +291,19 @@ internal fun BrowserLayout(
         )
     }
 
-    if (confirmClearCurrentSite) {
+    activeClearReview?.let { review ->
         BrowserClearScopeDialog(
-            mode = BrowserClearScopeMode.CURRENT_SITE,
+            mode = review.mode,
             currentUrl = currentUrl,
-            options = BrowserClearScopeOptions(
-                consequenceOverride = if (cookieCompatibility?.sessionEnabled == true)
-                    R.string.browser_cookie_clear_site_copy else null,
-            ),
-            onDismiss = { confirmClearCurrentSite = false },
+            options = review.options(),
+            onDismiss = { pendingClearReview = null },
             onConfirm = {
-                confirmClearCurrentSite = false
-                onClearCurrentSite()
-            },
-        )
-    }
-
-    if (confirmClearSession) {
-        BrowserClearScopeDialog(
-            mode = BrowserClearScopeMode.SESSION,
-            currentUrl = currentUrl,
-            options = BrowserClearScopeOptions(
-                currentOriginOnly = clearCurrentOriginOnly,
-                consequenceOverride = if (cookieCompatibility?.sessionEnabled == true)
-                    R.string.browser_cookie_clear_session_copy else null,
-            ),
-            onDismiss = { confirmClearSession = false },
-            onConfirm = {
-                confirmClearSession = false
-                onClearSession()
-            },
-        )
-    }
-
-    if (confirmDeleteAllData) {
-        BrowserClearScopeDialog(
-            mode = BrowserClearScopeMode.ALL_DATA,
-            currentUrl = currentUrl,
-            onDismiss = { confirmDeleteAllData = false },
-            onConfirm = {
-                confirmDeleteAllData = false
-                onDeleteAllBrowserData()
+                pendingClearReview = null
+                when (review.mode) {
+                    BrowserClearScopeMode.CURRENT_SITE -> onClearCurrentSite()
+                    BrowserClearScopeMode.SESSION -> onClearSession()
+                    BrowserClearScopeMode.ALL_DATA -> onDeleteAllBrowserData()
+                }
             },
         )
     }

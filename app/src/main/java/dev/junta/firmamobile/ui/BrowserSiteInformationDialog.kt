@@ -12,17 +12,17 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.sizeIn
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -35,6 +35,7 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import dev.junta.firmamobile.R
@@ -43,6 +44,7 @@ import dev.junta.firmamobile.ui.theme.JuntaTeal
 
 private const val COMPACT_SITE_INFO_HEIGHT_DP = 320
 private const val WIDE_SITE_INFO_WIDTH_DP = 480
+private const val SAVED_FEEDBACK_FIELDS = 2
 
 /** Read-only explanations; opening or closing this dialog never reloads the page
  * or grants certificate/signing authority. Consent remains in its original UI. */
@@ -56,7 +58,7 @@ internal fun BrowserSiteInformationDialog(
     onDismiss: () -> Unit,
 ) {
     val cleanHost = remember(host) { ConsentDisplayText.host(host) }
-    AlertDialog(
+    AccessibleConsentDialog(
         onDismissRequest = onDismiss,
         modifier = Modifier.testTag("browser-site-information"),
         containerColor = JuntaPaperElevated,
@@ -65,28 +67,28 @@ internal fun BrowserSiteInformationDialog(
         },
         title = {
             Text(
-                stringResource(R.string.browser_site_information),
+                AnnotatedString(stringResource(R.string.browser_site_information)),
                 modifier = Modifier.fillMaxWidth().semantics { heading() },
                 style = MaterialTheme.typography.titleLarge,
                 textAlign = TextAlign.Center,
             )
         },
         text = {
-            Column(
-                modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp)
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
-            ) {
-                SiteInfoIdentity(profileName, host, cleanHost, trustLabel, copyHost)
-                PublicBrowsingNotice()
-                Text(stringResource(R.string.wave12_portal_info_sign_in), style = MaterialTheme.typography.bodyMedium)
-            }
+            SiteInfoIdentity(profileName, host, cleanHost, trustLabel, copyHost)
+            PublicBrowsingNotice()
+            Text(
+                AnnotatedString(stringResource(R.string.wave12_portal_info_sign_in)),
+                modifier = Modifier.fillMaxWidth(),
+                style = MaterialTheme.typography.bodyMedium,
+            )
         },
         confirmButton = {
             SiteInfoAction(
                 stringResource(R.string.close), "browser-site-information-close", onDismiss,
             )
         },
+        dismissButton = {},
+        bodyModifier = Modifier.fillMaxWidth(),
     )
 }
 
@@ -101,7 +103,10 @@ private fun SiteInfoIdentity(
     val address = cleanHost ?: stringResource(R.string.browser_address_unavailable)
     val name = ConsentDisplayText.label(profileName) ?: address
     val configuration = LocalConfiguration.current
-    var feedback by remember(host, profileName) { mutableStateOf(SiteInfoCopyFeedback()) }
+    // Only this portal's last explicit copy is restored; never replay a clipboard write.
+    var feedback by key(host, profileName) {
+        rememberSaveable(stateSaver = CopyFeedbackSaver) { mutableStateOf(SiteInfoCopyFeedback()) }
+    }
     val recordResult: (Boolean) -> Unit = { feedback = feedback.record(it) }
     if (cleanHost != null && configuration.screenHeightDp <= COMPACT_SITE_INFO_HEIGHT_DP &&
         configuration.screenWidthDp >= WIDE_SITE_INFO_WIDTH_DP
@@ -132,7 +137,7 @@ private fun PortalHostCopyButton(
             onCopyResult(copyHost(context, host, label))
         }
         Text(
-            text = feedback.message?.let { feedback.displayText(stringResource(it)) }.orEmpty(),
+            text = AnnotatedString(feedback.message?.let { feedback.displayText(stringResource(it)) }.orEmpty()),
             style = MaterialTheme.typography.bodySmall,
             minLines = 2,
             modifier = Modifier.fillMaxWidth().testTag("browser-site-information-copy-feedback")
@@ -152,12 +157,36 @@ private fun SiteInfoAction(label: String, tag: String, onClick: () -> Unit) {
             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(vertical = 8.dp),
             contentAlignment = Alignment.Center,
         ) {
-            Text(label, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
+            Text(AnnotatedString(label), modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
         }
     }
 }
 
+// Persist the outcome, not a localized string, resource ID or clipboard contents.
+internal val CopyFeedbackSaver = listSaver<SiteInfoCopyFeedback, Any>(
+    save = { state ->
+        state.message?.let { listOf(state.attemptId, it == R.string.wave21_site_info_copied) }.orEmpty()
+    },
+    restore = { saved ->
+        val attemptId = saved.getOrNull(0) as? Long
+        val copied = saved.getOrNull(1) as? Boolean
+        if (saved.size == SAVED_FEEDBACK_FIELDS && attemptId != null && attemptId > 0L && copied != null) {
+            SiteInfoCopyFeedback(attemptId, copyMessageId(copied))
+        } else {
+            SiteInfoCopyFeedback()
+        }
+    },
+)
+
+private fun copyMessageId(success: Boolean) =
+    if (success) R.string.wave21_site_info_copied else R.string.wave21_site_info_copy_failed
+
 internal data class SiteInfoCopyFeedback(val attemptId: Long = 0, val message: Int? = null) {
+    init {
+        require(attemptId >= 0L) { "Copy feedback attemptId must be non-negative" }
+        require(attemptId == 0L || message != null) { "Recorded copy feedback requires a message resource" }
+    }
+
     // A stable polite live region must receive different text even for consecutive
     // identical outcomes. Keep the latest result readable; number subsequent attempts.
     fun displayText(localizedMessage: String): String =
@@ -165,7 +194,7 @@ internal data class SiteInfoCopyFeedback(val attemptId: Long = 0, val message: I
 
     fun record(success: Boolean) = SiteInfoCopyFeedback(
         attemptId = attemptId + 1,
-        message = if (success) R.string.wave21_site_info_copied else R.string.wave21_site_info_copy_failed,
+        message = copyMessageId(success),
     )
 }
 
