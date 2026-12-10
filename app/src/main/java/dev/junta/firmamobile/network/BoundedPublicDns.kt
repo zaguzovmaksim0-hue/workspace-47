@@ -258,6 +258,7 @@ internal object BoundedPublicDns {
 
     val SHARED_EPHEMERAL_CONNECTION_POOL: ConnectionPool = ConnectionPool(0, 1, TimeUnit.MILLISECONDS)
 
+    @Suppress("SwallowedException")
     fun resolveWithDeadline(
         host: String,
         timeoutMillis: Long = DEFAULT_DNS_TIMEOUT_MILLIS,

@@ -56,9 +56,11 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.ConscryptMode
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.annotation.SQLiteMode
+import org.robolectric.shadow.api.Shadow
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
@@ -128,48 +130,44 @@ class CatalogBrowserHardeningTest {
     @Test
     fun `http upgrade through TrustedJuntaWebView admits explicit navigation for ssl errors and resets on finish`() {
         val callbacks = RecordingCallbacks()
-        val loaded = mutableListOf<String>()
-        var displayedUrl: String? = null
-        val webView = object : TrustedJuntaWebView(context) {
-            override fun loadUrl(url: String) {
-                loaded += url
-                displayedUrl = url
-            }
+        val webView = TrustedJuntaWebView(context)
+        try {
+            val client = JuntaWebViewClient(
+                callbacks = callbacks,
+                logger = SanitizedLogger(fixedClock),
+                navigationPolicy = JuntaNavigationPolicy(null, BuiltInSiteProfiles.qaRegistry),
+                currentPageUrl = { shadowOf(webView).lastLoadedUrl },
+            )
+            webView.webViewClient = client
+            assertFalse(webView.webViewClient is JuntaWebViewClient)
 
-            override fun getUrl(): String? = displayedUrl
+            val request = getMainFrameRequest("http://portal.example/auth")
+            assertTrue(client.shouldOverrideUrlLoading(webView, request))
+            assertEquals("https://portal.example/auth", shadowOf(webView).lastLoadedUrl)
+
+            val sslHandler = Shadow.newInstanceOf(SslErrorHandler::class.java)
+            @Suppress("DEPRECATION")
+            val sslError = SslError(
+                SslError.SSL_UNTRUSTED,
+                SslCertificate("CN=portal.example", "", "", ""),
+                "https://portal.example/auth",
+            )
+            client.onReceivedSslError(webView, sslHandler, sslError)
+            assertTrue(shadowOf(sslHandler).wasCancelCalled())
+            assertEquals(listOf(BrowserErrorCode.SSL_ERROR), callbacks.errors)
+
+            // Verified page finish clears upgrade loop state so a fresh load of the same HTTP URL succeeds.
+            client.onPageStarted(webView, "https://portal.example/auth", null)
+            client.onPageFinished(webView, "https://portal.example/auth")
+            webView.loadUrl("https://portal.example/other")
+            assertEquals("https://portal.example/other", shadowOf(webView).lastLoadedUrl)
+            val followUp = getMainFrameRequest("http://portal.example/auth", hasGesture = false, isRedirect = false)
+            assertTrue(client.shouldOverrideUrlLoading(webView, followUp))
+            assertEquals("https://portal.example/auth", shadowOf(webView).lastLoadedUrl)
+            assertTrue(callbacks.blockedReasons.isEmpty())
+        } finally {
+            webView.destroy()
         }
-        val client = JuntaWebViewClient(
-            callbacks = callbacks,
-            logger = SanitizedLogger(fixedClock),
-            navigationPolicy = JuntaNavigationPolicy(null, BuiltInSiteProfiles.qaRegistry),
-            currentPageUrl = { displayedUrl },
-        )
-        webView.webViewClient = client
-        assertFalse(webView.webViewClient is JuntaWebViewClient)
-
-        val request = getMainFrameRequest("http://portal.example/auth")
-        assertTrue(client.shouldOverrideUrlLoading(webView, request))
-        assertEquals(listOf("https://portal.example/auth"), loaded)
-
-        val sslHandler = object : SslErrorHandler() {
-            override fun proceed() = Unit
-            override fun cancel() = Unit
-        }
-        @Suppress("DEPRECATION")
-        val sslError = SslError(
-            SslError.SSL_UNTRUSTED,
-            SslCertificate("CN=portal.example", "", "", ""),
-            "https://portal.example/auth",
-        )
-        client.onReceivedSslError(webView, sslHandler, sslError)
-        assertEquals(listOf(BrowserErrorCode.SSL_ERROR), callbacks.errors)
-
-        // Verified page finish clears upgrade loop state so a fresh load of the same HTTP URL succeeds.
-        client.onPageStarted(webView, "https://portal.example/auth", null)
-        client.onPageFinished(webView, "https://portal.example/auth")
-        val followUp = getMainFrameRequest("http://portal.example/auth", hasGesture = false, isRedirect = false)
-        assertTrue(client.shouldOverrideUrlLoading(webView, followUp))
-        assertEquals(2, loaded.size)
     }
 
     @Test

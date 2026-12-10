@@ -138,7 +138,7 @@ class NativePadesGeometryTest {
         }
 
         val nonNumericUnit = PDPage(PDRectangle(0f, 0f, 400f, 300f)).apply {
-            cosObject.setItem(COSName.getPDFName("UserUnit"), COSName.PDF)
+            cosObject.setItem(COSName.getPDFName("UserUnit"), COSName.getPDFName("PDF"))
         }
         assertThrows(IllegalArgumentException::class.java) {
             NativePadesGeometry.resolve(nonNumericUnit, 0, validPlacement)
