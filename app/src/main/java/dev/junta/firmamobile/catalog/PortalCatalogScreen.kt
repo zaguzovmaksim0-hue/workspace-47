@@ -869,28 +869,7 @@ private fun CatalogSearchAddressField(
             onOpenAddress = ::openTypedAddress,
             onHideKeyboard = actions.onHideKeyboard,
         )
-        // Material's trailing-icon slot is constrained by the single-line field.
-        // In compact mode the clear action has its own measured, independent target.
-        Row(verticalAlignment = Alignment.Top) {
-            CatalogSearchTextField(
-                addressInput = addressInput,
-                compact = compact,
-                canOpenAddress = canOpenAddress,
-                actions = textActions,
-                modifier = Modifier.weight(1f),
-            )
-            if (compact && (addressInput.text.isNotEmpty() || addressInput.error != null)) {
-                CatalogClearAddressButton(onClear = textActions.onClear)
-            }
-        }
-        if (compact && addressInput.text.isEmpty()) {
-            OutlinedButton(
-                onClick = onPaste,
-                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("catalog-address-paste"),
-            ) {
-                Text(AnnotatedString(stringResource(R.string.catalog_address_paste)))
-            }
-        }
+        CatalogSearchFieldLayout.Content(addressInput, compact, canOpenAddress, textActions)
         val addressIntent = looksLikeCatalogAddress(addressInput.text)
         val canShowOpenButton = !address.suppressAddressOpening &&
             addressInput.canSubmit &&
@@ -908,6 +887,39 @@ private data class CatalogSearchTextActions(
     val onOpenAddress: () -> Unit,
     val onHideKeyboard: () -> Unit,
 )
+
+private object CatalogSearchFieldLayout {
+    @Composable
+    fun Content(
+        addressInput: CatalogAddressInput,
+        compact: Boolean,
+        canOpenAddress: Boolean,
+        textActions: CatalogSearchTextActions,
+    ) {
+        // Material's trailing-icon slot is constrained by the single-line field.
+        // In compact mode the clear action has its own measured, independent target.
+        Row(verticalAlignment = Alignment.Top) {
+            CatalogSearchTextField(
+                addressInput = addressInput,
+                compact = compact,
+                canOpenAddress = canOpenAddress,
+                actions = textActions,
+                modifier = Modifier.weight(1f),
+            )
+            if (compact && (addressInput.text.isNotEmpty() || addressInput.error != null)) {
+                CatalogClearAddressButton(onClear = textActions.onClear)
+            }
+        }
+        if (compact && addressInput.text.isEmpty()) {
+            OutlinedButton(
+                onClick = textActions.onPaste,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("catalog-address-paste"),
+            ) {
+                Text(AnnotatedString(stringResource(R.string.catalog_address_paste)))
+            }
+        }
+    }
+}
 
 @Suppress("FunctionNaming")
 @Composable

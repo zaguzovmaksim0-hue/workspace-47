@@ -224,21 +224,6 @@ private fun CatalogFavoriteStar(
         displayName,
     )
     val haptics = LocalHapticFeedback.current
-    val pop = remember { Animatable(1f) }
-    var shownFavorite by remember { mutableStateOf(isFavorite) }
-    LaunchedEffect(isFavorite) {
-        if (isFavorite == shownFavorite) return@LaunchedEffect
-        shownFavorite = isFavorite
-        pop.animateTo(
-            targetValue = 1f,
-            animationSpec = keyframes {
-                durationMillis = STAR_POP_MILLIS
-                STAR_POP_PEAK at STAR_POP_PEAK_AT
-                STAR_POP_DIP at STAR_POP_DIP_AT
-            },
-        )
-    }
-    val style = if (isFavorite) FirmaKeyStyle.ORANGE else FirmaKeyStyle.LIGHT
     val interaction = remember { MutableInteractionSource() }
     // The tagged 48dp target owns the sole click action; the animated key is only its face.
     Box(
@@ -263,23 +248,46 @@ private fun CatalogFavoriteStar(
             },
         contentAlignment = Alignment.Center,
     ) {
-        FirmaKey(
-            onClick = null,
-            style = style,
-            shape = CircleShape,
-            modifier = Modifier.size(width = 38.dp, height = 41.dp),
-            interactionSource = interaction,
-        ) {
-            Icon(
-                painter = painterResource(if (isFavorite) R.drawable.ic_ui_star else R.drawable.ic_ui_star_outline),
-                contentDescription = null,
-                tint = if (isFavorite) Firma.keyOrangeInk else JuntaMutedInk,
-                modifier = Modifier.size(19.dp).graphicsLayer {
-                    scaleX = pop.value
-                    scaleY = pop.value
-                },
-            )
-        }
+        CatalogFavoriteStarFace(isFavorite, interaction)
+    }
+}
+
+@Composable
+private fun CatalogFavoriteStarFace(
+    isFavorite: Boolean,
+    interaction: MutableInteractionSource,
+) {
+    val pop = remember { Animatable(1f) }
+    var shownFavorite by remember { mutableStateOf(isFavorite) }
+    LaunchedEffect(isFavorite) {
+        if (isFavorite == shownFavorite) return@LaunchedEffect
+        shownFavorite = isFavorite
+        pop.animateTo(
+            targetValue = 1f,
+            animationSpec = keyframes {
+                durationMillis = STAR_POP_MILLIS
+                STAR_POP_PEAK at STAR_POP_PEAK_AT
+                STAR_POP_DIP at STAR_POP_DIP_AT
+            },
+        )
+    }
+    val style = if (isFavorite) FirmaKeyStyle.ORANGE else FirmaKeyStyle.LIGHT
+    FirmaKey(
+        onClick = null,
+        style = style,
+        shape = CircleShape,
+        modifier = Modifier.size(width = 38.dp, height = 41.dp),
+        interactionSource = interaction,
+    ) {
+        Icon(
+            painter = painterResource(if (isFavorite) R.drawable.ic_ui_star else R.drawable.ic_ui_star_outline),
+            contentDescription = null,
+            tint = if (isFavorite) Firma.keyOrangeInk else JuntaMutedInk,
+            modifier = Modifier.size(19.dp).graphicsLayer {
+                scaleX = pop.value
+                scaleY = pop.value
+            },
+        )
     }
 }
 
