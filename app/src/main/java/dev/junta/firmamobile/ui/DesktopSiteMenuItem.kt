@@ -2,12 +2,11 @@ package dev.junta.firmamobile.ui
 
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -49,15 +48,19 @@ internal fun DesktopSiteMenuItem(desktopSite: Boolean, onToggle: () -> Unit) {
 
 @Composable
 internal fun DesktopSiteReloadDialog(onCancel: () -> Unit, onConfirm: () -> Unit) {
-    AlertDialog(
+    AccessibleConsentDialog(
         onDismissRequest = onCancel,
         title = { Text(stringResource(R.string.wave15_desktop_reload_title)) },
         text = { Text(stringResource(R.string.wave15_desktop_reload_message)) },
         confirmButton = {
-            TextButton(onClick = onConfirm) { Text(stringResource(R.string.browser_action_reload)) }
+            TextButton(onClick = onConfirm, modifier = consentActionModifier()) {
+                ConsentActionLabel(stringResource(R.string.browser_action_reload))
+            }
         },
         dismissButton = {
-            TextButton(onClick = onCancel) { Text(stringResource(R.string.cancel)) }
+            TextButton(onClick = onCancel, modifier = consentActionModifier()) {
+                ConsentActionLabel(stringResource(R.string.cancel))
+            }
         },
     )
 }

@@ -25,7 +25,9 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import dev.junta.firmamobile.R
@@ -93,7 +95,7 @@ internal fun pdfPreview(source: PdfPreviewSource?) {
 private fun PreviewNavigation(navigation: PdfPreviewPagePolicy, onMove: (PdfPreviewPageAction) -> Unit) {
     Text(
         stringResource(R.string.pdf_preview_page_indicator, navigation.page + 1, navigation.pageCount),
-        Modifier.testTag("pdf-preview-page-indicator"),
+        Modifier.testTag("pdf-preview-page-indicator").semantics { liveRegion = LiveRegionMode.Polite },
     )
     if (navigation.pageCount > 1) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
@@ -158,7 +160,10 @@ private fun PreviewPage(
         }
     }
     if (failed) {
-        Text(stringResource(R.string.pdf_preview_failed), Modifier.testTag("pdf-preview-failed"))
+        Text(
+            stringResource(R.string.pdf_preview_failed),
+            Modifier.testTag("pdf-preview-failed").semantics { liveRegion = LiveRegionMode.Polite },
+        )
         TextButton(onClick = onRetry, modifier = Modifier.testTag("pdf-preview-retry")) {
             Text(stringResource(R.string.pdf_preview_retry))
         }

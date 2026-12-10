@@ -401,6 +401,7 @@ internal fun BrowserCertificateStrip(
                     color = JuntaInk,
                     style = MaterialTheme.typography.titleSmall,
                     maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
                 Text(
                     text = certificateDisplayNameText(certificateOwner),

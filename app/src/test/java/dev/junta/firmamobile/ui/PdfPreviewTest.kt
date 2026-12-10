@@ -1,5 +1,9 @@
 package dev.junta.firmamobile.ui
 
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
@@ -40,6 +44,9 @@ class PdfPreviewTest {
             rule.waitUntil(5_000) {
                 rule.onAllNodesWithTag("pdf-preview-failed").fetchSemanticsNodes().isNotEmpty()
             }
+            rule.onNodeWithTag("pdf-preview-failed")
+                .assertIsDisplayed()
+                .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
             rule.onNodeWithText("No se puede mostrar la vista previa.").assertIsDisplayed()
             rule.onNodeWithText("private raw error").assertDoesNotExist()
             rule.runOnIdle { assertEquals(1, calls.get()) }

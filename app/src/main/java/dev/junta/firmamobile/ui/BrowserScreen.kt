@@ -30,7 +30,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -3032,14 +3031,7 @@ fun BrowserScreen(
             )
         }
         if (interactiveProblem != null && interactivePrompt == null) {
-            AlertDialog(
-                onDismissRequest = { interactiveProblem = null },
-                title = { Text(stringResource(R.string.interactive_tls_title)) },
-                text = { Text(stringResource(R.string.interactive_tls_ended)) },
-                confirmButton = {
-                    TextButton(onClick = { interactiveProblem = null }) { Text(stringResource(R.string.interactive_tls_close)) }
-                },
-            )
+            InteractiveTlsProblemDialog(onDismiss = { interactiveProblem = null })
         }
     }
 
@@ -3274,6 +3266,21 @@ fun BrowserScreen(
     }
 }
 
+
+@Composable
+internal fun InteractiveTlsProblemDialog(onDismiss: () -> Unit) {
+    AccessibleConsentDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.interactive_tls_title)) },
+        text = { Text(stringResource(R.string.interactive_tls_ended)) },
+        confirmButton = {
+            TextButton(onClick = onDismiss, modifier = consentActionModifier()) {
+                ConsentActionLabel(stringResource(R.string.interactive_tls_close))
+            }
+        },
+        dismissButton = {},
+    )
+}
 
 private const val WARMUP_TIMEOUT_MS = 8_000L
 

@@ -25,8 +25,8 @@ class LocationResultDialogStructureTest {
                 containerColor = JuntaPaperElevated,
                 titleContentColor = JuntaTealDark,
                 textContentColor = JuntaInk,
-                title = { Text(stringResource(title)) },
-                text = { Text(stringResource(copy)) },
+                title = { Text(stringResource(title), modifier = Modifier.semantics { heading() }) },
+                text = { Text(stringResource(copy), modifier = Modifier.verticalScroll(rememberScrollState())) },
                 confirmButton = {
                     locationDialogConfirmButton(state, onChooseManually, onOpenSettings, onOpenAppSettings)
                 },
