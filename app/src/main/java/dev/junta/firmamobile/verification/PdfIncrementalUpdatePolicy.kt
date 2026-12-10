@@ -123,7 +123,7 @@ internal object PdfIncrementalUpdatePolicy {
     }
 
     @Suppress("ReturnCount")
-    private fun isAllowedDssAndTimestampUpdate(base: PdfDocSnapshot, target: PdfDocSnapshot): Boolean {
+    internal fun isAllowedDssAndTimestampUpdate(base: PdfDocSnapshot, target: PdfDocSnapshot): Boolean {
         if (base.pageCount != target.pageCount) return false
         if (!MessageDigest.isEqual(base.infoHash, target.infoHash)) return false
         if (!MessageDigest.isEqual(base.catalogNonDssAcroHash, target.catalogNonDssAcroHash)) return false
@@ -152,7 +152,8 @@ internal object PdfIncrementalUpdatePolicy {
     private fun existingObjectsMatch(base: PdfDocSnapshot, target: PdfDocSnapshot): Boolean {
         for ((objNum, baseHash) in base.objectHashes) {
             if (objNum == target.catalogObjNum || objNum in target.dssObjNums) continue
-            val targetHash = target.objectHashes[objNum] ?: return false
+            val targetHash = target.objectHashes[objNum]
+                ?: if (objNum in base.dssObjNums) continue else return false
             if (!MessageDigest.isEqual(baseHash, targetHash)) return false
         }
         return true

@@ -294,22 +294,21 @@ class CatalogBrowserHardeningTest {
     }
 
     @Test
-    fun `portal region resolver handles bilingual slash names with one unlisted side`() {
+    fun `portal region resolver requires all slash parts to match the same territory`() {
         assertEquals(
             PortalRegionCode.BASQUE_COUNTRY,
-            PortalRegionResolver.resolve(RegionAddress("ES", "País Vasco / Euskal Herria", null, null)),
+            PortalRegionResolver.resolve(RegionAddress("ES", "Araba / Álava", null, null)),
         )
         assertEquals(
-            PortalRegionCode.BASQUE_COUNTRY,
-            PortalRegionResolver.resolve(RegionAddress("ES", "País Vasco / Unlisted", null, null)),
-        )
-        assertEquals(
-            PortalRegionCode.BASQUE_COUNTRY,
-            PortalRegionResolver.resolve(RegionAddress("ES", null, null, "Vitoria / Gasteiz")),
+            PortalRegionCode.NAVARRE,
+            PortalRegionResolver.resolve(RegionAddress("ES", null, null, "Pamplona / Iruña")),
         )
         assertEquals(
             PortalRegionCode.VALENCIAN_COMMUNITY,
-            PortalRegionResolver.resolve(RegionAddress("ES", "Valencia / País Valencià", null, null)),
+            PortalRegionResolver.resolve(RegionAddress("ES", "Alicante / Alacant", null, null)),
+        )
+        assertNull(
+            PortalRegionResolver.resolve(RegionAddress("ES", "País Vasco / Unlisted", null, null)),
         )
         assertNull(
             PortalRegionResolver.resolve(RegionAddress("ES", "Madrid / Barcelona", null, null)),

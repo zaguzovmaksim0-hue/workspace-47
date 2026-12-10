@@ -97,9 +97,15 @@ class PadesAdapterHardeningTest {
 
         PDDocument.load(second).use { document ->
             assertEquals(2, document.signatureDictionaries.size)
-            val formFields = document.documentCatalog.acroForm.fields.map { it.fullyQualifiedName }
+            val acroForm = document.documentCatalog.cosObject
+                .getDictionaryObject(COSName.ACRO_FORM) as COSDictionary
+            val fields = acroForm.getDictionaryObject(COSName.FIELDS) as COSArray
+            assertEquals(3, fields.size())
+            val formFields = (0 until fields.size()).map { index ->
+                val field = fields.getObject(index) as COSDictionary
+                checkNotNull(field.getString(COSName.T))
+            }
             assertTrue("ExistingTextField" in formFields)
-            assertEquals(3, formFields.size)
             val annots = document.getPage(0).cosObject.getDictionaryObject(COSName.ANNOTS) as COSArray
             assertEquals(3, annots.size())
         }

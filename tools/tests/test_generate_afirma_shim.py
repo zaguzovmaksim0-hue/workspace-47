@@ -307,10 +307,19 @@ def euskadi_post_extraction(legacy):
         at = legacy.index("\n" + start) + 1
         return legacy[at:legacy.index("\n" + end, at) + 1]
     constants = section("  const euskadiProfileId =", "  const xuntaOrigin =")
-    ids = "\n" + section("  function secureRequestId", "  let euskadiClientAuthPostSent")
-    body = section("  let euskadiClientAuthPostSent", "  const closedErrorMessages =").removesuffix("\n")
+    ids = "\n" + section("  function secureRequestId", "  const euskadiSettlementType =")
+    body = section("  const euskadiSettlementType =", "  const closedErrorMessages =").removesuffix("\n")
     indent = lambda text: ''.join('  ' + line if line.strip() else line for line in text.splitlines(keepends=True))
-    module = "\n  {\n" + indent(constants + "\n" + body) + "  }\n"
+    module_body = body.replace(
+        "  function handleEuskadiClientAuthPostSettlement(result) {",
+        "  handleEuskadiClientAuthPostSettlement = (result) => {",
+        1,
+    ).replace(
+        "    return true;\n  }\n\n  function isSafeEuskadiOpaqueRequest",
+        "    return true;\n  };\n\n  function isSafeEuskadiOpaqueRequest",
+        1,
+    )
+    module = "\n  {\n" + indent(constants + module_body) + "  }\n"
     anchor = "  // null: not applicable; false: reject; true: exact tuple.\n  let matchesXuntaSign = () => null;"
     edits = [
         (constants + anchor, anchor),
@@ -462,74 +471,6 @@ class AfirmaShimGenerationTest(unittest.TestCase):
             self.assertEqual(1, expected_core.count(old))
             expected_core = expected_core.replace(old, new, 1)
         expected_module, edits, expected_ids, _ = euskadi_post_extraction(legacy)
-        expected_module = expected_module.replace(
-            '    const euskadiFormContentType = "application/x-www-form-urlencoded";\n\n'
-            '    let euskadiClientAuthPostSent = false;',
-            '    const euskadiFormContentType = "application/x-www-form-urlencoded";\n'
-            '    const euskadiSettlementType = "EUSKADI_CLIENT_AUTH_POST_SETTLED";\n'
-            '    const euskadiTerminalStatuses = Object.freeze(Object.assign(Object.create(null), {\n'
-            '      COMPLETED: true,\n'
-            '      FAILED: true,\n'
-            '      CANCELLED: true,\n'
-            '      REJECTED: true,\n'
-            '      EXPIRED: true\n'
-            '    }));\n'
-            '    let inFlightEuskadiRequestId = null;\n\n'
-            '    function releaseEuskadiClientAuthPostLatch(expectedRequestId) {\n'
-            '      if (expectedRequestId !== undefined && inFlightEuskadiRequestId !== expectedRequestId) {\n'
-            '        return false;\n'
-            '      }\n'
-            '      inFlightEuskadiRequestId = null;\n'
-            '      return true;\n'
-            '    }\n\n'
-            '    handleEuskadiClientAuthPostSettlement = (result) => {\n'
-            '      if (!result || result.type !== euskadiSettlementType) {\n'
-            '        return false;\n'
-            '      }\n'
-            '      if (typeof result.requestId !== "string" ||\n'
-            '          typeof result.status !== "string" ||\n'
-            '          euskadiTerminalStatuses[result.status] !== true) {\n'
-            '        return false;\n'
-            '      }\n'
-            '      return releaseEuskadiClientAuthPostLatch(result.requestId);\n'
-            '    };',
-        ).replace(
-            '          euskadiClientAuthPostSent || !bridge || typeof bridge.postMessage !== "function") {\n'
-            '        return true;\n'
-            '      }\n\n'
-            '      const requestId = secureRequestId();\n'
-            '      if (!requestId || !canonicalUuidPattern.test(requestId)) return true;\n'
-            '      euskadiClientAuthPostSent = true;',
-            '          inFlightEuskadiRequestId !== null || !bridge || typeof bridge.postMessage !== "function") {\n'
-            '        return true;\n'
-            '      }\n\n'
-            '      const requestId = secureRequestId();\n'
-            '      if (!requestId || !canonicalUuidPattern.test(requestId)) return true;\n'
-            '      inFlightEuskadiRequestId = requestId;',
-        ).replace(
-            '      } catch (_) {\n'
-            '        euskadiClientAuthPostSent = false;\n'
-            '      }',
-            '      } catch (_) {\n'
-            '        releaseEuskadiClientAuthPostLatch(requestId);\n'
-            '      }',
-        ).replace(
-            '            event.stopImmediatePropagation();\n'
-            '          }\n'
-            '        }, true);\n'
-            '      } catch (_) {',
-            '            event.stopImmediatePropagation();\n'
-            '          }\n'
-            '        }, true);\n'
-            '        // Only clear the latch on non-persisted document teardown; focus/pageshow\n'
-            '        // never release an in-flight native authentication operation.\n'
-            '        window.addEventListener("pagehide", event => {\n'
-            '          if (!event || event.persisted !== true) {\n'
-            '            releaseEuskadiClientAuthPostLatch();\n'
-            '          }\n'
-            '        });\n'
-            '      } catch (_) {',
-        )
         self.assertEqual(expected_module, (raw / "afirma_shim_euskadi_post.js").read_text())
         self.assertEqual(expected_ids, (raw / "afirma_shim_request_ids.js").read_text())
         for old, new in edits:
@@ -576,7 +517,7 @@ class AfirmaShimGenerationTest(unittest.TestCase):
         ).replace(
             "  let matchesXuntaSelection = () => false;",
             "  let matchesXuntaSelection = () => false;\n"
-            "  let handleEuskadiClientAuthPostSettlement = () => {};",
+            "  let handleEuskadiClientAuthPostSettlement = () => false;",
         ).replace(
             "  const closedErrorMessages = Object.freeze({\n"
             '    USER_CANCELLED: "La operación de firma se ha cancelado.",\n'

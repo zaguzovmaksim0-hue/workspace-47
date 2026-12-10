@@ -86,8 +86,12 @@ class Pkcs12CandidateOrderTest {
         val aliases = listOf("expired", "wrong-usage", "b-alias", "future", "boundary", "a-alias")
         val ordered = orderedPkcs12Candidates(ks, aliases, now)!!
 
+        val expectedLater = listOf(
+            "a-alias" to sha256(eligibleLaterA),
+            "b-alias" to sha256(eligibleLaterB),
+        ).sortedBy { it.second }.map { it.first }
         assertEquals(
-            listOf("a-alias", "b-alias", "boundary", "wrong-usage", "future", "expired"),
+            expectedLater + listOf("boundary", "wrong-usage", "future", "expired"),
             ordered.map { it.first },
         )
         assertEquals((1..6).toList(), ordered.map { it.second.number })

@@ -809,8 +809,9 @@ private fun restoreReviewedLoginChanges(actual: String, aemetEnabled: Boolean): 
     assertEquals(aemetEnabled, actual.contains(module))
     assertEquals(actual.indexOf(module), actual.lastIndexOf(module))
     val uriDocBinding = "      documentId: window.FirmaMobileFrameDocumentId || null,\n"
-    assertTrue(actual.contains(uriDocBinding))
-    return actual.replace(module, "")
+    val unwrapped = restoreWave40ShimHardening(actual)
+    assertTrue(unwrapped.contains(uriDocBinding))
+    return unwrapped.replace(module, "")
         .replace(uriDocBinding, "")
         .replace("  let matchesAemetSign = () => null;\n", "")
         .replace(
@@ -833,6 +834,151 @@ private fun restoreReviewedLoginChanges(actual: String, aemetEnabled: Boolean): 
         )
         .replace("canariasPages.includes(window.location.href)", "window.location.href === canariasPage")
 }
+
+private fun restoreWave40ShimHardening(actual: String): String = actual
+    .replace(
+        "  const closedErrorMessages = Object.freeze(Object.assign(Object.create(null), {\n" +
+            "    USER_CANCELLED: \"La operación de firma se ha cancelado.\",\n" +
+            "    REQUEST_EXPIRED: \"La solicitud de firma ha caducado.\",\n" +
+            "    CERTIFICATE_LOCKED: \"El certificado está bloqueado.\",\n" +
+            "    NAVIGATION_CHANGED: \"La página cambió durante la firma.\",\n" +
+            "    SESSION_EXPIRED: \"La sesión del portal ha caducado.\",\n" +
+            "    PROTOCOL_FAILED: \"El portal no pudo completar la firma.\"\n" +
+            "  }));",
+        "  const closedErrorMessages = Object.freeze({\n" +
+            "    USER_CANCELLED: \"La operación de firma se ha cancelado.\",\n" +
+            "    REQUEST_EXPIRED: \"La solicitud de firma ha caducado.\",\n" +
+            "    CERTIFICATE_LOCKED: \"El certificado está bloqueado.\",\n" +
+            "    NAVIGATION_CHANGED: \"La página cambió durante la firma.\",\n" +
+            "    SESSION_EXPIRED: \"La sesión del portal ha caducado.\",\n" +
+            "    PROTOCOL_FAILED: \"El portal no pudo completar la firma.\"\n" +
+            "  });",
+    )
+    .replace(
+        "        const result = Reflect.apply(method, this, args);\n" +
+            "        if (call === \"BATCH_CREATE\") {\n" +
+            "          rememberMelillaBatchCreate(args);\n" +
+            "        } else if (call === \"BATCH_ADD_DOCUMENT\") {\n" +
+            "          rememberMelillaBatchDocument(args);\n" +
+            "        }\n" +
+            "        return result;",
+        "        return Reflect.apply(method, this, args);",
+    )
+    .replace(
+        "    try {\n" +
+            "      bridge.postMessage(JSON.stringify({\n" +
+            "        type: \"AFIRMA_URI\",\n" +
+            "        requestId: uriRequestId,\n" +
+            "        documentId: window.FirmaMobileFrameDocumentId || null,\n" +
+            "        uri: value\n" +
+            "      }));\n" +
+            "      return true;\n" +
+            "    } catch (_) {\n" +
+            "      return false;\n" +
+            "    }",
+        "    bridge.postMessage(JSON.stringify({\n" +
+            "      type: \"AFIRMA_URI\",\n" +
+            "      requestId: uriRequestId,\n" +
+            "      documentId: window.FirmaMobileFrameDocumentId || null,\n" +
+            "      uri: value\n" +
+            "    }));\n" +
+            "    return true;",
+    )
+    .replace(
+        "    const NativeURL = typeof URL === \"function\" ? URL : null;\n" +
+            "    const nativeUrlProto = NativeURL && NativeURL.prototype;\n" +
+            "    const nativeUrlProtocolDesc = nativeUrlProto ?\n" +
+            "      Object.getOwnPropertyDescriptor(nativeUrlProto, \"protocol\") : null;\n" +
+            "    const nativeUrlHostnameDesc = nativeUrlProto ?\n" +
+            "      Object.getOwnPropertyDescriptor(nativeUrlProto, \"hostname\") : null;\n" +
+            "    const nativeUrlProtocolGetter = nativeUrlProtocolDesc && nativeUrlProtocolDesc.get;\n" +
+            "    const nativeUrlHostnameGetter = nativeUrlHostnameDesc && nativeUrlHostnameDesc.get;\n" +
+            "    const NativeDOMException = typeof DOMException === \"function\" ? DOMException : Error;\n" +
+            "    const nativeReflectConstruct = Reflect.construct;\n" +
+            "    const nativeCall = Function.prototype.call;\n" +
+            "    const nativeToLowerCase = String.prototype.toLowerCase;\n" +
+            "    const nativeReplace = String.prototype.replace;\n" +
+            "    const nativeEndsWith = String.prototype.endsWith;\n" +
+            "    const nativeRegExpTest = RegExp.prototype.test;\n" +
+            "    const trailingDotsPattern = /\\.+$/;\n" +
+            "    const ipv4LoopbackPattern = /^(?:127|0)(?:\\.\\d{1,3}){3}$/;\n" +
+            "    const ipv6LoopbackPattern =\n" +
+            "      /^\\[::(?:ffff:)?(?:(?:127|0)(?:\\.\\d{1,3}){3}|" +
+            "7f[0-9a-f]{2}:[0-9a-f]{1,4}|[0-9a-f]{1,2}:[0-9a-f]{1,4})\\]$/;\n\n" +
+            "    function isBlockedLoopbackHost(hostname) {\n" +
+            "      const lowered = nativeCall.call(nativeToLowerCase, hostname);\n" +
+            "      const host = nativeCall.call(nativeReplace, lowered, trailingDotsPattern, \"\");\n" +
+            "      return host === \"localhost\" || nativeCall.call(nativeEndsWith, host, \".localhost\") ||\n" +
+            "        nativeCall.call(nativeRegExpTest, ipv4LoopbackPattern, host) ||\n" +
+            "        host === \"[::1]\" || host === \"[0:0:0:0:0:0:0:1]\" ||\n" +
+            "        host === \"[::]\" || host === \"[0:0:0:0:0:0:0:0]\" ||\n" +
+            "        nativeCall.call(nativeRegExpTest, ipv6LoopbackPattern, host);\n" +
+            "    }\n\n" +
+            "    function isBlockedLoopbackWebSocket(urlString) {\n" +
+            "      if (!NativeURL) {\n" +
+            "        return true;\n" +
+            "      }\n" +
+            "      let parsed;\n" +
+            "      try {\n" +
+            "        parsed = new NativeURL(urlString, window.location.href);\n" +
+            "      } catch (_) {\n" +
+            "        try {\n" +
+            "          parsed = new NativeURL(urlString);\n" +
+            "        } catch (__) {\n" +
+            "          return false;\n" +
+            "        }\n" +
+            "      }\n" +
+            "      try {\n" +
+            "        const protocol = typeof nativeUrlProtocolGetter === \"function\" ?\n" +
+            "          nativeCall.call(nativeUrlProtocolGetter, parsed) : parsed.protocol;\n" +
+            "        if (typeof protocol !== \"string\") {\n" +
+            "          return true;\n" +
+            "        }\n" +
+            "        if (protocol !== \"ws:\" && protocol !== \"wss:\" &&\n" +
+            "            protocol !== \"http:\" && protocol !== \"https:\") {\n" +
+            "          return false;\n" +
+            "        }\n" +
+            "        const rawHostname = typeof nativeUrlHostnameGetter === \"function\" ?\n" +
+            "          nativeCall.call(nativeUrlHostnameGetter, parsed) : parsed.hostname;\n" +
+            "        if (typeof rawHostname !== \"string\" || rawHostname.length === 0) {\n" +
+            "          return true;\n" +
+            "        }\n" +
+            "        return isBlockedLoopbackHost(rawHostname);\n" +
+            "      } catch (_) {\n" +
+            "        return true;\n" +
+            "      }\n" +
+            "    }\n\n" +
+            "    function JfmWebSocket(url, protocols) {\n" +
+            "      if (arguments.length === 0) {\n" +
+            "        return nativeReflectConstruct(NativeWebSocket, [], new.target || JfmWebSocket);\n" +
+            "      }\n" +
+            "      const urlString = String(url);\n" +
+            "      if (isBlockedLoopbackWebSocket(urlString)) {\n" +
+            "        observeBranch(\"WEBSOCKET\");\n" +
+            "        throw new NativeDOMException(\"Local signing WebSocket blocked\", \"SecurityError\");\n" +
+            "      }\n" +
+            "      const args = protocols === undefined ? [urlString] : [urlString, protocols];\n" +
+            "      return nativeReflectConstruct(NativeWebSocket, args, new.target || JfmWebSocket);\n" +
+            "    }",
+        "    function isBlockedLoopbackWebSocket(value) {\n" +
+            "      try {\n" +
+            "        const parsed = new URL(String(value), window.location.href);\n" +
+            "        const host = parsed.hostname.toLowerCase();\n" +
+            "        return (parsed.protocol === \"ws:\" || parsed.protocol === \"wss:\") &&\n" +
+            "          (host === \"127.0.0.1\" || host === \"localhost\" || host === \"[::1]\");\n" +
+            "      } catch (_) {\n" +
+            "        return false;\n" +
+            "      }\n" +
+            "    }\n\n" +
+            "    function JfmWebSocket(url, protocols) {\n" +
+            "      if (isBlockedLoopbackWebSocket(url)) {\n" +
+            "        observeBranch(\"WEBSOCKET\");\n" +
+            "        throw new DOMException(\"Local signing WebSocket blocked\", \"SecurityError\");\n" +
+            "      }\n" +
+            "      const args = protocols === undefined ? [url] : [url, protocols];\n" +
+            "      return Reflect.construct(NativeWebSocket, args, new.target || JfmWebSocket);\n" +
+            "    }",
+    )
 
 internal fun assertPortalExtractions(legacy: String, assembled: String, flags: AfirmaShimCompatibilityFlags) {
     val reviewed = restoreReviewedLoginChanges(assembled, flags.aemet)
