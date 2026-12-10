@@ -10,6 +10,7 @@ import java.security.GeneralSecurityException
 import java.security.KeyStore
 import java.security.MessageDigest
 import java.security.NoSuchAlgorithmException
+import java.security.ProviderException
 import java.security.SecureRandom
 import java.security.Signature
 import java.security.UnrecoverableKeyException
@@ -25,6 +26,10 @@ import java.util.concurrent.CancellationException
 import javax.crypto.BadPaddingException
 import javax.crypto.NoSuchPaddingException
 import javax.security.auth.x500.X500Principal
+import org.bouncycastle.asn1.ASN1String
+import org.bouncycastle.asn1.x500.X500Name
+import org.bouncycastle.asn1.x500.style.BCStyle
+import org.bouncycastle.asn1.x500.style.IETFUtils
 
 class Pkcs12Loader internal constructor(
     private val clock: Clock = Clock.systemUTC(),
@@ -248,7 +253,17 @@ internal fun privateKeyAliases(keyStore: KeyStore): List<String>? {
         if (aliases.size == MAX_ALIASES) return null
         aliases += enumeration.nextElement()
     }
-    return aliases.filter { keyStore.entryInstanceOf(it, KeyStore.PrivateKeyEntry::class.java) }
+    return aliases.filter { alias ->
+        try {
+            keyStore.entryInstanceOf(alias, KeyStore.PrivateKeyEntry::class.java)
+        } catch (_: GeneralSecurityException) {
+            false
+        } catch (_: ProviderException) {
+            false
+        } catch (_: IllegalArgumentException) {
+            false
+        }
+    }
 }
 
 internal fun certificateSummary(certificate: X509Certificate): CertificateSummary = CertificateSummary(
@@ -258,39 +273,23 @@ internal fun certificateSummary(certificate: X509Certificate): CertificateSummar
     validUntil = certificate.notAfter.toInstant(),
 )
 
-private fun commonName(principal: X500Principal): String {
-    val distinguishedName = principal.getName(X500Principal.RFC2253)
-    val commonName = splitRdns(distinguishedName)
-        .firstOrNull { it.startsWith("CN=", ignoreCase = true) }
-        ?.substringAfter('=')
-        ?.replace(Regex("\\\\([,+=<>#;\\\\\" ])"), "\$1")
-        ?.take(MAX_DISPLAY_NAME_LENGTH)
-    return commonName.orEmpty().ifBlank {
-        distinguishedName.take(MAX_DISPLAY_NAME_LENGTH)
-    }
-}
-
-private fun splitRdns(distinguishedName: String): List<String> {
-    val parts = mutableListOf<String>()
-    val current = StringBuilder()
-    var escaped = false
-    distinguishedName.forEach { character ->
-        when {
-            escaped -> {
-                current.append('\\').append(character)
-                escaped = false
+internal fun commonName(principal: X500Principal): String {
+    val decoded = try {
+        X500Name.getInstance(principal.encoded).rdNs
+            .flatMap { it.typesAndValues.asList() }
+            .firstNotNullOfOrNull { item ->
+                if (item.type != BCStyle.CN) {
+                    null
+                } else {
+                    ((item.value as? ASN1String)?.string ?: IETFUtils.valueToString(item.value))
+                        .trim()
+                        .takeIf(String::isNotEmpty)
+                }
             }
-            character == '\\' -> escaped = true
-            character == ',' || character == '+' -> {
-                parts += current.toString().trim()
-                current.clear()
-            }
-            else -> current.append(character)
-        }
+    } catch (_: IllegalArgumentException) {
+        null
     }
-    if (escaped) current.append('\\')
-    if (current.isNotEmpty()) parts += current.toString().trim()
-    return parts
+    return (decoded ?: principal.getName(X500Principal.RFC2253)).take(MAX_DISPLAY_NAME_LENGTH)
 }
 
 private const val MAX_ALIASES = 32

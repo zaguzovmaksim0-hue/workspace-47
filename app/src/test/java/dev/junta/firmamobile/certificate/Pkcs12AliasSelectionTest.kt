@@ -3,10 +3,20 @@ package dev.junta.firmamobile.certificate
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
+import java.io.OutputStream
+import java.security.Key
 import java.security.KeyStore
+import java.security.KeyStoreException
+import java.security.KeyStoreSpi
 import java.security.MessageDigest
+import java.security.ProviderException
+import java.security.PublicKey
+import java.security.cert.Certificate
 import java.time.Clock
 import java.time.ZoneOffset
+import java.util.Collections
+import java.util.Date
+import java.util.Enumeration
 import java.util.concurrent.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -377,6 +387,104 @@ class Pkcs12AliasSelectionTest {
         } finally {
             fixtures.forEach { it.fill(0) }
         }
+    }
+
+    @Test
+    fun duplicateLeafCertificatesDeduplicateDeterministicallyAndLoadCleanly() = runBlocking {
+        val first = bundle(
+            listOf(TestCertificateFactory.validRsa(), TestCertificateFactory.validRsa()),
+            aliasPrefix = "a-",
+        )
+        val reversed = bundle(
+            listOf(TestCertificateFactory.validRsa(), TestCertificateFactory.validRsa()),
+            aliasPrefix = "z-",
+        )
+        try {
+            inspect(first).use { selection ->
+                assertEquals(1, selection.candidates.size)
+                val only = selection.candidates.single()
+                assertEquals(1, only.number)
+                val loaded = loadSelected(first, selection, only) as CertificateLoadResult.Success
+                assertEquals(only.certificateSha256, sha256(loaded.identity.certificate.encoded))
+            }
+            inspect(reversed).use { selection ->
+                assertEquals(1, selection.candidates.size)
+                val loaded = loadSelected(reversed, selection, selection.candidates.single())
+                assertTrue(loaded is CertificateLoadResult.Success)
+            }
+        } finally {
+            first.fill(0)
+            reversed.fill(0)
+        }
+    }
+
+    @Test
+    fun isolatedCorruptedAndNonX509BagsDoNotAbortValidSigningAliases() {
+        val validCert = TestCertificateFactory.digitalSignatureCertificate()
+        val nonX509Cert = object : Certificate("Synthetic") {
+            override fun getEncoded(): ByteArray = byteArrayOf(1, 2, 3)
+            override fun verify(key: PublicKey?) = Unit
+            override fun verify(key: PublicKey?, sigProvider: String?) = Unit
+            override fun toString(): String = "Synthetic"
+            override fun getPublicKey(): PublicKey = validCert.publicKey
+        }
+        val mixed = syntheticKeyStore(
+            aliases = listOf("corrupted", "provider-error", "non-x509", "valid"),
+            certificates = mapOf("non-x509" to nonX509Cert, "valid" to validCert),
+            failingEntryAliases = setOf("corrupted"),
+            failingCertAliases = setOf("provider-error"),
+        )
+        val privateAliases = checkNotNull(privateKeyAliases(mixed))
+        assertEquals(listOf("provider-error", "non-x509", "valid"), privateAliases)
+        val candidates = checkNotNull(orderedPkcs12Candidates(mixed, privateAliases, TestCertificateFactory.now))
+        assertEquals(1, candidates.size)
+        assertEquals("valid", candidates.single().first)
+
+        val onlyNonX509 = syntheticKeyStore(
+            aliases = listOf("non-x509"),
+            certificates = mapOf("non-x509" to nonX509Cert),
+            failingEntryAliases = emptySet(),
+        )
+        assertEquals(null, orderedPkcs12Candidates(onlyNonX509, listOf("non-x509"), TestCertificateFactory.now))
+    }
+
+    private fun syntheticKeyStore(
+        aliases: List<String>,
+        certificates: Map<String, Certificate>,
+        failingEntryAliases: Set<String>,
+        failingCertAliases: Set<String> = emptySet(),
+    ): KeyStore {
+        val spi = object : KeyStoreSpi() {
+            override fun engineGetKey(alias: String?, password: CharArray?): Key? = null
+            override fun engineGetCertificateChain(alias: String?): Array<Certificate>? = null
+            override fun engineGetCertificate(alias: String?): Certificate? {
+                if (alias in failingCertAliases) throw ProviderException("Synthetic cert read failure")
+                return certificates[alias]
+            }
+            override fun engineGetCreationDate(alias: String?): Date? = null
+            override fun engineSetKeyEntry(
+                alias: String?,
+                key: Key?,
+                password: CharArray?,
+                chain: Array<out Certificate>?,
+            ) = Unit
+            override fun engineSetKeyEntry(alias: String?, key: ByteArray?, chain: Array<out Certificate>?) = Unit
+            override fun engineSetCertificateEntry(alias: String?, cert: Certificate?) = Unit
+            override fun engineDeleteEntry(alias: String?) = Unit
+            override fun engineAliases(): Enumeration<String> = Collections.enumeration(aliases)
+            override fun engineContainsAlias(alias: String?): Boolean = alias in aliases
+            override fun engineSize(): Int = aliases.size
+            override fun engineIsKeyEntry(alias: String?): Boolean = alias in aliases
+            override fun engineIsCertificateEntry(alias: String?): Boolean = false
+            override fun engineGetCertificateAlias(cert: Certificate?): String? = null
+            override fun engineStore(stream: OutputStream?, password: CharArray?) = Unit
+            override fun engineLoad(stream: InputStream?, password: CharArray?) = Unit
+            override fun engineEntryInstanceOf(alias: String?, entryClass: Class<out KeyStore.Entry>?): Boolean {
+                if (alias in failingEntryAliases) throw KeyStoreException("Synthetic corrupted bag")
+                return entryClass == KeyStore.PrivateKeyEntry::class.java && alias in aliases
+            }
+        }
+        return object : KeyStore(spi, null, "synthetic") {}.apply { load(null, null) }
     }
 
     private suspend fun preview(bytes: ByteArray, password: CharArray = TestCertificateFactory.password()) =

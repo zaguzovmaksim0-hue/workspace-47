@@ -104,8 +104,10 @@ internal class KeystoreSigningKeyImporter(
         alias: String,
         certificate: X509Certificate,
         placement: KeystorePlacement,
+        privateKey: PrivateKey? = null,
     ): SigningKeyImportResult? {
-        val key = checkNotNull(backend.privateKey(alias))
+        val key = privateKey ?: backend.privateKey(alias)
+            ?: return SigningKeyImportResult.Failed(SigningKeyImportFailure.IMPORT_REJECTED)
         val level = backend.securityLevel(alias)
         val failure = when {
             isExportable(key) -> SigningKeyImportFailure.KEY_EXPORTABLE

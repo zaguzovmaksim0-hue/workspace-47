@@ -1,11 +1,15 @@
 package dev.junta.firmamobile.certificate
 
+import dev.junta.firmamobile.signing.BundledBouncyCastle
 import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.InputStream
+import java.security.KeyStore
 import java.security.NoSuchAlgorithmException
 import java.time.Clock
 import java.time.ZoneOffset
+import javax.security.auth.x500.X500Principal
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -183,6 +187,80 @@ class Pkcs12LoaderTest {
             unsupported.fill(0)
             allowed.forEach { it.fill(0) }
         }
+    }
+
+    @Test
+    fun multiAliasUnsupportedKeyDiagnosticDetectsUnsupportedEntry() {
+        val password = TestCertificateFactory.password()
+        val validRsa = TestCertificateFactory.validRsa()
+        val unsupportedEc = TestCertificateFactory.ecIdentity("secp256k1")
+        val multiValid = TestCertificateFactory.multiplePrivateEntries()
+        val multiUnsupported = ByteArrayOutputStream().use { output ->
+            val bc = BundledBouncyCastle.provider
+            val store = KeyStore.getInstance("PKCS12", bc).apply { load(null, password) }
+            val rsaStore = KeyStore.getInstance("PKCS12", bc).apply { load(ByteArrayInputStream(validRsa), password) }
+            val ecStore = KeyStore.getInstance("PKCS12", bc).apply {
+                load(ByteArrayInputStream(unsupportedEc), password)
+            }
+            val rsaAlias = rsaStore.aliases().toList().single { rsaStore.isKeyEntry(it) }
+            val ecAlias = ecStore.aliases().toList().single { ecStore.isKeyEntry(it) }
+            store.setKeyEntry(
+                "rsa", rsaStore.getKey(rsaAlias, password), password, rsaStore.getCertificateChain(rsaAlias),
+            )
+            store.setKeyEntry(
+                "ec", ecStore.getKey(ecAlias, password), password, ecStore.getCertificateChain(ecAlias),
+            )
+            store.store(output, password)
+            output.toByteArray()
+        }
+        val separateKeyPassword = "other-key-password".toCharArray()
+        val unreadableThenUnsupported = ByteArrayOutputStream().use { output ->
+            val bc = BundledBouncyCastle.provider
+            val store = KeyStore.getInstance("PKCS12", bc).apply { load(null, password) }
+            val rsaStore = KeyStore.getInstance("PKCS12", bc).apply { load(ByteArrayInputStream(validRsa), password) }
+            val ecStore = KeyStore.getInstance("PKCS12", bc).apply {
+                load(ByteArrayInputStream(unsupportedEc), password)
+            }
+            val rsaAlias = rsaStore.aliases().toList().single { rsaStore.isKeyEntry(it) }
+            val ecAlias = ecStore.aliases().toList().single { ecStore.isKeyEntry(it) }
+            store.setKeyEntry(
+                "0-locked-rsa",
+                rsaStore.getKey(rsaAlias, password),
+                separateKeyPassword,
+                rsaStore.getCertificateChain(rsaAlias),
+            )
+            store.setKeyEntry(
+                "1-unsupported-ec",
+                ecStore.getKey(ecAlias, password),
+                password,
+                ecStore.getCertificateChain(ecAlias),
+            )
+            store.store(output, password)
+            output.toByteArray()
+        }
+        try {
+            val error = CertificateErrorCode.INVALID_PASSWORD_OR_FILE
+            assertTrue(provesUnsupportedKey(multiUnsupported, password, error))
+            assertTrue(provesUnsupportedKey(unreadableThenUnsupported, password, error))
+            assertTrue(!provesUnsupportedKey(multiValid, password, error))
+        } finally {
+            password.fill('\u0000')
+            separateKeyPassword.fill('\u0000')
+            validRsa.fill(0)
+            unsupportedEc.fill(0)
+            multiValid.fill(0)
+            multiUnsupported.fill(0)
+            unreadableThenUnsupported.fill(0)
+        }
+    }
+
+    @Test
+    fun commonNameDecodesRfc2253HexEscapesAndDerHexValues() {
+        assertEquals("José García", commonName(X500Principal("CN=Jos\\C3\\A9 Garc\\C3\\ADa,O=Prueba,C=ES")))
+        assertEquals("José", commonName(X500Principal("CN=#0c054a6f73c3a9,O=Prueba,C=ES")))
+        assertEquals("Test", commonName(X500Principal("CN=#130454657374,O=Prueba,C=ES")))
+        assertEquals("López, Juan", commonName(X500Principal("CN=L\\C3\\B3pez\\, Juan,O=Prueba,C=ES")))
+        assertEquals("O=Sin CN,C=ES", commonName(X500Principal("O=Sin CN,C=ES")))
     }
 
     @Test
