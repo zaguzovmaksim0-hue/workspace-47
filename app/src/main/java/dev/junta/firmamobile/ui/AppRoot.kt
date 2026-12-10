@@ -46,6 +46,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
@@ -110,7 +111,7 @@ fun AppRoot(
 ) {
     val onLeave by rememberUpdatedState(onLeaveCertificateSurface)
     DisposableEffect(Unit) { onDispose { onLeave() } }
-    var legalInformationVisible by remember { mutableStateOf(false) }
+    var legalInformationVisible by rememberSaveable { mutableStateOf(false) }
     if (legalInformationVisible) LegalInformationDialog(onDismiss = { legalInformationVisible = false })
     val snapshot = rememberCertificateForegroundClock(state.currentSummary())
     val options = CertificateOptions(onLock = onLock, onSelectCertificate = onSelectCertificate, onForget = onForget)

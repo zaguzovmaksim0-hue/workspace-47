@@ -19,6 +19,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -100,6 +101,7 @@ internal val certificateHelpOrder = listOf(
 private const val FNMT_HELP = "FNMT Fábrica Nacional de Moneda y Timbre"
 private const val PKCS12_HELP = "PKCS12 PKCS#12 p12 pfx"
 private const val MAX_CERTIFICATE_HELP_QUERY_LENGTH = 256
+private const val SAVED_CERTIFICATE_HELP_QUERY_LIMIT = 512
 private val certificateHelpKeywords = mapOf(
     CertificateUiError.PASSWORD_INVALID_OR_FILE to "$FNMT_HELP $PKCS12_HELP",
     CertificateUiError.INVALID_PASSWORD to "$FNMT_HELP $PKCS12_HELP",
@@ -160,9 +162,24 @@ internal fun filterCertificateHelp(entries: List<CertificateHelpEntry>, query: S
         }
     }
 
+private val certificateHelpQuerySaver = Saver<String, String>(
+    save = { certificateHelpSavedQuery(it) },
+    restore = { it },
+)
+
+internal fun certificateHelpSavedQuery(raw: String): String = when {
+    raw.length <= SAVED_CERTIFICATE_HELP_QUERY_LIMIT -> raw
+    !raw.hasCertificateHelpToken() -> ""
+    else -> {
+        val end = SAVED_CERTIFICATE_HELP_QUERY_LIMIT - 2
+        val prefix = raw.take(if (raw[end - 1].isHighSurrogate()) end - 1 else end)
+        prefix + if (prefix.hasCertificateHelpToken()) "…" else "a…"
+    }
+}
+
 @Composable
 internal fun ColumnScope.certificateHelpList() {
-    var query by rememberSaveable { mutableStateOf("") }
+    var query by rememberSaveable(stateSaver = certificateHelpQuerySaver) { mutableStateOf("") }
     val entries = certificateHelpOrder.map { error ->
         CertificateHelpEntry(error, stringResource(error.helpTitleRes), stringResource(error.recoveryHintRes))
     }

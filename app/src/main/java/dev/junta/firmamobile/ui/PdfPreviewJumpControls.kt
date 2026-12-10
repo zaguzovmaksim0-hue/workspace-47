@@ -13,6 +13,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -32,6 +33,21 @@ import androidx.compose.ui.text.style.TextAlign
 import dev.junta.firmamobile.R
 
 private const val UNTRACKED_PAGE = -1
+private const val SAVED_PAGE_JUMP_DRAFT_LIMIT = 64
+
+private val pageJumpDraftSaver = Saver<String, String>(
+    save = { pdfPageJumpSavedDraft(it) },
+    restore = { it },
+)
+
+internal fun pdfPageJumpSavedDraft(raw: String): String = when {
+    raw.length <= SAVED_PAGE_JUMP_DRAFT_LIMIT -> raw
+    raw.isBlank() -> ""
+    else -> {
+        val end = SAVED_PAGE_JUMP_DRAFT_LIMIT - 1
+        raw.take(if (raw[end - 1].isHighSurrogate()) end - 1 else end) + "…"
+    }
+}
 
 @Composable
 internal fun PdfPreviewJumpControls(
@@ -79,7 +95,7 @@ internal fun PdfPreviewJumpControls(
 
 @Composable
 private fun PageJumpInput(pageCount: Int, onJump: (String) -> Boolean, onClose: (String?) -> Unit) {
-    var input by rememberSaveable { mutableStateOf("") }
+    var input by rememberSaveable(stateSaver = pageJumpDraftSaver) { mutableStateOf("") }
     var invalid by rememberSaveable { mutableStateOf(false) }
     val inputFocus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current

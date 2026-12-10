@@ -165,6 +165,45 @@ class Wave37PdfJumpSaveableTest {
         open.assertExists()
     }
 
+    @Test fun oversizedJumpDraftIsBoundedAcrossRestorationAndStaysRejected() {
+        val random = Random(3705)
+        val cases = listOf(
+            "1" + "0".repeat(2000),
+            " ".repeat(500),
+            "9".repeat(62) + "\uD83D\uDE00" + "9".repeat(40),
+        ) + List(16) {
+            " ".repeat(random.nextInt(0, 80)) + "9".repeat(random.nextInt(65, 300))
+        }
+        for (raw in cases) {
+            val saved = pdfPageJumpSavedDraft(raw)
+            assertTrue(saved.length <= 64)
+            assertTrue(saved.isEmpty() || !saved.last().isHighSurrogate())
+            if (raw.isBlank()) {
+                assertEquals("", saved)
+            } else {
+                assertEquals(null, saved.trim().toIntOrNull())
+            }
+        }
+
+        val restoration = StateRestorationTester(rule)
+        restoration.setContent {
+            PdfPreviewJumpControls(8, page = 0) { candidate ->
+                candidate.trim().toIntOrNull()?.let { it in 1..8 } == true
+            }
+        }
+        open.performClick()
+        field.performTextReplacement("1" + "0".repeat(2000))
+        field.performImeAction()
+        errorNode.assertExists()
+
+        restoration.emulateSavedInstanceStateRestore()
+        val restored = field.fetchSemanticsNode().config[SemanticsProperties.EditableText].text
+        assertTrue(restored.length <= 64)
+        errorNode.assertExists()
+        field.performImeAction()
+        errorNode.assertExists()
+    }
+
     private fun assertDraft(expected: String) {
         assertEquals(expected, field.fetchSemanticsNode().config[SemanticsProperties.EditableText].text)
     }

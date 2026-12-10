@@ -14,13 +14,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
+import dev.junta.firmamobile.R
 import dev.junta.firmamobile.ui.theme.JuntaFirmaTheme
 import java.text.Normalizer
 import java.util.Locale
@@ -95,6 +99,73 @@ class Astra11CertificateHelpSaveableTest {
             scenario.recreate()
             scenario.showHelp(open)
             assertEquals(scrolled, offset(), 1f)
+        }
+    }
+
+    @Test
+    fun oversizedQueryIsBoundedAcrossRecreationAndPreservesRejection() {
+        val entries = localizedEntries("es")
+        val random = Random(370312)
+        val cases = listOf(
+            " ".repeat(600) + "FNMT",
+            "a".repeat(509) + "\uD83D\uDE00" + "b".repeat(100),
+            " ".repeat(1024),
+        ) + List(16) {
+            val lead = " ".repeat(random.nextInt(0, 600))
+            val body = "x".repeat(random.nextInt(513, 1200))
+            lead + body
+        }
+        for (raw in cases) {
+            val saved = certificateHelpSavedQuery(raw)
+            assertTrue(saved.length <= 512)
+            assertTrue(saved.isEmpty() || !saved.last().isHighSurrogate())
+            assertEquals(filterCertificateHelp(entries, raw), filterCertificateHelp(entries, saved))
+        }
+
+        launchHost().use { scenario ->
+            val open = mutableStateOf(true)
+            scenario.showHelp(open)
+            val search = rule.onNodeWithTag("certificate-help-search")
+            search.performTextReplacement(" ".repeat(600) + "FNMT")
+            rule.onNodeWithTag("certificate-help-empty").assertIsDisplayed()
+            scenario.recreate()
+            scenario.showHelp(open)
+            val restored = search.fetchSemanticsNode().config[SemanticsProperties.EditableText].text
+            assertTrue(restored.length <= 512)
+            rule.onNodeWithTag("certificate-help-empty").assertIsDisplayed()
+        }
+    }
+
+    @Test
+    fun appRootLegalHelpSurvivesRecreationAndResetsAfterDismiss() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val helpTitle = context.getString(R.string.wave13_dialogs_help_title)
+        val backDesc = context.getString(R.string.legal_back)
+        val closeDesc = context.getString(R.string.close)
+        launchHost().use { scenario ->
+            fun showRoot() = scenario.onActivity { activity ->
+                activity.setContent { JuntaFirmaTheme { AppRoot() } }
+            }
+            showRoot()
+            rule.onNodeWithTag("open-legal-information").performScrollTo().performClick()
+            rule.onNodeWithTag("legal-information-dialog").assertIsDisplayed()
+            rule.onNodeWithText(helpTitle).performClick()
+            val search = rule.onNodeWithTag("certificate-help-search")
+            search.performTextReplacement("CADUCADO")
+
+            scenario.recreate()
+            showRoot()
+            rule.onNodeWithTag("legal-information-dialog").assertIsDisplayed()
+            assertEquals("CADUCADO", search.fetchSemanticsNode().config[SemanticsProperties.EditableText].text)
+            rule.onNodeWithTag("certificate-help-CERTIFICATE_EXPIRED").assertIsDisplayed()
+
+            rule.onNodeWithContentDescription(backDesc).performClick()
+            rule.onNodeWithContentDescription(closeDesc).performClick()
+            rule.onNodeWithTag("legal-information-dialog").assertDoesNotExist()
+
+            rule.onNodeWithTag("open-legal-information").performScrollTo().performClick()
+            rule.onNodeWithText(helpTitle).performClick()
+            assertEquals("", search.fetchSemanticsNode().config[SemanticsProperties.EditableText].text)
         }
     }
 
