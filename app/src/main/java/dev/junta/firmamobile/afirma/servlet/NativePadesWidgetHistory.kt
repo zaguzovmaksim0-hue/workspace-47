@@ -8,6 +8,7 @@ import com.tom_roush.pdfbox.cos.COSObject
 import com.tom_roush.pdfbox.cos.COSStream
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.tom_roush.pdfbox.pdmodel.interactive.digitalsignature.PDSignature
+import java.io.InputStream
 import java.security.MessageDigest
 import java.util.IdentityHashMap
 
@@ -16,6 +17,7 @@ internal object NativePadesWidgetHistory {
     private const val MAX_NODES = 20_000
     private const val MAX_DEPTH = 48
     private const val MAX_STREAM_BYTES = 16 * 1024 * 1024
+    private const val STREAM_BUFFER_BYTES = 8 * 1024
     private val navigationKeys = setOf(COSName.P, COSName.PARENT, COSName.V)
     data class Snapshot(val annotations: List<List<String>>, val fields: Map<String, List<String>>)
 
@@ -68,6 +70,23 @@ internal object NativePadesWidgetHistory {
     }
 
     fun fingerprint(base: COSBase?): String = fingerprint(base, null)
+
+    internal fun hashBoundedStream(input: InputStream, maxBytes: Int = MAX_STREAM_BYTES): String {
+        require(maxBytes >= 0)
+        val streamHash = MessageDigest.getInstance("SHA-256")
+        val buffer = ByteArray(STREAM_BUFFER_BYTES)
+        var total = 0L
+        while (true) {
+            val read = input.read(buffer)
+            if (read < 0) break
+            if (read > 0) {
+                total += read
+                require(total <= maxBytes)
+                streamHash.update(buffer, 0, read)
+            }
+        }
+        return streamHash.digest().joinToString("") { "%02x".format(it) }
+    }
 
     private fun fingerprint(base: COSBase?, identities: Map<COSDictionary, String>?): String =
         Digest(identities).apply { visit(base, 0) }.finish()
@@ -133,9 +152,7 @@ internal object NativePadesWidgetHistory {
                 visit(value.getItem(key), depth + 1)
             }
             if (value is COSStream) {
-                val bytes = value.createRawInputStream().use { it.readBytes() }
-                require(bytes.size <= MAX_STREAM_BYTES)
-                token(MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) })
+                value.createRawInputStream().use { token(hashBoundedStream(it)) }
             }
             token("end")
         }

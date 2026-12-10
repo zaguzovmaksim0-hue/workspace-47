@@ -34,8 +34,12 @@ def green(row):
 def index_required_jobs(job_rows):
     matched = {}
     for job in job_rows:
-        name = job.get("name")
+        if not isinstance(job, dict) or not isinstance(job.get("name"), str):
+            raise ValueError("Malformed CI job metadata")
+        name = job["name"]
         if name in FULL_JOBS or name == UNEXPANDED_SHARD:
+            if not isinstance(job.get("status"), str) or "conclusion" not in job:
+                raise ValueError(f"Malformed CI job metadata: {name}")
             if name in matched:
                 raise ValueError(f"Duplicate required CI job in evidence: {name}")
             matched[name] = job
@@ -85,7 +89,10 @@ def require_evidence(ci, security, sha, jobs_for, now):
 def rows(path, key):
     result = subprocess.run(["gh", "api", "--paginate", "--slurp", path],
                             capture_output=True, text=True, check=True, timeout=90)
-    pages = json.loads(result.stdout)
+    try:
+        pages = json.loads(result.stdout)
+    except (json.JSONDecodeError, RecursionError) as exc:
+        raise ValueError("Malformed paginated GitHub evidence") from exc
     if (not isinstance(pages, list) or not pages or not all(isinstance(page, dict)
             and isinstance(page.get(key), list) and all(isinstance(row, dict) for row in page[key])
             for page in pages)):
@@ -94,8 +101,8 @@ def rows(path, key):
 
 
 def main():
-    repo = os.environ["GITHUB_REPOSITORY"]
-    sha = os.environ["GITHUB_SHA"]
+    repo = os.environ.get("GITHUB_REPOSITORY", "")
+    sha = os.environ.get("GITHUB_SHA", "")
     if (not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repo)
             or any(part in (".", "..") for part in repo.split("/"))
             or not re.fullmatch(r"[a-f0-9]{40}(?:[a-f0-9]{24})?", sha)):
@@ -111,7 +118,7 @@ def main():
 
     try:
         accepted = require_evidence(runs("ci.yml"), runs("security.yml"), sha, jobs, datetime.now(timezone.utc))
-    except ValueError as exc:
+    except (ValueError, OSError, subprocess.SubprocessError) as exc:
         raise SystemExit(str(exc)) from exc
     print(f"Full CI accepted for {sha}: run {accepted}")
 

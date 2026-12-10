@@ -2,8 +2,10 @@ package dev.junta.firmamobile.certificate
 
 import dev.junta.firmamobile.signing.BundledBouncyCastle
 import java.io.ByteArrayInputStream
+import java.security.GeneralSecurityException
 import java.security.KeyStore
 import java.security.PrivateKey
+import java.security.ProviderException
 import java.security.cert.X509Certificate
 import org.bouncycastle.pkcs.PKCS12PfxPdu
 
@@ -22,18 +24,24 @@ internal fun provesUnsupportedKey(
         if (PKCS12PfxPdu(bytes).hasMac()) {
             val store = KeyStore.getInstance("PKCS12", BundledBouncyCastle.provider)
             store.load(ByteArrayInputStream(bytes), password)
-            val alias = privateKeyAliases(store)?.singleOrNull()
-            alias != null && isUnsupportedEntry(store, alias, password)
+            val aliases = privateKeyAliases(store)
+            !aliases.isNullOrEmpty() && aliases.any { isUnsupportedEntry(store, it, password) }
         } else false
     } catch (_: Exception) {
         false
     }
 }
 
-private fun isUnsupportedEntry(store: KeyStore, alias: String, password: CharArray): Boolean {
+private fun isUnsupportedEntry(store: KeyStore, alias: String, password: CharArray): Boolean = try {
     val key = store.getKey(alias, password) as? PrivateKey
     val certificate = store.getCertificate(alias) as? X509Certificate
-    return key != null && certificate != null && keyMatchAlgorithm(key, certificate) == null
+    key != null && certificate != null && keyMatchAlgorithm(key, certificate) == null
+} catch (_: GeneralSecurityException) {
+    false
+} catch (_: ProviderException) {
+    false
+} catch (_: IllegalArgumentException) {
+    false
 }
 
 private val PKCS12_PROVIDER_FAILURES = setOf(

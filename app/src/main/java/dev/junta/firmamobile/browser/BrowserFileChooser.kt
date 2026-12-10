@@ -11,7 +11,10 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -35,8 +38,8 @@ class BrowserFileChooser(
     internal var onOutcome: (WebView, UploadChooserOutcome) -> Unit = { owner, outcome ->
         (owner as? TrustedJuntaWebView)?.uploadChooserOutcomeListener?.invoke(outcome)
     }
-    // Activity navigation/teardown cancels the pending child; only permission checks leave Main.
-    private val mainScope = CoroutineScope(Dispatchers.Main.immediate)
+    // Activity navigation cancels the pending child; teardown closes the scope.
+    private val mainScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var nextRequestId = 0L
     private var pending: Pending? = null
     private var pickerOutstanding = false
@@ -52,9 +55,10 @@ class BrowserFileChooser(
         // A live Android picker has an outstanding Activity result. Validation,
         // in contrast, can be superseded once that result has been consumed.
         val epoch = navigationEpoch()
-        val eligible = epoch in 0L until Long.MAX_VALUE && isCurrentView(view)
+        val eligible = mainScope.isActive && epoch in 0L until Long.MAX_VALUE && isCurrentView(view)
         if (!pickerOutstanding && eligible) cancel()
-        val stillEligible = eligible && isCurrentView(view) && navigationEpoch() == epoch
+        val stillEligible =
+            eligible && mainScope.isActive && isCurrentView(view) && navigationEpoch() == epoch
         when {
             pickerBusy || !stillEligible -> reject(view, callback, UploadChooserOutcome.Busy)
             params.mode != WebChromeClient.FileChooserParams.MODE_OPEN &&
@@ -152,30 +156,6 @@ class BrowserFileChooser(
     private fun owns(request: Pending): Boolean =
         isCurrentView(request.owner) && navigationEpoch() == request.epoch && pending === request
 
-    private class Selection(val uris: List<Uri>? = null, val outcome: UploadChooserOutcome? = null)
-
-    private fun snapshotSelection(data: Intent?, multiple: Boolean): Selection {
-        var invalidSelection = false
-        var exceedsLimit = false
-        val uris = buildList {
-            data?.data?.let(::add)
-            data?.clipData?.let { clip ->
-                if (clip.itemCount > MAX_FILES) exceedsLimit = true
-                for (index in 0 until minOf(clip.itemCount, MAX_FILES)) {
-                    val uri = clip.getItemAt(index).uri
-                    if (uri == null) invalidSelection = true else add(uri)
-                }
-            }
-        }.distinct()
-        val limit = if (multiple) MAX_FILES else 1
-        return when {
-            exceedsLimit || uris.size > limit -> Selection(outcome = UploadChooserOutcome.TooManyFiles(limit))
-            invalidSelection || uris.isEmpty() ->
-                Selection(outcome = UploadChooserOutcome.UnreadableProviderFile)
-            else -> Selection(uris = uris)
-        }
-    }
-
     private fun readableUri(uri: Uri): Boolean =
         uri.scheme == "content" && !uri.authority.isNullOrBlank() && uri.userInfo == null && canRead(uri)
 
@@ -187,8 +167,36 @@ class BrowserFileChooser(
         request?.reply?.onReceiveValue(null)
     }
 
-    private companion object {
-        const val MAX_FILES = 32
+    @MainThread
+    fun close() {
+        mainScope.cancel()
+        cancel()
+    }
+}
+
+private const val MAX_FILES = 32
+
+private class Selection(val uris: List<Uri>? = null, val outcome: UploadChooserOutcome? = null)
+
+private fun snapshotSelection(data: Intent?, multiple: Boolean): Selection {
+    var invalidSelection = false
+    var exceedsLimit = false
+    val uris = buildList {
+        data?.data?.let(::add)
+        data?.clipData?.let { clip ->
+            if (clip.itemCount > MAX_FILES) exceedsLimit = true
+            for (index in 0 until minOf(clip.itemCount, MAX_FILES)) {
+                val uri = clip.getItemAt(index).uri
+                if (uri == null) invalidSelection = true else add(uri)
+            }
+        }
+    }.distinct()
+    val limit = if (multiple) MAX_FILES else 1
+    return when {
+        exceedsLimit || uris.size > limit -> Selection(outcome = UploadChooserOutcome.TooManyFiles(limit))
+        invalidSelection || uris.isEmpty() ->
+            Selection(outcome = UploadChooserOutcome.UnreadableProviderFile)
+        else -> Selection(uris = uris)
     }
 }
 

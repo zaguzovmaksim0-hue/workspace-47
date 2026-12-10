@@ -20,7 +20,7 @@ verify_jar() {
 if [[ ! -f "$jar" ]]; then
   tmp="$(mktemp "$cache_dir/download.XXXXXX")"
   trap 'rm -f "$tmp"' EXIT
-  curl --fail --location --retry 3 --connect-timeout 20 --max-time 180 \
+  curl --proto '=https' --tlsv1.2 --fail --location --retry 3 --connect-timeout 20 --max-time 180 \
     "https://github.com/detekt/detekt/releases/download/v$DETEKT_VERSION/detekt-cli-$DETEKT_VERSION-all.jar" -o "$tmp"
   verify_jar "$tmp" || { echo 'detekt download checksum mismatch' >&2; exit 1; }
   mv "$tmp" "$jar"

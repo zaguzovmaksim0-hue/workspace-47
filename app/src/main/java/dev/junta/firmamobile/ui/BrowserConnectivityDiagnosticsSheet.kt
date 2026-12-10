@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -32,6 +33,7 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -173,7 +175,15 @@ private fun ConnectivityDetails(
     result: ConnectivityDiagnosticResult?,
 ) {
     var expanded by remember(target) { mutableStateOf(false) }
-    TextButton(onClick = { expanded = !expanded }, modifier = Modifier.fillMaxWidth()) {
+    val disclosureState = stringResource(
+        if (expanded) R.string.native_consent_expanded else R.string.native_consent_collapsed,
+    )
+    TextButton(
+        onClick = { expanded = !expanded },
+        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).semantics {
+            stateDescription = disclosureState
+        },
+    ) {
         ConsentActionLabel(stringResource(
             if (expanded) R.string.wave19_connectivity_hide else R.string.wave19_connectivity_show,
         ))

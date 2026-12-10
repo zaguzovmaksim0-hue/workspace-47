@@ -15,6 +15,7 @@ import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -99,6 +100,36 @@ class Wave20CertificateRemovalTest {
             rule.onNodeWithTag("confirm-key-deletion").assertDoesNotExist()
             rule.runOnIdle { assertEquals(expected, removed) }
         }
+    }
+
+    @Test
+    fun deletionConfirmationSurvivesRestorationOnlyForMatchingRevision() {
+        val restoration = StateRestorationTester(rule)
+        val initial = entry("target-rev", "Certificado", withKey = false)
+        val current = mutableStateOf(initial)
+        restoration.setContent {
+            val actions = SavedCertificatesActions(
+                SavedCertificatesUiState(listOf(current.value)),
+                onAdd = {}, onSwitch = {}, onRemove = {},
+            )
+            CompositionLocalProvider(LocalSavedCertificates provides actions) {
+                JuntaFirmaTheme { savedCertificatesSection(CertificateUiState.NoCertificate()) }
+            }
+        }
+        rule.onNode(
+            hasContentDescription(label(R.string.saved_certificate_remove_named, "Certificado")) and
+                hasAnyAncestor(hasTestTag("saved-certificate-${initial.id}")),
+        ).performClick()
+        rule.onNodeWithTag("confirm-key-deletion").assertIsDisplayed()
+
+        restoration.emulateSavedInstanceStateRestore()
+        rule.onNodeWithTag("confirm-key-deletion").assertIsDisplayed()
+
+        rule.runOnIdle { current.value = initial.copy(revision = initial.revision + 1) }
+        rule.onNodeWithTag("confirm-key-deletion").assertDoesNotExist()
+
+        restoration.emulateSavedInstanceStateRestore()
+        rule.onNodeWithTag("confirm-key-deletion").assertDoesNotExist()
     }
 
     @GraphicsMode(GraphicsMode.Mode.NATIVE)

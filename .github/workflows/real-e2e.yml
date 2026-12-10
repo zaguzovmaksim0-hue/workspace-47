@@ -97,6 +97,7 @@ jobs:
           target: google_apis
           arch: x86_64
           profile: pixel_7_pro
+          emulator-build: 16740729
           disable-animations: true
           emulator-boot-timeout: 600
           emulator-options: ${{ env.REAL_E2E_EMULATOR_OPTIONS }}

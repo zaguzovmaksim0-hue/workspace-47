@@ -12,6 +12,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -35,7 +36,7 @@ internal fun CompactValidityBar(
     Row(
         modifier = modifier.fillMaxWidth().firmaDisplay(FirmaDisplayShape)
             .heightIn(min = 48.dp).testTag("certificate-validity-display")
-            .clickable(onClick = onToggle)
+            .clickable(role = Role.Button, onClick = onToggle)
             .semantics(mergeDescendants = true) { stateDescription = collapsed }
             .padding(horizontal = 14.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,

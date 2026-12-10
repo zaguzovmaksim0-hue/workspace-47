@@ -1,10 +1,13 @@
 package dev.junta.firmamobile.browser.download
 
+import android.content.ContentResolver
 import android.content.Context
 import android.content.Intent
+import android.database.Cursor
 import android.net.Uri
 import android.os.Bundle
 import android.provider.DocumentsContract
+import android.provider.OpenableColumns
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -195,7 +198,7 @@ internal class DocumentDownloadModel private constructor(
         return true
     }
     fun pickerCancelled() { if (state == DocumentDownloadState.PICKING) state = DocumentDownloadState.READY }
-    fun save(uri: Uri, resolver: android.content.ContentResolver) {
+    fun save(uri: Uri, resolver: ContentResolver) {
         val source = staged
         if (source == null || state != DocumentDownloadState.PICKING) return
         if (!SavedDownloadActions.isDocumentUri(uri)) { state = DocumentDownloadState.SAVE_FAILED; return }
@@ -203,11 +206,13 @@ internal class DocumentDownloadModel private constructor(
         job = viewModelScope.launch {
             val exportingJob = coroutineContext[Job]!!
             var committed = false
+            var wasEmptyBeforeWrite = false
             var recoverableFailure = false
             try {
                 val finished = withContext(Dispatchers.IO) {
+                    wasEmptyBeforeWrite = isConfirmedEmptyDocument(resolver, uri)
                     val receipt = source.file.inputStream().use { input ->
-                        val destination = resolver.openOutputStream(uri, "w")
+                        val destination = resolver.openOutputStream(uri, "wt")
                             ?: throw java.io.IOException("Destination unavailable")
                         destination.use { output ->
                             BoundedDocumentCopy.copy(input, output, DocumentDownloadPlan.MAX_BYTES, source.bytes,
@@ -224,9 +229,8 @@ internal class DocumentDownloadModel private constructor(
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (_: Exception) { recoverableFailure = true }
             finally {
-                if (!committed) withContext(NonCancellable + Dispatchers.IO) {
-                    // This URI was returned by CREATE_DOCUMENT, not an existing
-                    // file supplied by a page. Remove only that partial output.
+                if (!committed && wasEmptyBeforeWrite) withContext(NonCancellable + Dispatchers.IO) {
+                    // Only remove a newly created empty document; never delete pre-existing user files.
                     runCatching { DocumentsContract.deleteDocument(resolver, uri) }
                 }
                 // Do not expose retry while deletion of the earlier destination
@@ -267,6 +271,15 @@ internal class DocumentDownloadModel private constructor(
     }
     override fun onCleared() { cancel() }
 }
+
+private fun isConfirmedEmptyDocument(resolver: ContentResolver, uri: Uri): Boolean = runCatching {
+    resolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { cursor ->
+        val column = cursor.getColumnIndex(OpenableColumns.SIZE)
+        column >= 0 && cursor.moveToFirst() &&
+            cursor.getType(column) == Cursor.FIELD_TYPE_INTEGER &&
+            cursor.getLong(column) == 0L
+    } == true
+}.getOrDefault(false)
 
 private suspend fun fetchDownload(
     plan: DocumentDownloadPlan, directory: File, progress: (Long) -> Unit,

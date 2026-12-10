@@ -62,8 +62,10 @@ def build():
     # Validate all external routes before replacing any generated index. components.txt
     # itself is generated below, so need not exist in a clean output tree.
     for document in docs:
+        if not document['asset'].startswith('legal/'):
+            raise ValueError('Invalid reviewed license route: ' + document['asset'])
         if document['asset'] != 'legal/components.txt':
-            path = confined(LEGAL, LEGAL.parent / document['asset'])
+            path = confined(LEGAL, LEGAL.joinpath(*document['asset'].split('/')[1:]))
             if not path.is_file() or path.stat().st_size == 0:
                 raise ValueError('Missing reviewed license route: ' + document['asset'])
         if len(document['title']) > 180 or not document['title'].strip() or not document['title'].isprintable():

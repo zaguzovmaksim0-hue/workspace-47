@@ -68,7 +68,10 @@ def archive_notices(data, output, prefix=''):
                     and any(word in name.lower() for word in ('license', 'notice', 'copying', 'copyright'))):
                 if not 0 < entry.file_size <= MAX_NOTICE_BYTES:
                     raise ValueError(f'Empty or oversized notice: {name}')
-                content = archive.read(entry)
+                with archive.open(entry) as source:
+                    content = source.read(MAX_NOTICE_BYTES + 1)
+                if not 0 < len(content) <= MAX_NOTICE_BYTES:
+                    raise ValueError(f'Empty or oversized notice: {name}')
                 sha = digest(content)
                 confined(output, output / f'{sha}.txt').write_bytes(content)
                 results.append({'entry': prefix + name, 'sha256': sha, 'bytes': len(content)})
@@ -78,7 +81,11 @@ def archive_notices(data, output, prefix=''):
                 # A nested archive needs random access. Spool large members to disk rather
                 # than materializing a second copy of the complete dependency in memory.
                 with archive.open(entry) as source, tempfile.SpooledTemporaryFile(max_size=MAX_NOTICE_BYTES) as nested:
+                    total = 0
                     while chunk := source.read(64 * 1024):
+                        total += len(chunk)
+                        if total > MAX_NESTED_BYTES:
+                            raise ValueError('Nested classes.jar exceeds evidence size limit')
                         nested.write(chunk)
                     nested.seek(0)
                     results.extend(archive_notices(nested, output, 'classes.jar!/'))
@@ -97,7 +104,10 @@ def cached_row(cache, coordinate, notices_dir):
         if path.suffix == '.pom':
             if path.stat().st_size > MAX_POM_BYTES:
                 raise ValueError('POM exceeds evidence size limit')
-            raw = path.read_bytes()
+            with path.open('rb') as source:
+                raw = source.read(MAX_POM_BYTES + 1)
+            if len(raw) > MAX_POM_BYTES:
+                raise ValueError('POM exceeds evidence size limit')
             tree = ET.fromstring(raw)
             if tree.tag.split('}')[-1] != 'project':
                 raise ValueError('Expected Maven project metadata')

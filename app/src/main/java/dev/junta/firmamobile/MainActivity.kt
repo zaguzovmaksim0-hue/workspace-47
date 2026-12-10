@@ -130,7 +130,7 @@ class MainActivity : ComponentActivity() {
         browserFileReturnToken = null
         browserFileChooser.deliver(result.resultCode, result.data)
     }
-    private val browserFileChooser: dev.junta.firmamobile.browser.BrowserFileChooser by lazy {
+    private val browserFileChooserDelegate = lazy {
         dev.junta.firmamobile.browser.BrowserFileChooser(
             navigationEpoch = { currentNavigationEpoch },
             isCurrentView = { it === currentWebView },
@@ -148,6 +148,7 @@ class MainActivity : ComponentActivity() {
             permissionDispatcher = Dispatchers.IO,
         )
     }
+    private val browserFileChooser: dev.junta.firmamobile.browser.BrowserFileChooser by browserFileChooserDelegate
 
     private var currentWebView: WebView? = null
     private val navigation = AppNavigationState()
@@ -183,7 +184,8 @@ class MainActivity : ComponentActivity() {
     private val activityPortalBusy: () -> Boolean = {
         signing?.hasOwner() == true || pendingExternalApp != null || pendingExternalHandoff != null ||
             certificatePanelVisible || certificateReturnToken != null || documentDownloadReturnToken != null ||
-            browserFileReturnToken != null || browserFileChooser.pickerBusy || nativeSaveLedger.busy
+            browserFileReturnToken != null || nativeSaveLedger.busy ||
+            (browserFileChooserDelegate.isInitialized() && browserFileChooser.pickerBusy)
     }
     private var startupJob: kotlinx.coroutines.Job? = null
     private lateinit var catalogRepository: PortalCatalogRepository
@@ -731,7 +733,9 @@ class MainActivity : ComponentActivity() {
                                         onWebViewChanged = {
                                             if (currentWebView !== it) {
                                                 clearExternalApp()
-                                                browserFileChooser.cancel()
+                                                if (browserFileChooserDelegate.isInitialized()) {
+                                                    browserFileChooser.cancel()
+                                                }
                                                 pendingExternalHandoff = null
                                                 browserExternalReturn.invalidate()
                                             }
@@ -740,7 +744,9 @@ class MainActivity : ComponentActivity() {
                                         onNavigationEpochChanged = {
                                             clearExternalApp()
                                             browserExternalReturn.invalidate()
-                                            browserFileChooser.cancel()
+                                            if (browserFileChooserDelegate.isInitialized()) {
+                                                browserFileChooser.cancel()
+                                            }
                                             pendingExternalHandoff = null
                                             currentNavigationEpoch = it
                                         },
@@ -1162,7 +1168,7 @@ class MainActivity : ComponentActivity() {
             it.releaseExternal(this)
             it.unregisterPortal(this, activityPortalBusy)
         }
-        browserFileChooser.cancel()
+        if (browserFileChooserDelegate.isInitialized()) browserFileChooser.close()
         if (::catalogSmokeHook.isInitialized) catalogSmokeHook.stop()
         signing?.close()
         super.onDestroy()

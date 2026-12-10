@@ -8,6 +8,7 @@ import dev.junta.firmamobile.afirma.servlet.AfirmaServletOperation
 import dev.junta.firmamobile.afirma.servlet.AfirmaServletTransport
 import dev.junta.firmamobile.afirma.servlet.RelayResultTransport
 import java.net.URI
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.test.runTest
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -357,6 +358,15 @@ class UniversalAfirmaRelayBridgeTest {
                 assertEquals(AfirmaRelayStore.PollResult.Wait, store.poll(scope, first.sessionId, SERVLET))
             }
         }
+    }
+
+    @Test
+    fun handlerRethrowsCancellationExceptionFromStoreOperations() = runTest {
+        operations.onMarkBlocked = { throw CancellationException("cancelled") }
+        val caught = runCatching {
+            handler.handle(checkMessage(), PAGE_ORIGIN, isMainFrame = true, pageUrl = PAGE_URL, epoch = epoch)
+        }.exceptionOrNull()
+        assertTrue(caught is CancellationException)
     }
 
     private fun resultInvocation() = AfirmaServletInvocation(

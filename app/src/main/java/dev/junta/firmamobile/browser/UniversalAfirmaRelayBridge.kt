@@ -19,6 +19,7 @@ import dev.junta.firmamobile.afirma.servlet.AfirmaServletInvocationParser
 import dev.junta.firmamobile.afirma.servlet.relayScopeFor
 import java.net.URI
 import java.util.Locale
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import org.json.JSONObject
@@ -185,7 +186,7 @@ internal class UniversalAfirmaRelayHandler(
         }
         require(currentEpoch() == epoch)
         reply
-    }.getOrNull()
+    }.onFailure { if (it is CancellationException) throw it }.getOrNull()
 
     private fun parseRequest(
         rawMessage: String,
@@ -360,7 +361,7 @@ internal class UniversalAfirmaRelayBridge(
                     pageUrl = pageUrl,
                     document = RelayDocumentAdmission(epoch) { documentGate.matches(webView, epoch, it) },
                 )
-            }.getOrNull()
+            }.onFailure { if (it is CancellationException) throw it }.getOrNull()
             if (ownsDocument(webView, epoch, pageUrl)) {
                 reply?.let { text -> runCatching { replyProxy.postMessage(text) } }
             }

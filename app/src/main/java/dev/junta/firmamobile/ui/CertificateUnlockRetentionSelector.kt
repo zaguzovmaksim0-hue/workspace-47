@@ -23,8 +23,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -35,6 +40,8 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Constraints
@@ -42,6 +49,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.junta.firmamobile.R
 import dev.junta.firmamobile.certificate.CertificateUnlockRetention
+import dev.junta.firmamobile.certificate.StoredCertificateReference
 import dev.junta.firmamobile.ui.theme.Firma
 import dev.junta.firmamobile.ui.theme.JuntaInk
 import dev.junta.firmamobile.ui.theme.JuntaMutedInk
@@ -50,13 +58,77 @@ import kotlin.math.roundToInt
 private const val RETENTION_DISABLED_ALPHA = 0.5f
 private const val RETENTION_STACK_FONT_SCALE = 1.3f
 private const val THUMB_DAMPING = 0.78f
+private val MinRetentionTarget = 48.dp
 private val MinRetentionTrackWidth = 288.dp
 private val TrackShape = RoundedCornerShape(15.dp)
 private val ThumbShape = RoundedCornerShape(11.dp)
 
+private fun StoredCertificateReference.retentionOwnerKey(): String {
+    val uriText = uri.toString()
+    return "certificate-retention:${uriText.length}:$uriText:${selectedCertificateSha256.orEmpty()}"
+}
+
+private val retentionOwnerSaver = Saver<Pair<String?, CertificateUnlockRetention>, List<String?>>(
+    save = { (ownerKey, choice) -> listOf(ownerKey, choice.name) },
+    restore = { saved ->
+        val ownerKey = saved.getOrNull(0)
+        val choice = CertificateUnlockRetention.entries.firstOrNull { it.name == saved.getOrNull(1) }
+            ?: CertificateUnlockRetention.FIFTEEN_MINUTES
+        ownerKey to choice
+    },
+)
+
+/**
+ * Persists the hoisted per-certificate retention selection across configuration changes,
+ * transient [CertificateUiState.LoadingReference] frames, and process recreation while resetting
+ * to [CertificateUnlockRetention.FIFTEEN_MINUTES] when cleared or switched to another certificate.
+ */
+@Composable
+internal fun rememberCertificateUnlockRetention(
+    reference: StoredCertificateReference?,
+    clearOwner: Boolean = false,
+): MutableState<CertificateUnlockRetention> {
+    val incomingKey = reference?.retentionOwnerKey()
+    val savedState = rememberSaveable(stateSaver = retentionOwnerSaver) {
+        mutableStateOf(incomingKey to CertificateUnlockRetention.FIFTEEN_MINUTES)
+    }
+    SideEffect {
+        val (ownerKey, choice) = savedState.value
+        if (clearOwner) {
+            if (ownerKey != null || choice != CertificateUnlockRetention.FIFTEEN_MINUTES) {
+                savedState.value = null to CertificateUnlockRetention.FIFTEEN_MINUTES
+            }
+        } else if (incomingKey != null && ownerKey != incomingKey) {
+            savedState.value = incomingKey to CertificateUnlockRetention.FIFTEEN_MINUTES
+        }
+    }
+    return remember(incomingKey, clearOwner, savedState) {
+        object : MutableState<CertificateUnlockRetention> {
+            override var value: CertificateUnlockRetention
+                get() {
+                    val (ownerKey, choice) = savedState.value
+                    return if (!clearOwner && incomingKey != null && ownerKey == incomingKey) {
+                        choice
+                    } else {
+                        CertificateUnlockRetention.FIFTEEN_MINUTES
+                    }
+                }
+                set(next) {
+                    if (!clearOwner && incomingKey != null) {
+                        savedState.value = incomingKey to next
+                    }
+                }
+
+            override fun component1(): CertificateUnlockRetention = value
+            override fun component2(): (CertificateUnlockRetention) -> Unit = { value = it }
+        }
+    }
+}
+
 /**
  * Unlock period as a three-position slide switch moulded into the body. Each position is a
- * radio button; the light thumb slides to the chosen one and the caption repeats the choice.
+ * radio button. The caller owns the per-certificate choice; reflow or recreation must never
+ * submit a remembered duration to a different certificate.
  */
 // Compose UI entry points use PascalCase by convention.
 @Suppress("FunctionNaming")
@@ -67,14 +139,16 @@ internal fun CertificateUnlockRetentionSelector(
     onSelected: (CertificateUnlockRetention) -> Unit,
 ) {
     val haptics = LocalHapticFeedback.current
-    val pick: (CertificateUnlockRetention) -> Unit = {
-        haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
-        onSelected(it)
+    val pick: (CertificateUnlockRetention) -> Unit = { option ->
+        if (enabled && option != selected) {
+            haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+            onSelected(option)
+        }
     }
     Column(modifier = Modifier.fillMaxWidth().alpha(if (enabled) 1f else RETENTION_DISABLED_ALPHA)) {
         Text(
             text = stringResource(R.string.certificate_retention_label, stringResource(selected.labelResource())),
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().semantics { heading() },
             color = JuntaInk,
             style = MaterialTheme.typography.titleSmall,
         )
@@ -163,7 +237,7 @@ private fun BoxScope.RetentionThumb(position: Float, cells: Int, enabled: Boolea
     }
 }
 
-/** One switch position: a radio button printed with its period; [onPick] runs only on a change. */
+/** One switch position: a full-size radio target; the label padding is inside the target. */
 @Suppress("FunctionNaming")
 @Composable
 private fun RowScope.RetentionPosition(
@@ -175,16 +249,17 @@ private fun RowScope.RetentionPosition(
     Box(
         modifier = Modifier
             .weight(1f)
-            .heightIn(min = 48.dp)
+            .heightIn(min = MinRetentionTarget)
+            .testTag("certificate-retention-${option.name}")
             .selectable(
                 selected = chosen,
                 enabled = enabled,
                 role = Role.RadioButton,
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
-            ) { if (!chosen) onPick() }
-            .padding(bottom = 2.dp)
-            .testTag("certificate-retention-${option.name}"),
+                onClick = onPick,
+            )
+            .padding(bottom = 2.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
@@ -210,11 +285,9 @@ private fun RetentionRadioList(
         CertificateUnlockRetention.entries.forEach { option ->
             val chosen = option == selected
             Row(
-                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                    .selectable(selected = chosen, enabled = enabled, role = Role.RadioButton) {
-                        if (!chosen) onSelected(option)
-                    }
+                modifier = Modifier.fillMaxWidth().heightIn(min = MinRetentionTarget)
                     .testTag("certificate-retention-${option.name}")
+                    .selectable(selected = chosen, enabled = enabled, role = Role.RadioButton) { onSelected(option) }
                     .padding(vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {

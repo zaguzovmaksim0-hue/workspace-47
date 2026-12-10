@@ -1,6 +1,8 @@
 package dev.junta.firmamobile.certificate
 
+import java.security.GeneralSecurityException
 import java.security.MessageDigest
+import java.security.ProviderException
 import java.security.cert.X509Certificate
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.withLock
@@ -151,34 +153,68 @@ internal class KeystoreSigningKeyCatalog(
         expected: StoredCertificateEntry,
         session: CertificateSession,
         authenticate: suspend () -> Boolean,
-    ): Boolean = mutex.withLock {
+    ): Boolean {
         check(enabled)
-        val generation = synchronized(session) { session.lock(); session.currentGeneration() }
-        checkActive(expected)
-        if (!authenticate() || session.currentGeneration() != generation) return@withLock false
-        checkActive(expected)
-        val identity = verifiedIdentity(checkNotNull(expected.signingKey))
-        checkActive(expected)
-        synchronized(session) {
-            (session.currentGeneration() == generation).also { current -> if (current) session.unlock(identity) }
+        val generation = mutex.withLock {
+            val lockedGeneration = synchronized(session) { session.lock(); session.currentGeneration() }
+            checkActive(expected)
+            lockedGeneration
+        }
+        return if (!authenticate() || session.currentGeneration() != generation) {
+            false
+        } else {
+            mutex.withLock {
+                checkActive(expected)
+                val identity = if (session.currentGeneration() == generation) {
+                    verifiedIdentity(checkNotNull(expected.signingKey), session)
+                } else {
+                    null
+                }
+                if (identity == null) {
+                    false
+                } else {
+                    checkActive(expected)
+                    synchronized(session) {
+                        (session.currentGeneration() == generation).also { current ->
+                            if (current) session.unlock(identity)
+                        }
+                    }
+                }
+            }
         }
     }
 
-    private fun verifiedIdentity(record: StoredSigningKeyReference): UnlockedIdentity {
+    private fun verifiedIdentity(
+        record: StoredSigningKeyReference,
+        session: CertificateSession,
+    ): UnlockedIdentity? {
         record.validate()
-        val chain = backend.certificateChain(record.alias)
-        check(chain.size in 1..MAX_CHAIN_LENGTH)
+        val chain = readKeystoreOrNull { backend.certificateChain(record.alias) }.orEmpty()
+        if (chain.isEmpty()) return null
+        check(chain.size <= MAX_CHAIN_LENGTH)
         val certificate = chain.first()
         check(fingerprint(certificate) == record.certificateSha256)
-        val verified = KeystoreSigningKeyImporter(backend).verify(record.alias, certificate, record.placement)
+        val privateKey = if (session.isCertificateValidNow(certificate)) {
+            readKeystoreOrNull { backend.privateKey(record.alias) }
+        } else {
+            null
+        }
         val expectedLevel = if (record.level == StoredKeystoreLevel.STRONGBOX) {
             KeystoreSecurityLevel.STRONGBOX
         } else KeystoreSecurityLevel.TRUSTED_ENVIRONMENT
-        check(verified == SigningKeyImportResult.Imported(record.alias, expectedLevel))
-        return UnlockedIdentity(
-            checkNotNull(backend.privateKey(record.alias)), certificate, chain, certificateSummary(certificate),
-            keystorePlacement = record.placement,
-        )
+        val verified = privateKey?.let { key ->
+            readKeystoreOrNull {
+                KeystoreSigningKeyImporter(backend).verify(record.alias, certificate, record.placement, key)
+            }
+        }
+        return if (privateKey != null && verified == SigningKeyImportResult.Imported(record.alias, expectedLevel)) {
+            UnlockedIdentity(
+                privateKey, certificate, chain, certificateSummary(certificate),
+                keystorePlacement = record.placement,
+            )
+        } else {
+            null
+        }
     }
 
     private suspend fun checkActive(expected: StoredCertificateEntry) {
@@ -215,3 +251,11 @@ private suspend fun deleteAliases(aliases: Set<String>, delete: suspend (String)
 
 private fun fingerprint(certificate: X509Certificate): String =
     MessageDigest.getInstance("SHA-256").digest(certificate.encoded).joinToString("") { "%02x".format(it) }
+
+private inline fun <T> readKeystoreOrNull(block: () -> T): T? = try {
+    block()
+} catch (_: GeneralSecurityException) {
+    null
+} catch (_: ProviderException) {
+    null
+}

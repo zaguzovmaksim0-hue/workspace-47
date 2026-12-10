@@ -317,6 +317,21 @@ def _region_code(record: dict[str, object]) -> str:
     raise ValueError(f"region cannot be resolved for {inventory_id}")
 
 
+def _reviewed_on(record: dict[str, object]) -> str | None:
+    raw = record.get("reviewed_at")
+    if raw == "NO_VERIFICADO":
+        return None
+    if not isinstance(raw, str) or not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", raw):
+        raise ValueError(f"invalid reviewed_at ISO date: {record.get('surface_key', '')}")
+    try:
+        parsed = date.fromisoformat(raw)
+    except ValueError as error:
+        raise ValueError(f"invalid reviewed_at ISO date: {record.get('surface_key', '')}") from error
+    if parsed > datetime.now(timezone.utc).date():
+        raise ValueError(f"reviewed_at cannot be in the future: {record.get('surface_key', '')}")
+    return raw
+
+
 def _entry(record: dict[str, object], profile_bindings: dict[str, str]) -> dict[str, object]:
     surface_key = _wire_id(record.get("surface_key"), r"[a-z0-9][a-z0-9-]{0,95}", "surface_key")
     inventory_id = _wire_id(record.get("inventory_id"), r"ES-PUB-[0-9]{4}", "inventory_id")
@@ -345,7 +360,7 @@ def _entry(record: dict[str, object], profile_bindings: dict[str, str]) -> dict[
         "inventoryStatus": str(record["inventory_status"]),
         "discoveryState": str(record["discovery_state"]),
         "evidenceIds": list(evidence_ids),
-        "reviewedOn": None if record["reviewed_at"] == "NO_VERIFICADO" else str(record["reviewed_at"]),
+        "reviewedOn": _reviewed_on(record),
         "limitations": str(record["reason"]),
     }
 

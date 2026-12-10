@@ -34,7 +34,7 @@ while IFS= read -r line || [[ -n "$line" ]]; do
   fetched=false
   for repository in https://maven-central.storage-download.googleapis.com/maven2 https://repo.maven.apache.org/maven2; do
     url="$repository/org/robolectric/android-all-instrumented/$version/$name"
-    if curl --fail --show-error --silent --location --connect-timeout 8 --max-time 120 -o "$name.part" "$url" &&
+    if curl --proto '=https' --tlsv1.2 --fail --show-error --silent --location --connect-timeout 8 --max-time 120 -o "$name.part" "$url" &&
        printf '%s  %s\n' "$digest" "$name.part" | sha256sum -c --status; then
       fetched=true
       break

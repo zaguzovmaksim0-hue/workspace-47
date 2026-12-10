@@ -98,6 +98,10 @@ class CertificateSession internal constructor(
         return generation
     }
 
+    internal fun isCertificateValidNow(certificate: java.security.cert.X509Certificate): Boolean = runCatching {
+        certificate.checkValidity(java.util.Date.from(clock.instant()))
+    }.isSuccess
+
     /** Registration and generation comparison are atomic with lock/replacement. */
     @Synchronized
     internal fun observeGeneration(expected: Long, revoke: () -> Unit): AutoCloseable {

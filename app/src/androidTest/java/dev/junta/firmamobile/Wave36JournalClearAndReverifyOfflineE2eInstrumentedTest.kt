@@ -41,6 +41,7 @@ import java.security.PrivateKey
 import java.security.cert.X509Certificate
 import java.util.Hashtable
 import java.util.UUID
+import kotlin.math.abs
 import org.bouncycastle.asn1.ASN1Encoding
 import org.bouncycastle.asn1.ASN1ObjectIdentifier
 import org.bouncycastle.asn1.DEROctetString
@@ -90,14 +91,14 @@ class Wave36JournalClearAndReverifyOfflineE2eInstrumentedTest {
                 )
                 assertEquals(initial, shell("settings get system font_scale").trimEnd('\r', '\n'))
                 rule.waitUntil(timeoutMillis = TIMEOUT) {
-                    context.resources.configuration.fontScale == initialScale
+                    abs(context.resources.configuration.fontScale - initialScale) < 0.01f
                 }
             },
         ) {
             shell("settings put system font_scale $scale")
             assertEquals(scale, shell("settings get system font_scale").trim().toFloat(), 0f)
             rule.waitUntil(timeoutMillis = TIMEOUT) {
-                context.resources.configuration.fontScale == scale
+                abs(context.resources.configuration.fontScale - scale) < 0.01f
             }
             exercise(scale)
         }
@@ -121,7 +122,7 @@ class Wave36JournalClearAndReverifyOfflineE2eInstrumentedTest {
                     lateinit var journal: InMemoryOperationJournal
                     rule.waitUntil(timeoutMillis = TIMEOUT) {
                         var matches = false
-                        scenario.onActivity { matches = it.resources.configuration.fontScale == scale }
+                        scenario.onActivity { matches = abs(it.resources.configuration.fontScale - scale) < 0.01f }
                         matches
                     }
                     scenario.onActivity { activity ->
@@ -162,7 +163,7 @@ class Wave36JournalClearAndReverifyOfflineE2eInstrumentedTest {
         pick("pick-original", original)
         awaitTag("offline-verification-clear-original")
         offline("result").assertDoesNotExist()
-        offline("verify").assertIsEnabled().performClick()
+        offline("verify").assertIsDisplayed().assertIsEnabled().performClick()
         awaitText("offline-verification-result", resources.getString(verdict))
         if (verdict == R.string.offline_verification_verified) {
             rule.onNodeWithText(resources.getString(R.string.offline_verification_signer_count, 1))

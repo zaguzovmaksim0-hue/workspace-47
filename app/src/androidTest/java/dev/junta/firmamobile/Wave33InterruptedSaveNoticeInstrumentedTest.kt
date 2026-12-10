@@ -21,6 +21,7 @@ import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -170,6 +171,10 @@ class Wave33InterruptedSaveNoticeInstrumentedTest {
             rule.runOnIdle { fixture.seed(named) }
             assertNotice(title, warning, selected, close, saved, named && scale == 2f)
             instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+            rule.waitUntil(TIMEOUT) {
+                rule.onAllNodesWithTag(CLOSE).fetchSemanticsNodes().isEmpty()
+            }
+            rule.waitForIdle()
             assertDismissed(fixture, warning)
         }
     }
@@ -211,7 +216,18 @@ class Wave33InterruptedSaveNoticeInstrumentedTest {
         val layouts = mutableListOf<TextLayoutResult>()
         node.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
         assertTrue("Missing layout for $text", layouts.isNotEmpty())
-        assertTrue("Text overflow: $text", layouts.none { it.hasVisualOverflow })
+        // On API 36 fractional glyph metrics can set hasVisualOverflow despite complete lines.
+        for (layout in layouts) {
+            assertTrue("Missing lines: $text", layout.lineCount > 0)
+            assertEquals(layout.layoutInput.text.length, layout.getLineEnd(layout.lineCount - 1))
+            for (line in 0 until layout.lineCount) {
+                assertFalse("Ellipsized text: $text", layout.isLineEllipsized(line))
+                assertTrue("Clipped left: $text", layout.getLineLeft(line) >= -1f)
+                assertTrue("Clipped right: $text", layout.getLineRight(line) <= layout.size.width + 1f)
+                assertTrue("Clipped top: $text", layout.getLineTop(line) >= -1f)
+                assertTrue("Clipped bottom: $text", layout.getLineBottom(line) <= layout.size.height + 1f)
+            }
+        }
     }
 
     private fun assertDismissed(fixture: RecoveryFixture, warning: String) {

@@ -6,6 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -249,9 +250,9 @@ internal fun CatalogEmptyNotice(title: String, text: String, modifier: Modifier 
 @Composable
 internal fun CatalogFooterTips(modifier: Modifier = Modifier) {
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
+        FlowRow(
             horizontalArrangement = Arrangement.spacedBy(18.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             CatalogLegendItem(FirmaLedState.ON, stringResource(R.string.catalog_legend_verified))
             CatalogLegendItem(FirmaLedState.OFF, stringResource(R.string.catalog_legend_unverified))

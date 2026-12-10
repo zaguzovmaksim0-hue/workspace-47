@@ -36,12 +36,16 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -58,6 +62,7 @@ private const val INSERT_FADE = 0.55f
 private const val SLOT_LIP_AT = 0.62f
 private const val CARD_FALLOFF = 0.78f
 private const val GHOST_DASH = 7f
+private const val MARK_TEXT_RATIO = 0.58f
 
 /**
  * The card reader: a dark slot across the body with the certificate card standing in it.
@@ -169,11 +174,22 @@ internal fun FirmaCard(
     }
 }
 
+internal fun firmaMarkTextStyle(size: Dp, density: Density): TextStyle {
+    val textSize = with(density) { (size * MARK_TEXT_RATIO).toSp() }
+    return TextStyle(
+        color = Color.White,
+        fontSize = textSize,
+        lineHeight = textSize,
+        fontWeight = FontWeight.Bold,
+    )
+}
+
 /** The black F badge printed in the card's corner. */
 @Suppress("FunctionNaming")
 @Composable
-private fun FirmaMark(size: Dp = 26.dp) {
+internal fun FirmaMark(size: Dp = 26.dp, onTextLayout: (TextLayoutResult) -> Unit = {}) {
     val face = Firma.slot
+    val style = firmaMarkTextStyle(size, LocalDensity.current)
     Box(
         modifier = Modifier
             .size(size)
@@ -182,9 +198,9 @@ private fun FirmaMark(size: Dp = 26.dp) {
     ) {
         Text(
             text = "F",
-            color = Color.White,
-            fontSize = 15.sp,
-            fontWeight = FontWeight.Bold,
+            style = style,
+            maxLines = 1,
+            onTextLayout = onTextLayout,
             modifier = Modifier.clearAndSetSemantics {},
         )
     }

@@ -29,6 +29,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -94,7 +95,11 @@ internal object DownloadPresentationUi {
     @Composable
     fun Details(plan: DocumentDownloadPlan?, presentation: DownloadPresentation) {
         val state = presentation.state
-        Text(stringResource(R.string.document_download_title), style = MaterialTheme.typography.headlineSmall)
+        Text(
+            stringResource(R.string.document_download_title),
+            style = MaterialTheme.typography.headlineSmall,
+            modifier = Modifier.semantics { heading() },
+        )
         DownloadStatus(state, plan?.replaysForm == true, presentation.problem)
         if (plan != null) {
             Text(presentation.fileName ?: plan.fileName, style = MaterialTheme.typography.titleMedium,
@@ -277,8 +282,14 @@ private fun SavedReceiptContent(saved: SavedDownloadActions, suggestedName: Stri
     val context = LocalContext.current
     var failure by remember(saved) { mutableStateOf<SavedDownloadAction?>(null) }
     val name = saved.displayName ?: suggestedName?.let { stringResource(R.string.saved_receipt_suggested_name, it) }
-    Text(stringResource(R.string.saved_receipt_title), style = MaterialTheme.typography.headlineSmall,
-        modifier = Modifier.testTag("download-status").semantics { liveRegion = LiveRegionMode.Polite })
+    Text(
+        stringResource(R.string.saved_receipt_title),
+        style = MaterialTheme.typography.headlineSmall,
+        modifier = Modifier.testTag("download-status").semantics {
+            heading()
+            liveRegion = LiveRegionMode.Polite
+        },
+    )
     if (name != null) Text(name, style = MaterialTheme.typography.titleMedium,
         modifier = Modifier.testTag("download-file-name"))
     val size = android.text.format.Formatter.formatShortFileSize(context, saved.bytes)

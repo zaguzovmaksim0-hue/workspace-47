@@ -449,7 +449,7 @@ private fun EjectKey(onClick: () -> Unit) {
         onClick = onClick,
         style = FirmaKeyStyle.LIGHT,
         shape = CircleShape,
-        faceModifier = Modifier.height(34.dp),
+        faceModifier = Modifier.heightIn(min = 34.dp),
         modifier = Modifier.semantics { contentDescription = description },
     ) {
         Row(
@@ -570,10 +570,10 @@ private fun CertificateBody(
     snapshot: CertificateClockSnapshot,
     actions: CertificateBodyActions,
 ) {
-    val reference = state.activeReference()
-    val retention = remember(reference?.uri, reference?.selectedCertificateSha256) {
-        mutableStateOf(CertificateUnlockRetention.FIFTEEN_MINUTES)
-    }
+    val retention = rememberCertificateUnlockRetention(
+        reference = state.activeReference(),
+        clearOwner = state is CertificateUiState.NoCertificate,
+    )
     AnimatedContent(
         targetState = state,
         contentKey = { it::class },

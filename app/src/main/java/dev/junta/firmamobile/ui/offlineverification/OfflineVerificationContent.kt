@@ -322,9 +322,9 @@ private fun OfflineVerificationSummary(presentation: OfflineVerificationPresenta
 private fun OfflineResultSurface(tone: OfflineVerdictTone, content: @Composable ColumnScope.() -> Unit) {
     val colors = MaterialTheme.colorScheme
     val (container, onContainer) = when (tone) {
-        OfflineVerdictTone.VERIFIED -> colors.primaryContainer to colors.onPrimaryContainer
+        OfflineVerdictTone.VERIFIED -> colors.tertiaryContainer to colors.onTertiaryContainer
         OfflineVerdictTone.INVALID -> colors.errorContainer to colors.onErrorContainer
-        OfflineVerdictTone.ACTION_REQUIRED -> colors.tertiaryContainer to colors.onTertiaryContainer
+        OfflineVerdictTone.ACTION_REQUIRED -> colors.primaryContainer to colors.onPrimaryContainer
         OfflineVerdictTone.NOT_CHECKED -> colors.surfaceVariant to colors.onSurfaceVariant
     }
     CompositionLocalProvider(LocalContentColor provides onContainer) {

@@ -181,7 +181,17 @@ class Wave21SiteInfoCopyInstrumentedTest {
                 assertTrue(action(layouts))
             }
             assertEquals(1, layouts.size)
-            assertFalse(layouts.single().hasVisualOverflow)
+            val layout = layouts.single()
+            assertTrue("Missing lines: $expected", layout.lineCount > 0)
+            // On API 36 fractional glyph metrics can set hasVisualOverflow despite complete lines.
+            assertEquals(expected.length, layout.getLineEnd(layout.lineCount - 1))
+            for (line in 0 until layout.lineCount) {
+                assertFalse("Ellipsized feedback: $expected", layout.isLineEllipsized(line))
+                assertTrue("Clipped left: $expected", layout.getLineLeft(line) >= -1f)
+                assertTrue("Clipped right: $expected", layout.getLineRight(line) <= layout.size.width + 1f)
+                assertTrue("Clipped top: $expected", layout.getLineTop(line) >= -1f)
+                assertTrue("Clipped bottom: $expected", layout.getLineBottom(line) <= layout.size.height + 1f)
+            }
         }
     }
 

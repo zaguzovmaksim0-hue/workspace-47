@@ -85,6 +85,7 @@ internal fun verificationJournalContent(
     onExport: () -> Unit,
     onClear: () -> Boolean,
     viewport: JournalViewport,
+    header: (@Composable () -> Unit)? = null,
 ) {
     // Observe the calendar only while the journal is composed; keep relative filters selected.
     fun sampleJournalCalendar(): Pair<ZoneId, LocalDate> {
@@ -118,7 +119,7 @@ internal fun verificationJournalContent(
         }
     }
     val (zone, today) = calendar
-    viewport.render(state, zone, today, onExport, onClear)
+    viewport.render(state, zone, today, onExport, onClear, header)
 }
 
 @Composable
@@ -153,6 +154,7 @@ internal class JournalViewport(
         scrollState.requestScrollToItem(0)
     }
 
+    @Suppress("LongParameterList")
     @Composable
     fun render(
         state: VerificationJournalState,
@@ -160,6 +162,7 @@ internal class JournalViewport(
         today: LocalDate,
         onExport: () -> Unit,
         onClear: () -> Boolean,
+        header: (@Composable () -> Unit)? = null,
     ) {
         val dates = remember(state.snapshot, zone) { journalAvailableDates(state.snapshot, zone) }
         val list = remember(state.snapshot, filters, zone, today) {
@@ -175,7 +178,7 @@ internal class JournalViewport(
                 modifier = Modifier.fillMaxWidth().heightIn(max = 480.dp).testTag("verification-journal-list"),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                journalItems(state, dates, list, onExport, clear)
+                journalItems(state, dates, list, onExport, clear, header)
             }
         }
     }
@@ -201,16 +204,19 @@ internal class JournalViewport(
         }
     }
 
+    @Suppress("LongParameterList")
     private fun LazyListScope.journalItems(
         state: VerificationJournalState,
         dates: List<LocalDate>,
         list: JournalListPresentation,
         onExport: () -> Unit,
         onClear: () -> Unit,
+        header: (@Composable () -> Unit)? = null,
     ) {
         val shortJournal = state.snapshot.entries.size <= SHORT_JOURNAL_ROWS
         item(key = "controls", contentType = "controls") {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                header?.invoke()
                 JournalReadingSections.overview(filters, dates, list, ::changeFilters)
                 if (shortJournal) {
                     shortJournalRows(state, list, onExport, onClear)

@@ -3,6 +3,7 @@ package dev.junta.firmamobile.ui
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.material3.LinearProgressIndicator
@@ -21,8 +22,10 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -65,7 +68,10 @@ internal fun AfirmaRetrievalDialog(prompt: AfirmaRetrievalPrompt, onCancel: () -
         bodyModifier = Modifier.fillMaxWidth(),
         title = {
             val label = if (prompt.loading) R.string.wave13_afirma_loading else R.string.wave13_afirma_stopped
-            RetrievalText(stringResource(label), Modifier.bringIntoViewRequester(heading))
+            RetrievalText(
+                stringResource(label),
+                Modifier.bringIntoViewRequester(heading).semantics { heading() },
+            )
         },
         text = {
             RetrievalSummary(prompt, Modifier.bringIntoViewRequester(body))
@@ -118,8 +124,17 @@ private fun RetrievalText(text: String, modifier: Modifier = Modifier, actionLab
 @Composable
 internal fun AfirmaTechnicalDetails(token: UUID, content: @Composable () -> Unit) {
     var expanded by remember(token) { mutableStateOf(false) }
-    TextButton(onClick = { expanded = !expanded }, modifier = Modifier.testTag("wave13-afirma-details-toggle")) {
-        Text(stringResource(if (expanded) R.string.wave13_afirma_hide_details else R.string.wave13_afirma_show_details))
+    val disclosureState = stringResource(
+        if (expanded) R.string.native_consent_expanded else R.string.native_consent_collapsed,
+    )
+    TextButton(
+        onClick = { expanded = !expanded },
+        modifier = Modifier.heightIn(min = 48.dp).testTag("wave13-afirma-details-toggle").semantics {
+            stateDescription = disclosureState
+        },
+    ) {
+        val label = if (expanded) R.string.wave13_afirma_hide_details else R.string.wave13_afirma_show_details
+        Text(stringResource(label))
     }
     if (expanded) content()
 }
@@ -169,9 +184,14 @@ internal fun RetrievalDetails(
     val review = retrievalReviewId(token, loading, problem)
     var expandedReview by rememberSaveable(review) { mutableStateOf<String?>(null) }
     val expanded = expandedReview == review
+    val disclosureState = stringResource(
+        if (expanded) R.string.native_consent_expanded else R.string.native_consent_collapsed,
+    )
     TextButton(
         onClick = { expandedReview = if (expandedReview == review) null else review },
-        modifier = consentActionModifier(Modifier.testTag("afirma-retrieval-details-toggle")),
+        modifier = consentActionModifier(Modifier.testTag("afirma-retrieval-details-toggle")).semantics {
+            stateDescription = disclosureState
+        },
     ) {
         val label = if (expanded) R.string.wave20_retrieval_hide_details else R.string.wave20_retrieval_show_details
         RetrievalText(stringResource(label), actionLabel = true)

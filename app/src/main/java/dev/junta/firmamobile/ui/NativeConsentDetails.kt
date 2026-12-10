@@ -1,6 +1,7 @@
 package dev.junta.firmamobile.ui
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -23,7 +24,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -75,14 +78,19 @@ internal fun ConsentProgress(prompt: AfirmaConsentPrompt, review: Boolean, finis
     if (!review && !finished) {
         LinearProgressIndicator(modifier = Modifier.fillMaxWidth().testTag("native-afirma-progress"))
     }
-    when (prompt.phase) {
-        AfirmaConsentPhase.WORKING -> Text(stringResource(R.string.native_afirma_working))
-        AfirmaConsentPhase.SENDING -> Text(stringResource(R.string.native_afirma_sending))
-        AfirmaConsentPhase.CANCELLING -> {
-            Text(stringResource(R.string.native_afirma_cancel_progress))
-            Text(stringResource(R.string.native_afirma_cancel_stop_warning))
+    val statusText = when (prompt.phase) {
+        AfirmaConsentPhase.WORKING -> stringResource(R.string.native_afirma_working)
+        AfirmaConsentPhase.SENDING -> stringResource(R.string.native_afirma_sending)
+        AfirmaConsentPhase.CANCELLING -> stringResource(R.string.native_afirma_cancel_progress)
+        else -> null
+    }
+    if (statusText != null) {
+        Column(modifier = Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }) {
+            Text(statusText)
+            if (prompt.phase == AfirmaConsentPhase.CANCELLING) {
+                Text(stringResource(R.string.native_afirma_cancel_stop_warning))
+            }
         }
-        else -> Unit
     }
 }
 

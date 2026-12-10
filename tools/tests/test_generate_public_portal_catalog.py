@@ -3659,6 +3659,16 @@ records:
         self.assertIn("firma", target["limitations"].lower())
         self.assertIn("e2e", target["limitations"].lower())
 
+    def test_reviewed_on_requires_strict_non_future_iso_date(self) -> None:
+        from datetime import date
+
+        self.assertIsNone(GENERATOR._reviewed_on({"surface_key": "s", "reviewed_at": "NO_VERIFICADO"}))
+        self.assertEqual("2026-08-21", GENERATOR._reviewed_on({"surface_key": "s", "reviewed_at": "2026-08-21"}))
+        for invalid in ("", "not-a-date", "2026/08/21", "2026-8-1", "2026-02-30", "2099-01-01", None, 20260821, date(2026, 8, 21)):
+            with self.subTest(reviewed_at=invalid):
+                with self.assertRaises(ValueError):
+                    GENERATOR._reviewed_on({"surface_key": "s", "reviewed_at": invalid})
+
 
 if __name__ == "__main__":
     unittest.main()

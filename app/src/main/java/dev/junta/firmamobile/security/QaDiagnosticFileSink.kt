@@ -2,6 +2,7 @@ package dev.junta.firmamobile.security
 
 import java.io.File
 import java.io.FileOutputStream
+import java.io.IOException
 import java.io.RandomAccessFile
 import java.nio.charset.StandardCharsets
 import java.time.Instant
@@ -9,6 +10,7 @@ import java.time.Instant
 internal class QaDiagnosticFileSink(
     private val file: File,
     private val maxBytes: Int = DEFAULT_MAX_BYTES,
+    private val replaceFile: (File, File) -> Boolean = { source, target -> source.renameTo(target) },
 ) : SanitizedLogSink {
     private var needsErase = true
 
@@ -21,21 +23,40 @@ internal class QaDiagnosticFileSink(
     override fun emit(record: String) {
         val incoming = record.length + 1
         if (!isSafeRecord(record) || incoming > maxBytes || !tryErase()) return
-        runCatching {
-            if (file.length() > maxBytes - incoming) {
+        if (file.length() > maxBytes - incoming) {
+            runCatching {
                 val tail = boundedTail(minOf(maxBytes / 2, maxBytes - incoming))
-                file.outputStream().use { out ->
-                    tail.lineSequence().filter(::isSafeRecord).forEach { line ->
-                        out.write(line.toByteArray(StandardCharsets.US_ASCII))
-                        out.write(NEWLINE)
-                    }
-                }
+                rotateAtomically(tail, record)
             }
-            FileOutputStream(file, true).use { out ->
+        } else {
+            runCatching {
+                FileOutputStream(file, true).use { out ->
+                    out.write(record.toByteArray(StandardCharsets.US_ASCII))
+                    out.write(NEWLINE)
+                }
+            }.onFailure { needsErase = true }
+        }
+    }
+
+    private fun rotateAtomically(tail: String, record: String) {
+        val temp = File(file.parentFile, "${file.name}.tmp")
+        var replaced = false
+        try {
+            FileOutputStream(temp).use { out ->
+                tail.lineSequence().filter(::isSafeRecord).forEach { line ->
+                    out.write(line.toByteArray(StandardCharsets.US_ASCII))
+                    out.write(NEWLINE)
+                }
                 out.write(record.toByteArray(StandardCharsets.US_ASCII))
                 out.write(NEWLINE)
+                out.flush()
+                out.fd.sync()
             }
-        }.onFailure { needsErase = true }
+            replaced = replaceFile(temp, file)
+            if (!replaced) throw IOException("Failed to replace diagnostic log")
+        } finally {
+            if (!replaced) temp.delete()
+        }
     }
 
     // Read a bounded suffix, not the whole file even if a stale journal is unexpectedly large.

@@ -306,6 +306,45 @@ class KeystoreSigningKeyRecordTest {
         assertEquals(KeystorePlacement.DEFAULT, session.identityForSigning()?.keystorePlacement)
     }
 
+    @Test fun unlockReleasesGrantMutexDuringAuthAndHandlesRemovedOrExpiredKey() = runBlocking {
+        val migrated = migrateSource()
+        val session = CertificateSession(clock = Clock.fixed(TestCertificateFactory.now, ZoneOffset.UTC))
+        var lockFreeDuringAuth = false
+        assertTrue(keys().unlock(migrated, session) {
+            lockFreeDuringAuth = certificateGrantOwnership.tryLock()
+            if (lockFreeDuringAuth) certificateGrantOwnership.unlock()
+            true
+        })
+        assertTrue(lockFreeDuringAuth)
+
+        val expiredClock = Clock.fixed(TestCertificateFactory.now.plusSeconds(86_400L * 400), ZoneOffset.UTC)
+        val expiredSession = CertificateSession(clock = expiredClock)
+        provider.usedAlgorithms.clear()
+        assertTrue(!keys().unlock(migrated, expiredSession) { true })
+        assertNull(expiredSession.identityForSigning())
+        assertTrue(provider.usedAlgorithms.isEmpty())
+
+        val alias = checkNotNull(migrated.signingKey).alias
+        val savedKey = checkNotNull(backend.keys.remove(alias))
+        // Chain still present, private key missing: returns false cleanly without IllegalStateException.
+        assertTrue(!keys().unlock(migrated, session) { true })
+        assertNull(session.identityForSigning())
+
+        // Key disappears between initial read and securityLevel/verification check.
+        backend.keys[alias] = savedKey
+        val vanishing = object : SigningKeyStoreBackend by backend {
+            override fun securityLevel(alias: String): KeystoreSecurityLevel =
+                throw java.security.ProviderException("Synthetic invalidated key")
+        }
+        assertTrue(!keys(keyBackend = vanishing).unlock(migrated, session) { true })
+        assertNull(session.identityForSigning())
+
+        backend.keys.remove(alias)
+        backend.chains.remove(alias)
+        assertTrue(!keys().unlock(migrated, session) { true })
+        assertNull(session.identityForSigning())
+    }
+
     private fun keys(
         catalog: CertificateReferenceCatalogStore = store,
         keyBackend: SigningKeyStoreBackend = backend,

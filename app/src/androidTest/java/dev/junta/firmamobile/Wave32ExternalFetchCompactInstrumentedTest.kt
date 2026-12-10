@@ -208,10 +208,20 @@ class Wave32ExternalFetchCompactInstrumentedTest {
         val results = mutableListOf<TextLayoutResult>()
         node.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { assertTrue(it(results)) }
         assertEquals(1, results.size)
-        assertFalse("Clipped text: $label", results.single().hasVisualOverflow)
+        val layout = results.single()
+        assertTrue("Missing lines: $label", layout.lineCount > 0)
+        // On API 36 fractional glyph metrics can set hasVisualOverflow despite complete lines.
+        assertEquals(label.length, layout.getLineEnd(layout.lineCount - 1))
+        for (line in 0 until layout.lineCount) {
+            assertFalse("Ellipsized text: $label", layout.isLineEllipsized(line))
+            assertTrue("Clipped left: $label", layout.getLineLeft(line) >= -1f)
+            assertTrue("Clipped right: $label", layout.getLineRight(line) <= layout.size.width + 1f)
+            assertTrue("Clipped top: $label", layout.getLineTop(line) >= -1f)
+            assertTrue("Clipped bottom: $label", layout.getLineBottom(line) <= layout.size.height + 1f)
+        }
         val bounds = fullBounds(node)
-        assertEquals(results.single().size.width.toFloat(), bounds.width, 2f)
-        assertEquals(results.single().size.height.toFloat(), bounds.height, 2f)
+        assertEquals(layout.size.width.toFloat(), bounds.width, 2f)
+        assertEquals(layout.size.height.toFloat(), bounds.height, 2f)
         return bounds
     }
 

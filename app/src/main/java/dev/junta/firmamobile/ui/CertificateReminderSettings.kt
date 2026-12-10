@@ -32,7 +32,11 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -145,7 +149,7 @@ internal fun certificateReminderSettingsDialog(
         title = {
             Text(
                 stringResource(R.string.certificate_reminder_settings),
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().semantics { heading() },
                 textAlign = TextAlign.Center,
             )
         },
@@ -155,7 +159,8 @@ internal fun certificateReminderSettingsDialog(
             if (state.isLoaded && !state.busy && state.blocked) {
                 Text(
                     stringResource(R.string.certificate_reminder_blocked),
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                        .semantics { liveRegion = LiveRegionMode.Polite },
                 )
                 TextButton(
                     onClick = onOpenSettings,
@@ -167,7 +172,7 @@ internal fun certificateReminderSettingsDialog(
             if (state.presentation() == Wave23ReminderStatusPresentation.Failed) {
                 Text(
                     stringResource(R.string.certificate_reminder_save_failed),
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
                     color = MaterialTheme.colorScheme.error,
                 )
                 TextButton(

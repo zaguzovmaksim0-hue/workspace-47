@@ -4,6 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
@@ -11,16 +12,23 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.height
 import dev.junta.firmamobile.R
 import dev.junta.firmamobile.testing.createComposeRule
 import dev.junta.firmamobile.ui.theme.JuntaFirmaTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -77,7 +85,9 @@ class LocationResultDialogTest {
             rule.runOnIdle { locationState = failure.state }
             rule.onAllNodes(isDialog()).assertCountEquals(1)
             rule.onNodeWithText(text(failure.title)).assertIsDisplayed()
+                .assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
             rule.onNodeWithText(text(failure.copy)).assertIsDisplayed()
+                .assert(SemanticsMatcher.keyIsDefined(SemanticsActions.ScrollBy))
             for (label in listOf(failure.confirm, failure.dismiss)) {
                 rule.onNodeWithText(text(label)).assertIsDisplayed().assertIsEnabled()
                     .assertHasClickAction()
@@ -127,6 +137,44 @@ class LocationResultDialogTest {
             rule.runOnIdle { assertEquals(listOf("dismiss"), events) }
             rule.onAllNodes(isDialog()).assertCountEquals(0)
             rule.onNodeWithText(text(R.string.catalog_choose_region)).assertDoesNotExist()
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "es-rES-w640dp-h360dp-land-mdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun compactLandscapeAtDoubleFontKeepsBodyScrollableAndActionsReachable() {
+        val app = RuntimeEnvironment.getApplication()
+        val previous = app.resources.configuration.fontScale
+        RuntimeEnvironment.setFontScale(2f)
+        try {
+            setCatalogContent()
+            val failure = failures.first { it.state == CatalogLocationState.LOCATION_DISABLED }
+            rule.runOnIdle { locationState = failure.state }
+            rule.onNodeWithText(text(failure.title)).assertIsDisplayed()
+                .assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
+            val body = rule.onNodeWithText(text(failure.copy))
+                .assertIsDisplayed()
+                .assert(SemanticsMatcher.keyIsDefined(SemanticsActions.ScrollBy))
+            assertTrue(body.getUnclippedBoundsInRoot().height > 0.dp)
+            val rangeBefore = body.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange]
+            val maxScroll = rangeBefore.maxValue()
+            if (maxScroll > 0f) {
+                val initialScroll = rangeBefore.value()
+                body.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, maxScroll + 1_000f) }
+                rule.waitForIdle()
+                val rangeAfter = body.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange]
+                assertTrue(rangeAfter.value() > initialScroll)
+                assertEquals(maxScroll, rangeAfter.value(), 1f)
+            } else {
+                val layouts = mutableListOf<TextLayoutResult>()
+                body.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { assertTrue(it(layouts)) }
+                assertFalse(layouts.single().hasVisualOverflow)
+            }
+            rule.onNodeWithText(text(failure.confirm)).assertIsDisplayed().assertIsEnabled().assertHasClickAction()
+            rule.onNodeWithText(text(failure.dismiss)).assertIsDisplayed().assertIsEnabled().assertHasClickAction()
+        } finally {
+            RuntimeEnvironment.setFontScale(previous)
         }
     }
 

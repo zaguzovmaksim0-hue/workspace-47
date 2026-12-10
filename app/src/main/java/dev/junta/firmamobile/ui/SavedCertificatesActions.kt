@@ -24,6 +24,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
@@ -62,7 +64,7 @@ internal fun savedCertificatesSection(state: CertificateUiState) {
     val actions = LocalSavedCertificates.current ?: return
     val saved = remember(state, actions.state) { savedCertificateRows(state, actions.state) }
     val clock = savedCatalogueClock(saved)
-    var expanded by remember { mutableStateOf(emptySet<String>()) }
+    var expanded by rememberSaveable(stateSaver = ExpandedIdsSaver) { mutableStateOf(emptySet()) }
     val ids = saved.map { it.entry.id }.toSet()
     val retained = retainSavedDetails(expanded, ids)
     SideEffect { if (expanded != retained) expanded = retained }
@@ -194,6 +196,10 @@ private fun savedCatalogueClock(rows: List<SavedCertificateRowPresentation>): Ce
     return rememberCertificateForegroundClock(soonest)
 }
 
+private val ExpandedIdsSaver = listSaver<Set<String>, String>(
+    save = { it.toList() },
+    restore = { it.toSet() },
+)
 private val NarrowRow = 360.dp
 private const val LARGE_TEXT_SCALE = 1.5f
 
@@ -249,11 +255,12 @@ private fun savedCertificateIdentity(
 @Composable
 private fun savedRowActions(row: SavedCertificateRowPresentation, name: String, actions: SavedCertificatesActions) {
     val entry = row.entry
-    var confirmDeletion by remember(entry) { mutableStateOf(false) }
-    if (confirmDeletion) {
+    val confirmationTarget = "${entry.id}:${entry.revision}"
+    var confirmedTarget by rememberSaveable { mutableStateOf<String?>(null) }
+    if (confirmedTarget == confirmationTarget) {
         savedCertificateKeyDeletionDialog(
-            onConfirm = { confirmDeletion = false; actions.onRemove(entry) },
-            onDismiss = { confirmDeletion = false },
+            onConfirm = { confirmedTarget = null; actions.onRemove(entry) },
+            onDismiss = { confirmedTarget = null },
             certificateName = name,
             withKey = entry.signingKey != null,
         )
@@ -265,7 +272,7 @@ private fun savedRowActions(row: SavedCertificateRowPresentation, name: String, 
         if (row.removableHere) {
             val remove = stringResource(R.string.saved_certificate_remove_named, name)
             IconButton(
-                onClick = { confirmDeletion = true },
+                onClick = { confirmedTarget = confirmationTarget },
                 modifier = Modifier.semantics { contentDescription = remove },
             ) {
                 Icon(painterResource(R.drawable.ic_ui_delete), null, Modifier.size(20.dp), tint = JuntaMutedInk)

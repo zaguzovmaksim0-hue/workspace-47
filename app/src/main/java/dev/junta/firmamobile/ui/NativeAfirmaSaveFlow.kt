@@ -367,7 +367,12 @@ internal fun NativeAfirmaSaveDialog(flow: NativeAfirmaSaveFlow, launch: (SavePic
             if (pending.phase == SavePhase.REVIEW) flow.cancelReview(pending)
             if (pending.phase == SavePhase.FINISHED && flow.pending === pending) flow.invalidate()
         },
-        title = { Text(stringResource(R.string.document_download_title), Modifier.fillMaxWidth()) },
+        title = {
+            Text(
+                stringResource(R.string.document_download_title),
+                Modifier.fillMaxWidth().semantics { heading() },
+            )
+        },
         text = {
             FilterObscuredTouches()
             key(pending.token, pending.phase) { SaveRequestSummary(pending) }
@@ -429,8 +434,11 @@ private fun SaveFinished(pending: NativeAfirmaSaveFlow.Pending) {
     Text(stringResource(R.string.wave19_save_local_heading),
         Modifier.fillMaxWidth().semantics { heading() },
         style = MaterialTheme.typography.titleMedium)
-    Text(stringResource(saveOutcomeText(pending.outcome)),
-        Modifier.fillMaxWidth().testTag("afirma-save-local-status"))
+    Text(
+        stringResource(saveOutcomeText(pending.outcome)),
+        Modifier.fillMaxWidth().testTag("afirma-save-local-status")
+            .semantics { liveRegion = LiveRegionMode.Polite },
+    )
     val name = pending.selectedName
     if (pending.outcome == AfirmaSaveOutcome.SAVED && name != null) {
         Text(stringResource(R.string.wave19_save_saved_name, name), Modifier.fillMaxWidth())
@@ -440,8 +448,11 @@ private fun SaveFinished(pending: NativeAfirmaSaveFlow.Pending) {
     Text(stringResource(R.string.wave19_save_portal_heading),
         Modifier.fillMaxWidth().semantics { heading() },
         style = MaterialTheme.typography.titleMedium)
-    Text(stringResource(saveDeliveryText(pending.delivery, pending.request.replyEndpoint != null)),
-        Modifier.fillMaxWidth().testTag("afirma-save-portal-status"))
+    Text(
+        stringResource(saveDeliveryText(pending.delivery, pending.request.replyEndpoint != null)),
+        Modifier.fillMaxWidth().testTag("afirma-save-portal-status")
+            .semantics { liveRegion = LiveRegionMode.Polite },
+    )
     Text(stringResource(R.string.wave19_save_next_step), Modifier.fillMaxWidth())
 }
 

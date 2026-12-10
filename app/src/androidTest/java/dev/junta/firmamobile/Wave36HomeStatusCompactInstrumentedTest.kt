@@ -41,6 +41,7 @@ import dev.junta.firmamobile.ui.SavedCertificatesActions
 import dev.junta.firmamobile.ui.SavedCertificatesUiState
 import java.time.Instant
 import java.time.temporal.ChronoUnit
+import kotlin.math.abs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -104,7 +105,7 @@ class Wave36HomeStatusCompactInstrumentedTest {
                     {
                         rule.waitUntil(timeoutMillis = TIMEOUT) {
                             val restored = context.resources.configuration
-                            restored.fontScale == originalConfig.fontScale &&
+                            abs(restored.fontScale - originalConfig.fontScale) < 0.01f &&
                                 restored.screenWidthDp == originalConfig.screenWidthDp &&
                                 restored.screenHeightDp == originalConfig.screenHeightDp &&
                                 restored.densityDpi == originalConfig.densityDpi &&
@@ -126,7 +127,9 @@ class Wave36HomeStatusCompactInstrumentedTest {
         assertEquals(scale, shell("settings get system font_scale").trim().toFloat(), 0f)
         rule.waitUntil(timeoutMillis = TIMEOUT) {
             val config = context.resources.configuration
-            config.screenWidthDp == width && config.fontScale == scale && config.densityDpi == 160
+            config.screenWidthDp == width &&
+                abs(config.fontScale - scale) < 0.01f &&
+                config.densityDpi == 160
         }
     }
 
@@ -160,7 +163,7 @@ class Wave36HomeStatusCompactInstrumentedTest {
         withWave14Content({ AppRoot(case.state) }) { activity ->
             val config = activity.resources.configuration
             assertEquals(width, config.screenWidthDp)
-            assertEquals(scale, config.fontScale, 0f)
+            assertEquals(scale, config.fontScale, 0.01f)
             assertEquals(language, config.locales[0].language)
             assertEquals(language, localeManager.applicationLocales[0].language)
 
@@ -217,7 +220,7 @@ class Wave36HomeStatusCompactInstrumentedTest {
         }) { activity ->
             val config = activity.resources.configuration
             assertEquals(390, config.screenWidthDp)
-            assertEquals(1f, config.fontScale, 0f)
+            assertEquals(1f, config.fontScale, 0.01f)
             val scroll = rule.onNodeWithTag("home-scroll").fetchSemanticsNode()
                 .config[SemanticsProperties.VerticalScrollAxisRange]
             assertEquals("Home must fit without scrolling", 0f, scroll.maxValue(), 0f)
@@ -258,9 +261,16 @@ class Wave36HomeStatusCompactInstrumentedTest {
         assertEquals(1, layouts.size)
         val layout = layouts.single()
         assertEquals(text, layout.layoutInput.text.text)
-        assertEquals(scale, layout.layoutInput.density.fontScale, 0f)
-        assertFalse("Visual overflow: $text", layout.hasVisualOverflow)
+        assertEquals(scale, layout.layoutInput.density.fontScale, 0.01f)
+        // On API 36 fractional glyph metrics can set hasVisualOverflow despite complete lines.
         assertEquals(text.length, layout.getLineEnd(layout.lineCount - 1))
+        for (line in 0 until layout.lineCount) {
+            assertFalse("Ellipsized text: $text", layout.isLineEllipsized(line))
+            assertTrue("Clipped left: $text", layout.getLineLeft(line) >= -1f)
+            assertTrue("Clipped right: $text", layout.getLineRight(line) <= layout.size.width + 1f)
+            assertTrue("Clipped top: $text", layout.getLineTop(line) >= -1f)
+            assertTrue("Clipped bottom: $text", layout.getLineBottom(line) <= layout.size.height + 1f)
+        }
         if (singleLine) assertEquals(1, layout.lineCount)
         val bounds = assertFullBounds(node, width)
         assertEquals(layout.size.width.toFloat(), bounds.width, 2f)

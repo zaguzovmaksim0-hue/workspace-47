@@ -168,6 +168,30 @@ class CertificateReferenceStoreTest {
         assertEquals(setOf("catalog"), dataStore.data.first().asMap().keys.map { it.name }.toSet())
     }
 
+    @Test
+    fun corruptedDataStoreRecoversToEmptyCatalogAndAllowsWrites() = runTest {
+        val file = temporaryFolder.newFile("corrupt.preferences_pb")
+        file.writeBytes(byteArrayOf(0xFF.toByte(), 0x00, 0xFE.toByte(), 0x7F))
+        val dataStore = PreferenceDataStoreFactory.create(
+            corruptionHandler = certificateReferenceCorruptionHandler(),
+            scope = scope,
+            produceFile = { file },
+        )
+        val store = PreferencesCertificateReferenceStore(dataStore)
+
+        assertEquals(StoredCertificateCatalog(emptyList(), null), store.readCatalog())
+
+        val reference = StoredCertificateReference(
+            uri = Uri.parse("content://documents/recovered"),
+            displayName = "recovered.p12",
+            mimeType = "application/x-pkcs12",
+            size = 1024,
+            summary = null,
+        )
+        store.write(reference)
+        assertEquals(reference, store.read())
+    }
+
     private fun dataStore(file: File) = PreferenceDataStoreFactory.create(
         scope = scope,
         produceFile = { file },

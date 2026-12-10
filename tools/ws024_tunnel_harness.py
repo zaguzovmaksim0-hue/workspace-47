@@ -253,14 +253,20 @@ def generate_leaf(
 
 
 def pem_to_der(path: Path) -> bytes:
-    text = path.read_text(encoding="ascii")
+    try:
+        text = path.read_text(encoding="ascii")
+    except UnicodeDecodeError as error:
+        raise HarnessFailure("certificate PEM is malformed") from error
     match = re.search(
         r"-----BEGIN CERTIFICATE-----\s*([A-Za-z0-9+/=\s]+?)\s*-----END CERTIFICATE-----",
         text,
     )
     if match is None:
         fail("certificate PEM is malformed")
-    return base64.b64decode("".join(match.group(1).split()), validate=True)
+    try:
+        return base64.b64decode("".join(match.group(1).split()), validate=True)
+    except ValueError as error:
+        raise HarnessFailure("certificate PEM is malformed") from error
 
 
 def generate_pki(directory: Path) -> PKI:
@@ -620,7 +626,10 @@ def load_audit(path: Path) -> tuple[list[dict[str, object]], bytes]:
     raw = artifact_bytes(path, private=True)
     records: list[dict[str, object]] = []
     for line in raw.splitlines():
-        value = json.loads(line, object_pairs_hook=unique_record)
+        try:
+            value = json.loads(line, object_pairs_hook=unique_record)
+        except (ValueError, RecursionError) as error:
+            raise HarnessFailure("audit JSON is invalid") from error
         if not isinstance(value, dict) or tuple(value.keys()) != AUDIT_KEYS:
             fail("audit fields are invalid")
         if value["protocol_version"] != "1":
@@ -836,6 +845,6 @@ def main() -> int:
 if __name__ == "__main__":
     try:
         raise SystemExit(main())
-    except (HarnessFailure, OSError, subprocess.SubprocessError, ValueError, json.JSONDecodeError) as error:
+    except (HarnessFailure, OSError, subprocess.SubprocessError, ValueError, json.JSONDecodeError, RecursionError) as error:
         print(f"ws024 tunnel harness: {error}", file=sys.stderr)
         raise SystemExit(1)

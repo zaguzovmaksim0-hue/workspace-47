@@ -160,18 +160,20 @@ private object CompatibilityCookieJar {
         outcome: CookieCleanupOutcome,
         report: CleanupReport,
     ) {
-        // A failed marker write after verified deletion disables future
-        // opt-in, not ordinary browsing. A stale dirty bit triggers recovery
-        // again next process start; it is never cleared before verified purge.
-        val durable = !purgeRequired || (outcome.safe && storage.markDirty(false))
+        // Clearing the marker after verified deletion uses non-blocking apply();
+        // if the async write fails or the process dies early, the stale dirty bit
+        // conservatively triggers recovery again on next process start.
+        val markerUpdated = !purgeRequired || (outcome.safe && storage.markDirty(false))
         val safe = outcome.safe && !destructionUncertain
         if (!gate.finish(token, safe)) return
         admission.setAllowed(safe)
         if (!safe) context.notifyCookieCleanupFailure()
-        else if (!durable) Toast.makeText(context, R.string.browser_cookie_enable_failed, Toast.LENGTH_LONG).show()
+        else if (!markerUpdated) {
+            Toast.makeText(context, R.string.browser_cookie_enable_failed, Toast.LENGTH_LONG).show()
+        }
         val callbacks = waiters.toList()
         waiters.clear()
-        report.complete(outcome.completed && safe && durable)
+        report.complete(outcome.completed && safe && markerUpdated)
         callbacks.forEach { it(safe && admission.isAllowed && gate.generation == token) }
     }
 
@@ -509,7 +511,7 @@ internal fun SessionThirdPartyCookies.release() {
     CompatibilityCookieJar.unregister(this)
 }
 
-private class CompatibilityCleanupStorage {
+internal class CompatibilityCleanupStorage {
     private var boundApp: Context? = null
     private var preferences: SharedPreferences? = null
     var initialized = false
@@ -531,8 +533,21 @@ private class CompatibilityCleanupStorage {
         return dirty != false
     }
 
+    /**
+     * Setting dirty (`true`) must be durable before enabling third-party cookies so a crash
+     * cannot leave unrecovered cookies on disk; failures fail closed. Clearing dirty (`false`)
+     * after verified purge uses non-blocking `apply()`, which updates in-memory state immediately
+     * and fails closed on crash or disk failure by re-running recovery on next process start.
+     */
     fun markDirty(dirty: Boolean): Boolean {
-        available = runCatching { preferences?.edit()?.putBoolean(DIRTY, dirty)?.commit() == true }.getOrDefault(false)
+        val target = preferences
+        available = target != null && runCatching {
+            val editor = target.edit().putBoolean(DIRTY, dirty)
+            if (dirty) editor.commit() else {
+                editor.apply()
+                true
+            }
+        }.getOrDefault(false)
         return available
     }
 

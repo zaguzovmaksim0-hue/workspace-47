@@ -4,8 +4,10 @@ import android.net.Uri
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.test.core.app.ApplicationProvider
 import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.InputStream
+import java.security.KeyStore
 import java.time.Clock
 import java.time.ZoneOffset
 import java.util.concurrent.CountDownLatch
@@ -466,6 +468,42 @@ class CertificateRepositoryTest {
         val loaded = repository.unlockChosen(TestCertificateFactory.password(), choices[1].certificateSha256)
         assertEquals(choices[1].summary.ownerName, (loaded as CertificateLoadResult.Success).identity.summary.ownerName)
         assertEquals(choices[1].certificateSha256, store.reference?.selectedCertificateSha256)
+    }
+
+    @Test
+    fun boundDuplicateLeafMultiAliasPkcs12UnlocksWithoutNoCertificateSelected() = runTest {
+        val password = TestCertificateFactory.password()
+        val single = TestCertificateFactory.validRsa()
+        val duplicateLeaf = ByteArrayOutputStream().use { output ->
+            val source = KeyStore.getInstance("PKCS12").apply { load(ByteArrayInputStream(single), password) }
+            val alias = source.aliases().toList().single { source.isKeyEntry(it) }
+            val key = source.getKey(alias, password)
+            val chain = source.getCertificateChain(alias)
+            val store = KeyStore.getInstance("PKCS12").apply { load(null, password) }
+            store.setKeyEntry("dup-b", key, password, chain)
+            store.setKeyEntry("dup-a", key, password, chain)
+            store.store(output, password)
+            output.toByteArray()
+        }
+        try {
+            val access = validAccess().apply { content = duplicateLeaf }
+            val plain = StoredCertificateReference(
+                Uri.parse("content://documents/dup"), "dup.p12", "application/x-pkcs12", null, null,
+            )
+            val store = FakeReferenceStore().apply { reference = plain }
+            val repo = repository(access, store)
+
+            val choices = repo.certificateChoices(password)
+            assertEquals(1, choices.size)
+            val chosen = repo.unlockChosen(password, choices.single().certificateSha256)
+            assertTrue(chosen is CertificateLoadResult.Success)
+            val reopened = repo.unlock(password)
+            assertTrue(reopened is CertificateLoadResult.Success)
+        } finally {
+            password.fill('\u0000')
+            single.fill(0)
+            duplicateLeaf.fill(0)
+        }
     }
 
     @Test
