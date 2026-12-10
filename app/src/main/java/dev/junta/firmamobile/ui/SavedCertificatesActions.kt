@@ -83,9 +83,16 @@ internal fun savedCertificatesSection(state: CertificateUiState) {
                 modifier = Modifier.padding(top = 22.dp, bottom = 2.dp),
             )
         }
+        val selectionInFlight = state is CertificateUiState.LoadingReference
         saved.forEach { row ->
             key(row.entry.id) {
-                savedCertificateRow(row, clock, actions, row.entry.id in retained) {
+                savedCertificateRow(
+                    row = row,
+                    clock = clock,
+                    actions = actions,
+                    selectionInFlight = selectionInFlight,
+                    expanded = row.entry.id in retained,
+                ) {
                     expanded = toggleSavedDetails(expanded, ids, row.entry.id)
                 }
             }
@@ -203,11 +210,13 @@ private val ExpandedIdsSaver = listSaver<Set<String>, String>(
 private val NarrowRow = 360.dp
 private const val LARGE_TEXT_SCALE = 1.5f
 
+@Suppress("LongParameterList")
 @Composable
 private fun savedCertificateRow(
     row: SavedCertificateRowPresentation,
     clock: CertificateClockSnapshot,
     actions: SavedCertificatesActions,
+    selectionInFlight: Boolean,
     expanded: Boolean,
     onToggle: () -> Unit,
 ) {
@@ -218,7 +227,7 @@ private fun savedCertificateRow(
             if (maxWidth < NarrowRow || LocalDensity.current.fontScale >= LARGE_TEXT_SCALE) {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     savedCertificateIdentity(row, name, clock)
-                    savedRowActions(row, name, actions)
+                    savedRowActions(row, name, actions, selectionInFlight)
                 }
             } else {
                 Row(
@@ -226,7 +235,7 @@ private fun savedCertificateRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     savedCertificateIdentity(row, name, clock, Modifier.weight(1f))
-                    savedRowActions(row, name, actions)
+                    savedRowActions(row, name, actions, selectionInFlight)
                 }
             }
         }
@@ -253,7 +262,12 @@ private fun savedCertificateIdentity(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun savedRowActions(row: SavedCertificateRowPresentation, name: String, actions: SavedCertificatesActions) {
+private fun savedRowActions(
+    row: SavedCertificateRowPresentation,
+    name: String,
+    actions: SavedCertificatesActions,
+    selectionInFlight: Boolean,
+) {
     val entry = row.entry
     val confirmationTarget = "${entry.id}:${entry.revision}"
     var confirmedTarget by rememberSaveable { mutableStateOf<String?>(null) }
@@ -266,7 +280,11 @@ private fun savedRowActions(row: SavedCertificateRowPresentation, name: String, 
         )
     }
     FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        savedCertificateUseButton(row.selected, stringResource(R.string.saved_certificate_use_named, name)) {
+        savedCertificateUseButton(
+            selected = row.selected,
+            selectionInFlight = selectionInFlight,
+            description = stringResource(R.string.saved_certificate_use_named, name),
+        ) {
             actions.onSwitch(entry)
         }
         if (row.removableHere) {
@@ -282,14 +300,19 @@ private fun savedRowActions(row: SavedCertificateRowPresentation, name: String, 
 }
 
 @Composable
-private fun savedCertificateUseButton(selected: Boolean, description: String, onClick: () -> Unit) {
+private fun savedCertificateUseButton(
+    selected: Boolean,
+    selectionInFlight: Boolean,
+    description: String,
+    onClick: () -> Unit,
+) {
     val label = stringResource(if (selected) R.string.saved_certificate_selected else R.string.saved_certificate_use)
     FirmaCompactKey(
         onClick = onClick,
         style = FirmaKeyStyle.LIGHT,
         shape = CircleShape,
         faceModifier = Modifier.heightIn(min = 36.dp),
-        enabled = !selected,
+        enabled = !selected && !selectionInFlight,
         modifier = Modifier.semantics {
             contentDescription = description
             if (selected) stateDescription = label

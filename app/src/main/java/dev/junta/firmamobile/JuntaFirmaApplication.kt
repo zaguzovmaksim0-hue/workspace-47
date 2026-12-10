@@ -5,6 +5,7 @@ import android.os.Trace
 import android.util.Log
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import dev.junta.firmamobile.browser.ClientCertPreferenceCoordinator
+import dev.junta.firmamobile.browser.download.StagedDocument
 import dev.junta.firmamobile.catalog.CatalogPreferencesStore
 import dev.junta.firmamobile.certificate.CertificateGateway
 import dev.junta.firmamobile.certificate.CertificateUnlockCache
@@ -16,6 +17,9 @@ import dev.junta.firmamobile.profile.RuntimeProfileScope
 import dev.junta.firmamobile.security.ApplicationSanitizedLoggerFactory
 import dev.junta.firmamobile.security.SanitizedLogSink
 import dev.junta.firmamobile.security.SanitizedLogger
+import dev.junta.firmamobile.ui.pruneOrphanedPdfPreviewTempFiles
+import java.io.File
+import java.nio.file.Files
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -117,6 +121,8 @@ class JuntaFirmaApplication : Application() {
         CoroutineScope(Dispatchers.IO).launch {
             runCatching { ProfileScopePreferences(this@JuntaFirmaApplication).resetVerifiedOnly() }
                 .onFailure { Log.w(QA_DIAGNOSTIC_TAG, "Legacy profile scope migration failed") }
+            runCatching { sweepOrphanedCacheFiles(cacheDir) }
+                .onFailure { Log.w(QA_DIAGNOSTIC_TAG, "Orphaned cache sweep failed") }
         }
         okhttp3.OkHttp.initialize(this)
         PDFBoxResourceLoader.init(this)
@@ -140,6 +146,14 @@ class JuntaFirmaApplication : Application() {
         const val QA_DIAGNOSTIC_TAG = "JFM_QA"
         const val EXTERNAL_AFIRMA_INBOX_TTL_SECONDS = 30L
     }
+}
+
+internal fun sweepOrphanedCacheFiles(cacheDir: File) {
+    val browserDocsDir = File(cacheDir, "browser-documents")
+    if (!Files.isSymbolicLink(browserDocsDir.toPath()) && browserDocsDir.isDirectory) {
+        StagedDocument.pruneStale(browserDocsDir, Long.MAX_VALUE)
+    }
+    pruneOrphanedPdfPreviewTempFiles(cacheDir)
 }
 
 internal inline fun <T> startupTrace(section: String, action: () -> T): T {

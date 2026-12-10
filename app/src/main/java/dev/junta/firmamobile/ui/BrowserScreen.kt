@@ -110,6 +110,8 @@ import dev.junta.firmamobile.browser.ClientAuthRequestHandler
 import dev.junta.firmamobile.browser.ClientAuthWebViewClient
 import dev.junta.firmamobile.browser.DedicatedOwnerEpoch
 import dev.junta.firmamobile.browser.EuskadiClientAuthPostBridgeAdapter
+import dev.junta.firmamobile.browser.EuskadiClientAuthPostSettlementSlot
+import dev.junta.firmamobile.browser.EuskadiClientAuthPostSettlementStatus
 import dev.junta.firmamobile.browser.JuntaNavigationPolicy
 import dev.junta.firmamobile.browser.JuntaWebViewClient
 import dev.junta.firmamobile.browser.IfefSessionWarmupController
@@ -214,9 +216,15 @@ fun BrowserScreen(
     val currentClientCertPreferenceState by rememberUpdatedState(clientCertPreferenceState)
     val webViewCapabilities = remember(context) { WebViewProfileCapabilities.current(context) }
     val siteDataCleaner = remember { SiteDataCleaner() }
-    val sessionDataClearLease = remember { BrowserDataClearCompletionLease<ProfileId?>() }
-    val globalDataClearLease = remember { BrowserDataClearCompletionLease<WebView>() }
-    val siteDataClearLease = remember { BrowserDataClearCompletionLease<Unit>() }
+    val selectedProfile = selectedServiceId?.let(BuiltInSiteProfiles.runtimeRegistry::profile)
+    val requiresClientAuthSessionPreparation = requiresFreshJuntaBrowserSession(selectedProfile)
+    val clearState = remember(selectedServiceId, clientCertPreferenceCoordinator) {
+        BrowserClearState(requiresClientAuthSessionPreparation)
+    }
+    val sessionDataClearLease = clearState.sessionDataClearLease
+    val clientAuthSessionPrepareLease = clearState.clientAuthSessionPrepareLease
+    val globalDataClearLease = clearState.globalDataClearLease
+    val siteDataClearLease = clearState.siteDataClearLease
     val mainHandler = remember { Handler(Looper.getMainLooper()) }
     val validatedEntryUrl = remember(selectedServiceId, entryUrl) {
         checkNotNull(
@@ -227,8 +235,6 @@ fun BrowserScreen(
             ),
         ) { "Browser entry URL does not belong to the selected profile" }
     }
-    val selectedProfile = selectedServiceId?.let(BuiltInSiteProfiles.runtimeRegistry::profile)
-    val requiresClientAuthSessionPreparation = requiresFreshJuntaBrowserSession(selectedProfile)
     val trustController = remember(selectedServiceId, validatedEntryUrl) {
         BrowserTrustController(
             urlPolicy = BrowserUrlPolicy(
@@ -261,9 +267,6 @@ fun BrowserScreen(
     val pendingCookieHandoff = remember(selectedServiceId, validatedEntryUrl) {
         AtomicReference<CookieRootHandoff?>()
     }
-    var sessionExitInProgress by remember { mutableStateOf(false) }
-    var globalClearInProgress by remember { mutableStateOf(false) }
-    var siteClearInProgress by remember { mutableStateOf(false) }
     val bridgeAttachmentLease = remember {
         BrowserOwnedResourceLease<WebView, WebMessageBridgeAttachment>()
     }
@@ -276,6 +279,10 @@ fun BrowserScreen(
     val inPlaceClientAuthHandlerRef = remember { AtomicReference<ClientAuthRequestHandler?>() }
     val pendingNormalUrl = remember { AtomicReference<String?>() }
     val pendingClientAuthPostBody = remember { AtomicReference<ByteArray?>() }
+    val pendingEuskadiClientAuthSlot = remember { EuskadiClientAuthPostSettlementSlot() }
+    fun settlePendingEuskadiClientAuth(status: EuskadiClientAuthPostSettlementStatus) {
+        pendingEuskadiClientAuthSlot.settleCurrent(status)
+    }
     val navigationEpoch = remember { mutableLongStateOf(0L) }
     // Chromium IO callbacks must not read Compose navigation state.
     val dedicatedOwnerEpoch = remember { DedicatedOwnerEpoch() }
@@ -381,9 +388,6 @@ fun BrowserScreen(
     val clientAuthClearRequest = remember(selectedServiceId) {
         AtomicReference<ClientCertPreferenceClearRequest?>()
     }
-    var clientAuthPreparing by remember(selectedServiceId) {
-        mutableStateOf(requiresClientAuthSessionPreparation)
-    }
     var preserveWebViewDuringClientAuthClear by remember { mutableStateOf(false) }
     var clientAuthGrant by remember { mutableStateOf<ClientAuthGrant?>(null) }
     var pendingClientAuthTarget by remember {
@@ -476,7 +480,7 @@ fun BrowserScreen(
             navigationEpoch.longValue == source.epoch && source.owner.url == source.page
     }
     fun nativeBarrierClear(): Boolean =
-        clientAuthGrant == null && !clientAuthPreparing &&
+        clientAuthGrant == null && !clearState.clientAuthPreparing &&
             clientCertPreferenceCoordinator.state.value == ClientCertPreferenceBarrierState.IDLE
 
     var nativeAfirmaPrompt by remember(selectedServiceId, validatedEntryUrl) { mutableStateOf<AfirmaConsentPrompt?>(null) }
@@ -587,9 +591,10 @@ fun BrowserScreen(
     val clientCertPreferenceBlocked =
         !preserveWebViewDuringClientAuthClear && !preserveInteractiveWebViewDuringClear &&
             activePopup == null && !popupClearLease.preserving &&
-            (clientCertPreferenceState != ClientCertPreferenceBarrierState.IDLE || clientAuthPreparing)
+            (clientCertPreferenceState != ClientCertPreferenceBarrierState.IDLE || clearState.clientAuthPreparing)
 
-    val browserViewBlocked = clientCertPreferenceBlocked || sessionExitInProgress || !desktopStartup.ready
+    val browserViewBlocked =
+        clientCertPreferenceBlocked || clearState.sessionExitInProgress || !desktopStartup.ready
 
     val activitySaveHost = LocalAfirmaSavePickerHost.current
     val nativeSaveHost = activitySaveHost ?: rememberLocalAfirmaSavePickerHost()
@@ -637,7 +642,7 @@ fun BrowserScreen(
             BrowserOperation.NATIVE_AFIRMA.takeIf { nativeAfirma.hasPending || nativeSave.hasPending },
             BrowserOperation.NATIVE_FALLBACK.takeIf { nativeFallback.hasPending },
             BrowserOperation.RETRIEVAL.takeIf { retrievalPending },
-            BrowserOperation.CLIENT_AUTH_PREPARATION.takeIf { clientAuthPreparing },
+            BrowserOperation.CLIENT_AUTH_PREPARATION.takeIf { clearState.clientAuthPreparing },
             BrowserOperation.CLIENT_AUTH_GRANT.takeIf { clientAuthGrant != null },
             BrowserOperation.SIGNING.takeIf { currentSigningState !is SigningUiState.Idle },
             BrowserOperation.CLIENT_CERT_PREFERENCES.takeIf {
@@ -985,10 +990,10 @@ fun BrowserScreen(
     }
 
     fun cancelClientAuthClearCallback() {
+        clearState.invalidateClientAuthPreparation()
         clientAuthClearRequest.getAndSet(null)?.let(
             clientCertPreferenceCoordinator::cancelCallback,
         )
-        clientAuthPreparing = false
     }
 
     fun requestProcessClientCertPreferenceClear() {
@@ -1007,6 +1012,7 @@ fun BrowserScreen(
         cancelClientAuthClearCallback()
         preserveWebViewDuringClientAuthClear = false
         pendingClientAuthPostBody.getAndSet(null)?.fill(0)
+        settlePendingEuskadiClientAuth(EuskadiClientAuthPostSettlementStatus.CANCELLED)
         pendingClientAuthTarget = null
         cancelPendingInPlaceClientAuth()
         clientAuthGrant = null
@@ -1026,6 +1032,7 @@ fun BrowserScreen(
         carneJovenPreTlsRetryController.reset()
         cancelClientAuthClearCallback()
         pendingClientAuthPostBody.getAndSet(null)?.fill(0)
+        settlePendingEuskadiClientAuth(EuskadiClientAuthPostSettlementStatus.FAILED)
         pendingClientAuthTarget = null
         clientAuthGrant = null
         val dedicatedClient = dedicatedClientRef.getAndSet(null)
@@ -1091,6 +1098,7 @@ fun BrowserScreen(
         cancelClientAuthClearCallback()
         webViewRef.get()?.isEnabled = true
         pendingClientAuthPostBody.getAndSet(null)?.fill(0)
+        settlePendingEuskadiClientAuth(EuskadiClientAuthPostSettlementStatus.CANCELLED)
         pendingClientAuthTarget = null
         cancelPendingInPlaceClientAuth()
         clientAuthGrant = null
@@ -1147,14 +1155,14 @@ fun BrowserScreen(
         }
         browserError = null
         pageLoading = true
-        clientAuthPreparing = true
+        clearState.clientAuthPreparing = true
         preserveWebViewDuringClientAuthClear = true
         webView.isEnabled = false
         val expectedEpoch = navigationEpoch.longValue
         val request = clientCertPreferenceCoordinator.requestClear { completedRequest, result ->
             mainHandler.postAfterCookieCleanup { cleared ->
                 if (!clientAuthClearRequest.compareAndSet(completedRequest, null)) return@postAfterCookieCleanup
-                clientAuthPreparing = false
+                clearState.clientAuthPreparing = false
                 preserveWebViewDuringClientAuthClear = false
                 if (!isTopOwner(webView) || expectedEpoch != navigationEpoch.longValue) return@postAfterCookieCleanup
                 webView.isEnabled = true
@@ -1212,14 +1220,14 @@ fun BrowserScreen(
         clientAuthGrant = null
         browserError = null
         pageLoading = true
-        clientAuthPreparing = true
+        clearState.clientAuthPreparing = true
         preserveWebViewDuringClientAuthClear = true
         interactiveClientAuth.revokeCachedChoice()
         val owner = webViewRef.get()
         val request = clientCertPreferenceCoordinator.requestClear { completedRequest, result ->
             mainHandler.postAfterCookieCleanup { cleared ->
                 if (!clientAuthClearRequest.compareAndSet(completedRequest, null)) return@postAfterCookieCleanup
-                clientAuthPreparing = false
+                clearState.clientAuthPreparing = false
                 preserveWebViewDuringClientAuthClear = false
                 if (!isTopOwner(owner) || grant.navigationEpoch != navigationEpoch.longValue) {
                     return@postAfterCookieCleanup
@@ -1262,7 +1270,7 @@ fun BrowserScreen(
         val request = clientCertPreferenceCoordinator.requestClear { completedRequest, result ->
             mainHandler.post {
                 if (!clientAuthClearRequest.compareAndSet(completedRequest, null)) return@post
-                clientAuthPreparing = false
+                clearState.clientAuthPreparing = false
                 when (result) {
                     ClientCertPreferenceClearResult.CLEARED -> {
                         browserError = null
@@ -1294,11 +1302,14 @@ fun BrowserScreen(
         clientAuthClearRequest.set(request)
     }
 
+    @Suppress("LongMethod")
     fun beginClientCertPreferenceRecovery() {
+        if (clearState.sessionExitInProgress) return
         clearHiddenClientAuth()
         carneJovenPreTlsRetryController.reset()
         cancelClientAuthClearCallback()
         pendingClientAuthPostBody.getAndSet(null)?.fill(0)
+        settlePendingEuskadiClientAuth(EuskadiClientAuthPostSettlementStatus.CANCELLED)
         pendingClientAuthTarget = null
         cancelPendingInPlaceClientAuth()
         clientAuthGrant = null
@@ -1307,26 +1318,25 @@ fun BrowserScreen(
         if (!preserveTree) pendingNormalUrl.set(validatedEntryUrl)
         browserError = null
         pageLoading = true
-        clientAuthPreparing = true
-        sessionDataClearLease.invalidate()
+        clearState.clientAuthPreparing = true
         val profile = selectedProfile
         val prepareSession: (((Boolean) -> Unit) -> Unit)? = if (profile?.clientAuthPolicy == null) {
             null
         } else {
             { prepared ->
-                val sessionClearRequest = sessionDataClearLease.begin(selectedServiceId)
+                val sessionClearRequest = clientAuthSessionPrepareLease.begin(selectedServiceId)
                 var sessionResult = SiteClearResult.FAILED
                 if (preserveTree) {
                     siteDataCleaner.clearProfileSession(profile, webViewCapabilities) { sessionCleared ->
                         mainHandler.post {
-                            if (!sessionDataClearLease.consume(sessionClearRequest)) return@post
+                            if (!clientAuthSessionPrepareLease.consume(sessionClearRequest)) return@post
                             siteClearResult = mergeAutomaticSessionClearNotice(siteClearResult, sessionCleared)
                             prepared(sessionCleared != SiteClearResult.FAILED)
                         }
                     }
                 } else SessionThirdPartyCookies.transaction(context, { cleared ->
                     mainHandler.post {
-                        if (!sessionDataClearLease.consume(sessionClearRequest)) return@post
+                        if (!clientAuthSessionPrepareLease.consume(sessionClearRequest)) return@post
                         val result = if (cleared) sessionResult else SiteClearResult.FAILED
                         siteClearResult = mergeAutomaticSessionClearNotice(siteClearResult, result)
                         prepared(cleared)
@@ -1346,7 +1356,7 @@ fun BrowserScreen(
                 if (preparationGeneration != null &&
                     clientCertPreferenceCoordinator.state.value == ClientCertPreferenceBarrierState.IDLE
                 ) popupClearLease.complete(preparationGeneration)
-                clientAuthPreparing = false
+                clearState.clientAuthPreparing = false
                 browserError = BrowserErrorCode.CLIENT_CERT_PREFERENCES
                 settleLoadFeedback()
                 pageLoading = false
@@ -1569,6 +1579,7 @@ fun BrowserScreen(
                 blockedReason = null
                 updateClearNoticesOnNavigation(url)
                 pendingClientAuthPostBody.getAndSet(null)?.fill(0)
+                settlePendingEuskadiClientAuth(EuskadiClientAuthPostSettlementStatus.CANCELLED)
                 pendingClientAuthTarget = null
                 val previousEffectiveProfileId = effectiveTopLevelProfileId
                 effectiveTopLevelProfileId = if (popupFrame == null) {
@@ -1637,7 +1648,7 @@ fun BrowserScreen(
                 onPreferenceFailure = { browserError = BrowserErrorCode.CLIENT_CERT_PREFERENCES },
                 onExitBrowser = onExitBrowser,
             )
-            if (!cleared) sessionExitInProgress = false
+            if (!cleared) clearState.sessionExitInProgress = false
         } else if (cleared) {
             if (clearResult == SiteClearResult.WEB_STORAGE_CLEARED_COOKIE_CLEAR_UNAVAILABLE) {
                 android.widget.Toast.makeText(
@@ -1646,16 +1657,16 @@ fun BrowserScreen(
             }
             onExitBrowser()
         } else {
-            sessionExitInProgress = false
+            clearState.sessionExitInProgress = false
             browserError = BrowserErrorCode.CLIENT_CERT_PREFERENCES
             pageLoading = false
         }
     }
 
     fun clearSession() {
+        val clearRequest = clearState.tryBeginSessionClear(selectedServiceId) ?: return
         // Lock immediately; keep network admission closed through both clears.
         onClearSession()
-        sessionExitInProgress = true
         popupStack.clear()
         val exactUrl = webViewRef.get()?.url ?: currentUrl
         cancelPendingCertificateSelection(
@@ -1667,7 +1678,6 @@ fun BrowserScreen(
         advanceNavigationEpoch()
         onCancelSigning(SigningCancelReason.CERTIFICATE_LOCKED, null)
         pendingRequest = null
-        val clearRequest = sessionDataClearLease.begin(selectedServiceId)
         val profile = selectedProfile
         globalClearResult = null
         var clearResult = SiteClearResult.FAILED
@@ -1700,7 +1710,7 @@ fun BrowserScreen(
     }
 
     fun deleteAllBrowserData() {
-        if (siteClearInProgress || globalClearInProgress) return
+        if (clearState.siteClearInProgress || clearState.globalClearInProgress) return
         suppressEntryAfterFailedSiteClear = false
         clientAuthGrant = null
         abandonClientAuth()
@@ -1723,13 +1733,13 @@ fun BrowserScreen(
                 webView.clearHistory()
                 webView.clearFormData()
             }.isSuccess
-            globalClearInProgress = true
+            clearState.globalClearInProgress = true
             // The old owner is retired by the purge; a failed outcome must not
             // reload its portal through a fresh factory instead.
             suppressEntryAfterFailedSiteClear = true
             SessionThirdPartyCookies.transaction(context, { cleared ->
                 if (globalDataClearLease.consume(clearRequest)) {
-                    globalClearInProgress = false
+                    clearState.globalClearInProgress = false
                     if (webViewRef.get() == null || webViewRef.get() === clearRequest.owner) {
                         globalClearResult = cleared
                         clearReloadState = if (cleared) ClearReloadRetentionState.AWAITING_RELOAD_FINISH
@@ -1748,6 +1758,7 @@ fun BrowserScreen(
         }
     }
 
+    @Suppress("LongMethod")
     fun retireOwnedWebView(webView: TrustedJuntaWebView, replacing: Boolean, final: Boolean) {
         val retiringFrame = final || (popupFrame != null && !replacing)
         val handoff = !retiringFrame && (clientAuthGrant != null || pendingNormalUrl.get() != null)
@@ -1777,14 +1788,17 @@ fun BrowserScreen(
         pendingClientAuthTarget = null
         pendingClientAuthTargetEpoch = -1L
         if (!handoff) clientAuthGrant = null
-        if (retiringFrame || clientAuthGrant == null) pendingClientAuthPostBody.getAndSet(null)?.fill(0)
+        if (retiringFrame || clientAuthGrant == null) {
+            pendingClientAuthPostBody.getAndSet(null)?.fill(0)
+            settlePendingEuskadiClientAuth(EuskadiClientAuthPostSettlementStatus.CANCELLED)
+        }
         if (retiringFrame) pendingNormalUrl.set(null)
         pendingRequest = null
         preserveWebViewDuringClientAuthClear = false
         cleanupPopupStages(
             { if (retiringFrame) cancelClientAuthClearCallback() },
-            { if (retiringFrame) sessionDataClearLease.invalidate() },
-            { if (retiringFrame) globalDataClearLease.invalidate() },
+            { if (retiringFrame) clearState.invalidateSessionClear() },
+            { if (retiringFrame) clearState.invalidateGlobalClear() },
             { carneJovenPreTlsRetryController.reset() },
             { pendingChallenge?.request?.ignore() },
             { pendingSelection?.reply?.failure(dev.junta.firmamobile.signing.SigningErrorCode.PROTOCOL_FAILED) },
@@ -1861,6 +1875,7 @@ fun BrowserScreen(
             return
         }
         pendingClientAuthPostBody.getAndSet(null)?.fill(0)
+        settlePendingEuskadiClientAuth(EuskadiClientAuthPostSettlementStatus.CANCELLED)
         advanceNavigationEpoch()
         onCancelSigning(SigningCancelReason.NAVIGATION, null)
         if (action == PopupBackAction.HISTORY) {
@@ -1894,9 +1909,9 @@ fun BrowserScreen(
                 { interactiveClientAuth.close() },
                 { if (popupFrame == null) abandonClientAuth() },
                 { cancelClientAuthClearCallback() },
-                { sessionDataClearLease.invalidate() },
-                { globalDataClearLease.invalidate() },
-                { siteDataClearLease.invalidate() },
+                { clearState.invalidateSessionClear() },
+                { clearState.invalidateGlobalClear() },
+                { clearState.invalidateSiteClear() },
                 { if (popupStack.isTop(popupFrame?.token)) onCancelSigning(SigningCancelReason.BACKGROUND, null) },
                 { bridgeAttachmentLease.close() },
                 { relayBridgeAttachmentLease.close() },
@@ -1941,7 +1956,7 @@ fun BrowserScreen(
                     pendingInPlaceClientAuth != null ||
                     inPlaceClientAuthHandlerRef.get() != null ||
                     clientAuthGrant != null ||
-                    clientAuthPreparing ||
+                    clearState.clientAuthPreparing ||
                     currentClientCertPreferenceState != ClientCertPreferenceBarrierState.IDLE
                 retainedLegacyState = hadClientAuthState && expectedReturn
                 retainedFingerprint = if (retainedLegacyState) {
@@ -2002,7 +2017,7 @@ fun BrowserScreen(
     // Synchronous one-shot argument, set only by an explicit Retry click.
     var explicitRetryUrl: String? = null
     fun reloadBrowser() {
-        if (siteClearInProgress || globalClearInProgress) return
+        if (clearState.siteClearInProgress || clearState.globalClearInProgress) return
         val pendingGet = explicitRetryUrl
         explicitRetryUrl = null
         dismissClearNoticesForExplicitNavigation()
@@ -2016,6 +2031,7 @@ fun BrowserScreen(
             abandonClientAuth()
         }
         pendingClientAuthPostBody.getAndSet(null)?.fill(0)
+        settlePendingEuskadiClientAuth(EuskadiClientAuthPostSettlementStatus.CANCELLED)
         pendingClientAuthTarget = null
         advanceNavigationEpoch()
         onCancelSigning(SigningCancelReason.RELOAD, null)
@@ -2115,7 +2131,8 @@ fun BrowserScreen(
             else desktopReloadOwner = owner to navigationEpoch.longValue
         },
         onChangeCertificate = {
-            val hiddenOrPreparing = normalClientRef.get()?.hasPendingClientAuth() == true || clientAuthPreparing
+            val hiddenOrPreparing =
+                normalClientRef.get()?.hasPendingClientAuth() == true || clearState.clientAuthPreparing
             clearHiddenClientAuth()
             interactiveClientAuth.cancelPending()
             interactiveClientAuth.revokeCachedChoice()
@@ -2141,9 +2158,9 @@ fun BrowserScreen(
             onLockCertificate()
         },
         onClearCurrentSite = {
-            if (siteClearInProgress || globalClearInProgress) return@BrowserLayout
+            if (clearState.siteClearInProgress || clearState.globalClearInProgress) return@BrowserLayout
             val exactUrl = webViewRef.get()?.url ?: currentUrl
-            siteClearInProgress = true
+            clearState.siteClearInProgress = true
             suppressEntryAfterFailedSiteClear = true
             clientAuthGrant = null
             abandonClientAuth()
@@ -2156,7 +2173,7 @@ fun BrowserScreen(
             var result = SiteClearResult.FAILED
             SessionThirdPartyCookies.transaction(context, { cleared ->
                 if (siteDataClearLease.consume(clearRequest)) {
-                    siteClearInProgress = false
+                    clearState.siteClearInProgress = false
                     completeCurrentSiteClear(
                         clear = { if (cleared) result else SiteClearResult.FAILED },
                         publish = {
@@ -2196,7 +2213,7 @@ fun BrowserScreen(
                     clientCertPreferenceState = clientCertPreferenceState,
                     siteClearResult = siteClearResult,
                     globalClearResult = globalClearResult,
-                    clientAuthPreparing = clientAuthPreparing,
+                    clientAuthPreparing = clearState.clientAuthPreparing,
                     pageLoading = pageLoading || loadFeedback.pending || !desktopStartup.ready,
                     slowLoad = loadFeedback.slow,
                     recovery = recovery,
@@ -2271,7 +2288,9 @@ fun BrowserScreen(
                                 releaseWebView(webView)
                                 if (popupFrame == null) {
                                     pendingNormalUrl.set(webView.thirdPartyCookies.restartUrl ?: validatedEntryUrl)
-                                    if (!globalClearInProgress && !siteClearInProgress) webViewRecreationEpoch++
+                                    if (!clearState.globalClearInProgress && !clearState.siteClearInProgress) {
+                                        webViewRecreationEpoch++
+                                    }
                                 }
                             }
                         }
@@ -2309,7 +2328,7 @@ fun BrowserScreen(
                                     !nativeFallback.hasPending && !nativeRetrieval.hasPending &&
                                     interactivePrompt == null && pendingRequest == null && pendingCertificateSelection == null &&
                                     pendingInPlaceClientAuth == null && pendingClientAuthTarget == null &&
-                                    !clientAuthPreparing &&
+                                    !clearState.clientAuthPreparing &&
                                     currentClientCertPreferenceState == ClientCertPreferenceBarrierState.IDLE
                             },
                             launch = onDocumentDownload,
@@ -2432,6 +2451,9 @@ fun BrowserScreen(
                                     val canPrepare = profileMatches && ownerMatches && nativeReady
                                     if (canPrepare && webView.thirdPartyCookies.admitCertificateOrPopup()) {
                                         pendingClientAuthPostBody.getAndSet(null)?.fill(0)
+                                        settlePendingEuskadiClientAuth(
+                                            EuskadiClientAuthPostSettlementStatus.CANCELLED,
+                                        )
                                         pendingClientAuthTargetEpoch = expectedEpoch
                                         pendingClientAuthTarget = authorized
                                     } else if (ownerMatches) {
@@ -2668,7 +2690,7 @@ fun BrowserScreen(
                                             pendingCertificateSelection = null
                                         }
                                     },
-                                    onEuskadiClientAuthPostRequest = { request ->
+                                    onEuskadiClientAuthPostRequest = { request, reply ->
                                         val canOwnRequest =
                                             request.authorized.profileId == effectiveTopLevelProfileId &&
                                                 pendingClientAuthTarget == null &&
@@ -2679,7 +2701,9 @@ fun BrowserScreen(
                                                 !nativeFallback.hasPending && !nativeRetrieval.hasPending
                                         if (!canOwnRequest || !webView.thirdPartyCookies.admitCertificateOrPopup()) {
                                             request.postBody.fill(0)
+                                            reply.settle(EuskadiClientAuthPostSettlementStatus.REJECTED)
                                         } else {
+                                            pendingEuskadiClientAuthSlot.adopt(reply)
                                             pendingClientAuthPostBody.getAndSet(request.postBody)?.fill(0)
                                             pendingClientAuthTargetEpoch = navigationEpoch.longValue
                                             pendingClientAuthTarget = request.authorized
@@ -2804,6 +2828,9 @@ fun BrowserScreen(
                                         return@terminalReturn
                                     }
                                     pendingNormalUrl.set(rawUrl)
+                                    settlePendingEuskadiClientAuth(
+                                        EuskadiClientAuthPostSettlementStatus.COMPLETED,
+                                    )
                                     clientAuthGrant = null
                                     pageLoading = true
                                     advanceNavigationEpoch()
@@ -2839,14 +2866,23 @@ fun BrowserScreen(
                                     EuskadiClientAuthPostBridgeAdapter.PROFILE_ID &&
                                     targetUrl == EuskadiClientAuthPostBridgeAdapter.TARGET_URL
                             val dedicatedEpoch = navigationEpoch.longValue
+                            val capturedEuskadiReply = pendingEuskadiClientAuthSlot.currentReply()
                             SessionThirdPartyCookies.afterCleanup { cleared ->
                                 val current = cleared && isTopOwner(webView) &&
                                     navigationEpoch.longValue == dedicatedEpoch && clientAuthGrant == tlsGrant
                                 if (!current) {
                                     postBody?.fill(0)
+                                    pendingEuskadiClientAuthSlot.settleExpected(
+                                        capturedEuskadiReply,
+                                        EuskadiClientAuthPostSettlementStatus.FAILED,
+                                    )
                                     if (webViewRef.get() === webView) compatibilityError = true
                                 } else if (postBody == null) {
                                     if (isEuskadiPostTarget) {
+                                        pendingEuskadiClientAuthSlot.settleExpected(
+                                            capturedEuskadiReply,
+                                            EuskadiClientAuthPostSettlementStatus.FAILED,
+                                        )
                                         webView.post {
                                             if (isTopOwner(webView)) compatibilityError = true
                                         }
@@ -2855,16 +2891,24 @@ fun BrowserScreen(
                                         webView.loadUrl(targetUrl)
                                     }
                                 } else {
+                                    var handedOff = false
                                     try {
                                         if (isEuskadiPostTarget) {
                                             client.admitLoad(webView, targetUrl)
                                             webView.postUrl(targetUrl, postBody)
+                                            handedOff = true
                                         } else {
                                             webView.post {
                                                 if (isTopOwner(webView)) compatibilityError = true
                                             }
                                         }
                                     } finally {
+                                        if (!handedOff) {
+                                            pendingEuskadiClientAuthSlot.settleExpected(
+                                                capturedEuskadiReply,
+                                                EuskadiClientAuthPostSettlementStatus.FAILED,
+                                            )
+                                        }
                                         postBody.fill(0)
                                     }
                                 }
@@ -2885,7 +2929,7 @@ fun BrowserScreen(
                                 }
                             }
                         } else if (tlsGrant == null && !suppressEntryAfterFailedSiteClear) {
-                            if (siteClearInProgress) return@also
+                            if (clearState.siteClearInProgress) return@also
                             val requestedUrl = pendingNormalUrl.getAndSet(null)
                             if (popupTransport != null && requestedUrl == null) {
                                 mainHandler.post { if (isTopOwner(webView)) onPopupWindowClose() }
@@ -2894,7 +2938,7 @@ fun BrowserScreen(
                             val entryTarget = requestedUrl ?: validatedEntryUrl
                             val entryEpoch = navigationEpoch.longValue
                             SessionThirdPartyCookies.afterCleanup { cleared ->
-                                if (!sessionExitInProgress && isTopOwner(webView) &&
+                                if (!clearState.sessionExitInProgress && isTopOwner(webView) &&
                                     navigationEpoch.longValue == entryEpoch
                                 ) {
                                     if (cleared) {
@@ -2947,6 +2991,7 @@ fun BrowserScreen(
             host = pending.request.context.origin.host,
             certificateOwner = pending.certificateOwner,
             safeDescription = pending.request.safeDescription,
+            requestKey = pending.request.requestId,
             onContinue = {
                 val current = pendingCertificateSelection
                 if (current?.request?.requestId != pending.request.requestId) return@CertificateSelectionConfirmationDialog
@@ -3129,6 +3174,7 @@ fun BrowserScreen(
                     val currentFingerprint = currentIdentityProvider()?.let(::certificateSelectionFingerprint)
                     if (!stillOwned || expectedFingerprint == null || currentFingerprint != expectedFingerprint) {
                         if (pendingClientAuthTarget === authorized) {
+                            settlePendingEuskadiClientAuth(EuskadiClientAuthPostSettlementStatus.FAILED)
                             abandonClientAuth()
                             interactiveProblem = InteractiveClientAuthProblem.RESPONSE_FAILED
                         }

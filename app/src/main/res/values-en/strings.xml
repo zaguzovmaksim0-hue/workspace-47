@@ -137,6 +137,7 @@
     <string name="catalog_favorite_saved">Saved</string>
     <string name="catalog_open">Open</string>
     <string name="catalog_open_failed">No app was found to open this site.</string>
+    <string name="catalog_preferences_save_failed">Could not save your changes.</string>
     <string name="catalog_choose_region">Choose your region</string>
     <string name="catalog_section_favorites">Favorites</string>
     <string name="catalog_section_recent">Recent</string>

@@ -4,13 +4,27 @@ import android.net.Uri
 import android.webkit.WebView
 import dev.junta.firmamobile.afirma.AfirmaRequest
 import dev.junta.firmamobile.security.DiagnosticEventCode
+import dev.junta.firmamobile.security.MonotonicSecurityTime
 import dev.junta.firmamobile.security.SanitizedLogger
+import java.time.Duration
 
+@Suppress("TooManyFunctions")
 internal class JuntaNavigationDispatcher(
     private val callbacks: BrowserNavigationCallbacks,
     private val logger: SanitizedLogger,
     private val navigationPolicy: JuntaNavigationPolicy,
+    private val admitExplicitNavigation: (WebView, String) -> Unit = { targetView, url ->
+        (targetView.webViewClient as? JuntaWebViewClient)?.admitExplicitNavigation(targetView, url)
+    },
+    private val monotonicNanos: () -> Long = MonotonicSecurityTime::nowNanos,
 ) {
+    private class UpgradeAttemptState(val startedAtNanos: Long) {
+        val upgradedUrls = mutableSetOf<String>()
+        var upgradeCount = 0
+    }
+
+    private var activeUpgradeAttempt: UpgradeAttemptState? = null
+
     fun dispatch(
         view: WebView,
         request: NavigationRequest,
@@ -20,7 +34,12 @@ internal class JuntaNavigationDispatcher(
         val (targetUrl, isModernMainFrame, method) = request
         return when (val decision = navigationPolicy.decide(targetUrl, currentUrl)) {
             NavigationDecision.AllowInWebView -> {
-                if (isModernMainFrame) logAllowed(targetUrl, method)
+                if (isModernMainFrame) {
+                    if (request.hasUserGesture && !request.isRedirect) {
+                        resetUpgradeAttempt()
+                    }
+                    logAllowed(targetUrl, method)
+                }
                 false
             }
             is NavigationDecision.OpenOfficialAutoFirma ->
@@ -55,7 +74,9 @@ internal class JuntaNavigationDispatcher(
     }
 
     private fun handleHttpsUpgrade(view: WebView, request: NavigationRequest, uri: Uri): Boolean {
-        if (!request.modernGet) {
+        val upgradedUrl = uri.toString()
+        val deliberateNewNavigation = request.hasUserGesture && !request.isRedirect
+        if (!request.modernGet || !recordHttpsUpgradeAttempt(upgradedUrl, deliberateNewNavigation)) {
             logger.recordNavigationEvent(
                 code = DiagnosticEventCode.NAVIGATION_BLOCKED,
                 rawUrl = request.targetUrl,
@@ -65,12 +86,49 @@ internal class JuntaNavigationDispatcher(
             )
             if (request.isModernMainFrame) callbacks.onNavigationBlocked(NavigationBlockReason.INSECURE_HTTP)
         } else {
-            val upgradedUrl = uri.toString()
             logAllowed(upgradedUrl, "GET")
-            (view.webViewClient as? JuntaWebViewClient)?.admitExplicitNavigation(view, upgradedUrl)
+            admitExplicitNavigation(view, upgradedUrl)
             view.loadUrl(upgradedUrl)
         }
         return true
+    }
+
+    @Synchronized
+    private fun recordHttpsUpgradeAttempt(
+        upgradedUrl: String,
+        deliberateNewNavigation: Boolean,
+    ): Boolean {
+        val now = monotonicNanos()
+        val current = activeUpgradeAttempt
+        val attempt = if (
+            deliberateNewNavigation ||
+            current == null ||
+            MonotonicSecurityTime.isExpiredOrInvalid(current.startedAtNanos, UPGRADE_WINDOW_NANOS, now)
+        ) {
+            UpgradeAttemptState(now).also { activeUpgradeAttempt = it }
+        } else {
+            current
+        }
+        if (attempt.upgradeCount >= MAX_CONSECUTIVE_UPGRADES || !attempt.upgradedUrls.add(upgradedUrl)) {
+            return false
+        }
+        attempt.upgradeCount += 1
+        return true
+    }
+
+    @Synchronized
+    internal fun onTopLevelNavigationCompleted() {
+        activeUpgradeAttempt = null
+    }
+
+    @Synchronized
+    internal fun onExplicitTopLevelNavigation() {
+        activeUpgradeAttempt = null
+    }
+
+    @Synchronized
+    private fun resetUpgradeAttempt() {
+        activeUpgradeAttempt = null
     }
 
     private fun handleExternalNavigation(request: NavigationRequest, uri: Uri): Boolean {
@@ -133,6 +191,12 @@ internal class JuntaNavigationDispatcher(
             isMainFrame = true,
             method = method,
         )
+    }
+
+    private companion object {
+        val UPGRADE_WINDOW: Duration = Duration.ofSeconds(10)
+        val UPGRADE_WINDOW_NANOS: Long = MonotonicSecurityTime.durationNanos(UPGRADE_WINDOW)
+        const val MAX_CONSECUTIVE_UPGRADES = 4
     }
 }
 

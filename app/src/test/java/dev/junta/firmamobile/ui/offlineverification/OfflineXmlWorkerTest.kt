@@ -121,7 +121,11 @@ class OfflineXmlWorkerTest {
     }
 
     private suspend fun verify(bytes: ByteArray, original: ByteArray? = null): OfflineVerificationOutcome =
-        OfflineVerificationWorker.verify(source(bytes), original?.let(::source), OfflineCmsVerifier::verify).outcome
+        OfflineVerificationWorker.verify(
+            source(bytes),
+            original?.let(::source),
+            verifyCms = OfflineCmsVerifier::verify,
+        ).outcome
 
     private fun source(bytes: ByteArray) = object : OfflineDocumentSource {
         override fun declaredSize() = bytes.size.toLong()

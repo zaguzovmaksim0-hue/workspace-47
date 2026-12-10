@@ -39,8 +39,14 @@ class AccedaPadesAdapterTest {
             "3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Annots [ 5 0 R ] >>\nendobj\n" +
             "4 0 obj\n<< /Fields [ 5 0 R ] /SigFlags 1 >>\nendobj\n" +
             "5 0 obj\n<< /FT /Tx /Type /Annot /Subtype /Widget /Rect [ 10 10 100 30 ] /T (ExistingTextField) >>\nendobj\n" +
-            "xref\n0 6\n0000000000 65535 f \n0000000009 00000 n \n0000000074 00000 n \n0000000131 00000 n \n0000000219 00000 n \n0000000277 00000 n \n" +
-            "trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n388\n%%EOF\n"
+            "xref\n0 6\n" +
+            "0000000000 65535 f \n" +
+            "0000000009 00000 n \n" +
+            "0000000074 00000 n \n" +
+            "0000000131 00000 n \n" +
+            "0000000220 00000 n \n" +
+            "0000000271 00000 n \n" +
+            "trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n376\n%%EOF\n"
         ).toByteArray(Charsets.US_ASCII)
 
     @Test

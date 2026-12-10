@@ -4,6 +4,8 @@ import android.view.View
 import android.view.ViewTreeObserver
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.platform.LocalView
 
 /** Register the actual secure dialog's view, not a boolean saying a dialog is expected. */
@@ -13,19 +15,21 @@ internal fun ExternalOwnerWindow(
     onWindow: ((Long, View, Boolean?) -> Unit)?,
 ) {
     val view = LocalView.current
-    DisposableEffect(view, generation, onWindow != null) {
+    val currentOnWindow by rememberUpdatedState(onWindow)
+    val active = generation != null && onWindow != null
+    DisposableEffect(view, generation, active) {
         val listener = ViewTreeObserver.OnWindowFocusChangeListener {
-            if (generation != null) onWindow?.invoke(generation, view, null)
+            if (generation != null) currentOnWindow?.invoke(generation, view, null)
         }
-        if (generation != null && onWindow != null) {
+        if (active && generation != null) {
             view.viewTreeObserver.addOnWindowFocusChangeListener(listener)
-            onWindow(generation, view, true)
+            currentOnWindow?.invoke(generation, view, true)
         }
         onDispose {
-            if (generation != null && onWindow != null) {
+            if (active && generation != null) {
                 val observer = view.viewTreeObserver
                 if (observer.isAlive) observer.removeOnWindowFocusChangeListener(listener)
-                onWindow(generation, view, false)
+                (currentOnWindow ?: onWindow)?.invoke(generation, view, false)
             }
         }
     }

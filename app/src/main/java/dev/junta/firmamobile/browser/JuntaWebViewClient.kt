@@ -87,6 +87,7 @@ interface BrowserLoadFeedbackCallbacks {
 }
 
 // Existing WebView callback injection seam; the epoch-aware callbacks do not add parameters.
+@Suppress("LargeClass")
 class JuntaWebViewClient @Suppress("LongParameterList") constructor(
     private val callbacks: BrowserNavigationCallbacks,
     private val logger: SanitizedLogger,
@@ -120,9 +121,16 @@ class JuntaWebViewClient @Suppress("LongParameterList") constructor(
     private val grantLifecycle = ClientAuthGrantLifecycle(
         authObservation, pendingInPlaceClientAuth, grantDispatch, lastMainFrameRequest,
     )
-    private val navigationDispatcher = JuntaNavigationDispatcher(callbacks, logger, navigationPolicy)
     private val navigationAdmission = TopLevelNavigationAdmission(
         callbacks, authObservation, navigationAttempts, lastMainFrameRequest, observedTopLevelUrl,
+    )
+    private val navigationDispatcher = JuntaNavigationDispatcher(
+        callbacks,
+        logger,
+        navigationPolicy,
+        admitExplicitNavigation = { view, url ->
+            navigationAdmission.admitExplicit(url, retryAsGet = true) { isCurrentWebView(view) }
+        },
     )
     private val failureRecorder = MainFrameFailureRecorder(
         currentNavigationEpoch, authObservation, navigationAttempts, grantDispatch, pendingInPlaceClientAuth,
@@ -487,8 +495,10 @@ class JuntaWebViewClient @Suppress("LongParameterList") constructor(
     }
 
     /** A native user navigation owns its known destination even before Chromium emits a start. */
-    internal fun admitExplicitNavigation(view: WebView, url: String, retryAsGet: Boolean = true) =
+    internal fun admitExplicitNavigation(view: WebView, url: String, retryAsGet: Boolean = true) {
+        navigationDispatcher.onExplicitTopLevelNavigation()
         navigationAdmission.admitExplicit(url, retryAsGet) { isCurrentWebView(view) }
+    }
 
     internal fun retireLoadFeedback() = navigationAttempts.retireRetryTargets()
 
@@ -541,7 +551,10 @@ class JuntaWebViewClient @Suppress("LongParameterList") constructor(
     }
 
     override fun onPageCommitVisible(view: WebView, url: String) {
-        if (isCurrentWebView(view) && view.url == url) navigationAdmission.commit(view, url)
+        if (isCurrentWebView(view) && view.url == url) {
+            navigationDispatcher.onTopLevelNavigationCompleted()
+            navigationAdmission.commit(view, url)
+        }
     }
 
     override fun onPageFinished(view: WebView, url: String) {
@@ -552,7 +565,10 @@ class JuntaWebViewClient @Suppress("LongParameterList") constructor(
         observedTopLevelUrl.set(url)
         logger.recordNavigationEvent(DiagnosticEventCode.PAGE_FINISHED, url, null, true, UNKNOWN_METHOD)
         callbacks.onTopLevelUrlChanged(url)
-        if (!attempt.failed) callbacks.onTopLevelLoadSettled()
+        if (!attempt.failed) {
+            navigationDispatcher.onTopLevelNavigationCompleted()
+            callbacks.onTopLevelLoadSettled()
+        }
         callbacks.onTopLevelPageFinished(url)
         OfvirtualPageCompatibility.apply(view, url)
         navigationAttempts.cancelPendingBlankProbe()

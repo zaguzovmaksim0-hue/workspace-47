@@ -207,7 +207,7 @@ func (server *Server) ServeConnWithRelease(ctx context.Context, raw net.Conn, re
 		_ = raw.Close()
 		return errServerConnection
 	}
-	peer, ok := normalizedPeer(raw.RemoteAddr())
+	peer, ok := NormalizedPeer(raw.RemoteAddr())
 	if !ok {
 		_ = raw.Close()
 		return errServerConnection
@@ -225,7 +225,7 @@ func (server *Server) serveSession(ctx context.Context, raw net.Conn, peer netip
 	ctx, cancelSession := context.WithTimeoutCause(ctx, server.pumpLimits.MaxSessionDuration, errPumpSessionDuration)
 	defer cancelSession()
 	sessionDeadline, _ := ctx.Deadline()
-	outerTLS := tls.Server(raw, server.tlsConfig.Clone())
+	outerTLS := tls.Server(raw, server.tlsConfig)
 	downstream := &onceCloseConn{Conn: outerTLS, closeFunc: raw.Close}
 	defer downstream.Close()
 	stopCancellation := context.AfterFunc(ctx, func() { _ = downstream.Close() })
@@ -322,7 +322,8 @@ func (server *Server) finish(
 	return primary
 }
 
-func normalizedPeer(address net.Addr) (netip.Addr, bool) {
+// NormalizedPeer extracts a canonical, zoneless IP address from a TCP peer address.
+func NormalizedPeer(address net.Addr) (netip.Addr, bool) {
 	tcpAddress, ok := address.(*net.TCPAddr)
 	if !ok || tcpAddress == nil || tcpAddress.Zone != "" {
 		return netip.Addr{}, false

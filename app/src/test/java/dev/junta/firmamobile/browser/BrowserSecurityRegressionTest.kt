@@ -288,7 +288,10 @@ class BrowserProfileSecurityRegressionTest {
                 "completeCurrentSiteClear(" in clear &&
                 "clear = { if (cleared) result else SiteClearResult.FAILED }" in clear)
         assertTrue("Do not recreate the portal during current-site cookie cleanup",
-            "if (!globalClearInProgress && !siteClearInProgress) webViewRecreationEpoch++" in screen)
+            Regex(
+                """if \(!clearState\.globalClearInProgress && !clearState\.siteClearInProgress\)""" +
+                    """\s*\{\s*webViewRecreationEpoch\+\+\s*\}""",
+            ).containsMatchIn(screen))
         assertTrue("Recreating a WebView for TLS preference clearing cannot bypass the failure",
             "else if (tlsGrant == null && !suppressEntryAfterFailedSiteClear)" in screen)
         assertTrue("Explicit user retry releases the guard", "suppressEntryAfterFailedSiteClear = false" in reload)
@@ -414,10 +417,14 @@ class BrowserProfileSecurityRegressionTest {
         val beginIndex = globalClearBlock.indexOf("globalDataClearLease.begin(webView)")
         val globalDeletionIndex = globalClearBlock.indexOf("siteDataCleaner.compatibility.clearAfterCompatibilityPurge")
 
+        val leaseSource = projectSource(
+            "app/src/main/java/dev/junta/firmamobile/ui/BrowserDataClearCompletionLease.kt",
+        )
         assertTrue(
-            "Global clear completion ownership must be typed to a non-null WebView",
-            "BrowserDataClearCompletionLease<WebView>()" in screenSource &&
-                "BrowserDataClearCompletionLease<WebView?>()" !in screenSource,
+            "Global clear completion ownership must be typed to a non-null owner",
+            "val globalDataClearLease = BrowserDataClearCompletionLease<Any>()" in leaseSource &&
+                "BrowserDataClearCompletionLease<WebView?>()" !in screenSource &&
+                "BrowserDataClearCompletionLease<Any?>()" !in leaseSource,
         )
         assertTrue(
             "A new global clear must hide the previous outcome before checking the WebView owner",
@@ -443,9 +450,13 @@ class BrowserProfileSecurityRegressionTest {
             "app/src/main/java/dev/junta/firmamobile/ui/BrowserScreen.kt",
         )
 
+        val leaseSource = projectSource(
+            "app/src/main/java/dev/junta/firmamobile/ui/BrowserDataClearCompletionLease.kt",
+        )
+
         assertTrue(
             "Global clear must use a one-shot non-null completion lease",
-            "BrowserDataClearCompletionLease<WebView>()" in screenSource &&
+            "val globalDataClearLease = BrowserDataClearCompletionLease<Any>()" in leaseSource &&
                 "globalDataClearLease.begin(webView)" in screenSource &&
                 "globalDataClearLease.consume(clearRequest)" in screenSource,
         )
@@ -758,7 +769,7 @@ class BrowserSecurityRegressionTest {
             "CLEARING or FAILED must suppress all AndroidView creation",
             "clientCertPreferenceState" in screenSource &&
                 "ClientCertPreferenceBarrierState.IDLE" in screenSource &&
-                "val browserViewBlocked = clientCertPreferenceBlocked || sessionExitInProgress" in screenSource &&
+                "clientCertPreferenceBlocked || clearState.sessionExitInProgress" in screenSource &&
                 "if (!browserViewBlocked) key(" in screenSource,
         )
         assertTrue(

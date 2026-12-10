@@ -110,7 +110,11 @@ class MainActivity : ComponentActivity() {
         )
     }
 
-    private var pendingExternalHandoff by mutableStateOf<dev.junta.firmamobile.browser.ExternalHandoff.Request?>(null)
+    private class PendingExternalHandoff(
+        val request: dev.junta.firmamobile.browser.ExternalHandoff.Request,
+        val expiresAtElapsedMs: Long,
+    )
+    private var pendingExternalHandoff by mutableStateOf<PendingExternalHandoff?>(null)
     private var externalHandoffFailed by mutableStateOf(false)
     private val browserExternalReturn = dev.junta.firmamobile.browser.BrowserExternalReturnLease<WebView>()
     private var browserFileReturnToken: UUID? = null
@@ -299,10 +303,12 @@ class MainActivity : ComponentActivity() {
             } catch (_: kotlinx.coroutines.CancellationException) {
                 ensureActive()
                 signingWarmupFailed = true
+                window.decorView.post(::drainExternalAfirma)
                 return@launch
             } catch (_: Exception) {
                 ensureActive()
                 signingWarmupFailed = true
+                window.decorView.post(::drainExternalAfirma)
                 return@launch
             }
             ensureActive()
@@ -490,11 +496,7 @@ class MainActivity : ComponentActivity() {
             )
             val savedCertificateActions = if (readySigning != null) SavedCertificatesActions(
                 state = certificateViewModel.savedCertificates.collectAsStateWithLifecycle().value,
-                onAdd = {
-                    withBrowserExternalReturn(onToken = { certificateReturnToken = it }) {
-                        savedCertificatePicker.launch(PKCS12_MIME_TYPES)
-                    }
-                },
+                onAdd = { launchCertificateDocumentPicker(savedCertificatePicker) },
                 onSwitch = { entry ->
                     // Same signing cancellation as choosing a new file.
                     cancelSigning(SigningCancelReason.CERTIFICATE_LOCKED)
@@ -810,11 +812,17 @@ class MainActivity : ComponentActivity() {
                 LaunchedEffect(certificateState, certificatePanelVisible) {
                     externalOwnerLease.refreshIdentityWhenOwned(requested = true) { externalAfirma?.refreshIdentity() }
                 }
-                pendingExternalHandoff?.let { request ->
+                pendingExternalHandoff?.let { pending ->
+                    LaunchedEffect(pending) {
+                        kotlinx.coroutines.delay(EXTERNAL_HANDOFF_TTL_MILLIS)
+                        if (pendingExternalHandoff === pending) pendingExternalHandoff = null
+                    }
+                    val request = pending.request
                     androidx.compose.material3.AlertDialog(
                         onDismissRequest = { pendingExternalHandoff = null },
                         title = { androidx.compose.material3.Text(getString(R.string.external_handoff_title)) },
                         text = {
+                            dev.junta.firmamobile.ui.FilterObscuredTouches()
                             androidx.compose.material3.Text(getString(
                                 if (request.kind == dev.junta.firmamobile.browser.ExternalHandoff.Kind.BROWSER)
                                     R.string.external_browser_copy else R.string.external_autofirma_copy,
@@ -822,10 +830,9 @@ class MainActivity : ComponentActivity() {
                             ))
                         },
                         confirmButton = {
-                            androidx.compose.material3.TextButton(onClick = {
-                                pendingExternalHandoff = null
-                                if (request.navigationEpoch == currentNavigationEpoch) launchExternalHandoff(request)
-                            }) { androidx.compose.material3.Text(getString(R.string.external_handoff_continue)) }
+                            androidx.compose.material3.TextButton(
+                                onClick = { confirmExternalHandoff(pending) },
+                            ) { androidx.compose.material3.Text(getString(R.string.external_handoff_continue)) }
                         },
                         dismissButton = {
                             androidx.compose.material3.TextButton(onClick = { pendingExternalHandoff = null }) {
@@ -956,7 +963,10 @@ class MainActivity : ComponentActivity() {
 
     override fun onMultiWindowModeChanged(isInMultiWindowMode: Boolean, newConfig: android.content.res.Configuration) {
         super.onMultiWindowModeChanged(isInMultiWindowMode, newConfig)
-        if (isInMultiWindowMode) revokeExternalOwner()
+        if (isInMultiWindowMode) {
+            revokeExternalOwner()
+            window.decorView.post(::drainExternalAfirma)
+        }
     }
 
     private fun externalWindowEligible(): Boolean =
@@ -1036,42 +1046,49 @@ class MainActivity : ComponentActivity() {
 
     private fun drainExternalAfirma() {
         val app = application as JuntaFirmaApplication
-        if (!::catalogRepository.isInitialized) return
-        val pending = externalAfirma != null && app.externalAfirmaInbox.hasPending() &&
+        val resumed = ::catalogRepository.isInitialized &&
             lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
+        if (!resumed || !app.externalAfirmaInbox.hasPending()) return
+        val unavailable = isInMultiWindowMode || signingWarmupFailed
         val busy = app.signingAdmission.externalActive || app.signingAdmission.portalBusy()
-        // A busy app answers at once; otherwise wait for focus so nothing is admitted behind another window.
-        if (!pending || !(busy || readyForExternalConsent())) return
-        externalAfirmaOutcome(app, busy)?.let {
+        val ready = externalAfirma != null && (busy || readyForExternalConsent())
+        if (!unavailable && !ready) return
+        externalAfirmaOutcome(app, busy, unavailable)?.let {
             android.widget.Toast.makeText(this, it, android.widget.Toast.LENGTH_LONG).show()
         }
     }
 
     private fun readyForExternalConsent(): Boolean = hasWindowFocus() && externalWindowEligible()
 
-    private fun externalAfirmaOutcome(app: JuntaFirmaApplication, busy: Boolean): Int? =
-        when (val delivery = app.externalAfirmaInbox.take()) {
-            dev.junta.firmamobile.afirma.external.ExternalAfirmaDelivery.None -> null
-            dev.junta.firmamobile.afirma.external.ExternalAfirmaDelivery.Stale -> R.string.external_afirma_expired
-            is dev.junta.firmamobile.afirma.external.ExternalAfirmaDelivery.Fresh -> when {
-                busy || !app.signingAdmission.tryAcquireExternal(this) -> R.string.external_afirma_busy
-                else -> {
-                    val result = if (externalOwnerLease.acquire()) {
-                        externalAfirma?.onForeground()
-                        externalAfirma?.receiveResult(delivery.rawUri)
-                    } else null
-                    val outcome = result ?: dev.junta.firmamobile.afirma.servlet.ExternalAfirmaReceiveResult.UNAVAILABLE
-                    if (outcome != dev.junta.firmamobile.afirma.servlet.ExternalAfirmaReceiveResult.OFFERED) {
-                        releaseExternalOwner()
-                    }
-                    dev.junta.firmamobile.afirma.external.externalAfirmaMessage(outcome)
+    private fun externalAfirmaOutcome(
+        app: JuntaFirmaApplication,
+        busy: Boolean,
+        unavailable: Boolean,
+    ): Int? = when (val delivery = app.externalAfirmaInbox.take()) {
+        dev.junta.firmamobile.afirma.external.ExternalAfirmaDelivery.None -> null
+        dev.junta.firmamobile.afirma.external.ExternalAfirmaDelivery.Stale -> R.string.external_afirma_expired
+        is dev.junta.firmamobile.afirma.external.ExternalAfirmaDelivery.Fresh -> when {
+            busy -> R.string.external_afirma_busy
+            unavailable -> R.string.wave15_afirma_unavailable
+            !app.signingAdmission.tryAcquireExternal(this) -> R.string.external_afirma_busy
+            else -> {
+                val result = if (externalOwnerLease.acquire()) {
+                    externalAfirma?.onForeground()
+                    externalAfirma?.receiveResult(delivery.rawUri)
+                } else null
+                val outcome = result ?: dev.junta.firmamobile.afirma.servlet.ExternalAfirmaReceiveResult.UNAVAILABLE
+                if (outcome != dev.junta.firmamobile.afirma.servlet.ExternalAfirmaReceiveResult.OFFERED) {
+                    releaseExternalOwner()
                 }
+                dev.junta.firmamobile.afirma.external.externalAfirmaMessage(outcome)
             }
         }
+    }
 
     override fun onStop() {
         unregisterReceiver(externalScreenOffReceiver)
         clearExternalApp()
+        pendingExternalHandoff = null
         if (::catalogSmokeHook.isInitialized) catalogSmokeHook.stop()
         cancelSigning(SigningCancelReason.BACKGROUND)
         revokeExternalOwner()
@@ -1117,15 +1134,42 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun canRequestExternalHandoff(): Boolean {
+        val active = lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED) &&
+            hasWindowFocus() && !certificatePanelVisible
+        return active && pendingExternalHandoff == null && pendingExternalApp == null
+    }
+
+    private fun canConfirmExternalHandoff(pending: PendingExternalHandoff): Boolean {
+        val active = lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED) &&
+            !isFinishing && !isDestroyed
+        val current = !certificatePanelVisible && pendingExternalHandoff === pending &&
+            pending.request.navigationEpoch == currentNavigationEpoch
+        return active && current && android.os.SystemClock.elapsedRealtime() < pending.expiresAtElapsedMs
+    }
+
+    private fun confirmExternalHandoff(pending: PendingExternalHandoff) {
+        val valid = canConfirmExternalHandoff(pending)
+        if (pendingExternalHandoff === pending) pendingExternalHandoff = null
+        if (valid) launchExternalHandoff(pending.request)
+    }
+
     private fun requestExternalHandoff(kind: dev.junta.firmamobile.browser.ExternalHandoff.Kind, uri: Uri) {
-        if (pendingExternalHandoff != null || pendingExternalApp != null) return
+        if (!canRequestExternalHandoff()) return
+        val host = if (kind == dev.junta.firmamobile.browser.ExternalHandoff.Kind.BROWSER) {
+            uri.host
+        } else {
+            currentWebView?.url?.let { Uri.parse(it).host }
+        }
         val request = dev.junta.firmamobile.browser.ExternalHandoff.Request(
-            kind, uri, currentNavigationEpoch,
-            if (kind == dev.junta.firmamobile.browser.ExternalHandoff.Kind.BROWSER) uri.host else currentWebView?.url?.let { Uri.parse(it).host },
+            kind, uri, currentNavigationEpoch, host,
         )
         if (dev.junta.firmamobile.browser.ExternalHandoff.intentFor(request) == null) {
             externalHandoffFailed = true
-        } else pendingExternalHandoff = request
+        } else {
+            val expiresAt = android.os.SystemClock.elapsedRealtime() + EXTERNAL_HANDOFF_TTL_MILLIS
+            pendingExternalHandoff = PendingExternalHandoff(request, expiresAt)
+        }
     }
 
     private fun launchExternalHandoff(request: dev.junta.firmamobile.browser.ExternalHandoff.Request) {
@@ -1146,6 +1190,7 @@ class MainActivity : ComponentActivity() {
         return try {
             action()
         } catch (error: Exception) {
+            onToken(null)
             token?.let(browserExternalReturn::cancel)
             throw error
         }
@@ -1154,7 +1199,29 @@ class MainActivity : ComponentActivity() {
     private fun launchCertificatePicker() {
         cancelSigning(SigningCancelReason.CERTIFICATE_LOCKED)
         certificateViewModel.prepareForCertificateSelection()
-        withBrowserExternalReturn(onToken = { certificateReturnToken = it }) { certificatePicker.launch(PKCS12_MIME_TYPES) }
+        launchCertificateDocumentPicker(certificatePicker)
+    }
+
+    private fun launchCertificateDocumentPicker(
+        picker: androidx.activity.result.ActivityResultLauncher<Array<String>>,
+    ) {
+        try {
+            withBrowserExternalReturn(onToken = { certificateReturnToken = it }) {
+                picker.launch(PKCS12_MIME_TYPES)
+            }
+        } catch (_: android.content.ActivityNotFoundException) {
+            android.widget.Toast.makeText(
+                this,
+                R.string.external_handoff_unavailable_title,
+                android.widget.Toast.LENGTH_LONG,
+            ).show()
+        } catch (_: SecurityException) {
+            android.widget.Toast.makeText(
+                this,
+                R.string.external_handoff_unavailable_title,
+                android.widget.Toast.LENGTH_LONG,
+            ).show()
+        }
     }
 
     override fun onDestroy() {
@@ -1272,6 +1339,7 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         private const val EXTERNAL_OWNER_TRANSITION_MILLIS = 500L
+        private const val EXTERNAL_HANDOFF_TTL_MILLIS = 120_000L
         private const val NATIVE_SAVE_MARKER_KEY = "afirma_save_picker_marker"
         private const val EXTERNAL_AFIRMA_TICK_MILLIS = 1_000L
 

@@ -20,25 +20,28 @@ import org.xml.sax.SAXException
 import org.xml.sax.helpers.DefaultHandler
 
 /** Bounded, local XML processing. No entity, stylesheet or URI is fetched. */
+@Suppress("TooManyFunctions")
 internal object NativeSigningXml {
     const val DS = "http://www.w3.org/2000/09/xmldsig#"
     const val XADES = "http://uri.etsi.org/01903/v1.3.2#"
     const val C14N = "http://www.w3.org/2001/10/xml-exc-c14n#"
     const val INCLUSIVE_C14N = "http://www.w3.org/TR/2001/REC-xml-c14n-20010315"
+    private const val MAX_TREE_DEPTH = 64
+    private const val MAX_TREE_NODES = 20_000
+    private const val MAX_ELEMENT_ATTRIBUTES = 64
     private val ready: Boolean by lazy { Init.init(); true }
 
     fun parse(
-        bytes: ByteArray, maxBytes: Int = 2_097_152, uniqueIds: Boolean = true, preflight: Boolean = false,
+        bytes: ByteArray, maxBytes: Int = 2_097_152, uniqueIds: Boolean = true, preflight: Boolean = true,
     ): Document {
         require(bytes.isNotEmpty() && bytes.size <= maxBytes)
+        require(preflight)
         val text = Charsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
             .onUnmappableCharacter(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(bytes)).toString()
         require(!text.contains('\u0000') && !text.contains("<!DOCTYPE", true) && !text.contains("<!ENTITY", true))
         Regex("<\\?xml[^?]*encoding\\s*=\\s*['\"]([^'\"]+)['\"]", RegexOption.IGNORE_CASE)
             .find(text)?.let { require(it.groupValues[1].equals("UTF-8", true)) }
-        if (preflight || bytes.size > NativeAfirmaLimits.PHASE_METADATA_BYTES) {
-            NativeXmlStructuralBudget.validate(bytes)
-        }
+        NativeXmlStructuralBudget.validate(bytes)
         val builder = factory().newDocumentBuilder().apply {
             setEntityResolver { _, _ -> throw SAXException("External XML entity denied") }
             setErrorHandler(object : DefaultHandler() {
@@ -55,22 +58,34 @@ internal object NativeSigningXml {
     private fun validateTree(doc: Document, uniqueIds: Boolean) {
         var nodes = 0
         val ids = HashSet<String>()
-        fun visit(node: Node, depth: Int) {
-            require(depth <= 64 && ++nodes <= 20_000)
+        val stack = ArrayDeque<Pair<Node, Int>>()
+        stack.addLast(doc to 0)
+        while (stack.isNotEmpty()) {
+            val (node, depth) = stack.removeLast()
+            require(depth <= MAX_TREE_DEPTH && ++nodes <= MAX_TREE_NODES)
             require(node.nodeType != Node.ENTITY_REFERENCE_NODE && node.nodeType != Node.DOCUMENT_TYPE_NODE)
             if (node is Element) {
-                require(node.attributes.length <= 64)
-                for (index in 0 until node.attributes.length) {
-                    val attr = node.attributes.item(index)
-                    if (attr.nodeName == "Id" || attr.nodeName == "ID" || attr.nodeName == "id" || attr.nodeName == "xml:id") {
-                        require(attr.nodeValue.isNotEmpty() && (!uniqueIds || ids.add(attr.nodeValue)))
-                    }
-                }
+                validateElementAttributes(node, uniqueIds, ids)
             }
-            var child = node.firstChild
-            while (child != null) { visit(child, depth + 1); child = child.nextSibling }
+            var child = node.lastChild
+            while (child != null) {
+                stack.addLast(child to (depth + 1))
+                child = child.previousSibling
+            }
         }
-        visit(doc, 0)
+    }
+
+    private fun validateElementAttributes(element: Element, uniqueIds: Boolean, ids: HashSet<String>) {
+        val attributes = element.attributes
+        require(attributes.length <= MAX_ELEMENT_ATTRIBUTES)
+        for (index in 0 until attributes.length) {
+            val attr = attributes.item(index)
+            if (attr.nodeName == "Id" || attr.nodeName == "ID" ||
+                attr.nodeName == "id" || attr.nodeName == "xml:id"
+            ) {
+                require(attr.nodeValue.isNotEmpty() && (!uniqueIds || ids.add(attr.nodeValue)))
+            }
+        }
     }
 
     fun newDocument(): Document = factory().newDocumentBuilder().newDocument()

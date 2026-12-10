@@ -82,7 +82,7 @@ internal class OfflineVerificationController(
         mutableState.value = state.value.copy(busy = true, outcome = null, verifiedSigners = 0, document = null)
         operation = scope.launch {
             val result = withContext(workerDispatcher) {
-                OfflineVerificationWorker.verify(cmsSource, originalSource, verifyCms)
+                OfflineVerificationWorker.verify(cmsSource, originalSource, verifyCms = verifyCms)
             }
             if (!closed && ticket == generation && activeGeneration == ticket) {
                 activeGeneration = null

@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.dp
 import dev.junta.firmamobile.R
 import dev.junta.firmamobile.history.OperationKind
 import dev.junta.firmamobile.ui.JuntaFieldShape
+import dev.junta.firmamobile.ui.primaryLocale
 import dev.junta.firmamobile.ui.theme.JuntaMutedInk
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -167,7 +168,7 @@ internal fun journalDaySelector(
     onSelect: (JournalDayFilter) -> Unit,
 ) {
     var expanded by remember { mutableStateOf(false) }
-    val locale = LocalConfiguration.current.locales[0]
+    val locale = primaryLocale(LocalConfiguration.current)
     val formatter = remember(locale) { DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale) }
     val choose: (JournalDayFilter) -> Unit = { expanded = false; onSelect(it) }
     Box(modifier = Modifier.fillMaxWidth()) {

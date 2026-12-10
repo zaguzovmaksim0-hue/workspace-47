@@ -18,9 +18,12 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.SecureFlagPolicy
 import dev.junta.firmamobile.R
 import dev.junta.firmamobile.afirma.AfirmaRequest
 
+@Suppress("LongParameterList")
 @Composable
 internal fun CertificateSelectionConfirmationDialog(
     host: String,
@@ -28,10 +31,12 @@ internal fun CertificateSelectionConfirmationDialog(
     safeDescription: String,
     onContinue: () -> Unit,
     onCancel: () -> Unit,
+    requestKey: Any = Triple(host, certificateOwner, safeDescription),
 ) {
-    val confirmArmed = rememberConsentArmed(Unit)
+    val confirmArmed = rememberConsentArmed(listOf(requestKey, host, certificateOwner, safeDescription))
     AccessibleConsentDialog(
         onDismissRequest = onCancel,
+        properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
         title = { Text(AnnotatedString(stringResource(R.string.certificate_selection_title))) },
         text = {
             FilterObscuredTouches()
@@ -93,6 +98,7 @@ internal fun ClientAuthConfirmationDialog(
     AccessibleConsentDialog(
         onDismissRequest = actions.onCancel,
         modifier = Modifier.testTag("client-auth-confirmation"),
+        properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
         title = { Text(AnnotatedString(stringResource(R.string.interactive_tls_title))) },
         text = {
             FilterObscuredTouches()
@@ -154,6 +160,7 @@ internal fun AfirmaObservationDialog(
 ) {
     AccessibleConsentDialog(
         onDismissRequest = onDismiss,
+        properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
         title = { Text(stringResource(R.string.wave13_dialogs_external_title)) },
         text = {
             FilterObscuredTouches()

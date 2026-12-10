@@ -162,17 +162,54 @@ private class NativePreviewDocument(private val renderer: PdfRenderer) : Preview
     override fun close() = renderer.close()
 }
 
-private fun openPreviewDocument(context: Context, source: PdfPreviewSource): PreviewDocument<Bitmap> {
-    val file = File.createTempFile("pdf-preview-", ".tmp", context.cacheDir)
-    try {
+private const val PDF_PREVIEW_TEMP_PREFIX = "pdf-preview-"
+private const val PDF_PREVIEW_TEMP_SUFFIX = ".tmp"
+private val activePreviewTempFiles = mutableSetOf<String>()
+
+private fun openPreviewDocument(context: Context, source: PdfPreviewSource): PreviewDocument<Bitmap> =
+    withPreviewTempFile(context.cacheDir) { file ->
         source.withBytes { bytes ->
             require(PdfPreviewBudget.acceptsBytes(bytes.size))
             file.outputStream().use { it.write(bytes) }
         }
-        return NativePreviewDocument(openPrivateRenderer(file))
-    } finally {
-        file.delete()
+        NativePreviewDocument(openPrivateRenderer(file))
     }
+
+internal fun <T> withPreviewTempFile(cacheDir: File, block: (File) -> T): T {
+    val file = synchronized(activePreviewTempFiles) {
+        File.createTempFile(PDF_PREVIEW_TEMP_PREFIX, PDF_PREVIEW_TEMP_SUFFIX, cacheDir).also {
+            activePreviewTempFiles.add(it.absolutePath)
+        }
+    }
+    return try {
+        block(file)
+    } finally {
+        synchronized(activePreviewTempFiles) {
+            file.delete()
+            activePreviewTempFiles.remove(file.absolutePath)
+        }
+    }
+}
+
+internal fun pruneOrphanedPdfPreviewTempFiles(cacheDir: File) {
+    synchronized(activePreviewTempFiles) {
+        if (Files.isSymbolicLink(cacheDir.toPath()) || !cacheDir.isDirectory) return
+        cacheDir.listFiles()?.forEach { file ->
+            if (isOrphanedPdfPreviewTempFile(file)) {
+                runCatching { Files.deleteIfExists(file.toPath()) }
+            }
+        }
+    }
+}
+
+private fun isOrphanedPdfPreviewTempFile(file: File): Boolean {
+    val path = file.toPath()
+    val matchesName = file.name.startsWith(PDF_PREVIEW_TEMP_PREFIX) &&
+        file.name.endsWith(PDF_PREVIEW_TEMP_SUFFIX)
+    return !Files.isSymbolicLink(path) &&
+        Files.isRegularFile(path) &&
+        matchesName &&
+        file.absolutePath !in activePreviewTempFiles
 }
 
 private fun openPrivateRenderer(file: File): PdfRenderer {

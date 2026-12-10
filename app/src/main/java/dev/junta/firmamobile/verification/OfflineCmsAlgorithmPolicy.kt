@@ -1,5 +1,6 @@
 package dev.junta.firmamobile.verification
 
+import dev.junta.firmamobile.signing.isValidRsaPublicKey
 import java.security.PublicKey
 import java.security.interfaces.RSAPublicKey
 import org.bouncycastle.asn1.ASN1Null
@@ -49,7 +50,7 @@ internal object OfflineCmsAlgorithmPolicy {
     fun validatePublicKey(digestOid: String, signatureOid: String, publicKey: PublicKey) {
         validateSignerAlgorithms(digestOid, signatureOid)
         if (isRsaSignature(signatureOid)) {
-            if (publicKey !is RSAPublicKey) {
+            if (publicKey !is RSAPublicKey || !isValidRsaPublicKey(publicKey)) {
                 throw OfflineCmsUnsupportedProfileException()
             }
         } else {

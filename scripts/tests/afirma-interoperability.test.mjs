@@ -201,3 +201,89 @@ for(const [label,extra] of [
  const f=fixture(badajoz);f.window.AutoScript={sign:f.original};f.loaded();f.sign({format:'Cades',properties:extra});
  assert.equal(f.nativeCount(),0);assert.equal(f.errors[0]?.code,'INVALID_REQUEST');
 });
+test('loopback WebSocket blocking rejects protocol, alias, IPv4-mapped IPv6, and TOCTOU bypasses', () => {
+  const f = fixture();
+  const blocked = [
+    'ws://127.0.0.1:63117', 'wss://127.0.0.1:63117', 'http://127.0.0.1:63117', 'https://127.0.0.1:63117',
+    '//127.0.0.1:63117', 'ws://2130706433:63117', 'ws://0x7f000001:63117', 'ws://0177.0.0.1:63117',
+    'ws://127.1:63117', 'ws://127.0.0.2:63117', 'ws://0:63117', 'ws://0.0.0.0:63117', 'ws://0.0.0.1:63117',
+    'ws://localhost:63117', 'ws://LOCALHOST.:63117', 'wss://sub.localhost:63117', 'ws://[::1]:63117',
+    'ws://[0:0:0:0:0:0:0:1]:63117', 'ws://[::]:63117', 'ws://[::ffff:127.0.0.1]:63117',
+    'ws://[::ffff:7f00:1]:63117', 'ws://[::ffff:0.0.0.0]:63117', 'ws://[::ffff:0:0]:63117',
+    'ws://[::ffff:0.0.0.1]:63117', 'ws://[::127.0.0.1]:63117'
+  ];
+  for (const target of blocked) {
+    assert.throws(() => new f.window.WebSocket(target), { name: 'SecurityError' }, target);
+  }
+  // Single-coercion prevents toString() TOCTOU bypass.
+  let reads = 0;
+  const toctou = { toString() { return ++reads === 1 ? 'wss://public.example/ws' : 'ws://127.0.0.1:63117'; } };
+  const okToctou = new f.window.WebSocket(toctou);
+  assert.equal(reads, 1);
+  assert.equal(okToctou.url, 'wss://public.example/ws');
+  // Tampering with window.URL or prototypes after install cannot bypass captured natives.
+  f.window.URL = function FakeURL() { return { protocol: 'ftp:', hostname: 'public.example' }; };
+  vm.runInContext(
+    'String.prototype.toLowerCase = () => "public.example"; RegExp.prototype.test = () => false;',
+    f.context
+  );
+  assert.throws(() => new f.window.WebSocket('ws://127.0.0.1:63117'), { name: 'SecurityError' });
+  // Non-loopback hosts including numeric-prefix domains and public IPv4-mapped IPv6 stay allowed.
+  for (const allowed of [
+    'wss://public.example/ws', 'wss://127.0.0.1.example/ws', 'wss://0.example.com/ws', 'wss://[::ffff:1.0.0.1]:443/ws'
+  ]) {
+    assert.equal(new f.window.WebSocket(allowed).url, allowed);
+  }
+});
+function wsShimFixture(overrides = {}) {
+  let nativeCalls = 0;
+  const base = {
+    location: new URL('https://www.juntadeandalucia.es/example'),
+    crypto: webcrypto,
+    JuntaFirmaMobile: { postMessage() {} },
+    open() { return {}; },
+    WebSocket: function CountingWs(url) { nativeCalls += 1; this.url = url; },
+    addEventListener() {},
+    setTimeout: () => 1, clearTimeout() {}, setInterval: () => 1, clearInterval() {},
+    document: { readyState: 'loading', visibilityState: 'visible', getElementById: () => null,
+      querySelector: () => null, addEventListener() {} },
+    URL, DOMException, TextEncoder, TextDecoder, Uint8Array,
+    btoa: value => Buffer.from(value, 'binary').toString('base64'),
+    atob: value => Buffer.from(value, 'base64').toString('binary'),
+    queueMicrotask: fn => fn(), console,
+    ...overrides
+  };
+  const ctx = vm.createContext(base);
+  ctx.window = ctx; ctx.self = ctx; ctx.top = ctx;
+  const code = source.replace(/__JFM_[A-Z0-9_]+__/g, token => token === '__JFM_STA_BATCH_ORIGIN__'
+    ? JSON.stringify('https://sede.melilla.es') : 'false');
+  new vm.Script(code, { filename: 'ws-guard-afirma_shim.js' }).runInContext(ctx, { timeout: 1000 });
+  return { ctx, getNativeCalls: () => nativeCalls };
+}
+test('loopback WebSocket guard fails closed when URL parser is unavailable', () => {
+  const { ctx, getNativeCalls } = wsShimFixture({ URL: undefined });
+  assert.throws(() => new ctx.WebSocket('wss://public.example/ws'), { name: 'SecurityError' });
+  assert.equal(getNativeCalls(), 0);
+});
+test('loopback WebSocket guard fails closed when classification throws with parser present', () => {
+  class ThrowingHostnameURL {
+    get protocol() { return 'wss:'; }
+    get hostname() { throw new Error('classification failure'); }
+  }
+  const { ctx, getNativeCalls } = wsShimFixture({ URL: ThrowingHostnameURL });
+  assert.throws(() => new ctx.WebSocket('wss://public.example/ws'), { name: 'SecurityError' });
+  assert.equal(getNativeCalls(), 0);
+});
+test('malformed WebSocket URL preserves native SyntaxError', () => {
+  let nativeCalls = 0;
+  function StrictNativeWebSocket(url) {
+    nativeCalls += 1;
+    try { new URL(url, 'https://www.juntadeandalucia.es/example'); } catch {
+      throw new DOMException(`Invalid URL: ${url}`, 'SyntaxError');
+    }
+    this.url = url;
+  }
+  const { ctx } = wsShimFixture({ WebSocket: StrictNativeWebSocket });
+  assert.throws(() => new ctx.WebSocket('http://[::1'), { name: 'SyntaxError' });
+  assert.equal(nativeCalls, 1);
+});

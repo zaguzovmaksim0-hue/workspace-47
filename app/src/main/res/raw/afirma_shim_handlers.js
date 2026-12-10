@@ -1,12 +1,12 @@
 
-  const closedErrorMessages = Object.freeze({
+  const closedErrorMessages = Object.freeze(Object.assign(Object.create(null), {
     USER_CANCELLED: "La operación de firma se ha cancelado.",
     REQUEST_EXPIRED: "La solicitud de firma ha caducado.",
     CERTIFICATE_LOCKED: "El certificado está bloqueado.",
     NAVIGATION_CHANGED: "La página cambió durante la firma.",
     SESSION_EXPIRED: "La sesión del portal ha caducado.",
     PROTOCOL_FAILED: "El portal no pudo completar la firma."
-  });
+  }));
 
   function safeErrorMessage(errorCode) {
     return closedErrorMessages[errorCode] || "No se pudo completar la firma.";

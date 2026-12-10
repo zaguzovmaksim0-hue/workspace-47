@@ -17,6 +17,7 @@ import java.util.Date
 import javax.net.ssl.SSLSocket
 import javax.net.ssl.SSLSocketFactory
 import kotlin.random.Random
+import okhttp3.Dns
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -139,7 +140,7 @@ class NetworkPoliciesAndSocketFactoryPropertyTest {
         val factory = OfflineOuter()
         val approved = InetAddress.getByAddress(byteArrayOf(127, 0, 0, 1))
         val socket = tunnel(approved, factory)
-        assertThrows(IOException::class.java) { socket.connect(InetSocketAddress(approved, HTTPS), 1) }
+        assertThrows(IOException::class.java) { socket.connect(InetSocketAddress(approved, HTTPS), 5_000) }
         assertEquals(1, factory.created)
         assertNotNull(factory.tls)
         assertTrue(factory.raw.isClosed)
@@ -185,6 +186,7 @@ class NetworkPoliciesAndSocketFactoryPropertyTest {
             setOf(approved),
             ProfileHttpCancellation(),
             outer,
+            relayDns = Dns { listOf(InetAddress.getByAddress(byteArrayOf(93, 184.toByte(), 216.toByte(), 34))) },
         ).createSocket()
     }
 

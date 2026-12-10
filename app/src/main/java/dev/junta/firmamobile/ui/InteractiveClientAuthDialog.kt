@@ -24,6 +24,7 @@ internal fun InteractiveClientAuthDialog(
     onUnlock: () -> Unit,
     onCancel: () -> Unit,
 ) {
+    val confirmArmed = rememberConsentArmed(prompt.token to prompt.canConfirm)
     AccessibleConsentDialog(
         onDismissRequest = onCancel,
         modifier = Modifier.testTag("interactive-client-auth"),
@@ -60,7 +61,7 @@ internal fun InteractiveClientAuthDialog(
         },
         confirmButton = {
             Button(
-                enabled = prompt.canChooseCertificate,
+                enabled = prompt.canChooseCertificate && (!prompt.canConfirm || confirmArmed),
                 onClick = if (prompt.canConfirm) onConfirm else onUnlock,
                 modifier = consentActionModifier(Modifier.testTag(
                     if (prompt.canConfirm) "interactive-client-auth-confirm" else "interactive-client-auth-unlock",

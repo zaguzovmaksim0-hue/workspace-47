@@ -1,8 +1,13 @@
+@file:Suppress("TooManyFunctions")
+
 package dev.junta.firmamobile.ui
 
 import android.Manifest
+import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
+import android.net.Uri
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -21,6 +26,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -39,6 +45,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.core.os.ConfigurationCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
@@ -48,41 +55,71 @@ import dev.junta.firmamobile.certificate.ReminderReadiness
 import dev.junta.firmamobile.certificate.ReminderSettingsSnapshot
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
+import java.util.Locale
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+
+internal fun primaryLocale(configuration: Configuration): Locale =
+    ConfigurationCompat.getLocales(configuration)[0] ?: Locale.getDefault()
+
+internal fun openNotificationSettings(context: Context): Boolean {
+    val intents = listOf(
+        Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+            .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null))
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+    )
+    for (intent in intents) {
+        try {
+            context.startActivity(intent)
+            return true
+        } catch (_: ActivityNotFoundException) {
+            // Try fallback settings screen.
+        } catch (_: SecurityException) {
+            // Try fallback settings screen.
+        }
+    }
+    return false
+}
 
 @Composable
 internal fun certificateReminderSettings() {
     val context = LocalContext.current
     val settings = remember(context) { ReminderSettingsState(context) }
     certificateReminderSettings(settings) {
-        context.startActivity(
-            Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
-                .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-        )
+        if (!openNotificationSettings(context)) settings.failToggle()
     }
 }
 
+@Suppress("LongMethod")
 @Composable
 internal fun certificateReminderSettings(settings: ReminderSettingsState, onOpenSettings: () -> Unit) {
     val scope = rememberCoroutineScope()
     var visible by rememberSaveable { mutableStateOf(false) }
     var permissionRequested by rememberSaveable { mutableStateOf(false) }
-    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+    var pendingEnableSaved by rememberSaveable { mutableStateOf(false) }
+    var launcherGeneration by rememberSaveable { mutableStateOf(0) }
+    val permission = rememberReminderPermissionLauncher(launcherGeneration) { granted ->
         if (permissionRequested) {
             permissionRequested = false
-            settings.restorePermissionWait()
-            scope.launch { settings.finishToggle(granted, denied = !granted) }
+            if (!granted) pendingEnableSaved = false
+            launchPermissionCompletion(scope, settings, granted) { pendingEnableSaved = false }
         }
     }
-    val lifecycle = LocalLifecycleOwner.current.lifecycle
-    LaunchedEffect(settings, lifecycle) {
-        if (permissionRequested) settings.restorePermissionWait()
-        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) { settings.refresh() }
-    }
+    ReminderLifecycleSync(
+        settings = settings,
+        restore = {
+            if (visible && permissionRequested) settings.restorePermissionWait() else {
+                permissionRequested = false
+                if (pendingEnableSaved) settings.restorePendingEnableIntent()
+            }
+        },
+        onSettled = { permissionRequested = false; pendingEnableSaved = false },
+    )
     JuntaToolTile(
         iconRes = R.drawable.ic_ui_bell,
         title = stringResource(R.string.certificate_reminder_settings),
@@ -95,33 +132,112 @@ internal fun certificateReminderSettings(settings: ReminderSettingsState, onOpen
         state = settings.state,
         onToggle = { enabled ->
             if (settings.beginToggle(enabled)) {
+                val generation = settings.toggleGeneration
+                pendingEnableSaved = settings.hasPendingEnableIntent
                 scope.launch {
-                    // Only an explicit toggle can enter this permission-launch path.
-                    try {
-                        if (settings.state.waitingPermission && settings.preparePermissionRequest()) {
+                    runReminderToggle(settings, generation, enabled,
+                        launchPermission = {
                             permissionRequested = true
                             permission.launch(Manifest.permission.POST_NOTIFICATIONS)
-                        } else {
-                            settings.finishToggle(enabled)
-                        }
-                    } catch (_: SecurityException) {
-                        permissionRequested = false
-                        settings.failToggle()
-                    } catch (cancelled: CancellationException) {
-                        permissionRequested = false
-                        settings.cancelToggle()
-                        throw cancelled
-                    } catch (_: IllegalStateException) {
-                        permissionRequested = false
-                        settings.failToggle()
-                    }
+                        },
+                        clearSaved = { permissionRequested = false; pendingEnableSaved = false },
+                    )
                 }
             }
         },
         onOpenSettings = onOpenSettings,
         onRetry = { scope.launch { settings.refresh() } },
-        onDismiss = { visible = false },
+        onDismiss = {
+            if (settings.state.waitingPermission) {
+                permissionRequested = false; pendingEnableSaved = false
+                launcherGeneration++
+                settings.cancelToggle()
+            }
+            visible = false
+        },
     )
+}
+
+private fun launchPermissionCompletion(
+    scope: CoroutineScope,
+    settings: ReminderSettingsState,
+    granted: Boolean,
+    clearPendingEnable: () -> Unit,
+) {
+    settings.restorePermissionWait()
+    val generation = settings.toggleGeneration
+    scope.launch {
+        runReminderOperation(settings, generation, onTerminalFailure = clearPendingEnable) {
+            settings.finishToggle(granted, denied = !granted, expectedGeneration = generation)
+            if (settings.toggleGeneration == generation && !settings.hasPendingEnableIntent) {
+                clearPendingEnable()
+            }
+        }
+    }
+}
+
+@Composable
+private fun ReminderLifecycleSync(
+    settings: ReminderSettingsState,
+    restore: () -> Unit,
+    onSettled: () -> Unit,
+) {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(settings, lifecycle) {
+        restore()
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            settings.refresh()
+            if (!settings.state.busy && !settings.state.waitingPermission && !settings.hasPendingEnableIntent) {
+                onSettled()
+            }
+        }
+    }
+}
+
+@Composable
+private fun rememberReminderPermissionLauncher(generation: Int, onResult: (Boolean) -> Unit) = key(generation) {
+    rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission(), onResult)
+}
+
+private suspend fun runReminderToggle(
+    settings: ReminderSettingsState,
+    generation: Long,
+    enabled: Boolean,
+    launchPermission: () -> Unit,
+    clearSaved: () -> Unit,
+) {
+    runReminderOperation(settings, generation, onTerminalFailure = clearSaved) {
+        // Only an explicit toggle can enter this permission-launch path.
+        if (settings.isActivePermissionWait(generation) && settings.preparePermissionRequest()) {
+            if (settings.isActivePermissionWait(generation)) launchPermission()
+        } else if (settings.toggleGeneration == generation) {
+            settings.finishToggle(enabled, expectedGeneration = generation)
+            if (settings.toggleGeneration == generation && !settings.hasPendingEnableIntent) clearSaved()
+        }
+    }
+}
+
+private suspend fun runReminderOperation(
+    settings: ReminderSettingsState,
+    generation: Long,
+    onTerminalFailure: () -> Unit = {},
+    block: suspend () -> Unit,
+) {
+    try {
+        block()
+    } catch (_: ActivityNotFoundException) {
+        if (settings.toggleGeneration == generation) onTerminalFailure()
+        settings.failToggleIfActive(generation)
+    } catch (_: SecurityException) {
+        if (settings.toggleGeneration == generation) onTerminalFailure()
+        settings.failToggleIfActive(generation)
+    } catch (cancelled: CancellationException) {
+        settings.cancelToggleOnCancellation(generation)
+        throw cancelled
+    } catch (_: IllegalStateException) {
+        if (settings.toggleGeneration == generation) onTerminalFailure()
+        settings.failToggleIfActive(generation)
+    }
 }
 
 internal data class CertificateReminderSettingsUiState(
@@ -238,7 +354,7 @@ private fun readinessHint(readiness: ReminderReadiness): String = when (readines
     ReminderReadiness.DuePending -> stringResource(R.string.wave18_reminder_due_pending)
     ReminderReadiness.NoUpcomingWindow -> stringResource(R.string.wave18_reminder_no_window)
     is ReminderReadiness.NextScheduled -> {
-        val locale = LocalConfiguration.current.locales[0]
+        val locale = primaryLocale(LocalConfiguration.current)
         val date = remember(locale, readiness) {
             readiness.localDate.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale))
         }
@@ -246,6 +362,7 @@ private fun readinessHint(readiness: ReminderReadiness): String = when (readines
     }
 }
 
+@Suppress("TooManyFunctions")
 internal class ReminderSettingsState(
     private val load: suspend () -> ReminderSettingsSnapshot,
     private val persist: suspend (Boolean) -> ReminderSettingsSnapshot,
@@ -263,26 +380,56 @@ internal class ReminderSettingsState(
         private set
 
     private var pendingToggle = false
+    private var pendingEnableIntent = false
+    private var activePersistGeneration: Long? = null
+    internal var toggleGeneration: Long = 0L
+        private set
+    internal val hasPendingEnableIntent: Boolean
+        get() = pendingEnableIntent
 
     // Reserve synchronously on the UI thread, before launching a coroutine or permission prompt.
     fun beginToggle(enabled: Boolean): Boolean {
         if (!state.isLoaded || state.busy) return false
+        toggleGeneration++
         pendingToggle = true
-        state = state.copy(busy = true, waitingPermission = enabled && state.needsPermission)
+        val needsWait = enabled && state.needsPermission
+        if (needsWait) pendingEnableIntent = true
+        state = state.copy(busy = true, waitingPermission = needsWait)
         return true
     }
+
+    internal fun isActivePermissionWait(generation: Long): Boolean =
+        toggleGeneration == generation && pendingToggle && state.waitingPermission
 
     // ActivityResultRegistry can deliver an explicitly launched request after recreation.
     fun restorePermissionWait() {
         if (!state.busy) {
+            toggleGeneration++
             pendingToggle = true
+            pendingEnableIntent = true
             state = state.copy(busy = true, waitingPermission = true)
         }
     }
 
+    internal fun restorePendingEnableIntent() {
+        if (!state.busy) {
+            pendingEnableIntent = true
+        }
+    }
+
     fun cancelToggle() {
+        toggleGeneration++
         pendingToggle = false
+        pendingEnableIntent = false
         state = state.copy(busy = false, waitingPermission = false)
+    }
+
+    internal fun cancelToggleOnCancellation(generation: Long) {
+        if (toggleGeneration == generation) {
+            toggleGeneration++
+            pendingToggle = false
+            state = state.copy(busy = false, waitingPermission = false)
+        }
     }
 
     fun failToggle() {
@@ -290,26 +437,45 @@ internal class ReminderSettingsState(
         state = state.copy(failed = true)
     }
 
-    suspend fun finishToggle(enabled: Boolean, denied: Boolean = false) {
-        if (!pendingToggle) return
+    internal fun failToggleIfActive(generation: Long) {
+        if (toggleGeneration == generation) failToggle()
+    }
+
+    suspend fun finishToggle(
+        enabled: Boolean,
+        denied: Boolean = false,
+        expectedGeneration: Long? = null,
+    ) {
+        if (!pendingToggle || (expectedGeneration != null && toggleGeneration != expectedGeneration)) return
         pendingToggle = false
+        if (!enabled) pendingEnableIntent = false
         persistToggle(enabled, denied)
     }
 
     suspend fun save(enabled: Boolean, denied: Boolean = false) {
         if (state.busy) return
+        toggleGeneration++
+        pendingEnableIntent = false
         persistToggle(enabled, denied)
     }
 
     private suspend fun persistToggle(enabled: Boolean, denied: Boolean) {
+        val opGeneration = toggleGeneration
+        activePersistGeneration = opGeneration
         state = state.copy(busy = true, waitingPermission = false)
         try {
             operations.withLock {
+                if (activePersistGeneration != opGeneration) return@withLock
                 permissionDenied = denied
-                publish(persist(enabled))
+                val snapshot = persist(enabled)
+                pendingEnableIntent = false
+                publish(snapshot)
             }
         } finally {
-            state = state.copy(busy = false, waitingPermission = false)
+            if (activePersistGeneration == opGeneration) {
+                activePersistGeneration = null
+                state = state.copy(busy = false, waitingPermission = false)
+            }
         }
     }
 
@@ -318,7 +484,44 @@ internal class ReminderSettingsState(
     }
 
     suspend fun refresh() = operations.withLock {
-        publish(load(), preserveBusy = true)
+        val snapshot = load()
+        val canReconcile = activePersistGeneration == null && (state.waitingPermission || pendingEnableIntent)
+        if (canReconcile && !snapshot.needsPermission) {
+            reconcileGrantedPermission(snapshot)
+        } else {
+            if (activePersistGeneration == null && !state.waitingPermission) pendingEnableIntent = false
+            publish(snapshot, preserveBusy = true)
+        }
+    }
+
+    private suspend fun reconcileGrantedPermission(snapshot: ReminderSettingsSnapshot) {
+        pendingToggle = false
+        if (snapshot.enabled) {
+            pendingEnableIntent = false
+            publish(snapshot)
+            return
+        }
+        val opGeneration = ++toggleGeneration
+        activePersistGeneration = opGeneration
+        state = state.copy(busy = true, waitingPermission = false)
+        try {
+            val persisted = persist(true)
+            pendingEnableIntent = false
+            if (activePersistGeneration == opGeneration) publish(persisted)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: SecurityException) {
+            pendingEnableIntent = false
+            if (activePersistGeneration == opGeneration) publish(snapshot.copy(failed = true))
+        } catch (_: IllegalStateException) {
+            pendingEnableIntent = false
+            if (activePersistGeneration == opGeneration) publish(snapshot.copy(failed = true))
+        } finally {
+            if (activePersistGeneration == opGeneration) {
+                activePersistGeneration = null
+                state = state.copy(busy = false, waitingPermission = false)
+            }
+        }
     }
 
     private fun publish(snapshot: ReminderSettingsSnapshot, preserveBusy: Boolean = false) {

@@ -43,6 +43,7 @@ internal fun ExternalAppConsentDialog(
             securePolicy = SecureFlagPolicy.SecureOn,
         ),
     ) {
+        FilterObscuredTouches()
         Surface(
             modifier = Modifier.widthIn(max = 560.dp).fillMaxWidth().testTag("external-app-dialog"),
             shape = AlertDialogDefaults.shape,

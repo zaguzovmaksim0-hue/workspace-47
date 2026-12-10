@@ -4,6 +4,7 @@ import dev.junta.firmamobile.afirma.servlet.AfirmaServletInvocationParser
 import dev.junta.firmamobile.afirma.servlet.NativeSigningXml
 import dev.junta.firmamobile.afirma.servlet.NativeXadesPackaging
 import dev.junta.firmamobile.afirma.servlet.NativeXmlEcdsaEncoding
+import java.math.BigInteger
 import java.security.MessageDigest
 import java.security.Signature
 import java.security.cert.CertificateFactory
@@ -58,7 +59,11 @@ internal object OfflineFacturaeProfile {
 
     /** V2 uses the same leaf, reference and SignatureValue checks as invoices. No URI resolver. */
     fun verifyClassifiedV2(document: Document, payload: ByteArray, profile: XsigProfile): Boolean = runCatching {
-        require(profile.certificateV2 && profile.algorithm.acceptsCertificate(profile.certificate))
+        require(
+            profile.certificateV2 &&
+                profile.algorithm.acceptsCertificate(profile.certificate) &&
+                isValidSignerLeafCertificate(profile.certificate),
+        )
         val signature = document.getElementsByTagNameNS(DS, "Signature").item(0) as Element
         val qualifying = NativeSigningXml.children(signature)
             .filter { it.namespaceURI == DS && it.localName == "Object" }
@@ -125,7 +130,7 @@ internal object OfflineFacturaeProfile {
         requirePolicy(signed)
         val algorithm = checkNotNull(XsigProfileClassifier.signatureAlgorithm(info))
         val certificate = readCertificate(key)
-        require(algorithm.acceptsCertificate(certificate))
+        require(algorithm.acceptsCertificate(certificate) && isValidSignerLeafCertificate(certificate))
         return Shape(signature, info, key, properties, certificate, algorithm)
     }
 
@@ -180,7 +185,8 @@ internal object OfflineFacturaeProfile {
             require(
                 X500Principal(one(issuer, DS, "X509IssuerName").textContent) == shape.certificate.issuerX500Principal,
             )
-            require(one(issuer, DS, "X509SerialNumber").textContent.toBigInteger() == shape.certificate.serialNumber)
+            val serial = parseFacturaeSerialNumber(one(issuer, DS, "X509SerialNumber").textContent)
+            require(serial == shape.certificate.serialNumber)
         }
 
         // EN 319 132-1 §5.2.2: IssuerSerialV2 is optional; when present it identifies the same certificate.
@@ -255,6 +261,7 @@ internal object OfflineFacturaeProfile {
             val refs = NativeSigningXml.children(shape.signedInfo)
                 .filter { it.namespaceURI == DS && it.localName == "Reference" }
             require(refs.size == REFERENCE_COUNT)
+            require(refs.all { algorithm(one(it, DS, "DigestMethod")) != DS + "sha1" })
             val data = refs.single { it.hasAttribute("URI") && it.getAttribute("URI").isEmpty() }
             val properties = referenceTo(refs, shape.properties)
             val key = referenceTo(refs, shape.keyInfo)
@@ -352,4 +359,13 @@ internal object OfflineFacturaeProfile {
     private fun result(status: XsigCryptographicStatus, certificate: X509Certificate? = null) =
         XsigVerificationResult(status, XsigCertificateTrust.NOT_EVALUATED, NativeXadesPackaging.ENVELOPED,
             certificate?.subjectX500Principal?.name?.take(MAX_DISPLAY))
+}
+
+private const val MAX_FACTURAE_SERIAL_LENGTH = 64
+
+internal fun parseFacturaeSerialNumber(text: String): BigInteger {
+    require(text.length in 1..MAX_FACTURAE_SERIAL_LENGTH)
+    val digits = if (text.startsWith("-") || text.startsWith("+")) text.substring(1) else text
+    require(digits.isNotEmpty() && digits.all { it in '0'..'9' })
+    return text.toBigInteger()
 }

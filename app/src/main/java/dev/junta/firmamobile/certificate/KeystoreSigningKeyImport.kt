@@ -225,32 +225,40 @@ internal object KeystoreRsaSigning {
     }
 }
 
+internal fun buildSigningKeyProtection(placement: KeystorePlacement): KeyProtection {
+    val strongBox = placement == KeystorePlacement.STRONGBOX
+    return KeyProtection.Builder(KeyProperties.PURPOSE_SIGN)
+        .apply {
+            if (strongBox && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                setDigests(KeyProperties.DIGEST_NONE, KeyProperties.DIGEST_SHA256)
+                setIsStrongBoxBacked(true)
+            } else {
+                setDigests(
+                    KeyProperties.DIGEST_NONE,
+                    KeyProperties.DIGEST_SHA1,
+                    KeyProperties.DIGEST_SHA256,
+                    KeyProperties.DIGEST_SHA384,
+                    KeyProperties.DIGEST_SHA512,
+                )
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                setUnlockedDeviceRequired(true)
+            }
+        }
+        // PSS too: TLS 1.3 client authentication cannot use PKCS#1 v1.5.
+        .setSignaturePaddings(KeyProperties.SIGNATURE_PADDING_RSA_PKCS1, KeyProperties.SIGNATURE_PADDING_RSA_PSS)
+        // ADR 0005: the gate is the app-level unlock, never a prompt per signature.
+        .setUserAuthenticationRequired(false)
+        .build()
+}
+
 internal class AndroidSigningKeyStoreBackend(context: Context) : SigningKeyStoreBackend {
     override val strongBoxAvailable: Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
         context.packageManager.hasSystemFeature(PackageManager.FEATURE_STRONGBOX_KEYSTORE)
 
     override fun importKey(alias: String, key: PrivateKey, chain: List<X509Certificate>, placement: KeystorePlacement) {
         val strongBox = placement == KeystorePlacement.STRONGBOX
-        val protection = KeyProtection.Builder(KeyProperties.PURPOSE_SIGN)
-            .apply {
-                if (strongBox && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                    setDigests(KeyProperties.DIGEST_NONE, KeyProperties.DIGEST_SHA256)
-                    setIsStrongBoxBacked(true)
-                } else {
-                    setDigests(
-                        KeyProperties.DIGEST_NONE,
-                        KeyProperties.DIGEST_SHA1,
-                        KeyProperties.DIGEST_SHA256,
-                        KeyProperties.DIGEST_SHA384,
-                        KeyProperties.DIGEST_SHA512,
-                    )
-                }
-            }
-            // PSS too: TLS 1.3 client authentication cannot use PKCS#1 v1.5.
-            .setSignaturePaddings(KeyProperties.SIGNATURE_PADDING_RSA_PKCS1, KeyProperties.SIGNATURE_PADDING_RSA_PSS)
-            // ADR 0005: the gate is the app-level unlock, never a prompt per signature.
-            .setUserAuthenticationRequired(false)
-            .build()
+        val protection = buildSigningKeyProtection(placement)
         try {
             keyStore().setEntry(alias, KeyStore.PrivateKeyEntry(key, chain.toTypedArray()), protection)
         } catch (error: ProviderException) {

@@ -150,7 +150,13 @@
         if (interceptSevillaAtseSetupCall(call, args) || interceptUgrSetupCall(call, args)) {
           return undefined;
         }
-        return Reflect.apply(method, this, args);
+        const result = Reflect.apply(method, this, args);
+        if (call === "BATCH_CREATE") {
+          rememberMelillaBatchCreate(args);
+        } else if (call === "BATCH_ADD_DOCUMENT") {
+          rememberMelillaBatchDocument(args);
+        }
+        return result;
       }
       const previousRequestId = activeProbeRequestId;
       activeProbeRequestId = observedRequestId;

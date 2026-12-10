@@ -137,6 +137,7 @@
     <string name="catalog_favorite_saved">Desat</string>
     <string name="catalog_open">Obre</string>
     <string name="catalog_open_failed">No s’ha trobat cap aplicació per obrir aquest lloc.</string>
+    <string name="catalog_preferences_save_failed">No s’han pogut desar els canvis.</string>
     <string name="catalog_choose_region">Tria la teva regió</string>
     <string name="catalog_section_favorites">Preferits</string>
     <string name="catalog_section_recent">Recents</string>

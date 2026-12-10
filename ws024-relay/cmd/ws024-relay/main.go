@@ -40,6 +40,9 @@ const (
 	defaultMaxPerPeer             = 4
 	defaultMaxGlobal              = 64
 	maxActiveConnections          = 128
+
+	minAcceptBackoff = 5 * time.Millisecond
+	maxAcceptBackoff = time.Second
 )
 
 var (
@@ -453,8 +456,107 @@ func buildApplication(config cliConfig, auditWriter io.Writer) (*application, er
 	return &application{listen: config.listen, server: server}, nil
 }
 
-func serve(ctx context.Context, listener net.Listener, server connectionServer, sessionDuration time.Duration) (retErr error) {
-	if ctx == nil || listener == nil || server == nil || sessionDuration <= 0 || sessionDuration > relay.MaxSessionDuration {
+type peerConnectionLimiter struct {
+	mu     sync.Mutex
+	counts map[netip.Addr]int
+	limit  int
+}
+
+func newPeerConnectionLimiter(limit int) *peerConnectionLimiter {
+	return &peerConnectionLimiter{
+		counts: make(map[netip.Addr]int),
+		limit:  limit,
+	}
+}
+
+func (l *peerConnectionLimiter) acquire(peer netip.Addr) bool {
+	if l.limit <= 0 {
+		return false
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.counts[peer] >= l.limit {
+		return false
+	}
+	l.counts[peer]++
+	return true
+}
+
+func (l *peerConnectionLimiter) release(peer netip.Addr) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.counts[peer] <= 1 {
+		delete(l.counts, peer)
+		return
+	}
+	l.counts[peer]--
+}
+
+func isTransientAcceptError(err error) bool {
+	if err == nil || errors.Is(err, net.ErrClosed) {
+		return false
+	}
+	if errors.Is(err, syscall.ECONNABORTED) ||
+		errors.Is(err, syscall.ECONNRESET) ||
+		errors.Is(err, syscall.EMFILE) ||
+		errors.Is(err, syscall.ENFILE) ||
+		errors.Is(err, syscall.ENOBUFS) ||
+		errors.Is(err, syscall.EAGAIN) ||
+		errors.Is(err, syscall.EWOULDBLOCK) ||
+		errors.Is(err, syscall.EINTR) {
+		return true
+	}
+	var netErr net.Error
+	return errors.As(err, &netErr) && netErr.Timeout()
+}
+
+func nextAcceptBackoff(current time.Duration) time.Duration {
+	if current <= 0 {
+		return minAcceptBackoff
+	}
+	next := current * 2
+	if next > maxAcceptBackoff {
+		return maxAcceptBackoff
+	}
+	return next
+}
+
+func waitAcceptBackoff(ctx context.Context, delay time.Duration) bool {
+	timer := time.NewTimer(delay)
+	defer timer.Stop()
+	select {
+	case <-timer.C:
+		return true
+	case <-ctx.Done():
+		return false
+	}
+}
+
+func serve(ctx context.Context, listener net.Listener, server connectionServer, sessionDuration time.Duration) error {
+	return serveWithPeerCap(ctx, listener, server, sessionDuration, defaultMaxPerPeer)
+}
+
+func serveWithPeerCap(
+	ctx context.Context,
+	listener net.Listener,
+	server connectionServer,
+	sessionDuration time.Duration,
+	maxPerPeer int,
+) error {
+	return serveWithBackoffWait(ctx, listener, server, sessionDuration, maxPerPeer, waitAcceptBackoff)
+}
+
+func serveWithBackoffWait(
+	ctx context.Context,
+	listener net.Listener,
+	server connectionServer,
+	sessionDuration time.Duration,
+	maxPerPeer int,
+	backoffWait func(context.Context, time.Duration) bool,
+) (retErr error) {
+	if ctx == nil || listener == nil || server == nil || backoffWait == nil ||
+		sessionDuration <= 0 || sessionDuration > relay.MaxSessionDuration ||
+		maxPerPeer <= 0 || maxPerPeer > defaultMaxPerPeer {
 		return errServe
 	}
 	sessionsCtx, cancel := context.WithCancelCause(ctx)
@@ -485,6 +587,8 @@ func serve(ctx context.Context, listener net.Listener, server connectionServer, 
 	// A separate cap bounds workers still finalizing audit after releasing
 	// their active connection slot. Audit cannot create an unbounded queue.
 	workers := make(chan struct{}, 2*maxActiveConnections)
+	peerLimiter := newPeerConnectionLimiter(maxPerPeer)
+	var acceptBackoff time.Duration
 
 	for {
 		select {
@@ -507,13 +611,28 @@ func serve(ctx context.Context, listener net.Listener, server connectionServer, 
 			if sessionsCtx.Err() != nil {
 				return stopped()
 			}
-			return errServe
+			if !isTransientAcceptError(err) {
+				return errServe
+			}
+			acceptBackoff = nextAcceptBackoff(acceptBackoff)
+			if !backoffWait(sessionsCtx, acceptBackoff) {
+				return stopped()
+			}
+			continue
 		}
+		acceptBackoff = 0
 		if sessionsCtx.Err() != nil {
 			_ = connection.Close()
 			<-slots
 			<-workers
 			return stopped()
+		}
+		peer, ok := relay.NormalizedPeer(connection.RemoteAddr())
+		if !ok || !peerLimiter.acquire(peer) {
+			_ = connection.Close()
+			<-slots
+			<-workers
+			continue
 		}
 		connectionCtx, cancelConnection := context.WithDeadline(sessionsCtx, acceptedAt.Add(sessionDuration))
 		sessions.Add(1)
@@ -525,6 +644,7 @@ func serve(ctx context.Context, listener net.Listener, server connectionServer, 
 			release := func() {
 				once.Do(func() {
 					cancelConnection()
+					peerLimiter.release(peer)
 					<-slots
 				})
 			}
@@ -550,7 +670,7 @@ func run(ctx context.Context, args []string, auditWriter io.Writer) error {
 	if err != nil {
 		return errServe
 	}
-	return serve(ctx, listener, application.server, config.maxSessionDuration)
+	return serveWithPeerCap(ctx, listener, application.server, config.maxSessionDuration, config.maxPerPeer)
 }
 
 func main() {

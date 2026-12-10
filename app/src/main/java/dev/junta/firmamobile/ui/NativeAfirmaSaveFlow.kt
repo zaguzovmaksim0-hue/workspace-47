@@ -1,18 +1,16 @@
 package dev.junta.firmamobile.ui
 
+import android.app.Activity
+import android.content.ActivityNotFoundException
 import android.content.ContentResolver
 import android.content.Context
 import android.content.Intent
-import android.app.Activity
-import androidx.activity.result.contract.ActivityResultContract
-import androidx.activity.compose.rememberLauncherForActivityResult
 import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContract
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -24,11 +22,11 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
@@ -36,6 +34,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.SecureFlagPolicy
 import dev.junta.firmamobile.R
 import dev.junta.firmamobile.afirma.servlet.AfirmaDeliveryResult
 import dev.junta.firmamobile.afirma.servlet.AfirmaResultTransport
@@ -144,6 +144,7 @@ internal class SaveExecution(
 
 /** Main-thread one-owner state. No certificate provider, signing service or key
  * exists in this path. An outstanding picker cannot be reassigned to a new request. */
+@Suppress("TooManyFunctions")
 internal class NativeAfirmaSaveFlow(
     private val scope: CoroutineScope,
     private val destination: AfirmaSaveDestination,
@@ -205,6 +206,20 @@ internal class NativeAfirmaSaveFlow(
         ledger.begin(value.token, this)
         value.phase = SavePhase.PICKING
         return SavePickerInput(value.request.details.fileName, value.request.details.mimeType)
+    }
+
+    fun launchPicker(expected: Pending, launch: (SavePickerInput) -> Unit): Boolean {
+        val input = beginPicker(expected) ?: return false
+        try {
+            launch(input)
+        } catch (_: ActivityNotFoundException) {
+            pickerResult(null, failed = true)
+        } catch (_: SecurityException) {
+            pickerResult(null, failed = true)
+        } catch (_: IllegalStateException) {
+            pickerResult(null, failed = true)
+        }
+        return pending === expected && expected.phase == SavePhase.PICKING && ledger.outstanding
     }
 
     fun pickerResult(uri: Uri?, failed: Boolean = false) {
@@ -316,6 +331,7 @@ internal fun AfirmaSavePickerNotice(ledger: SavePickerLedger) {
     if (!ledger.interrupted) return
     AccessibleConsentDialog(
         onDismissRequest = ledger::dismissInterrupted,
+        properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
         title = { Text(AnnotatedString(stringResource(R.string.document_download_title)), Modifier.fillMaxWidth()) },
         text = {
             Text(
@@ -342,31 +358,42 @@ internal fun AfirmaSavePickerNotice(ledger: SavePickerLedger) {
 internal fun NativeAfirmaSaveDialog(flow: NativeAfirmaSaveFlow, launch: (SavePickerInput) -> Unit) {
     val pending = flow.pending ?: return
     if (pending.phase == SavePhase.PICKING) return
-    val compact = compactConsentLayout()
+    val confirmArmed = rememberConsentArmed(pending.token)
     val confirm: @Composable () -> Unit = {
         when (pending.phase) {
-            SavePhase.REVIEW -> TextButton(onClick = { flow.beginPicker(pending)?.let(launch) },
-                modifier = consentActionModifier(Modifier.testTag("afirma-save-confirm"))) {
+            SavePhase.REVIEW -> TextButton(
+                onClick = { flow.launchPicker(pending, launch) },
+                enabled = confirmArmed,
+                modifier = consentActionModifier(Modifier.testTag("afirma-save-confirm")),
+            ) {
                 ConsentActionLabel(stringResource(R.string.document_download_save))
             }
-            SavePhase.FINISHED -> TextButton(onClick = { if (flow.pending === pending) flow.invalidate() },
-                modifier = consentActionModifier(Modifier.testTag("afirma-save-return"))) {
+            SavePhase.FINISHED -> TextButton(
+                onClick = { if (flow.pending === pending) flow.invalidate() },
+                modifier = consentActionModifier(Modifier.testTag("afirma-save-return")),
+            ) {
                 ConsentActionLabel(stringResource(R.string.wave19_save_return))
             }
             else -> Unit
         }
     }
     val dismiss: @Composable () -> Unit = {
-        if (pending.phase == SavePhase.REVIEW) TextButton(onClick = { flow.cancelReview(pending) },
-            modifier = consentActionModifier(Modifier.testTag("afirma-save-cancel"))) {
-            ConsentActionLabel(stringResource(R.string.cancel))
+        if (pending.phase == SavePhase.REVIEW) {
+            TextButton(
+                onClick = { flow.cancelReview(pending) },
+                modifier = consentActionModifier(Modifier.testTag("afirma-save-cancel")),
+            ) {
+                ConsentActionLabel(stringResource(R.string.cancel))
+            }
         }
     }
-    AlertDialog(
+    AccessibleConsentDialog(
         onDismissRequest = {
             if (pending.phase == SavePhase.REVIEW) flow.cancelReview(pending)
             if (pending.phase == SavePhase.FINISHED && flow.pending === pending) flow.invalidate()
         },
+        properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
+        bodyModifier = Modifier.fillMaxWidth(),
         title = {
             Text(
                 stringResource(R.string.document_download_title),
@@ -377,15 +404,14 @@ internal fun NativeAfirmaSaveDialog(flow: NativeAfirmaSaveFlow, launch: (SavePic
             FilterObscuredTouches()
             key(pending.token, pending.phase) { SaveRequestSummary(pending) }
         },
-        confirmButton = { ConsentDialogActions(compact, confirm, dismiss) },
-        dismissButton = if (compact) null else dismiss,
+        confirmButton = confirm,
+        dismissButton = dismiss,
     )
 }
 
 @Composable
 private fun SaveRequestSummary(pending: NativeAfirmaSaveFlow.Pending) {
-    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         when (pending.phase) {
             SavePhase.REVIEW -> SaveReview(pending)
             SavePhase.WORKING -> {

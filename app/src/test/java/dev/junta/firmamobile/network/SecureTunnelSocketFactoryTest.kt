@@ -24,6 +24,7 @@ import javax.net.ssl.SSLServerSocket
 import javax.net.ssl.SSLSession
 import javax.net.ssl.SSLSocket
 import javax.net.ssl.HttpsURLConnection
+import okhttp3.Dns
 import okhttp3.OkHttpClient
 import okhttp3.tls.HandshakeCertificates
 import okhttp3.tls.HeldCertificate
@@ -201,9 +202,9 @@ class SecureTunnelSocketFactoryTest {
         assertThrows(java.io.IOException::class.java) {
             socket.connect(logicalEndpoint(), 1_000)
         }
-        assertEquals(1, factory.rawSocketCreations.get())
+        assertEquals(0, factory.rawSocketCreations.get())
         assertEquals(0, raw.connectCalls.get())
-        assertTrue(raw.closed.get())
+        assertFalse(raw.closed.get())
         assertEquals(0, factory.tlsSocketCreations.get())
     }
 
@@ -316,8 +317,10 @@ class SecureTunnelSocketFactoryTest {
             socket.connect(logicalEndpoint(), 1_234)
 
             assertEquals(1, raw.connectCalls.get())
-            assertEquals(InetSocketAddress("relay.example", 443), raw.lastEndpoint.get())
-            assertEquals(1_234, raw.lastTimeout.get())
+            val relayEndpoint = raw.lastEndpoint.get() as InetSocketAddress
+            assertEquals("relay.example", relayEndpoint.hostString)
+            assertEquals(443, relayEndpoint.port)
+            assertTrue(raw.lastTimeout.get() in 1..1_234)
             assertEquals(1, tls.handshakeCalls.get())
             assertEquals(1, hostnameVerifications.get())
             assertArrayEquals(EXPECTED_CONNECT, tls.written.toByteArray())
@@ -611,6 +614,7 @@ class SecureTunnelSocketFactoryTest {
         approvedUpstreamAddresses = setOf(logicalAddress()),
         cancellation = cancellation,
         outerSocketFactory = outerSocketFactory,
+        relayDns = Dns { listOf(InetAddress.getByAddress(byteArrayOf(93, 184.toByte(), 216.toByte(), 34))) },
     ).createSocket()
 
     private fun logicalAddress(): InetAddress = InetAddress.getByName("203.0.113.40")
@@ -635,7 +639,9 @@ class SecureTunnelSocketFactoryTest {
         outerSocketFactory = object : SecureTunnelOuterSocketFactory {
             override fun createRawSocket(): Socket = object : Socket() {
                 override fun connect(endpoint: SocketAddress?, timeout: Int) {
-                    assertEquals(InetSocketAddress(relayHost, 443), endpoint)
+                    val inet = endpoint as InetSocketAddress
+                    assertEquals(relayHost, inet.hostString)
+                    assertEquals(443, inet.port)
                     super.connect(InetSocketAddress(InetAddress.getLoopbackAddress(), relayServer.port), timeout)
                 }
             }
@@ -644,6 +650,7 @@ class SecureTunnelSocketFactoryTest {
                 clientCertificates(relayCertificate).sslSocketFactory()
                     .createSocket(rawSocket, relay.host, relay.port, true) as SSLSocket
         },
+        relayDns = Dns { listOf(InetAddress.getByAddress(byteArrayOf(93, 184.toByte(), 216.toByte(), 34))) },
     )
 
     private fun relay(host: String, pins: Set<String>) = SecureTunnelRelay(host, 443, pins)
@@ -700,7 +707,9 @@ class SecureTunnelSocketFactoryTest {
         val outerFactory = object : SecureTunnelOuterSocketFactory {
             override fun createRawSocket(): Socket = object : Socket() {
                 override fun connect(endpoint: SocketAddress?, timeout: Int) {
-                    assertEquals(InetSocketAddress("relay.example", 443), endpoint)
+                    val inet = endpoint as InetSocketAddress
+                    assertEquals("relay.example", inet.hostString)
+                    assertEquals(443, inet.port)
                     super.connect(InetSocketAddress(InetAddress.getLoopbackAddress(), relay.port), timeout)
                 }
             }
@@ -717,6 +726,7 @@ class SecureTunnelSocketFactoryTest {
                 approvedUpstreamAddresses = approvedAddresses,
                 cancellation = cancellation,
                 outerSocketFactory = outerFactory,
+                relayDns = Dns { listOf(InetAddress.getByAddress(byteArrayOf(93, 184.toByte(), 216.toByte(), 34))) },
             )
         }
         val innerVerifier = HostnameVerifier { hostname, session ->
@@ -874,6 +884,8 @@ class SecureTunnelSocketFactoryTest {
 
         override fun getEnableSessionCreation(): Boolean = true
 
+        override fun getApplicationProtocol(): String = "http/1.1"
+
         override fun close() {
             closed.set(true)
         }
@@ -932,6 +944,7 @@ class SecureTunnelSocketFactoryTest {
             try {
                 (server.accept() as SSLSocket).use { outer ->
                     outer.soTimeout = 2_000
+                    outer.sslParameters = outer.sslParameters.apply { applicationProtocols = arrayOf("http/1.1") }
                     outer.startHandshake()
                     connectRequest.set(readHeader(outer.inputStream))
                     outer.outputStream.write("HTTP/1.1 200 Connection Established\r\n\r\n".encodeToByteArray())
@@ -1092,6 +1105,7 @@ class SecureTunnelSocketFactoryTest {
             try {
                 (server.accept() as SSLSocket).use { outer ->
                     outer.soTimeout = 3_000
+                    outer.sslParameters = outer.sslParameters.apply { applicationProtocols = arrayOf("http/1.1") }
                     outer.startHandshake()
                     synchronized(connectRequests) { connectRequests += readHeader(outer.inputStream) }
                     outer.outputStream.write("HTTP/1.1 200 Connection Established\r\n\r\n".encodeToByteArray())

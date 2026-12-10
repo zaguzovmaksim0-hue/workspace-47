@@ -24,9 +24,59 @@ import java.net.URI
 import java.time.Clock
 import java.time.Duration
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 import org.json.JSONObject
 
-class WebMessageBridge internal constructor(
+internal enum class EuskadiClientAuthPostSettlementStatus {
+    COMPLETED,
+    FAILED,
+    CANCELLED,
+    REJECTED,
+    EXPIRED,
+}
+
+internal class EuskadiClientAuthPostReplyChannel internal constructor(
+    val requestId: UUID,
+    private val postMessage: (String) -> Unit,
+) {
+    private val settled = AtomicBoolean(false)
+
+    fun settle(status: EuskadiClientAuthPostSettlementStatus): Boolean {
+        if (!settled.compareAndSet(false, true)) return false
+        val payload = JSONObject()
+            .put("type", "EUSKADI_CLIENT_AUTH_POST_SETTLED")
+            .put("requestId", requestId.toString())
+            .put("status", status.name)
+            .toString()
+        runCatching { postMessage(payload) }
+        return true
+    }
+}
+
+internal class EuskadiClientAuthPostSettlementSlot {
+    private val current = AtomicReference<EuskadiClientAuthPostReplyChannel?>()
+
+    fun adopt(reply: EuskadiClientAuthPostReplyChannel) {
+        current.getAndSet(reply)?.settle(EuskadiClientAuthPostSettlementStatus.CANCELLED)
+    }
+
+    fun currentReply(): EuskadiClientAuthPostReplyChannel? = current.get()
+
+    fun settleCurrent(status: EuskadiClientAuthPostSettlementStatus): Boolean =
+        current.getAndSet(null)?.settle(status) ?: false
+
+    fun settleExpected(
+        expected: EuskadiClientAuthPostReplyChannel?,
+        status: EuskadiClientAuthPostSettlementStatus,
+    ): Boolean {
+        if (expected == null) return false
+        current.compareAndSet(expected, null)
+        return expected.settle(status)
+    }
+}
+
+class WebMessageBridge @Suppress("LongParameterList") internal constructor(
     private val profileId: ProfileId,
     private val logger: SanitizedLogger,
     private val onAfirmaRequest: (AfirmaRequest) -> Unit,
@@ -37,7 +87,7 @@ class WebMessageBridge internal constructor(
         ((CertificateSelectionBridgeRequest, CertificateSelectionReplyChannel) -> Unit)? = null,
     private val onCertificateSelectionCancel: (UUID) -> Unit = {},
     private val onEuskadiClientAuthPostRequest:
-        ((EuskadiClientAuthPostBridgeRequest) -> Unit)? = null,
+        ((EuskadiClientAuthPostBridgeRequest, EuskadiClientAuthPostReplyChannel) -> Unit)? = null,
     private val onMelillaBatchRequest:
         ((MelillaBatchRequest, MelillaBatchReplyChannel) -> Unit)? = null,
     private val onMelillaBatchCancel: (UUID) -> Unit = {},
@@ -346,20 +396,28 @@ class WebMessageBridge internal constructor(
                 )
             ) {
                 is EuskadiClientAuthPostBridgeRouteResult.Accepted -> {
+                    val requestId = postResult.request.requestId
+                    val reply = EuskadiClientAuthPostReplyChannel(requestId, replyProxy::postMessage)
                     val handler = onEuskadiClientAuthPostRequest
                     if (handler == null) {
                         postResult.request.postBody.fill(0)
                         logger.recordBrowserEvent(DiagnosticEventCode.WEB_MESSAGE_REJECTED)
+                        reply.settle(EuskadiClientAuthPostSettlementStatus.REJECTED)
                     } else {
-                        runCatching { handler(postResult.request) }.onFailure {
+                        runCatching { handler(postResult.request, reply) }.onFailure {
                             postResult.request.postBody.fill(0)
                             logger.recordBrowserEvent(DiagnosticEventCode.WEB_MESSAGE_REJECTED)
+                            reply.settle(EuskadiClientAuthPostSettlementStatus.FAILED)
                         }
                     }
                     return
                 }
                 is EuskadiClientAuthPostBridgeRouteResult.Rejected -> {
                     logger.recordBrowserEvent(DiagnosticEventCode.WEB_MESSAGE_REJECTED)
+                    postResult.requestId?.let { requestId ->
+                        EuskadiClientAuthPostReplyChannel(requestId, replyProxy::postMessage)
+                            .settle(EuskadiClientAuthPostSettlementStatus.REJECTED)
+                    }
                     return
                 }
                 EuskadiClientAuthPostBridgeRouteResult.NotApplicable -> Unit

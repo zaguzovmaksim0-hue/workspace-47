@@ -5,7 +5,6 @@ import android.content.ContentResolver
 import android.content.Intent
 import android.net.Uri
 import android.provider.OpenableColumns
-import java.util.Locale
 
 internal enum class SavedDownloadAction { OPEN, SHARE }
 
@@ -17,9 +16,10 @@ internal class SavedDownloadActions private constructor(
     private val mime: String,
 ) {
     fun launch(action: SavedDownloadAction, start: (Intent) -> Unit): Boolean = try {
+        val safeMime = DownloadMimePolicy.safe(mime)
         val target = when (action) {
-            SavedDownloadAction.OPEN -> Intent(Intent.ACTION_VIEW).setDataAndType(uri, mime)
-            SavedDownloadAction.SHARE -> Intent(Intent.ACTION_SEND).setType(mime).putExtra(Intent.EXTRA_STREAM, uri)
+            SavedDownloadAction.OPEN -> Intent(Intent.ACTION_VIEW).setDataAndType(uri, safeMime)
+            SavedDownloadAction.SHARE -> Intent(Intent.ACTION_SEND).setType(safeMime).putExtra(Intent.EXTRA_STREAM, uri)
         }
         target.clipData = ClipData.newRawUri(null, uri)
         target.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
@@ -34,10 +34,8 @@ internal class SavedDownloadActions private constructor(
     }
 
     companion object {
-        private const val FALLBACK = "application/octet-stream"
-        private const val MAX_MIME_LENGTH = 127
+        private const val FALLBACK = DownloadMimePolicy.FALLBACK
         private const val MAX_DISPLAY_NAME = 512
-        private val mediaType = Regex("[a-z0-9][a-z0-9!#$&^_.+-]*/[a-z0-9][a-z0-9!#$&^_.+-]*")
 
         fun isDocumentUri(uri: Uri): Boolean =
             uri.scheme == ContentResolver.SCHEME_CONTENT && !uri.authority.isNullOrBlank() && !uri.path.isNullOrBlank()
@@ -56,13 +54,17 @@ internal class SavedDownloadActions private constructor(
 
         fun confirmed(uri: Uri, name: String?, type: String?, bytes: Long): SavedDownloadActions? {
             if (!isDocumentUri(uri) || bytes !in 0..DocumentDownloadPlan.MAX_BYTES) return null
-            val concrete = type?.takeIf { it.length <= MAX_MIME_LENGTH && it.none(Char::isISOControl) }
-                ?.trim()?.lowercase(Locale.ROOT)?.takeIf { mediaType.matches(it) && it != FALLBACK }
+            val normalized = DownloadMimePolicy.parse(type)
             // A provider display name is a label, not a suggested path to rewrite.
             val displayName = name?.takeIf {
                 it.isNotBlank() && it.length <= MAX_DISPLAY_NAME && it.none(::unsafeLabel)
             }
-            return SavedDownloadActions(uri, displayName, bytes, concrete ?: viewerHint(displayName))
+            val resolvedMime = when {
+                normalized != null && DownloadMimePolicy.isActive(normalized) -> FALLBACK
+                normalized != null && normalized != FALLBACK -> normalized
+                else -> viewerHint(displayName)
+            }
+            return SavedDownloadActions(uri, displayName, bytes, resolvedMime)
         }
 
         // PDF receipts are the only inferred viewer type. The provider label is never a path,

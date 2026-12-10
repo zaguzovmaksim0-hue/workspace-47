@@ -77,7 +77,7 @@ class NativeSha384OidTest {
             assertEquals(
                 "${digestCase.enumName} digest with generic RSA",
                 expected,
-                NativePdfSignerAlgorithms.fromOids(digestCase.digestOid, genericRsaOid)
+                NativePdfSignerAlgorithms.fromOids(digestCase.digestOid, genericRsaOid, allowSha1 = true)
             )
 
             for (signatureCase in supportedAlgorithms) {
@@ -85,7 +85,8 @@ class NativeSha384OidTest {
                     "${digestCase.enumName} digest / ${signatureCase.enumName} signature"
                 val actual = NativePdfSignerAlgorithms.fromOids(
                     digestCase.digestOid,
-                    signatureCase.combinedSignatureOid
+                    signatureCase.combinedSignatureOid,
+                    allowSha1 = true,
                 )
 
                 if (digestCase.enumName == signatureCase.enumName) {

@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/netip"
 	"sort"
+	"time"
 )
 
 const (
@@ -82,36 +83,61 @@ func (d *fixedUpstreamDialer) DialContext(ctx context.Context) (net.Conn, netip.
 			return nil, netip.Addr{}, errUpstreamAddress
 		}
 		if _, exists := seen[address]; exists {
-			return nil, netip.Addr{}, errUpstreamAddress
+			continue
 		}
 		seen[address] = struct{}{}
 		normalized = append(normalized, address)
 	}
+	if len(normalized) == 0 {
+		return nil, netip.Addr{}, errUpstreamAddress
+	}
 	sort.Slice(normalized, func(i, j int) bool { return normalized[i].Compare(normalized[j]) < 0 })
-	chosen := normalized[0]
 
-	conn, err := d.dialer.DialContext(ctx, "tcp", net.JoinHostPort(chosen.String(), "443"))
-	if err != nil {
-		if !nilInterface(conn) {
+	for i, chosen := range normalized {
+		if err := ctx.Err(); err != nil {
+			return nil, netip.Addr{}, err
+		}
+		attemptCtx, cancelAttempt := dialAttemptContext(ctx, len(normalized)-i)
+		conn, err := d.dialer.DialContext(attemptCtx, "tcp", net.JoinHostPort(chosen.String(), "443"))
+		cancelAttempt()
+		if err != nil {
+			if !nilInterface(conn) {
+				_ = conn.Close()
+			}
+			if ctxErr := ctx.Err(); ctxErr != nil {
+				return nil, netip.Addr{}, ctxErr
+			}
+			continue
+		}
+		if nilInterface(conn) {
+			continue
+		}
+		if err := ctx.Err(); err != nil {
 			_ = conn.Close()
+			return nil, netip.Addr{}, err
 		}
-		if ctxErr := ctx.Err(); ctxErr != nil {
-			return nil, netip.Addr{}, ctxErr
+		if !matchesChosenPeer(conn.RemoteAddr(), chosen) {
+			_ = conn.Close()
+			return nil, netip.Addr{}, errUpstreamPeer
 		}
-		return nil, netip.Addr{}, errUpstreamDial
+		return conn, chosen, nil
 	}
-	if nilInterface(conn) {
-		return nil, netip.Addr{}, errUpstreamDial
+	return nil, netip.Addr{}, errUpstreamDial
+}
+
+func dialAttemptContext(ctx context.Context, remainingAttempts int) (context.Context, context.CancelFunc) {
+	if remainingAttempts <= 1 {
+		return ctx, func() {}
 	}
-	if err := ctx.Err(); err != nil {
-		_ = conn.Close()
-		return nil, netip.Addr{}, err
+	deadline, hasDeadline := ctx.Deadline()
+	if !hasDeadline {
+		return ctx, func() {}
 	}
-	if !matchesChosenPeer(conn.RemoteAddr(), chosen) {
-		_ = conn.Close()
-		return nil, netip.Addr{}, errUpstreamPeer
+	remaining := time.Until(deadline)
+	if remaining <= 0 {
+		return ctx, func() {}
 	}
-	return conn, chosen, nil
+	return context.WithTimeout(ctx, remaining/time.Duration(remainingAttempts))
 }
 
 func matchesChosenPeer(remote net.Addr, chosen netip.Addr) bool {

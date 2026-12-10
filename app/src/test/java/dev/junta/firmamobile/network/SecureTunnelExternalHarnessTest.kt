@@ -20,6 +20,7 @@ import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 import javax.net.ssl.HttpsURLConnection
 import javax.net.ssl.SSLSocket
+import okhttp3.Dns
 import okhttp3.OkHttpClient
 import okhttp3.tls.HandshakeCertificates
 import org.junit.Assert.assertEquals
@@ -196,6 +197,7 @@ class SecureTunnelExternalHarnessTest {
                 approvedUpstreamAddresses = approved,
                 cancellation = cancellation,
                 outerSocketFactory = outerFactory,
+                relayDns = Dns { listOf(InetAddress.getByAddress(byteArrayOf(93, 184.toByte(), 216.toByte(), 34))) },
             )
         }
         val executor = OkHttpProfileHttpExecutor(socketProvider) {

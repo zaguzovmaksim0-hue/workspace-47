@@ -19,7 +19,9 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -525,8 +527,11 @@ func (listener *countingListener) Accept() (net.Conn, error) {
 	if listener.closed.Load() {
 		return nil, net.ErrClosed
 	}
-	listener.accepts.Add(1)
-	return &blockingConn{}, nil
+	n := listener.accepts.Add(1)
+	return &blockingConn{remote: &net.TCPAddr{
+		IP:   net.IPv4(198, 51, byte((n-1)/250+1), byte((n-1)%250+1)),
+		Port: 10000 + int(n),
+	}}, nil
 }
 func (listener *countingListener) Close() error   { listener.closed.Store(true); return nil }
 func (listener *countingListener) Addr() net.Addr { return &net.TCPAddr{} }
@@ -551,13 +556,21 @@ func (server *blockingConnectionServer) ServeConnWithRelease(ctx context.Context
 	return ctx.Err()
 }
 
-type blockingConn struct{}
+type blockingConn struct {
+	remote net.Addr
+	closed atomic.Bool
+}
 
 func (*blockingConn) Read([]byte) (int, error)         { return 0, io.EOF }
 func (*blockingConn) Write(p []byte) (int, error)      { return len(p), nil }
-func (*blockingConn) Close() error                     { return nil }
+func (c *blockingConn) Close() error                   { c.closed.Store(true); return nil }
 func (*blockingConn) LocalAddr() net.Addr              { return &net.TCPAddr{} }
-func (*blockingConn) RemoteAddr() net.Addr             { return &net.TCPAddr{} }
+func (c *blockingConn) RemoteAddr() net.Addr {
+	if c.remote != nil {
+		return c.remote
+	}
+	return &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 12345}
+}
 func (*blockingConn) SetDeadline(time.Time) error      { return nil }
 func (*blockingConn) SetReadDeadline(time.Time) error  { return nil }
 func (*blockingConn) SetWriteDeadline(time.Time) error { return nil }
@@ -693,5 +706,218 @@ func TestServeReleasesActiveSlotsButBoundsAuditWorkers(t *testing.T) {
 		}
 	case <-time.After(time.Second):
 		t.Fatal("serve() did not join audit workers")
+	}
+}
+
+type scriptedAcceptResult struct {
+	conn net.Conn
+	err  error
+}
+
+type scriptedListener struct {
+	mu      sync.Mutex
+	results []scriptedAcceptResult
+	closed  atomic.Bool
+	notify  chan struct{}
+}
+
+func (l *scriptedListener) Accept() (net.Conn, error) {
+	for {
+		if l.closed.Load() {
+			return nil, net.ErrClosed
+		}
+		l.mu.Lock()
+		if len(l.results) > 0 {
+			next := l.results[0]
+			l.results = l.results[1:]
+			l.mu.Unlock()
+			return next.conn, next.err
+		}
+		ch := l.notify
+		l.mu.Unlock()
+		if ch == nil {
+			time.Sleep(time.Millisecond)
+			continue
+		}
+		<-ch
+	}
+}
+
+func (l *scriptedListener) Close() error {
+	if l.closed.CompareAndSwap(false, true) && l.notify != nil {
+		close(l.notify)
+	}
+	return nil
+}
+
+func (l *scriptedListener) Addr() net.Addr { return &net.TCPAddr{} }
+
+func TestServeEnforcesPreAuthPerPeerCap(t *testing.T) {
+	samePeer := &net.TCPAddr{IP: net.IPv4(203, 0, 113, 9), Port: 40001}
+	otherPeer := &net.TCPAddr{IP: net.IPv4(203, 0, 113, 10), Port: 40002}
+	conns := make([]*blockingConn, 0, 7)
+	results := make([]scriptedAcceptResult, 0, 7)
+	for i := 0; i < 6; i++ {
+		c := &blockingConn{remote: samePeer}
+		conns = append(conns, c)
+		results = append(results, scriptedAcceptResult{conn: c})
+	}
+	otherConn := &blockingConn{remote: otherPeer}
+	conns = append(conns, otherConn)
+	results = append(results, scriptedAcceptResult{conn: otherConn})
+
+	listener := &scriptedListener{results: results, notify: make(chan struct{})}
+	server := &blockingConnectionServer{}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- serve(ctx, listener, server, defaultMaxSessionDuration) }()
+
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) && server.active.Load() < int32(defaultMaxPerPeer+1) {
+		time.Sleep(time.Millisecond)
+	}
+	if got := server.active.Load(); got != int32(defaultMaxPerPeer+1) {
+		t.Fatalf("active connections = %d, want %d (4 from same peer + 1 from other)", got, defaultMaxPerPeer+1)
+	}
+	if !conns[4].closed.Load() || !conns[5].closed.Load() {
+		t.Fatal("excess pre-auth connections from same peer were not closed immediately")
+	}
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatalf("serve() error = %v", err)
+	}
+}
+
+func TestNextAcceptBackoffGrowthAndCap(t *testing.T) {
+	cases := []struct {
+		current time.Duration
+		want    time.Duration
+	}{
+		{current: 0, want: minAcceptBackoff},
+		{current: -time.Millisecond, want: minAcceptBackoff},
+		{current: 5 * time.Millisecond, want: 10 * time.Millisecond},
+		{current: 10 * time.Millisecond, want: 20 * time.Millisecond},
+		{current: 80 * time.Millisecond, want: 160 * time.Millisecond},
+		{current: 160 * time.Millisecond, want: 320 * time.Millisecond},
+		{current: 320 * time.Millisecond, want: 640 * time.Millisecond},
+		{current: 640 * time.Millisecond, want: maxAcceptBackoff},
+		{current: maxAcceptBackoff, want: maxAcceptBackoff},
+		{current: maxAcceptBackoff * 2, want: maxAcceptBackoff},
+	}
+	for _, tc := range cases {
+		if got := nextAcceptBackoff(tc.current); got != tc.want {
+			t.Fatalf("nextAcceptBackoff(%v) = %v, want %v", tc.current, got, tc.want)
+		}
+	}
+}
+
+func TestServeRetriesTransientAcceptErrorsWithBackoff(t *testing.T) {
+	goodConn1 := &blockingConn{remote: &net.TCPAddr{IP: net.IPv4(203, 0, 113, 20), Port: 50001}}
+	goodConn2 := &blockingConn{remote: &net.TCPAddr{IP: net.IPv4(203, 0, 113, 21), Port: 50002}}
+	listener := &scriptedListener{
+		results: []scriptedAcceptResult{
+			{err: syscall.ECONNABORTED},
+			{err: syscall.EMFILE},
+			{err: syscall.ENOBUFS},
+			{conn: goodConn1},
+			{err: syscall.ECONNRESET},
+			{conn: goodConn2},
+		},
+		notify: make(chan struct{}),
+	}
+	var backoffMu sync.Mutex
+	var recordedBackoffs []time.Duration
+	waitHook := func(_ context.Context, delay time.Duration) bool {
+		backoffMu.Lock()
+		recordedBackoffs = append(recordedBackoffs, delay)
+		backoffMu.Unlock()
+		return true
+	}
+	var accepted atomic.Int32
+	ready := make(chan struct{})
+	server := serveConnectionFunc(func(ctx context.Context, conn net.Conn) error {
+		defer conn.Close()
+		if accepted.Add(1) == 2 {
+			close(ready)
+		}
+		<-ctx.Done()
+		return ctx.Err()
+	})
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		done <- serveWithBackoffWait(ctx, listener, server, defaultMaxSessionDuration, defaultMaxPerPeer, waitHook)
+	}()
+
+	select {
+	case <-ready:
+	case <-time.After(2 * time.Second):
+		t.Fatal("serve() did not recover from transient Accept errors")
+	}
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatalf("serve() error = %v", err)
+	}
+	wantBackoffs := []time.Duration{
+		minAcceptBackoff,
+		2 * minAcceptBackoff,
+		4 * minAcceptBackoff,
+		minAcceptBackoff,
+	}
+	backoffMu.Lock()
+	defer backoffMu.Unlock()
+	if len(recordedBackoffs) != len(wantBackoffs) {
+		t.Fatalf("recorded backoffs = %v, want %v", recordedBackoffs, wantBackoffs)
+	}
+	for i := range wantBackoffs {
+		if recordedBackoffs[i] != wantBackoffs[i] {
+			t.Fatalf("backoff[%d] = %v, want %v (all=%v)", i, recordedBackoffs[i], wantBackoffs[i], recordedBackoffs)
+		}
+	}
+}
+
+func TestServeCancelsDuringPendingAcceptBackoff(t *testing.T) {
+	listener := &scriptedListener{
+		results: []scriptedAcceptResult{
+			{err: syscall.EMFILE},
+			{err: errors.New("must not be reached after cancel")},
+		},
+		notify: make(chan struct{}),
+	}
+	enteredWait := make(chan time.Duration, 1)
+	waitHook := func(ctx context.Context, delay time.Duration) bool {
+		enteredWait <- delay
+		<-ctx.Done()
+		return false
+	}
+	server := serveConnectionFunc(func(ctx context.Context, conn net.Conn) error {
+		defer conn.Close()
+		return nil
+	})
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		done <- serveWithBackoffWait(ctx, listener, server, defaultMaxSessionDuration, defaultMaxPerPeer, waitHook)
+	}()
+
+	select {
+	case gotDelay := <-enteredWait:
+		if gotDelay != minAcceptBackoff {
+			t.Fatalf("first backoff = %v, want %v", gotDelay, minAcceptBackoff)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("serve() did not enter backoff wait")
+	}
+	cancel()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("serve() error on cancel during backoff = %v, want nil", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("serve() did not exit promptly when cancelled during backoff")
 	}
 }

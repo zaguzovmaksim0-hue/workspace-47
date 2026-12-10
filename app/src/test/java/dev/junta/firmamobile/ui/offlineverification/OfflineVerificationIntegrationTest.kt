@@ -148,7 +148,7 @@ class OfflineVerificationIntegrationTest {
             val primary = CountingOriginal(pdf, fault)
             val original = CountingOriginal(byteArrayOf(1))
             assertEquals(OfflineVerificationCompletion(outcome),
-                OfflineVerificationWorker.verify(primary, original, OfflineCmsVerifier::verify))
+                OfflineVerificationWorker.verify(primary, original, verifyCms = OfflineCmsVerifier::verify))
             original.assertUntouched()
             for (bytes in listOf(xml, cms)) {
                 val failing = CountingOriginal(byteArrayOf(1), fault)
@@ -173,7 +173,7 @@ class OfflineVerificationIntegrationTest {
         val primary = CountingOriginal(pdf, SourceFault.CANCEL_READ)
         val untouched = CountingOriginal(byteArrayOf(1))
         try {
-            OfflineVerificationWorker.verify(primary, untouched, OfflineCmsVerifier::verify)
+            OfflineVerificationWorker.verify(primary, untouched, verifyCms = OfflineCmsVerifier::verify)
             fail("Primary cancellation must propagate")
         } catch (_: CancellationException) {
             primary.assertConsumed()
@@ -244,7 +244,11 @@ class OfflineVerificationIntegrationTest {
     }
 
     private suspend fun verify(bytes: ByteArray, original: OfflineDocumentSource?): OfflineVerificationCompletion =
-        OfflineVerificationWorker.verify(SyntheticOfflineDocument(bytes), original, OfflineCmsVerifier::verify)
+        OfflineVerificationWorker.verify(
+            SyntheticOfflineDocument(bytes),
+            original,
+            verifyCms = OfflineCmsVerifier::verify,
+        )
 
     private fun choose(owner: OfflineVerificationController, kind: OfflineInputKind, bytes: ByteArray) {
         owner.completeSelection(owner.beginSelection(kind)!!, SyntheticOfflineDocument(bytes))

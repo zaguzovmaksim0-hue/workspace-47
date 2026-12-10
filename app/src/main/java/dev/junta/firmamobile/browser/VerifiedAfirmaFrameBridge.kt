@@ -59,8 +59,18 @@ private class AfirmaFrameAttachment(
     private fun receive(
         owner: WebView, message: WebMessageCompat, origin: Uri, isMainFrame: Boolean, reply: JavaScriptReplyProxy,
     ) {
-        if (!ownsWebView(owner) || message.type != WebMessageCompat.TYPE_STRING) return
-        val request = message.data?.let(VerifiedAfirmaFrameSource::parseMessage) ?: return
+        val raw = if (ownsWebView(owner) && message.type == WebMessageCompat.TYPE_STRING) {
+            message.data
+        } else {
+            null
+        } ?: return
+        val request = VerifiedAfirmaFrameSource.parseMessage(raw)
+        if (request == null) {
+            VerifiedAfirmaFrameSource.extractRequestId(raw)?.let { requestId ->
+                runCatching { reply.postMessage("$requestId:rejected") }
+            }
+            return
+        }
         val document = AfirmaFrameDocument(owner.url.orEmpty(), currentEpoch(), request.documentId)
         val acknowledge: (Boolean) -> Unit = { accepted ->
             if (request.requestId.isNotEmpty()) {

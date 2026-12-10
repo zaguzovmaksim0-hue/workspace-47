@@ -5,6 +5,7 @@ import dev.junta.firmamobile.security.MonotonicSecurityTime
 import java.security.MessageDigest
 import java.time.Duration
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -80,10 +81,21 @@ internal class ExternalAfirmaRetrieval(
             if (current === pending) fail(pending, AfirmaRetrievalProblem.CANCELLED)
             return false
         }
-        val job = scope.launch(start = CoroutineStart.LAZY) { resolve(pending) }
+        val entered = AtomicBoolean(false)
+        val job = scope.launch(start = CoroutineStart.LAZY) {
+            entered.set(true)
+            resolve(pending)
+        }
         pending.job = job
-        if (!job.start()) fail(pending, AfirmaRetrievalProblem.CANCELLED)
-        return true
+        job.invokeOnCompletion {
+            if (!entered.get()) scope.launchAfirmaCleanup {
+                if (current === pending) fail(pending, AfirmaRetrievalProblem.CANCELLED)
+                else pending.request.close()
+            }
+        }
+        val started = job.start()
+        if (!started) fail(pending, AfirmaRetrievalProblem.CANCELLED)
+        return started
     }
 
     private suspend fun resolve(pending: Pending) {

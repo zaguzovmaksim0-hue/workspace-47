@@ -137,6 +137,7 @@
     <string name="catalog_favorite_saved">Gordeta</string>
     <string name="catalog_open">Ireki</string>
     <string name="catalog_open_failed">Ez da gune hau irekitzeko aplikaziorik aurkitu.</string>
+    <string name="catalog_preferences_save_failed">Ezin izan dira aldaketak gorde.</string>
     <string name="catalog_choose_region">Hautatu zure eskualdea</string>
     <string name="catalog_section_favorites">Gogokoak</string>
     <string name="catalog_section_recent">Azkenak</string>

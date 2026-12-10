@@ -2,6 +2,7 @@ package dev.junta.firmamobile.browser.download
 
 import dev.junta.firmamobile.certificate.CertificateSession
 import dev.junta.firmamobile.certificate.CertificateSummary
+import dev.junta.firmamobile.network.BoundedPublicDns
 import java.net.URI
 import dev.junta.firmamobile.certificate.UnlockedIdentity
 import java.net.InetAddress
@@ -338,7 +339,7 @@ class DocumentDownloadTransportTest {
                     result.getOrNull()?.close()
                     assertTrue(result.isFailure)
                 }
-                assertTrue(f.dispatcher.executorService.awaitTermination(10, TimeUnit.SECONDS))
+                assertTrue(awaitDownloadLaneIdle(10_000L))
                 assertEquals(1, f.server.requestCount)
                 assertTrue(f.directory.listFiles().orEmpty().isEmpty())
             } finally {
@@ -465,9 +466,9 @@ class DocumentDownloadTransportTest {
                 task.cancelAndJoin()
             }
         }
-        // fetch shuts down this executor; termination also joins the response callback,
-        // including any cleanup it performs after the coroutine has been cancelled.
-        assertTrue("Response callback did not finish", f.dispatcher.executorService.awaitTermination(10, TimeUnit.SECONDS))
+        // Wait until the shared bounded download lane releases its admission permit,
+        // which happens in finally after the response callback finishes cleanup.
+        assertTrue("Response callback did not finish", awaitDownloadLaneIdle(10_000L))
         assertFalse(partial.exists())
         assertTrue(f.directory.listFiles().orEmpty().isEmpty())
         assertEquals(1, f.server.requestCount)
@@ -538,6 +539,15 @@ class DocumentDownloadTransportTest {
         server.start(InetAddress.getByName("127.0.0.1"), 0)
         val fixture = Fixture(server, trusted)
         try { block(fixture) } finally { server.close(); fixture.directory.deleteRecursively() }
+    }
+
+    private fun awaitDownloadLaneIdle(timeoutMillis: Long): Boolean {
+        val deadlineNanos = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMillis)
+        while (BoundedPublicDns.DOCUMENT_DOWNLOAD_LANE.availablePermitsForTest() < 12) {
+            if (System.nanoTime() >= deadlineNanos) return false
+            Thread.sleep(10)
+        }
+        return true
     }
 
     private fun fixture(block: (Fixture) -> Unit) {

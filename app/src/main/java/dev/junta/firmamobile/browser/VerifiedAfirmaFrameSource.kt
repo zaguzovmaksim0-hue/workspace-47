@@ -13,6 +13,7 @@ internal data class AfirmaFrameDocument(
 internal data class AfirmaFrameMessage(val documentId: String, val uri: String, val requestId: String = "")
 
 /** Browser-supplied frame metadata is authority; a URI or an iframe's parent is not. */
+@Suppress("TooManyFunctions")
 internal object VerifiedAfirmaFrameSource {
     private val documentIdPattern = Regex("[0-9a-f]{32}")
     private const val DOCUMENT_ID_CHARS = 32
@@ -26,6 +27,15 @@ internal object VerifiedAfirmaFrameSource {
         if (!hasMessagePrefix(raw)) return null
         val documentId = raw.substring(0, DOCUMENT_ID_CHARS)
         return if (documentIdPattern.matches(documentId)) readEnvelope(raw, documentId) else null
+    }
+
+    fun extractRequestId(raw: String): String? {
+        val separatorIndex = MESSAGE_PREFIX_CHARS + REQUEST_ID_CHARS
+        if (raw.length <= separatorIndex || raw[DOCUMENT_ID_CHARS] != '\n' || raw[separatorIndex] != '\n') {
+            return null
+        }
+        val requestId = raw.substring(MESSAGE_PREFIX_CHARS, separatorIndex)
+        return requestId.takeIf(requestIdPattern::matches)
     }
 
     private fun readEnvelope(raw: String, documentId: String): AfirmaFrameMessage? {
