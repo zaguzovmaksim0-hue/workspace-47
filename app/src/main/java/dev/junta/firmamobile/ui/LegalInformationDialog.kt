@@ -23,6 +23,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -67,7 +68,7 @@ internal fun LegalInformationDialog(
     val privacyTitle = stringResource(R.string.legal_privacy)
     val aboutTitle = stringResource(R.string.legal_about)
     val licenseListState = rememberLazyListState()
-    var section by remember { mutableStateOf("menu") }
+    var section by rememberSaveable { mutableStateOf("menu") }
     var document by remember { mutableStateOf<LegalDocument?>(null) }
     val back: () -> Unit = {
         when {

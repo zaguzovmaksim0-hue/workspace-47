@@ -46,6 +46,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
@@ -110,7 +111,7 @@ fun AppRoot(
 ) {
     val onLeave by rememberUpdatedState(onLeaveCertificateSurface)
     DisposableEffect(Unit) { onDispose { onLeave() } }
-    var legalInformationVisible by remember { mutableStateOf(false) }
+    var legalInformationVisible by rememberSaveable { mutableStateOf(false) }
     if (legalInformationVisible) LegalInformationDialog(onDismiss = { legalInformationVisible = false })
     val snapshot = rememberCertificateForegroundClock(state.currentSummary())
     val options = CertificateOptions(onLock = onLock, onSelectCertificate = onSelectCertificate, onForget = onForget)
@@ -178,70 +179,80 @@ private fun BrowseWithoutCertificate(onContinue: () -> Unit) {
     )
 }
 
+private const val HOME_HEADER_NARROW_WIDTH_DP = 360
+private const val HOME_HEADER_LARGE_FONT_SCALE = 1.5f
+
 /** Lowercase wordmark, the disclosure under it and the device status LED. */
 @Suppress("FunctionNaming") // Compose UI naming convention.
-@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 private fun HomeHeader(state: CertificateUiState, snapshot: CertificateClockSnapshot) {
     val appName = stringResource(R.string.app_name)
-    val locale = currentLocale()
     val (statusRes, led) = homeStatus(state)
+    val compact = LocalConfiguration.current.screenWidthDp <= HOME_HEADER_NARROW_WIDTH_DP ||
+        LocalConfiguration.current.fontScale >= HOME_HEADER_LARGE_FONT_SCALE
+    val status: @Composable (Modifier) -> Unit = { modifier ->
+        Row(
+            modifier = modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            FirmaLed(led)
+            Spacer(modifier = Modifier.width(9.dp))
+            Text(
+                text = AnnotatedString(stringResource(statusRes)),
+                color = JuntaMutedInk, style = MaterialTheme.typography.bodyLarge, fontSize = 14.5.sp,
+                maxLines = if (compact) Int.MAX_VALUE else 1,
+            )
+        }
+    }
     Column(modifier = Modifier.fillMaxWidth()) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(modifier = Modifier.weight(1f)) {
-                Box(
-                    modifier = Modifier
-                        .testTag("jfm-brand-title")
-                        .clearAndSetSemantics {
-                            testTagsAsResourceId = true
-                            text = AnnotatedString(appName)
-                            heading()
-                        },
-                ) {
-                    Text(
-                        text = appName.lowercase(locale),
-                        color = JuntaInk,
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontSize = 21.sp,
-                        letterSpacing = (-0.4).sp,
-                    )
-                }
-                Text(
-                    text = stringResource(R.string.unofficial_disclosure),
-                    color = JuntaMutedInk,
-                    style = MaterialTheme.typography.bodySmall,
-                    fontSize = 12.sp,
-                )
-            }
-            Spacer(modifier = Modifier.width(12.dp))
-            Row(
-                modifier = Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                FirmaLed(led)
-                Spacer(modifier = Modifier.width(9.dp))
-                Text(
-                    text = stringResource(statusRes),
-                    color = JuntaMutedInk,
-                    style = MaterialTheme.typography.bodyLarge,
-                    fontSize = 14.5.sp,
-                    maxLines = 1,
-                )
+        if (compact) {
+            HomeBrand(appName, Modifier.fillMaxWidth())
+            Spacer(modifier = Modifier.height(8.dp))
+            status(Modifier.fillMaxWidth())
+        } else {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                HomeBrand(appName, Modifier.weight(1f))
+                Spacer(modifier = Modifier.width(12.dp))
+                status(Modifier)
             }
         }
         state.currentSummary()?.let { summary ->
-            val status = snapshot.validity(summary).status
-            if (state !is CertificateUiState.Unlocked || status != CertificateValidityStatus.VALID) {
-                CertificateValidityLabel(status, Modifier.align(Alignment.End))
+            val validity = snapshot.validity(summary).status
+            if (state !is CertificateUiState.Unlocked || validity != CertificateValidityStatus.VALID) {
+                CertificateValidityLabel(validity, Modifier.align(Alignment.End))
             }
         }
+    }
+}
+
+@OptIn(ExperimentalComposeUiApi::class)
+@Composable
+private fun HomeBrand(appName: String, modifier: Modifier) {
+    Column(modifier = modifier) {
+        Box(Modifier.testTag("jfm-brand-title").clearAndSetSemantics {
+            testTagsAsResourceId = true
+            text = AnnotatedString(appName)
+            heading()
+        }) {
+            Text(
+                text = AnnotatedString(appName.lowercase(currentLocale())),
+                modifier = Modifier.testTag("jfm-brand-rendered"),
+                color = JuntaInk,
+                style = MaterialTheme.typography.headlineSmall,
+                fontSize = 21.sp, letterSpacing = (-0.4).sp,
+            )
+        }
+        Text(
+            text = AnnotatedString(stringResource(R.string.unofficial_disclosure)),
+            color = JuntaMutedInk, style = MaterialTheme.typography.bodySmall, fontSize = 12.sp,
+        )
     }
 }
 
 @Composable
 private fun CertificateValidityLabel(status: CertificateValidityStatus, modifier: Modifier = Modifier) {
     Text(
-        text = stringResource(status.labelRes()),
+        text = AnnotatedString(stringResource(status.labelRes())),
         color = if (status == CertificateValidityStatus.EXPIRED) {
             MaterialTheme.colorScheme.error
         } else {

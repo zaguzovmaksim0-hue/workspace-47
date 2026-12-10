@@ -1,12 +1,17 @@
 package dev.junta.firmamobile.ui
 
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import androidx.annotation.StringRes
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.produceState
-import androidx.compose.runtime.ProduceStateScope
 import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
@@ -18,37 +23,77 @@ import java.time.Duration
 import java.time.Instant
 import java.time.ZoneId
 import java.time.temporal.ChronoUnit
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.withTimeoutOrNull
 
 internal data class CertificateClockSnapshot(val now: Instant, val zone: ZoneId) {
     fun validity(summary: CertificateSummary): CertificateValidityPresentation =
         CertificateValidityPresentation.evaluate(summary.validFrom, summary.validUntil, now, zone)
 }
 
+/** A subscription returns its cleanup; events carry no wall-clock value. */
+internal fun interface CertificateClockEvents {
+    fun subscribe(onChange: () -> Unit): () -> Unit
+}
+
 /** The home screen owns one clock; sample the current zone again on each foreground tick. */
 @Composable
-internal fun rememberCertificateForegroundClock(summary: CertificateSummary?): CertificateClockSnapshot {
-    if (summary == null) return sampleCertificateClock()
+internal fun rememberCertificateForegroundClock(
+    summary: CertificateSummary?,
+    sample: () -> CertificateClockSnapshot = ::sampleCertificateClock,
+    events: CertificateClockEvents? = null,
+): CertificateClockSnapshot {
+    if (summary == null) return sample()
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    return key(summary) {
-        val initial = remember { sampleCertificateClock() }
-        val snapshot by produceState(initial, lifecycle) {
-            lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-                refreshCertificateClock(summary)
-            }
+    val context = LocalContext.current.applicationContext
+    val source = remember(context, events) { events ?: androidCertificateClockEvents(context) }
+    return key(summary, lifecycle, sample, source) {
+        val initial = remember { sample() }
+        val snapshot by produceState(initial) {
+            observeCertificateClock(lifecycle, summary, sample, source) { value = it }
         }
         snapshot
     }
 }
 
-private suspend fun ProduceStateScope<CertificateClockSnapshot>.refreshCertificateClock(summary: CertificateSummary) {
-    // Use the lifecycle child coroutine's context, not the outer ProduceStateScope's job.
-    while (kotlin.coroutines.coroutineContext.isActive) {
-        val sample = sampleCertificateClock()
-        value = sample
-        delay(nextCertificateRefreshMillis(sample, summary))
+internal suspend fun observeCertificateClock(
+    lifecycle: Lifecycle,
+    summary: CertificateSummary,
+    sample: () -> CertificateClockSnapshot,
+    events: CertificateClockEvents,
+    publish: (CertificateClockSnapshot) -> Unit,
+) = lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+    val changes = Channel<Unit>(Channel.CONFLATED)
+    val unsubscribe = events.subscribe { changes.trySend(Unit) }
+    try {
+        // Every event interrupts the old deadline; sample only after the receiver is registered.
+        while (currentCoroutineContext().isActive) {
+            val snapshot = sample()
+            publish(snapshot)
+            withTimeoutOrNull(nextCertificateRefreshMillis(snapshot, summary)) { changes.receive() }
+        }
+    } finally {
+        changes.close()
+        unsubscribe()
     }
+}
+
+private fun androidCertificateClockEvents(context: Context) = CertificateClockEvents { onChange ->
+    val receiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            onChange()
+        }
+    }
+    val filter = IntentFilter().apply {
+        addAction(Intent.ACTION_TIME_CHANGED)
+        addAction(Intent.ACTION_DATE_CHANGED)
+        addAction(Intent.ACTION_TIMEZONE_CHANGED)
+    }
+    ContextCompat.registerReceiver(context, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+    val unsubscribe: () -> Unit = { context.unregisterReceiver(receiver) }
+    unsubscribe
 }
 
 private fun sampleCertificateClock() = CertificateClockSnapshot(Instant.now(), ZoneId.systemDefault())

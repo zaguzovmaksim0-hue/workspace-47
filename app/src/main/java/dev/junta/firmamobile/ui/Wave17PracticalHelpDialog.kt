@@ -1,5 +1,6 @@
 package dev.junta.firmamobile.ui
 
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -9,7 +10,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -17,11 +17,14 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -39,7 +42,6 @@ import dev.junta.firmamobile.ui.theme.JuntaInk
 import dev.junta.firmamobile.ui.theme.JuntaMutedInk
 import dev.junta.firmamobile.ui.theme.JuntaPaper
 import kotlin.math.roundToInt
-import kotlinx.coroutines.launch
 
 private data class HelpTopic(val id: String, val title: Int, val body: Int, val action: Int)
 
@@ -64,8 +66,18 @@ private val practicalHelpTopics = listOf(
 
 @Composable
 internal fun Wave17PracticalHelpLink() {
-    var visible by remember { mutableStateOf(false) }
-    if (visible) Wave17PracticalHelpDialog(onDismiss = { visible = false })
+    var visible by rememberSaveable { mutableStateOf(false) }
+    var selectedTopic by rememberSaveable { mutableStateOf<String?>(null) }
+    if (visible) {
+        Wave17PracticalHelpDialog(
+            selectedTopic = selectedTopic,
+            onSelect = { selectedTopic = it },
+            onDismiss = {
+                visible = false
+                selectedTopic = null
+            },
+        )
+    }
     TextButton(
         onClick = { visible = true },
         contentPadding = PaddingValues(0.dp),
@@ -77,11 +89,19 @@ internal fun Wave17PracticalHelpLink() {
 
 /** Purely local help: topic selection only changes the scroll position. */
 @Composable
-internal fun Wave17PracticalHelpDialog(onDismiss: () -> Unit) {
+internal fun Wave17PracticalHelpDialog(
+    selectedTopic: String?,
+    onSelect: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(modifier = Modifier.fillMaxSize().testTag("wave17-practical-help-dialog"), color = JuntaPaper) {
             Column(Modifier.safeDrawingPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
-                PracticalHelpContent(Modifier.weight(1f).widthIn(max = 640.dp).fillMaxWidth())
+                PracticalHelpContent(
+                    Modifier.weight(1f).widthIn(max = 640.dp).fillMaxWidth(),
+                    selectedTopic,
+                    onSelect,
+                )
                 HorizontalDivider(color = JuntaHairline)
                 TextButton(
                     onClick = onDismiss,
@@ -96,10 +116,15 @@ internal fun Wave17PracticalHelpDialog(onDismiss: () -> Unit) {
 }
 
 @Composable
-private fun PracticalHelpContent(modifier: Modifier) {
-    val scroll = rememberScrollState()
-    val scope = rememberCoroutineScope()
-    val offsets = remember { mutableMapOf<String, Int>() }
+private fun PracticalHelpContent(modifier: Modifier, selectedTopic: String?, onSelect: (String) -> Unit) {
+    // Pixels belong to the current layout, not the saved Activity state.
+    val scroll = remember { ScrollState(0) }
+    val offsets = remember { mutableStateMapOf<String, Int>() }
+    var jumpRequest by remember { mutableIntStateOf(0) }
+    val anchor = selectedTopic?.let { offsets[it] }
+    LaunchedEffect(selectedTopic, anchor, jumpRequest) {
+        if (anchor != null) scroll.scrollTo(anchor)
+    }
     Column(
         modifier = modifier.verticalScroll(scroll).padding(20.dp).testTag("wave17-help-scroll"),
     ) {
@@ -112,7 +137,8 @@ private fun PracticalHelpContent(modifier: Modifier) {
                 modifier = Modifier.semantics { heading() },
             )
             HelpContents { topic ->
-                offsets[topic.id]?.let { offset -> scope.launch { scroll.scrollTo(offset) } }
+                onSelect(topic.id)
+                jumpRequest++
             }
             practicalHelpTopics.forEach { topic ->
                 PracticalHelpTopic(

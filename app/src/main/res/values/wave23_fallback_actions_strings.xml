@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="wave23_fallback_retry_invalid">Cierra este aviso, vuelve al trámite en el portal e inicia una nueva solicitud.</string>
-    <string name="wave23_fallback_retry_native">Vuelve a intentarlo en el portal. También puedes probar AutoFirma oficial si está disponible.</string>
-    <string name="wave23_fallback_try_official">Puedes probar AutoFirma oficial si está disponible. El resultado depende del trámite.</string>
+    <string name="wave23_fallback_retry_invalid">Este intento no se ha completado aquí. Vuelve al portal y comprueba el estado del trámite o el justificante antes de repetirlo. Si necesitas repetirlo, inicia una nueva solicitud en el portal.</string>
+    <string name="wave23_fallback_retry_native">Este intento no se ha completado aquí. Vuelve al portal y comprueba el estado del trámite o el justificante antes de repetirlo. Si necesitas repetirlo, puedes hacerlo en el portal o probar la app oficial AutoFirma si está disponible.</string>
+    <string name="wave23_fallback_try_official">Este intento no se ha completado aquí. Vuelve al portal y comprueba el estado del trámite o el justificante antes de repetirlo. Si necesitas repetirlo, puedes probar la app oficial AutoFirma si está disponible.</string>
 </resources>

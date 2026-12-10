@@ -12,6 +12,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -30,7 +31,6 @@ import androidx.compose.ui.window.SecureFlagPolicy
 import dev.junta.firmamobile.R
 import dev.junta.firmamobile.profile.CompatibilityStatus
 import dev.junta.firmamobile.signing.SigningUiState
-import java.util.UUID
 
 @Composable
 internal fun SigningConfirmationDialog(
@@ -128,6 +128,11 @@ private fun BatchSigningDocuments(state: SigningUiState.AwaitingConfirmation) {
     val review = state.batchDocumentReview ?: return
     if (state.format == "PAdES") pdfPreview(null)
     var expanded by remember(state.requestId) { mutableStateOf(false) }
+    var requestedPage by remember(state.requestId) { mutableIntStateOf(0) }
+    val lastPage = (review.documentLabels.size - 1).coerceAtLeast(0) / SIGNING_PAGE_SIZE
+    val page = requestedPage.coerceIn(0, lastPage)
+    // Clamp the retained page even while the document list is collapsed.
+    SideEffect { requestedPage = page }
     Text(
         text = pluralStringResource(
             R.plurals.signing_batch_document_count,
@@ -153,7 +158,9 @@ private fun BatchSigningDocuments(state: SigningUiState.AwaitingConfirmation) {
             ),
         )
     }
-    if (expanded) BatchDocumentPage(state.requestId, review.documentLabels)
+    if (expanded) {
+        BatchDocumentPage(review.documentLabels, page) { requestedPage = it }
+    }
 }
 
 private const val SIGNING_PAGE_SIZE = 8
@@ -168,8 +175,7 @@ internal fun signingBatchPage(count: Int, requestedPage: Int): IntRange {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun BatchDocumentPage(requestId: UUID, labels: List<String>) {
-    var requestedPage by remember(requestId) { mutableIntStateOf(0) }
+private fun BatchDocumentPage(labels: List<String>, requestedPage: Int, onPageChange: (Int) -> Unit) {
     val indices = signingBatchPage(labels.size, requestedPage)
     Column(
         modifier = Modifier.fillMaxWidth().testTag("signing-batch-documents"),
@@ -184,10 +190,10 @@ private fun BatchDocumentPage(requestId: UUID, labels: List<String>) {
             val page = indices.first / SIGNING_PAGE_SIZE
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 SigningPageButton("previous", R.string.astra10_signing_page_previous, indices.first > 0) {
-                    requestedPage = page - 1
+                    onPageChange(page - 1)
                 }
                 SigningPageButton("next", R.string.astra10_signing_page_next, indices.last < labels.lastIndex) {
-                    requestedPage = page + 1
+                    onPageChange(page + 1)
                 }
             }
         }

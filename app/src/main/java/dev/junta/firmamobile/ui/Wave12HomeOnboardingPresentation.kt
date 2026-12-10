@@ -1,6 +1,7 @@
 package dev.junta.firmamobile.ui
 
 import androidx.annotation.StringRes
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -9,6 +10,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import dev.junta.firmamobile.R
 import dev.junta.firmamobile.ui.theme.JuntaInk
@@ -21,18 +24,24 @@ internal fun HomeImportGuide() {
         modifier = Modifier
             .fillMaxWidth()
             .firmaBodyRecess(JuntaFieldShape)
-            .padding(start = 16.dp, top = 14.dp, end = 16.dp, bottom = 18.dp),
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Text(stringResource(R.string.certificate_copy), color = JuntaInk, style = MaterialTheme.typography.titleSmall)
+        Text(
+            stringResource(R.string.certificate_copy),
+            modifier = Modifier.fillMaxWidth().semantics { heading() },
+            color = JuntaInk,
+            style = MaterialTheme.typography.titleSmall,
+        )
         Text(
             stringResource(R.string.home_onboarding_export),
-            modifier = Modifier.padding(top = 4.dp),
+            modifier = Modifier.fillMaxWidth(),
             color = JuntaMutedInk,
             style = MaterialTheme.typography.bodyMedium,
         )
         Text(
             stringResource(R.string.home_onboarding_browse),
-            modifier = Modifier.padding(top = 8.dp),
+            modifier = Modifier.fillMaxWidth(),
             color = JuntaMutedInk,
             style = MaterialTheme.typography.bodyMedium,
         )

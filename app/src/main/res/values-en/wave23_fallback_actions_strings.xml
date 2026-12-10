@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="wave23_fallback_retry_invalid">Close this notice, return to the portal and start a new request.</string>
-    <string name="wave23_fallback_retry_native">Try again on the portal. You can also try the official AutoFirma app if available.</string>
-    <string name="wave23_fallback_try_official">You can try the official AutoFirma app if available. The outcome depends on the procedure.</string>
+    <string name="wave23_fallback_retry_invalid">This attempt was not completed here. Return to the portal and check the status of your procedure or the receipt before trying again. If you need to try again, start a new request on the portal.</string>
+    <string name="wave23_fallback_retry_native">This attempt was not completed here. Return to the portal and check the status of your procedure or the receipt before trying again. If you need to try again, use the portal or try the official AutoFirma app if available.</string>
+    <string name="wave23_fallback_try_official">This attempt was not completed here. Return to the portal and check the status of your procedure or the receipt before trying again. If you need to try again, you can try the official AutoFirma app if available.</string>
 </resources>

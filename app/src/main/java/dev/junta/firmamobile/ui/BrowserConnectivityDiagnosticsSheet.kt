@@ -2,15 +2,19 @@ package dev.junta.firmamobile.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AlertDialogDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ProvideTextStyle
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -25,9 +29,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import dev.junta.firmamobile.R
 import dev.junta.firmamobile.network.ConnectivityDiagnosticResult
 import dev.junta.firmamobile.network.ConnectivityDiagnosticTarget
@@ -73,25 +80,47 @@ internal fun BrowserConnectivityDiagnosticsSheet(
     LaunchedEffect(target, runId) {
         result = probe(target) { reports = reports + it }
     }
-    val compact = compactConsentLayout()
-    val confirm: @Composable () -> Unit = {
-        TextButton(onClick = { runId++ }, enabled = result != null && target != null,
-            modifier = consentActionModifier()) {
-            ConsentActionLabel(stringResource(R.string.connectivity_again))
+    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Surface(
+            modifier = Modifier.padding(12.dp).widthIn(max = 560.dp).fillMaxWidth(),
+            shape = AlertDialogDefaults.shape,
+            color = AlertDialogDefaults.containerColor,
+            tonalElevation = AlertDialogDefaults.TonalElevation,
+        ) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    stringResource(R.string.connectivity_diagnose),
+                    modifier = Modifier.fillMaxWidth().semantics { heading() },
+                    style = MaterialTheme.typography.titleLarge,
+                )
+                // Only the review scrolls: neither expanding details nor retrying can displace the actions.
+                Column(
+                    Modifier.weight(1f, fill = false).fillMaxWidth().verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    ProvideTextStyle(MaterialTheme.typography.bodyMedium) {
+                        ConnectivitySummaryBody(target, reports, result)
+                    }
+                }
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    TextButton(
+                        onClick = { runId++ },
+                        enabled = result != null && target != null,
+                        modifier = consentActionModifier(),
+                    ) {
+                        ConsentActionLabel(stringResource(R.string.connectivity_again))
+                    }
+                    TextButton(onClick = onClose, modifier = consentActionModifier()) {
+                        ConsentActionLabel(stringResource(R.string.connectivity_close))
+                    }
+                }
+            }
         }
     }
-    val dismiss: @Composable () -> Unit = {
-        TextButton(onClick = onClose, modifier = consentActionModifier()) {
-            ConsentActionLabel(stringResource(R.string.connectivity_close))
-        }
-    }
-    AlertDialog(
-        onDismissRequest = onClose,
-        title = { Text(stringResource(R.string.connectivity_diagnose), Modifier.fillMaxWidth()) },
-        text = { ConnectivitySummaryBody(target, reports, result) },
-        confirmButton = { ConsentDialogActions(compact, confirm, dismiss) },
-        dismissButton = if (compact) null else dismiss,
-    )
 }
 
 @Composable
@@ -100,16 +129,14 @@ private fun ConnectivitySummaryBody(
     reports: List<ConnectivityPhaseReport>,
     result: ConnectivityDiagnosticResult?,
 ) {
-    Column(
-        modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        ConnectivitySummary(result)
-        target?.let { Text(it.host, modifier = Modifier.fillMaxWidth(), style = MaterialTheme.typography.titleMedium) }
-        Text(stringResource(R.string.connectivity_scope),
-            modifier = Modifier.fillMaxWidth(), style = MaterialTheme.typography.bodySmall)
-        ConnectivityDetails(target, reports, result)
-    }
+    ConnectivitySummary(result)
+    target?.let { Text(it.host, modifier = Modifier.fillMaxWidth(), style = MaterialTheme.typography.titleMedium) }
+    Text(
+        stringResource(R.string.connectivity_scope),
+        modifier = Modifier.fillMaxWidth(),
+        style = MaterialTheme.typography.bodySmall,
+    )
+    ConnectivityDetails(target, reports, result)
 }
 
 @Composable

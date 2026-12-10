@@ -28,10 +28,12 @@ internal fun InteractiveClientAuthDialog(
         onDismissRequest = onCancel,
         modifier = Modifier.testTag("interactive-client-auth"),
         properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
-        title = { Text(stringResource(R.string.interactive_tls_title), Modifier.fillMaxWidth()) },
+        bodyModifier = Modifier.fillMaxWidth(),
+        title = { ClientAuthText(stringResource(R.string.interactive_tls_title)) },
         text = {
             FilterObscuredTouches()
             Column(
+                modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 ClientAuthSummary(prompt)
@@ -48,11 +50,11 @@ internal fun InteractiveClientAuthDialog(
                     "interactive-client-auth-details-toggle",
                     "interactive-client-auth-details",
                 ) {
-                    Text(stringResource(R.string.interactive_tls_server, "https://${prompt.server}"))
-                    Text(stringResource(R.string.interactive_tls_page, prompt.pageOrigin))
-                    Text(stringResource(R.string.interactive_tls_cache_notice))
-                    Text(stringResource(R.string.interactive_tls_rsa_boundary))
-                    Text(stringResource(R.string.compatibility_operation_notice))
+                    ClientAuthText(stringResource(R.string.interactive_tls_server, "https://${prompt.server}"))
+                    ClientAuthText(stringResource(R.string.interactive_tls_page, prompt.pageOrigin))
+                    ClientAuthText(stringResource(R.string.interactive_tls_cache_notice))
+                    ClientAuthText(stringResource(R.string.interactive_tls_rsa_boundary))
+                    ClientAuthText(stringResource(R.string.compatibility_operation_notice))
                 }
             }
         },
@@ -82,23 +84,23 @@ internal fun InteractiveClientAuthDialog(
 
 @Composable
 private fun ClientAuthSummary(prompt: InteractiveClientAuthPrompt) {
-    Text(stringResource(R.string.interactive_tls_operation), Modifier.fillMaxWidth())
+    ClientAuthText(stringResource(R.string.interactive_tls_operation))
     SigningSummaryCard {
-        Text(stringResource(R.string.interactive_tls_server, prompt.server))
+        ClientAuthText(stringResource(R.string.interactive_tls_server, prompt.server))
         val page = consentEndpointSummary(prompt.pageOrigin)
         // The controller supplies canonical DNS endpoints. Ports remain visible
         // on the requesting server and in the full technical origins.
         if (!page.substringBefore(':').equals(prompt.server.substringBefore(':'), ignoreCase = true)) {
-            Text(stringResource(R.string.interactive_tls_page, page))
+            ClientAuthText(stringResource(R.string.interactive_tls_page, page))
         }
         prompt.certificateOwner?.let {
-            Text(stringResource(
+            ClientAuthText(stringResource(
                 R.string.wave22_client_auth_owner, certificateDisplayNameText(it),
             ))
         }
     }
     ClientAuthProblemNotice(prompt)
-    if (prompt.canConfirm) Text(stringResource(R.string.wave22_client_auth_session), Modifier.fillMaxWidth())
+    if (prompt.canConfirm) ClientAuthText(stringResource(R.string.wave22_client_auth_session))
 }
 
 @Composable
@@ -110,5 +112,11 @@ private fun ClientAuthProblemNotice(prompt: InteractiveClientAuthPrompt) {
         InteractiveClientAuthProblem.UNSUPPORTED_SERVER_KEY_TYPE -> R.string.interactive_tls_unsupported_server
         else -> return
     }
-    Text(stringResource(message), Modifier.fillMaxWidth())
+    ClientAuthText(stringResource(message))
+}
+
+/** Let long hosts and holder names wrap against the card width, not a rounded intrinsic width. */
+@Composable
+private fun ClientAuthText(value: String) {
+    Text(value, modifier = Modifier.fillMaxWidth(), softWrap = true)
 }
