@@ -34,17 +34,21 @@ def validate_report(report: str, expected: str) -> None:
         raise ValueError("Missing APK v2 or newer signer identity")
 
 
-def main() -> None:
+def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--report", type=Path, required=True)
     parser.add_argument("--expected", type=Path, required=True)
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     try:
-        validate_report(args.report.read_text(), args.expected.read_text())
+        validate_report(
+            args.report.read_text(encoding="utf-8"),
+            args.expected.read_text(encoding="utf-8"),
+        )
     except (OSError, ValueError) as error:
         parser.exit(1, f"Daily APK verification failed: {error}\n")
     print("Daily APK certificate matches the reviewed SHA-256 pin")
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

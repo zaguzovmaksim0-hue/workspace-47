@@ -751,7 +751,7 @@ class OfflineFixtureFetcher:
         if not isinstance(data, dict):
             raise InventoryError("fixture manifest root must be an object")
         _require_exact_keys(data, self.MANIFEST_KEYS, "fixture manifest")
-        if data["schema_version"] != SCHEMA_VERSION:
+        if type(data["schema_version"]) is not int or data["schema_version"] != SCHEMA_VERSION:
             raise InventoryError("unsupported fixture schema_version")
         responses = data["responses"]
         if not isinstance(responses, list):
@@ -1345,8 +1345,8 @@ def write_jsonl_atomic(path: Path, records: Sequence[Mapping[str, object]]) -> N
     descriptor, temporary_name = tempfile.mkstemp(prefix=f".{path.name}.", dir=parent)
     temporary_path = Path(temporary_name)
     try:
-        os.fchmod(descriptor, 0o600)
         with os.fdopen(descriptor, "wb") as output:
+            os.fchmod(output.fileno(), 0o600)
             output.write(payload)
             output.flush()
             os.fsync(output.fileno())

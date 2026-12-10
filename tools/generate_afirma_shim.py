@@ -94,7 +94,10 @@ def _read_parts(root, *, packaged=False):
         manifest_bytes = stream.read(8193)
     if len(manifest_bytes) > 8192:
         raise ValueError("manifest is too large")
-    specification = json.loads(manifest_bytes.decode("utf-8"), object_pairs_hook=_object)
+    try:
+        specification = json.loads(manifest_bytes.decode("utf-8"), object_pairs_hook=_object)
+    except (UnicodeDecodeError, json.JSONDecodeError, RecursionError) as error:
+        raise ValueError("invalid manifest JSON") from error
     if not isinstance(specification, dict) or set(specification) != {"format", "parts"}:
         raise ValueError("invalid manifest shape")
     if type(specification["format"]) is not int or specification["format"] != 1:

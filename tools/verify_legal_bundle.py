@@ -160,15 +160,23 @@ def verify_apk(apk):
             raise ValueError('Missing APK legal document: ' + sorted(expected.keys() - seen)[0])
 
 
-if __name__ == '__main__':
+def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--inventory', type=Path)
     parser.add_argument('--apk', type=Path)
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     if not args.inventory and not args.apk:
         parser.error('Provide --inventory or --apk')
-    if args.inventory:
-        verify_inventory(args.inventory)
-    if args.apk:
-        verify_apk(args.apk)
+    try:
+        if args.inventory:
+            verify_inventory(args.inventory)
+        if args.apk:
+            verify_apk(args.apk)
+    except (OSError, ValueError, zipfile.BadZipFile, RecursionError) as error:
+        parser.exit(1, f'Legal evidence / packaging verification failed: {error}\n')
     print('Legal evidence / packaging verification passed (not a certification)')
+    return 0
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())
