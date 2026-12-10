@@ -12,7 +12,10 @@ import com.tom_roush.pdfbox.pdmodel.interactive.digitalsignature.SignatureOption
 import dev.junta.firmamobile.signing.LocalSignatureResult
 import dev.junta.firmamobile.signing.SigningAlgorithm
 import dev.junta.firmamobile.signing.nonExportableSyntheticIdentity
+import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
+import java.io.InputStream
+import java.security.MessageDigest
 import java.time.Clock
 import java.time.ZoneOffset
 import kotlin.random.Random
@@ -138,6 +141,35 @@ class NativePadesWidgetHistoryTest {
             destination(link, false).set(1, xyz)
             assertNotEquals(before, NativePadesWidgetHistory.capture(document))
         }
+    }
+
+    @Test fun boundedStreamHashMatchesSha256AndAbortsImmediatelyPastLimit() {
+        val sample = ByteArray(20_000) { (it % 251).toByte() }
+        val expected = MessageDigest.getInstance("SHA-256").digest(sample)
+            .joinToString("") { "%02x".format(it) }
+        assertEquals(
+            expected,
+            NativePadesWidgetHistory.hashBoundedStream(ByteArrayInputStream(sample), sample.size),
+        )
+
+        var bytesRead = 0L
+        val hugeStream = object : InputStream() {
+            private val limit = 1L shl 30
+            override fun read(): Int = if (bytesRead++ < limit) 0 else -1
+            override fun read(b: ByteArray, off: Int, len: Int): Int {
+                if (bytesRead >= limit) return -1
+                val count = minOf(len.toLong(), limit - bytesRead).toInt()
+                b.fill(0, off, off + count)
+                bytesRead += count
+                return count
+            }
+        }
+        val maxBytes = 20_000
+        val error = runCatching {
+            NativePadesWidgetHistory.hashBoundedStream(hugeStream, maxBytes)
+        }.exceptionOrNull()
+        assertTrue(error is IllegalArgumentException)
+        assertTrue("Expected early abort, read $bytesRead bytes", bytesRead <= maxBytes + 8 * 1024)
     }
 
     private fun addLink(page: PDPage, target: PDPage, viaAction: Boolean): PDAnnotationLink {

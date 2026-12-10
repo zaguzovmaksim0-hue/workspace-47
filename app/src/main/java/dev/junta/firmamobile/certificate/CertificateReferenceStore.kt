@@ -4,9 +4,11 @@ import android.content.Context
 import android.net.Uri
 import androidx.core.net.toUri
 import androidx.datastore.core.DataStore
+import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -53,8 +55,12 @@ internal suspend fun CertificateReferenceStore.selectedFileEntry(): StoredCertif
         read()?.let { StoredCertificateEntry("single-reference", 0L, it) }
     }
 
+internal fun certificateReferenceCorruptionHandler(): ReplaceFileCorruptionHandler<Preferences> =
+    ReplaceFileCorruptionHandler { emptyPreferences() }
+
 val Context.certificateReferenceDataStore: DataStore<Preferences> by preferencesDataStore(
     name = "certificate_reference",
+    corruptionHandler = certificateReferenceCorruptionHandler(),
 )
 
 class PreferencesCertificateReferenceStore(

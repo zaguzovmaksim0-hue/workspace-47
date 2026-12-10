@@ -5,9 +5,11 @@ import android.content.ContentValues
 import android.content.Context
 import android.content.pm.ProviderInfo
 import android.database.Cursor
+import android.database.MatrixCursor
 import android.net.Uri
 import android.os.Bundle
 import android.os.ParcelFileDescriptor
+import android.provider.OpenableColumns
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.test.core.app.ApplicationProvider
 import java.io.File
@@ -81,6 +83,30 @@ class DocumentDownloadSaveTest {
         assertArrayEquals(f.bytes, f.target.readBytes()); assertEquals(1, f.fetches)
     }
 
+    @Test fun saveOpensDestinationWithTruncateModeWt() = fixture { f ->
+        f.model.start(); f.waitState(DocumentDownloadState.READY)
+        assertTrue(f.model.beginPicker()); f.model.save(f.uri, f.context.contentResolver)
+        f.waitState(DocumentDownloadState.SAVED)
+        assertEquals("wt", f.provider.lastOpenMode)
+    }
+
+    @Test fun failedSaveNeverDeletesPreExistingNonEmptyOrUnknownSizeDocument() = fixture { f ->
+        f.model.start(); f.waitState(DocumentDownloadState.READY)
+        f.target.writeText("existing user file")
+        f.provider.declaredSize = f.target.length()
+        f.provider.rejectWrite = true
+        assertTrue(f.model.beginPicker()); f.model.save(f.uri, f.context.contentResolver)
+        f.waitState(DocumentDownloadState.SAVE_FAILED)
+        assertEquals(0, f.provider.deleteDocumentCalls)
+        assertEquals("existing user file", f.target.readText())
+
+        f.provider.declaredSize = null
+        assertTrue(f.model.beginPicker()); f.model.save(f.uri, f.context.contentResolver)
+        f.waitState(DocumentDownloadState.SAVE_FAILED)
+        assertEquals(0, f.provider.deleteDocumentCalls)
+        assertEquals("existing user file", f.target.readText())
+    }
+
     @Test fun expiredOfferNeverDownloadsAndCancellationDeletesStagedBytes() = fixture { f ->
         val expired = DocumentDownloadModel(null, f.directory) { _, _, _ -> error("No expired download") }
         expired.start(); assertEquals(DocumentDownloadState.EXPIRED, expired.state)
@@ -131,20 +157,33 @@ class DocumentDownloadSaveTest {
     private class Provider(private val file: File) : ContentProvider() {
         var rejectWrite = false
         var holdCleanup = false
+        var declaredSize: Long? = 0L
+        var lastOpenMode: String? = null
+        var deleteDocumentCalls = 0
         val cleanupStarted = java.util.concurrent.CountDownLatch(1)
         val allowCleanup = java.util.concurrent.CountDownLatch(1)
         override fun onCreate() = true
         override fun getType(uri: Uri) = "application/pdf"
-        override fun query(uri: Uri, projection: Array<out String>?, selection: String?, selectionArgs: Array<out String>?, sortOrder: String?): Cursor? = null
+        override fun query(
+            uri: Uri,
+            projection: Array<out String>?,
+            selection: String?,
+            selectionArgs: Array<out String>?,
+            sortOrder: String?,
+        ): Cursor? = declaredSize?.let { size ->
+            MatrixCursor(arrayOf(OpenableColumns.SIZE)).apply { addRow(arrayOf(size)) }
+        }
         override fun insert(uri: Uri, values: ContentValues?): Uri? = null
         override fun delete(uri: Uri, selection: String?, selectionArgs: Array<out String>?) = if (file.delete()) 1 else 0
         override fun update(uri: Uri, values: ContentValues?, selection: String?, selectionArgs: Array<out String>?) = 0
         override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor {
+            lastOpenMode = mode
             if (rejectWrite) throw java.io.FileNotFoundException("Synthetic provider unavailable")
             return ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_WRITE or ParcelFileDescriptor.MODE_CREATE or ParcelFileDescriptor.MODE_TRUNCATE)
         }
         override fun call(method: String, arg: String?, extras: Bundle?): Bundle {
             if (method == "android:deleteDocument") {
+                deleteDocumentCalls++
                 cleanupStarted.countDown()
                 if (holdCleanup) check(allowCleanup.await(3, java.util.concurrent.TimeUnit.SECONDS))
                 file.delete()

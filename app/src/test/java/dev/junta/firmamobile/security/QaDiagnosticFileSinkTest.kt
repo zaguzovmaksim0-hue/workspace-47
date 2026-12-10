@@ -66,6 +66,7 @@ class QaDiagnosticFileSinkTest {
         }
 
         val persisted = file.readText()
+        assertFalse(directory.resolve("qa-navigation.log.tmp").exists())
         assertFalse(persisted.contains("stale-secret-canary"))
         assertTrue(file.length() <= 256)
         assertTrue(persisted.endsWith("marker=19\n"))
@@ -87,6 +88,39 @@ class QaDiagnosticFileSinkTest {
         sink.emit("event=TUNNEL_ROUTE route=DIRECT stage=DIRECT_SUCCEEDED")
 
         assertEquals("", file.readText())
+    }
+
+    @Test
+    fun failedRotationPreservesExistingLogRemovesTempAndAllowsSubsequentEmit() {
+        val directory = Files.createTempDirectory("jfm-qa-diagnostic-rotate-fail").toFile()
+        val file = directory.resolve("qa-navigation.log")
+        var failReplace = false
+        val sink = QaDiagnosticFileSink(
+            file = file,
+            maxBytes = 256,
+            replaceFile = { source, target -> if (failReplace) false else source.renameTo(target) },
+        )
+
+        repeat(3) { index ->
+            sink.emit("timestamp=2030-01-01T00:00:00Z event=PAGE_FINISHED host=ws072.juntadeandalucia.es marker=$index")
+        }
+        val before = file.readText()
+        assertTrue(before.contains("marker=2"))
+
+        failReplace = true
+        sink.emit("timestamp=2030-01-01T00:00:00Z event=PAGE_FINISHED host=ws072.juntadeandalucia.es marker=3")
+
+        assertEquals(before, file.readText())
+        assertFalse(directory.resolve("qa-navigation.log.tmp").exists())
+
+        failReplace = false
+        sink.emit("timestamp=2030-01-01T00:00:00Z event=PAGE_FINISHED host=ws072.juntadeandalucia.es marker=4")
+
+        val after = file.readText()
+        assertFalse(directory.resolve("qa-navigation.log.tmp").exists())
+        assertTrue(after.contains("marker=2"))
+        assertTrue(after.endsWith("marker=4\n"))
+        assertTrue(file.length() <= 256)
     }
 
     @Test
