@@ -71,9 +71,9 @@ class Wave29ReminderPermissionOfflineE2eInstrumentedTest {
         check(rawScale == "null" || rawScale.toFloatOrNull()?.isFinite() == true)
         val originalPermission = permission.snapshot()
         wave22WithCleanup({ restoreFont(rawScale, originalScale) }) {
-            reminders.withIsolatedState(snapshot, { permission.restore(originalPermission) }) {
-                TestCertificateDependencies.install(unlockCache = NoOpCertificateUnlockCache).use {
-                    system.withAccessibilityWindows {
+            system.withAccessibilityWindows {
+                reminders.withIsolatedState(snapshot, { permission.restore(originalPermission) }) {
+                    TestCertificateDependencies.install(unlockCache = NoOpCertificateUnlockCache).use {
                         for (scale in listOf(1f, 2f)) exercise(scale)
                     }
                 }
