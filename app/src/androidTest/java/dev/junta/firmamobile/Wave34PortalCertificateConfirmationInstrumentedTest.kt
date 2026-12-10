@@ -27,6 +27,7 @@ import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
@@ -198,7 +199,13 @@ class Wave34PortalCertificateConfirmationInstrumentedTest {
                             .performTouchInput { click() }
                         Exit.CANCEL -> rule.onNodeWithTag(variant.cancelTag).assertIsEnabled()
                             .performTouchInput { click() }
-                        Exit.BACK -> instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+                        Exit.BACK -> {
+                            instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+                            rule.waitUntil(timeoutMillis = TIMEOUT) {
+                                rule.onAllNodesWithTag(variant.primaryTag).fetchSemanticsNodes().isEmpty()
+                            }
+                            rule.waitForIdle()
+                        }
                     }
                     rule.onNodeWithTag(variant.primaryTag).assertDoesNotExist()
                     rule.onNodeWithTag(variant.cancelTag).assertDoesNotExist()
@@ -241,9 +248,17 @@ class Wave34PortalCertificateConfirmationInstrumentedTest {
         val layouts = mutableListOf<TextLayoutResult>()
         text.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { assertTrue(it(layouts)) }
         val layout = layouts.single()
-        assertFalse("Clipped label: $label", layout.hasVisualOverflow)
+        assertTrue("Missing lines: $label", layout.lineCount > 0)
         assertEquals(label, layout.layoutInput.text.text)
+        // On API 36 fractional glyph metrics can set hasVisualOverflow despite complete lines.
         assertEquals(label.length, layout.getLineEnd(layout.lineCount - 1))
+        for (line in 0 until layout.lineCount) {
+            assertFalse("Ellipsized label: $label", layout.isLineEllipsized(line))
+            assertTrue("Clipped left: $label", layout.getLineLeft(line) >= -1f)
+            assertTrue("Clipped right: $label", layout.getLineRight(line) <= layout.size.width + 1f)
+            assertTrue("Clipped top: $label", layout.getLineTop(line) >= -1f)
+            assertTrue("Clipped bottom: $label", layout.getLineBottom(line) <= layout.size.height + 1f)
+        }
         val visible = text.fetchSemanticsNode().boundsInRoot
         assertEquals(layout.size.width.toFloat(), visible.width, 1f)
         assertEquals(layout.size.height.toFloat(), visible.height, 1f)

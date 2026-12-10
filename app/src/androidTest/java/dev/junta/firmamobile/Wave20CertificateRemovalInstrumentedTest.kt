@@ -32,6 +32,7 @@ import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -231,6 +232,10 @@ class Wave20CertificateRemovalInstrumentedTest {
             }
             confirmButton.assertIsDisplayed()
             instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+            rule.waitUntil(timeoutMillis = TIMEOUT) {
+                rule.onAllNodesWithTag(CONFIRM).fetchSemanticsNodes().isEmpty()
+            }
+            rule.waitForIdle()
             confirmButton.assertDoesNotExist()
             rule.runOnIdle {
                 assertEquals(0, confirmed)
@@ -239,6 +244,10 @@ class Wave20CertificateRemovalInstrumentedTest {
             }
             confirmButton.assertIsDisplayed()
             tapOutsideDialog(scenario)
+            rule.waitUntil(timeoutMillis = TIMEOUT) {
+                rule.onAllNodesWithTag(CONFIRM).fetchSemanticsNodes().isEmpty()
+            }
+            rule.waitForIdle()
             confirmButton.assertDoesNotExist()
             rule.runOnIdle {
                 assertEquals(0, confirmed)
@@ -365,7 +374,19 @@ class Wave20CertificateRemovalInstrumentedTest {
         val layouts = mutableListOf<TextLayoutResult>()
         node.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
         assertTrue(layouts.isNotEmpty())
-        assertTrue(layouts.none { it.hasVisualOverflow })
+        // On API 36 fractional glyph metrics can set hasVisualOverflow despite complete lines.
+        for (layout in layouts) {
+            val text = layout.layoutInput.text
+            assertTrue("Missing lines: $text", layout.lineCount > 0)
+            assertEquals(text.length, layout.getLineEnd(layout.lineCount - 1))
+            for (line in 0 until layout.lineCount) {
+                assertFalse("Ellipsized text: $text", layout.isLineEllipsized(line))
+                assertTrue("Clipped left: $text", layout.getLineLeft(line) >= -1f)
+                assertTrue("Clipped right: $text", layout.getLineRight(line) <= layout.size.width + 1f)
+                assertTrue("Clipped top: $text", layout.getLineTop(line) >= -1f)
+                assertTrue("Clipped bottom: $text", layout.getLineBottom(line) <= layout.size.height + 1f)
+            }
+        }
     }
 
     private fun assertFullBounds(node: SemanticsNodeInteraction) {

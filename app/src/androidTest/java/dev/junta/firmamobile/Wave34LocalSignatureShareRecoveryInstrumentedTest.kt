@@ -27,6 +27,7 @@ import dev.junta.firmamobile.ui.LocalSigningDialogActions
 import dev.junta.firmamobile.ui.localFileSigningDialog
 import dev.junta.firmamobile.ui.shareLocalSignature
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -147,7 +148,19 @@ class Wave34LocalSignatureShareRecoveryInstrumentedTest {
         val layouts = mutableListOf<TextLayoutResult>()
         node.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
         assertTrue(layouts.isNotEmpty())
-        assertTrue(layouts.all { !it.hasVisualOverflow && it.layoutInput.density.fontScale == scale })
+        // On API 36 fractional glyph metrics can set hasVisualOverflow despite complete lines.
+        for (layout in layouts) {
+            assertEquals(scale, layout.layoutInput.density.fontScale, 0f)
+            assertTrue("Missing lines: $text", layout.lineCount > 0)
+            assertEquals(layout.layoutInput.text.length, layout.getLineEnd(layout.lineCount - 1))
+            for (line in 0 until layout.lineCount) {
+                assertFalse("Ellipsized text: $text", layout.isLineEllipsized(line))
+                assertTrue("Clipped left: $text", layout.getLineLeft(line) >= -1f)
+                assertTrue("Clipped right: $text", layout.getLineRight(line) <= layout.size.width + 1f)
+                assertTrue("Clipped top: $text", layout.getLineTop(line) >= -1f)
+                assertTrue("Clipped bottom: $text", layout.getLineBottom(line) <= layout.size.height + 1f)
+            }
+        }
     }
 
     private fun assertChooser(destination: LocalSigningDestination, chooser: Intent) {

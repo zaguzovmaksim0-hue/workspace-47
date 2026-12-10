@@ -213,7 +213,18 @@ class PublicWebOpenInstrumentedTest {
         val layouts = mutableListOf<TextLayoutResult>()
         feedback.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { assertTrue(it(layouts)) }
         assertTrue(layouts.isNotEmpty())
-        assertTrue("Feedback overflow: $expected", layouts.none { it.hasVisualOverflow })
+        // On API 36 fractional glyph metrics can set hasVisualOverflow despite complete lines.
+        for (layout in layouts) {
+            assertTrue("Missing lines: $expected", layout.lineCount > 0)
+            assertEquals(layout.layoutInput.text.length, layout.getLineEnd(layout.lineCount - 1))
+            for (line in 0 until layout.lineCount) {
+                assertFalse("Ellipsized feedback: $expected", layout.isLineEllipsized(line))
+                assertTrue("Clipped left: $expected", layout.getLineLeft(line) >= -1f)
+                assertTrue("Clipped right: $expected", layout.getLineRight(line) <= layout.size.width + 1f)
+                assertTrue("Clipped top: $expected", layout.getLineTop(line) >= -1f)
+                assertTrue("Clipped bottom: $expected", layout.getLineBottom(line) <= layout.size.height + 1f)
+            }
+        }
     }
 
     private fun overrideValue(command: String, prefix: String): String? =
