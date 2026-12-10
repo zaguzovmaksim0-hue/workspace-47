@@ -101,12 +101,10 @@ internal object AfirmaUriSyntax {
     private fun validateSegment(name: String?, decodedValue: String?): AfirmaParseErrorCode? = when {
         name == null || decodedValue == null -> AfirmaParseErrorCode.MALFORMED_ENCODING
         !PARAMETER_NAME.matches(name) -> AfirmaParseErrorCode.INVALID_PARAMETER
-        decodedValue.any { isDisallowedControlChar(name, it) } -> AfirmaParseErrorCode.INVALID_PARAMETER
+        decodedValue.any { it.isISOControl() && !(name in FOLDABLE_FIELDS && it in "\r\n") } ->
+            AfirmaParseErrorCode.INVALID_PARAMETER
         else -> null
     }
-
-    private fun isDisallowedControlChar(name: String, ch: Char): Boolean =
-        ch.isISOControl() && !(name in FOLDABLE_FIELDS && ch in "\r\n")
 
     /** URI data, not form data: a literal '+' remains '+'. Decode UTF-8 once, without replacement. */
     private fun decodeComponent(value: String): String? {
