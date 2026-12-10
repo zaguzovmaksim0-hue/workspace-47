@@ -570,10 +570,10 @@ private fun CertificateBody(
     snapshot: CertificateClockSnapshot,
     actions: CertificateBodyActions,
 ) {
-    val reference = state.activeReference()
-    val retention = remember(reference?.uri, reference?.selectedCertificateSha256) {
-        mutableStateOf(CertificateUnlockRetention.FIFTEEN_MINUTES)
-    }
+    val retention = rememberCertificateUnlockRetention(
+        reference = state.activeReference(),
+        clearOwner = state is CertificateUiState.NoCertificate,
+    )
     AnimatedContent(
         targetState = state,
         contentKey = { it::class },
