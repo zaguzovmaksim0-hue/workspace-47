@@ -11,7 +11,10 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -35,8 +38,8 @@ class BrowserFileChooser(
     internal var onOutcome: (WebView, UploadChooserOutcome) -> Unit = { owner, outcome ->
         (owner as? TrustedJuntaWebView)?.uploadChooserOutcomeListener?.invoke(outcome)
     }
-    // Activity navigation/teardown cancels the pending child; only permission checks leave Main.
-    private val mainScope = CoroutineScope(Dispatchers.Main.immediate)
+    // Activity navigation cancels the pending child; teardown closes the scope.
+    private val mainScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var nextRequestId = 0L
     private var pending: Pending? = null
     private var pickerOutstanding = false
@@ -52,9 +55,10 @@ class BrowserFileChooser(
         // A live Android picker has an outstanding Activity result. Validation,
         // in contrast, can be superseded once that result has been consumed.
         val epoch = navigationEpoch()
-        val eligible = epoch in 0L until Long.MAX_VALUE && isCurrentView(view)
+        val eligible = mainScope.isActive && epoch in 0L until Long.MAX_VALUE && isCurrentView(view)
         if (!pickerOutstanding && eligible) cancel()
-        val stillEligible = eligible && isCurrentView(view) && navigationEpoch() == epoch
+        val stillEligible =
+            eligible && mainScope.isActive && isCurrentView(view) && navigationEpoch() == epoch
         when {
             pickerBusy || !stillEligible -> reject(view, callback, UploadChooserOutcome.Busy)
             params.mode != WebChromeClient.FileChooserParams.MODE_OPEN &&
@@ -185,6 +189,12 @@ class BrowserFileChooser(
         pending = null
         request?.validation?.cancel()
         request?.reply?.onReceiveValue(null)
+    }
+
+    @MainThread
+    fun close() {
+        mainScope.cancel()
+        cancel()
     }
 
     private companion object {

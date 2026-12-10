@@ -36,6 +36,7 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
@@ -108,7 +109,7 @@ internal fun FirmaValidityDisplay(
     }
     val toggleModifier = if (onToggle != null) {
         val expanded = presentation.text(R.string.wave23_saved_details_expanded)
-        Modifier.clickable(onClick = onToggle).semantics(mergeDescendants = true) {
+        Modifier.clickable(role = Role.Button, onClick = onToggle).clearAndSetSemantics {
             contentDescription = spoken
             stateDescription = expanded
             liveRegion = LiveRegionMode.Polite

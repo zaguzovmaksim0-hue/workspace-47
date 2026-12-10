@@ -17,6 +17,7 @@ import kotlin.coroutines.CoroutineContext
 import kotlin.random.Random
 import kotlinx.coroutines.CoroutineDispatcher
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertNotSame
@@ -261,6 +262,55 @@ class BrowserUploadOwnershipTest {
             assertEquals(expected, actual)
             assertEquals(id, actual.size)
             assertEquals(id, actual.map { it.first }.distinct().size)
+        }
+    }
+
+    @Test fun closeCancelsPendingRequestAndRejectsSubsequentOpen() {
+        withView { view ->
+            val worker = UploadPermissionGate()
+            var launches = 0
+            var readChecks = 0
+            val replies = mutableListOf<List<Uri>?>()
+            val chooser = BrowserFileChooser({ 2L }, { it === view }, {
+                readChecks++
+                true
+            }, { launches++ }, worker)
+            chooser.open(view, { replies.add(it?.toList()) }, params(false))
+            chooser.deliver(Activity.RESULT_OK, Intent().setData(first))
+            chooser.close()
+            worker.drain()
+            chooser.open(view, { replies.add(it?.toList()) }, params(false))
+            assertEquals(1, launches)
+            assertFalse(chooser.pickerBusy)
+            assertEquals(listOf<List<Uri>?>(null, null), replies)
+            assertEquals(0, readChecks)
+        }
+    }
+
+    @Test fun reentrantCloseDuringSupersessionRejectsNewRequest() {
+        withView { view ->
+            val worker = UploadPermissionGate()
+            var launches = 0
+            var readChecks = 0
+            val firstReplies = mutableListOf<List<Uri>?>()
+            val secondReplies = mutableListOf<List<Uri>?>()
+            lateinit var chooser: BrowserFileChooser
+            chooser = BrowserFileChooser({ 2L }, { it === view }, {
+                readChecks++
+                true
+            }, { launches++ }, worker)
+            chooser.open(view, {
+                firstReplies.add(it?.toList())
+                chooser.close()
+            }, params(false))
+            chooser.deliver(Activity.RESULT_OK, Intent().setData(first))
+            chooser.open(view, { secondReplies.add(it?.toList()) }, params(false))
+            worker.drain()
+            assertEquals(1, launches)
+            assertFalse(chooser.pickerBusy)
+            assertEquals(listOf<List<Uri>?>(null), firstReplies)
+            assertEquals(listOf<List<Uri>?>(null), secondReplies)
+            assertEquals(0, readChecks)
         }
     }
 

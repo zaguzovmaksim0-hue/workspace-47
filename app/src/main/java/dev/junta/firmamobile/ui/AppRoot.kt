@@ -449,7 +449,7 @@ private fun EjectKey(onClick: () -> Unit) {
         onClick = onClick,
         style = FirmaKeyStyle.LIGHT,
         shape = CircleShape,
-        faceModifier = Modifier.height(34.dp),
+        faceModifier = Modifier.heightIn(min = 34.dp),
         modifier = Modifier.semantics { contentDescription = description },
     ) {
         Row(

@@ -3,6 +3,7 @@ package dev.junta.firmamobile.certificate
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -15,7 +16,11 @@ class CertificateReminderReceiver : BroadcastReceiver() {
         val result = goAsync()
         CoroutineScope(Dispatchers.IO).launch {
             try {
-                withTimeout(RECEIVER_TIMEOUT_MILLIS) { refreshIfEnabled(context, deliver) }
+                runCatching {
+                    withTimeout(RECEIVER_TIMEOUT_MILLIS) { refreshIfEnabled(context, deliver) }
+                }.onFailure {
+                    if (it is CancellationException || it is Error) throw it
+                }
             } finally {
                 result.finish()
             }
