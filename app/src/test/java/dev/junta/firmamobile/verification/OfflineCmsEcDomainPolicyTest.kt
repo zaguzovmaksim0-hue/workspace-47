@@ -80,7 +80,7 @@ class OfflineCmsEcDomainPolicyTest {
         NIST_PROFILES.forEach { (digest, sig) ->
             rejectedKeys.forEach { key ->
                 assertThrows(OfflineCmsUnsupportedProfileException::class.java) {
-                    OfflineCmsEcDomainPolicy.validatePublicKey(digest.id, sig, key)
+                    OfflineCmsEcDomainPolicy.validatePublicKey(digest.id, sig.id, key)
                 }
             }
         }

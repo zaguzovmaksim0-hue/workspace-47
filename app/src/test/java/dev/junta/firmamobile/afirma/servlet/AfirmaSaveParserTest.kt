@@ -78,16 +78,16 @@ class AfirmaSaveParserTest {
             validDat + ("op" to ""),
             validDat + ("ver" to "5"),
             validDat + ("v" to "0"),
-            validDat + ("ver" to "4", "v" to "4.1"),
+            validDat + mapOf("ver" to "4", "v" to "4.1"),
             validDat + ("id" to "only_id"),
             validDat + ("stservlet" to STORAGE),
-            validDat + ("id" to "", "stservlet" to STORAGE),
-            validDat + ("id" to "bad/id", "stservlet" to STORAGE),
-            validDat + ("id" to "a".repeat(129), "stservlet" to STORAGE),
-            validDat + ("id" to "ok", "stservlet" to "http://storage.example/s"),
-            validDat + ("id" to "ok", "stservlet" to "https://127.0.0.1/s"),
-            validDat + ("id" to "ok", "stservlet" to "$STORAGE?op=put"),
-            validDat + ("id" to "ok", "stservlet" to "not a valid uri"),
+            validDat + mapOf("id" to "", "stservlet" to STORAGE),
+            validDat + mapOf("id" to "bad/id", "stservlet" to STORAGE),
+            validDat + mapOf("id" to "a".repeat(129), "stservlet" to STORAGE),
+            validDat + mapOf("id" to "ok", "stservlet" to "http://storage.example/s"),
+            validDat + mapOf("id" to "ok", "stservlet" to "https://127.0.0.1/s"),
+            validDat + mapOf("id" to "ok", "stservlet" to "$STORAGE?op=put"),
+            validDat + mapOf("id" to "ok", "stservlet" to "not a valid uri"),
             emptyMap(),
         )
         for (values in invalidCases) {
@@ -126,7 +126,7 @@ class AfirmaSaveParserTest {
             withReply + ("key" to "á2345678"),
             withReply + ("cipher" to "%%%"),
             withReply + ("cipher" to Base64.getEncoder().encodeToString("{\"algo\":\"DES\"}".toByteArray())),
-            withReply + ("key" to "12345678", "cipher" to validAesCipherJson(legacyKey = "87654321")),
+            withReply + mapOf("key" to "12345678", "cipher" to validAesCipherJson(legacyKey = "87654321")),
         )
         for (values in invalidMetadata) {
             assertThrows(

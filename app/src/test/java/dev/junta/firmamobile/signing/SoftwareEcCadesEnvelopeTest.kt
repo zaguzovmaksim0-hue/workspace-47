@@ -61,7 +61,7 @@ class SoftwareEcCadesEnvelopeTest {
                 val signer = SoftwareEcCadesEnvelope.readSigner(cmsDer)
                 val sid = IssuerAndSerialNumber.getInstance(signer.sid.id)
                 assertEquals(cert.holder.issuer, sid.name)
-                assertEquals(cert.holder.serialNumber, sid.certificateSerialNumber.value)
+                assertEquals(cert.holder.serialNumber, sid.serialNumber.value)
                 assertEquals(policy.digestAlgorithm, signer.digestAlgorithm)
                 assertEquals(policy.signatureAlgorithm, signer.digestEncryptionAlgorithm)
                 assertArrayEquals(fakeSig, signer.encryptedDigest.octets)

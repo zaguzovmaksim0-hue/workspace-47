@@ -217,14 +217,6 @@ internal class KeystoreSigningKeyCatalog(
         }
     }
 
-    private inline fun <T> readKeystoreOrNull(block: () -> T): T? = try {
-        block()
-    } catch (_: GeneralSecurityException) {
-        null
-    } catch (_: ProviderException) {
-        null
-    }
-
     private suspend fun checkActive(expected: StoredCertificateEntry) {
         check(expected.signingKey != null && store.readCatalog().active == expected) { "Stale certificate selection" }
     }
@@ -259,3 +251,11 @@ private suspend fun deleteAliases(aliases: Set<String>, delete: suspend (String)
 
 private fun fingerprint(certificate: X509Certificate): String =
     MessageDigest.getInstance("SHA-256").digest(certificate.encoded).joinToString("") { "%02x".format(it) }
+
+private inline fun <T> readKeystoreOrNull(block: () -> T): T? = try {
+    block()
+} catch (_: GeneralSecurityException) {
+    null
+} catch (_: ProviderException) {
+    null
+}

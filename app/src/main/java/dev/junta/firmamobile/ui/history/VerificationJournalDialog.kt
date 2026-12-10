@@ -83,16 +83,7 @@ internal fun verificationJournalDialog(
         )
     }
     val scrollingHeader: (@Composable () -> Unit)? = if (scrollHeading) {
-        {
-            Column(
-                modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                iconContent()
-                ProvideTextStyle(MaterialTheme.typography.headlineSmall) { titleContent() }
-            }
-        }
+        { verificationJournalHeader(iconContent, titleContent) }
     } else {
         null
     }
@@ -120,4 +111,19 @@ internal fun verificationJournalDialog(
             ) { Text(stringResource(R.string.verification_journal_close)) }
         },
     )
+}
+
+@Composable
+private fun verificationJournalHeader(
+    iconContent: @Composable () -> Unit,
+    titleContent: @Composable () -> Unit,
+) {
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        iconContent()
+        ProvideTextStyle(MaterialTheme.typography.headlineSmall) { titleContent() }
+    }
 }
