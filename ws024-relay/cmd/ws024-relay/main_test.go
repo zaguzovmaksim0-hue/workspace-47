@@ -193,6 +193,48 @@ func TestLoadCredentialRecordsRejectsRawTokenUnknownFieldsAndMalformedFilesGener
 	}
 }
 
+func TestLoadCredentialRecordsRejectsDuplicateAndNonCanonicalJSONKeys(t *testing.T) {
+	digestSum := sha256.Sum256([]byte("valid-token"))
+	digest := hex.EncodeToString(digestSum[:])
+	expires := time.Now().UTC().Add(time.Hour).Truncate(time.Second).Format(time.RFC3339)
+	validEntry := `{"id":"qa-1","sha256":"` + digest + `","expires_at":"` + expires + `","revoked":false}`
+
+	cases := []struct {
+		name    string
+		content string
+	}{
+		{"duplicate root version", `{"version":1,"version":1,"credentials":[` + validEntry + `]}`},
+		{"duplicate root credentials", `{"version":1,"credentials":[` + validEntry + `],"credentials":[` + validEntry + `]}`},
+		{"case-folded root version", `{"Version":1,"credentials":[` + validEntry + `]}`},
+		{"case-folded root credentials", `{"version":1,"Credentials":[` + validEntry + `]}`},
+		{"duplicate entry revoked", `{"version":1,"credentials":[{"id":"qa-1","sha256":"` + digest + `","expires_at":"` + expires + `","revoked":true,"revoked":false}]}`},
+		{"unicode escaped duplicate entry key", `{"version":1,"credentials":[{"id":"qa-1","sha256":"` + digest + `","expires_at":"` + expires + `","revoked":true,"revok\u0065d":false}]}`},
+		{"duplicate entry id", `{"version":1,"credentials":[{"id":"qa-1","id":"qa-2","sha256":"` + digest + `","expires_at":"` + expires + `","revoked":false}]}`},
+		{"case-folded entry id", `{"version":1,"credentials":[{"ID":"qa-1","sha256":"` + digest + `","expires_at":"` + expires + `","revoked":false}]}`},
+		{"case-folded entry sha256", `{"version":1,"credentials":[{"id":"qa-1","SHA256":"` + digest + `","expires_at":"` + expires + `","revoked":false}]}`},
+		{"case-folded entry expires_at", `{"version":1,"credentials":[{"id":"qa-1","sha256":"` + digest + `","Expires_At":"` + expires + `","revoked":false}]}`},
+		{"case-folded entry revoked", `{"version":1,"credentials":[{"id":"qa-1","sha256":"` + digest + `","expires_at":"` + expires + `","Revoked":false}]}`},
+		{"null credentials", `{"version":1,"credentials":null}`},
+		{"non-object entry", `{"version":1,"credentials":["bad"]}`},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "credentials.json")
+			writePrivateFile(t, path, []byte(tc.content))
+			records, err := loadCredentialRecords(path)
+			if records != nil || !errors.Is(err, errCredentialFile) {
+				t.Fatalf("loadCredentialRecords() = (%v, %v), want generic errCredentialFile", records, err)
+			}
+			for _, forbidden := range []string{"qa-1", "qa-2", digest, "Version", "Revoked"} {
+				if strings.Contains(err.Error(), forbidden) {
+					t.Fatalf("error leaks %q: %q", forbidden, err)
+				}
+			}
+		})
+	}
+}
+
 func TestLoadCredentialRecordsRejectsSymlinkDirectoryAndOversize(t *testing.T) {
 	dir := t.TempDir()
 	target := filepath.Join(dir, "target.json")

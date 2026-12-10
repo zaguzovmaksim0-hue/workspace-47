@@ -161,6 +161,10 @@ func loadCredentialRecords(path string) ([]relay.CredentialRecord, error) {
 	}
 	defer clear(raw)
 
+	if err := validateCredentialJSON(raw); err != nil {
+		return nil, errCredentialFile
+	}
+
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.DisallowUnknownFields()
 	var document credentialFileDocument
@@ -196,6 +200,122 @@ func loadCredentialRecords(path string) ([]relay.CredentialRecord, error) {
 		return nil, errCredentialFile
 	}
 	return records, nil
+}
+
+// validateCredentialJSON enforces strict canonical key names and rejects
+// duplicate object member names at the JSON token level before decoding.
+func validateCredentialJSON(raw []byte) error {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	tok, err := dec.Token()
+	if err != nil || tok != json.Delim('{') {
+		return errCredentialFile
+	}
+	seenRoot := make(map[string]struct{}, 2)
+	for dec.More() {
+		keyTok, err := dec.Token()
+		if err != nil {
+			return errCredentialFile
+		}
+		key, ok := keyTok.(string)
+		if !ok {
+			return errCredentialFile
+		}
+		if _, dup := seenRoot[key]; dup {
+			return errCredentialFile
+		}
+		seenRoot[key] = struct{}{}
+
+		switch key {
+		case "version":
+			val, err := dec.Token()
+			if err != nil {
+				return errCredentialFile
+			}
+			if _, ok := val.(float64); !ok {
+				return errCredentialFile
+			}
+		case "credentials":
+			if err := validateCredentialEntriesJSON(dec); err != nil {
+				return errCredentialFile
+			}
+		default:
+			return errCredentialFile
+		}
+	}
+	endTok, err := dec.Token()
+	if err != nil || endTok != json.Delim('}') {
+		return errCredentialFile
+	}
+	if _, err := dec.Token(); err != io.EOF {
+		return errCredentialFile
+	}
+	return nil
+}
+
+func validateCredentialEntriesJSON(dec *json.Decoder) error {
+	tok, err := dec.Token()
+	if err != nil || tok != json.Delim('[') {
+		return errCredentialFile
+	}
+	count := 0
+	for dec.More() {
+		count++
+		if count > relay.MaxCredentialRecords {
+			return errCredentialFile
+		}
+		if err := validateCredentialEntryJSON(dec); err != nil {
+			return errCredentialFile
+		}
+	}
+	endTok, err := dec.Token()
+	if err != nil || endTok != json.Delim(']') {
+		return errCredentialFile
+	}
+	return nil
+}
+
+func validateCredentialEntryJSON(dec *json.Decoder) error {
+	tok, err := dec.Token()
+	if err != nil || tok != json.Delim('{') {
+		return errCredentialFile
+	}
+	seen := make(map[string]struct{}, 4)
+	for dec.More() {
+		keyTok, err := dec.Token()
+		if err != nil {
+			return errCredentialFile
+		}
+		key, ok := keyTok.(string)
+		if !ok {
+			return errCredentialFile
+		}
+		if _, dup := seen[key]; dup {
+			return errCredentialFile
+		}
+		seen[key] = struct{}{}
+
+		val, err := dec.Token()
+		if err != nil {
+			return errCredentialFile
+		}
+		switch key {
+		case "id", "sha256", "expires_at":
+			if _, ok := val.(string); !ok {
+				return errCredentialFile
+			}
+		case "revoked":
+			if _, ok := val.(bool); !ok {
+				return errCredentialFile
+			}
+		default:
+			return errCredentialFile
+		}
+	}
+	endTok, err := dec.Token()
+	if err != nil || endTok != json.Delim('}') {
+		return errCredentialFile
+	}
+	return nil
 }
 
 func parseCanonicalDigest(value string) ([sha256.Size]byte, bool) {
