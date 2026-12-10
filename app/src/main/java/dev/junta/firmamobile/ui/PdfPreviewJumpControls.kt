@@ -43,10 +43,14 @@ private val pageJumpDraftSaver = Saver<String, String>(
 internal fun pdfPageJumpSavedDraft(raw: String): String = when {
     raw.length <= SAVED_PAGE_JUMP_DRAFT_LIMIT -> raw
     raw.isBlank() -> ""
-    else -> {
-        val end = SAVED_PAGE_JUMP_DRAFT_LIMIT - 1
-        raw.take(if (raw[end - 1].isHighSurrogate()) end - 1 else end) + "…"
-    }
+    raw.all { it in '0'..'9' } ->
+        raw.trimStart('0').ifEmpty { "0" }.toIntOrNull()?.toString() ?: truncatedJumpDraft(raw)
+    else -> truncatedJumpDraft(raw)
+}
+
+private fun truncatedJumpDraft(raw: String): String {
+    val end = SAVED_PAGE_JUMP_DRAFT_LIMIT - 1
+    return raw.take(if (raw[end - 1].isHighSurrogate()) end - 1 else end) + "…"
 }
 
 @Composable

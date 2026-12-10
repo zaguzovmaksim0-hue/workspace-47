@@ -165,30 +165,38 @@ class Wave37PdfJumpSaveableTest {
         open.assertExists()
     }
 
-    @Test fun oversizedJumpDraftIsBoundedAcrossRestorationAndStaysRejected() {
+    @Test fun oversizedJumpDraftIsBoundedAcrossRestorationAndPreservesPolicy() {
+        val policy = PdfPreviewPagePolicy.initial().withPageCount(256)
         val random = Random(3705)
         val cases = listOf(
+            "0".repeat(64) + "1",
+            "0".repeat(200) + "256",
+            "0".repeat(200),
             "1" + "0".repeat(2000),
             " ".repeat(500),
+            " ".repeat(80) + "5",
             "9".repeat(62) + "\uD83D\uDE00" + "9".repeat(40),
-        ) + List(16) {
-            " ".repeat(random.nextInt(0, 80)) + "9".repeat(random.nextInt(65, 300))
+        ) + List(24) {
+            when (random.nextInt(3)) {
+                0 -> "0".repeat(random.nextInt(65, 200)) + random.nextInt(1, 512)
+                1 -> " ".repeat(random.nextInt(0, 80)) + "9".repeat(random.nextInt(65, 300))
+                else -> "0".repeat(random.nextInt(65, 140)) + "9".repeat(random.nextInt(11, 24))
+            }
         }
         for (raw in cases) {
             val saved = pdfPageJumpSavedDraft(raw)
             assertTrue(saved.length <= 64)
             assertTrue(saved.isEmpty() || !saved.last().isHighSurrogate())
-            if (raw.isBlank()) {
-                assertEquals("", saved)
-            } else {
-                assertEquals(null, saved.trim().toIntOrNull())
-            }
+            assertEquals(policy.jumpToPage(raw), policy.jumpToPage(saved))
         }
 
+        val jumped = mutableListOf<Int>()
         val restoration = StateRestorationTester(rule)
         restoration.setContent {
             PdfPreviewJumpControls(8, page = 0) { candidate ->
-                candidate.trim().toIntOrNull()?.let { it in 1..8 } == true
+                val next = PdfPreviewPagePolicy.initial().withPageCount(8).jumpToPage(candidate)
+                if (next != null) jumped += next.page
+                next != null
             }
         }
         open.performClick()
@@ -202,6 +210,13 @@ class Wave37PdfJumpSaveableTest {
         errorNode.assertExists()
         field.performImeAction()
         errorNode.assertExists()
+
+        field.performTextReplacement("0".repeat(80) + "3")
+        restoration.emulateSavedInstanceStateRestore()
+        assertDraft("3")
+        field.performImeAction()
+        field.assertDoesNotExist()
+        rule.runOnIdle { assertEquals(listOf(2), jumped) }
     }
 
     private fun assertDraft(expected: String) {
