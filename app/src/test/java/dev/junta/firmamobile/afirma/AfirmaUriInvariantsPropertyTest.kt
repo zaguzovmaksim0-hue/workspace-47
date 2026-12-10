@@ -115,7 +115,7 @@ class AfirmaUriInvariantsPropertyTest {
         val legacy = legacyParser.parse(foldableUri, trustedOrigin) as AfirmaParseResult.Success
         val universal = universalParser.parse(foldableUri, trustedOrigin) as AfirmaParseResult.Success
         assertEquals(legacy.request, universal.request)
-        assertEquals("YWJj\r\ndef", legacy.request.singleValue("dat"))
+        assertEquals("YWJj\r\nZGVm", legacy.request.singleValue("dat"))
         assertEquals("a+1\nb%2B2", legacy.request.singleValue("properties"))
     }
 

@@ -115,11 +115,11 @@ internal val BrowserClearScopeOwnerStateSaver = listSaver<BrowserClearScopeOwner
             val cookieSession = saved[FIELD_COOKIE_SESSION] as? Boolean
             val host = rawHost?.takeIf { it.isNotBlank() }
             val port = rawPort?.takeIf { it in 1..MAX_TCP_PORT }
-            if (mode == null || originOnly == null || cookieSession == null || (host == null) != (port == null)) {
+            val hasMismatchedOrigin = (host == null) != (port == null)
+            val hasScopedData = host != null || originOnly == true || cookieSession == true
+            if (mode == null || originOnly == null || cookieSession == null) {
                 null
-            } else if (mode == BrowserClearScopeMode.ALL_DATA &&
-                (host != null || port != null || originOnly || cookieSession)
-            ) {
+            } else if (hasMismatchedOrigin || (mode == BrowserClearScopeMode.ALL_DATA && hasScopedData)) {
                 null
             } else {
                 BrowserClearScopeOwnerState(mode, host, port, originOnly, cookieSession)

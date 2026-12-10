@@ -159,10 +159,12 @@ class Astra13SigningStatusCompactTest {
             val toggle = rule.onNodeWithTag("signing-error-details-toggle")
             toggle.performScrollTo().assertIsDisplayed().assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp)
             toggle.performClick()
+            val expandedClose = close.assertIsDisplayed().getUnclippedBoundsInRoot()
             val details = rule.onNodeWithTag("signing-error-details", useUnmergedTree = true)
                 .performScrollTo().assertIsDisplayed()
             assertNodeTextReadable(details, requireBoundedWidth = true, expectedFontScale = 2f)
-            fixedClose?.let { assertEquals(it, close.assertIsDisplayed().getUnclippedBoundsInRoot()) }
+            assertEquals(expandedClose, close.assertIsDisplayed().getUnclippedBoundsInRoot())
+            assertTrue(rule.onNode(hasScrollAction()).getUnclippedBoundsInRoot().bottom <= expandedClose.top)
             assertTextFits(minNonEmptyNodes = 6)
             toggle.performScrollTo().performClick()
         }

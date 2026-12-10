@@ -404,29 +404,30 @@ class SigningCoordinator internal constructor(
         }
 
         if (event.route == ProfileHttpRoute.SECURE_TUNNEL) {
-            mutableState.value = when (event.stage) {
-                TunnelRouteStage.TUNNEL_CONNECTING -> when (val current = mutableState.value) {
-                    is SigningUiState.Signing -> if (current.requestId == requestId) {
-                        SigningUiState.ConnectingSecurely(requestId)
-                    } else {
-                        current
-                    }
-                    else -> current
-                }
-                TunnelRouteStage.TUNNEL_ESTABLISHED,
-                TunnelRouteStage.TUNNEL_FAILED,
-                -> when (val current = mutableState.value) {
-                    is SigningUiState.ConnectingSecurely -> if (current.requestId == requestId) {
-                        SigningUiState.Signing(requestId)
-                    } else {
-                        current
-                    }
-                    else -> current
-                }
-                TunnelRouteStage.DIRECT_FAILED_PRE_HTTP -> mutableState.value
-            }
+            mutableState.value = nextTunnelUiState(mutableState.value, requestId, event.stage)
         }
         return true
+    }
+
+    private fun nextTunnelUiState(
+        current: SigningUiState,
+        requestId: UUID,
+        stage: TunnelRouteStage,
+    ): SigningUiState = when (stage) {
+        TunnelRouteStage.TUNNEL_CONNECTING ->
+            if (current is SigningUiState.Signing && current.requestId == requestId) {
+                SigningUiState.ConnectingSecurely(requestId)
+            } else {
+                current
+            }
+        TunnelRouteStage.TUNNEL_ESTABLISHED,
+        TunnelRouteStage.TUNNEL_FAILED,
+        -> if (current is SigningUiState.ConnectingSecurely && current.requestId == requestId) {
+            SigningUiState.Signing(requestId)
+        } else {
+            current
+        }
+        TunnelRouteStage.DIRECT_FAILED_PRE_HTTP -> current
     }
 
     fun cancel(

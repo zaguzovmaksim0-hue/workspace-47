@@ -167,9 +167,9 @@ internal val CopyFeedbackSaver = listSaver<SiteInfoCopyFeedback, Any>(
         state.message?.let { listOf(state.attemptId, it == R.string.wave21_site_info_copied) }.orEmpty()
     },
     restore = { saved ->
-        val attemptId = saved.getOrNull(0) as? Long
+        val attemptId = (saved.getOrNull(0) as? Long)?.takeIf { it > 0L }
         val copied = saved.getOrNull(1) as? Boolean
-        if (saved.size == SAVED_FEEDBACK_FIELDS && attemptId != null && attemptId > 0L && copied != null) {
+        if (saved.size == SAVED_FEEDBACK_FIELDS && attemptId != null && copied != null) {
             SiteInfoCopyFeedback(attemptId, copyMessageId(copied))
         } else {
             SiteInfoCopyFeedback()
