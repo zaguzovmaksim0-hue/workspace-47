@@ -286,11 +286,12 @@ class UiStateRaceHardeningTest {
         val active = entry("active")
         val revokeStarted = CountDownLatch(1)
         val allowRevoke = CountDownLatch(1)
+        val revokeFinished = CountDownLatch(1)
         val cache = object : SuspendingRevokeCache() {
             override fun clearAndReport(): Boolean {
                 revokeStarted.countDown()
                 allowRevoke.await(5, TimeUnit.SECONDS)
-                return verified
+                return verified.also { revokeFinished.countDown() }
             }
         }
         val selectGate = CompletableDeferred<Unit>()
@@ -312,6 +313,14 @@ class UiStateRaceHardeningTest {
             runCurrent()
             allowRevoke.countDown()
             selectGate.complete(Unit)
+            assertTrue(revokeFinished.await(5, TimeUnit.SECONDS))
+            val deadlineNanos = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+            while (viewModel.state.value is CertificateUiState.LoadingReference &&
+                System.nanoTime() < deadlineNanos
+            ) {
+                advanceUntilIdle()
+                Thread.sleep(10)
+            }
             advanceUntilIdle()
 
             assertEquals(

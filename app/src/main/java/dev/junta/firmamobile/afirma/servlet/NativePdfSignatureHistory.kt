@@ -43,14 +43,16 @@ internal object NativePdfSignatureHistory {
     private val provider = BundledBouncyCastle.provider
 
     fun inspect(pdf: ByteArray, document: PDDocument): List<NativePdfPriorSignature>? = runCatching {
-        val current = read(pdf, document, verifyCryptography = true)
-        if (!earlierRevisionsMatch(pdf, document, current)) return null
+        val current = read(pdf, document, verifyCryptography = true, allowLegacySha1 = true)
+        if (!earlierRevisionsMatch(pdf, document, current, allowLegacySha1 = true)) return null
         for ((index, entry) in current.withIndex()) {
             if (entry.revisionEnd == pdf.size) continue
             val revision = pdf.copyOf(entry.revisionEnd)
             try {
                 PDDocument.load(revision, "", null, null, memory()).use { previous ->
-                    val historical = read(revision, previous, verifyCryptography = false)
+                    val historical = read(
+                        revision, previous, verifyCryptography = false, allowLegacySha1 = true,
+                    )
                     if (historical != current.take(index + 1)) return null
                 }
             } finally { revision.fill(0) }
@@ -63,14 +65,23 @@ internal object NativePdfSignatureHistory {
      * requires complete coverage and authenticates only its existing CMS profiles. */
     fun inspectForVerification(pdf: ByteArray, document: PDDocument): List<NativePdfPriorSignature>? = runCatching {
         val entries = read(
-            pdf, document, verifyCryptography = false, requireCompleteCoverage = false, allowUnsupported = true,
+            pdf, document, verifyCryptography = false, requireCompleteCoverage = false,
+            allowUnsupported = true, allowLegacySha1 = true,
         )
-        if (!earlierRevisionsMatch(pdf, document, entries, allowUnsupported = true)) return null
+        if (!earlierRevisionsMatch(
+                pdf, document, entries, allowUnsupported = true, allowLegacySha1 = true,
+            )
+        ) {
+            return null
+        }
         for ((index, entry) in entries.withIndex()) {
             val revision = pdf.copyOf(entry.revisionEnd)
             try {
                 PDDocument.load(revision, "", null, null, memory()).use { previous ->
-                    val historical = read(revision, previous, verifyCryptography = false, allowUnsupported = true)
+                    val historical = read(
+                        revision, previous, verifyCryptography = false,
+                        allowUnsupported = true, allowLegacySha1 = true,
+                    )
                     if (historical != entries.take(index + 1)) return null
                 }
             } finally { revision.fill(0) }
@@ -86,14 +97,19 @@ internal object NativePdfSignatureHistory {
         document: PDDocument,
         expected: List<NativePdfPriorSignature>,
         allowUnsupported: Boolean = false,
+        allowLegacySha1: Boolean = false,
     ): Boolean {
         val streamRanges = PdfVerifiedStreamRanges.extract(pdf, document)
         val footers = PdfFooterScanner.scan(pdf, streamRanges) ?: return false
-        return footers.all { footerMatches(pdf, expected, allowUnsupported, it) }
+        return footers.all { footerMatches(pdf, expected, allowUnsupported, allowLegacySha1, it) }
     }
 
     private fun footerMatches(
-        pdf: ByteArray, expected: List<NativePdfPriorSignature>, allowUnsupported: Boolean, footer: PdfFooter,
+        pdf: ByteArray,
+        expected: List<NativePdfPriorSignature>,
+        allowUnsupported: Boolean,
+        allowLegacySha1: Boolean,
+        footer: PdfFooter,
     ): Boolean {
         require(footer.offset in 0 until footer.start.toLong())
         var end = footer.endExclusive
@@ -104,11 +120,18 @@ internal object NativePdfSignatureHistory {
             end++
             whitespace++
         }
-        return end == pdf.size || prefixMatches(pdf, end, footer.offset, expected, allowUnsupported)
+        return end == pdf.size ||
+            prefixMatches(pdf, end, footer.offset, expected, allowUnsupported, allowLegacySha1)
     }
 
+    @Suppress("LongParameterList")
     private fun prefixMatches(
-        pdf: ByteArray, end: Int, offset: Long, expected: List<NativePdfPriorSignature>, allowUnsupported: Boolean,
+        pdf: ByteArray,
+        end: Int,
+        offset: Long,
+        expected: List<NativePdfPriorSignature>,
+        allowUnsupported: Boolean,
+        allowLegacySha1: Boolean,
     ): Boolean {
         val prefix = pdf.copyOf(end)
         return try {
@@ -117,6 +140,7 @@ internal object NativePdfSignatureHistory {
                 val entries = read(
                     prefix, revision, verifyCryptography = false,
                     requireCompleteCoverage = false, allowUnsupported = allowUnsupported,
+                    allowLegacySha1 = allowLegacySha1,
                 )
                 entries == expected.filter { it.revisionEnd <= end }
             }
@@ -125,9 +149,11 @@ internal object NativePdfSignatureHistory {
 
     // All callers are inside the public runCatching boundaries: a failed
     // structural requirement rejects the entire history, never a partial list.
+    @Suppress("LongParameterList")
     private fun read(
         pdf: ByteArray, document: PDDocument, verifyCryptography: Boolean,
         requireCompleteCoverage: Boolean = true, allowUnsupported: Boolean = false,
+        allowLegacySha1: Boolean = false,
     ): List<NativePdfPriorSignature> {
         requireDocumentBounds(pdf, document)
         val signatures = document.signatureDictionaries
@@ -136,7 +162,7 @@ internal object NativePdfSignatureHistory {
         val observed = Collections.newSetFromMap(IdentityHashMap<COSDictionary, Boolean>())
         val entries = ArrayList<NativePdfPriorSignature>()
         val fieldNames = HashSet<String>()
-        val reader = PdfHistoryEntryReader(pdf, verifyCryptography, allowUnsupported, provider)
+        val reader = PdfHistoryEntryReader(pdf, verifyCryptography, allowUnsupported, allowLegacySha1, provider)
         for (field in fields) {
             // Do not choose or fill an existing blank field.
             val signature = checkNotNull(field.signature)
@@ -458,6 +484,7 @@ private class PdfHistoryEntryReader(
     private val pdf: ByteArray,
     private val verifyCryptography: Boolean,
     private val allowUnsupported: Boolean,
+    private val allowLegacySha1: Boolean,
     private val provider: Provider,
 ) {
     fun read(signature: PDSignature, fieldName: String): NativePdfPriorSignature {
@@ -510,7 +537,11 @@ private class PdfHistoryEntryReader(
             val signed = CMSSignedData(CMSProcessableByteArray(content), encoded)
             val signer = checkNotNull(signed.signerInfos.signers.singleOrNull())
             val algorithm = checkNotNull(
-                NativePdfSignerAlgorithms.fromOids(signer.digestAlgOID, signer.encryptionAlgOID),
+                NativePdfSignerAlgorithms.fromOids(
+                    signer.digestAlgOID,
+                    signer.encryptionAlgOID,
+                    allowSha1 = allowLegacySha1,
+                ),
             )
             val certificate = checkNotNull(
                 signed.certificates.getMatches(null).filter(signer.sid::match).singleOrNull(),

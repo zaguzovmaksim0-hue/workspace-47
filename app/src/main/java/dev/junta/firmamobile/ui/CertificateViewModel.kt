@@ -179,16 +179,16 @@ class CertificateViewModel(
     // Inactive edits leave signing alone; removing the selected key uses forgetSelection and revokes its unlock.
     private fun changeSavedCertificates(change: suspend () -> CertificateUiError?) {
         viewModelScope.launch {
-            savedCatalogMutex.withLock {
-                val error = try {
+            val error = savedCatalogMutex.withLock {
+                try {
                     change()
                 } catch (cancellation: CancellationException) {
                     throw cancellation
                 } catch (_: Exception) {
                     CertificateUiError.STORAGE_FAILURE
                 }
-                refreshSavedCertificates(error)
             }
+            refreshSavedCertificates(error)
         }
     }
 

@@ -205,9 +205,12 @@ class ConsentDialogHardeningTest {
     }
 
     private fun publishPausedMutation() {
-        // Advance two frames (~32ms, well below CONSENT_ARM_DELAY_MS) so Compose publishes
-        // snapshot mutations and starts the arming effect before assertions inspect semantics.
+        // Flush snapshot apply notifications before advancing two frames (~32ms, well below
+        // CONSENT_ARM_DELAY_MS) so parent and Dialog subcomposition semantics both reflect
+        // the mutation before assertions inspect enabled state.
+        rule.waitForIdle()
         rule.mainClock.advanceTimeByFrame()
+        rule.waitForIdle()
         rule.mainClock.advanceTimeByFrame()
         rule.waitForIdle()
     }

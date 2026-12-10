@@ -1,5 +1,8 @@
 package dev.junta.firmamobile.afirma.servlet
 
+import com.tom_roush.pdfbox.cos.COSArray
+import com.tom_roush.pdfbox.cos.COSDictionary
+import com.tom_roush.pdfbox.cos.COSName
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 import dev.junta.firmamobile.afirma.servlet.AutoFirmaFormatResolver.Failure
 import dev.junta.firmamobile.afirma.servlet.AutoFirmaFormatResolver.Format
@@ -51,7 +54,18 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.ConscryptMode
+import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.SQLiteMode
 
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+@ConscryptMode(ConscryptMode.Mode.OFF)
+@GraphicsMode(GraphicsMode.Mode.LEGACY)
+@SQLiteMode(SQLiteMode.Mode.LEGACY)
 internal class AfirmaProtocolHardeningTest {
 
     @Test
@@ -94,8 +108,10 @@ internal class AfirmaProtocolHardeningTest {
             val obfuscated = rewriteLastFooter(signed, "\u0000\u000C% hidden\n", "\u000C" + " ".repeat(70))
             val stripped = ByteArrayOutputStream().use { out ->
                 PDDocument.load(obfuscated).use { doc ->
-                    doc.documentCatalog.acroForm?.fields = emptyList()
-                    doc.documentCatalog.acroForm?.cosObject?.isNeedToBeUpdated = true
+                    val acroForm = doc.documentCatalog.cosObject
+                        .getDictionaryObject(COSName.ACRO_FORM) as? COSDictionary
+                    acroForm?.setItem(COSName.FIELDS, COSArray())
+                    acroForm?.isNeedToBeUpdated = true
                     doc.documentCatalog.cosObject.isNeedToBeUpdated = true
                     doc.saveIncremental(out)
                 }

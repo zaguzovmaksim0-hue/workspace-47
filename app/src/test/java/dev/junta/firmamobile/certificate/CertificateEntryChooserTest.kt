@@ -101,7 +101,7 @@ class CertificateEntryChooserTest {
         val target = choices.last()
 
         val wrongPass = chooser.unlockChosen("wrong".toCharArray(), target.certificateSha256)
-        assertEquals(CertificateLoadResult.Failure(CertificateErrorCode.INVALID_PASSWORD), wrongPass)
+        assertEquals(CertificateLoadResult.Failure(CertificateErrorCode.INVALID_PASSWORD_OR_FILE), wrongPass)
         assertEquals(initial, store.read())
         assertEquals(0, store.updateCalls)
 

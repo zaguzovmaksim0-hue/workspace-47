@@ -13,7 +13,9 @@ internal class JuntaNavigationDispatcher(
     private val callbacks: BrowserNavigationCallbacks,
     private val logger: SanitizedLogger,
     private val navigationPolicy: JuntaNavigationPolicy,
-    private val admitExplicitNavigation: (WebView, String) -> Unit = { _, _ -> },
+    private val admitExplicitNavigation: (WebView, String) -> Unit = { targetView, url ->
+        (targetView.webViewClient as? JuntaWebViewClient)?.admitExplicitNavigation(targetView, url)
+    },
     private val monotonicNanos: () -> Long = MonotonicSecurityTime::nowNanos,
 ) {
     private class UpgradeAttemptState(val startedAtNanos: Long) {

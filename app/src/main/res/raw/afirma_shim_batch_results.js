@@ -54,8 +54,7 @@
         !canonicalUuidPattern.test(result.requestId)) {
       return;
     }
-    if (euskadiClientAuthPostEnabled && result.type === "EUSKADI_CLIENT_AUTH_POST_SETTLED") {
-      handleEuskadiClientAuthPostSettlement(result);
+    if (euskadiClientAuthPostEnabled && handleEuskadiClientAuthPostSettlement(result)) {
       return;
     }
     if (!functionalSigningEnabled) {

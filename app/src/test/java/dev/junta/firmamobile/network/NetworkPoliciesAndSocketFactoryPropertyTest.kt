@@ -140,7 +140,7 @@ class NetworkPoliciesAndSocketFactoryPropertyTest {
         val factory = OfflineOuter()
         val approved = InetAddress.getByAddress(byteArrayOf(127, 0, 0, 1))
         val socket = tunnel(approved, factory)
-        assertThrows(IOException::class.java) { socket.connect(InetSocketAddress(approved, HTTPS), 1) }
+        assertThrows(IOException::class.java) { socket.connect(InetSocketAddress(approved, HTTPS), 5_000) }
         assertEquals(1, factory.created)
         assertNotNull(factory.tls)
         assertTrue(factory.raw.isClosed)

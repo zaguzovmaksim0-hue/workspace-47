@@ -169,7 +169,7 @@ class OfflineCmsSigningCertificatePolicyPropertyTest {
             OfflineCmsSigningCertificatePolicy.validateLegacyLeaf(sha1, wrongTag, fixture.certificate)
         }
         val implicitTag = fixture.sequence(
-            fixture.sequence(DERTaggedObject(false, GeneralName.directoryName, validIssuer)),
+            fixture.sequence(DERTaggedObject(false, GeneralName.directoryName, validIssuer.toASN1Primitive())),
             ASN1Integer(validSerial),
         )
         assertThrows(IllegalArgumentException::class.java) {

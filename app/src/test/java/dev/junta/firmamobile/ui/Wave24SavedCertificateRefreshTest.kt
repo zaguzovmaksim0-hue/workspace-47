@@ -144,7 +144,7 @@ class Wave24SavedCertificateRefreshTest {
         advanceUntilIdle()
         assertEquals(latest, model.savedCertificates.value)
         assertNull(latest.error)
-        assertEquals(4, gateway.reads)
+        assertEquals(5, gateway.reads)
     }
 
     private fun model() = CertificateViewModel(gateway, CertificateSession(), ioDispatcher = dispatcher)

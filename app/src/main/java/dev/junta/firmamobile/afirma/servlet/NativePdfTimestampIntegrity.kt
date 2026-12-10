@@ -61,7 +61,11 @@ internal object NativePdfTimestampIntegrity {
             val signer = cms.signerInfos.signers.single()
             require(isSupportedDigestIdentifier(signer.toASN1Structure().digestAlgorithm, allowLegacySha1))
             val algorithm = checkNotNull(
-                NativePdfSignerAlgorithms.fromOids(signer.digestAlgOID, signer.encryptionAlgOID),
+                NativePdfSignerAlgorithms.fromOids(
+                    signer.digestAlgOID,
+                    signer.encryptionAlgOID,
+                    allowSha1 = allowLegacySha1,
+                ),
             )
             val leaf = JcaX509CertificateConverter().setProvider(provider).getCertificate(certificate)
             require(algorithm.acceptsCertificate(leaf))

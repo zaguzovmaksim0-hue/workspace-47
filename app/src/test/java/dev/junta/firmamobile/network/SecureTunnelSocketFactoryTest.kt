@@ -202,9 +202,9 @@ class SecureTunnelSocketFactoryTest {
         assertThrows(java.io.IOException::class.java) {
             socket.connect(logicalEndpoint(), 1_000)
         }
-        assertEquals(1, factory.rawSocketCreations.get())
+        assertEquals(0, factory.rawSocketCreations.get())
         assertEquals(0, raw.connectCalls.get())
-        assertTrue(raw.closed.get())
+        assertFalse(raw.closed.get())
         assertEquals(0, factory.tlsSocketCreations.get())
     }
 

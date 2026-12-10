@@ -103,7 +103,7 @@
   // null: not applicable; false: reject; true: exact tuple.
   let matchesXuntaSign = () => null;
   let matchesXuntaSelection = () => false;
-  let handleEuskadiClientAuthPostSettlement = () => {};
+  let handleEuskadiClientAuthPostSettlement = () => false;
   const maxUriChars = 1048576;
   const maxArgumentLength = 1048576;
   const maxArguments = 32;

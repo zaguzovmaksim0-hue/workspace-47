@@ -81,21 +81,32 @@ internal object PdfIncrementalUpdatePolicy {
         val tsRanges = history.filter { it.documentTimestamp }.map { it.range }.toSet()
         if (tsRanges.isEmpty()) return true
         val memory = MemoryUsageSetting.setupMainMemoryOnly(MAX_MEMORY_BYTES)
-        var index = 0
-        while (index < history.size) {
+        var previousSnapshot: PdfDocSnapshot? = null
+        var previousEnd = -1
+        for (index in history.indices) {
             if (!history[index].documentTimestamp) {
-                index++
+                previousSnapshot = null
+                previousEnd = -1
                 continue
             }
             val baseEnd = history.getOrNull(index - 1)?.revisionEnd ?: return false
-            while (index < history.size && history[index].documentTimestamp) {
-                index++
+            val targetEnd = history[index].revisionEnd
+            val baseSnapshot = if (previousSnapshot != null && previousEnd == baseEnd) {
+                previousSnapshot
+            } else {
+                val basePrefix = pdf.copyOf(baseEnd)
+                try {
+                    PDDocument.load(basePrefix, "", null, null, memory).use {
+                        captureSnapshot(it, tsRanges)
+                    }
+                } finally {
+                    basePrefix.fill(0)
+                }
             }
-            val runEnd = history[index - 1].revisionEnd
-            val targetSnapshot = if (runEnd == pdf.size) {
+            val targetSnapshot = if (targetEnd == pdf.size) {
                 finalSnapshot
             } else {
-                val targetPrefix = pdf.copyOf(runEnd)
+                val targetPrefix = pdf.copyOf(targetEnd)
                 try {
                     PDDocument.load(targetPrefix, "", null, null, memory).use {
                         captureSnapshot(it, tsRanges)
@@ -104,15 +115,9 @@ internal object PdfIncrementalUpdatePolicy {
                     targetPrefix.fill(0)
                 }
             }
-            val basePrefix = pdf.copyOf(baseEnd)
-            val baseSnapshot = try {
-                PDDocument.load(basePrefix, "", null, null, memory).use {
-                    captureSnapshot(it, tsRanges)
-                }
-            } finally {
-                basePrefix.fill(0)
-            }
             if (!isAllowedDssAndTimestampUpdate(baseSnapshot, targetSnapshot)) return false
+            previousSnapshot = targetSnapshot
+            previousEnd = targetEnd
         }
         return true
     }

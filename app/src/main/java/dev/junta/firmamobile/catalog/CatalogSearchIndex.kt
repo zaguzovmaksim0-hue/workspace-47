@@ -148,8 +148,7 @@ private fun isDomainLikeAuthority(authority: String): Boolean {
     if (authority.any(Char::isWhitespace) || '.' !in host || !domainLikeQuery.matches(host)) return false
     val labels = host.split('.')
     val tld = labels.last()
-    return labels.none(String::isEmpty) &&
-        tld.length >= 2 &&
+    return tld.length >= 2 &&
         tld.any(Char::isLetter) &&
         !labels.all { it.length == 1 }
 }

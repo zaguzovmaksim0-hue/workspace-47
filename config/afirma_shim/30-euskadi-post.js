@@ -28,12 +28,12 @@
       if (!result || result.type !== euskadiSettlementType) {
         return false;
       }
-      if (typeof result.requestId !== "string" ||
-          typeof result.status !== "string" ||
-          euskadiTerminalStatuses[result.status] !== true) {
-        return false;
+      if (typeof result.requestId === "string" &&
+          typeof result.status === "string" &&
+          euskadiTerminalStatuses[result.status] === true) {
+        releaseEuskadiClientAuthPostLatch(result.requestId);
       }
-      return releaseEuskadiClientAuthPostLatch(result.requestId);
+      return true;
     };
 
     function isSafeEuskadiOpaqueRequest(value) {

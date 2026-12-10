@@ -45,7 +45,7 @@ class Pkcs12CandidateOrderTest {
     @Test
     fun orderedPkcs12CandidatesHandlesEmptyMissingAndSanitizesNames() {
         val ks = KeyStore.getInstance("PKCS12").apply { load(null, null) }
-        assertEquals(emptyList<Pair<String, Pkcs12Candidate>>(), orderedPkcs12Candidates(ks, emptyList(), now))
+        assertNull(orderedPkcs12Candidates(ks, emptyList(), now))
         assertNull(orderedPkcs12Candidates(ks, listOf("missing"), now))
 
         val bidiCert = buildCert(
@@ -63,7 +63,8 @@ class Pkcs12CandidateOrderTest {
 
     @Test
     fun orderedPkcs12CandidatesPrioritizesEligibilityValidityBoundariesAndTieBreakers() {
-        val eligibleLater = buildCert("CN=EligibleLater", now, now.plusSeconds(3_600), KeyUsage.digitalSignature)
+        val eligibleLaterA = buildCert("CN=EligibleLaterA", now, now.plusSeconds(3_600), KeyUsage.digitalSignature)
+        val eligibleLaterB = buildCert("CN=EligibleLaterB", now, now.plusSeconds(3_600), KeyUsage.digitalSignature)
         val eligibleBoundary = buildCert(
             "CN=EligibleBoundary", now.minusSeconds(100), now, KeyUsage.nonRepudiation,
         )
@@ -75,8 +76,8 @@ class Pkcs12CandidateOrderTest {
 
         val ks = KeyStore.getInstance("PKCS12").apply {
             load(null, null)
-            setCertificateEntry("b-alias", eligibleLater)
-            setCertificateEntry("a-alias", eligibleLater)
+            setCertificateEntry("b-alias", eligibleLaterB)
+            setCertificateEntry("a-alias", eligibleLaterA)
             setCertificateEntry("boundary", eligibleBoundary)
             setCertificateEntry("expired", expired)
             setCertificateEntry("future", notYetValid)

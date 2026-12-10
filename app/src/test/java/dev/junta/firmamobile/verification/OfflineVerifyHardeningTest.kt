@@ -511,7 +511,7 @@ class OfflineVerifyHardeningTest {
                 1 to "<< /Type /Catalog /Pages 2 0 R /DSS $dssObjNum 0 R " +
                     "/AcroForm << /Fields [$fieldsList] /SigFlags 3 >> >>",
                 sigObjNum to dictionary,
-                widgetObjNum to "<< /Type /Annot /Subtype /Widget /FT /Sig /T (Timestamp) " +
+                widgetObjNum to "<< /Type /Annot /Subtype /Widget /FT /Sig /T (Timestamp$widgetObjNum) " +
                     "/V $sigObjNum 0 R /Rect [0 0 0 0] >>",
                 dssObjNum to "<< /Certs [] /OCSPs [] /CRLs [] /VRI << >> >>",
             ),

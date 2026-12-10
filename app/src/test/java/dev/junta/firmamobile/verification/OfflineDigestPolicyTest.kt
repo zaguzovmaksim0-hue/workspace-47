@@ -85,7 +85,7 @@ class OfflineDigestPolicyTest {
     fun padesEnforcesSha2PolicyWhileLegacySigningMappingRemainsIntact() {
         assertEquals(
             SigningAlgorithm.SHA1_WITH_RSA,
-            NativePdfSignerAlgorithms.fromOids(SHA1_OID, SHA1_WITH_RSA_OID),
+            NativePdfSignerAlgorithms.fromOids(SHA1_OID, SHA1_WITH_RSA_OID, allowSha1 = true),
         )
         for (algorithm in listOf("SHA256withRSA", "SHA384withRSA", "SHA512withRSA")) {
             val result = OfflinePadesVerifier.verify(OfflinePadesVerifierTest.signedPdf(signatureAlgorithm = algorithm))
