@@ -1,7 +1,13 @@
 package dev.junta.firmamobile.ui.history
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -11,15 +17,21 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.SecureFlagPolicy
 import dev.junta.firmamobile.R
 import dev.junta.firmamobile.history.InMemoryOperationJournal
+import dev.junta.firmamobile.ui.ConsentDialogLayout
 import dev.junta.firmamobile.ui.JuntaIconBubble
 import dev.junta.firmamobile.ui.JuntaTone
 
@@ -54,16 +66,50 @@ internal fun verificationJournalDialog(
     DisposableEffect(controller) { onDispose { controller.close() } }
     state.exportTicket?.let { journalCreateDocumentPicker(controller, it) }
     val close = { controller.close(); onDismiss() }
+    val configuration = LocalConfiguration.current
+    val scrollHeading = ConsentDialogLayout.resolve(
+        fontScale = LocalDensity.current.fontScale,
+        screenWidthDp = configuration.screenWidthDp,
+        screenHeightDp = configuration.screenHeightDp,
+    ).scrollHeading
+    val iconContent: @Composable () -> Unit = {
+        JuntaIconBubble(iconRes = R.drawable.ic_ui_history, tone = JuntaTone.VIOLET)
+    }
+    val titleContent: @Composable () -> Unit = {
+        Text(
+            stringResource(R.string.verification_journal_title),
+            modifier = Modifier.fillMaxWidth().semantics { heading() },
+            textAlign = TextAlign.Center,
+        )
+    }
+    val scrollingHeader: (@Composable () -> Unit)? = if (scrollHeading) {
+        {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                iconContent()
+                ProvideTextStyle(MaterialTheme.typography.headlineSmall) { titleContent() }
+            }
+        }
+    } else {
+        null
+    }
     AlertDialog(
         modifier = Modifier.testTag("verification-journal-dialog"),
         onDismissRequest = close,
         properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
-        icon = { JuntaIconBubble(iconRes = R.drawable.ic_ui_history, tone = JuntaTone.VIOLET) },
-        title = { Text(stringResource(R.string.verification_journal_title), textAlign = TextAlign.Center) },
+        icon = if (scrollHeading) null else iconContent,
+        title = if (scrollHeading) null else titleContent,
         text = {
             key(controller) {
                 verificationJournalContent(
-                    state, onExport = { controller.beginExport() }, onClear = controller::clear, viewport = viewport,
+                    state,
+                    onExport = { controller.beginExport() },
+                    onClear = controller::clear,
+                    viewport = viewport,
+                    header = scrollingHeader,
                 )
             }
         },
