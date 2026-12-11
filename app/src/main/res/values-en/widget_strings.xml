@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_firma_status_label">Certificate Pulse</string>
+    <string name="widget_firma_status_description">Digital certificate validity status with quick actions to sign a PDF or open portals.</string>
+    <string name="widget_firma_action_sign_pdf">Sign PDF</string>
+    <string name="widget_firma_action_open_catalog">Portals</string>
+</resources>

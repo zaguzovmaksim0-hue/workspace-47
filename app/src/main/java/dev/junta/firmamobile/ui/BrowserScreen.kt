@@ -30,7 +30,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -465,7 +467,18 @@ fun BrowserScreen(
         mutableStateOf(validatedEntryUrl)
     }
     var pageLoading by remember { mutableStateOf(false) }
+    var hasCommittedMainFrame by remember { mutableStateOf(false) }
     var webViewRecreationEpoch by remember { mutableIntStateOf(0) }
+    val darkTheme = MaterialTheme.colorScheme.background.isDarkSurface
+    val antiFlashSurfaceArgb = MaterialTheme.colorScheme.background.toArgb()
+    val antiFlashController = remember { BrowserAntiFlashController(darkTheme) }
+    val antiFlashNavigationId = remember { mutableLongStateOf(0L) }
+    LaunchedEffect(darkTheme) {
+        antiFlashController.dispatch { setDarkMode(darkTheme) }
+        webViewRef.get()?.let { view ->
+            Wave1BrowserWiring.applyWebViewAntiFlashBackground(view, darkTheme, antiFlashSurfaceArgb)
+        }
+    }
     val nativeAfirmaScope = rememberCoroutineScope()
     // An admitted external afirma request owns signing until it ends; portal operations wait (ADR 0006).
     val signingAdmission = remember(context) {
@@ -1459,6 +1472,7 @@ fun BrowserScreen(
                     interactiveClientAuth.revokeCachedChoice()
                 }
                 if (loadFeedback.observationRevision != observed.observationRevision) return
+                hasCommittedMainFrame = false
                 browserError = error
                 val epoch = navigationEpoch.longValue
                 val failed = loadFeedback.copy(ownerEpoch = epoch).fail(
@@ -1496,6 +1510,7 @@ fun BrowserScreen(
                 abandonClientAuth()
                 advanceNavigationEpoch()
                 onCancelSigning(SigningCancelReason.NAVIGATION, null)
+                hasCommittedMainFrame = false
                 browserError = BrowserErrorCode.RENDER_PROCESS_GONE
                 settleLoadFeedback()
                 pageLoading = false
@@ -1536,9 +1551,12 @@ fun BrowserScreen(
             }
 
             override fun onTopLevelLoadFailed(error: BrowserErrorCode) {
+                hasCommittedMainFrame = false
                 browserError = error
                 settleLoadFeedback()
                 pageLoading = false
+                val navId = antiFlashNavigationId.longValue
+                antiFlashController.dispatch { onPageFinished(currentUrl, navId) }
             }
 
             override fun onTopLevelLoadSettled() {
@@ -1547,6 +1565,10 @@ fun BrowserScreen(
             }
 
             override fun onTopLevelNavigationStarted(url: String) {
+                hasCommittedMainFrame = false
+                antiFlashNavigationId.longValue = antiFlashController.dispatch { now ->
+                    onPageStarted(url, now)
+                }.navigationId
                 nativeDocumentGate.invalidate()
                 activePopup?.transport?.invalidateDownloads()
                 cookieView?.thirdPartyCookies?.invalidatePending()
@@ -1601,6 +1623,9 @@ fun BrowserScreen(
             override fun onTopLevelPageCommitted(view: WebView, url: String) {
                 val epoch = navigationEpoch.longValue
                 if (!nativeDocumentCurrent(view, epoch, url)) return
+                hasCommittedMainFrame = true
+                val navId = antiFlashNavigationId.longValue
+                antiFlashController.dispatch { onPageCommitVisible(url, navId) }
                 val probe = nativeDocumentGate.probe()
                 runCatching {
                     view.evaluateJavascript(NativeAfirmaDocumentGate.DOCUMENT_ID_PROBE) { result ->
@@ -1612,6 +1637,8 @@ fun BrowserScreen(
             }
 
             override fun onTopLevelPageFinished(url: String) {
+                val navId = antiFlashNavigationId.longValue
+                antiFlashController.dispatch { onPageFinished(url, navId) }
                 val finishedState = clearReloadState.onPageFinished(url, validatedEntryUrl)
                 if (clearReloadState != ClearReloadRetentionState.IDLE &&
                     finishedState == ClearReloadRetentionState.IDLE
@@ -2092,6 +2119,29 @@ fun BrowserScreen(
         if (activePopup?.requiresConfirmation == false) Modifier.alpha(0f).clearAndSetSemantics { } else Modifier,
     )) {
     val consentOwner = cookieView
+    val wave1MenuActions = rememberWave1BrowserMenuActions(
+        page = Wave1BrowserPageContext(
+            currentUrl = currentUrl,
+            certificateAvailable = certificateState != null,
+            hasBrowserError = browserError != null,
+            webViewProvider = { webViewRef.get() },
+            isMainFrameCommitted = hasCommittedMainFrame,
+            isLoading = pageLoading,
+            hasTlsError = browserError == BrowserErrorCode.SSL_ERROR,
+            navigationGeneration = navigationEpoch.longValue,
+            isPopup = popupTransport != null,
+            pageIdentity = "${if (popupTransport != null) "popup" else "main"}:$webViewRecreationEpoch:" +
+                "${effectiveTopLevelProfileId?.value.orEmpty()}:${antiFlashNavigationId.longValue}",
+        ),
+        callbacks = Wave1BrowserMenuCallbacks(
+            siteDataCleaner = siteDataCleaner,
+            capabilitiesProvider = { webViewCapabilities },
+            onReloadAfterHotSwitch = ::reloadBrowser,
+            onNotice = { interactionNotice = it },
+        ),
+    )
+    Wave1BrowserConsentDialogs(wave1MenuActions)
+    CompositionLocalProvider(LocalWave1BrowserMenuActions provides wave1MenuActions) {
     BrowserLayout(
         clearCurrentOriginOnly = selectedServiceId == null,
         cookieCompatibility = cookieView?.thirdPartyCookies,
@@ -2249,12 +2299,14 @@ fun BrowserScreen(
                     }
                 },
             )
+            BrowserGuidedScenarioOverlay(currentUrl = currentUrl)
             if (!browserViewBlocked) key(
                 selectedServiceId,
                 validatedEntryUrl,
                 clientAuthGrant != null,
                 webViewRecreationEpoch,
             ) {
+                Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
                 AndroidView(
                     factory = {
                     pendingCookieHandoff.get()?.let {
@@ -2262,6 +2314,11 @@ fun BrowserScreen(
                     }
                     val cookieHandoff = pendingCookieHandoff.getAndSet(null)
                     TrustedJuntaWebView(context, popupParentCookies, cookieHandoff).also { webView ->
+                        Wave1BrowserWiring.applyWebViewAntiFlashBackground(webView, darkTheme, antiFlashSurfaceArgb)
+                        hasCommittedMainFrame = false
+                        antiFlashNavigationId.longValue = antiFlashController.dispatch { now ->
+                            onPageStarted(currentUrl, now)
+                        }.navigationId
                         webView.setDesktopSite(checkNotNull(desktopStartup.mode))
                         webView.layoutParams = ViewGroup.LayoutParams(
                             ViewGroup.LayoutParams.MATCH_PARENT,
@@ -2954,13 +3011,21 @@ fun BrowserScreen(
                         }
                     }
                     },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f),
-                    onRelease = { releaseWebView(it) },
+                    modifier = Modifier.fillMaxSize(),
+                    onRelease = {
+                        hasCommittedMainFrame = false
+                        antiFlashNavigationId.longValue = antiFlashController.dispatch { reset() }.navigationId
+                        releaseWebView(it)
+                    },
                 )
+                DarkWebViewAntiFlashOverlay(
+                    controller = antiFlashController,
+                    modifier = Modifier.fillMaxSize(),
+                )
+                }
             }
         }
+    }
     }
 
     desktopReloadOwner?.let { (owner, epoch) ->

@@ -86,6 +86,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.flow.collect
 import dev.junta.firmamobile.R
+import dev.junta.firmamobile.ui.CatalogGuidedScenarioStrip
 import dev.junta.firmamobile.ui.FirmaCompactKey
 import dev.junta.firmamobile.ui.FirmaKeyStyle
 import dev.junta.firmamobile.ui.JuntaBackdrop
@@ -575,21 +576,30 @@ private fun PortalCatalogSection.viewportKey(): String =
 
 private fun CatalogListSnapshot.viewportKeys(expanded: Set<String>): List<String> = buildList {
     addAll(listOf("catalog-header", "catalog-search", "catalog-filters"))
+    if (!searching && !catalogLoading && filters.filter == PortalCatalogFilter.ALL) {
+        add("catalog-guided-scenarios")
+    }
     when {
         catalogLoading -> add("catalog-loading")
         sections.isEmpty() -> add("catalog-empty")
         filters.filter != PortalCatalogFilter.ALL -> sections.forEach { section ->
             section.items.forEach { add("filtered-portal-${it.portalId.value}") }
         }
-        else -> sections.forEach { section ->
-            val key = section.viewportKey()
-            add("section-$key")
-            if (searching || section.kind !in collapsibleSectionKinds || key in expanded) {
-                section.items.forEach { add("portal-$key-${it.portalId.value}") }
-            }
-        }
+        else -> sections.forEach { addSectionViewportKeys(it, searching, expanded) }
     }
     add("catalog-footer-copy")
+}
+
+private fun MutableList<String>.addSectionViewportKeys(
+    section: PortalCatalogSection,
+    searching: Boolean,
+    expanded: Set<String>,
+) {
+    val key = section.viewportKey()
+    add("section-$key")
+    if (searching || section.kind !in collapsibleSectionKinds || key in expanded) {
+        section.items.forEach { add("portal-$key-${it.portalId.value}") }
+    }
 }
 
 private class CatalogViewportCapture {
@@ -695,6 +705,14 @@ private fun LazyListScope.CatalogTopItems(
     }
     item(key = "catalog-filters", contentType = "catalog-filters") {
         CatalogQuickFilters(snapshot.filters, onSelectFilter)
+    }
+    if (!snapshot.searching && !snapshot.catalogLoading && snapshot.filters.filter == PortalCatalogFilter.ALL) {
+        item(key = "catalog-guided-scenarios", contentType = "guided-scenarios") {
+            CatalogGuidedScenarioStrip(
+                onOpenScenarioUrl = onOpenPublicWeb,
+                modifier = Modifier.padding(top = 12.dp),
+            )
+        }
     }
 }
 

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_firma_status_label">Pols del certificat</string>
+    <string name="widget_firma_status_description">Estat de vigència del certificat digital i accessos ràpids per signar PDF o obrir portals.</string>
+    <string name="widget_firma_action_sign_pdf">Signar PDF</string>
+    <string name="widget_firma_action_open_catalog">Portals</string>
+</resources>
