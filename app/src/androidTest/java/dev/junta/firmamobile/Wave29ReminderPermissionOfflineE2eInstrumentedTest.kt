@@ -185,11 +185,20 @@ class Wave29ReminderPermissionOfflineE2eInstrumentedTest {
             hasAnyAncestor(isDialog())
         val deadline = SystemClock.elapsedRealtime() + TOGGLE_TRANSITION_WAIT_MILLIS
         while (SystemClock.elapsedRealtime() < deadline) {
-            if (!system.isAppActive()) return
-            val node = rule.onAllNodes(matcher).fetchSemanticsNodes().singleOrNull() ?: return
+            if (!system.isAppActive() || system.hasPermissionControllerWindow()) return
+            val nodes = try {
+                rule.onAllNodes(matcher).fetchSemanticsNodes()
+            } catch (error: IllegalStateException) {
+                if (error.message?.contains("No compose hierarchies") != true) throw error
+                if (!system.isAppActive() || system.hasPermissionControllerWindow()) return
+                SystemClock.sleep(POLL_MILLIS)
+                continue
+            }
+            val node = nodes.singleOrNull() ?: return
             if (node.config.getOrNull(SemanticsProperties.Disabled) != null) return
             SystemClock.sleep(POLL_MILLIS)
         }
+        if (!system.isAppActive() || system.hasPermissionControllerWindow()) return
         dialogNode(TOGGLE).performScrollTo().assertIsDisplayed().assertIsEnabled().performClick()
         rule.waitForIdle()
     }
@@ -422,6 +431,9 @@ private class Wave29NotificationSystem(
     }
 
     fun isAppActive(): Boolean = automation.rootInActiveWindow?.packageName?.toString() == packageName
+
+    fun hasPermissionControllerWindow(): Boolean =
+        automation.windows.any { it.root?.packageName?.toString().orEmpty().endsWith(".permissioncontroller") }
 
     fun denyPrompt() {
         tapWhenReady("permission controller deny button") { root ->
