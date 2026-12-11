@@ -52,28 +52,26 @@ internal fun preCheckPageRejection(
 
 internal fun evaluateParsedHttpsUri(uri: URI?, navigationGeneration: Long): PrintEligibility {
     val host = uri?.host?.lowercase(Locale.ROOT)
-    val expectedAuthority = if (uri != null && host != null) {
-        if (uri.port == -1) host else "$host:${uri.port}"
-    } else {
-        null
-    }
-    val hasValidBase = uri != null && host != null && !uri.isOpaque
-    val hasValidAuth = uri?.scheme.equals("https", ignoreCase = true) &&
-        uri?.rawUserInfo == null &&
-        uri?.rawAuthority.equals(expectedAuthority, ignoreCase = true)
-    val hasValidPort = uri != null && (uri.port == -1 || uri.port in 1..MAX_PORT)
-
     return when {
-        !hasValidBase || !hasValidAuth || !hasValidPort ->
+        uri == null || host == null || !hasValidHttpsStructure(uri, host) ->
             PrintEligibility.Rejected(PrintRejectionReason.INVALID_URL)
-        !hasAllowedPublicHostSyntax(host!!) ->
+        !hasAllowedPublicHostSyntax(host) ->
             PrintEligibility.Rejected(PrintRejectionReason.DISALLOWED_HOST_SYNTAX)
         else -> PrintEligibility.Allowed(
-            normalizedUrl = uri!!,
+            normalizedUrl = uri,
             host = host,
             navigationGeneration = navigationGeneration,
         )
     }
+}
+
+private fun hasValidHttpsStructure(uri: URI, host: String): Boolean {
+    val expectedAuthority = if (uri.port == -1) host else "$host:${uri.port}"
+    val hasValidAuth = uri.scheme.equals("https", ignoreCase = true) &&
+        uri.rawUserInfo == null &&
+        uri.rawAuthority.equals(expectedAuthority, ignoreCase = true)
+    val hasValidPort = uri.port == -1 || uri.port in 1..MAX_PORT
+    return !uri.isOpaque && hasValidAuth && hasValidPort
 }
 
 internal fun parseHttpsUri(raw: String): URI? {

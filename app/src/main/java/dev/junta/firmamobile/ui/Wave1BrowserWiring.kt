@@ -142,52 +142,58 @@ internal object Wave1BrowserWiring {
             else -> "Save or print as PDF"
         }
 
+    private val pdfErrorNotices = mapOf(
+        "es" to "No se puede guardar esta página como PDF.",
+        "ca" to "No es pot desar aquesta pàgina com a PDF.",
+        "eu" to "Ezin da orri hau PDF gisa gorde.",
+        "gl" to "Non se pode gardar esta páxina como PDF.",
+        "ru" to "Не удалось сохранить эту страницу в PDF.",
+        "en" to "Unable to save this page as PDF.",
+    )
+    private val hotSwitchReloadNotices = mapOf(
+        "es" to "Certificado reiniciado. Recargando página…",
+        "ca" to "Certificat reiniciat. Recarregant la pàgina…",
+        "eu" to "Ziurtagiria berrezarri da. Orria birkargatzen…",
+        "gl" to "Certificado reiniciado. Recargando a páxina…",
+        "ru" to "Сертификат сброшен. Перезагрузка страницы…",
+        "en" to "Certificate reset. Reloading page…",
+    )
+    private val hotSwitchPartialNotices = mapOf(
+        "es" to "Sesión limpiada parcialmente. Abre una nueva pestaña para cambiar de certificado.",
+        "ca" to "Sessió netejada parcialment. Obre una pestanya nova per canviar de certificat.",
+        "eu" to "Saioa partzialki garbitu da. Ireki fitxa berri bat ziurtagiria aldatzeko.",
+        "gl" to "Sesión limpada parcialmente. Abre unha nova lapela para cambiar de certificado.",
+        "ru" to "Сессия очищена частично. Откройте новую вкладку для чистой смены сертификата.",
+        "en" to "Session partially cleared. Open a fresh tab to switch certificates.",
+    )
+    private val hotSwitchFailedNotices = mapOf(
+        "es" to "No se pudo cambiar el certificado en esta página.",
+        "ca" to "No s'ha pogut canviar el certificat en aquesta pàgina.",
+        "eu" to "Ezin izan da ziurtagiria aldatu orri honetan.",
+        "gl" to "Non se puido cambiar o certificado nesta páxina.",
+        "ru" to "Не удалось сменить сертификат на этой странице.",
+        "en" to "Could not switch certificate on this page.",
+    )
+
     fun resolveActionNotice(
         locale: Locale,
         pdfResult: BrowserPdfExportResult? = null,
         hotSwitchEvent: HotCertSwitchEvent? = null,
     ): String? {
         val lang = locale.language.lowercase(Locale.ROOT)
-        return when {
+        val table = when {
             pdfResult is BrowserPdfExportResult.Rejected || pdfResult is BrowserPdfExportResult.Failed ->
-                when (lang) {
-                    "es" -> "No se puede guardar esta página como PDF."
-                    "ca" -> "No es pot desar aquesta pàgina com a PDF."
-                    "eu" -> "Ezin da orri hau PDF gisa gorde."
-                    "gl" -> "Non se pode gardar esta páxina como PDF."
-                    "ru" -> "Не удалось сохранить эту страницу в PDF."
-                    else -> "Unable to save this page as PDF."
-                }
+                pdfErrorNotices
             hotSwitchEvent?.result == HotCertSwitchResult.READY_FOR_RELOAD ->
-                when (lang) {
-                    "es" -> "Certificado reiniciado. Recargando página…"
-                    "ca" -> "Certificat reiniciat. Recarregant la pàgina…"
-                    "eu" -> "Ziurtagiria berrezarri da. Orria birkargatzen…"
-                    "gl" -> "Certificado reiniciado. Recargando a páxina…"
-                    "ru" -> "Сертификат сброшен. Перезагрузка страницы…"
-                    else -> "Certificate reset. Reloading page…"
-                }
+                hotSwitchReloadNotices
             hotSwitchEvent?.result == HotCertSwitchResult.PARTIAL_CLEAR_REQUIRES_FRESH_SESSION ->
-                when (lang) {
-                    "es" -> "Sesión limpiada parcialmente. Abre una nueva pestaña para cambiar de certificado."
-                    "ca" -> "Sessió netejada parcialment. Obre una pestanya nova per canviar de certificat."
-                    "eu" -> "Saioa partzialki garbitu da. Ireki fitxa berri bat ziurtagiria aldatzeko."
-                    "gl" -> "Sesión limpada parcialmente. Abre unha nova lapela para cambiar de certificado."
-                    "ru" -> "Сессия очищена частично. Откройте новую вкладку для чистой смены сертификата."
-                    else -> "Session partially cleared. Open a fresh tab to switch certificates."
-                }
+                hotSwitchPartialNotices
             hotSwitchEvent?.result == HotCertSwitchResult.INVALID_URL ||
                 hotSwitchEvent?.result == HotCertSwitchResult.FAILED ->
-                when (lang) {
-                    "es" -> "No se pudo cambiar el certificado en esta página."
-                    "ca" -> "No s'ha pogut canviar el certificat en aquesta pàgina."
-                    "eu" -> "Ezin izan da ziurtagiria aldatu orri honetan."
-                    "gl" -> "Non se puido cambiar o certificado nesta páxina."
-                    "ru" -> "Не удалось сменить сертификат на этой странице."
-                    else -> "Could not switch certificate on this page."
-                }
+                hotSwitchFailedNotices
             else -> null
         }
+        return table?.let { it[lang] ?: it.getValue("en") }
     }
 }
 

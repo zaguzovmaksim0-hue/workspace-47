@@ -585,15 +585,21 @@ private fun CatalogListSnapshot.viewportKeys(expanded: Set<String>): List<String
         filters.filter != PortalCatalogFilter.ALL -> sections.forEach { section ->
             section.items.forEach { add("filtered-portal-${it.portalId.value}") }
         }
-        else -> sections.forEach { section ->
-            val key = section.viewportKey()
-            add("section-$key")
-            if (searching || section.kind !in collapsibleSectionKinds || key in expanded) {
-                section.items.forEach { add("portal-$key-${it.portalId.value}") }
-            }
-        }
+        else -> sections.forEach { addSectionViewportKeys(it, searching, expanded) }
     }
     add("catalog-footer-copy")
+}
+
+private fun MutableList<String>.addSectionViewportKeys(
+    section: PortalCatalogSection,
+    searching: Boolean,
+    expanded: Set<String>,
+) {
+    val key = section.viewportKey()
+    add("section-$key")
+    if (searching || section.kind !in collapsibleSectionKinds || key in expanded) {
+        section.items.forEach { add("portal-$key-${it.portalId.value}") }
+    }
 }
 
 private class CatalogViewportCapture {

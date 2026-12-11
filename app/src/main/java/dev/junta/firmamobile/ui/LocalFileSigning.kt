@@ -111,8 +111,12 @@ private class LocalSigningInteraction(private val session: CertificateSession) {
             sha256Hex = review.document.sha256ForDisplay().orEmpty(),
             signerCommonName = review.certificateOwner,
             issuerName = id?.summary?.issuerName.orEmpty(),
-            certificateSerialHex = id?.certificate?.serialNumber?.toString(16).orEmpty(),
+            certificateSerialHex = id?.certificate?.serialNumber?.toString(SERIAL_HEX_RADIX).orEmpty(),
         )
+    }
+
+    private companion object {
+        const val SERIAL_HEX_RADIX = 16
     }
 
     fun saveAndShareReceipt(uri: Uri?, context: Context, scope: CoroutineScope, locale: Locale) {
