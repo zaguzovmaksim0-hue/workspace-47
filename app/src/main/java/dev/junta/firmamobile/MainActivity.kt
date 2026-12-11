@@ -156,6 +156,7 @@ class MainActivity : ComponentActivity() {
 
     private var currentWebView: WebView? = null
     private val navigation = AppNavigationState()
+    internal val wave1EntryState = Wave1EntryState()
     private val verificationJournal = dev.junta.firmamobile.history.InMemoryOperationJournal()
     private val destination get() = navigation.destination
     internal val activeBrowserSession: AppBrowserSession?
@@ -189,6 +190,7 @@ class MainActivity : ComponentActivity() {
         signing?.hasOwner() == true || pendingExternalApp != null || pendingExternalHandoff != null ||
             certificatePanelVisible || certificateReturnToken != null || documentDownloadReturnToken != null ||
             browserFileReturnToken != null || nativeSaveLedger.busy ||
+            wave1EntryState.pendingShareSign != null ||
             (browserFileChooserDelegate.isInitialized() && browserFileChooser.pickerBusy)
     }
     private var startupJob: kotlinx.coroutines.Job? = null
@@ -256,8 +258,18 @@ class MainActivity : ComponentActivity() {
             window.setHideOverlayWindows(true)
         }
         (application as JuntaFirmaApplication).signingAdmission.registerPortal(this, activityPortalBusy)
+        if (savedInstanceState == null) handleWidgetIntent(intent)
         beginSigningWarmup()
         beginCatalogStartup()
+        window.decorView.post(::drainShareSign)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleWidgetIntent(intent)
+        window.decorView.post(::drainExternalAfirma)
+        window.decorView.post(::drainShareSign)
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -286,6 +298,7 @@ class MainActivity : ComponentActivity() {
                 initializeReadyContent(repository)
             }
             window.decorView.post(::drainExternalAfirma)
+            window.decorView.post(::drainShareSign)
             if (lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) {
                 catalogSmokeHook.start()
             }
@@ -304,17 +317,20 @@ class MainActivity : ComponentActivity() {
                 ensureActive()
                 signingWarmupFailed = true
                 window.decorView.post(::drainExternalAfirma)
+                window.decorView.post(::drainShareSign)
                 return@launch
             } catch (_: Exception) {
                 ensureActive()
                 signingWarmupFailed = true
                 window.decorView.post(::drainExternalAfirma)
+                window.decorView.post(::drainShareSign)
                 return@launch
             }
             ensureActive()
             if (!isFinishing && !isDestroyed) {
                 initializeSigning()
                 window.decorView.post(::drainExternalAfirma)
+                window.decorView.post(::drainShareSign)
             }
         }
     }
@@ -784,6 +800,13 @@ class MainActivity : ComponentActivity() {
                     )
                 }
                 ExternalFetchReview()
+                Wave1ShareSignOverlay(
+                    entryState = wave1EntryState,
+                    session = app.certificateSession,
+                    certificateUnlocked = certificateState is CertificateUiState.Unlocked,
+                    certificatePanelVisible = certificatePanelVisible,
+                    onUnlockCertificate = { navigation.showCertificatePanel() },
+                )
                 externalAfirmaPrompt?.let { prompt ->
                     LaunchedEffect(prompt.token, prompt.phase) {
                         while (prompt.phase != dev.junta.firmamobile.afirma.servlet.AfirmaConsentPhase.FINISHED) {
@@ -948,12 +971,16 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         // The lifecycle reaches RESUMED after the Activity callback returns.
         window.decorView.post(::drainExternalAfirma)
+        window.decorView.post(::drainShareSign)
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         reconcileExternalOwner()
-        if (hasFocus) drainExternalAfirma()
+        if (hasFocus) {
+            drainExternalAfirma()
+            drainShareSign()
+        }
     }
 
     override fun onPause() {
@@ -966,6 +993,7 @@ class MainActivity : ComponentActivity() {
         if (isInMultiWindowMode) {
             revokeExternalOwner()
             window.decorView.post(::drainExternalAfirma)
+            window.decorView.post(::drainShareSign)
         }
     }
 
@@ -1055,6 +1083,36 @@ class MainActivity : ComponentActivity() {
         if (!unavailable && !ready) return
         externalAfirmaOutcome(app, busy, unavailable)?.let {
             android.widget.Toast.makeText(this, it, android.widget.Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun handleWidgetIntent(intent: Intent?) {
+        val action = resolveWave1WidgetAction(intent) ?: return
+        applyWave1WidgetNavigation(action, navigation, wave1EntryState) {
+            cancelSigning(SigningCancelReason.NAVIGATION)
+        }
+    }
+
+    private fun drainShareSign() {
+        val app = application as JuntaFirmaApplication
+        val resumed = ::catalogRepository.isInitialized &&
+            lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
+        val admission = dev.junta.firmamobile.signing.share.ShareSignAdmissionRegistry.current
+        if (!resumed || !admission.hasPending()) return
+        val unavailable = isInMultiWindowMode || signingWarmupFailed
+        val busy = app.signingAdmission.externalActive || app.signingAdmission.portalBusy()
+        val ready = signing != null && (busy || readyForExternalConsent())
+        if (!unavailable && !ready) return
+        when (val outcome = drainShareSignRequest(admission, busy, unavailable)) {
+            ShareSignDrainOutcome.None -> Unit
+            is ShareSignDrainOutcome.ToastMessage ->
+                android.widget.Toast.makeText(this, outcome.messageRes, android.widget.Toast.LENGTH_LONG).show()
+            is ShareSignDrainOutcome.Admitted -> {
+                cancelSigning(SigningCancelReason.NAVIGATION)
+                navigation.hideCertificatePanel()
+                navigation.showCertificate()
+                wave1EntryState.pendingShareSign = outcome.request
+            }
         }
     }
 
@@ -1225,6 +1283,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        wave1EntryState.pendingShareSign = null
         nativeSaveLedger.invalidateOwner()
         navigation.clearBrowserSessions()
         (application as JuntaFirmaApplication).certificateUnlockAuthentication.unbind(this)
