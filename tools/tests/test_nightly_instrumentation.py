@@ -31,7 +31,7 @@ class NightlyInstrumentationTest(unittest.TestCase):
         jobs = self.workflow['jobs']
         matrix = jobs['android-instrumented-shards']
         self.assertEqual(['0', '1', '2', '3', '4', '5'], matrix['strategy']['matrix']['shard'])
-        self.assertEqual('45', matrix['timeout-minutes'])
+        self.assertEqual('60', matrix['timeout-minutes'])
         self.assertEqual('false', matrix['strategy']['fail-fast'])
         self.assertEqual('${{ matrix.shard }}', matrix['env']['W47_INSTRUMENTATION_SHARD'])
         gate = jobs['android-instrumented']
