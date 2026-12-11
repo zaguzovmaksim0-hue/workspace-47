@@ -69,7 +69,7 @@ class Wave31CatalogCompactSearchInstrumentedTest(
     @get:Rule val rule = createEmptyComposeRule()
 
     @Test
-    fun searchAndPasteStayDistinctAndReachable() = withSystemFontScale {
+    fun searchAndPasteStayDistinctAndReachable() {
         val state = mutableStateOf(PortalCatalogUiState())
         val opened = mutableListOf<URI>()
         lateinit var clipboard: ClipboardManager
@@ -77,132 +77,131 @@ class Wave31CatalogCompactSearchInstrumentedTest(
         lateinit var pasteLabel: String
         lateinit var errorLabel: String
         ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
-            // SettingsProvider readback is not a Resources configuration delivery barrier.
-            // Allow the process to receive the real configuration, then recreate stale activities.
-            val scaleApplied = {
-                var actualScale = Float.NaN
-                scenario.onActivity { actualScale = it.resources.configuration.fontScale }
-                abs(actualScale - fontScale) < 0.01f
-            }
-            try {
-                rule.waitUntil(timeoutMillis = 5_000, condition = scaleApplied)
-            } catch (_: ComposeTimeoutException) {
-                scenario.recreate()
-                rule.waitUntil(timeoutMillis = 25_000, condition = scaleApplied)
-            }
-            scenario.onActivity { activity ->
-                assertEquals(fontScale, activity.resources.configuration.fontScale, 0.01f)
-                val config = Configuration(activity.resources.configuration).apply {
-                    setLocale(Locale.forLanguageTag(language))
-                    screenWidthDp = widthDp
-                }
-                val localized = activity.createConfigurationContext(config)
-                hint = localized.getString(R.string.catalog_search_or_address) + "\n" +
-                    localized.getString(R.string.wave12_catalog_address_example, CatalogAddressInput.EXAMPLE_HOST)
-                pasteLabel = localized.getString(R.string.catalog_address_paste)
-                errorLabel = localized.getString(R.string.catalog_address_clipboard_empty)
-                clipboard = requireNotNull(activity.getSystemService(ClipboardManager::class.java))
-                activity.setContent {
-                    CompositionLocalProvider(
-                        LocalConfiguration provides config,
-                        LocalContext provides localized,
-                        LocalResources provides localized.resources,
-                    ) {
-                        JuntaFirmaTheme {
-                            Box(Modifier.width(widthDp.dp)) {
-                                PortalCatalogScreen(
-                                    state = state.value,
-                                    onSearchTextChange = { state.value = state.value.copy(searchText = it) },
-                                    onSelectRegion = {},
-                                    onUseLocation = {},
-                                    onOpenLocationSettings = {},
-                                    onOpenAppSettings = {},
-                                    onDismissLocationMessage = {},
-                                    onToggleFavorite = {},
-                                    onOpenPortal = { error("Search must not open a portal") },
-                                    onBackToCertificate = {},
-                                    onUserMessageShown = {},
-                                    onOpenPublicWeb = { opened += it },
-                                )
+            withSystemFontScale(scenario) {
+                scenario.onActivity { activity ->
+                    assertEquals(fontScale, activity.resources.configuration.fontScale, 0.01f)
+                    val config = Configuration(activity.resources.configuration).apply {
+                        setLocale(Locale.forLanguageTag(language))
+                        screenWidthDp = widthDp
+                    }
+                    val localized = activity.createConfigurationContext(config)
+                    hint = localized.getString(R.string.catalog_search_or_address) + "\n" +
+                        localized.getString(R.string.wave12_catalog_address_example, CatalogAddressInput.EXAMPLE_HOST)
+                    pasteLabel = localized.getString(R.string.catalog_address_paste)
+                    errorLabel = localized.getString(R.string.catalog_address_clipboard_empty)
+                    clipboard = requireNotNull(activity.getSystemService(ClipboardManager::class.java))
+                    activity.setContent {
+                        CompositionLocalProvider(
+                            LocalConfiguration provides config,
+                            LocalContext provides localized,
+                            LocalResources provides localized.resources,
+                        ) {
+                            JuntaFirmaTheme {
+                                Box(Modifier.width(widthDp.dp)) {
+                                    PortalCatalogScreen(
+                                        state = state.value,
+                                        onSearchTextChange = { state.value = state.value.copy(searchText = it) },
+                                        onSelectRegion = {},
+                                        onUseLocation = {},
+                                        onOpenLocationSettings = {},
+                                        onOpenAppSettings = {},
+                                        onDismissLocationMessage = {},
+                                        onToggleFavorite = {},
+                                        onOpenPortal = { error("Search must not open a portal") },
+                                        onBackToCertificate = {},
+                                        onUserMessageShown = {},
+                                        onOpenPublicWeb = { opened += it },
+                                    )
+                                }
                             }
                         }
                     }
                 }
-            }
-            try {
-                rule.onNodeWithTag("catalog-list").performScrollToIndex(1)
-                val field = rule.onNodeWithTag("public-web-address")
-                val paste = rule.onNodeWithTag("catalog-address-paste", useUnmergedTree = true)
-                val clear = rule.onNodeWithTag("catalog-address-clear", useUnmergedTree = true)
-                val error = rule.onNodeWithTag("catalog-address-error", useUnmergedTree = true)
-                val confirm = rule.onNodeWithTag("public-web-open-confirm")
-                val hintNode = rule.onNodeWithTag("catalog-address-hint")
-                assertReadable(hintNode, hint)
-                field.performScrollTo().assertIsDisplayed().assertWidthIsAtLeast(260.dp)
-                assertEquals(fontScale, field.fetchSemanticsNode().layoutInfo.density.fontScale, 0.01f)
-                val listWidth = rule.onNodeWithTag("catalog-list").getUnclippedBoundsInRoot().width.value
-                assertEquals(widthDp.toFloat(), listWidth, 1f)
-                clear.assertDoesNotExist()
-                error.assertDoesNotExist()
-                confirm.assertDoesNotExist()
-                assertPasteOutside(field, paste, pasteLabel)
+                try {
+                    rule.onNodeWithTag("catalog-list").performScrollToIndex(1)
+                    val field = rule.onNodeWithTag("public-web-address")
+                    val paste = rule.onNodeWithTag("catalog-address-paste", useUnmergedTree = true)
+                    val clear = rule.onNodeWithTag("catalog-address-clear", useUnmergedTree = true)
+                    val error = rule.onNodeWithTag("catalog-address-error", useUnmergedTree = true)
+                    val confirm = rule.onNodeWithTag("public-web-open-confirm")
+                    val hintNode = rule.onNodeWithTag("catalog-address-hint")
+                    assertReadable(hintNode, hint)
+                    field.performScrollTo().assertIsDisplayed().assertWidthIsAtLeast(260.dp)
+                    assertEquals(fontScale, field.fetchSemanticsNode().layoutInfo.density.fontScale, 0.01f)
+                    val listWidth = rule.onNodeWithTag("catalog-list").getUnclippedBoundsInRoot().width.value
+                    assertEquals(widthDp.toFloat(), listWidth, 1f)
+                    clear.assertDoesNotExist()
+                    error.assertDoesNotExist()
+                    confirm.assertDoesNotExist()
+                    assertPasteOutside(field, paste, pasteLabel)
 
-                // Empty clipboard produces an error without consuming the draft or navigating.
-                rule.runOnIdle { clipboard.setPrimaryClip(ClipData.newPlainText("synthetic", "")) }
-                paste.performClick()
-                error.performScrollTo().assertIsDisplayed().assert(
-                    SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite),
-                )
-                assertReadable(error, errorLabel)
-                assertPasteOutside(field, paste, pasteLabel)
-                clear.performScrollTo().assertIsDisplayed().assertHasClickAction()
-                    .assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp)
-                assertTrue(clear.getUnclippedBoundsInRoot().bottom <= paste.getUnclippedBoundsInRoot().top)
-                clear.performClick()
-                error.assertDoesNotExist()
+                    // Empty clipboard produces an error without consuming the draft or navigating.
+                    rule.runOnIdle { clipboard.setPrimaryClip(ClipData.newPlainText("synthetic", "")) }
+                    paste.performClick()
+                    error.performScrollTo().assertIsDisplayed().assert(
+                        SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite),
+                    )
+                    assertReadable(error, errorLabel)
+                    assertPasteOutside(field, paste, pasteLabel)
+                    clear.performScrollTo().assertIsDisplayed().assertHasClickAction()
+                        .assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp)
+                    assertTrue(clear.getUnclippedBoundsInRoot().bottom <= paste.getUnclippedBoundsInRoot().top)
+                    clear.performClick()
+                    error.assertDoesNotExist()
 
-                for (query in listOf("AEAT", "Import@ss", "SEPE", "Cl@ve")) {
-                    field.performScrollTo().performTextReplacement(query)
-                    field.performImeAction()
-                    field.assert(SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString(query)))
-                    assertReadable(field, query)
+                    for (query in listOf("AEAT", "Import@ss", "SEPE", "Cl@ve")) {
+                        field.performScrollTo().performTextReplacement(query)
+                        field.performImeAction()
+                        field.assert(
+                            SemanticsMatcher.expectValue(
+                                SemanticsProperties.EditableText,
+                                AnnotatedString(query),
+                            ),
+                        )
+                        assertReadable(field, query)
+                        rule.runOnIdle {
+                            assertEquals(query, state.value.searchText)
+                            assertTrue(opened.isEmpty())
+                        }
+                        confirm.assertDoesNotExist()
+                        paste.assertDoesNotExist()
+                        error.assertDoesNotExist()
+                        clear.performScrollTo().assertIsDisplayed()
+                        val fieldBounds = field.getUnclippedBoundsInRoot()
+                        val clearBounds = clear.getUnclippedBoundsInRoot()
+                        // The separate action never overlaps the field; 192dp leaves 160dp after padding.
+                        field.assertWidthIsAtLeast(192.dp)
+                        clear.assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp)
+                        val density = clear.fetchSemanticsNode().layoutInfo.density
+                        with(density) {
+                            // Compare actual pixels against the rounded physical minimum, not float dp.
+                            assertTrue(clearBounds.height.roundToPx() >= 48.dp.roundToPx())
+                            assertTrue(clearBounds.width.roundToPx() >= 48.dp.roundToPx())
+                            assertTrue(clearBounds.left.roundToPx() >= fieldBounds.right.roundToPx())
+                        }
+                        clear.performClick()
+                        rule.runOnIdle { assertEquals("", state.value.searchText) }
+                    }
+
+                    val address = "https://example.invalid/wave31?q=synthetic"
+                    rule.runOnIdle { clipboard.setPrimaryClip(ClipData.newPlainText("synthetic", address)) }
+                    paste.performScrollTo().assertIsDisplayed().performClick()
+                    field.assert(
+                        SemanticsMatcher.expectValue(
+                            SemanticsProperties.EditableText,
+                            AnnotatedString(address),
+                        ),
+                    )
+                    confirm.performScrollTo().assertIsDisplayed().assertHasClickAction()
                     rule.runOnIdle {
-                        assertEquals(query, state.value.searchText)
+                        assertEquals("", state.value.searchText)
                         assertTrue(opened.isEmpty())
                     }
-                    confirm.assertDoesNotExist()
-                    paste.assertDoesNotExist()
-                    error.assertDoesNotExist()
-                    clear.performScrollTo().assertIsDisplayed()
-                    val fieldBounds = field.getUnclippedBoundsInRoot()
-                    val clearBounds = clear.getUnclippedBoundsInRoot()
-                    // The separate action never overlaps the field; 192dp leaves 160dp after padding.
-                    field.assertWidthIsAtLeast(192.dp)
-                    clear.assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp)
-                    val density = clear.fetchSemanticsNode().layoutInfo.density
-                    with(density) {
-                        // Compare actual pixels against the rounded physical minimum, not float dp.
-                        assertTrue(clearBounds.height.roundToPx() >= 48.dp.roundToPx())
-                        assertTrue(clearBounds.width.roundToPx() >= 48.dp.roundToPx())
-                        assertTrue(clearBounds.left.roundToPx() >= fieldBounds.right.roundToPx())
-                    }
-                    clear.performClick()
-                    rule.runOnIdle { assertEquals("", state.value.searchText) }
+                    confirm.performClick()
+                    rule.runOnIdle { assertEquals(listOf(URI(address)), opened) }
+                } finally {
+                    rule.runOnIdle { clipboard.clearPrimaryClip() }
                 }
-
-                val address = "https://example.invalid/wave31?q=synthetic"
-                rule.runOnIdle { clipboard.setPrimaryClip(ClipData.newPlainText("synthetic", address)) }
-                paste.performScrollTo().assertIsDisplayed().performClick()
-                field.assert(SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString(address)))
-                confirm.performScrollTo().assertIsDisplayed().assertHasClickAction()
-                rule.runOnIdle {
-                    assertEquals("", state.value.searchText)
-                    assertTrue(opened.isEmpty())
-                }
-                confirm.performClick()
-                rule.runOnIdle { assertEquals(listOf(URI(address)), opened) }
-            } finally {
-                rule.runOnIdle { clipboard.clearPrimaryClip() }
             }
         }
     }
@@ -233,25 +232,57 @@ class Wave31CatalogCompactSearchInstrumentedTest(
         }
     }
 
-    private fun withSystemFontScale(block: () -> Unit) {
+    private fun withSystemFontScale(scenario: ActivityScenario<ComponentActivity>, block: () -> Unit) {
         val original = shell("settings get system font_scale")
         val originalScale = original.toFloatOrNull()
         require(original == "null" || originalScale?.let { it.isFinite() && it > 0 } == true)
+        val expectedOriginal = originalScale ?: 1f
+        val applyCommand = "settings put system font_scale $fontScale"
+        var primary: Throwable? = null
         try {
-            shell("settings put system font_scale $fontScale")
+            // Keep a real Activity alive while Android delivers the system font_scale change.
+            shell(applyCommand)
             assertEquals(fontScale, shell("settings get system font_scale").toFloat(), 0.01f)
-            InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+            awaitFontScale(scenario, fontScale, applyCommand)
             block()
+        } catch (failure: Throwable) {
+            primary = failure
+            throw failure
         } finally {
-            val restoreCommand = if (original == "null") {
-                "settings delete system font_scale"
-            } else {
-                "settings put system font_scale $original"
+            try {
+                val restoreCommand = if (original == "null") {
+                    "settings delete system font_scale"
+                } else {
+                    "settings put system font_scale $original"
+                }
+                shell(restoreCommand)
+                val restored = shell("settings get system font_scale")
+                if (original == "null") assertEquals("null", restored)
+                else assertEquals(requireNotNull(originalScale), restored.toFloat(), 0.01f)
+                awaitFontScale(scenario, expectedOriginal, restoreCommand)
+            } catch (failure: Throwable) {
+                if (primary == null) throw failure
+                if (primary !== failure) primary.addSuppressed(failure)
             }
-            shell(restoreCommand)
-            val restored = shell("settings get system font_scale")
-            if (original == "null") assertEquals("null", restored)
-            else assertEquals(requireNotNull(originalScale), restored.toFloat(), 0.01f)
+        }
+    }
+
+    private fun awaitFontScale(
+        scenario: ActivityScenario<ComponentActivity>,
+        expected: Float,
+        reapplyCommand: String,
+    ) {
+        val scaleApplied = {
+            var actualScale = Float.NaN
+            scenario.onActivity { actualScale = it.resources.configuration.fontScale }
+            abs(actualScale - expected) < 0.01f
+        }
+        try {
+            rule.waitUntil(timeoutMillis = 5_000, condition = scaleApplied)
+        } catch (_: ComposeTimeoutException) {
+            shell(reapplyCommand)
+            scenario.recreate()
+            rule.waitUntil(timeoutMillis = 25_000, condition = scaleApplied)
         }
     }
 
