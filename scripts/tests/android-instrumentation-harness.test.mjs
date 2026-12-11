@@ -79,13 +79,13 @@ test('does not start tests when the emulator never becomes awake', () => run({ M
 
 
 test('each configured AndroidJUnitRunner shard keeps the full synthetic selection', () => {
-  for (const index of ['0', '1', '2', '3', '4', '5']) {
+  for (const index of ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11']) {
     run({ W47_INSTRUMENTATION_SHARD: index }, ({ result, env }) => {
       assert.equal(result.status, 0, result.stderr);
       const args = JSON.parse(readFileSync(env.GRADLE_ARGS, 'utf8'));
       assert.deepEqual(args, ['connectedQaAndroidTest',
         '-Pandroid.testInstrumentationRunnerArguments.notClass=dev.junta.firmamobile.RealE2eInstrumentedTest',
-        '-Pandroid.testInstrumentationRunnerArguments.numShards=6',
+        '-Pandroid.testInstrumentationRunnerArguments.numShards=12',
         '-Pandroid.testInstrumentationRunnerArguments.shardIndex=' + index,
         '--no-daemon', '--console=plain']);
     });
@@ -93,10 +93,10 @@ test('each configured AndroidJUnitRunner shard keeps the full synthetic selectio
 });
 
 test('rejects invalid shard indices before adb or Gradle', () => {
-  for (const index of ['6', '-1', '10', '01', 'x', ' 5', '5 ']) {
+  for (const index of ['12', '-1', '20', '01', 'x', ' 5', '5 ']) {
     run({ W47_INSTRUMENTATION_SHARD: index }, ({ result, calls, env }) => {
       assert.equal(result.status, 64);
-      assert.match(result.stderr, /expected 0 through 5/);
+      assert.match(result.stderr, /expected 0 through 11/);
       assert.deepEqual(calls, []);
       assert.equal(existsSync(env.GRADLE_ARGS), false);
     });
