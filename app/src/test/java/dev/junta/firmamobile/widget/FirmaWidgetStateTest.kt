@@ -13,10 +13,15 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.ZonedDateTime
 import java.util.Locale
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -31,7 +36,65 @@ class FirmaWidgetStateTest {
     private val madridZone: ZoneId = ZoneId.of("Europe/Madrid")
     private val now: Instant = ZonedDateTime.of(2026, 12, 11, 10, 0, 0, 0, madridZone).toInstant()
 
-    // --- Privacy masking tests (never leak DNI / NIE / NIF / CIF / IDCES) ---
+    // --- Default zero-PII mode & strict redaction tests (F09) ---
+
+    @Test
+    fun defaultMode_emitsZeroPiiInStateAndFormatter() {
+        val summary = CertificateSummary(
+            ownerName = "GARCIA LOPEZ MARIA - 12345678Z",
+            issuerName = "AC FNMT Usuarios",
+            validFrom = now.minusSeconds(86_400L * 365L),
+            validUntil = ZonedDateTime.ofInstant(now, madridZone).plusDays(120L).toInstant(),
+        )
+        val state = FirmaWidgetState.fromSummary(summary = summary, now = now, zoneId = madridZone)
+        assertEquals(WidgetCertStatus.ACTIVE, state.status)
+        assertNull(state.maskedOwnerLabel)
+
+        val copyEs = FirmaWidgetFormatter.format(state, WidgetLocale.ES)
+        assertEquals("Certificado digital", copyEs.ownerLine)
+
+        // Even if a pre-populated maskedOwnerLabel is passed, default formatter suppresses it.
+        val populatedState = FirmaWidgetState(WidgetCertStatus.ACTIVE, 120L, "Garcia L.")
+        assertEquals("Certificado digital", FirmaWidgetFormatter.format(populatedState, WidgetLocale.ES).ownerLine)
+        assertEquals("Digital certificate", FirmaWidgetFormatter.format(populatedState, WidgetLocale.EN).ownerLine)
+        assertEquals("Цифровой сертификат", FirmaWidgetFormatter.format(populatedState, WidgetLocale.RU).ownerLine)
+
+        // Explicit opt-in shows only the safe masked owner hint.
+        assertEquals(
+            "Garcia L.",
+            FirmaWidgetFormatter.format(populatedState, WidgetLocale.ES, showOwnerHint = true).ownerLine,
+        )
+    }
+
+    @Test
+    fun maskOwnerLabel_redactsEmailsLongTokensAndArbitraryAliases() {
+        val rejectedSamples = listOf(
+            "alice@example.org",
+            "bob.smith@corp.es",
+            "Alice <alice@example.org>",
+            "CN=alice@example.org, C=ES",
+            "EMAILADDRESS=alice@example.org, C=ES",
+            "superlongsecrettokenwithoutspaces",
+            "superlongsecrettokenwithoutspaces extra",
+            "jfm_signing_key_0001",
+            "my_personal_alias",
+            "my-arbitrary-alias",
+            "singlealias",
+            "12345678Z_fnmt.p12",
+            "cert_X1234567L.pfx",
+            "certificate.p12",
+            "https://example.org/cert",
+            "alice.example.org",
+            "12345678Z.p12",
+            "NIE X1234567L",
+        )
+        for (sample in rejectedSamples) {
+            assertNull("Expected null for $sample", FirmaWidgetPrivacy.maskOwnerLabel(sample))
+        }
+        assertTrue(FirmaWidgetPrivacy.containsSensitiveIdentifier("alice@example.org"))
+        assertTrue(FirmaWidgetPrivacy.containsSensitiveIdentifier("jfm_signing_key_1"))
+        assertTrue(FirmaWidgetPrivacy.containsSensitiveIdentifier("superlongsecrettokenwithoutspaces"))
+    }
 
     @Test
     fun maskOwnerLabel_stripsFnmtDniAndMasksFullName() {
@@ -83,15 +146,9 @@ class FirmaWidgetStateTest {
 
         val serialOnlyDn = "SERIALNUMBER=IDCES-12345678Z, 2.5.4.5=IDCES-12345678Z, C=ES"
         assertNull(FirmaWidgetPrivacy.maskOwnerLabel(serialOnlyDn))
-    }
 
-    @Test
-    fun maskOwnerLabel_stripsCifAndPkcs12FilenamesWithIds() {
-        assertEquals("Empresa E.", FirmaWidgetPrivacy.maskOwnerLabel("EMPRESA EJEMPLO SL - CIF B12345678"))
-        assertEquals("Fnmt", FirmaWidgetPrivacy.maskOwnerLabel("12345678Z_fnmt.p12"))
-        assertEquals("Cert", FirmaWidgetPrivacy.maskOwnerLabel("cert_X1234567L.pfx"))
-        assertNull(FirmaWidgetPrivacy.maskOwnerLabel("12345678Z.p12"))
-        assertNull(FirmaWidgetPrivacy.maskOwnerLabel("NIE X1234567L"))
+        val cifOrg = "EMPRESA EJEMPLO SL - CIF B12345678"
+        assertEquals("Empresa E.", FirmaWidgetPrivacy.maskOwnerLabel(cifOrg))
     }
 
     @Test
@@ -102,23 +159,28 @@ class FirmaWidgetStateTest {
     }
 
     @Test
-    fun formatter_defenseInDepthBlocksUnmaskedDniOrNiePassedDirectlyInState() {
+    fun formatter_defenseInDepthBlocksSensitiveOwnerEvenWhenHintEnabled() {
         val leakyState = FirmaWidgetState(
             status = WidgetCertStatus.ACTIVE,
             daysRemaining = 120L,
             maskedOwnerLabel = "MARIA 12345678Z",
         )
-        val copyEs = FirmaWidgetFormatter.format(leakyState, WidgetLocale.ES)
+        val copyEs = FirmaWidgetFormatter.format(leakyState, WidgetLocale.ES, showOwnerHint = true)
         assertEquals("Certificado digital", copyEs.ownerLine)
         assertFalse(copyEs.ownerLine.contains("12345678Z"))
 
+        val leakyEmailState = leakyState.copy(maskedOwnerLabel = "alice@example.org")
+        val copyEn = FirmaWidgetFormatter.format(leakyEmailState, WidgetLocale.EN, showOwnerHint = true)
+        assertEquals("Digital certificate", copyEn.ownerLine)
+        assertFalse(copyEn.ownerLine.contains("@"))
+
         val leakyNieState = leakyState.copy(maskedOwnerLabel = "X1234567L")
-        val copyRu = FirmaWidgetFormatter.format(leakyNieState, WidgetLocale.RU)
+        val copyRu = FirmaWidgetFormatter.format(leakyNieState, WidgetLocale.RU, showOwnerHint = true)
         assertEquals("Цифровой сертификат", copyRu.ownerLine)
         assertFalse(copyRu.ownerLine.contains("X1234567L"))
     }
 
-    // --- Status & day countdown threshold tests ---
+    // --- Status & day countdown threshold tests (F09) ---
 
     @Test
     fun fromSnapshot_emptySnapshotProducesNoCertificate() {
@@ -134,20 +196,74 @@ class FirmaWidgetStateTest {
     }
 
     @Test
-    fun fromSummary_missingSummaryProducesNoCertificateWithMaskedFallback() {
-        val state = FirmaWidgetState.fromSummary(
-            summary = null,
-            fallbackLabel = "12345678Z_personal.p12",
-            now = now,
-            zoneId = madridZone,
+    fun fromCatalogAndSnapshot_doNotSilentlyFallbackWhenNoActiveSelected() {
+        val savedEntry = entryWithSummary(
+            id = "00000000-0000-0000-0000-000000000001",
+            ownerName = "GARCIA LOPEZ MARIA - 12345678Z",
+            validUntil = ZonedDateTime.of(2027, 6, 11, 10, 0, 0, 0, madridZone).toInstant(),
         )
-        assertEquals(WidgetCertStatus.NO_CERTIFICATE, state.status)
-        assertNull(state.daysRemaining)
-        assertEquals("Personal", state.maskedOwnerLabel)
+        val catalogWithoutActive = StoredCertificateCatalog(
+            entries = listOf(savedEntry),
+            activeId = null,
+        )
+        val catalogState = FirmaWidgetState.fromCatalog(catalogWithoutActive, now, madridZone)
+        assertEquals(WidgetCertStatus.NO_CERTIFICATE, catalogState.status)
+        assertNull(catalogState.daysRemaining)
+        assertNull(catalogState.maskedOwnerLabel)
+
+        val snapshotWithoutCurrent = SavedCertificateCatalogSnapshot(
+            savedEntries = listOf(savedEntry),
+            hasPendingKeyDeletion = false,
+            currentKeyEntry = null,
+        )
+        val snapshotState = FirmaWidgetState.fromSnapshot(snapshotWithoutCurrent, now, madridZone)
+        assertEquals(WidgetCertStatus.NO_CERTIFICATE, snapshotState.status)
+        assertNull(snapshotState.daysRemaining)
+        assertNull(snapshotState.maskedOwnerLabel)
     }
 
     @Test
-    fun fromSummary_dayCountdownThresholdsAcrossActiveRenewalAndExpired() {
+    fun fromSummary_futureDatedCertificateReportsNotYetValid() {
+        val futureCert = CertificateSummary(
+            ownerName = "GARCIA LOPEZ MARIA - 12345678Z",
+            issuerName = "AC FNMT Usuarios",
+            validFrom = now.plusSeconds(60L),
+            validUntil = ZonedDateTime.ofInstant(now, madridZone).plusDays(365L).toInstant(),
+        )
+        val state = FirmaWidgetState.fromSummary(
+            summary = futureCert,
+            now = now,
+            zoneId = madridZone,
+        )
+        assertEquals(WidgetCertStatus.NOT_YET_VALID, state.status)
+        assertNull(state.daysRemaining)
+        assertNull(state.maskedOwnerLabel)
+
+        // Exact validFrom boundary (inclusive) is ACTIVE when validUntil is > 60 days away.
+        val startsNow = futureCert.copy(validFrom = now)
+        val activeState = FirmaWidgetState.fromSummary(
+            summary = startsNow,
+            now = now,
+            zoneId = madridZone,
+        )
+        assertEquals(WidgetCertStatus.ACTIVE, activeState.status)
+    }
+
+    @Test
+    fun fromSummary_missingSummaryProducesNoCertificateWithNoOwner() {
+        val state = FirmaWidgetState.fromSummary(
+            summary = null,
+            now = now,
+            zoneId = madridZone,
+            showOwnerHint = true,
+        )
+        assertEquals(WidgetCertStatus.NO_CERTIFICATE, state.status)
+        assertNull(state.daysRemaining)
+        assertNull(state.maskedOwnerLabel)
+    }
+
+    @Test
+    fun fromSummary_dayCountdownThresholdsAndSameDayInstantExpiry() {
         // 61 calendar days -> ACTIVE (just outside 60-day FNMT renewal window)
         val active61 = FirmaWidgetState.fromSummary(
             summary = summaryExpiringInDays(61L),
@@ -189,8 +305,22 @@ class FirmaWidgetStateTest {
         assertEquals(WidgetCertStatus.RENEWAL_WINDOW, expiresToday.status)
         assertEquals(0L, expiresToday.daysRemaining)
 
-        // 1 second past notAfter -> EXPIRED
-        val expiredJustNow = FirmaWidgetState.fromSummary(
+        // Exact notAfter Instant (inclusive, aligned with F06) -> RENEWAL_WINDOW with 0 days
+        val expiresExactInstant = FirmaWidgetState.fromSummary(
+            summary = CertificateSummary(
+                ownerName = "GARCIA LOPEZ MARIA - 12345678Z",
+                issuerName = "FNMT",
+                validFrom = now.minusSeconds(86_400L),
+                validUntil = now,
+            ),
+            now = now,
+            zoneId = madridZone,
+        )
+        assertEquals(WidgetCertStatus.RENEWAL_WINDOW, expiresExactInstant.status)
+        assertEquals(0L, expiresExactInstant.daysRemaining)
+
+        // 1 second past notAfter on same calendar day -> EXPIRED
+        val expiredSameDay = FirmaWidgetState.fromSummary(
             summary = CertificateSummary(
                 ownerName = "GARCIA LOPEZ MARIA - 12345678Z",
                 issuerName = "FNMT",
@@ -200,8 +330,8 @@ class FirmaWidgetStateTest {
             now = now,
             zoneId = madridZone,
         )
-        assertEquals(WidgetCertStatus.EXPIRED, expiredJustNow.status)
-        assertEquals(0L, expiredJustNow.daysRemaining)
+        assertEquals(WidgetCertStatus.EXPIRED, expiredSameDay.status)
+        assertEquals(0L, expiredSameDay.daysRemaining)
     }
 
     @Test
@@ -222,10 +352,13 @@ class FirmaWidgetStateTest {
             hasPendingKeyDeletion = false,
             currentKeyEntry = activeKeyEntry,
         )
-        val state = FirmaWidgetState.fromSnapshot(snapshot, now, madridZone)
-        assertEquals(WidgetCertStatus.ACTIVE, state.status)
-        assertEquals("Active H.", state.maskedOwnerLabel)
-        assertTrue((state.daysRemaining ?: 0L) > 60L)
+        val defaultState = FirmaWidgetState.fromSnapshot(snapshot, now, madridZone)
+        assertEquals(WidgetCertStatus.ACTIVE, defaultState.status)
+        assertNull(defaultState.maskedOwnerLabel)
+        assertTrue((defaultState.daysRemaining ?: 0L) > 60L)
+
+        val hintedState = FirmaWidgetState.fromSnapshot(snapshot, now, madridZone, showOwnerHint = true)
+        assertEquals("Active H.", hintedState.maskedOwnerLabel)
     }
 
     @Test
@@ -244,10 +377,55 @@ class FirmaWidgetStateTest {
             entries = listOf(expiredEntry, activeEntry),
             activeId = activeEntry.id,
         )
-        val state = FirmaWidgetState.fromCatalog(catalog, now, madridZone)
-        assertEquals(WidgetCertStatus.RENEWAL_WINDOW, state.status)
-        assertEquals(30L, state.daysRemaining)
-        assertEquals("Current U.", state.maskedOwnerLabel)
+        val defaultState = FirmaWidgetState.fromCatalog(catalog, now, madridZone)
+        assertEquals(WidgetCertStatus.RENEWAL_WINDOW, defaultState.status)
+        assertEquals(30L, defaultState.daysRemaining)
+        assertNull(defaultState.maskedOwnerLabel)
+
+        val hintedState = FirmaWidgetState.fromCatalog(catalog, now, madridZone, showOwnerHint = true)
+        assertEquals("Current U.", hintedState.maskedOwnerLabel)
+    }
+
+    // --- Provider hardening tests (F10) ---
+
+    @Test
+    fun provider_timeoutFallsBackToSafeStateWhileCancellationRethrows() = runBlocking {
+        val timedOut = FirmaStatusWidgetProvider.runSafeWidgetLoad(timeoutMillis = 25L) {
+            delay(500L)
+            FirmaWidgetState(WidgetCertStatus.ACTIVE, 100L, null)
+        }
+        assertEquals(FirmaStatusWidgetProvider.SAFE_FALLBACK_STATE, timedOut)
+
+        try {
+            FirmaStatusWidgetProvider.runSafeWidgetLoad(timeoutMillis = 500L) {
+                throw CancellationException("caller cancelled")
+            }
+            fail("Expected CancellationException to be rethrown")
+        } catch (expected: CancellationException) {
+            assertEquals("caller cancelled", expected.message)
+        }
+    }
+
+    @Test
+    fun provider_filtersToOwnedWidgetIdsAndCoalescesRefreshes() {
+        val filtered = FirmaStatusWidgetProvider.filterOwnedWidgetIds(
+            requestedIds = intArrayOf(99, 2, 2, 5, 42),
+            ownedIds = intArrayOf(2, 5, 8),
+        )
+        assertArrayEquals(intArrayOf(2, 5), filtered)
+        assertArrayEquals(
+            intArrayOf(),
+            FirmaStatusWidgetProvider.filterOwnedWidgetIds(intArrayOf(99), intArrayOf(2, 5)),
+        )
+
+        // Coalescing queue starts once, merges concurrent IDs, and resets cleanly.
+        FirmaStatusWidgetProvider.drainOrFinishRefresh(canContinue = false)
+        assertTrue(FirmaStatusWidgetProvider.enqueueRefresh(intArrayOf(2)))
+        assertFalse(FirmaStatusWidgetProvider.enqueueRefresh(intArrayOf(2, 5)))
+        assertArrayEquals(intArrayOf(2, 5), FirmaStatusWidgetProvider.drainOrFinishRefresh(canContinue = true))
+        assertArrayEquals(intArrayOf(), FirmaStatusWidgetProvider.drainOrFinishRefresh(canContinue = true))
+        assertTrue(FirmaStatusWidgetProvider.enqueueRefresh(intArrayOf(8)))
+        assertArrayEquals(intArrayOf(), FirmaStatusWidgetProvider.drainOrFinishRefresh(canContinue = false))
     }
 
     // --- Localization tests (ES / EN / RU) ---
@@ -262,10 +440,11 @@ class FirmaWidgetStateTest {
     }
 
     @Test
-    fun formatter_formatsAllFourStatusesInSpanishEnglishAndRussian() {
+    fun formatter_formatsAllFiveStatusesInSpanishEnglishAndRussian() {
         val active = FirmaWidgetState(WidgetCertStatus.ACTIVE, 120L, "Garcia L.")
         val renewal = FirmaWidgetState(WidgetCertStatus.RENEWAL_WINDOW, 14L, "Garcia L.")
         val renewalToday = FirmaWidgetState(WidgetCertStatus.RENEWAL_WINDOW, 0L, "Garcia L.")
+        val notYetValid = FirmaWidgetState(WidgetCertStatus.NOT_YET_VALID, null, "Garcia L.")
         val expired = FirmaWidgetState(WidgetCertStatus.EXPIRED, 0L, "Garcia L.")
         val empty = FirmaWidgetState(WidgetCertStatus.NO_CERTIFICATE, null, null)
 
@@ -273,6 +452,7 @@ class FirmaWidgetStateTest {
         val esActive = FirmaWidgetFormatter.format(active, WidgetLocale.ES)
         assertEquals("Activo", esActive.statusBadge)
         assertEquals("Válido · 120 días", esActive.statusDetail)
+        assertEquals("Certificado digital", esActive.ownerLine)
         assertEquals("Firmar PDF", esActive.signPdfActionLabel)
         assertEquals("Portales", esActive.openCatalogActionLabel)
 
@@ -281,6 +461,8 @@ class FirmaWidgetStateTest {
         assertEquals("Caduca en 14 días · Renovar", esRenewal.statusDetail)
 
         assertEquals("Caduca hoy · Renovar", FirmaWidgetFormatter.format(renewalToday, WidgetLocale.ES).statusDetail)
+        assertEquals("Aún no válido", FirmaWidgetFormatter.format(notYetValid, WidgetLocale.ES).statusBadge)
+        assertEquals("Certificado aún no válido", FirmaWidgetFormatter.format(notYetValid, WidgetLocale.ES).statusDetail)
         assertEquals("Caducado", FirmaWidgetFormatter.format(expired, WidgetLocale.ES).statusBadge)
         assertEquals("Certificado caducado", FirmaWidgetFormatter.format(expired, WidgetLocale.ES).statusDetail)
         assertEquals("Sin certificado", FirmaWidgetFormatter.format(empty, WidgetLocale.ES).statusBadge)
@@ -290,6 +472,7 @@ class FirmaWidgetStateTest {
         val enActive = FirmaWidgetFormatter.format(active, WidgetLocale.EN)
         assertEquals("Active", enActive.statusBadge)
         assertEquals("Valid · 120 days left", enActive.statusDetail)
+        assertEquals("Digital certificate", enActive.ownerLine)
         assertEquals("Sign PDF", enActive.signPdfActionLabel)
         assertEquals("Portals", enActive.openCatalogActionLabel)
 
@@ -298,6 +481,8 @@ class FirmaWidgetStateTest {
         assertEquals("Expires in 14 days · Renew", enRenewal.statusDetail)
 
         assertEquals("Expires today · Renew", FirmaWidgetFormatter.format(renewalToday, WidgetLocale.EN).statusDetail)
+        assertEquals("Not yet valid", FirmaWidgetFormatter.format(notYetValid, WidgetLocale.EN).statusBadge)
+        assertEquals("Certificate not yet valid", FirmaWidgetFormatter.format(notYetValid, WidgetLocale.EN).statusDetail)
         assertEquals("Expired", FirmaWidgetFormatter.format(expired, WidgetLocale.EN).statusBadge)
         assertEquals("Certificate expired", FirmaWidgetFormatter.format(expired, WidgetLocale.EN).statusDetail)
         assertEquals("No certificate", FirmaWidgetFormatter.format(empty, WidgetLocale.EN).statusBadge)
@@ -307,6 +492,7 @@ class FirmaWidgetStateTest {
         val ruActive = FirmaWidgetFormatter.format(active, WidgetLocale.RU)
         assertEquals("Активен", ruActive.statusBadge)
         assertEquals("Действителен · ещё 120 дней", ruActive.statusDetail)
+        assertEquals("Цифровой сертификат", ruActive.ownerLine)
         assertEquals("Подписать PDF", ruActive.signPdfActionLabel)
         assertEquals("Порталы", ruActive.openCatalogActionLabel)
 
@@ -315,6 +501,8 @@ class FirmaWidgetStateTest {
         assertEquals("Истекает через 14 дней · Продлите", ruRenewal.statusDetail)
 
         assertEquals("Истекает сегодня · Продлите", FirmaWidgetFormatter.format(renewalToday, WidgetLocale.RU).statusDetail)
+        assertEquals("Ещё не активен", FirmaWidgetFormatter.format(notYetValid, WidgetLocale.RU).statusBadge)
+        assertEquals("Срок действия ещё не начался", FirmaWidgetFormatter.format(notYetValid, WidgetLocale.RU).statusDetail)
         assertEquals("Истёк", FirmaWidgetFormatter.format(expired, WidgetLocale.RU).statusBadge)
         assertEquals("Сертификат истёк", FirmaWidgetFormatter.format(expired, WidgetLocale.RU).statusDetail)
         assertEquals("Нет сертификата", FirmaWidgetFormatter.format(empty, WidgetLocale.RU).statusBadge)

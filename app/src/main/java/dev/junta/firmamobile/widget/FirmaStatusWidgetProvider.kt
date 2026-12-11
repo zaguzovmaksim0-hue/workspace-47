@@ -18,46 +18,63 @@ import java.util.Locale
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
 
 /**
  * Home screen "Certificate Pulse" widget provider with quick-action deep links to [MainActivity].
- * Reads only non-sensitive certificate catalog metadata; never unlocks keys or exposes full DNI/NIE.
+ * Reads only non-sensitive certificate catalog metadata; never unlocks keys or emits owner PII.
  */
 class FirmaStatusWidgetProvider : AppWidgetProvider() {
+
+    override fun onReceive(context: Context, intent: Intent?) {
+        if (intent?.action != AppWidgetManager.ACTION_APPWIDGET_UPDATE) return
+        super.onReceive(context, intent)
+    }
 
     override fun onUpdate(
         context: Context,
         appWidgetManager: AppWidgetManager,
         appWidgetIds: IntArray,
     ) {
-        if (appWidgetIds.isEmpty()) return
+        val appContext = context.applicationContext
+        val ownedIds = appWidgetManager.getAppWidgetIds(
+            ComponentName(appContext, FirmaStatusWidgetProvider::class.java),
+        )
+        val targetIds = filterOwnedWidgetIds(appWidgetIds, ownedIds)
+        if (targetIds.isEmpty() || !enqueueRefresh(targetIds)) return
+
         val pendingResult = goAsync()
         CoroutineScope(Dispatchers.IO).launch {
+            var finishedNormally = false
             try {
-                val state = runCatching {
-                    withTimeout(UPDATE_TIMEOUT_MILLIS) {
-                        loadWidgetState(context.applicationContext)
-                    }
-                }.onFailure {
-                    if (it is CancellationException || it is Error) throw it
-                }.getOrElse {
-                    FirmaWidgetState(
-                        status = WidgetCertStatus.NO_CERTIFICATE,
-                        daysRemaining = null,
-                        maskedOwnerLabel = null,
-                    )
-                }
-
-                val locale = WidgetLocale.fromLocale(Locale.getDefault())
-                for (appWidgetId in appWidgetIds) {
-                    val views = buildRemoteViews(context, state, locale)
-                    appWidgetManager.updateAppWidget(appWidgetId, views)
-                }
+                refreshQueuedWidgets(appContext, appWidgetManager)
+                finishedNormally = true
             } finally {
+                if (!finishedNormally) {
+                    drainOrFinishRefresh(canContinue = false)
+                }
                 pendingResult.finish()
             }
+        }
+    }
+
+    private suspend fun refreshQueuedWidgets(
+        appContext: Context,
+        appWidgetManager: AppWidgetManager,
+    ) {
+        var pass = 0
+        var batch = drainOrFinishRefresh(canContinue = true)
+        while (batch.isNotEmpty()) {
+            val state = runSafeWidgetLoad { loadWidgetState(appContext) }
+            val locale = WidgetLocale.fromLocale(Locale.getDefault())
+            for (appWidgetId in batch) {
+                val views = buildRemoteViews(appContext, state, locale)
+                appWidgetManager.updateAppWidget(appWidgetId, views)
+            }
+            pass += 1
+            batch = drainOrFinishRefresh(canContinue = pass < MAX_COALESCED_PASSES)
         }
     }
 
@@ -72,6 +89,7 @@ class FirmaStatusWidgetProvider : AppWidgetProvider() {
             catalog = catalog,
             now = clock.instant(),
             zoneId = zoneId,
+            showOwnerHint = false,
         )
     }
 
@@ -82,6 +100,59 @@ class FirmaStatusWidgetProvider : AppWidgetProvider() {
         private const val REQUEST_CODE_SIGN_PDF = 4701
         private const val REQUEST_CODE_OPEN_CATALOG = 4702
         private const val UPDATE_TIMEOUT_MILLIS = 5_000L
+        private const val MAX_COALESCED_PASSES = 3
+
+        internal val SAFE_FALLBACK_STATE = FirmaWidgetState(
+            status = WidgetCertStatus.NO_CERTIFICATE,
+            daysRemaining = null,
+            maskedOwnerLabel = null,
+        )
+
+        private val refreshLock = Any()
+        private val pendingWidgetIds = LinkedHashSet<Int>()
+        private var refreshInFlight = false
+
+        internal fun filterOwnedWidgetIds(requestedIds: IntArray, ownedIds: IntArray): IntArray {
+            if (requestedIds.isEmpty() || ownedIds.isEmpty()) return intArrayOf()
+            val ownedSet = ownedIds.toHashSet()
+            return requestedIds.filter { it in ownedSet }.distinct().toIntArray()
+        }
+
+        internal fun enqueueRefresh(targetIds: IntArray): Boolean = synchronized(refreshLock) {
+            pendingWidgetIds.addAll(targetIds.toList())
+            if (refreshInFlight) {
+                false
+            } else {
+                refreshInFlight = true
+                true
+            }
+        }
+
+        internal fun drainOrFinishRefresh(canContinue: Boolean): IntArray = synchronized(refreshLock) {
+            if (!canContinue || pendingWidgetIds.isEmpty()) {
+                pendingWidgetIds.clear()
+                refreshInFlight = false
+                intArrayOf()
+            } else {
+                val batch = pendingWidgetIds.toIntArray()
+                pendingWidgetIds.clear()
+                batch
+            }
+        }
+
+        internal suspend fun runSafeWidgetLoad(
+            timeoutMillis: Long = UPDATE_TIMEOUT_MILLIS,
+            loader: suspend () -> FirmaWidgetState,
+        ): FirmaWidgetState = runCatching {
+            withTimeout(timeoutMillis) {
+                loader()
+            }
+        }.onFailure { failure ->
+            when (failure) {
+                is TimeoutCancellationException -> Unit
+                is CancellationException, is Error -> throw failure
+            }
+        }.getOrElse { SAFE_FALLBACK_STATE }
 
         /** Triggers an immediate refresh of all active instances of this widget. */
         fun requestUpdate(context: Context) {
@@ -102,7 +173,7 @@ class FirmaStatusWidgetProvider : AppWidgetProvider() {
             state: FirmaWidgetState,
             locale: WidgetLocale = WidgetLocale.fromLocale(Locale.getDefault()),
         ): RemoteViews {
-            val copy = FirmaWidgetFormatter.format(state, locale)
+            val copy = FirmaWidgetFormatter.format(state, locale, showOwnerHint = false)
             val views = RemoteViews(context.packageName, R.layout.widget_firma_status)
 
             views.setTextViewText(R.id.widget_firma_title, copy.title)
@@ -158,7 +229,9 @@ class FirmaStatusWidgetProvider : AppWidgetProvider() {
                     badgeDrawableRes = R.drawable.widget_firma_badge_expired
                     badgeTextColorRes = R.color.widget_firma_status_expired_ink
                 }
-                WidgetCertStatus.NO_CERTIFICATE -> {
+                WidgetCertStatus.NOT_YET_VALID,
+                WidgetCertStatus.NO_CERTIFICATE,
+                -> {
                     pulseDrawableRes = R.drawable.widget_firma_pulse_empty
                     badgeDrawableRes = R.drawable.widget_firma_badge_empty
                     badgeTextColorRes = R.color.widget_firma_status_empty_ink

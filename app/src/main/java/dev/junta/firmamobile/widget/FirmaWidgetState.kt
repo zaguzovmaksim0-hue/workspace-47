@@ -13,6 +13,7 @@ import java.util.Locale
 enum class WidgetCertStatus {
     ACTIVE,
     RENEWAL_WINDOW,
+    NOT_YET_VALID,
     EXPIRED,
     NO_CERTIFICATE,
 }
@@ -46,30 +47,35 @@ data class FirmaWidgetState(
             now: Instant,
             zoneId: ZoneId,
             renewalWindowDays: Long = DEFAULT_RENEWAL_WINDOW_DAYS,
-        ): FirmaWidgetState {
-            val selected = catalog.active
-                ?: catalog.entries.firstOrNull { it.reference?.summary != null }
-                ?: catalog.entries.firstOrNull()
-            return fromEntry(selected, now, zoneId, renewalWindowDays)
-        }
+            showOwnerHint: Boolean = false,
+        ): FirmaWidgetState = fromEntry(
+            entry = catalog.active,
+            now = now,
+            zoneId = zoneId,
+            renewalWindowDays = renewalWindowDays,
+            showOwnerHint = showOwnerHint,
+        )
 
         fun fromSnapshot(
             snapshot: SavedCertificateCatalogSnapshot,
             now: Instant,
             zoneId: ZoneId,
             renewalWindowDays: Long = DEFAULT_RENEWAL_WINDOW_DAYS,
-        ): FirmaWidgetState {
-            val selected = snapshot.currentKeyEntry
-                ?: snapshot.savedEntries.firstOrNull { it.reference?.summary != null }
-                ?: snapshot.savedEntries.firstOrNull()
-            return fromEntry(selected, now, zoneId, renewalWindowDays)
-        }
+            showOwnerHint: Boolean = false,
+        ): FirmaWidgetState = fromEntry(
+            entry = snapshot.currentKeyEntry,
+            now = now,
+            zoneId = zoneId,
+            renewalWindowDays = renewalWindowDays,
+            showOwnerHint = showOwnerHint,
+        )
 
         fun fromEntry(
             entry: StoredCertificateEntry?,
             now: Instant,
             zoneId: ZoneId,
             renewalWindowDays: Long = DEFAULT_RENEWAL_WINDOW_DAYS,
+            showOwnerHint: Boolean = false,
         ): FirmaWidgetState {
             if (entry == null) {
                 return FirmaWidgetState(
@@ -78,46 +84,59 @@ data class FirmaWidgetState(
                     maskedOwnerLabel = null,
                 )
             }
-            val summary = entry.reference?.summary
-            val fallbackLabel = entry.signingKey?.displayName ?: entry.reference?.displayName
-            return fromSummary(summary, fallbackLabel, now, zoneId, renewalWindowDays)
+            return fromSummary(
+                summary = entry.reference?.summary,
+                now = now,
+                zoneId = zoneId,
+                renewalWindowDays = renewalWindowDays,
+                showOwnerHint = showOwnerHint,
+            )
         }
 
         fun fromSummary(
             summary: CertificateSummary?,
-            fallbackLabel: String? = null,
             now: Instant,
             zoneId: ZoneId,
             renewalWindowDays: Long = DEFAULT_RENEWAL_WINDOW_DAYS,
+            showOwnerHint: Boolean = false,
         ): FirmaWidgetState {
             require(renewalWindowDays >= 0L) { "renewalWindowDays must be non-negative" }
             if (summary == null) {
                 return FirmaWidgetState(
                     status = WidgetCertStatus.NO_CERTIFICATE,
                     daysRemaining = null,
-                    maskedOwnerLabel = FirmaWidgetPrivacy.maskOwnerLabel(fallbackLabel),
+                    maskedOwnerLabel = null,
                 )
             }
-            val maskedOwner = FirmaWidgetPrivacy.maskOwnerLabel(summary.ownerName)
-                ?: FirmaWidgetPrivacy.maskOwnerLabel(fallbackLabel)
-            return if (now.isAfter(summary.validUntil)) {
-                FirmaWidgetState(
+            val maskedOwner = if (showOwnerHint) {
+                FirmaWidgetPrivacy.maskOwnerLabel(summary.ownerName)
+            } else {
+                null
+            }
+            return when {
+                now.isAfter(summary.validUntil) -> FirmaWidgetState(
                     status = WidgetCertStatus.EXPIRED,
                     daysRemaining = 0L,
                     maskedOwnerLabel = maskedOwner,
                 )
-            } else {
-                val days = CertificateExpirationPolicy.calendarDaysRemaining(summary.validUntil, now, zoneId)
-                val status = if (days <= renewalWindowDays) {
-                    WidgetCertStatus.RENEWAL_WINDOW
-                } else {
-                    WidgetCertStatus.ACTIVE
-                }
-                FirmaWidgetState(
-                    status = status,
-                    daysRemaining = days,
+                now.isBefore(summary.validFrom) -> FirmaWidgetState(
+                    status = WidgetCertStatus.NOT_YET_VALID,
+                    daysRemaining = null,
                     maskedOwnerLabel = maskedOwner,
                 )
+                else -> {
+                    val days = CertificateExpirationPolicy.calendarDaysRemaining(summary.validUntil, now, zoneId)
+                    val status = if (days <= renewalWindowDays) {
+                        WidgetCertStatus.RENEWAL_WINDOW
+                    } else {
+                        WidgetCertStatus.ACTIVE
+                    }
+                    FirmaWidgetState(
+                        status = status,
+                        daysRemaining = days,
+                        maskedOwnerLabel = maskedOwner,
+                    )
+                }
             }
         }
     }
@@ -134,21 +153,29 @@ data class FirmaWidgetCopy(
 )
 
 /**
- * Strips Spanish DNI, NIE, NIF, CIF, IDCES serials, and numeric document IDs so home-screen
- * widgets never expose full identity numbers.
+ * Strips Spanish DNI, NIE, NIF, CIF, IDCES serials, emails, long tokens, and arbitrary aliases
+ * so home-screen widgets never expose personal identifiers to third-party launchers.
  */
 object FirmaWidgetPrivacy {
-    private const val MAX_SINGLE_WORD_LENGTH = 18
+    private const val MIN_NAME_TOKENS = 2
+    private const val MIN_TOKEN_LENGTH = 2
+    private const val MAX_TOKEN_LENGTH = 16
 
     private val dnPrefix = Regex(
-        """^(?:CN|O|OU|C|L|ST|UID|GIVENNAME|SURNAME|SERIALNUMBER|2\.5\.4\.\d+)\s*=""",
+        """^(?:CN|O|OU|C|L|ST|UID|E|EMAILADDRESS|GIVENNAME|SURNAME|SERIALNUMBER|2\.5\.4\.\d+)\s*=""",
         RegexOption.IGNORE_CASE,
     )
     private val dnAttribute = Regex(
         """(?:^|,\s*)(CN|GIVENNAME|SURNAME|O|OU)\s*=\s*([^,]+)""",
         RegexOption.IGNORE_CASE,
     )
-    private val fileExtension = Regex("""\.(?:p12|pfx|cer|crt|pem)$""", RegexOption.IGNORE_CASE)
+    private val fileExtension = Regex("""\.(?:p12|pfx|cer|crt|pem)\b""", RegexOption.IGNORE_CASE)
+    private val urlPattern = Regex("""://""")
+    private val domainLikePattern = Regex(
+        """\b[A-Z0-9-]+\.(?:com|org|net|es|eu|gov|edu|io|co|uk|ru|de|fr)\b""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val longTokenPattern = Regex("""\S{21,}""")
     private val idcesToken = Regex("""\bIDCES[-:\s]*[A-Z0-9.-]{6,15}\b""", RegexOption.IGNORE_CASE)
     private val labeledTaxId = Regex(
         """\b(?:DNI|NIE|NIF|CIF)\s*[:#-]?\s*(?:""" +
@@ -171,7 +198,25 @@ object FirmaWidgetPrivacy {
     )
     private val longDigitRun = Regex("""\d{6,}""")
     private val idKeywordOnly = Regex("""\b(?:DNI|NIE|NIF|CIF|IDCES)\b""", RegexOption.IGNORE_CASE)
-    private val wordSplit = Regex("""[\s_\-–—,:;()/\[\]]+""")
+    private val wordSplit = Regex("""[\s,;()]+""")
+
+    private val rejectedRawPatterns = listOf(
+        fileExtension,
+        urlPattern,
+        domainLikePattern,
+        longTokenPattern,
+    )
+    private val sensitivePatterns = listOf(
+        idcesToken,
+        dniPattern,
+        niePattern,
+        cifPattern,
+        longDigitRun,
+        fileExtension,
+        urlPattern,
+        domainLikePattern,
+        longTokenPattern,
+    )
 
     fun maskOwnerLabel(raw: String?): String? {
         val trimmed = raw?.trim()?.takeIf {
@@ -184,21 +229,26 @@ object FirmaWidgetPrivacy {
             trimmed
         }
 
-        val tokens = extracted?.let(::extractSafeOwnerTokens).orEmpty()
-        val candidate = when {
-            tokens.isEmpty() -> null
-            tokens.size == 1 -> formatWord(tokens.first()).take(MAX_SINGLE_WORD_LENGTH)
-            else -> {
-                val primary = formatWord(tokens.first()).take(MAX_SINGLE_WORD_LENGTH)
-                val secondInitial = tokens[1].first().uppercaseChar()
-                "$primary $secondInitial."
-            }
+        val tokens = extracted
+            ?.takeUnless(::isRejectedRawHint)
+            ?.let(::extractSafeOwnerTokens)
+            .orEmpty()
+        val candidate = if (tokens.size >= MIN_NAME_TOKENS) {
+            val primary = formatWord(tokens.first()).take(MAX_TOKEN_LENGTH)
+            val secondInitial = tokens[1].first().uppercaseChar()
+            "$primary $secondInitial."
+        } else {
+            null
         }
         return candidate?.takeUnless(::containsSensitiveIdentifier)
     }
 
+    private fun isRejectedRawHint(text: String): Boolean =
+        text.contains('@') ||
+            text.contains('_') ||
+            rejectedRawPatterns.any { it.containsMatchIn(text) }
+
     private fun extractSafeOwnerTokens(source: String): List<String> = source
-        .replace(fileExtension, "")
         .replace(idcesToken, " ")
         .replace(labeledTaxId, " ")
         .replace(dniPattern, " ")
@@ -209,14 +259,15 @@ object FirmaWidgetPrivacy {
         .trim()
         .split(wordSplit)
         .map { it.trim().trim('.') }
-        .filter { token -> token.isNotEmpty() && token.any(Char::isLetter) && token.none(Char::isDigit) }
+        .filter(::isSafeNameToken)
+
+    private fun isSafeNameToken(token: String): Boolean =
+        token.length in MIN_TOKEN_LENGTH..MAX_TOKEN_LENGTH && token.all(Char::isLetter)
 
     fun containsSensitiveIdentifier(text: String): Boolean =
-        idcesToken.containsMatchIn(text) ||
-            dniPattern.containsMatchIn(text) ||
-            niePattern.containsMatchIn(text) ||
-            cifPattern.containsMatchIn(text) ||
-            longDigitRun.containsMatchIn(text)
+        text.contains('@') ||
+            text.contains('_') ||
+            sensitivePatterns.any { it.containsMatchIn(text) }
 
     private fun extractFromDistinguishedName(dn: String): String? {
         val values = LinkedHashMap<String, String>()
@@ -248,8 +299,16 @@ object FirmaWidgetPrivacy {
 object FirmaWidgetFormatter {
     private const val APP_TITLE = "Firma Mobile"
 
-    fun format(state: FirmaWidgetState, locale: WidgetLocale): FirmaWidgetCopy {
-        val safeOwner = state.maskedOwnerLabel?.takeUnless(FirmaWidgetPrivacy::containsSensitiveIdentifier)
+    fun format(
+        state: FirmaWidgetState,
+        locale: WidgetLocale,
+        showOwnerHint: Boolean = false,
+    ): FirmaWidgetCopy {
+        val safeOwner = if (showOwnerHint) {
+            state.maskedOwnerLabel?.takeUnless(FirmaWidgetPrivacy::containsSensitiveIdentifier)
+        } else {
+            null
+        }
         val badge = statusBadge(state.status, locale)
         val detail = statusDetail(state.status, state.daysRemaining, locale)
         val ownerLine = safeOwner ?: defaultOwnerLine(state.status, locale)
@@ -302,6 +361,7 @@ private fun statusBadge(status: WidgetCertStatus, locale: WidgetLocale): String 
 private fun statusBadgeEs(status: WidgetCertStatus): String = when (status) {
     WidgetCertStatus.ACTIVE -> "Activo"
     WidgetCertStatus.RENEWAL_WINDOW -> "Renovar pronto"
+    WidgetCertStatus.NOT_YET_VALID -> "Aún no válido"
     WidgetCertStatus.EXPIRED -> "Caducado"
     WidgetCertStatus.NO_CERTIFICATE -> "Sin certificado"
 }
@@ -309,6 +369,7 @@ private fun statusBadgeEs(status: WidgetCertStatus): String = when (status) {
 private fun statusBadgeEn(status: WidgetCertStatus): String = when (status) {
     WidgetCertStatus.ACTIVE -> "Active"
     WidgetCertStatus.RENEWAL_WINDOW -> "Renew soon"
+    WidgetCertStatus.NOT_YET_VALID -> "Not yet valid"
     WidgetCertStatus.EXPIRED -> "Expired"
     WidgetCertStatus.NO_CERTIFICATE -> "No certificate"
 }
@@ -316,6 +377,7 @@ private fun statusBadgeEn(status: WidgetCertStatus): String = when (status) {
 private fun statusBadgeRu(status: WidgetCertStatus): String = when (status) {
     WidgetCertStatus.ACTIVE -> "Активен"
     WidgetCertStatus.RENEWAL_WINDOW -> "Скоро продление"
+    WidgetCertStatus.NOT_YET_VALID -> "Ещё не активен"
     WidgetCertStatus.EXPIRED -> "Истёк"
     WidgetCertStatus.NO_CERTIFICATE -> "Нет сертификата"
 }
@@ -334,6 +396,7 @@ private fun statusDetailEs(status: WidgetCertStatus, days: Long): String {
     return when (status) {
         WidgetCertStatus.ACTIVE -> "Válido · $label"
         WidgetCertStatus.RENEWAL_WINDOW -> if (days == 0L) "Caduca hoy · Renovar" else "Caduca en $label · Renovar"
+        WidgetCertStatus.NOT_YET_VALID -> "Certificado aún no válido"
         WidgetCertStatus.EXPIRED -> "Certificado caducado"
         WidgetCertStatus.NO_CERTIFICATE -> "Añade tu certificado .p12/.pfx"
     }
@@ -344,6 +407,7 @@ private fun statusDetailEn(status: WidgetCertStatus, days: Long): String {
     return when (status) {
         WidgetCertStatus.ACTIVE -> "Valid · $label left"
         WidgetCertStatus.RENEWAL_WINDOW -> if (days == 0L) "Expires today · Renew" else "Expires in $label · Renew"
+        WidgetCertStatus.NOT_YET_VALID -> "Certificate not yet valid"
         WidgetCertStatus.EXPIRED -> "Certificate expired"
         WidgetCertStatus.NO_CERTIFICATE -> "Add your .p12/.pfx certificate"
     }
@@ -356,6 +420,7 @@ private fun statusDetailRu(status: WidgetCertStatus, days: Long): String = when 
     } else {
         "Истекает через ${FirmaWidgetFormatter.formatDaysRu(days)} · Продлите"
     }
+    WidgetCertStatus.NOT_YET_VALID -> "Срок действия ещё не начался"
     WidgetCertStatus.EXPIRED -> "Сертификат истёк"
     WidgetCertStatus.NO_CERTIFICATE -> "Добавьте сертификат .p12/.pfx"
 }
