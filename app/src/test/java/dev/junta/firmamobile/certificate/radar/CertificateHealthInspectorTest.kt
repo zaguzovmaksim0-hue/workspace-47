@@ -8,6 +8,7 @@ import java.security.cert.X509Certificate
 import java.time.Duration
 import java.time.Instant
 import java.time.ZoneId
+import java.time.ZonedDateTime
 import java.util.Date
 import java.util.concurrent.atomic.AtomicLong
 import org.bouncycastle.asn1.x500.X500Name
@@ -19,6 +20,7 @@ import org.bouncycastle.jce.provider.BouncyCastleProvider
 import org.bouncycastle.operator.jcajce.JcaContentSignerBuilder
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -28,7 +30,7 @@ class CertificateHealthInspectorTest {
     private val now: Instant = Instant.parse("2026-12-11T10:00:00Z")
 
     @Test
-    fun healthyFnmtCertificateProducesGreenReport() {
+    fun healthyFnmtCertificateProducesGreenAdvisoryWithUncheckedCryptoScope() {
         val cert = buildSelfSignedCert(
             issuerDn = "CN=AC FNMT Usuarios,OU=Ceres,O=FNMT-RCM,C=ES",
             notBefore = now.minus(Duration.ofDays(180)),
@@ -40,6 +42,19 @@ class CertificateHealthInspectorTest {
 
         assertEquals(CertificateHealthTrafficLight.GREEN, report.trafficLight)
         assertEquals(RecognizedCertificateIssuer.FNMT_RCM, report.recognizedIssuer)
+        assertFalse(report.isExpired)
+        assertNotNull(report.renewalAssessment)
+        assertEquals(FnmtRenewalWindowStatus.HEALTHY, report.renewalAssessment?.status)
+        assertEquals(
+            CryptographicVerificationStatus.NOT_CHECKED_LOCALLY,
+            report.verificationScope.trustChainStatus,
+        )
+        assertEquals(
+            CryptographicVerificationStatus.NOT_CHECKED_LOCALLY,
+            report.verificationScope.revocationStatus,
+        )
+        assertTrue(report.verificationScope.advisoryOnly)
+        assertFalse(report.verificationScope.isCryptographicallyVerified)
         assertTrue(report.keyUsage.extensionPresent)
         assertTrue(report.keyUsage.digitalSignature)
         assertTrue(report.keyUsage.nonRepudiation)
@@ -47,6 +62,41 @@ class CertificateHealthInspectorTest {
         assertFalse(report.clockSkew.hasWarning)
         assertTrue(report.findings.isEmpty())
         assertNull(report.renewalUrl)
+    }
+
+    @Test
+    fun sameDayBeforeAndAtNotAfterRemainsAmberNotRed() {
+        val morningNow = ZonedDateTime.of(2026, 5, 1, 9, 0, 0, 0, madrid).toInstant()
+        val eveningNotAfter = ZonedDateTime.of(2026, 5, 1, 18, 0, 0, 0, madrid).toInstant()
+        val cert = buildSelfSignedCert(
+            issuerDn = "CN=AC FNMT Usuarios,O=FNMT-RCM,C=ES",
+            notBefore = morningNow.minus(Duration.ofDays(365)),
+            notAfter = eveningNotAfter,
+            keyUsageBits = KeyUsage.digitalSignature,
+        )
+
+        val morningReport = CertificateHealthInspector.inspect(cert, now = morningNow, zoneId = madrid)
+        assertEquals(CertificateHealthTrafficLight.AMBER, morningReport.trafficLight)
+        assertFalse(morningReport.isExpired)
+        assertEquals(0L, morningReport.daysRemaining)
+        assertEquals(setOf(CertificateHealthActionCode.RENEW_ONLINE_FNMT_WINDOW), morningReport.actionCodes)
+        assertEquals(FnmtRenewalWindowPolicy.OFFICIAL_FNMT_RENEWAL_URL, morningReport.renewalUrl)
+
+        val exactBoundaryReport = CertificateHealthInspector.inspect(cert, now = eveningNotAfter, zoneId = madrid)
+        assertEquals(CertificateHealthTrafficLight.AMBER, exactBoundaryReport.trafficLight)
+        assertFalse(exactBoundaryReport.isExpired)
+        assertEquals(setOf(CertificateHealthActionCode.RENEW_ONLINE_FNMT_WINDOW), exactBoundaryReport.actionCodes)
+        assertEquals(FnmtRenewalWindowPolicy.OFFICIAL_FNMT_RENEWAL_URL, exactBoundaryReport.renewalUrl)
+
+        val expiredReport = CertificateHealthInspector.inspect(
+            cert,
+            now = eveningNotAfter.plusSeconds(1),
+            zoneId = madrid,
+        )
+        assertEquals(CertificateHealthTrafficLight.RED, expiredReport.trafficLight)
+        assertTrue(expiredReport.isExpired)
+        assertTrue(CertificateHealthActionCode.CERTIFICATE_EXPIRED in expiredReport.actionCodes)
+        assertNull(expiredReport.renewalUrl)
     }
 
     @Test
@@ -71,7 +121,7 @@ class CertificateHealthInspectorTest {
     }
 
     @Test
-    fun fnmtCertificateIn60DayWindowOverlappingTaxQuarterEmitsBothAmberCodes() {
+    fun fnmtCertificateIn60DayWindowOverlappingTaxCampaignEmitsApproximateIndicatorFinding() {
         val cert = buildSelfSignedCert(
             issuerDn = "CN=AC FNMT Usuarios,O=FNMT-RCM,C=ES",
             notBefore = now.minus(Duration.ofDays(300)),
@@ -89,11 +139,16 @@ class CertificateHealthInspectorTest {
             ),
             report.actionCodes,
         )
+        val taxFinding = report.findings.first {
+            it.code == CertificateHealthActionCode.RENEW_URGENT_TAX_WINDOW_OVERLAP
+        }
+        assertTrue(taxFinding.detail.contains("approximate seasonal AEAT", ignoreCase = true))
+        assertTrue(taxFinding.detail.contains("not official statutory deadlines", ignoreCase = true))
         assertEquals(FnmtRenewalWindowPolicy.OFFICIAL_FNMT_RENEWAL_URL, report.renewalUrl)
     }
 
     @Test
-    fun expiredCertificateProducesRedReportWithOfficeVisitCode() {
+    fun expiredFnmtCertificateProducesRedReportWithNoRenewalUrlAndClarifiesAlternatives() {
         val cert = buildSelfSignedCert(
             issuerDn = "CN=AC FNMT Usuarios,O=FNMT-RCM,C=ES",
             notBefore = now.minus(Duration.ofDays(400)),
@@ -104,8 +159,75 @@ class CertificateHealthInspectorTest {
         val report = CertificateHealthInspector.inspect(cert, now = now, zoneId = madrid)
 
         assertEquals(CertificateHealthTrafficLight.RED, report.trafficLight)
-        assertTrue(CertificateHealthActionCode.CERTIFICATE_EXPIRED_OFFICE_VISIT in report.actionCodes)
-        assertEquals(-1L, report.renewalAssessment.daysRemaining)
+        assertTrue(report.isExpired)
+        assertTrue(CertificateHealthActionCode.CERTIFICATE_EXPIRED in report.actionCodes)
+        assertFalse(CertificateHealthActionCode.RENEW_ONLINE_FNMT_WINDOW in report.actionCodes)
+        assertEquals(-1L, report.daysRemaining)
+        assertEquals(-1L, report.renewalAssessment?.daysRemaining)
+        assertNull(report.renewalAssessment?.renewalUrl)
+        assertNull(report.renewalUrl)
+        val expiredDetail = report.findings.first {
+            it.code == CertificateHealthActionCode.CERTIFICATE_EXPIRED
+        }.detail
+        assertTrue(expiredDetail.contains("video-ID", ignoreCase = true))
+        assertTrue(expiredDetail.contains("DNIe", ignoreCase = true))
+    }
+
+    @Test
+    fun nonFnmtExpiringCertificatesNeverReceiveFnmtRenewalActionOrUrl() {
+        val checkNow = Instant.parse("2026-05-01T10:00:00Z")
+        val nonFnmtIssuers = listOf(
+            "CN=AC DNIE 004,O=Dirección General de la Policía,C=ES",
+            "CN=ACCVCA-120,O=ACCV,C=ES",
+            "CN=Example Private CA,O=Unknown Corp,C=US",
+            "CN=AC Representación,OU=Ceres,O=FNMT-RCM,C=ES",
+        )
+
+        for (issuerDn in nonFnmtIssuers) {
+            val cert = buildSelfSignedCert(
+                issuerDn = issuerDn,
+                notBefore = checkNow.minus(Duration.ofDays(300)),
+                notAfter = checkNow.plus(Duration.ofDays(20)),
+                keyUsageBits = KeyUsage.digitalSignature,
+            )
+            val report = CertificateHealthInspector.inspect(cert, now = checkNow, zoneId = madrid)
+
+            assertEquals(
+                "Expected AMBER for expiring $issuerDn",
+                CertificateHealthTrafficLight.AMBER,
+                report.trafficLight,
+            )
+            assertNull("Expected null renewalAssessment for $issuerDn", report.renewalAssessment)
+            assertNull("Expected null renewalUrl for $issuerDn", report.renewalUrl)
+            assertFalse(
+                "Must not emit FNMT action for $issuerDn",
+                CertificateHealthActionCode.RENEW_ONLINE_FNMT_WINDOW in report.actionCodes,
+            )
+            assertTrue(
+                "Expected generic expiring-soon action for $issuerDn",
+                CertificateHealthActionCode.CERTIFICATE_EXPIRING_SOON in report.actionCodes,
+            )
+        }
+    }
+
+    @Test
+    fun futureDatedFnmtCertWithin60DaysNeverReceivesFnmtRenewalActionOrUrl() {
+        val checkNow = Instant.parse("2026-05-01T10:00:00Z")
+        val cert = buildSelfSignedCert(
+            issuerDn = "CN=AC FNMT Usuarios,O=FNMT-RCM,C=ES",
+            notBefore = checkNow.plus(Duration.ofDays(5)),
+            notAfter = checkNow.plus(Duration.ofDays(35)),
+            keyUsageBits = KeyUsage.digitalSignature,
+        )
+
+        val report = CertificateHealthInspector.inspect(cert, now = checkNow, zoneId = madrid)
+
+        assertEquals(CertificateHealthTrafficLight.RED, report.trafficLight)
+        assertNull(report.renewalAssessment)
+        assertNull(report.renewalUrl)
+        assertTrue(CertificateHealthActionCode.CERTIFICATE_NOT_YET_VALID in report.actionCodes)
+        assertFalse(CertificateHealthActionCode.RENEW_ONLINE_FNMT_WINDOW in report.actionCodes)
+        assertFalse(CertificateHealthActionCode.RENEW_URGENT_TAX_WINDOW_OVERLAP in report.actionCodes)
     }
 
     @Test
@@ -157,6 +279,8 @@ class CertificateHealthInspectorTest {
 
         assertEquals(CertificateHealthTrafficLight.GREEN, report.trafficLight)
         assertEquals(RecognizedCertificateIssuer.DNIE, report.recognizedIssuer)
+        assertNull(report.renewalAssessment)
+        assertNull(report.renewalUrl)
         assertFalse(report.keyUsage.digitalSignature)
         assertTrue(report.keyUsage.nonRepudiation)
         assertTrue(report.keyUsage.canSign)
@@ -250,6 +374,8 @@ class CertificateHealthInspectorTest {
         val report = CertificateHealthInspector.inspect(cert, now = now, zoneId = madrid)
 
         assertEquals(CertificateHealthTrafficLight.RED, report.trafficLight)
+        assertNull(report.renewalAssessment)
+        assertNull(report.renewalUrl)
         assertTrue(report.clockSkew.suspected)
         assertEquals(
             setOf(
