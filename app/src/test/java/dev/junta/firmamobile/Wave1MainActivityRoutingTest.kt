@@ -199,7 +199,7 @@ class Wave1MainActivityRoutingTest {
         val second = ShareSignRequest(
             uris = listOf("content://com.example.docs/second.pdf"),
             mimeType = "application/pdf",
-            sourceLabel = "second.pdf",
+            unverifiedSourceLabel = "second.pdf",
             isMultiple = false,
         )
         assertEquals(ShareSignAdmissionResult.Admitted, ShareSignAdmissionRegistry.current.admit(second))
@@ -241,7 +241,7 @@ class Wave1MainActivityRoutingTest {
     private fun sampleShareRequest() = ShareSignRequest(
         uris = listOf("content://com.example.docs/contract.pdf"),
         mimeType = "application/pdf",
-        sourceLabel = "contract.pdf",
+        unverifiedSourceLabel = "contract.pdf",
         isMultiple = false,
     )
 

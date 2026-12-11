@@ -167,6 +167,15 @@ internal object Wave1BrowserWiring {
                     "ru" -> "Сертификат сброшен. Перезагрузка страницы…"
                     else -> "Certificate reset. Reloading page…"
                 }
+            hotSwitchEvent?.result == HotCertSwitchResult.PARTIAL_CLEAR_REQUIRES_FRESH_SESSION ->
+                when (lang) {
+                    "es" -> "Sesión limpiada parcialmente. Abre una nueva pestaña para cambiar de certificado."
+                    "ca" -> "Sessió netejada parcialment. Obre una pestanya nova per canviar de certificat."
+                    "eu" -> "Saioa partzialki garbitu da. Ireki fitxa berri bat ziurtagiria aldatzeko."
+                    "gl" -> "Sesión limpada parcialmente. Abre unha nova lapela para cambiar de certificado."
+                    "ru" -> "Сессия очищена частично. Откройте новую вкладку для чистой смены сертификата."
+                    else -> "Session partially cleared. Open a fresh tab to switch certificates."
+                }
             hotSwitchEvent?.result == HotCertSwitchResult.INVALID_URL ||
                 hotSwitchEvent?.result == HotCertSwitchResult.FAILED ->
                 when (lang) {
@@ -214,7 +223,7 @@ internal fun rememberWave1BrowserMenuActions(
                 ?.let { view -> runCatching { view.url }.getOrNull() }
                 ?.takeIf(String::isNotBlank)
                 ?: latestPage.currentUrl
-            coordinator.switchCertificate(targetUrl) { event ->
+            coordinator.switchCertificate(targetUrl, allowGlobalClientCertReset = true) { event ->
                 mainHandler.post {
                     if (!isActive.get()) return@post
                     Wave1BrowserWiring.resolveActionNotice(activeLocale, hotSwitchEvent = event)
@@ -230,7 +239,10 @@ internal fun rememberWave1BrowserMenuActions(
             val result = BrowserPagePdfExporter.exportCurrentPage(
                 context = context,
                 webView = latestPage.webViewProvider(),
-                options = BrowserPdfExportOptions(hasBrowserError = latestPage.hasBrowserError),
+                options = BrowserPdfExportOptions(
+                    externalPrintServiceConsentGranted = true,
+                    hasBrowserError = latestPage.hasBrowserError,
+                ),
             )
             Wave1BrowserWiring.resolveActionNotice(activeLocale, pdfResult = result)
                 ?.let(latestCallbacks.onNotice)

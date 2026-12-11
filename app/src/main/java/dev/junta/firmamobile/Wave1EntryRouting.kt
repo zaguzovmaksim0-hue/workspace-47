@@ -156,7 +156,7 @@ private fun Wave1ShareSignReviewDialog(
     onContinue: () -> Unit,
     onCancel: () -> Unit,
 ) {
-    val summary = request.sourceLabel ?: request.mimeType ?: stringResource(R.string.local_signing_unnamed)
+    val summary = request.unverifiedSourceLabel ?: request.mimeType ?: stringResource(R.string.local_signing_unnamed)
     AlertDialog(
         onDismissRequest = onCancel,
         modifier = Modifier.testTag("share-sign-review-dialog"),

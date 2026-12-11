@@ -54,6 +54,8 @@ import dev.junta.firmamobile.signing.LocalFileSigningState
 import dev.junta.firmamobile.ui.polish.CryptoStampHaptics
 import dev.junta.firmamobile.ui.polish.CryptoStampMetadata
 import dev.junta.firmamobile.ui.polish.CryptoStampSuccessOverlay
+import dev.junta.firmamobile.ui.stamp.PdfPageGeometry
+import dev.junta.firmamobile.ui.stamp.PdfPagePreviewSnapshot
 import dev.junta.firmamobile.ui.stamp.PdfPageSize
 import dev.junta.firmamobile.ui.stamp.PdfStampPlacementSheet
 import dev.junta.firmamobile.ui.stamp.PdfStampPlacementState
@@ -90,6 +92,7 @@ internal fun LocalPdfStampPlacementAction(
     var sheetOpen by remember(state.token) { mutableStateOf(false) }
     var confirmedRect by remember(state.token) { mutableStateOf<PdfStampRect?>(null) }
     var pageBitmap by remember(state.token) { mutableStateOf<Bitmap?>(null) }
+    var pageLoading by remember(state.token) { mutableStateOf(true) }
     var placement by remember(state.token) {
         val dateText = STAMP_DATE_FORMATTER.withZone(ZoneOffset.UTC).format(Instant.now())
         val info = PdfStampPreviewInfo(state.certificateOwner, state.name, dateText)
@@ -116,6 +119,7 @@ internal fun LocalPdfStampPlacementAction(
     val session = remember(previewSource) { pdfPreviewSession(context.applicationContext, previewSource) }
     LaunchedEffect(session) { try { awaitCancellation() } finally { session.close() } }
     LaunchedEffect(session, placement.pageIndex) {
+        pageLoading = true
         runCatching { session.read(placement.pageIndex) }.getOrNull()?.let { page ->
             pageBitmap = page.image
             val h = (A4_WIDTH_PT * page.image.height / page.image.width.coerceAtLeast(1))
@@ -123,13 +127,21 @@ internal fun LocalPdfStampPlacementAction(
             val size = PdfPageSize(A4_WIDTH_PT, h)
             if (page.pageCount != placement.pageCount || size != placement.pageSizePt) {
                 placement = placement.copy(pageCount = page.pageCount.coerceAtLeast(1))
-                    .withPage(placement.pageIndex, size)
+                    .withPage(placement.pageIndex, PdfPageGeometry(size))
             }
         }
+        pageLoading = false
     }
+    val snapshot = PdfPagePreviewSnapshot(
+        documentDigest = state.token.toString(),
+        pageIndex = placement.pageIndex,
+        pageSizePt = placement.pageSizePt,
+        bitmap = pageBitmap,
+        isLoading = pageLoading,
+    )
     PdfStampPlacementSheet(
         state = placement,
-        pageBitmap = pageBitmap,
+        previewSnapshot = snapshot,
         callbacks = PdfStampSheetCallbacks(
             onStateChange = { placement = it },
             onConfirm = { next, rect ->
