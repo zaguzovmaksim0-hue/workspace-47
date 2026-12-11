@@ -320,9 +320,14 @@ class Wave31SiteIdentityReadableInstrumentedTest {
         for (node in nodes) {
             assertTrue(node.getUnclippedBoundsInRoot().bottom <= viewport.bottom + 1.dp)
             node.performScrollTo().assertIsDisplayed()
+            rule.waitForIdle()
             // Return to the end before checking the next node.
-            scroll.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, maximum) }
-            rule.waitUntil(timeoutMillis = TIMEOUT) { range.value() >= maximum - 1f }
+            val currentRange = scroll.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange]
+            val currentMax = currentRange.maxValue()
+            if (currentMax > 0f) {
+                scroll.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, currentMax) }
+                rule.waitUntil(timeoutMillis = TIMEOUT) { currentRange.value() >= currentRange.maxValue() - 1f }
+            }
         }
     }
 

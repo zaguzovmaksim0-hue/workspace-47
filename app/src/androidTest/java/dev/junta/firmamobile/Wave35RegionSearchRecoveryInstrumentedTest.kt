@@ -233,11 +233,13 @@ class Wave35RegionSearchRecoveryInstrumentedTest {
             val available = viewport.height
             assertTrue("No visible list area below search", available > 0f)
             val matches = rule.onAllNodes(target).fetchSemanticsNodes()
-            val distance = if (matches.isEmpty()) {
+            val bounds = if (matches.isEmpty()) null else unclippedBoundsPx(rule.onNode(target)).takeIf {
+                it.left.isFinite() && it.top.isFinite() && it.right.isFinite() && it.bottom.isFinite()
+            }
+            val distance = if (bounds == null) {
+                // LazyColumn may prefetch a node before placing it (leaving NaN/Unspecified bounds).
                 available / 2f
             } else {
-                val row = rule.onNode(target)
-                val bounds = unclippedBoundsPx(row)
                 if (bounds.top >= viewport.top && bounds.bottom <= viewport.bottom) {
                     assertTrue("Target reached without forward scrolling", rule.runOnIdle { range.value() } > initial)
                     return

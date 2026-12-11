@@ -4,6 +4,7 @@ import android.app.LocaleManager
 import android.os.LocaleList
 import android.os.ParcelFileDescriptor
 import android.view.KeyEvent
+import android.view.inspector.WindowInspector
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.widthIn
@@ -15,7 +16,6 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
-import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -162,9 +162,15 @@ class Wave36FallbackSubmissionClarityInstrumentedTest {
             assertGuidance(copy, case)
             assertActions(case, close, official)
             rule.runOnIdle { assertTrue(events.isEmpty()) }
+            awaitFocusedDialog(scenario)
             instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
             rule.waitUntil(timeoutMillis = TIMEOUT) {
-                rule.onAllNodesWithTag(PRIMARY).fetchSemanticsNodes().isEmpty()
+                var dismissed = false
+                scenario.onActivity { activity ->
+                    dismissed = events == listOf(CLOSE) && pending.value == null &&
+                        activity.window.decorView.hasWindowFocus()
+                }
+                dismissed
             }
             rule.waitForIdle()
             rule.onNodeWithTag(PRIMARY).assertDoesNotExist()
@@ -179,6 +185,18 @@ class Wave36FallbackSubmissionClarityInstrumentedTest {
                 rule.onNodeWithTag(PRIMARY).assertDoesNotExist()
                 rule.runOnIdle { assertEquals(listOf(CLOSE, case.primary, secondary), events) }
             }
+        }
+    }
+
+    private fun awaitFocusedDialog(scenario: ActivityScenario<ComponentActivity>) {
+        rule.waitUntil(timeoutMillis = TIMEOUT) {
+            var focused = false
+            scenario.onActivity { activity ->
+                focused = WindowInspector.getGlobalWindowViews().any {
+                    it !== activity.window.decorView && it.isShown && it.hasWindowFocus()
+                }
+            }
+            focused
         }
     }
 
