@@ -66,9 +66,29 @@ class PublicWebOpenInstrumentedTest {
         }
     }
 
+    // Independent locales give AndroidJUnitRunner five shardable units. A failure in
+    // one language can no longer prevent the remaining languages from being exercised.
     @Test
     @SdkSuppress(minSdkVersion = 36)
-    fun rejectionAndRecoveryAt320DpAcrossLocalesAndRealFontScales() {
+    fun rejectAndRecoverAt320DpInSpanish() = exerciseAt320Dp("es")
+
+    @Test
+    @SdkSuppress(minSdkVersion = 36)
+    fun rejectAndRecoverAt320DpInEnglish() = exerciseAt320Dp("en")
+
+    @Test
+    @SdkSuppress(minSdkVersion = 36)
+    fun rejectAndRecoverAt320DpInCatalan() = exerciseAt320Dp("ca")
+
+    @Test
+    @SdkSuppress(minSdkVersion = 36)
+    fun rejectAndRecoverAt320DpInBasque() = exerciseAt320Dp("eu")
+
+    @Test
+    @SdkSuppress(minSdkVersion = 36)
+    fun rejectAndRecoverAt320DpInGalician() = exerciseAt320Dp("gl")
+
+    private fun exerciseAt320Dp(locale: String) {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
         val manager = checkNotNull(context.getSystemService(LocaleManager::class.java))
@@ -88,16 +108,14 @@ class PublicWebOpenInstrumentedTest {
                     val configuration = context.resources.configuration
                     configuration.fontScale == scale && configuration.screenWidthDp == 320
                 }
-                for (locale in listOf("es", "en", "ca", "eu", "gl")) {
-                    val requested = LocaleList.forLanguageTags(locale)
-                    manager.applicationLocales = requested
-                    assertEquals(requested, manager.applicationLocales)
-                    rule.waitUntil(timeoutMillis = 25_000) {
-                        context.resources.configuration.locales[0].language == locale
-                    }
-                    exerciseFeedback(locale, scale, viaIme = true)
-                    exerciseFeedback(locale, scale, viaIme = false)
+                val requested = LocaleList.forLanguageTags(locale)
+                manager.applicationLocales = requested
+                assertEquals(requested, manager.applicationLocales)
+                rule.waitUntil(timeoutMillis = 25_000) {
+                    context.resources.configuration.locales[0].language == locale
                 }
+                exerciseFeedback(locale, scale, viaIme = true)
+                exerciseFeedback(locale, scale, viaIme = false)
             }
         } finally {
             try {
