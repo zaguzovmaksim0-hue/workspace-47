@@ -1,9 +1,12 @@
 package dev.junta.firmamobile.ui
 
+import android.content.Context
 import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.CreationExtras
+import dev.junta.firmamobile.widget.FirmaStatusWidgetProvider
 import dev.junta.firmamobile.certificate.CachedCertificateUnlock
 import dev.junta.firmamobile.certificate.CertificateEntryChoice
 import dev.junta.firmamobile.certificate.CertificateErrorCode
@@ -67,6 +70,7 @@ class CertificateViewModel(
     private var pendingSelectionReconciliation = false
     private var pendingChoice: PendingChoice? = null
     private var choiceExpiryJob: Job? = null
+    private var widgetApplicationContext: Context? = null
 
     private class PendingChoice(val password: CharArray, val duration: Duration)
 
@@ -150,6 +154,7 @@ class CertificateViewModel(
                 pendingSelectionReconciliation = false
                 mutableState.value = nextState
                 refreshSavedCertificates()
+                requestWidgetUpdate()
             }
         }
     }
@@ -189,6 +194,7 @@ class CertificateViewModel(
                 }
             }
             refreshSavedCertificates(error)
+            requestWidgetUpdate()
         }
     }
 
@@ -499,6 +505,7 @@ class CertificateViewModel(
                 mutableState.value = nextState
                 outcome?.complete(removeError)
                 if (refreshCatalog) refreshSavedCertificates()
+                requestWidgetUpdate()
             }
         }
         operationJob = job
@@ -685,15 +692,37 @@ class CertificateViewModel(
 
     private fun CertificateErrorCode.toUiError() = CertificateErrorPresentation.forCode(this)
 
+    internal fun bindWidgetContext(context: Context) {
+        widgetApplicationContext = context.applicationContext
+    }
+
+    private fun requestWidgetUpdate() {
+        val appContext = widgetApplicationContext ?: return
+        runCatching { FirmaStatusWidgetProvider.requestUpdate(appContext) }
+    }
+
     class Factory(
         private val gateway: CertificateGateway,
         private val session: CertificateSession,
         private val unlockCache: CertificateUnlockCache = NoOpCertificateUnlockCache,
+        private val applicationContext: Context? = null,
     ) : ViewModelProvider.Factory {
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
             require(modelClass.isAssignableFrom(CertificateViewModel::class.java))
             @Suppress("UNCHECKED_CAST")
-            return CertificateViewModel(gateway, session, unlockCache) as T
+            return CertificateViewModel(gateway, session, unlockCache).apply {
+                applicationContext?.let(::bindWidgetContext)
+            } as T
+        }
+
+        override fun <T : ViewModel> create(modelClass: Class<T>, extras: CreationExtras): T {
+            require(modelClass.isAssignableFrom(CertificateViewModel::class.java))
+            val resolvedContext = applicationContext
+                ?: extras[ViewModelProvider.AndroidViewModelFactory.APPLICATION_KEY]?.applicationContext
+            @Suppress("UNCHECKED_CAST")
+            return CertificateViewModel(gateway, session, unlockCache).apply {
+                resolvedContext?.let(::bindWidgetContext)
+            } as T
         }
     }
 
