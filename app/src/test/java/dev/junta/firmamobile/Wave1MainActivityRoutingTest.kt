@@ -223,6 +223,42 @@ class Wave1MainActivityRoutingTest {
     }
 
     @Test
+    fun unifiedLocalSigningLeaseBlocksCompetingRoutesAndWidgetNavigation() {
+        val entryState = Wave1EntryState()
+        val navigation = AppNavigationState()
+        navigation.showCatalog()
+
+        assertTrue(entryState.tryAcquireLease("ordinary-local-signing"))
+        assertTrue(entryState.isLocalSigningBusy)
+        assertFalse(entryState.tryAcquireLease("widget-sign-pdf"))
+        entryState.setPickerPending("ordinary-local-signing", true)
+        assertTrue(entryState.pickerPending)
+
+        // Wrong owner cannot clear pickerPending or release the lease.
+        entryState.setPickerPending("widget-sign-pdf", false)
+        entryState.releaseLease("widget-sign-pdf")
+        assertTrue(entryState.isLocalSigningBusy)
+        assertTrue(entryState.pickerPending)
+
+        // Widget navigation is rejected while ordinary local signing holds the lease.
+        applyWave1WidgetNavigation(
+            action = Wave1WidgetAction.SIGN_PDF,
+            navigation = navigation,
+            entryState = entryState,
+            isBusy = false,
+        )
+        assertEquals(AppDestination.Catalog, navigation.destination)
+        assertFalse(entryState.widgetSignPdfRequested)
+
+        // Releasing matching owner restores availability.
+        entryState.releaseLease("ordinary-local-signing")
+        assertFalse(entryState.isLocalSigningBusy)
+        assertFalse(entryState.pickerPending)
+        assertTrue(entryState.tryAcquireLease("widget-sign-pdf"))
+        entryState.releaseLease("widget-sign-pdf")
+    }
+
+    @Test
     fun certificateViewModelFactoryBindsApplicationContextAndSafelyTriggersWidgetUpdate() {
         val extras = MutableCreationExtras().apply {
             set(ViewModelProvider.AndroidViewModelFactory.APPLICATION_KEY, app)

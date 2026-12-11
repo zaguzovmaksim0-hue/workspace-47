@@ -75,10 +75,11 @@ internal object Wave1BrowserActionConsentCoordinator {
     fun confirmHotSwitch(
         expected: PendingBrowserActionConsent?,
         coordinator: HotCertSwitchCoordinator,
-        page: Wave1BrowserPageContext,
+        pageProvider: () -> Wave1BrowserPageContext,
         callbacks: Wave1BrowserMenuCallbacks,
         runtime: HotSwitchDispatchRuntime,
     ) {
+        val page = pageProvider()
         val live = captureActionConsent(PendingBrowserActionKind.HOT_CERT_SWITCH, page)
         val consentValid = expected != null &&
             expected.kind == PendingBrowserActionKind.HOT_CERT_SWITCH &&
@@ -89,6 +90,8 @@ internal object Wave1BrowserActionConsentCoordinator {
         coordinator.switchCertificate(live.url, allowGlobalClientCertReset = true) { event ->
             runtime.mainHandler.post {
                 if (!runtime.isActive.get()) return@post
+                val currentSnapshot = captureActionConsent(PendingBrowserActionKind.HOT_CERT_SWITCH, pageProvider())
+                if (!expected.matches(currentSnapshot)) return@post
                 Wave1BrowserWiring.resolveActionNotice(runtime.locale, hotSwitchEvent = event)
                     ?.let(callbacks.onNotice)
                 if (event.result == HotCertSwitchResult.READY_FOR_RELOAD) {

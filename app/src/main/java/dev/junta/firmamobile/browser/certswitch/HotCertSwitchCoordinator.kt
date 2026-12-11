@@ -58,8 +58,9 @@ class HotCertSwitchCoordinator(
 
     private val stateLock = Any()
     private var activeGeneration: Long = IDLE_GENERATION
-    private var nextGeneration: Long = IDLE_GENERATION
     private var activeTimeoutCancel: (() -> Unit)? = null
+    private var activePhase: FlightPhase = FlightPhase.IDLE
+    private var activeTimedOut: Boolean = false
 
     private val mutableBusy = MutableStateFlow(false)
     val isBusy: StateFlow<Boolean> = mutableBusy.asStateFlow()
@@ -107,32 +108,38 @@ class HotCertSwitchCoordinator(
         normalizedUri: URI?,
         origin: String?,
         allowGlobalClientCertReset: Boolean,
-    ): FlightAttempt = synchronized(stateLock) {
-        val rejected = when {
-            activeGeneration != IDLE_GENERATION -> HotCertSwitchEvent(
-                result = HotCertSwitchResult.BUSY,
-                host = normalizedUri?.host,
-                origin = origin,
-            )
-            !allowGlobalClientCertReset -> HotCertSwitchEvent(
-                result = HotCertSwitchResult.GLOBAL_RESET_CONFIRMATION_REQUIRED,
-                host = normalizedUri?.host,
-                origin = origin,
-            )
-            normalizedUri == null || origin == null -> HotCertSwitchEvent(
-                result = HotCertSwitchResult.INVALID_URL,
-            )
-            else -> null
-        }
-        if (rejected != null) {
-            publishEventLocked(rejected)
-            FlightAttempt(generation = IDLE_GENERATION, rejectedEvent = rejected)
-        } else {
-            nextGeneration += 1L
-            val generation = nextGeneration
-            activeGeneration = generation
-            mutableBusy.value = true
-            FlightAttempt(generation = generation, rejectedEvent = null)
+    ): FlightAttempt = synchronized(processFlightLock) {
+        synchronized(stateLock) {
+            val rejected = when {
+                processFlightBusy || activeGeneration != IDLE_GENERATION -> HotCertSwitchEvent(
+                    result = HotCertSwitchResult.BUSY,
+                    host = normalizedUri?.host,
+                    origin = origin,
+                )
+                !allowGlobalClientCertReset -> HotCertSwitchEvent(
+                    result = HotCertSwitchResult.GLOBAL_RESET_CONFIRMATION_REQUIRED,
+                    host = normalizedUri?.host,
+                    origin = origin,
+                )
+                normalizedUri == null || origin == null -> HotCertSwitchEvent(
+                    result = HotCertSwitchResult.INVALID_URL,
+                )
+                else -> null
+            }
+            if (rejected != null) {
+                publishEventLocked(rejected)
+                FlightAttempt(generation = IDLE_GENERATION, rejectedEvent = rejected)
+            } else {
+                processNextGeneration += 1L
+                val generation = processNextGeneration
+                processFlightBusy = true
+                processActiveGeneration = generation
+                activeGeneration = generation
+                activePhase = FlightPhase.CLEARING_CERTS
+                activeTimedOut = false
+                mutableBusy.value = true
+                FlightAttempt(generation = generation, rejectedEvent = null)
+            }
         }
     }
 
@@ -169,7 +176,7 @@ class HotCertSwitchCoordinator(
     ): Boolean {
         val cancelHandle = runCatching {
             timeoutScheduler.schedule(timeoutMs) {
-                completeIfOwner(
+                handleTimeout(
                     generation = generation,
                     event = HotCertSwitchEvent(
                         result = HotCertSwitchResult.TIMED_OUT,
@@ -193,16 +200,46 @@ class HotCertSwitchCoordinator(
             return false
         }
 
-        val retained = synchronized(stateLock) {
-            if (activeGeneration == generation) {
-                activeTimeoutCancel = cancelHandle
-                true
-            } else {
-                false
+        val retained = synchronized(processFlightLock) {
+            synchronized(stateLock) {
+                if (activeGeneration == generation && !activeTimedOut) {
+                    activeTimeoutCancel = cancelHandle
+                    true
+                } else {
+                    false
+                }
             }
         }
         if (!retained) runCatching { cancelHandle() }
         return retained
+    }
+
+    private fun handleTimeout(
+        generation: Long,
+        event: HotCertSwitchEvent,
+        onResult: (HotCertSwitchEvent) -> Unit,
+    ) {
+        var cancelHandle: (() -> Unit)? = null
+        val shouldNotify = synchronized(processFlightLock) {
+            synchronized(stateLock) {
+                if (activeGeneration != generation || activeTimedOut) {
+                    false
+                } else {
+                    activeTimedOut = true
+                    cancelHandle = activeTimeoutCancel
+                    activeTimeoutCancel = null
+                    if (activePhase == FlightPhase.CLEARING_CERTS) {
+                        releaseFlightLocked(generation)
+                    }
+                    publishEventLocked(event)
+                    true
+                }
+            }
+        }
+        if (shouldNotify) {
+            runCatching { cancelHandle?.invoke() }
+            onResult(event)
+        }
     }
 
     private fun completeAfterCertClear(
@@ -211,38 +248,39 @@ class HotCertSwitchCoordinator(
         origin: String,
         onResult: (HotCertSwitchEvent) -> Unit,
     ) {
-        if (!isActiveOwner(generation)) return
-        val event = runCatching {
-            mapSiteClearEvent(normalizedUri, origin, hostSiteDataCleaner.clearHostData(normalizedUri))
-        }.getOrElse {
-            HotCertSwitchEvent(
-                result = HotCertSwitchResult.FAILED,
-                host = normalizedUri.host,
-                origin = origin,
-                failureReason = HotCertSwitchFailureReason.SITE_DATA_CLEAR_ERROR,
-            )
+        if (!tryEnterHostClearPhase(generation)) return
+        val event = try {
+            runCatching {
+                mapHotCertSiteClearEvent(normalizedUri, origin, hostSiteDataCleaner.clearHostData(normalizedUri))
+            }.getOrElse {
+                HotCertSwitchEvent(
+                    result = HotCertSwitchResult.FAILED,
+                    host = normalizedUri.host,
+                    origin = origin,
+                    failureReason = HotCertSwitchFailureReason.SITE_DATA_CLEAR_ERROR,
+                )
+            }
+        } finally {
+            synchronized(processFlightLock) {
+                synchronized(stateLock) {
+                    if (activeGeneration == generation && activeTimedOut) {
+                        releaseFlightLocked(generation)
+                    }
+                }
+            }
         }
         completeIfOwner(generation = generation, event = event, onResult = onResult)
     }
 
-    private fun mapSiteClearEvent(
-        normalizedUri: URI,
-        origin: String,
-        clearResult: SiteClearResult,
-    ): HotCertSwitchEvent = when (clearResult) {
-        SiteClearResult.FAILED -> HotCertSwitchEvent(
-            result = HotCertSwitchResult.FAILED,
-            host = normalizedUri.host,
-            origin = origin,
-            siteClearResult = clearResult,
-            failureReason = HotCertSwitchFailureReason.SITE_DATA_CLEAR_FAILED,
-        )
-        SiteClearResult.WEB_STORAGE_CLEARED_COOKIE_CLEAR_UNAVAILABLE -> HotCertSwitchEvent(
-            result = HotCertSwitchResult.PARTIAL_CLEAR_REQUIRES_FRESH_SESSION,
-            host = normalizedUri.host,
-            origin = origin,
-            siteClearResult = clearResult,
-        )
+    private fun tryEnterHostClearPhase(generation: Long): Boolean = synchronized(processFlightLock) {
+        synchronized(stateLock) {
+            if (activeGeneration == generation && activePhase == FlightPhase.CLEARING_CERTS && !activeTimedOut) {
+                activePhase = FlightPhase.CLEARING_HOST_DATA
+                true
+            } else {
+                false
+            }
+        }
     }
 
     private fun completeIfOwner(
@@ -251,16 +289,17 @@ class HotCertSwitchCoordinator(
         onResult: (HotCertSwitchEvent) -> Unit,
     ) {
         var cancelHandle: (() -> Unit)? = null
-        val completed = synchronized(stateLock) {
-            if (activeGeneration != generation) {
-                false
-            } else {
-                cancelHandle = activeTimeoutCancel
-                activeTimeoutCancel = null
-                activeGeneration = IDLE_GENERATION
-                mutableBusy.value = false
-                publishEventLocked(event)
-                true
+        val completed = synchronized(processFlightLock) {
+            synchronized(stateLock) {
+                if (activeGeneration != generation || activeTimedOut) {
+                    false
+                } else {
+                    cancelHandle = activeTimeoutCancel
+                    activeTimeoutCancel = null
+                    releaseFlightLocked(generation)
+                    publishEventLocked(event)
+                    true
+                }
             }
         }
         if (completed) {
@@ -269,13 +308,26 @@ class HotCertSwitchCoordinator(
         }
     }
 
-    private fun isActiveOwner(generation: Long): Boolean = synchronized(stateLock) {
-        activeGeneration == generation
+    private fun releaseFlightLocked(generation: Long) {
+        activeGeneration = IDLE_GENERATION
+        activePhase = FlightPhase.IDLE
+        activeTimedOut = false
+        mutableBusy.value = false
+        if (processActiveGeneration == generation) {
+            processActiveGeneration = IDLE_GENERATION
+            processFlightBusy = false
+        }
     }
 
     private fun publishEventLocked(event: HotCertSwitchEvent) {
         mutableLastEvent.value = event
         mutableEvents.tryEmit(event)
+    }
+
+    private enum class FlightPhase {
+        IDLE,
+        CLEARING_CERTS,
+        CLEARING_HOST_DATA,
     }
 
     private data class FlightAttempt(
@@ -287,6 +339,18 @@ class HotCertSwitchCoordinator(
         private const val EVENT_BUFFER_CAPACITY = 16
         private const val IDLE_GENERATION = 0L
         internal const val DEFAULT_COMPLETION_TIMEOUT_MS = 5_000L
+
+        private val processFlightLock = Any()
+        private var processFlightBusy: Boolean = false
+        private var processActiveGeneration: Long = IDLE_GENERATION
+        private var processNextGeneration: Long = IDLE_GENERATION
+
+        internal fun resetProcessFlightForTest() {
+            synchronized(processFlightLock) {
+                processFlightBusy = false
+                processActiveGeneration = IDLE_GENERATION
+            }
+        }
 
         private val partialClearNotices = mapOf(
             "es" to "Solo se borró la caché en memoria de certificados y el estado de sesión. " +
@@ -391,4 +455,24 @@ class HotCertSwitchCoordinator(
             locale: Locale = Locale.ENGLISH,
         ): String = resolveNoticeMessage(event.result, locale)
     }
+}
+
+private fun mapHotCertSiteClearEvent(
+    normalizedUri: URI,
+    origin: String,
+    clearResult: SiteClearResult,
+): HotCertSwitchEvent = when (clearResult) {
+    SiteClearResult.FAILED -> HotCertSwitchEvent(
+        result = HotCertSwitchResult.FAILED,
+        host = normalizedUri.host,
+        origin = origin,
+        siteClearResult = clearResult,
+        failureReason = HotCertSwitchFailureReason.SITE_DATA_CLEAR_FAILED,
+    )
+    SiteClearResult.WEB_STORAGE_CLEARED_COOKIE_CLEAR_UNAVAILABLE -> HotCertSwitchEvent(
+        result = HotCertSwitchResult.PARTIAL_CLEAR_REQUIRES_FRESH_SESSION,
+        host = normalizedUri.host,
+        origin = origin,
+        siteClearResult = clearResult,
+    )
 }

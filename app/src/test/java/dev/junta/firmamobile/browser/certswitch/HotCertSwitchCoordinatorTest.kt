@@ -8,14 +8,28 @@ import dev.junta.firmamobile.browser.WebCookieStore
 import dev.junta.firmamobile.browser.WebViewProfileCapabilities
 import java.net.URI
 import java.util.Locale
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 
 class HotCertSwitchCoordinatorTest {
+
+    @Before
+    fun setUp() {
+        HotCertSwitchCoordinator.resetProcessFlightForTest()
+    }
+
+    @After
+    fun tearDown() {
+        HotCertSwitchCoordinator.resetProcessFlightForTest()
+    }
 
     @Test
     fun partialSiteClearFailsClosedWithPartialClearRequiresFreshSession() {
@@ -528,6 +542,80 @@ class HotCertSwitchCoordinatorTest {
                 msg.contains("restart", ignoreCase = true),
             )
         }
+    }
+
+    @Test
+    fun crossInstanceGlobalFlightSerializesAndBlocksOverlapDuringTimedOutHostClear() {
+        val clearerA = ManualCertClearer()
+        val schedulerA = FakeTimeoutScheduler()
+        val enteredHostClear = CountDownLatch(1)
+        val releaseHostClear = CountDownLatch(1)
+        val hostClearFinished = CountDownLatch(1)
+        val coordinatorA = HotCertSwitchCoordinator(
+            certPreferenceClearer = clearerA,
+            hostSiteDataCleaner = {
+                enteredHostClear.countDown()
+                releaseHostClear.await(5, TimeUnit.SECONDS)
+                SiteClearResult.WEB_STORAGE_CLEARED_COOKIE_CLEAR_UNAVAILABLE
+            },
+            timeoutScheduler = schedulerA,
+        )
+        val coordinatorB = HotCertSwitchCoordinator(
+            certPreferenceClearer = { it() },
+            hostSiteDataCleaner = { SiteClearResult.WEB_STORAGE_CLEARED_COOKIE_CLEAR_UNAVAILABLE },
+            timeoutScheduler = FakeTimeoutScheduler(),
+        )
+
+        val eventsA = mutableListOf<HotCertSwitchEvent>()
+        coordinatorA.switchCertificate(
+            currentUrl = "https://sede.gob.es/a",
+            allowGlobalClientCertReset = true,
+        ) { eventsA += it }
+
+        // While Instance A is in CLEARING_CERTS, Instance B is rejected with BUSY.
+        val busyBeforeHostClear = mutableListOf<HotCertSwitchEvent>()
+        coordinatorB.switchCertificate(
+            currentUrl = "https://sede.gob.es/b",
+            allowGlobalClientCertReset = true,
+        ) { busyBeforeHostClear += it }
+        assertEquals(HotCertSwitchResult.BUSY, busyBeforeHostClear.single().result)
+
+        // Move Instance A into CLEARING_HOST_DATA on a worker thread and pause at barrier.
+        val worker = Thread {
+            clearerA.completeNext()
+            hostClearFinished.countDown()
+        }
+        worker.start()
+        assertTrue(enteredHostClear.await(2, TimeUnit.SECONDS))
+
+        // Timeout fires while host clear is still running: caller gets TIMED_OUT, but
+        // process gate remains held until host clear settles so Instance B cannot overlap.
+        schedulerA.triggerTimeout(0)
+        assertEquals(listOf(HotCertSwitchResult.TIMED_OUT), eventsA.map { it.result })
+
+        val busyDuringTimedOutClear = mutableListOf<HotCertSwitchEvent>()
+        coordinatorB.switchCertificate(
+            currentUrl = "https://sede.gob.es/b",
+            allowGlobalClientCertReset = true,
+        ) { busyDuringTimedOutClear += it }
+        assertEquals(HotCertSwitchResult.BUSY, busyDuringTimedOutClear.single().result)
+
+        // Release barrier so Instance A settles; Instance B can now run cleanly.
+        releaseHostClear.countDown()
+        assertTrue(hostClearFinished.await(2, TimeUnit.SECONDS))
+        worker.join(2_000L)
+        assertFalse(coordinatorA.isBusy.value)
+        assertEquals(1, eventsA.size)
+
+        val eventsB = mutableListOf<HotCertSwitchEvent>()
+        coordinatorB.switchCertificate(
+            currentUrl = "https://sede.gob.es/b",
+            allowGlobalClientCertReset = true,
+        ) { eventsB += it }
+        assertEquals(
+            listOf(HotCertSwitchResult.PARTIAL_CLEAR_REQUIRES_FRESH_SESSION),
+            eventsB.map { it.result },
+        )
     }
 
     @Test

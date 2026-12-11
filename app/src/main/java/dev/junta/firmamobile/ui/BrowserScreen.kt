@@ -2131,7 +2131,7 @@ fun BrowserScreen(
             navigationGeneration = navigationEpoch.longValue,
             isPopup = popupTransport != null,
             pageIdentity = "${if (popupTransport != null) "popup" else "main"}:$webViewRecreationEpoch:" +
-                "${effectiveTopLevelProfileId.orEmpty()}:${antiFlashNavigationId.longValue}",
+                "${effectiveTopLevelProfileId?.value.orEmpty()}:${antiFlashNavigationId.longValue}",
         ),
         callbacks = Wave1BrowserMenuCallbacks(
             siteDataCleaner = siteDataCleaner,

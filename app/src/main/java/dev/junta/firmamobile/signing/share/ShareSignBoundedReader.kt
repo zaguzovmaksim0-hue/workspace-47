@@ -9,16 +9,18 @@ import dev.junta.firmamobile.certificate.BoundedClearingAccumulator
 import java.io.Closeable
 import java.io.IOException
 import java.io.InputStream
+import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledExecutorService
+import java.util.concurrent.Semaphore
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
+import kotlin.coroutines.resume
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 
 internal interface ReadCancelHook {
     fun isCanceled(): Boolean
@@ -128,7 +130,7 @@ private sealed interface DocumentRead {
 private object ShareSignStreamDrainer {
     private const val READ_BUFFER_BYTES = 8_192
 
-    suspend fun openBoundedStream(
+    fun openBoundedStream(
         uri: String,
         guard: BoundedReadGuard,
         openStream: (String) -> InputStream?,
@@ -142,16 +144,14 @@ private object ShareSignStreamDrainer {
     } catch (_: OversizedDescriptorException) {
         OpenResult.Failed(ShareSignRejectionReason.FILE_TOO_LARGE)
     } catch (_: OperationCanceledException) {
-        currentCoroutineContext().ensureActive()
         OpenResult.Failed(guard.checkAbortReason() ?: ShareSignRejectionReason.READ_CANCELLED)
     } catch (_: IOException) {
-        currentCoroutineContext().ensureActive()
         OpenResult.Failed(guard.checkAbortReason() ?: ShareSignRejectionReason.INVALID_FILE_SIZE)
     } catch (_: SecurityException) {
         OpenResult.Failed(ShareSignRejectionReason.INVALID_FILE_SIZE)
     }
 
-    suspend fun readBoundedStream(
+    fun readBoundedStream(
         stream: InputStream,
         limits: ShareSignLimits,
         remainingBatchBytes: Long,
@@ -162,10 +162,8 @@ private object ShareSignStreamDrainer {
         val effectiveLimit = minOf(limits.maxFileBytes, remainingBatchBytes)
         stream.use { input -> drainBounded(input, limits.maxFileBytes, effectiveLimit, guard, allocate) }
     } catch (_: OperationCanceledException) {
-        currentCoroutineContext().ensureActive()
         SingleRead.Failed(guard.checkAbortReason() ?: ShareSignRejectionReason.READ_CANCELLED)
     } catch (_: IOException) {
-        currentCoroutineContext().ensureActive()
         SingleRead.Failed(guard.checkAbortReason() ?: ShareSignRejectionReason.INVALID_FILE_SIZE)
     } catch (_: SecurityException) {
         SingleRead.Failed(ShareSignRejectionReason.INVALID_FILE_SIZE)
@@ -192,7 +190,7 @@ private object ShareSignStreamDrainer {
         }
     }
 
-    private suspend fun drainBounded(
+    private fun drainBounded(
         input: InputStream,
         maxFileBytes: Long,
         effectiveLimit: Long,
@@ -211,7 +209,7 @@ private object ShareSignStreamDrainer {
     }
 
     @Suppress("LongParameterList")
-    private suspend fun drainLoop(
+    private fun drainLoop(
         input: InputStream,
         buffer: ByteArray,
         accumulator: BoundedClearingAccumulator,
@@ -221,25 +219,22 @@ private object ShareSignStreamDrainer {
     ): SingleRead {
         var total = 0L
         var failure: ShareSignRejectionReason? = guard.checkAbortReason()
-        while (failure == null) {
-            currentCoroutineContext().ensureActive()
-            val read = input.read(buffer)
-            currentCoroutineContext().ensureActive()
-            failure = when {
-                read < 0 -> break
+        var eof = false
+        while (failure == null && !eof) {
+            val read = if (Thread.currentThread().isInterrupted) Int.MIN_VALUE else input.read(buffer)
+            val nextTotal = total + read.toLong()
+            when {
+                read == Int.MIN_VALUE -> failure = guard.checkAbortReason() ?: ShareSignRejectionReason.READ_CANCELLED
+                read < 0 -> eof = true
                 guard.checkAbortReason() != null -> {
                     guard.abort()
-                    guard.checkAbortReason()
+                    failure = guard.checkAbortReason()
                 }
-                total + read.toLong() > effectiveLimit -> if (total + read.toLong() > maxFileBytes) {
-                    ShareSignRejectionReason.FILE_TOO_LARGE
-                } else {
-                    ShareSignRejectionReason.BATCH_TOO_LARGE
-                }
+                nextTotal > maxFileBytes -> failure = ShareSignRejectionReason.FILE_TOO_LARGE
+                nextTotal > effectiveLimit -> failure = ShareSignRejectionReason.BATCH_TOO_LARGE
                 else -> {
                     accumulator.write(buffer, 0, read)
-                    total += read.toLong()
-                    null
+                    total = nextTotal
                 }
             }
         }
@@ -280,7 +275,7 @@ class ShareSignBoundedReader(
         return readBatchInternal(
             request = request,
             cancelHook = SignalCancelHook(signal),
-            openStream = { uri -> openContentStream(contentResolver, uri, signal) },
+            openStream = { uri -> openShareContentStream(contentResolver, uri, signal, limits.maxFileBytes) },
         )
     }
 
@@ -324,25 +319,80 @@ class ShareSignBoundedReader(
         val deadlineNanos = nowNanos() + TimeUnit.MILLISECONDS.toNanos(readTimeoutMillis)
         val guard = BoundedReadGuard(cancelHook, deadlineNanos, nowNanos)
         cancelHook.setOnCancelListener { guard.abort() }
-        val result = withTimeoutOrNull(readTimeoutMillis) {
-            val handle = currentCoroutineContext()[Job]?.invokeOnCompletion { cause ->
-                if (cause != null) guard.abort()
-            }
-            try {
-                readValidatedUris(request, guard, openStream)
-            } finally {
-                handle?.dispose()
+        if (!providerCallPermits.tryAcquire()) {
+            return ShareSignReadResult.Rejected(ShareSignRejectionReason.READ_TIMEOUT)
+        }
+        return awaitBoundedWorker(request, guard, openStream)
+    }
+
+    private suspend fun awaitBoundedWorker(
+        request: ShareSignRequest,
+        guard: BoundedReadGuard,
+        openStream: (String) -> InputStream?,
+    ): ShareSignReadResult = suspendCancellableCoroutine { continuation ->
+        val settled = AtomicBoolean(false)
+        val workerFuture = AtomicReference<java.util.concurrent.Future<*>?>(null)
+        val timeoutFuture = deadlineScheduler.schedule(
+            {
+                if (settled.compareAndSet(false, true)) {
+                    guard.abort()
+                    workerFuture.get()?.cancel(true)
+                    continuation.resume(ShareSignReadResult.Rejected(ShareSignRejectionReason.READ_TIMEOUT))
+                }
+            },
+            readTimeoutMillis,
+            TimeUnit.MILLISECONDS,
+        )
+        continuation.invokeOnCancellation {
+            if (settled.compareAndSet(false, true)) {
+                timeoutFuture.cancel(false)
+                guard.abort()
+                workerFuture.get()?.cancel(true)
             }
         }
-        return if (result != null) {
-            result
+        val submitted = runCatching {
+            providerExecutor.submit {
+                executeWorkerRead(request, guard, openStream, settled, timeoutFuture, continuation)
+            }
+        }.getOrNull()
+        if (submitted != null) {
+            workerFuture.set(submitted)
+            if (settled.get()) submitted.cancel(true)
         } else {
-            guard.abort()
-            ShareSignReadResult.Rejected(ShareSignRejectionReason.READ_TIMEOUT)
+            providerCallPermits.release()
+            if (settled.compareAndSet(false, true)) {
+                timeoutFuture.cancel(false)
+                guard.abort()
+                continuation.resume(ShareSignReadResult.Rejected(ShareSignRejectionReason.READ_TIMEOUT))
+            }
         }
     }
 
-    private suspend fun readValidatedUris(
+    @Suppress("LongParameterList")
+    private fun executeWorkerRead(
+        request: ShareSignRequest,
+        guard: BoundedReadGuard,
+        openStream: (String) -> InputStream?,
+        settled: AtomicBoolean,
+        timeoutFuture: java.util.concurrent.ScheduledFuture<*>,
+        continuation: kotlinx.coroutines.CancellableContinuation<ShareSignReadResult>,
+    ) {
+        val outcome = try {
+            readValidatedUris(request, guard, openStream)
+        } catch (_: CancellationException) {
+            ShareSignReadResult.Rejected(ShareSignRejectionReason.READ_CANCELLED)
+        } finally {
+            providerCallPermits.release()
+        }
+        if (settled.compareAndSet(false, true)) {
+            timeoutFuture.cancel(false)
+            continuation.resume(outcome)
+        } else if (outcome is ShareSignReadResult.Loaded) {
+            outcome.documents.forEach { it.bytes.fill(0) }
+        }
+    }
+
+    private fun readValidatedUris(
         request: ShareSignRequest,
         guard: BoundedReadGuard,
         openStream: (String) -> InputStream?,
@@ -353,7 +403,6 @@ class ShareSignBoundedReader(
         try {
             var index = 0
             while (index < request.uris.size && failure == null) {
-                currentCoroutineContext().ensureActive()
                 val loaded = readNextUri(
                     uri = request.uris[index],
                     declaredMimeType = request.mimeType,
@@ -382,7 +431,7 @@ class ShareSignBoundedReader(
         }
     }
 
-    private suspend fun readNextUri(
+    private fun readNextUri(
         uri: String,
         declaredMimeType: String?,
         remainingBatchBytes: Long,
@@ -398,7 +447,7 @@ class ShareSignBoundedReader(
         }
     }
 
-    private suspend fun loadSingleDocument(
+    private fun loadSingleDocument(
         uri: String,
         declaredMimeType: String?,
         remainingBatchBytes: Long,
@@ -422,21 +471,33 @@ class ShareSignBoundedReader(
         }
     }
 
-    private fun openContentStream(
-        contentResolver: ContentResolver,
-        uri: String,
-        signal: CancellationSignal,
-    ): InputStream? {
-        val afd = contentResolver.openAssetFileDescriptor(Uri.parse(uri), "r", signal) ?: return null
-        return if (afd.length > limits.maxFileBytes) {
-            afd.close()
-            throw OversizedDescriptorException()
-        } else {
-            AssetFileDescriptorInputStream(afd)
-        }
-    }
-
     companion object {
         const val DEFAULT_READ_TIMEOUT_MILLIS = 10_000L
+        private const val MAX_CONCURRENT_PROVIDER_CALLS = 4
+
+        private val providerCallPermits = Semaphore(MAX_CONCURRENT_PROVIDER_CALLS)
+
+        private val deadlineScheduler: ScheduledExecutorService = Executors.newSingleThreadScheduledExecutor { task ->
+            Thread(task, "ShareSignDeadlineTimer").apply { isDaemon = true }
+        }
+
+        private val providerExecutor = Executors.newFixedThreadPool(MAX_CONCURRENT_PROVIDER_CALLS) { task ->
+            Thread(task, "ShareSignProviderReader").apply { isDaemon = true }
+        }
+    }
+}
+
+private fun openShareContentStream(
+    contentResolver: ContentResolver,
+    uri: String,
+    signal: CancellationSignal,
+    maxFileBytes: Long,
+): InputStream? {
+    val afd = contentResolver.openAssetFileDescriptor(Uri.parse(uri), "r", signal) ?: return null
+    return if (afd.length > maxFileBytes) {
+        afd.close()
+        throw OversizedDescriptorException()
+    } else {
+        AssetFileDescriptorInputStream(afd)
     }
 }

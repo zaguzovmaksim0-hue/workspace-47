@@ -31,8 +31,6 @@ import dev.junta.firmamobile.signing.LocalFileSigningController
 import dev.junta.firmamobile.signing.LocalFileSigningState
 import dev.junta.firmamobile.signing.LocalSaveRetry
 import dev.junta.firmamobile.signing.LocalSigningFailure
-import dev.junta.firmamobile.signing.receipt.SigningReceiptData
-import dev.junta.firmamobile.signing.receipt.SigningReceiptFormatter
 import dev.junta.firmamobile.signing.share.ShareSignAdmission
 import dev.junta.firmamobile.signing.share.ShareSignBoundedReader
 import dev.junta.firmamobile.signing.share.ShareSignDelivery
@@ -41,20 +39,16 @@ import dev.junta.firmamobile.signing.share.ShareSignRequest
 import dev.junta.firmamobile.ui.FilterObscuredTouches
 import dev.junta.firmamobile.ui.LocalSigningDialogActions
 import dev.junta.firmamobile.ui.LocalSigningExtras
+import dev.junta.firmamobile.ui.LocalSigningLeaseHost
 import dev.junta.firmamobile.ui.LocalSigningOpenDocument
-import dev.junta.firmamobile.ui.LocalSigningReceiptSnapshot
-import dev.junta.firmamobile.ui.ReceiptWriteExclusion
-import dev.junta.firmamobile.ui.buildLocalSigningReceiptData
+import dev.junta.firmamobile.ui.LocalSigningReceiptFlow
+import dev.junta.firmamobile.ui.LocalSigningReceiptHost
 import dev.junta.firmamobile.ui.localFileSigningDialog
-import dev.junta.firmamobile.ui.localSigningName
 import dev.junta.firmamobile.ui.rememberHomeLocalePresentation
 import dev.junta.firmamobile.ui.saveLocalSigningFile
 import dev.junta.firmamobile.ui.shareLocalSignature
-import dev.junta.firmamobile.ui.shareLocalSigningReceiptPdf
-import dev.junta.firmamobile.ui.writeLocalSigningReceiptPdf
 import dev.junta.firmamobile.widget.FirmaStatusWidgetProvider
 import java.io.ByteArrayInputStream
-import java.time.Instant
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -71,14 +65,41 @@ internal sealed interface ShareSignDrainOutcome {
     data class Admitted(val request: ShareSignRequest) : ShareSignDrainOutcome
 }
 
-internal class Wave1EntryState {
+internal class Wave1EntryState : LocalSigningLeaseHost {
     var pendingShareSign by mutableStateOf<ShareSignRequest?>(null)
     var widgetSignPdfRequested by mutableStateOf(false)
-    var localSigningActive by mutableStateOf(false)
-    var pickerPending by mutableStateOf(false)
+    var activeLeaseOwner by mutableStateOf<String?>(null)
+        private set
+    private var leasePickerPending by mutableStateOf(false)
 
-    val isLocalSigningBusy: Boolean
-        get() = pendingShareSign != null || localSigningActive || pickerPending
+    override val pickerPending: Boolean
+        get() = leasePickerPending
+
+    override val isLocalSigningBusy: Boolean
+        get() = pendingShareSign != null || activeLeaseOwner != null || leasePickerPending
+
+    override fun tryAcquireLease(ownerId: String): Boolean {
+        val current = activeLeaseOwner
+        return if (current == null || current == ownerId) {
+            activeLeaseOwner = ownerId
+            true
+        } else {
+            false
+        }
+    }
+
+    override fun setPickerPending(ownerId: String, pending: Boolean) {
+        if (activeLeaseOwner == ownerId) {
+            leasePickerPending = pending
+        }
+    }
+
+    override fun releaseLease(ownerId: String) {
+        if (activeLeaseOwner == ownerId) {
+            activeLeaseOwner = null
+            leasePickerPending = false
+        }
+    }
 
     fun clearShareSign(expected: ShareSignRequest? = null) {
         if (expected == null || pendingShareSign == expected) {
@@ -93,8 +114,8 @@ internal class Wave1EntryState {
     fun clearAll() {
         pendingShareSign = null
         widgetSignPdfRequested = false
-        localSigningActive = false
-        pickerPending = false
+        activeLeaseOwner = null
+        leasePickerPending = false
     }
 }
 
@@ -165,6 +186,7 @@ internal fun Wave1ShareSignOverlay(
             session = session,
             certificateUnlocked = certificateUnlocked,
             entryState = entryState,
+            leaseOwnerId = SHARE_SIGN_LEASE_OWNER,
             onClose = {
                 localSigningStarted = false
                 entryState.clearShareSign(request)
@@ -193,52 +215,84 @@ internal fun Wave1WidgetSignPdfOverlay(
     onCertificateDestination: Boolean,
 ) {
     var pickedPdfRequest by remember { mutableStateOf<ShareSignRequest?>(null) }
+    var pickerLaunchGeneration by remember { mutableStateOf<Long?>(null) }
     val pdfPicker = rememberLauncherForActivityResult(LocalSigningOpenDocument) { uri ->
-        entryState.pickerPending = false
-        if (uri != null) {
-            pickedPdfRequest = ShareSignRequest(
-                uris = listOf(uri.toString()),
-                mimeType = PDF_MIME_TYPE,
-                unverifiedSourceLabel = null,
-                isMultiple = false,
-            )
+        val launchedGen = pickerLaunchGeneration
+        pickerLaunchGeneration = null
+        entryState.setPickerPending(WIDGET_SIGN_LEASE_OWNER, false)
+        val admitted = Wave1EntryHelpers.buildAdmittedWidgetPdfRequest(
+            uri = uri,
+            launchedGen = launchedGen,
+            currentGen = session.currentGeneration(),
+            eligible = certificateUnlocked && onCertificateDestination,
+        )
+        if (admitted != null) {
+            pickedPdfRequest = admitted
+        } else {
+            entryState.releaseLease(WIDGET_SIGN_LEASE_OWNER)
         }
     }
-    LaunchedEffect(onCertificateDestination) {
-        if (!onCertificateDestination) entryState.clearWidgetSignPdf()
-    }
-    LaunchedEffect(certificateUnlocked) {
-        if (!certificateUnlocked) pickedPdfRequest = null
-    }
-    LaunchedEffect(entryState.widgetSignPdfRequested, certificateUnlocked) {
-        if (entryState.widgetSignPdfRequested && certificateUnlocked) {
-            delay(SHARE_SIGN_TTL_MILLIS)
-            entryState.clearWidgetSignPdf()
-        }
-    }
+    Wave1WidgetSignPdfEffects(
+        entryState = entryState,
+        certificateUnlocked = certificateUnlocked,
+        onCertificateDestination = onCertificateDestination,
+        hasPickedPdf = pickedPdfRequest != null,
+        onClearPickedPdf = {
+            pickedPdfRequest = null
+            pickerLaunchGeneration = null
+            entryState.releaseLease(WIDGET_SIGN_LEASE_OWNER)
+        },
+    )
+    val canShowOverlay = certificateUnlocked && !certificatePanelVisible && onCertificateDestination
     val activePdf = pickedPdfRequest
-    if (activePdf != null && certificateUnlocked && !certificatePanelVisible) {
+    if (activePdf != null && canShowOverlay) {
         Wave1LocalSigningSession(
             request = activePdf,
             session = session,
             certificateUnlocked = certificateUnlocked,
             entryState = entryState,
+            leaseOwnerId = WIDGET_SIGN_LEASE_OWNER,
             onClose = { pickedPdfRequest = null },
         )
-    } else {
-        val readyForWidgetPrompt = entryState.widgetSignPdfRequested &&
-            certificateUnlocked &&
-            !certificatePanelVisible
-        if (readyForWidgetPrompt && onCertificateDestination && entryState.pendingShareSign == null) {
-            Wave1WidgetSignPdfDialog(
-                onChoosePdf = {
+    } else if (entryState.widgetSignPdfRequested && canShowOverlay && !entryState.isLocalSigningBusy) {
+        Wave1WidgetSignPdfDialog(
+            onChoosePdf = {
+                if (entryState.tryAcquireLease(WIDGET_SIGN_LEASE_OWNER)) {
                     entryState.clearWidgetSignPdf()
-                    entryState.pickerPending = true
-                    runCatching { pdfPicker.launch(arrayOf(PDF_MIME_TYPE)) }
-                        .onFailure { entryState.pickerPending = false }
-                },
-                onCancel = entryState::clearWidgetSignPdf,
-            )
+                    pickerLaunchGeneration = session.currentGeneration()
+                    entryState.setPickerPending(WIDGET_SIGN_LEASE_OWNER, true)
+                    runCatching { pdfPicker.launch(arrayOf(PDF_MIME_TYPE)) }.onFailure {
+                        pickerLaunchGeneration = null
+                        entryState.releaseLease(WIDGET_SIGN_LEASE_OWNER)
+                    }
+                }
+            },
+            onCancel = entryState::clearWidgetSignPdf,
+        )
+    }
+}
+
+@Composable
+private fun Wave1WidgetSignPdfEffects(
+    entryState: Wave1EntryState,
+    certificateUnlocked: Boolean,
+    onCertificateDestination: Boolean,
+    hasPickedPdf: Boolean,
+    onClearPickedPdf: () -> Unit,
+) {
+    LaunchedEffect(onCertificateDestination) {
+        if (!onCertificateDestination) {
+            entryState.clearWidgetSignPdf()
+            if (hasPickedPdf) onClearPickedPdf()
+        }
+    }
+    LaunchedEffect(certificateUnlocked) {
+        if (!certificateUnlocked) onClearPickedPdf()
+    }
+    LaunchedEffect(entryState.widgetSignPdfRequested, certificateUnlocked) {
+        if (entryState.widgetSignPdfRequested && certificateUnlocked) {
+            delay(SHARE_SIGN_TTL_MILLIS)
+            entryState.clearWidgetSignPdf()
         }
     }
 }
@@ -324,12 +378,14 @@ private fun Wave1ShareSignReviewDialog(
     )
 }
 
+@Suppress("LongParameterList")
 @Composable
 private fun Wave1LocalSigningSession(
     request: ShareSignRequest,
     session: CertificateSession,
     certificateUnlocked: Boolean,
     entryState: Wave1EntryState,
+    leaseOwnerId: String,
     onClose: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -338,6 +394,7 @@ private fun Wave1LocalSigningSession(
     val unnamed = stringResource(R.string.local_signing_unnamed)
     val ui = remember(session, request) {
         ShareSignSessionState(
+            session = session,
             controller = LocalFileSigningController(session),
             sourceUri = Uri.parse(request.uris.first()),
             ownerGen = session.currentGeneration(),
@@ -348,13 +405,57 @@ private fun Wave1LocalSigningSession(
     ) { destUri -> ui.onSaveDestination(destUri, scope, context) }
     val receiptSaver = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument(PDF_MIME_TYPE),
-    ) { receiptUri -> ui.onReceiptDestination(receiptUri, session, scope, context, locale) }
-    DisposableEffect(entryState) {
-        entryState.localSigningActive = true
-        onDispose { entryState.localSigningActive = false; entryState.pickerPending = false }
+    ) { receiptUri -> ui.receipts.savePicked(receiptUri, ui, context, scope, locale) }
+    Wave1LocalSigningSessionEffects(
+        ui = ui,
+        request = request,
+        session = session,
+        certificateUnlocked = certificateUnlocked,
+        entryState = entryState,
+        leaseOwnerId = leaseOwnerId,
+        unnamed = unnamed,
+        onClose = onClose,
+    )
+    val state by ui.controller.state.collectAsState()
+    LaunchedEffect(state) { ui.onState(state) }
+    localFileSigningDialog(
+        state = state,
+        pickerPending = ui.pickerPending || !certificateUnlocked,
+        actions = LocalSigningDialogActions(
+            confirm = { displayed -> ui.confirm(displayed, scope) { saver.launch(it) } },
+            choose = onClose,
+            close = { ui.close(); onClose() },
+            share = { saved -> ui.shareSaved(saved, context) },
+            extras = LocalSigningExtras(
+                receiptSnapshot = ui.receipts.snapshot,
+                onGenerateReceiptPdf = { saved -> ui.receipts.launchPicker(saved, ui, receiptSaver::launch) },
+                receiptState = ui.receipts.uiState,
+                onShareReceiptPdf = { saved -> ui.receipts.shareSaved(saved, ui, context) },
+            ),
+        ),
+    )
+}
+
+@Suppress("LongParameterList")
+@Composable
+private fun Wave1LocalSigningSessionEffects(
+    ui: ShareSignSessionState,
+    request: ShareSignRequest,
+    session: CertificateSession,
+    certificateUnlocked: Boolean,
+    entryState: Wave1EntryState,
+    leaseOwnerId: String,
+    unnamed: String,
+    onClose: () -> Unit,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    DisposableEffect(entryState, leaseOwnerId) {
+        entryState.tryAcquireLease(leaseOwnerId)
+        onDispose { entryState.releaseLease(leaseOwnerId) }
     }
-    LaunchedEffect(ui.saveToken, ui.pendingReceipt) {
-        entryState.pickerPending = ui.saveToken != null || ui.pendingReceipt != null
+    LaunchedEffect(ui.pickerPending) {
+        entryState.setPickerPending(leaseOwnerId, ui.pickerPending)
     }
     DisposableEffect(ui, session) {
         val observer = session.observeGeneration(ui.ownerGen) {
@@ -373,116 +474,71 @@ private fun Wave1LocalSigningSession(
             onClose()
         }
     }
-    val state by ui.controller.state.collectAsState()
-    LaunchedEffect(state) { ui.onState(state, session) }
-    localFileSigningDialog(
-        state = state,
-        pickerPending = ui.saveToken != null || ui.writing || !certificateUnlocked,
-        actions = LocalSigningDialogActions(
-            confirm = { displayed -> ui.confirm(displayed, scope) { saver.launch(it) } },
-            choose = onClose,
-            close = { ui.close(); onClose() },
-            share = { saved -> ui.shareSaved(saved, session, context) },
-            extras = LocalSigningExtras(
-                receiptSnapshot = ui.receiptSnapshot,
-                onGenerateReceiptPdf = { saved -> ui.launchReceipt(saved, session) { receiptSaver.launch(it) } },
-            ),
-        ),
-    )
 }
 
-private data class PendingShareReceipt(
-    val data: SigningReceiptData,
-    val ownerGeneration: Long,
-    val completionToken: Long,
-)
-
 private class ShareSignSessionState(
-    val controller: LocalFileSigningController,
-    val sourceUri: Uri,
+    private val session: CertificateSession,
+    override val controller: LocalFileSigningController,
+    override val sourceUri: Uri,
     val ownerGen: Long,
-) {
+) : LocalSigningReceiptHost {
+    val receipts = LocalSigningReceiptFlow(session)
     var saveToken by mutableStateOf<Long?>(null)
     var writing by mutableStateOf(false)
-    var receiptSnapshot by mutableStateOf<LocalSigningReceiptSnapshot?>(null)
-    var pendingReceipt by mutableStateOf<PendingShareReceipt?>(null)
-    var signatureUri by mutableStateOf<Uri?>(null)
+    override var signatureUri: Uri? = null
     private var revoked by mutableStateOf(false)
-    private var currentSaved: LocalFileSigningState.Saved? = null
-    private var completionToken: Long = 0L
+
+    override val pickerPending: Boolean
+        get() = saveToken != null || writing || receipts.busy
+
+    override fun isCurrentOwner(expected: Long?): Boolean {
+        val target = expected ?: ownerGen
+        return !revoked && target == ownerGen && session.currentGeneration() == ownerGen
+    }
 
     fun confirm(
         displayed: LocalFileSigningState,
         scope: kotlinx.coroutines.CoroutineScope,
         launchSaver: (String) -> Unit,
     ) {
-        if (saveToken != null || writing || revoked) return
-        confirmWave1LocalSigning(displayed, controller, scope) { ready ->
-            saveToken = ready.token
-            runCatching { launchSaver("${ready.name}.csig") }.onFailure {
-                saveToken = null
-                controller.cancelSavePicker(ready.token, LocalSaveRetry.FAILED)
+        if (pickerPending || !isCurrentOwner()) return
+        if (controller.state.value !== displayed) return
+        when (displayed) {
+            is LocalFileSigningState.Review -> {
+                val capture = receipts.captureForSigning(displayed, ownerGen)
+                scope.launch {
+                    withContext(Dispatchers.IO) { controller.sign(displayed.token) }
+                    receipts.recordVerifiedCompletion(capture, controller.state.value, ::isCurrentOwner)
+                }
             }
-        }
-    }
-
-    fun launchReceipt(
-        saved: LocalFileSigningState.Saved,
-        session: CertificateSession,
-        launchSaver: (String) -> Unit,
-    ) {
-        val current = !revoked &&
-            saved === currentSaved &&
-            controller.state.value === saved &&
-            session.currentGeneration() == ownerGen
-        if (!current) return
-        buildLocalSigningReceiptData(receiptSnapshot, saved.destination)?.let { receipt ->
-            pendingReceipt = PendingShareReceipt(receipt, ownerGen, completionToken)
-            runCatching { launchSaver(SigningReceiptFormatter.buildSafeFileName(receipt)) }
-                .onFailure { pendingReceipt = null }
+            is LocalFileSigningState.Ready -> {
+                saveToken = displayed.token
+                runCatching { launchSaver("${displayed.name}.csig") }.onFailure {
+                    saveToken = null
+                    controller.cancelSavePicker(displayed.token, LocalSaveRetry.FAILED)
+                }
+            }
+            else -> Unit
         }
     }
 
     fun shareSaved(
         saved: LocalFileSigningState.Saved,
-        session: CertificateSession,
         context: android.content.Context,
-    ): Boolean = if (!revoked && session.currentGeneration() == ownerGen) {
+    ): Boolean = if (isCurrentOwner() && !pickerPending) {
         controller.shareSaved(saved) { shareLocalSignature(context, it) }
     } else {
         false
     }
 
-    fun onState(state: LocalFileSigningState, session: CertificateSession) {
+    fun onState(state: LocalFileSigningState) {
         when (state) {
-            is LocalFileSigningState.Review -> {
-                val id = session.identityForSigning()
-                receiptSnapshot = LocalSigningReceiptSnapshot(
-                    documentName = state.name,
-                    sha256Hex = state.document.sha256ForDisplay().orEmpty(),
-                    signerCommonName = state.certificateOwner,
-                    issuerName = id?.summary?.issuerName.orEmpty(),
-                    certificateSerialHex = id?.certificate?.serialNumber?.toString(SERIAL_HEX_RADIX).orEmpty(),
-                    signedAt = null,
-                )
-            }
-            is LocalFileSigningState.Ready -> {
-                receiptSnapshot?.takeIf { it.signedAt == null }?.let {
-                    receiptSnapshot = it.copy(signedAt = Instant.now())
-                }
-            }
             is LocalFileSigningState.Saved -> {
-                if (currentSaved !== state) {
-                    currentSaved = state
-                    completionToken += 1L
-                }
                 signatureUri = state.destination?.uri?.let { runCatching { Uri.parse(it) }.getOrNull() }
             }
+            is LocalFileSigningState.Ready -> Unit
             else -> {
-                if (currentSaved != null) {
-                    currentSaved = null
-                    pendingReceipt = null
-                }
+                signatureUri = null
             }
         }
     }
@@ -494,7 +550,7 @@ private class ShareSignSessionState(
     ) {
         val token = saveToken ?: return
         saveToken = null
-        if (revoked) return
+        if (!isCurrentOwner()) return
         if (destUri == null) {
             controller.cancelSavePicker(token)
         } else {
@@ -505,43 +561,6 @@ private class ShareSignSessionState(
                 } finally {
                     writing = false
                 }
-            }
-        }
-    }
-
-    fun onReceiptDestination(
-        receiptUri: Uri?,
-        session: CertificateSession,
-        scope: kotlinx.coroutines.CoroutineScope,
-        context: android.content.Context,
-        locale: java.util.Locale,
-    ) {
-        val pending = pendingReceipt
-        pendingReceipt = null
-        val targetUri = receiptUri
-        if (targetUri == null || pending == null) return
-        val generationMatches = !revoked &&
-            pending.ownerGeneration == ownerGen &&
-            session.currentGeneration() == pending.ownerGeneration
-        val completionMatches = pending.completionToken == completionToken &&
-            currentSaved != null &&
-            controller.state.value === currentSaved
-        if (!generationMatches || !completionMatches) return
-        val exclusion = ReceiptWriteExclusion(sourceUri = sourceUri, signatureUri = signatureUri)
-        scope.launch {
-            val ok = withContext(Dispatchers.IO) {
-                writeLocalSigningReceiptPdf(context, targetUri, pending.data, locale, exclusion)
-            }
-            val stillValid = ok &&
-                !revoked &&
-                session.currentGeneration() == pending.ownerGeneration &&
-                pending.completionToken == completionToken
-            if (stillValid) {
-                shareLocalSigningReceiptPdf(
-                    context = context,
-                    uri = targetUri,
-                    fileName = SigningReceiptFormatter.buildSafeFileName(pending.data),
-                )
             }
         }
     }
@@ -559,7 +578,10 @@ private class ShareSignSessionState(
                         controller.fail(token, LocalSigningFailure.ReadFailed)
                     } else {
                         try {
-                            val safeName = localSigningName(context, sourceUri, unnamed)
+                            val safeName = Wave1EntryHelpers.sanitizeShareDisplayName(
+                                sourceUri.lastPathSegment,
+                                unnamed,
+                            )
                             controller.load(token, safeName, doc.bytes.size.toLong()) {
                                 ByteArrayInputStream(doc.bytes)
                             }
@@ -575,38 +597,54 @@ private class ShareSignSessionState(
     fun invalidateOwner() {
         revoked = true
         saveToken = null
-        pendingReceipt = null
-        currentSaved = null
-        completionToken += 1L
         signatureUri = null
+        receipts.clear()
         controller.certificateUnavailable()
     }
 
     fun close() {
         revoked = true
         saveToken = null
-        pendingReceipt = null
-        currentSaved = null
-        completionToken += 1L
         signatureUri = null
+        receipts.clear()
         controller.close()
     }
 }
 
-private const val SERIAL_HEX_RADIX = 16
-private const val SHARE_SIGN_TTL_MILLIS = 120_000L
-private const val PDF_MIME_TYPE = "application/pdf"
+private object Wave1EntryHelpers {
+    fun buildAdmittedWidgetPdfRequest(
+        uri: Uri?,
+        launchedGen: Long?,
+        currentGen: Long,
+        eligible: Boolean,
+    ): ShareSignRequest? {
+        val generationMatches = launchedGen != null && launchedGen == currentGen
+        return if (uri != null && generationMatches && eligible) {
+            ShareSignRequest(
+                uris = listOf(uri.toString()),
+                mimeType = PDF_MIME_TYPE,
+                unverifiedSourceLabel = null,
+                isMultiple = false,
+            )
+        } else {
+            null
+        }
+    }
 
-private fun confirmWave1LocalSigning(
-    displayed: LocalFileSigningState,
-    controller: LocalFileSigningController,
-    scope: kotlinx.coroutines.CoroutineScope,
-    onSave: (LocalFileSigningState.Ready) -> Unit,
-) {
-    if (controller.state.value !== displayed) return
-    when (displayed) {
-        is LocalFileSigningState.Review -> scope.launch(Dispatchers.IO) { controller.sign(displayed.token) }
-        is LocalFileSigningState.Ready -> onSave(displayed)
-        else -> Unit
+    fun sanitizeShareDisplayName(rawSegment: String?, fallback: String): String {
+        val cleaned = rawSegment
+            ?.substringAfterLast('/')
+            ?.substringAfterLast(':')
+            ?.filter { !it.isISOControl() }
+            ?.trim()
+            ?.take(MAX_SHARE_DISPLAY_NAME_CHARS)
+            .orEmpty()
+        return cleaned.ifBlank { fallback }
     }
 }
+
+private const val MAX_SHARE_DISPLAY_NAME_CHARS = 120
+private const val SHARE_SIGN_LEASE_OWNER = "share-sign-local"
+private const val WIDGET_SIGN_LEASE_OWNER = "widget-sign-pdf"
+private const val SHARE_SIGN_TTL_MILLIS = 120_000L
+private const val PDF_MIME_TYPE = "application/pdf"

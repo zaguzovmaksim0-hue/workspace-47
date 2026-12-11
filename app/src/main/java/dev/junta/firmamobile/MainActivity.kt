@@ -528,6 +528,7 @@ class MainActivity : ComponentActivity() {
                 LocalSavedCertificates provides savedCertificateActions,
                 LocalCertificateEntryChoice provides entryChoiceActions,
                 LocalAfirmaSavePickerHost provides nativeSaveHost,
+                dev.junta.firmamobile.ui.LocalSigningAdmission provides wave1EntryState,
             ) { JuntaFirmaTheme {
                 val currentReadySigning = rememberUpdatedState(readySigning)
                 val currentCertificateState = rememberUpdatedState(certificateState)

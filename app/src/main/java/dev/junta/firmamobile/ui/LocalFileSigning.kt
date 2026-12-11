@@ -20,6 +20,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -46,6 +47,24 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+internal interface LocalSigningLeaseHost {
+    val isLocalSigningBusy: Boolean
+    val pickerPending: Boolean
+    fun tryAcquireLease(ownerId: String): Boolean
+    fun setPickerPending(ownerId: String, pending: Boolean)
+    fun releaseLease(ownerId: String)
+}
+
+internal val LocalSigningAdmission = staticCompositionLocalOf<LocalSigningLeaseHost?> { null }
+
+internal interface LocalSigningReceiptHost {
+    val controller: LocalFileSigningController
+    val pickerPending: Boolean
+    val sourceUri: Uri?
+    val signatureUri: Uri?
+    fun isCurrentOwner(expected: Long? = null): Boolean
+}
+
 @Composable
 internal fun localFileSigningEntry(unlocked: Boolean) {
     (LocalContext.current.applicationContext as? dev.junta.firmamobile.JuntaFirmaApplication)?.let {
@@ -53,7 +72,7 @@ internal fun localFileSigningEntry(unlocked: Boolean) {
     }
 }
 
-private data class PendingSigningCapture(
+internal data class PendingSigningCapture(
     val token: Long,
     val ownerGeneration: Long,
     val documentName: String,
@@ -78,7 +97,7 @@ private data class SavedReceiptArtifact(
     val saveToken: Long,
 )
 
-private class LocalSigningReceiptFlow(private val session: CertificateSession) {
+internal class LocalSigningReceiptFlow(private val session: CertificateSession) {
     var snapshot by mutableStateOf<LocalSigningReceiptSnapshot?>(null)
         private set
     private var pending: PendingReceiptSave? = null
@@ -161,7 +180,7 @@ private class LocalSigningReceiptFlow(private val session: CertificateSession) {
 
     fun launchPicker(
         savedState: LocalFileSigningState.Saved,
-        flow: LocalSigningInteraction,
+        flow: LocalSigningReceiptHost,
         launch: (String) -> Unit,
     ) {
         if (flow.pickerPending) return
@@ -184,7 +203,7 @@ private class LocalSigningReceiptFlow(private val session: CertificateSession) {
 
     fun savePicked(
         uri: Uri?,
-        flow: LocalSigningInteraction,
+        flow: LocalSigningReceiptHost,
         context: Context,
         scope: CoroutineScope,
         locale: Locale,
@@ -202,7 +221,11 @@ private class LocalSigningReceiptFlow(private val session: CertificateSession) {
         scope.launch {
             try {
                 val ok = withContext(Dispatchers.IO) {
-                    writeLocalSigningReceiptPdf(context, uri, target.receipt, locale, exclusion)
+                    if (!flow.isCurrentOwner(target.ownerGeneration)) {
+                        false
+                    } else {
+                        writeLocalSigningReceiptPdf(context, uri, target.receipt, locale, exclusion)
+                    }
                 }
                 applyWriteResult(target, uri, ok, flow)
             } finally {
@@ -215,7 +238,7 @@ private class LocalSigningReceiptFlow(private val session: CertificateSession) {
         target: PendingReceiptSave,
         uri: Uri,
         ok: Boolean,
-        flow: LocalSigningInteraction,
+        flow: LocalSigningReceiptHost,
     ) {
         val currentMatch = flow.isCurrentOwner(target.ownerGeneration) && snapshot?.saveToken == target.saveToken
         if (!currentMatch) return
@@ -229,7 +252,7 @@ private class LocalSigningReceiptFlow(private val session: CertificateSession) {
 
     fun shareSaved(
         savedState: LocalFileSigningState.Saved,
-        flow: LocalSigningInteraction,
+        flow: LocalSigningReceiptHost,
         context: Context,
     ): Boolean {
         val artifact = saved?.takeIf {
@@ -247,9 +270,12 @@ private class LocalSigningReceiptFlow(private val session: CertificateSession) {
     }
 }
 
-private class LocalSigningInteraction(private val session: CertificateSession) {
+private class LocalSigningInteraction(
+    private val session: CertificateSession,
+    private val leaseHost: LocalSigningLeaseHost?,
+) : LocalSigningReceiptHost {
     private val holder = lazy { LocalFileSigningController(session) }
-    val controller get() = holder.value
+    override val controller get() = holder.value
     val receipts = LocalSigningReceiptFlow(session)
     var ownerGeneration by mutableStateOf<Long?>(null)
         private set
@@ -258,11 +284,11 @@ private class LocalSigningInteraction(private val session: CertificateSession) {
     var openToken by mutableStateOf<Long?>(null)
     var saveToken by mutableStateOf<Long?>(null)
     var writing by mutableStateOf(false)
-    var sourceUri: Uri? = null
-    var signatureUri: Uri? = null
+    override var sourceUri: Uri? = null
+    override var signatureUri: Uri? = null
 
     private val signatureBusy get() = openToken != null || saveToken != null || writing
-    val pickerPending get() = signatureBusy || receipts.busy
+    override val pickerPending get() = signatureBusy || receipts.busy
 
     fun begin(): Long {
         val owner = session.currentGeneration()
@@ -283,6 +309,7 @@ private class LocalSigningInteraction(private val session: CertificateSession) {
         sourceUri = null
         signatureUri = null
         receipts.clear()
+        leaseHost?.releaseLease(ORDINARY_LOCAL_LEASE_OWNER)
     }
 
     fun invalidateOwner() {
@@ -294,26 +321,47 @@ private class LocalSigningInteraction(private val session: CertificateSession) {
         sourceUri = null
         signatureUri = null
         receipts.clear()
+        leaseHost?.releaseLease(ORDINARY_LOCAL_LEASE_OWNER)
     }
 
-    fun isCurrentOwner(expected: Long? = ownerGeneration): Boolean =
-        expected != null && ownerGeneration == expected && ownerGeneration == session.currentGeneration()
+    override fun isCurrentOwner(expected: Long?): Boolean {
+        val target = expected ?: ownerGeneration
+        return target != null && ownerGeneration == target && ownerGeneration == session.currentGeneration()
+    }
+
+    fun syncPickerLease() {
+        if (ownerGeneration != null || pickerPending) {
+            leaseHost?.setPickerPending(ORDINARY_LOCAL_LEASE_OWNER, pickerPending)
+        }
+    }
 
     fun launchPicker(open: (Array<String>) -> Unit) {
         if (pickerPending) return
+        if (leaseHost != null && !leaseHost.tryAcquireLease(ORDINARY_LOCAL_LEASE_OWNER)) return
         val token = begin()
         openToken = token
-        runCatching { open(arrayOf("*/*")) }.onFailure { openToken = null; controller.fail(token) }
+        leaseHost?.setPickerPending(ORDINARY_LOCAL_LEASE_OWNER, true)
+        runCatching { open(arrayOf("*/*")) }.onFailure {
+            openToken = null
+            leaseHost?.setPickerPending(ORDINARY_LOCAL_LEASE_OWNER, false)
+            controller.fail(token)
+        }
+    }
+
+    private companion object {
+        const val ORDINARY_LOCAL_LEASE_OWNER = "ordinary-local-signing"
     }
 }
 
 @Composable
 private fun localFileSigningAction(session: CertificateSession, unlocked: Boolean) {
     val context = LocalContext.current
-    val flow = remember(session) { LocalSigningInteraction(session) }
+    val leaseHost = LocalSigningAdmission.current
+    val flow = remember(session, leaseHost) { LocalSigningInteraction(session, leaseHost) }
     val scope = rememberCoroutineScope()
     val locale = rememberHomeLocalePresentation().locale
     val unnamed = stringResource(R.string.local_signing_unnamed)
+    LaunchedEffect(flow.pickerPending, flow.ownerGeneration) { flow.syncPickerLease() }
     val picker = rememberLauncherForActivityResult(LocalSigningOpenDocument) { uri ->
         val token = flow.openToken
         flow.openToken = null

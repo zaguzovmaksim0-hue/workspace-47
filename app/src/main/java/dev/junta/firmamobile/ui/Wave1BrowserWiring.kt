@@ -72,6 +72,7 @@ import dev.junta.firmamobile.ui.polish.AntiFlashCoverState
 import dev.junta.firmamobile.ui.polish.DarkWebViewAntiFlashPolicy
 import dev.junta.firmamobile.ui.theme.JuntaInk
 import dev.junta.firmamobile.ui.theme.JuntaTealDark
+import java.net.URI
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.delay
@@ -299,7 +300,7 @@ internal fun rememberWave1BrowserMenuActions(
         onDismissConsent = { pendingConsent = null },
         onConfirmHotSwitch = {
             val expected = pendingConsent.also { pendingConsent = null }
-            consentOps.confirmHotSwitch(expected, coordinator, latestPage, latestCallbacks, runtime)
+            consentOps.confirmHotSwitch(expected, coordinator, { latestPage }, latestCallbacks, runtime)
         },
         onConfirmPrint = {
             val expected = pendingConsent.also { pendingConsent = null }
@@ -335,8 +336,9 @@ private fun HotCertSwitchConsentDialog(
         title = { Text("Reset WebView client certificates") },
         text = {
             Text(
-                "This clears cached client-certificate decisions across the app's WebView " +
-                    "and host site data so you can choose a different certificate.",
+                "This resets cached client-certificate decisions globally across the app's WebView " +
+                    "and clears available host session data. Persistent cookies may remain, so " +
+                    "a full isolated certificate switch is not guaranteed.",
             )
         },
         confirmButton = {

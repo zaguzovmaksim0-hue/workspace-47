@@ -532,7 +532,7 @@ class ShareSignAdmissionTest {
             override fun read(): Int = -1
             override fun read(b: ByteArray, off: Int, len: Int): Int {
                 b[off] = 0x7F
-                closeLatch.await(2, TimeUnit.SECONDS)
+                closeLatch.await(10, TimeUnit.SECONDS)
                 throw IOException("aborted by deadline")
             }
             override fun close() {
@@ -547,11 +547,43 @@ class ShareSignAdmissionTest {
             allocate = { size -> ByteArray(size).also(allocated::add) },
         )
 
+        val startedNanos = System.nanoTime()
         val result = reader.readBatch(request(uris = listOf("content://org.example.files/stalled.pdf"))) {
             stalledStream
         }
+        val elapsedMillis = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedNanos)
         assertEquals(ShareSignReadResult.Rejected(ShareSignRejectionReason.READ_TIMEOUT), result)
+        assertTrue("Expected deadline abort well under 1000ms, got ${elapsedMillis}ms", elapsedMillis < 1_000L)
         assertTrue(closed.get())
+        assertTrue(closeLatch.await(1, TimeUnit.SECONDS))
+        assertAllZeroized(allocated)
+    }
+
+    @Test
+    fun boundedReaderZeroizesLateCompletionAfterOpenStageTimeout() = runBlocking {
+        val allocated = mutableListOf<ByteArray>()
+        val releaseOpen = CountDownLatch(1)
+        val openFinished = CountDownLatch(1)
+        val payload = "%PDF-1.7 late-secret-payload".toByteArray()
+        val reader = ShareSignBoundedReader(
+            limits = ShareSignLimits(maxFileCount = 1, maxFileBytes = 1_024L, maxBatchBytes = 1_024L),
+            ioDispatcher = Dispatchers.IO,
+            readTimeoutMillis = 50L,
+            allocate = { size -> ByteArray(size).also(allocated::add) },
+        )
+
+        val startedNanos = System.nanoTime()
+        val result = reader.readBatch(request(uris = listOf("content://org.example.files/late-open.pdf"))) {
+            runCatching { releaseOpen.await(2, TimeUnit.SECONDS) }
+            openFinished.countDown()
+            ByteArrayInputStream(payload)
+        }
+        val elapsedMillis = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedNanos)
+        assertEquals(ShareSignReadResult.Rejected(ShareSignRejectionReason.READ_TIMEOUT), result)
+        assertTrue("Expected open-stage timeout under 1000ms, got ${elapsedMillis}ms", elapsedMillis < 1_000L)
+
+        releaseOpen.countDown()
+        assertTrue(openFinished.await(2, TimeUnit.SECONDS))
         assertAllZeroized(allocated)
     }
 
