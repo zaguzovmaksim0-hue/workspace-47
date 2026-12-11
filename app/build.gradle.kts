@@ -346,7 +346,7 @@ val robolectricSdkDirectory = providers.environmentVariable("W47_ROBOLECTRIC_DIR
 tasks.withType<Test>().configureEach {
     if (System.getenv("CI") == "true") {
         maxHeapSize = "2g"
-        maxParallelForks = 1
+        maxParallelForks = if (System.getenv("W47_CI_TEST_FORKS") == "2") 2 else 1
     }
     robolectricSdkDirectory.orNull?.let {
         systemProperty("robolectric.dependency.dir", it)
