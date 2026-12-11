@@ -25,6 +25,7 @@ private const val CONTROLS_CHIP_SPACING_DP = 8
 @Composable
 internal fun StampPresetChips(
     selectedPreset: PdfStampPreset,
+    enabled: Boolean,
     labels: PdfStampSheetLabels,
     onSelect: (PdfStampPreset) -> Unit,
 ) {
@@ -45,6 +46,7 @@ internal fun StampPresetChips(
             FilterChip(
                 selected = selectedPreset == preset,
                 onClick = { onSelect(preset) },
+                enabled = enabled,
                 label = { Text(label) },
                 modifier = Modifier.testTag("pdf-stamp-preset-${preset.name.lowercase()}"),
             )
@@ -53,22 +55,36 @@ internal fun StampPresetChips(
 }
 
 @Composable
-internal fun StampCoordinateReadout(state: PdfStampPlacementState) {
+internal fun StampCoordinateReadout(
+    state: PdfStampPlacementState,
+    labels: PdfStampSheetLabels,
+) {
+    val error = state.validationError
     val pdf = state.toPdfRect()
-    Text(
-        text = "p. ${state.oneBasedPageNumber} · " +
-            "(${pdf.llx.roundToInt()}, ${pdf.lly.roundToInt()}) – " +
-            "(${pdf.urx.roundToInt()}, ${pdf.ury.roundToInt()}) pt",
-        style = MaterialTheme.typography.bodySmall,
-        fontFamily = FirmaMono,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.testTag("pdf-stamp-coordinates"),
-    )
+    if (error != null || pdf == null) {
+        Text(
+            text = validationErrorMessage(error ?: PlacementValidationError.PAGE_TOO_SMALL, labels),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.error,
+            modifier = Modifier.testTag("pdf-stamp-validation-error"),
+        )
+    } else {
+        Text(
+            text = "p. ${state.oneBasedPageNumber} · " +
+                "(${pdf.llx.roundToInt()}, ${pdf.lly.roundToInt()}) – " +
+                "(${pdf.urx.roundToInt()}, ${pdf.ury.roundToInt()}) pt",
+            style = MaterialTheme.typography.bodySmall,
+            fontFamily = FirmaMono,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.testTag("pdf-stamp-coordinates"),
+        )
+    }
 }
 
 @Composable
 internal fun StampSheetActionsRow(
     state: PdfStampPlacementState,
+    confirmEnabled: Boolean,
     labels: PdfStampSheetLabels,
     callbacks: PdfStampSheetCallbacks,
 ) {
@@ -83,10 +99,25 @@ internal fun StampSheetActionsRow(
             Text(labels.cancelAction)
         }
         Button(
-            onClick = { callbacks.onConfirm(state, state.toPdfRect()) },
+            onClick = {
+                val pdfRect = state.toPdfRect()
+                if (confirmEnabled && pdfRect != null) {
+                    callbacks.onConfirm(state, pdfRect)
+                }
+            },
+            enabled = confirmEnabled,
             modifier = Modifier.testTag("pdf-stamp-confirm"),
         ) {
             Text(labels.confirmAction)
         }
     }
+}
+
+private fun validationErrorMessage(
+    error: PlacementValidationError,
+    labels: PdfStampSheetLabels,
+): String = when (error) {
+    PlacementValidationError.PAGE_OUT_OF_RANGE -> labels.pageOutOfRangeError
+    PlacementValidationError.PAGE_TOO_SMALL -> labels.pageTooSmallError
+    PlacementValidationError.INVALID_PAGE_GEOMETRY -> labels.invalidGeometryError
 }
