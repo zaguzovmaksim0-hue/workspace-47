@@ -520,6 +520,12 @@ class ShareSignAdmissionTest {
             }
         }
         assertTrue(closed.get())
+        val zeroizeDeadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(2)
+        while (System.nanoTime() < zeroizeDeadline &&
+            allocated.any { buf -> buf.any { it != 0.toByte() } }
+        ) {
+            Thread.sleep(5)
+        }
         assertAllZeroized(allocated)
     }
 

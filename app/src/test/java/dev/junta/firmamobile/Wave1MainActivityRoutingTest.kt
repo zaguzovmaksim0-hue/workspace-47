@@ -124,11 +124,7 @@ class Wave1MainActivityRoutingTest {
         val intent = Intent(app, MainActivity::class.java).setAction(FirmaStatusWidgetProvider.ACTION_OPEN_CATALOG)
         scenario = ActivityScenario.launch(intent)
         rule.waitUntil(20_000) {
-            var onCatalog = false
-            scenario.onActivity { activity ->
-                onCatalog = currentDestination(activity) == AppDestination.Catalog
-            }
-            onCatalog
+            rule.onAllNodesWithTag("catalog-list").fetchSemanticsNodes().size == 1
         }
         scenario.onActivity { activity ->
             assertEquals(AppDestination.Catalog, currentDestination(activity))
@@ -146,6 +142,7 @@ class Wave1MainActivityRoutingTest {
                 Intent(app, MainActivity::class.java).setAction(FirmaStatusWidgetProvider.ACTION_OPEN_CATALOG),
             )
         }
+        shadowOf(Looper.getMainLooper()).idle()
         rule.waitForIdle()
         scenario.onActivity { activity ->
             assertEquals(AppDestination.Catalog, currentDestination(activity))
@@ -158,6 +155,7 @@ class Wave1MainActivityRoutingTest {
                 Intent(app, MainActivity::class.java).setAction(FirmaStatusWidgetProvider.ACTION_SIGN_PDF),
             )
         }
+        shadowOf(Looper.getMainLooper()).idle()
         rule.waitForIdle()
         scenario.onActivity { activity ->
             assertEquals(AppDestination.Certificate, currentDestination(activity))
@@ -301,7 +299,6 @@ class Wave1MainActivityRoutingTest {
             "onNewIntent",
             ClassParameter.from(Intent::class.java, intent),
         )
-        shadowOf(Looper.getMainLooper()).idle()
     }
 
     private fun setWindowFocus(decor: View, focused: Boolean) {

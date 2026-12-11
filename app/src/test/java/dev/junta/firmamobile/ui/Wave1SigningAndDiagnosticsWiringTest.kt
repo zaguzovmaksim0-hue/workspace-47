@@ -64,7 +64,7 @@ import org.robolectric.annotation.SQLiteMode
 @ConscryptMode(ConscryptMode.Mode.OFF)
 @GraphicsMode(GraphicsMode.Mode.LEGACY)
 @SQLiteMode(SQLiteMode.Mode.LEGACY)
-@Config(qualifiers = "es-rES-w360dp-h640dp-mdpi")
+@Config(sdk = [35], qualifiers = "es-rES-w360dp-h640dp-mdpi")
 class Wave1SigningAndDiagnosticsWiringTest {
     @get:Rule
     val rule = createComposeRule()
