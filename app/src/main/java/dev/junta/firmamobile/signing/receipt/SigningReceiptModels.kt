@@ -88,7 +88,8 @@ object SigningReceiptStrings {
         verificationSummary = "Resultado",
         verificationDefault = "Firma generada localmente con el certificado del usuario.",
         auditPayloadLabel = "Código de auditoría",
-        footerNote = "Este justificante resume los metadatos de la operación de firma electrónica y no sustituye al documento firmado.",
+        footerNote = "Este justificante resume los metadatos de la operación de firma electrónica " +
+            "y no sustituye al documento firmado.",
         pageIndicator = "Página 1 de 1",
     )
 
@@ -113,7 +114,8 @@ object SigningReceiptStrings {
         verificationSummary = "Status",
         verificationDefault = "Signature generated locally with the user's certificate.",
         auditPayloadLabel = "Audit payload",
-        footerNote = "This receipt summarizes the electronic signing metadata and does not replace the signed document.",
+        footerNote = "This receipt summarizes the electronic signing metadata " +
+            "and does not replace the signed document.",
         pageIndicator = "Page 1 of 1",
     )
 
@@ -138,7 +140,8 @@ object SigningReceiptStrings {
         verificationSummary = "Результат",
         verificationDefault = "Подпись сформирована локально с использованием сертификата пользователя.",
         auditPayloadLabel = "Код аудита",
-        footerNote = "Данное подтверждение содержит метаданные операции электронной подписи и не заменяет подписанный документ.",
+        footerNote = "Данное подтверждение содержит метаданные операции электронной подписи " +
+            "и не заменяет подписанный документ.",
         pageIndicator = "Страница 1 из 1",
     )
 

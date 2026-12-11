@@ -27,28 +27,21 @@ object ShareSignIntentParser {
         sourceLabel: String? = null,
         maxCaptureCount: Int = ShareSignAdmission.DEFAULT_MAX_FILE_COUNT + 1,
     ): ShareSignRequest? {
-        if (intent == null) return null
-        val action = intent.action ?: return null
-        if (action != ACTION_SEND && action != ACTION_SEND_MULTIPLE) return null
-
+        val action = intent?.action?.takeIf { it == ACTION_SEND || it == ACTION_SEND_MULTIPLE }
+            ?: return null
         val cap = maxCaptureCount.coerceAtLeast(1)
         val uris: List<Uri> = when (action) {
             ACTION_SEND -> extractSingleUri(intent)?.let(::listOf).orEmpty()
             ACTION_SEND_MULTIPLE -> extractMultipleUris(intent, cap)
             else -> emptyList()
         }
-
-        val uriStrings = uris.take(cap).map(Uri::toString)
-        val fileSizes = if (contentResolver != null) {
-            queryContentSizes(contentResolver, uris.take(cap))
-        } else {
-            emptyMap()
-        }
+        val boundedUris = uris.take(cap)
+        val fileSizes = contentResolver?.let { queryContentSizes(it, boundedUris) }.orEmpty()
 
         return parseRaw(
             action = action,
             mimeType = intent.type,
-            uris = uriStrings,
+            uris = boundedUris.map(Uri::toString),
             sourceLabel = sourceLabel,
             fileSizesBytes = fileSizes,
         )
@@ -67,50 +60,45 @@ object ShareSignIntentParser {
         val isMultiple = when (action) {
             ACTION_SEND -> false
             ACTION_SEND_MULTIPLE -> true
-            else -> return null
+            else -> null
         }
         val cleanedUris = uris.map(String::trim).filter(String::isNotEmpty)
-        if (cleanedUris.isEmpty()) return null
-
-        val normalizedUris = if (isMultiple) cleanedUris else listOf(cleanedUris.first())
-        val normalizedMime = mimeType?.trim()?.takeIf { it.isNotEmpty() }
-        val sanitizedSource = sanitizeSourceLabel(sourceLabel)
-
-        return ShareSignRequest(
-            uris = normalizedUris,
-            mimeType = normalizedMime,
-            sourceLabel = sanitizedSource,
-            isMultiple = isMultiple,
-            fileSizesBytes = fileSizesBytes,
-            requiresUserConfirmation = true,
-        )
+        return if (isMultiple == null || cleanedUris.isEmpty()) {
+            null
+        } else {
+            ShareSignRequest(
+                uris = if (isMultiple) cleanedUris else listOf(cleanedUris.first()),
+                mimeType = mimeType?.trim()?.takeIf { it.isNotEmpty() },
+                sourceLabel = sanitizeSourceLabel(sourceLabel),
+                isMultiple = isMultiple,
+                fileSizesBytes = fileSizesBytes,
+                requiresUserConfirmation = true,
+            )
+        }
     }
 
     private fun extractSingleUri(intent: Intent): Uri? {
         val extraUri = runCatching {
             IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)
         }.getOrNull()
-        if (extraUri != null) return extraUri
-
-        val clip = intent.clipData ?: return null
-        return if (clip.itemCount > 0) clip.getItemAt(0)?.uri else null
+        val clipUri = intent.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.uri
+        return extraUri ?: clipUri
     }
 
     private fun extractMultipleUris(intent: Intent, maxCaptureCount: Int): List<Uri> {
         val extraUris = runCatching {
             IntentCompat.getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)
         }.getOrNull()?.filterNotNull().orEmpty()
-        if (extraUris.isNotEmpty()) {
-            return extraUris.take(maxCaptureCount)
+        return if (extraUris.isNotEmpty()) {
+            extraUris.take(maxCaptureCount)
+        } else {
+            val clip = intent.clipData
+            if (clip == null) {
+                emptyList()
+            } else {
+                (0 until minOf(clip.itemCount, maxCaptureCount)).mapNotNull { clip.getItemAt(it)?.uri }
+            }
         }
-
-        val clip = intent.clipData ?: return emptyList()
-        val count = minOf(clip.itemCount, maxCaptureCount)
-        val result = ArrayList<Uri>(count)
-        for (i in 0 until count) {
-            clip.getItemAt(i)?.uri?.let(result::add)
-        }
-        return result
     }
 
     private fun queryContentSizes(
@@ -120,9 +108,9 @@ object ShareSignIntentParser {
         val sizes = LinkedHashMap<String, Long>()
         for (uri in uris) {
             val uriString = uri.toString()
-            if (!ShareSignPolicy.isValidContentUri(uriString)) continue
-            val size = querySingleContentSize(contentResolver, uri) ?: continue
-            sizes[uriString] = size
+            if (ShareSignPolicy.isValidContentUri(uriString)) {
+                querySingleContentSize(contentResolver, uri)?.let { sizes[uriString] = it }
+            }
         }
         return sizes
     }

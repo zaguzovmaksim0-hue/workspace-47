@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_firma_status_label">Pulso do certificado</string>
+    <string name="widget_firma_status_description">Estado de vixencia do certificado dixital e accesos rápidos para asinar PDF ou abrir portais.</string>
+    <string name="widget_firma_action_sign_pdf">Asinar PDF</string>
+    <string name="widget_firma_action_open_catalog">Portais</string>
+</resources>

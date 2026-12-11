@@ -23,14 +23,45 @@ COMPONENTS = {"activity", "activity-alias", "service", "provider", "receiver"}
 # widening an existing entry point's filters must be reviewed as a new contract.
 PUBLIC_COMPONENTS = {
     ("activity", ".MainActivity"): (
-        ("action", "name", "android.intent.action.MAIN"),
-        ("category", "name", "android.intent.category.LAUNCHER"),
+        (
+            ("action", "name", "android.intent.action.MAIN"),
+            ("category", "name", "android.intent.category.LAUNCHER"),
+        ),
     ),
     ("activity", ".afirma.external.ExternalAfirmaEntryActivity"): (
-        ("action", "name", "android.intent.action.VIEW"),
-        ("category", "name", "android.intent.category.BROWSABLE"),
-        ("category", "name", "android.intent.category.DEFAULT"),
-        ("data", "scheme", "afirma"),
+        (
+            ("action", "name", "android.intent.action.VIEW"),
+            ("category", "name", "android.intent.category.BROWSABLE"),
+            ("category", "name", "android.intent.category.DEFAULT"),
+            ("data", "scheme", "afirma"),
+        ),
+    ),
+    ("activity", ".signing.share.ShareSignEntryActivity"): (
+        (
+            ("action", "name", "android.intent.action.SEND"),
+            ("category", "name", "android.intent.category.DEFAULT"),
+            ("data", "mimeType", "application/pdf"),
+        ),
+        (
+            ("action", "name", "android.intent.action.SEND"),
+            ("category", "name", "android.intent.category.DEFAULT"),
+            ("data", "mimeType", "application/xml"),
+        ),
+        (
+            ("action", "name", "android.intent.action.SEND"),
+            ("category", "name", "android.intent.category.DEFAULT"),
+            ("data", "mimeType", "text/xml"),
+        ),
+        (
+            ("action", "name", "android.intent.action.SEND_MULTIPLE"),
+            ("category", "name", "android.intent.category.DEFAULT"),
+            ("data", "mimeType", "application/pdf"),
+        ),
+    ),
+    ("receiver", ".widget.FirmaStatusWidgetProvider"): (
+        (
+            ("action", "name", "android.appwidget.action.APPWIDGET_UPDATE"),
+        ),
     ),
 }
 
@@ -67,11 +98,16 @@ def manifest_contract(manifest):
             continue
         require(exported == "true", f"{key}: export must be an explicit literal")
         require(key in PUBLIC_COMPONENTS and key not in found, f"{key}: unreviewed export")
-        require(len(filters) == 1, f"{key}: changed public filter count")
-        expected = sorted((tag, ((ANDROID + name, value),))
-                          for tag, name, value in PUBLIC_COMPONENTS[key])
-        actual = sorted((child.tag, tuple(sorted(child.attrib.items()))) for child in filters[0])
-        require(actual == expected, f"{key}: changed public intent contract")
+        expected_filters = sorted(
+            tuple(sorted((tag, ((ANDROID + name, value),)) for tag, name, value in flt))
+            for flt in PUBLIC_COMPONENTS[key]
+        )
+        require(len(filters) == len(expected_filters), f"{key}: changed public filter count")
+        actual_filters = sorted(
+            tuple(sorted((child.tag, tuple(sorted(child.attrib.items()))) for child in flt))
+            for flt in filters
+        )
+        require(actual_filters == expected_filters, f"{key}: changed public intent contract")
         # Never pass this entry activity another exported component's identity.
         require(node.get(ANDROID + "targetActivity") is None, f"{key}: unexpected target")
         found.add(key)

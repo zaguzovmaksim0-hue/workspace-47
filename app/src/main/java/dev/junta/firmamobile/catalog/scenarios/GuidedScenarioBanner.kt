@@ -33,6 +33,24 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
+/** Configuration options for the stateful [GuidedScenarioBanner] overload. */
+data class GuidedScenarioBannerOptions(
+    val initialStepIndex: Int = 0,
+    val initiallyCollapsed: Boolean = false,
+    val onFinish: (() -> Unit)? = null,
+    val onDismiss: (() -> Unit)? = null,
+)
+
+/** Controlled state and callbacks for [GuidedScenarioBanner]. */
+data class GuidedScenarioBannerState(
+    val currentStepIndex: Int,
+    val isCollapsed: Boolean,
+    val onStepChange: (Int) -> Unit,
+    val onCollapsedChange: (Boolean) -> Unit,
+    val onFinish: (() -> Unit)? = null,
+    val onDismiss: (() -> Unit)? = null,
+)
+
 /**
  * Stateful convenience wrapper for [GuidedScenarioBanner] that preserves step progress
  * and collapsed state across configuration changes for a given [scenario].
@@ -42,30 +60,29 @@ fun GuidedScenarioBanner(
     scenario: GuidedScenario,
     locale: ScenarioLocale,
     modifier: Modifier = Modifier,
-    initialStepIndex: Int = 0,
-    initiallyCollapsed: Boolean = false,
-    onFinish: (() -> Unit)? = null,
-    onDismiss: (() -> Unit)? = null,
+    options: GuidedScenarioBannerOptions = GuidedScenarioBannerOptions(),
 ) {
     var currentStepIndex by rememberSaveable(scenario.id.value) {
-        mutableIntStateOf(initialStepIndex.coerceIn(0, scenario.steps.lastIndex))
+        mutableIntStateOf(options.initialStepIndex.coerceIn(0, scenario.steps.lastIndex))
     }
     var isCollapsed by rememberSaveable(scenario.id.value) {
-        mutableStateOf(initiallyCollapsed)
+        mutableStateOf(options.initiallyCollapsed)
     }
 
     GuidedScenarioBanner(
         scenario = scenario,
         locale = locale,
-        currentStepIndex = currentStepIndex,
-        isCollapsed = isCollapsed,
-        onStepChange = { target ->
-            currentStepIndex = target.coerceIn(0, scenario.steps.lastIndex)
-        },
-        onCollapsedChange = { collapsed -> isCollapsed = collapsed },
+        state = GuidedScenarioBannerState(
+            currentStepIndex = currentStepIndex,
+            isCollapsed = isCollapsed,
+            onStepChange = { target ->
+                currentStepIndex = target.coerceIn(0, scenario.steps.lastIndex)
+            },
+            onCollapsedChange = { collapsed -> isCollapsed = collapsed },
+            onFinish = options.onFinish,
+            onDismiss = options.onDismiss,
+        ),
         modifier = modifier,
-        onFinish = onFinish,
-        onDismiss = onDismiss,
     )
 }
 
@@ -78,20 +95,11 @@ fun GuidedScenarioBanner(
 fun GuidedScenarioBanner(
     scenario: GuidedScenario,
     locale: ScenarioLocale,
-    currentStepIndex: Int,
-    isCollapsed: Boolean,
-    onStepChange: (Int) -> Unit,
-    onCollapsedChange: (Boolean) -> Unit,
+    state: GuidedScenarioBannerState,
     modifier: Modifier = Modifier,
-    onFinish: (() -> Unit)? = null,
-    onDismiss: (() -> Unit)? = null,
 ) {
-    val safeIndex = currentStepIndex.coerceIn(0, scenario.steps.lastIndex)
-    val step = scenario.steps[safeIndex]
-    val totalSteps = scenario.steps.size
+    val safeIndex = state.currentStepIndex.coerceIn(0, scenario.steps.lastIndex)
     val copy = bannerCopyFor(locale)
-    val isFirstStep = safeIndex == 0
-    val isLastStep = safeIndex == scenario.steps.lastIndex
 
     Surface(
         modifier = modifier
@@ -109,163 +117,218 @@ fun GuidedScenarioBanner(
                 .fillMaxWidth()
                 .padding(horizontal = 12.dp, vertical = 8.dp),
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Surface(
-                    shape = RoundedCornerShape(8.dp),
-                    color = MaterialTheme.colorScheme.primaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                ) {
-                    Text(
-                        text = "${safeIndex + 1}/$totalSteps",
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier
-                            .padding(horizontal = 8.dp, vertical = 4.dp)
-                            .testTag("guided-scenario-step-counter"),
-                    )
-                }
-
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = scenario.titleFor(locale),
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.testTag("guided-scenario-title"),
-                    )
-                    if (!isCollapsed) {
-                        Text(
-                            text = scenario.authority,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
-
-                TextButton(
-                    onClick = { onCollapsedChange(!isCollapsed) },
-                    modifier = Modifier
-                        .heightIn(min = 36.dp)
-                        .testTag("guided-scenario-toggle-collapse"),
-                ) {
-                    Text(
-                        text = if (isCollapsed) copy.expand else copy.collapse,
-                        style = MaterialTheme.typography.labelMedium,
-                    )
-                }
-            }
+            GuidedScenarioHeader(
+                scenario = scenario,
+                locale = locale,
+                safeIndex = safeIndex,
+                state = state,
+                copy = copy,
+            )
 
             AnimatedVisibility(
-                visible = !isCollapsed,
+                visible = !state.isCollapsed,
                 enter = expandVertically(),
                 exit = shrinkVertically(),
             ) {
-                Column(
+                GuidedScenarioStepBody(
+                    scenario = scenario,
+                    locale = locale,
+                    safeIndex = safeIndex,
+                    state = state,
+                    copy = copy,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun GuidedScenarioHeader(
+    scenario: GuidedScenario,
+    locale: ScenarioLocale,
+    safeIndex: Int,
+    state: GuidedScenarioBannerState,
+    copy: GuidedScenarioBannerCopy,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Surface(
+            shape = RoundedCornerShape(8.dp),
+            color = MaterialTheme.colorScheme.primaryContainer,
+            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+        ) {
+            Text(
+                text = "${safeIndex + 1}/${scenario.steps.size}",
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier
+                    .padding(horizontal = 8.dp, vertical = 4.dp)
+                    .testTag("guided-scenario-step-counter"),
+            )
+        }
+
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = scenario.titleFor(locale),
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.testTag("guided-scenario-title"),
+            )
+            if (!state.isCollapsed) {
+                Text(
+                    text = scenario.authority,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+
+        TextButton(
+            onClick = { state.onCollapsedChange(!state.isCollapsed) },
+            modifier = Modifier
+                .heightIn(min = 36.dp)
+                .testTag("guided-scenario-toggle-collapse"),
+        ) {
+            Text(
+                text = if (state.isCollapsed) copy.expand else copy.collapse,
+                style = MaterialTheme.typography.labelMedium,
+            )
+        }
+    }
+}
+
+@Composable
+private fun GuidedScenarioStepBody(
+    scenario: GuidedScenario,
+    locale: ScenarioLocale,
+    safeIndex: Int,
+    state: GuidedScenarioBannerState,
+    copy: GuidedScenarioBannerCopy,
+) {
+    val step = scenario.steps[safeIndex]
+    val totalSteps = scenario.steps.size
+    val isFirstStep = safeIndex == 0
+    val isLastStep = safeIndex == scenario.steps.lastIndex
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 6.dp),
+    ) {
+        LinearProgressIndicator(
+            progress = { (safeIndex + 1).toFloat() / totalSteps.toFloat() },
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(3.dp)
+                .testTag("guided-scenario-progress"),
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        Text(
+            text = step.instructionFor(locale),
+            style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.testTag("guided-scenario-step-instruction"),
+        )
+        step.originalButtonLabel?.takeIf(String::isNotBlank)?.let { buttonLabel ->
+            Spacer(modifier = Modifier.height(6.dp))
+            PortalButtonBadge(hint = copy.portalButtonHint, buttonLabel = buttonLabel)
+        }
+        Spacer(modifier = Modifier.height(8.dp))
+        GuidedScenarioNavigationRow(
+            safeIndex = safeIndex,
+            isFirstStep = isFirstStep,
+            isLastStep = isLastStep,
+            state = state,
+            copy = copy,
+        )
+    }
+}
+
+@Composable
+private fun PortalButtonBadge(hint: String, buttonLabel: String) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Text(
+            text = hint,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Surface(
+            shape = RoundedCornerShape(6.dp),
+            color = MaterialTheme.colorScheme.secondaryContainer,
+            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+        ) {
+            Text(
+                text = buttonLabel,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .padding(horizontal = 8.dp, vertical = 3.dp)
+                    .testTag("guided-scenario-button-label"),
+            )
+        }
+    }
+}
+
+@Composable
+private fun GuidedScenarioNavigationRow(
+    safeIndex: Int,
+    isFirstStep: Boolean,
+    isLastStep: Boolean,
+    state: GuidedScenarioBannerState,
+    copy: GuidedScenarioBannerCopy,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            TextButton(
+                onClick = { state.onStepChange(safeIndex - 1) },
+                enabled = !isFirstStep,
+                modifier = Modifier
+                    .heightIn(min = 36.dp)
+                    .testTag("guided-scenario-prev"),
+            ) {
+                Text(copy.previous)
+            }
+            if (state.onDismiss != null) {
+                Spacer(modifier = Modifier.width(4.dp))
+                TextButton(
+                    onClick = state.onDismiss,
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 6.dp),
+                        .heightIn(min = 36.dp)
+                        .testTag("guided-scenario-dismiss"),
                 ) {
-                    LinearProgressIndicator(
-                        progress = { (safeIndex + 1).toFloat() / totalSteps.toFloat() },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(3.dp)
-                            .testTag("guided-scenario-progress"),
-                    )
-
-                    Spacer(modifier = Modifier.height(8.dp))
-
-                    Text(
-                        text = step.instructionFor(locale),
-                        style = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier.testTag("guided-scenario-step-instruction"),
-                    )
-
-                    val buttonLabel = step.originalButtonLabel
-                    if (!buttonLabel.isNullOrBlank()) {
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            Text(
-                                text = copy.portalButtonHint,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            Surface(
-                                shape = RoundedCornerShape(6.dp),
-                                color = MaterialTheme.colorScheme.secondaryContainer,
-                                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                            ) {
-                                Text(
-                                    text = buttonLabel,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.Medium,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier
-                                        .padding(horizontal = 8.dp, vertical = 3.dp)
-                                        .testTag("guided-scenario-button-label"),
-                                )
-                            }
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(8.dp))
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            TextButton(
-                                onClick = { onStepChange(safeIndex - 1) },
-                                enabled = !isFirstStep,
-                                modifier = Modifier
-                                    .heightIn(min = 36.dp)
-                                    .testTag("guided-scenario-prev"),
-                            ) {
-                                Text(copy.previous)
-                            }
-                            if (onDismiss != null) {
-                                Spacer(modifier = Modifier.width(4.dp))
-                                TextButton(
-                                    onClick = onDismiss,
-                                    modifier = Modifier
-                                        .heightIn(min = 36.dp)
-                                        .testTag("guided-scenario-dismiss"),
-                                ) {
-                                    Text(copy.close)
-                                }
-                            }
-                        }
-
-                        FilledTonalButton(
-                            onClick = {
-                                if (isLastStep) {
-                                    onFinish?.invoke() ?: onCollapsedChange(true)
-                                } else {
-                                    onStepChange(safeIndex + 1)
-                                }
-                            },
-                            modifier = Modifier
-                                .heightIn(min = 36.dp)
-                                .testTag("guided-scenario-next"),
-                        ) {
-                            Text(if (isLastStep) copy.done else copy.next)
-                        }
-                    }
+                    Text(copy.close)
                 }
             }
+        }
+
+        FilledTonalButton(
+            onClick = {
+                if (isLastStep) {
+                    state.onFinish?.invoke() ?: state.onCollapsedChange(true)
+                } else {
+                    state.onStepChange(safeIndex + 1)
+                }
+            },
+            modifier = Modifier
+                .heightIn(min = 36.dp)
+                .testTag("guided-scenario-next"),
+        ) {
+            Text(if (isLastStep) copy.done else copy.next)
         }
     }
 }

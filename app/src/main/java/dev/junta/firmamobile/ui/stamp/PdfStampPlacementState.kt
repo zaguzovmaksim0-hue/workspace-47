@@ -53,7 +53,7 @@ internal data class PdfStampPlacementState(
 
     /** Applies a placement preset and updates the normalized stamp box accordingly. */
     fun selectPreset(target: PdfStampPreset): PdfStampPlacementState {
-        val nextNormalized = PdfStampCoordinateMapper.presetNormalizedRect(
+        val nextNormalized = presetNormalizedStampRect(
             preset = target,
             pageSize = pageSizePt,
             constraints = constraints,
@@ -83,11 +83,10 @@ internal data class PdfStampPlacementState(
         deltaX: Float,
         deltaY: Float,
     ): PdfStampPlacementState {
-        val resized = PdfStampCoordinateMapper.resizeNormalizedByCorner(
+        val resized = resizeNormalizedStampByCorner(
             normalized = normalizedBox,
             corner = corner,
-            deltaX = deltaX,
-            deltaY = deltaY,
+            delta = StampResizeDelta(deltaX = deltaX, deltaY = deltaY),
             pageSize = pageSizePt,
             constraints = constraints,
         )
@@ -118,9 +117,9 @@ internal data class PdfStampPlacementState(
     ): PdfStampPlacementState {
         val safeIndex = newPageIndex.coerceIn(0, pageCount - 1)
         val updatedNormalized = if (preset == PdfStampPreset.CUSTOM) {
-            PdfStampCoordinateMapper.clampNormalizedRect(normalizedBox, newPageSizePt, constraints)
+            clampNormalizedStampRect(normalizedBox, newPageSizePt, constraints)
         } else {
-            PdfStampCoordinateMapper.presetNormalizedRect(preset, newPageSizePt, constraints)
+            presetNormalizedStampRect(preset, newPageSizePt, constraints)
         }
         return copy(
             pageIndex = safeIndex,
@@ -136,14 +135,13 @@ internal data class PdfStampPlacementState(
             initialPageIndex: Int = (pageCount - 1).coerceAtLeast(0),
             pageSizePt: PdfPageSize = PdfPageSize.A4,
             initialPreset: PdfStampPreset = PdfStampPreset.BOTTOM_RIGHT,
-            constraints: PdfStampConstraints = PdfStampConstraints.Default,
         ): PdfStampPlacementState {
             val safeCount = pageCount.coerceAtLeast(1)
             val safeIndex = initialPageIndex.coerceIn(0, safeCount - 1)
-            val initialBox = PdfStampCoordinateMapper.presetNormalizedRect(
+            val initialBox = presetNormalizedStampRect(
                 preset = initialPreset,
                 pageSize = pageSizePt,
-                constraints = constraints,
+                constraints = PdfStampConstraints.Default,
             )
             return PdfStampPlacementState(
                 pageIndex = safeIndex,
@@ -152,7 +150,7 @@ internal data class PdfStampPlacementState(
                 normalizedBox = initialBox,
                 preset = initialPreset,
                 previewInfo = previewInfo,
-                constraints = constraints,
+                constraints = PdfStampConstraints.Default,
             )
         }
     }

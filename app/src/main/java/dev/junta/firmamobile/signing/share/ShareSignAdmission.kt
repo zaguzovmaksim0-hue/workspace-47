@@ -24,7 +24,8 @@ data class ShareSignRequest(
     }
 
     override fun toString(): String =
-        "ShareSignRequest(count=${uris.size}, mimeType=$mimeType, isMultiple=$isMultiple, requiresUserConfirmation=$requiresUserConfirmation)"
+        "ShareSignRequest(count=${uris.size}, mimeType=$mimeType, " +
+            "isMultiple=$isMultiple, requiresUserConfirmation=$requiresUserConfirmation)"
 }
 
 enum class ShareSignRejectionReason {
@@ -76,32 +77,29 @@ internal object ShareSignPolicy {
         request: ShareSignRequest,
         maxFileCount: Int,
         maxFileBytes: Long,
-    ): ShareSignRejectionReason? {
-        if (request.uris.isEmpty()) return ShareSignRejectionReason.EMPTY_REQUEST
-        if (request.uris.size > maxFileCount) return ShareSignRejectionReason.TOO_MANY_FILES
-        if (request.uris.any { !isValidContentUri(it) }) return ShareSignRejectionReason.INVALID_URI_SCHEME
-        if (!isSupportedMimeOrExtension(request.mimeType, request.uris)) {
-            return ShareSignRejectionReason.UNSUPPORTED_MIME_TYPE
-        }
-        for ((_, size) in request.fileSizesBytes) {
-            if (size <= 0L) return ShareSignRejectionReason.INVALID_FILE_SIZE
-            if (size > maxFileBytes) return ShareSignRejectionReason.FILE_TOO_LARGE
-        }
-        return null
+    ): ShareSignRejectionReason? = when {
+        request.uris.isEmpty() -> ShareSignRejectionReason.EMPTY_REQUEST
+        request.uris.size > maxFileCount -> ShareSignRejectionReason.TOO_MANY_FILES
+        request.uris.any { !isValidContentUri(it) } -> ShareSignRejectionReason.INVALID_URI_SCHEME
+        !isSupportedMimeOrExtension(request.mimeType, request.uris) ->
+            ShareSignRejectionReason.UNSUPPORTED_MIME_TYPE
+        request.fileSizesBytes.values.any { it <= 0L } -> ShareSignRejectionReason.INVALID_FILE_SIZE
+        request.fileSizesBytes.values.any { it > maxFileBytes } -> ShareSignRejectionReason.FILE_TOO_LARGE
+        else -> null
     }
 
     fun isValidContentUri(uri: String): Boolean {
-        if (uri.isEmpty() || uri.length > ShareSignAdmission.MAX_URI_CHARS) return false
-        if (!uri.startsWith(CONTENT_PREFIX, ignoreCase = true)) return false
-        if (uri.any { it == '\\' || it.isWhitespace() || Character.isISOControl(it) }) return false
+        val hasValidPrefixAndChars = uri.isNotEmpty() &&
+            uri.length <= ShareSignAdmission.MAX_URI_CHARS &&
+            uri.startsWith(CONTENT_PREFIX, ignoreCase = true) &&
+            uri.none { it == '\\' || it.isWhitespace() || Character.isISOControl(it) }
+        if (!hasValidPrefixAndChars) return false
         val afterScheme = uri.substring(CONTENT_PREFIX.length)
         val authorityEnd = afterScheme.indexOfAny(charArrayOf('/', '?', '#')).let {
             if (it >= 0) it else afterScheme.length
         }
-        if (authorityEnd <= 0) return false
         val pathPart = afterScheme.substring(authorityEnd).substringBefore('?').substringBefore('#')
-        if (pathPart.split('/').any { it == ".." }) return false
-        return true
+        return authorityEnd > 0 && pathPart.split('/').none { it == ".." }
     }
 
     fun normalizeMimeType(mimeType: String?): String? =
@@ -113,11 +111,12 @@ internal object ShareSignPolicy {
 
     fun isSupportedMimeOrExtension(mimeType: String?, uris: List<String>): Boolean {
         val normalized = normalizeMimeType(mimeType)
-        if (normalized in ALLOWED_MIME_TYPES) return true
-        if (normalized == null || normalized in EXTENSION_FALLBACK_MIME_TYPES) {
-            return uris.isNotEmpty() && uris.all(::hasSupportedExtension)
+        return when {
+            normalized in ALLOWED_MIME_TYPES -> true
+            normalized == null || normalized in EXTENSION_FALLBACK_MIME_TYPES ->
+                uris.isNotEmpty() && uris.all(::hasSupportedExtension)
+            else -> false
         }
-        return false
     }
 
     fun hasSupportedExtension(uri: String): Boolean {
@@ -208,22 +207,22 @@ class ShareSignAdmission(
     @Synchronized
     private fun reserve(request: ShareSignRequest): ReserveOutcome {
         val rejection = ShareSignPolicy.validate(request, maxFileCount, maxFileBytes)
-        if (rejection != null) return ReserveOutcome.Failed(rejection)
-
         val now = nowNanos()
-        if (pending?.let { isFresh(it, now) } == true) {
-            return ReserveOutcome.Failed(ShareSignRejectionReason.BUSY)
+        return when {
+            rejection != null -> ReserveOutcome.Failed(rejection)
+            pending?.let { isFresh(it, now) } == true -> ReserveOutcome.Failed(ShareSignRejectionReason.BUSY)
+            else -> {
+                val canonical = request.copy(
+                    uris = request.uris.toList(),
+                    mimeType = ShareSignPolicy.normalizeMimeType(request.mimeType),
+                    fileSizesBytes = request.fileSizesBytes.toMap(),
+                    requiresUserConfirmation = true,
+                )
+                val slot = Slot(canonical, now)
+                pending = slot
+                ReserveOutcome.Reserved(slot)
+            }
         }
-
-        val canonical = request.copy(
-            uris = request.uris.toList(),
-            mimeType = ShareSignPolicy.normalizeMimeType(request.mimeType),
-            fileSizesBytes = request.fileSizesBytes.toMap(),
-            requiresUserConfirmation = true,
-        )
-        val slot = Slot(canonical, now)
-        pending = slot
-        return ReserveOutcome.Reserved(slot)
     }
 
     private fun isFresh(slot: Slot, now: Long): Boolean =

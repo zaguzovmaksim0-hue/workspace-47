@@ -48,6 +48,35 @@ data class BrowserPrintAttributesSpec(
     val minMarginsMils: Int,
 )
 
+private const val MAX_URL_LENGTH = 8192
+private const val MAX_RAW_TITLE_LENGTH = 4096
+private const val MAX_HOST_LENGTH = 253
+private const val MAX_PORT = 65535
+private const val ASCII_UPPER_BOUND = 128
+private const val A4_WIDTH_MILS = 8270
+private const val A4_HEIGHT_MILS = 11690
+private const val DEFAULT_DPI = 300
+private const val ISO_A4_MEDIA_SIZE_ID = "ISO_A4"
+
+private val dnsLabelRegex = Regex("[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?")
+private val numericTldRegex = Regex("(?:[0-9]+|0x[0-9a-f]*)")
+private val reservedDeviceRegex = Regex(
+    "CON|PRN|AUX|NUL|CONIN[$]|CONOUT[$]|CLOCK[$]|COM[1-9]|LPT[1-9]",
+    RegexOption.IGNORE_CASE,
+)
+private val localHostSuffixes = setOf("local", "localhost", "home.arpa", "internal")
+private val ignoredCharTypes = setOf(
+    Character.FORMAT.toInt(),
+    Character.SURROGATE.toInt(),
+    Character.LINE_SEPARATOR.toInt(),
+    Character.PARAGRAPH_SEPARATOR.toInt(),
+)
+private val combiningMarkTypes = setOf(
+    Character.NON_SPACING_MARK.toInt(),
+    Character.COMBINING_SPACING_MARK.toInt(),
+    Character.ENCLOSING_MARK.toInt(),
+)
+
 /**
  * Pure Kotlin policy for browser receipt PDF export:
  * - Restricts printing to valid `https://` pages (rejecting blank, local, HTTP, and error pages).
@@ -62,81 +91,16 @@ object BrowserPrintPolicy {
     const val FALLBACK_TITLE = "justificante"
     const val PDF_EXTENSION = ".pdf"
 
-    private const val MAX_URL_LENGTH = 8192
-    private const val MAX_RAW_TITLE_LENGTH = 4096
-    private const val MAX_HOST_LENGTH = 253
-    private const val MAX_PORT = 65535
-    private const val A4_WIDTH_MILS = 8270
-    private const val A4_HEIGHT_MILS = 11690
-    private const val DEFAULT_DPI = 300
-    private const val ISO_A4_MEDIA_SIZE_ID = "ISO_A4"
-
     private val dateFormatter: DateTimeFormatter = DateTimeFormatter.ISO_LOCAL_DATE
-    private val dnsLabelRegex = Regex("[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?")
-    private val numericTldRegex = Regex("(?:[0-9]+|0x[0-9a-f]*)")
-    private val reservedDeviceRegex = Regex(
-        "CON|PRN|AUX|NUL|CONIN[$]|CONOUT[$]|CLOCK[$]|COM[1-9]|LPT[1-9]",
-        RegexOption.IGNORE_CASE,
-    )
-    private val localHostSuffixes = setOf("local", "localhost", "home.arpa", "internal")
-    private val ignoredCharTypes = setOf(
-        Character.FORMAT.toInt(),
-        Character.SURROGATE.toInt(),
-        Character.LINE_SEPARATOR.toInt(),
-        Character.PARAGRAPH_SEPARATOR.toInt(),
-    )
-    private val combiningMarkTypes = setOf(
-        Character.NON_SPACING_MARK.toInt(),
-        Character.COMBINING_SPACING_MARK.toInt(),
-        Character.ENCLOSING_MARK.toInt(),
-    )
 
     fun evaluateUrl(rawUrl: String?, hasBrowserError: Boolean = false): PrintEligibility {
-        if (hasBrowserError) {
-            return PrintEligibility.Rejected(PrintRejectionReason.ERROR_PAGE)
-        }
         val candidate = rawUrl?.trim().orEmpty()
-        if (candidate.isEmpty()) {
-            return PrintEligibility.Rejected(PrintRejectionReason.EMPTY_URL)
+        val preCheckRejection = preCheckUrlRejection(candidate, hasBrowserError)
+        return if (preCheckRejection != null) {
+            PrintEligibility.Rejected(preCheckRejection)
+        } else {
+            evaluateParsedHttpsUri(parseHttpsUri(candidate))
         }
-        if (candidate.length > MAX_URL_LENGTH || hasForbiddenUrlCharacters(candidate)) {
-            return PrintEligibility.Rejected(PrintRejectionReason.INVALID_URL)
-        }
-
-        val lower = candidate.lowercase(Locale.ROOT)
-        if (isErrorPageUrl(lower)) {
-            return PrintEligibility.Rejected(PrintRejectionReason.ERROR_PAGE)
-        }
-        if (!lower.startsWith("https://")) {
-            val schemeEnd = lower.indexOf(':')
-            return if (schemeEnd > 0) {
-                PrintEligibility.Rejected(PrintRejectionReason.NON_HTTPS_SCHEME)
-            } else {
-                PrintEligibility.Rejected(PrintRejectionReason.INVALID_URL)
-            }
-        }
-
-        val uri = parseHttpsUri(candidate)
-            ?: return PrintEligibility.Rejected(PrintRejectionReason.INVALID_URL)
-
-        if (uri.isOpaque || !uri.scheme.equals("https", ignoreCase = true) || uri.rawUserInfo != null) {
-            return PrintEligibility.Rejected(PrintRejectionReason.INVALID_URL)
-        }
-        if (uri.port != -1 && uri.port !in 1..MAX_PORT) {
-            return PrintEligibility.Rejected(PrintRejectionReason.INVALID_URL)
-        }
-
-        val host = uri.host?.lowercase(Locale.ROOT)
-            ?: return PrintEligibility.Rejected(PrintRejectionReason.INVALID_URL)
-        val expectedAuthority = if (uri.port == -1) host else "$host:${uri.port}"
-        if (!uri.rawAuthority.equals(expectedAuthority, ignoreCase = true)) {
-            return PrintEligibility.Rejected(PrintRejectionReason.INVALID_URL)
-        }
-        if (!isPublicHost(host)) {
-            return PrintEligibility.Rejected(PrintRejectionReason.UNTRUSTED_HOST)
-        }
-
-        return PrintEligibility.Allowed(normalizedUrl = uri, host = host)
     }
 
     fun isPrintableUrl(rawUrl: String?, hasBrowserError: Boolean = false): Boolean =
@@ -182,141 +146,161 @@ object BrowserPrintPolicy {
         )
     }
 
-    private fun isErrorPageUrl(lowerUrl: String): Boolean =
-        lowerUrl.startsWith("chrome-error://") ||
-            lowerUrl.startsWith("about:neterror") ||
-            lowerUrl.startsWith("about:certerror") ||
-            lowerUrl.startsWith("data:text/html")
+    private fun extractHost(url: String?): String? =
+        (evaluateUrl(url) as? PrintEligibility.Allowed)?.host
 
-    private fun hasForbiddenUrlCharacters(raw: String): Boolean = raw.any { ch ->
-        ch.isWhitespace() ||
-            Character.isISOControl(ch) ||
-            ch == '\\' ||
-            Character.getType(ch) in ignoredCharTypes
+    private fun sanitizeHostSegment(host: String?): String {
+        val cleaned = host
+            ?.takeIf(String::isNotBlank)
+            ?.lowercase(Locale.ROOT)
+            ?.replace(Regex("[^a-z0-9.-]"), "_")
+            ?.replace(Regex("\\.{2,}"), ".")
+            ?.replace(Regex("_+"), "_")
+            ?.trim('.', '-', '_')
+            ?.take(MAX_HOST_SEGMENT_LENGTH)
+            ?.trimEnd('.', '-', '_')
+            .orEmpty()
+
+        val isReserved = reservedDeviceRegex.matches(cleaned.substringBefore('.').trim())
+        return if (cleaned.isEmpty() || isReserved) FALLBACK_HOST else cleaned
     }
 
-    private fun parseHttpsUri(raw: String): URI? {
-        val parsed = try {
-            URI(raw)
-        } catch (_: URISyntaxException) {
-            return null
+    internal fun sanitizeTitleSegment(rawTitle: String?): String {
+        val bounded = rawTitle.orEmpty().take(MAX_RAW_TITLE_LENGTH)
+        val trimmed = if (bounded.isBlank()) {
+            ""
+        } else {
+            val withoutControls = stripIgnoredCodePoints(bounded)
+            toAsciiFilenameSegment(Normalizer.normalize(withoutControls, Normalizer.Form.NFD))
+                .trim('_', '-', '.')
+                .take(MAX_TITLE_SEGMENT_LENGTH)
+                .trimEnd('_', '-', '.')
         }
-        if (parsed.host != null) return parsed
-        val authority = parsed.rawAuthority ?: return null
-        if ('@' in authority) return null
-        val rawHost = authority.substringBefore(':')
-        val asciiHost = encodeIdnHost(rawHost) ?: return null
-        val schemePrefix = "https://"
-        val replaced = raw.replaceRange(
-            schemePrefix.length,
-            schemePrefix.length + rawHost.length,
-            asciiHost,
-        )
-        return try {
-            URI(replaced)
-        } catch (_: URISyntaxException) {
-            null
+        val isReserved = reservedDeviceRegex.matches(trimmed.substringBefore('.').trim())
+        return if (trimmed.isEmpty() || isReserved) FALLBACK_TITLE else trimmed
+    }
+}
+
+private fun preCheckUrlRejection(candidate: String, hasBrowserError: Boolean): PrintRejectionReason? {
+    val lower = candidate.lowercase(Locale.ROOT)
+    return when {
+        hasBrowserError -> PrintRejectionReason.ERROR_PAGE
+        candidate.isEmpty() -> PrintRejectionReason.EMPTY_URL
+        candidate.length > MAX_URL_LENGTH || hasForbiddenUrlCharacters(candidate) ->
+            PrintRejectionReason.INVALID_URL
+        isErrorPageUrl(lower) -> PrintRejectionReason.ERROR_PAGE
+        !lower.startsWith("https://") -> if (lower.indexOf(':') > 0) {
+            PrintRejectionReason.NON_HTTPS_SCHEME
+        } else {
+            PrintRejectionReason.INVALID_URL
+        }
+        else -> null
+    }
+}
+
+private fun evaluateParsedHttpsUri(uri: URI?): PrintEligibility {
+    val host = uri?.host?.lowercase(Locale.ROOT)
+    val expectedAuthority = if (uri != null && host != null) {
+        if (uri.port == -1) host else "$host:${uri.port}"
+    } else {
+        null
+    }
+    val hasValidStructure = uri != null &&
+        host != null &&
+        !uri.isOpaque &&
+        uri.scheme.equals("https", ignoreCase = true) &&
+        uri.rawUserInfo == null &&
+        (uri.port == -1 || uri.port in 1..MAX_PORT) &&
+        uri.rawAuthority.equals(expectedAuthority, ignoreCase = true)
+
+    return when {
+        !hasValidStructure -> PrintEligibility.Rejected(PrintRejectionReason.INVALID_URL)
+        !isPublicHost(host!!) -> PrintEligibility.Rejected(PrintRejectionReason.UNTRUSTED_HOST)
+        else -> PrintEligibility.Allowed(normalizedUrl = uri!!, host = host)
+    }
+}
+
+private fun isErrorPageUrl(lowerUrl: String): Boolean =
+    lowerUrl.startsWith("chrome-error://") ||
+        lowerUrl.startsWith("about:neterror") ||
+        lowerUrl.startsWith("about:certerror") ||
+        lowerUrl.startsWith("data:text/html")
+
+private fun hasForbiddenUrlCharacters(raw: String): Boolean = raw.any { ch ->
+    ch.isWhitespace() ||
+        Character.isISOControl(ch) ||
+        ch == '\\' ||
+        Character.getType(ch) in ignoredCharTypes
+}
+
+private fun parseHttpsUri(raw: String): URI? {
+    val parsed = try {
+        URI(raw)
+    } catch (_: URISyntaxException) {
+        null
+    }
+    return when {
+        parsed == null -> null
+        parsed.host != null -> parsed
+        else -> {
+            val rawHost = parsed.rawAuthority?.takeUnless { '@' in it }?.substringBefore(':')
+            val asciiHost = rawHost?.let(::encodeIdnHost)
+            asciiHost?.let { host ->
+                val schemePrefix = "https://"
+                val replaced = raw.replaceRange(
+                    schemePrefix.length,
+                    schemePrefix.length + rawHost.length,
+                    host,
+                )
+                try {
+                    URI(replaced)
+                } catch (_: URISyntaxException) {
+                    null
+                }
+            }
         }
     }
+}
 
-    private fun encodeIdnHost(host: String): String? {
-        if (host.isEmpty() || host.length > MAX_HOST_LENGTH) return null
-        return try {
+private fun encodeIdnHost(host: String): String? =
+    if (host.isEmpty() || host.length > MAX_HOST_LENGTH) {
+        null
+    } else {
+        try {
             IDN.toASCII(host, IDN.USE_STD3_ASCII_RULES).lowercase(Locale.ROOT)
         } catch (_: IllegalArgumentException) {
             null
         }
     }
 
-    private fun isPublicHost(host: String): Boolean =
-        host.length <= MAX_HOST_LENGTH &&
-            '.' in host &&
-            !host.endsWith('.') &&
-            !numericTldRegex.matches(host.substringAfterLast('.')) &&
-            host.split('.').all { dnsLabelRegex.matches(it) } &&
-            localHostSuffixes.none { host == it || host.endsWith(".$it") }
+private fun isPublicHost(host: String): Boolean =
+    host.length <= MAX_HOST_LENGTH &&
+        '.' in host &&
+        !host.endsWith('.') &&
+        !numericTldRegex.matches(host.substringAfterLast('.')) &&
+        host.split('.').all { dnsLabelRegex.matches(it) } &&
+        localHostSuffixes.none { host == it || host.endsWith(".$it") }
 
-    private fun extractHost(url: String?): String? {
-        val eligibility = evaluateUrl(url)
-        return (eligibility as? PrintEligibility.Allowed)?.host
+private fun stripIgnoredCodePoints(text: String): String = buildString(text.length) {
+    text.codePoints().forEach { cp ->
+        if (!Character.isISOControl(cp) && Character.getType(cp) !in ignoredCharTypes) {
+            appendCodePoint(cp)
+        }
     }
+}
 
-    private fun sanitizeHostSegment(host: String?): String {
-        if (host.isNullOrBlank()) return FALLBACK_HOST
-        val cleaned = buildString {
-            host.lowercase(Locale.ROOT).forEach { ch ->
-                when {
-                    ch in 'a'..'z' || ch in '0'..'9' || ch == '-' || ch == '.' -> append(ch)
-                    else -> append('_')
-                }
+private fun toAsciiFilenameSegment(decomposed: String): String = buildString(decomposed.length) {
+    var lastWasSeparator = false
+    decomposed.codePoints().forEach { cp ->
+        if (Character.getType(cp) !in combiningMarkTypes) {
+            val ch = if (cp < ASCII_UPPER_BOUND) cp.toChar() else '\u0000'
+            if (ch in 'A'..'Z' || ch in 'a'..'z' || ch in '0'..'9') {
+                append(ch)
+                lastWasSeparator = false
+            } else if (isNotEmpty() && !lastWasSeparator) {
+                append(if (ch == '-') '-' else '_')
+                lastWasSeparator = true
             }
         }
-            .replace(Regex("\\.{2,}"), ".")
-            .replace(Regex("_+"), "_")
-            .trim('.', '-', '_')
-            .take(MAX_HOST_SEGMENT_LENGTH)
-            .trimEnd('.', '-', '_')
-
-        if (cleaned.isEmpty() || isReservedDeviceName(cleaned)) {
-            return FALLBACK_HOST
-        }
-        return cleaned
-    }
-
-    internal fun sanitizeTitleSegment(rawTitle: String?): String {
-        val bounded = rawTitle.orEmpty().take(MAX_RAW_TITLE_LENGTH)
-        if (bounded.isBlank()) return FALLBACK_TITLE
-
-        val withoutControls = buildString(bounded.length) {
-            bounded.codePoints().forEach { cp ->
-                if (!Character.isISOControl(cp) && Character.getType(cp) !in ignoredCharTypes) {
-                    appendCodePoint(cp)
-                }
-            }
-        }
-
-        val decomposed = Normalizer.normalize(withoutControls, Normalizer.Form.NFD)
-        val ascii = buildString(decomposed.length) {
-            var lastWasSeparator = false
-            decomposed.codePoints().forEach { cp ->
-                if (Character.getType(cp) in combiningMarkTypes) {
-                    return@forEach
-                }
-                val ch = if (cp < 128) cp.toChar() else '\u0000'
-                when {
-                    ch in 'A'..'Z' || ch in 'a'..'z' || ch in '0'..'9' -> {
-                        append(ch)
-                        lastWasSeparator = false
-                    }
-                    ch == '-' -> {
-                        if (isNotEmpty() && !lastWasSeparator) {
-                            append('-')
-                            lastWasSeparator = true
-                        }
-                    }
-                    else -> {
-                        if (isNotEmpty() && !lastWasSeparator) {
-                            append('_')
-                            lastWasSeparator = true
-                        }
-                    }
-                }
-            }
-        }
-
-        val trimmed = ascii
-            .trim('_', '-', '.')
-            .take(MAX_TITLE_SEGMENT_LENGTH)
-            .trimEnd('_', '-', '.')
-
-        if (trimmed.isEmpty() || isReservedDeviceName(trimmed)) {
-            return FALLBACK_TITLE
-        }
-        return trimmed
-    }
-
-    private fun isReservedDeviceName(segment: String): Boolean {
-        val base = segment.substringBefore('.').trim()
-        return reservedDeviceRegex.matches(base)
     }
 }

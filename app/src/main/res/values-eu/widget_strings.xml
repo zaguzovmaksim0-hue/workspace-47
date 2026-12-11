@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_firma_status_label">Ziurtagiriaren egoera</string>
+    <string name="widget_firma_status_description">Ziurtagiri digitalaren baliozkotasun-egoera eta PDFak sinatzeko edo atariak irekitzeko lasterbideak.</string>
+    <string name="widget_firma_action_sign_pdf">PDFa sinatu</string>
+    <string name="widget_firma_action_open_catalog">Atariak</string>
+</resources>

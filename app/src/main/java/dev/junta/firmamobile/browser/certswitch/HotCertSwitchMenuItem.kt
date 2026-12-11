@@ -59,24 +59,32 @@ fun resolveHotCertSwitchLabels(locale: Locale): HotCertSwitchLabels =
 private fun rememberCurrentHotCertSwitchLabels(localeOverride: Locale?): HotCertSwitchLabels {
     val activeLocale = localeOverride
         ?: ConfigurationCompat.getLocales(LocalConfiguration.current)[0]
-        ?: Locale.getDefault()
+        ?: Locale.ENGLISH
     return resolveHotCertSwitchLabels(activeLocale)
 }
+
+/**
+ * Immutable UI state for [HotCertSwitchMenuItem].
+ */
+data class HotCertSwitchMenuState(
+    val isBusy: Boolean,
+    val enabled: Boolean = true,
+    val activeHost: String? = null,
+    val localeOverride: Locale? = null,
+)
 
 /**
  * Compact overflow menu item for triggering a 1-tap hot certificate switch on the active domain.
  */
 @Composable
 fun HotCertSwitchMenuItem(
-    isBusy: Boolean,
+    state: HotCertSwitchMenuState,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    enabled: Boolean = true,
-    activeHost: String? = null,
-    localeOverride: Locale? = null,
 ) {
-    val labels = rememberCurrentHotCertSwitchLabels(localeOverride)
-    val interactive = enabled && !isBusy
+    val isBusy = state.isBusy
+    val labels = rememberCurrentHotCertSwitchLabels(state.localeOverride)
+    val interactive = state.enabled && !isBusy
 
     DropdownMenuItem(
         text = {
@@ -86,7 +94,7 @@ fun HotCertSwitchMenuItem(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                val subtitle = if (isBusy) labels.busyDescription else activeHost?.takeIf(String::isNotBlank)
+                val subtitle = if (isBusy) labels.busyDescription else state.activeHost?.takeIf(String::isNotBlank)
                 if (subtitle != null) {
                     Text(
                         text = subtitle,

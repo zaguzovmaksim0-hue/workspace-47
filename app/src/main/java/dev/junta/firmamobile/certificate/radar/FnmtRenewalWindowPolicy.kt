@@ -35,16 +35,22 @@ enum class SpanishTaxQuarterWindow(
     val endDay: Int,
 ) {
     /** Q4 & annual summary campaign (Modelos 303/130/111/115/390/190): Jan 1–30. */
-    Q4_ANNUAL(Month.JANUARY, 1, 30),
+    Q4_ANNUAL(Month.JANUARY, WINDOW_START_DAY, ANNUAL_END_DAY),
 
     /** Q1 quarterly filing window: Apr 1–20. */
-    Q1(Month.APRIL, 1, 20),
+    Q1(Month.APRIL, WINDOW_START_DAY, QUARTERLY_END_DAY),
 
     /** Q2 quarterly filing window: Jul 1–20. */
-    Q2(Month.JULY, 1, 20),
+    Q2(Month.JULY, WINDOW_START_DAY, QUARTERLY_END_DAY),
 
     /** Q3 quarterly filing window: Oct 1–20. */
-    Q3(Month.OCTOBER, 1, 20);
+    Q3(Month.OCTOBER, WINDOW_START_DAY, QUARTERLY_END_DAY);
+
+    companion object {
+        private const val WINDOW_START_DAY = 1
+        private const val QUARTERLY_END_DAY = 20
+        private const val ANNUAL_END_DAY = 30
+    }
 
     fun startDate(year: Int): LocalDate = LocalDate.of(year, month, startDay)
 
@@ -171,19 +177,23 @@ object FnmtRenewalWindowPolicy {
     fun overlappingTaxWindowsInRange(
         startDate: LocalDate,
         endDate: LocalDate,
+    ): List<SpanishTaxQuarterWindow> = when {
+        endDate.isBefore(startDate) -> emptyList()
+        endDate.year.toLong() - startDate.year.toLong() >= 2L -> SpanishTaxQuarterWindow.entries.toList()
+        else -> collectOverlappingWindowsInYears(startDate, endDate)
+    }
+
+    private fun collectOverlappingWindowsInYears(
+        startDate: LocalDate,
+        endDate: LocalDate,
     ): List<SpanishTaxQuarterWindow> {
-        if (endDate.isBefore(startDate)) return emptyList()
-        val yearSpan = endDate.year.toLong() - startDate.year.toLong()
-        if (yearSpan >= 2L) return SpanishTaxQuarterWindow.entries.toList()
         val matched = linkedSetOf<SpanishTaxQuarterWindow>()
         for (year in startDate.year..endDate.year) {
-            for (window in SpanishTaxQuarterWindow.entries) {
-                val windowStart = window.startDate(year)
-                val windowEnd = window.endDate(year)
-                if (!windowEnd.isBefore(startDate) && !windowStart.isAfter(endDate)) {
-                    matched.add(window)
+            SpanishTaxQuarterWindow.entries
+                .filter { window ->
+                    !window.endDate(year).isBefore(startDate) && !window.startDate(year).isAfter(endDate)
                 }
-            }
+                .forEach(matched::add)
         }
         return matched.toList()
     }

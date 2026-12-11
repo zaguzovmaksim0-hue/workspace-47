@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.os.Looper
 import android.print.PrintAttributes
+import android.print.PrintDocumentAdapter
 import android.print.PrintJob
 import android.print.PrintManager
 import android.webkit.WebView
@@ -17,6 +18,14 @@ enum class PrintExportFailureReason {
     PRINT_ADAPTER_ERROR,
     PRINT_START_ERROR,
 }
+
+data class BrowserPdfExportOptions(
+    val hasBrowserError: Boolean = false,
+    val isWebViewDestroyed: Boolean = false,
+    val orientation: PrintOrientation = PrintOrientation.PORTRAIT,
+    val colorMode: PrintColorMode = PrintColorMode.COLOR,
+    val date: LocalDate = LocalDate.now(),
+)
 
 sealed interface BrowserPdfExportResult {
     data class Started(
@@ -41,90 +50,18 @@ object BrowserPagePdfExporter {
     fun exportCurrentPage(
         context: Context,
         webView: WebView?,
-        hasBrowserError: Boolean = false,
-        isWebViewDestroyed: Boolean = false,
-        orientation: PrintOrientation = PrintOrientation.PORTRAIT,
-        colorMode: PrintColorMode = PrintColorMode.COLOR,
-        date: LocalDate = LocalDate.now(),
+        options: BrowserPdfExportOptions = BrowserPdfExportOptions(),
     ): BrowserPdfExportResult {
-        if (Looper.myLooper() != Looper.getMainLooper()) {
-            return BrowserPdfExportResult.Failed(PrintExportFailureReason.NOT_MAIN_THREAD)
+        val preflightFailure = checkExportPreflight(context, webView, options.isWebViewDestroyed)
+        val urlResult = if (preflightFailure == null) readWebViewUrl(webView!!) else null
+        return when {
+            preflightFailure != null -> BrowserPdfExportResult.Failed(preflightFailure)
+            urlResult == null -> BrowserPdfExportResult.Failed(PrintExportFailureReason.WEBVIEW_UNAVAILABLE)
+            else -> when (val eligibility = BrowserPrintPolicy.evaluateUrl(urlResult.url, options.hasBrowserError)) {
+                is PrintEligibility.Rejected -> BrowserPdfExportResult.Rejected(eligibility.reason)
+                is PrintEligibility.Allowed -> startPrintJob(context, webView!!, urlResult.url, options)
+            }
         }
-        if (webView == null || isWebViewDestroyed || isActivityUnavailable(context)) {
-            return BrowserPdfExportResult.Failed(PrintExportFailureReason.WEBVIEW_UNAVAILABLE)
-        }
-
-        val currentUrl = try {
-            webView.url
-        } catch (_: IllegalStateException) {
-            return BrowserPdfExportResult.Failed(PrintExportFailureReason.WEBVIEW_UNAVAILABLE)
-        } catch (_: NullPointerException) {
-            return BrowserPdfExportResult.Failed(PrintExportFailureReason.WEBVIEW_UNAVAILABLE)
-        } catch (_: RuntimeException) {
-            return BrowserPdfExportResult.Failed(PrintExportFailureReason.WEBVIEW_UNAVAILABLE)
-        }
-
-        val eligibility = BrowserPrintPolicy.evaluateUrl(
-            rawUrl = currentUrl,
-            hasBrowserError = hasBrowserError,
-        )
-        if (eligibility is PrintEligibility.Rejected) {
-            return BrowserPdfExportResult.Rejected(eligibility.reason)
-        }
-
-        val currentTitle = try {
-            webView.title
-        } catch (_: RuntimeException) {
-            null
-        }
-
-        val printManager = try {
-            context.getSystemService(Context.PRINT_SERVICE) as? PrintManager
-        } catch (_: RuntimeException) {
-            null
-        } ?: return BrowserPdfExportResult.Failed(PrintExportFailureReason.PRINT_SERVICE_UNAVAILABLE)
-
-        val jobName = BrowserPrintPolicy.buildJobName(
-            url = currentUrl,
-            pageTitle = currentTitle,
-            date = date,
-        )
-        val attributes = toAndroidPrintAttributes(
-            BrowserPrintPolicy.defaultPrintAttributes(
-                orientation = orientation,
-                colorMode = colorMode,
-            ),
-        )
-
-        val adapter = try {
-            webView.createPrintDocumentAdapter(jobName)
-        } catch (_: IllegalStateException) {
-            return BrowserPdfExportResult.Failed(PrintExportFailureReason.WEBVIEW_UNAVAILABLE)
-        } catch (_: NullPointerException) {
-            return BrowserPdfExportResult.Failed(PrintExportFailureReason.WEBVIEW_UNAVAILABLE)
-        } catch (_: RuntimeException) {
-            return BrowserPdfExportResult.Failed(PrintExportFailureReason.PRINT_ADAPTER_ERROR)
-        }
-
-        val printJob: PrintJob? = try {
-            printManager.print(jobName, adapter, attributes)
-        } catch (_: IllegalStateException) {
-            return BrowserPdfExportResult.Failed(PrintExportFailureReason.PRINT_START_ERROR)
-        } catch (_: SecurityException) {
-            return BrowserPdfExportResult.Failed(PrintExportFailureReason.PRINT_START_ERROR)
-        } catch (_: UnsupportedOperationException) {
-            return BrowserPdfExportResult.Failed(PrintExportFailureReason.PRINT_SERVICE_UNAVAILABLE)
-        } catch (_: RuntimeException) {
-            return BrowserPdfExportResult.Failed(PrintExportFailureReason.PRINT_START_ERROR)
-        }
-        if (printJob == null) {
-            return BrowserPdfExportResult.Failed(PrintExportFailureReason.PRINT_SERVICE_UNAVAILABLE)
-        }
-
-        return BrowserPdfExportResult.Started(
-            jobName = jobName,
-            printJob = printJob,
-        )
     }
 
     internal fun toAndroidPrintAttributes(spec: BrowserPrintAttributesSpec): PrintAttributes {
@@ -161,9 +98,99 @@ object BrowserPagePdfExporter {
             .build()
     }
 
+    private data class UrlSnapshot(val url: String?)
+
+    private fun checkExportPreflight(
+        context: Context,
+        webView: WebView?,
+        isWebViewDestroyed: Boolean,
+    ): PrintExportFailureReason? = when {
+        Looper.myLooper() != Looper.getMainLooper() -> PrintExportFailureReason.NOT_MAIN_THREAD
+        webView == null || isWebViewDestroyed || isActivityUnavailable(context) ->
+            PrintExportFailureReason.WEBVIEW_UNAVAILABLE
+        else -> null
+    }
+
+    private fun readWebViewUrl(webView: WebView): UrlSnapshot? = try {
+        UrlSnapshot(webView.url)
+    } catch (_: RuntimeException) {
+        null
+    }
+
+    private fun startPrintJob(
+        context: Context,
+        webView: WebView,
+        currentUrl: String?,
+        options: BrowserPdfExportOptions,
+    ): BrowserPdfExportResult {
+        val printManager = resolvePrintManager(context)
+            ?: return BrowserPdfExportResult.Failed(PrintExportFailureReason.PRINT_SERVICE_UNAVAILABLE)
+
+        val currentTitle = try {
+            webView.title
+        } catch (_: RuntimeException) {
+            null
+        }
+        val jobName = BrowserPrintPolicy.buildJobName(
+            url = currentUrl,
+            pageTitle = currentTitle,
+            date = options.date,
+        )
+        val attributes = toAndroidPrintAttributes(
+            BrowserPrintPolicy.defaultPrintAttributes(
+                orientation = options.orientation,
+                colorMode = options.colorMode,
+            ),
+        )
+        val adapter = createAdapter(webView, jobName)
+        return when (adapter) {
+            is AdapterOutcome.Failure -> BrowserPdfExportResult.Failed(adapter.reason)
+            is AdapterOutcome.Ready -> launchPrint(printManager, jobName, adapter.adapter, attributes)
+        }
+    }
+
+    private fun resolvePrintManager(context: Context): PrintManager? = try {
+        context.getSystemService(Context.PRINT_SERVICE) as? PrintManager
+    } catch (_: RuntimeException) {
+        null
+    }
+
+    private sealed interface AdapterOutcome {
+        data class Ready(val adapter: PrintDocumentAdapter) : AdapterOutcome
+        data class Failure(val reason: PrintExportFailureReason) : AdapterOutcome
+    }
+
+    private fun createAdapter(webView: WebView, jobName: String): AdapterOutcome = try {
+        AdapterOutcome.Ready(webView.createPrintDocumentAdapter(jobName))
+    } catch (_: IllegalStateException) {
+        AdapterOutcome.Failure(PrintExportFailureReason.WEBVIEW_UNAVAILABLE)
+    } catch (_: NullPointerException) {
+        AdapterOutcome.Failure(PrintExportFailureReason.WEBVIEW_UNAVAILABLE)
+    } catch (_: RuntimeException) {
+        AdapterOutcome.Failure(PrintExportFailureReason.PRINT_ADAPTER_ERROR)
+    }
+
+    private fun launchPrint(
+        printManager: PrintManager,
+        jobName: String,
+        adapter: PrintDocumentAdapter,
+        attributes: PrintAttributes,
+    ): BrowserPdfExportResult = try {
+        val printJob = printManager.print(jobName, adapter, attributes)
+        if (printJob == null) {
+            BrowserPdfExportResult.Failed(PrintExportFailureReason.PRINT_SERVICE_UNAVAILABLE)
+        } else {
+            BrowserPdfExportResult.Started(jobName = jobName, printJob = printJob)
+        }
+    } catch (_: UnsupportedOperationException) {
+        BrowserPdfExportResult.Failed(PrintExportFailureReason.PRINT_SERVICE_UNAVAILABLE)
+    } catch (_: RuntimeException) {
+        BrowserPdfExportResult.Failed(PrintExportFailureReason.PRINT_START_ERROR)
+    }
+
     private fun isActivityUnavailable(context: Context): Boolean {
-        val activity = findActivity(context) ?: return false
-        return activity.isFinishing || activity.isDestroyed
+        val activity = findActivity(context)
+        return activity != null && (activity.isFinishing || activity.isDestroyed)
     }
 
     private tailrec fun findActivity(context: Context): Activity? = when (context) {

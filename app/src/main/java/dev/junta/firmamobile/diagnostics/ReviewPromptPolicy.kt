@@ -46,32 +46,23 @@ internal data class ReviewPromptDecision(
 internal object ReviewPromptPolicy {
     const val MIN_SUCCESSFUL_SIGNATURES: Int = 2
     const val MAX_LIFETIME_PROMPTS: Int = 2
-    val COOLDOWN_PERIOD: Duration = Duration.ofDays(30)
+    private const val COOLDOWN_DAYS: Long = 30L
+    val COOLDOWN_PERIOD: Duration = Duration.ofDays(COOLDOWN_DAYS)
 
     fun evaluate(state: ReviewPromptState, now: Instant): ReviewPromptDecision {
-        if (state.isSigningInProgress) {
-            return ReviewPromptDecision(false, ReviewSuppressionReason.SIGNING_IN_PROGRESS)
+        val reason = when {
+            state.isSigningInProgress -> ReviewSuppressionReason.SIGNING_IN_PROGRESS
+            state.recentSessionErrors != 0 -> ReviewSuppressionReason.RECENT_SESSION_ERROR
+            state.userOptedOut -> ReviewSuppressionReason.USER_OPTED_OUT
+            state.lifetimePromptCount < 0 || state.lifetimePromptCount >= MAX_LIFETIME_PROMPTS ->
+                ReviewSuppressionReason.LIFETIME_CAP_REACHED
+            state.successfulSignatures < MIN_SUCCESSFUL_SIGNATURES ->
+                ReviewSuppressionReason.INSUFFICIENT_SUCCESSFUL_SIGNATURES
+            state.lastPromptedAt != null && now.isBefore(state.lastPromptedAt.plus(COOLDOWN_PERIOD)) ->
+                ReviewSuppressionReason.COOLDOWN_ACTIVE
+            else -> null
         }
-        if (state.recentSessionErrors != 0) {
-            return ReviewPromptDecision(false, ReviewSuppressionReason.RECENT_SESSION_ERROR)
-        }
-        if (state.userOptedOut) {
-            return ReviewPromptDecision(false, ReviewSuppressionReason.USER_OPTED_OUT)
-        }
-        if (state.lifetimePromptCount < 0 || state.lifetimePromptCount >= MAX_LIFETIME_PROMPTS) {
-            return ReviewPromptDecision(false, ReviewSuppressionReason.LIFETIME_CAP_REACHED)
-        }
-        if (state.successfulSignatures < MIN_SUCCESSFUL_SIGNATURES) {
-            return ReviewPromptDecision(false, ReviewSuppressionReason.INSUFFICIENT_SUCCESSFUL_SIGNATURES)
-        }
-        val lastPromptedAt = state.lastPromptedAt
-        if (lastPromptedAt != null) {
-            val nextEligibleAt = lastPromptedAt.plus(COOLDOWN_PERIOD)
-            if (now.isBefore(nextEligibleAt)) {
-                return ReviewPromptDecision(false, ReviewSuppressionReason.COOLDOWN_ACTIVE)
-            }
-        }
-        return ReviewPromptDecision(shouldPrompt = true, suppressionReason = null)
+        return ReviewPromptDecision(shouldPrompt = reason == null, suppressionReason = reason)
     }
 
     fun recordPromptShown(state: ReviewPromptState, shownAt: Instant): ReviewPromptState =

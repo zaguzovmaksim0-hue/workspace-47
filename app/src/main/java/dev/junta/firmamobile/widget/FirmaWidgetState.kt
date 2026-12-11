@@ -100,24 +100,25 @@ data class FirmaWidgetState(
             }
             val maskedOwner = FirmaWidgetPrivacy.maskOwnerLabel(summary.ownerName)
                 ?: FirmaWidgetPrivacy.maskOwnerLabel(fallbackLabel)
-            if (now.isAfter(summary.validUntil)) {
-                return FirmaWidgetState(
+            return if (now.isAfter(summary.validUntil)) {
+                FirmaWidgetState(
                     status = WidgetCertStatus.EXPIRED,
                     daysRemaining = 0L,
                     maskedOwnerLabel = maskedOwner,
                 )
-            }
-            val days = CertificateExpirationPolicy.calendarDaysRemaining(summary.validUntil, now, zoneId)
-            val status = if (days <= renewalWindowDays) {
-                WidgetCertStatus.RENEWAL_WINDOW
             } else {
-                WidgetCertStatus.ACTIVE
+                val days = CertificateExpirationPolicy.calendarDaysRemaining(summary.validUntil, now, zoneId)
+                val status = if (days <= renewalWindowDays) {
+                    WidgetCertStatus.RENEWAL_WINDOW
+                } else {
+                    WidgetCertStatus.ACTIVE
+                }
+                FirmaWidgetState(
+                    status = status,
+                    daysRemaining = days,
+                    maskedOwnerLabel = maskedOwner,
+                )
             }
-            return FirmaWidgetState(
-                status = status,
-                daysRemaining = days,
-                maskedOwnerLabel = maskedOwner,
-            )
         }
     }
 }
@@ -150,7 +151,10 @@ object FirmaWidgetPrivacy {
     private val fileExtension = Regex("""\.(?:p12|pfx|cer|crt|pem)$""", RegexOption.IGNORE_CASE)
     private val idcesToken = Regex("""\bIDCES[-:\s]*[A-Z0-9.-]{6,15}\b""", RegexOption.IGNORE_CASE)
     private val labeledTaxId = Regex(
-        """\b(?:DNI|NIE|NIF|CIF)\s*[:#-]?\s*(?:[XYZ][-.\s]?\d{1,3}[.\s-]?\d{3}[.\s-]?\d{1,3}[-.\s]?[A-Z]|\d{1,2}[.\s-]?\d{3}[.\s-]?\d{3}[-.\s]?[A-Z]|[ABCDEFGHJNPQRSUVW][-.\s]?\d{7}[-.\s]?[0-9A-J])\b""",
+        """\b(?:DNI|NIE|NIF|CIF)\s*[:#-]?\s*(?:""" +
+            """[XYZ][-.\s]?\d{1,3}[.\s-]?\d{3}[.\s-]?\d{1,3}[-.\s]?[A-Z]|""" +
+            """\d{1,2}[.\s-]?\d{3}[.\s-]?\d{3}[-.\s]?[A-Z]|""" +
+            """[ABCDEFGHJNPQRSUVW][-.\s]?\d{7}[-.\s]?[0-9A-J])\b""",
         RegexOption.IGNORE_CASE,
     )
     private val dniPattern = Regex(
@@ -170,44 +174,42 @@ object FirmaWidgetPrivacy {
     private val wordSplit = Regex("""[\s_\-–—,:;()/\[\]]+""")
 
     fun maskOwnerLabel(raw: String?): String? {
-        if (raw.isNullOrBlank()) return null
-        val trimmed = raw.trim()
-        if (trimmed.equals(STORED_DEFAULT_CERTIFICATE_NAME, ignoreCase = true)) return null
+        val trimmed = raw?.trim()?.takeIf {
+            it.isNotEmpty() && !it.equals(STORED_DEFAULT_CERTIFICATE_NAME, ignoreCase = true)
+        } ?: return null
 
         val extracted = if (dnPrefix.containsMatchIn(trimmed)) {
             extractFromDistinguishedName(trimmed)
         } else {
             trimmed
-        } ?: return null
-
-        val withoutIds = extracted
-            .replace(fileExtension, "")
-            .replace(idcesToken, " ")
-            .replace(labeledTaxId, " ")
-            .replace(dniPattern, " ")
-            .replace(niePattern, " ")
-            .replace(cifPattern, " ")
-            .replace(longDigitRun, " ")
-            .replace(idKeywordOnly, " ")
-            .trim()
-
-        val tokens = withoutIds
-            .split(wordSplit)
-            .map { it.trim().trim('.') }
-            .filter { token -> token.isNotEmpty() && token.any(Char::isLetter) && token.none(Char::isDigit) }
-
-        if (tokens.isEmpty()) return null
-
-        val candidate = if (tokens.size == 1) {
-            formatWord(tokens.first()).take(MAX_SINGLE_WORD_LENGTH)
-        } else {
-            val primary = formatWord(tokens.first()).take(MAX_SINGLE_WORD_LENGTH)
-            val secondInitial = tokens[1].first().uppercaseChar()
-            "$primary $secondInitial."
         }
 
-        return candidate.takeUnless(::containsSensitiveIdentifier)
+        val tokens = extracted?.let(::extractSafeOwnerTokens).orEmpty()
+        val candidate = when {
+            tokens.isEmpty() -> null
+            tokens.size == 1 -> formatWord(tokens.first()).take(MAX_SINGLE_WORD_LENGTH)
+            else -> {
+                val primary = formatWord(tokens.first()).take(MAX_SINGLE_WORD_LENGTH)
+                val secondInitial = tokens[1].first().uppercaseChar()
+                "$primary $secondInitial."
+            }
+        }
+        return candidate?.takeUnless(::containsSensitiveIdentifier)
     }
+
+    private fun extractSafeOwnerTokens(source: String): List<String> = source
+        .replace(fileExtension, "")
+        .replace(idcesToken, " ")
+        .replace(labeledTaxId, " ")
+        .replace(dniPattern, " ")
+        .replace(niePattern, " ")
+        .replace(cifPattern, " ")
+        .replace(longDigitRun, " ")
+        .replace(idKeywordOnly, " ")
+        .trim()
+        .split(wordSplit)
+        .map { it.trim().trim('.') }
+        .filter { token -> token.isNotEmpty() && token.any(Char::isLetter) && token.none(Char::isDigit) }
 
     fun containsSensitiveIdentifier(text: String): Boolean =
         idcesToken.containsMatchIn(text) ||
@@ -225,13 +227,14 @@ object FirmaWidgetPrivacy {
                 values[key] = value
             }
         }
-        val cn = values["CN"]
-        if (!cn.isNullOrBlank()) return cn
         val givenAndSurname = listOfNotNull(values["GIVENNAME"], values["SURNAME"])
             .joinToString(" ")
             .trim()
-        if (givenAndSurname.isNotEmpty()) return givenAndSurname
-        return values["O"] ?: values["OU"]
+            .takeIf(String::isNotEmpty)
+        return values["CN"]?.takeIf(String::isNotBlank)
+            ?: givenAndSurname
+            ?: values["O"]
+            ?: values["OU"]
     }
 
     private fun formatWord(word: String): String {
@@ -271,94 +274,106 @@ object FirmaWidgetFormatter {
         )
     }
 
-    private fun statusBadge(status: WidgetCertStatus, locale: WidgetLocale): String = when (locale) {
-        WidgetLocale.ES -> when (status) {
-            WidgetCertStatus.ACTIVE -> "Activo"
-            WidgetCertStatus.RENEWAL_WINDOW -> "Renovar pronto"
-            WidgetCertStatus.EXPIRED -> "Caducado"
-            WidgetCertStatus.NO_CERTIFICATE -> "Sin certificado"
-        }
-        WidgetLocale.EN -> when (status) {
-            WidgetCertStatus.ACTIVE -> "Active"
-            WidgetCertStatus.RENEWAL_WINDOW -> "Renew soon"
-            WidgetCertStatus.EXPIRED -> "Expired"
-            WidgetCertStatus.NO_CERTIFICATE -> "No certificate"
-        }
-        WidgetLocale.RU -> when (status) {
-            WidgetCertStatus.ACTIVE -> "Активен"
-            WidgetCertStatus.RENEWAL_WINDOW -> "Скоро продление"
-            WidgetCertStatus.EXPIRED -> "Истёк"
-            WidgetCertStatus.NO_CERTIFICATE -> "Нет сертификата"
-        }
-    }
-
-    private fun statusDetail(status: WidgetCertStatus, daysRemaining: Long?, locale: WidgetLocale): String {
-        val days = (daysRemaining ?: 0L).coerceAtLeast(0L)
-        return when (locale) {
-            WidgetLocale.ES -> when (status) {
-                WidgetCertStatus.ACTIVE -> "Válido · ${formatDaysEs(days)}"
-                WidgetCertStatus.RENEWAL_WINDOW -> if (days == 0L) {
-                    "Caduca hoy · Renovar"
-                } else {
-                    "Caduca en ${formatDaysEs(days)} · Renovar"
-                }
-                WidgetCertStatus.EXPIRED -> "Certificado caducado"
-                WidgetCertStatus.NO_CERTIFICATE -> "Añade tu certificado .p12/.pfx"
-            }
-            WidgetLocale.EN -> when (status) {
-                WidgetCertStatus.ACTIVE -> "Valid · ${formatDaysEn(days)} left"
-                WidgetCertStatus.RENEWAL_WINDOW -> if (days == 0L) {
-                    "Expires today · Renew"
-                } else {
-                    "Expires in ${formatDaysEn(days)} · Renew"
-                }
-                WidgetCertStatus.EXPIRED -> "Certificate expired"
-                WidgetCertStatus.NO_CERTIFICATE -> "Add your .p12/.pfx certificate"
-            }
-            WidgetLocale.RU -> when (status) {
-                WidgetCertStatus.ACTIVE -> "Действителен · ещё ${formatDaysRu(days)}"
-                WidgetCertStatus.RENEWAL_WINDOW -> if (days == 0L) {
-                    "Истекает сегодня · Продлите"
-                } else {
-                    "Истекает через ${formatDaysRu(days)} · Продлите"
-                }
-                WidgetCertStatus.EXPIRED -> "Сертификат истёк"
-                WidgetCertStatus.NO_CERTIFICATE -> "Добавьте сертификат .p12/.pfx"
-            }
-        }
-    }
-
-    private fun defaultOwnerLine(status: WidgetCertStatus, locale: WidgetLocale): String = when (locale) {
-        WidgetLocale.ES -> if (status == WidgetCertStatus.NO_CERTIFICATE) {
-            "Sin certificado activo"
-        } else {
-            "Certificado digital"
-        }
-        WidgetLocale.EN -> if (status == WidgetCertStatus.NO_CERTIFICATE) {
-            "No active certificate"
-        } else {
-            "Digital certificate"
-        }
-        WidgetLocale.RU -> if (status == WidgetCertStatus.NO_CERTIFICATE) {
-            "Сертификат не выбран"
-        } else {
-            "Цифровой сертификат"
-        }
-    }
-
-    private fun formatDaysEs(days: Long): String = if (days == 1L) "1 día" else "$days días"
-
-    private fun formatDaysEn(days: Long): String = if (days == 1L) "1 day" else "$days days"
+    private const val RU_MOD_HUNDRED = 100L
+    private const val RU_MOD_TEN = 10L
+    private const val RU_TEEN_START = 11L
+    private const val RU_TEEN_END = 14L
+    private const val RU_FEW_END = 4L
 
     internal fun formatDaysRu(days: Long): String {
-        val mod100 = days % 100L
-        val mod10 = days % 10L
+        val mod100 = days % RU_MOD_HUNDRED
+        val mod10 = days % RU_MOD_TEN
         val unit = when {
-            mod100 in 11L..14L -> "дней"
+            mod100 in RU_TEEN_START..RU_TEEN_END -> "дней"
             mod10 == 1L -> "день"
-            mod10 in 2L..4L -> "дня"
+            mod10 in 2L..RU_FEW_END -> "дня"
             else -> "дней"
         }
         return "$days $unit"
+    }
+}
+
+private fun statusBadge(status: WidgetCertStatus, locale: WidgetLocale): String = when (locale) {
+    WidgetLocale.ES -> statusBadgeEs(status)
+    WidgetLocale.EN -> statusBadgeEn(status)
+    WidgetLocale.RU -> statusBadgeRu(status)
+}
+
+private fun statusBadgeEs(status: WidgetCertStatus): String = when (status) {
+    WidgetCertStatus.ACTIVE -> "Activo"
+    WidgetCertStatus.RENEWAL_WINDOW -> "Renovar pronto"
+    WidgetCertStatus.EXPIRED -> "Caducado"
+    WidgetCertStatus.NO_CERTIFICATE -> "Sin certificado"
+}
+
+private fun statusBadgeEn(status: WidgetCertStatus): String = when (status) {
+    WidgetCertStatus.ACTIVE -> "Active"
+    WidgetCertStatus.RENEWAL_WINDOW -> "Renew soon"
+    WidgetCertStatus.EXPIRED -> "Expired"
+    WidgetCertStatus.NO_CERTIFICATE -> "No certificate"
+}
+
+private fun statusBadgeRu(status: WidgetCertStatus): String = when (status) {
+    WidgetCertStatus.ACTIVE -> "Активен"
+    WidgetCertStatus.RENEWAL_WINDOW -> "Скоро продление"
+    WidgetCertStatus.EXPIRED -> "Истёк"
+    WidgetCertStatus.NO_CERTIFICATE -> "Нет сертификата"
+}
+
+private fun statusDetail(status: WidgetCertStatus, daysRemaining: Long?, locale: WidgetLocale): String {
+    val days = (daysRemaining ?: 0L).coerceAtLeast(0L)
+    return when (locale) {
+        WidgetLocale.ES -> statusDetailEs(status, days)
+        WidgetLocale.EN -> statusDetailEn(status, days)
+        WidgetLocale.RU -> statusDetailRu(status, days)
+    }
+}
+
+private fun statusDetailEs(status: WidgetCertStatus, days: Long): String {
+    val label = if (days == 1L) "1 día" else "$days días"
+    return when (status) {
+        WidgetCertStatus.ACTIVE -> "Válido · $label"
+        WidgetCertStatus.RENEWAL_WINDOW -> if (days == 0L) "Caduca hoy · Renovar" else "Caduca en $label · Renovar"
+        WidgetCertStatus.EXPIRED -> "Certificado caducado"
+        WidgetCertStatus.NO_CERTIFICATE -> "Añade tu certificado .p12/.pfx"
+    }
+}
+
+private fun statusDetailEn(status: WidgetCertStatus, days: Long): String {
+    val label = if (days == 1L) "1 day" else "$days days"
+    return when (status) {
+        WidgetCertStatus.ACTIVE -> "Valid · $label left"
+        WidgetCertStatus.RENEWAL_WINDOW -> if (days == 0L) "Expires today · Renew" else "Expires in $label · Renew"
+        WidgetCertStatus.EXPIRED -> "Certificate expired"
+        WidgetCertStatus.NO_CERTIFICATE -> "Add your .p12/.pfx certificate"
+    }
+}
+
+private fun statusDetailRu(status: WidgetCertStatus, days: Long): String = when (status) {
+    WidgetCertStatus.ACTIVE -> "Действителен · ещё ${FirmaWidgetFormatter.formatDaysRu(days)}"
+    WidgetCertStatus.RENEWAL_WINDOW -> if (days == 0L) {
+        "Истекает сегодня · Продлите"
+    } else {
+        "Истекает через ${FirmaWidgetFormatter.formatDaysRu(days)} · Продлите"
+    }
+    WidgetCertStatus.EXPIRED -> "Сертификат истёк"
+    WidgetCertStatus.NO_CERTIFICATE -> "Добавьте сертификат .p12/.pfx"
+}
+
+private fun defaultOwnerLine(status: WidgetCertStatus, locale: WidgetLocale): String = when (locale) {
+    WidgetLocale.ES -> if (status == WidgetCertStatus.NO_CERTIFICATE) {
+        "Sin certificado activo"
+    } else {
+        "Certificado digital"
+    }
+    WidgetLocale.EN -> if (status == WidgetCertStatus.NO_CERTIFICATE) {
+        "No active certificate"
+    } else {
+        "Digital certificate"
+    }
+    WidgetLocale.RU -> if (status == WidgetCertStatus.NO_CERTIFICATE) {
+        "Сертификат не выбран"
+    } else {
+        "Цифровой сертификат"
     }
 }

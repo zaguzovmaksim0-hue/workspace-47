@@ -331,69 +331,84 @@ private fun CryptoStampSealEmblem(
         contentAlignment = Alignment.Center,
     ) {
         if (showExpandingRing && inkRingProgress < 1f) {
-            Canvas(modifier = Modifier.size(84.dp)) {
-                val baseRadius = size.minDimension * INK_RING_BASE_RATIO
-                val maxRadius = size.minDimension * INK_RING_MAX_RATIO
-                val currentRadius = baseRadius + (maxRadius - baseRadius) * inkRingProgress
-                val ringAlpha = ((1f - inkRingProgress) * INK_RING_MAX_ALPHA).coerceIn(0f, 1f)
-                drawCircle(
-                    color = sealColor.copy(alpha = ringAlpha),
-                    radius = currentRadius,
-                    style = Stroke(width = INK_RING_STROKE_DP.dp.toPx()),
-                )
-            }
+            ExpandingInkRingCanvas(sealColor = sealColor, inkRingProgress = inkRingProgress)
         }
+        SealBadgeCanvas(sealColor = sealColor, scale = scale)
+    }
+}
 
-        Canvas(
-            modifier = Modifier
-                .size(56.dp)
-                .graphicsLayer {
-                    scaleX = scale
-                    scaleY = scale
-                },
-        ) {
-            val radius = size.minDimension / 2f
-            val center = Offset(size.width / 2f, size.height / 2f)
+@Composable
+private fun ExpandingInkRingCanvas(
+    sealColor: Color,
+    inkRingProgress: Float,
+) {
+    Canvas(modifier = Modifier.size(84.dp)) {
+        val baseRadius = size.minDimension * INK_RING_BASE_RATIO
+        val maxRadius = size.minDimension * INK_RING_MAX_RATIO
+        val currentRadius = baseRadius + (maxRadius - baseRadius) * inkRingProgress
+        val ringAlpha = ((1f - inkRingProgress) * INK_RING_MAX_ALPHA).coerceIn(0f, 1f)
+        drawCircle(
+            color = sealColor.copy(alpha = ringAlpha),
+            radius = currentRadius,
+            style = Stroke(width = INK_RING_STROKE_DP.dp.toPx()),
+        )
+    }
+}
 
-            drawCircle(
-                color = sealColor.copy(alpha = SEAL_CONTAINER_ALPHA),
-                radius = radius,
-                center = center,
-            )
-            drawCircle(
-                color = sealColor,
-                radius = radius - SEAL_RING_STROKE_DP.dp.toPx(),
-                center = center,
-                style = Stroke(width = SEAL_RING_STROKE_DP.dp.toPx()),
-            )
-            drawCircle(
-                color = sealColor.copy(alpha = INNER_RING_ALPHA),
-                radius = radius * INNER_RING_RATIO,
-                center = center,
-                style = Stroke(
-                    width = INNER_RING_STROKE_DP.dp.toPx(),
-                    pathEffect = PathEffect.dashPathEffect(
-                        floatArrayOf(OUTER_DASH_ON_PX, OUTER_DASH_OFF_PX),
-                        0f,
-                    ),
+@Composable
+private fun SealBadgeCanvas(
+    sealColor: Color,
+    scale: Float,
+) {
+    Canvas(
+        modifier = Modifier
+            .size(56.dp)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            },
+    ) {
+        val radius = size.minDimension / 2f
+        val center = Offset(size.width / 2f, size.height / 2f)
+
+        drawCircle(
+            color = sealColor.copy(alpha = SEAL_CONTAINER_ALPHA),
+            radius = radius,
+            center = center,
+        )
+        drawCircle(
+            color = sealColor,
+            radius = radius - SEAL_RING_STROKE_DP.dp.toPx(),
+            center = center,
+            style = Stroke(width = SEAL_RING_STROKE_DP.dp.toPx()),
+        )
+        drawCircle(
+            color = sealColor.copy(alpha = INNER_RING_ALPHA),
+            radius = radius * INNER_RING_RATIO,
+            center = center,
+            style = Stroke(
+                width = INNER_RING_STROKE_DP.dp.toPx(),
+                pathEffect = PathEffect.dashPathEffect(
+                    floatArrayOf(OUTER_DASH_ON_PX, OUTER_DASH_OFF_PX),
+                    0f,
                 ),
-            )
+            ),
+        )
 
-            val checkPath = Path().apply {
-                moveTo(size.width * CHECK_START_X, size.height * CHECK_START_Y)
-                lineTo(size.width * CHECK_MID_X, size.height * CHECK_MID_Y)
-                lineTo(size.width * CHECK_END_X, size.height * CHECK_END_Y)
-            }
-            drawPath(
-                path = checkPath,
-                color = sealColor,
-                style = Stroke(
-                    width = CHECKMARK_STROKE_DP.dp.toPx(),
-                    cap = StrokeCap.Round,
-                    join = StrokeJoin.Round,
-                ),
-            )
+        val checkPath = Path().apply {
+            moveTo(size.width * CHECK_START_X, size.height * CHECK_START_Y)
+            lineTo(size.width * CHECK_MID_X, size.height * CHECK_MID_Y)
+            lineTo(size.width * CHECK_END_X, size.height * CHECK_END_Y)
         }
+        drawPath(
+            path = checkPath,
+            color = sealColor,
+            style = Stroke(
+                width = CHECKMARK_STROKE_DP.dp.toPx(),
+                cap = StrokeCap.Round,
+                join = StrokeJoin.Round,
+            ),
+        )
     }
 }
 

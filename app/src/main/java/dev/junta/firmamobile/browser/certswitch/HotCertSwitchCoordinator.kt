@@ -132,29 +132,37 @@ class HotCertSwitchCoordinator(
                 ),
                 onResult = onResult,
             )
-            return
+        } else {
+            beginCertClear(normalizedUri, onResult)
         }
+    }
 
+    private fun beginCertClear(
+        normalizedUri: URI,
+        onResult: (HotCertSwitchEvent) -> Unit,
+    ) {
         mutableBusy.value = true
         val callbackHandled = AtomicBoolean(false)
 
-        try {
+        runCatching {
             certPreferenceClearer.clear {
-                if (!callbackHandled.compareAndSet(false, true)) return@clear
-                completeAfterCertClear(normalizedUri, onResult)
+                if (callbackHandled.compareAndSet(false, true)) {
+                    completeAfterCertClear(normalizedUri, onResult)
+                }
             }
-        } catch (error: Exception) {
-            if (!callbackHandled.compareAndSet(false, true)) return
-            releaseSingleFlight()
-            emitEvent(
-                event = HotCertSwitchEvent(
-                    result = HotCertSwitchResult.FAILED,
-                    host = normalizedUri.host,
-                    targetUrl = normalizedUri.toASCIIString(),
-                    cause = error,
-                ),
-                onResult = onResult,
-            )
+        }.onFailure { error ->
+            if (callbackHandled.compareAndSet(false, true)) {
+                releaseSingleFlight()
+                emitEvent(
+                    event = HotCertSwitchEvent(
+                        result = HotCertSwitchResult.FAILED,
+                        host = normalizedUri.host,
+                        targetUrl = normalizedUri.toASCIIString(),
+                        cause = error,
+                    ),
+                    onResult = onResult,
+                )
+            }
         }
     }
 
@@ -162,34 +170,28 @@ class HotCertSwitchCoordinator(
         normalizedUri: URI,
         onResult: (HotCertSwitchEvent) -> Unit,
     ) {
-        val event = try {
+        val event = runCatching {
             val clearResult = hostSiteDataCleaner.clearHostData(normalizedUri)
-            if (clearResult == SiteClearResult.FAILED) {
-                HotCertSwitchEvent(
-                    result = HotCertSwitchResult.FAILED,
-                    host = normalizedUri.host,
-                    targetUrl = normalizedUri.toASCIIString(),
-                    siteClearResult = clearResult,
-                )
+            val status = if (clearResult == SiteClearResult.FAILED) {
+                HotCertSwitchResult.FAILED
             } else {
-                HotCertSwitchEvent(
-                    result = HotCertSwitchResult.READY_FOR_RELOAD,
-                    host = normalizedUri.host,
-                    targetUrl = normalizedUri.toASCIIString(),
-                    siteClearResult = clearResult,
-                )
+                HotCertSwitchResult.READY_FOR_RELOAD
             }
-        } catch (error: Exception) {
+            HotCertSwitchEvent(
+                result = status,
+                host = normalizedUri.host,
+                targetUrl = normalizedUri.toASCIIString(),
+                siteClearResult = clearResult,
+            )
+        }.getOrElse { error ->
             HotCertSwitchEvent(
                 result = HotCertSwitchResult.FAILED,
                 host = normalizedUri.host,
                 targetUrl = normalizedUri.toASCIIString(),
                 cause = error,
             )
-        } finally {
-            releaseSingleFlight()
         }
-
+        releaseSingleFlight()
         emitEvent(event = event, onResult = onResult)
     }
 
@@ -214,35 +216,33 @@ class HotCertSwitchCoordinator(
         private const val MAX_PORT = 65535
 
         internal fun parseValidHttpsUri(rawUrl: String?): URI? {
-            val trimmed = rawUrl?.trim()?.takeIf(String::isNotEmpty) ?: return null
-            if (trimmed.any(Char::isISOControl)) return null
-            return runCatching {
-                val parsed = URI(trimmed)
-                if (parsed.isOpaque || parsed.userInfo != null) return null
-                val scheme = parsed.scheme?.lowercase(Locale.ROOT) ?: return null
-                if (scheme != HTTPS_SCHEME) return null
-                val rawHost = parsed.host?.takeIf(String::isNotBlank) ?: return null
-                val normalizedHost = rawHost.lowercase(Locale.ROOT)
-                val port = parsed.port
-                if (port != -1 && port !in MIN_PORT..MAX_PORT) return null
-                val expectedAuthority = if (port == -1) rawHost else "$rawHost:$port"
-                if (parsed.rawAuthority != expectedAuthority) return null
-                val rawPath = parsed.rawPath?.takeIf(String::isNotEmpty) ?: "/"
-                if (!rawPath.startsWith('/')) return null
+            val trimmed = rawUrl?.trim()?.takeIf { it.isNotEmpty() && it.none(Char::isISOControl) }
+                ?: return null
+            return runCatching { normalizeHttpsUri(URI(trimmed)) }.getOrNull()
+        }
 
+        private fun normalizeHttpsUri(parsed: URI): URI? {
+            val scheme = parsed.scheme?.lowercase(Locale.ROOT)
+            val rawHost = parsed.host?.takeIf(String::isNotBlank)
+            val port = parsed.port
+            val isValidStructure = !parsed.isOpaque &&
+                parsed.userInfo == null &&
+                scheme == HTTPS_SCHEME &&
+                rawHost != null &&
+                (port == -1 || port in MIN_PORT..MAX_PORT)
+            if (!isValidStructure) return null
+
+            val expectedAuthority = if (port == -1) rawHost else "$rawHost:$port"
+            val rawPath = parsed.rawPath?.takeIf(String::isNotEmpty) ?: "/"
+            val isValidAuthorityAndPath = parsed.rawAuthority == expectedAuthority && rawPath.startsWith('/')
+            return if (!isValidAuthorityAndPath) {
+                null
+            } else {
+                val normalizedHost = rawHost!!.lowercase(Locale.ROOT)
                 val authority = if (port == -1) normalizedHost else "$normalizedHost:$port"
-                val normalized = buildString {
-                    append(HTTPS_SCHEME)
-                    append("://")
-                    append(authority)
-                    append(rawPath)
-                    parsed.rawQuery?.let {
-                        append('?')
-                        append(it)
-                    }
-                }
-                URI(normalized)
-            }.getOrNull()
+                val querySuffix = parsed.rawQuery?.let { "?$it" }.orEmpty()
+                URI("$HTTPS_SCHEME://$authority$rawPath$querySuffix")
+            }
         }
     }
 }

@@ -9,8 +9,6 @@ import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
@@ -26,10 +24,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialogDefaults
-import androidx.compose.material3.Button
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -69,7 +64,6 @@ private const val SHEET_PADDING_DP = 16
 private const val OUTER_MARGIN_DP = 12
 private const val SECTION_SPACING_DP = 12
 private const val COMPACT_SPACING_DP = 4
-private const val CHIP_SPACING_DP = 8
 private const val HANDLE_TOUCH_SIZE_DP = 28
 private const val HANDLE_DOT_SIZE_DP = 12
 private const val STAMP_CORNER_RADIUS_DP = 4
@@ -102,6 +96,12 @@ internal data class PdfStampSheetLabels(
     val pageUnavailableText: String = "Vista previa de página",
 )
 
+internal data class PdfStampSheetCallbacks(
+    val onStateChange: (PdfStampPlacementState) -> Unit,
+    val onConfirm: (PdfStampPlacementState, PdfStampRect) -> Unit,
+    val onCancel: () -> Unit,
+)
+
 /**
  * Modal sheet / dialog for interactively positioning and resizing a visible PDF signature stamp
  * over a rendered PDF page preview.
@@ -110,13 +110,11 @@ internal data class PdfStampSheetLabels(
 internal fun PdfStampPlacementSheet(
     state: PdfStampPlacementState,
     pageBitmap: Bitmap?,
-    onStateChange: (PdfStampPlacementState) -> Unit,
-    onConfirm: (PdfStampPlacementState, PdfStampRect) -> Unit,
-    onCancel: () -> Unit,
+    callbacks: PdfStampSheetCallbacks,
     labels: PdfStampSheetLabels = PdfStampSheetLabels(),
 ) {
     Dialog(
-        onDismissRequest = onCancel,
+        onDismissRequest = callbacks.onCancel,
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
         Surface(
@@ -133,7 +131,11 @@ internal fun PdfStampPlacementSheet(
                 modifier = Modifier.padding(SHEET_PADDING_DP.dp),
                 verticalArrangement = Arrangement.spacedBy(SECTION_SPACING_DP.dp),
             ) {
-                StampSheetHeader(labels = labels, state = state, onStateChange = onStateChange)
+                StampSheetHeader(
+                    labels = labels,
+                    state = state,
+                    onStateChange = callbacks.onStateChange,
+                )
                 Column(
                     modifier = Modifier
                         .weight(1f, fill = false)
@@ -145,19 +147,19 @@ internal fun PdfStampPlacementSheet(
                         state = state,
                         pageBitmap = pageBitmap,
                         pageUnavailableText = labels.pageUnavailableText,
-                        onStateChange = onStateChange,
+                        onStateChange = callbacks.onStateChange,
                     )
                     StampPresetChips(
                         selectedPreset = state.preset,
                         labels = labels,
-                        onSelect = { preset -> onStateChange(state.selectPreset(preset)) },
+                        onSelect = { preset -> callbacks.onStateChange(state.selectPreset(preset)) },
                     )
                     StampCoordinateReadout(state = state)
                 }
-                StampSheetActions(
+                StampSheetActionsRow(
+                    state = state,
                     labels = labels,
-                    onCancel = onCancel,
-                    onConfirm = { onConfirm(state, state.toPdfRect()) },
+                    callbacks = callbacks,
                 )
             }
         }
@@ -455,75 +457,5 @@ private fun StampResizeHandle(
                 .background(MaterialTheme.colorScheme.surface)
                 .border(STAMP_BORDER_WIDTH_DP.dp, accent, CircleShape),
         )
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun StampPresetChips(
-    selectedPreset: PdfStampPreset,
-    labels: PdfStampSheetLabels,
-    onSelect: (PdfStampPreset) -> Unit,
-) {
-    val entries = listOf(
-        PdfStampPreset.BOTTOM_RIGHT to labels.bottomRightPreset,
-        PdfStampPreset.BOTTOM_LEFT to labels.bottomLeftPreset,
-        PdfStampPreset.TOP_RIGHT to labels.topRightPreset,
-        PdfStampPreset.CUSTOM to labels.customPreset,
-    )
-    FlowRow(
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("pdf-stamp-presets"),
-        horizontalArrangement = Arrangement.spacedBy(CHIP_SPACING_DP.dp),
-        verticalArrangement = Arrangement.spacedBy(COMPACT_SPACING_DP.dp),
-    ) {
-        entries.forEach { (preset, label) ->
-            FilterChip(
-                selected = selectedPreset == preset,
-                onClick = { onSelect(preset) },
-                label = { Text(label) },
-                modifier = Modifier.testTag("pdf-stamp-preset-${preset.name.lowercase()}"),
-            )
-        }
-    }
-}
-
-@Composable
-private fun StampCoordinateReadout(state: PdfStampPlacementState) {
-    val pdf = state.toPdfRect()
-    Text(
-        text = "p. ${state.oneBasedPageNumber} · " +
-            "(${pdf.llx.roundToInt()}, ${pdf.lly.roundToInt()}) – " +
-            "(${pdf.urx.roundToInt()}, ${pdf.ury.roundToInt()}) pt",
-        style = MaterialTheme.typography.bodySmall,
-        fontFamily = FirmaMono,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.testTag("pdf-stamp-coordinates"),
-    )
-}
-
-@Composable
-private fun StampSheetActions(
-    labels: PdfStampSheetLabels,
-    onCancel: () -> Unit,
-    onConfirm: () -> Unit,
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(CHIP_SPACING_DP.dp, Alignment.End),
-    ) {
-        OutlinedButton(
-            onClick = onCancel,
-            modifier = Modifier.testTag("pdf-stamp-cancel"),
-        ) {
-            Text(labels.cancelAction)
-        }
-        Button(
-            onClick = onConfirm,
-            modifier = Modifier.testTag("pdf-stamp-confirm"),
-        ) {
-            Text(labels.confirmAction)
-        }
     }
 }

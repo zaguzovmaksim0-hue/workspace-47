@@ -211,10 +211,7 @@ internal object PdfStampCoordinateMapper {
         heightPx = normalized.height * screenSize.heightPx,
     )
 
-    /**
-     * Clamps [pdfRect] to enforce minimum/maximum stamp dimensions and strict page margins.
-     * Never returns inverted bounds even on pages smaller than default margins or minimums.
-     */
+    /** Clamps a normalized rect using the page's PDF point constraints. */
     fun clampPdfRect(
         pdfRect: PdfStampRect,
         pageSize: PdfPageSize,
@@ -229,16 +226,6 @@ internal object PdfStampCoordinateMapper {
         val lly = finiteOrZero(pdfRect.lly).coerceIn(bounds.minY, maxLly)
         return PdfStampRect(llx = llx, lly = lly, urx = llx + width, ury = lly + height)
     }
-
-    /** Clamps a normalized rect using the page's PDF point constraints. */
-    fun clampNormalizedRect(
-        normalized: NormalizedStampRect,
-        pageSize: PdfPageSize,
-        constraints: PdfStampConstraints = PdfStampConstraints.Default,
-    ): NormalizedStampRect = pdfToNormalized(
-        pdfRect = normalizedToPdf(normalized, pageSize, constraints),
-        pageSize = pageSize,
-    )
 
     /** Snaps origin and dimensions of [pdfRect] to multiples of [gridStepPt], then re-clamps inside margins. */
     fun snapToGrid(
@@ -304,66 +291,6 @@ internal object PdfStampCoordinateMapper {
         return clampPdfRect(raw, pageSize, constraints)
     }
 
-    /** Computes a clamped normalized rect for the requested [preset]. */
-    fun presetNormalizedRect(
-        preset: PdfStampPreset,
-        pageSize: PdfPageSize,
-        constraints: PdfStampConstraints = PdfStampConstraints.Default,
-        currentNormalized: NormalizedStampRect? = null,
-    ): NormalizedStampRect {
-        val currentPdf = currentNormalized?.let { normalizedToPdf(it, pageSize, constraints) }
-        return pdfToNormalized(
-            pdfRect = presetPdfRect(preset, pageSize, constraints, currentPdf),
-            pageSize = pageSize,
-        )
-    }
-
-    /**
-     * Resizes [normalized] by dragging [corner] by `(deltaX, deltaY)` in normalized page coordinates,
-     * keeping the opposite corner anchored while enforcing minimum/maximum dimensions and margins.
-     */
-    fun resizeNormalizedByCorner(
-        normalized: NormalizedStampRect,
-        corner: StampResizeCorner,
-        deltaX: Float,
-        deltaY: Float,
-        pageSize: PdfPageSize,
-        constraints: PdfStampConstraints = PdfStampConstraints.Default,
-    ): NormalizedStampRect {
-        val clamped = clampNormalizedRect(normalized, pageSize, constraints)
-        val bounds = effectiveBounds(pageSize, constraints)
-        val horizontal = resizeAxis(
-            start = clamped.left,
-            end = clamped.right,
-            delta = finiteOrZero(deltaX),
-            movesStart = corner == StampResizeCorner.TOP_LEFT || corner == StampResizeCorner.BOTTOM_LEFT,
-            limits = AxisLimits(
-                minPos = bounds.minX / pageSize.widthPt,
-                maxPos = bounds.maxX / pageSize.widthPt,
-                minSize = bounds.minWidthPt / pageSize.widthPt,
-                maxSize = bounds.maxWidthPt / pageSize.widthPt,
-            ),
-        )
-        val vertical = resizeAxis(
-            start = clamped.top,
-            end = clamped.bottom,
-            delta = finiteOrZero(deltaY),
-            movesStart = corner == StampResizeCorner.TOP_LEFT || corner == StampResizeCorner.TOP_RIGHT,
-            limits = AxisLimits(
-                minPos = bounds.minY / pageSize.heightPt,
-                maxPos = 1f - (bounds.minY / pageSize.heightPt),
-                minSize = bounds.minHeightPt / pageSize.heightPt,
-                maxSize = bounds.maxHeightPt / pageSize.heightPt,
-            ),
-        )
-        return NormalizedStampRect(
-            left = horizontal.first,
-            top = vertical.first,
-            width = horizontal.second - horizontal.first,
-            height = vertical.second - vertical.first,
-        )
-    }
-
     /**
      * Converts [pdfRect] into an integer [NativePadesVisiblePlacement] guaranteed to satisfy
      * AutoFirma/PAdES coordinate, size, and aspect-ratio invariants (`width in 100..480`,
@@ -398,63 +325,132 @@ internal object PdfStampCoordinateMapper {
             upperRightY = lly + adjustedHeight,
         )
     }
+}
 
-    private fun resizeAxis(
-        start: Float,
-        end: Float,
-        delta: Float,
-        movesStart: Boolean,
-        limits: AxisLimits,
-    ): Pair<Float, Float> = if (movesStart) {
-        val minStart = maxOf(limits.minPos, end - limits.maxSize)
-        val maxStart = (end - limits.minSize).coerceAtLeast(minStart)
-        (start + delta).coerceIn(minStart, maxStart) to end
-    } else {
-        val maxEnd = minOf(limits.maxPos, start + limits.maxSize)
-        val minEnd = (start + limits.minSize).coerceAtMost(maxEnd)
-        start to (end + delta).coerceIn(minEnd, maxEnd)
+internal data class StampResizeDelta(val deltaX: Float, val deltaY: Float)
+
+internal fun clampNormalizedStampRect(
+    normalized: NormalizedStampRect,
+    pageSize: PdfPageSize,
+    constraints: PdfStampConstraints = PdfStampConstraints.Default,
+): NormalizedStampRect = PdfStampCoordinateMapper.pdfToNormalized(
+    pdfRect = PdfStampCoordinateMapper.normalizedToPdf(normalized, pageSize, constraints),
+    pageSize = pageSize,
+)
+
+internal fun presetNormalizedStampRect(
+    preset: PdfStampPreset,
+    pageSize: PdfPageSize,
+    constraints: PdfStampConstraints = PdfStampConstraints.Default,
+    currentNormalized: NormalizedStampRect? = null,
+): NormalizedStampRect {
+    val currentPdf = currentNormalized?.let {
+        PdfStampCoordinateMapper.normalizedToPdf(it, pageSize, constraints)
     }
-
-    private fun effectiveBounds(pageSize: PdfPageSize, constraints: PdfStampConstraints): EffectivePageBounds {
-        val minWidth = constraints.minWidthPt.coerceAtMost(pageSize.widthPt)
-        val minHeight = constraints.minHeightPt.coerceAtMost(pageSize.heightPt)
-        val marginX = constraints.marginPt
-            .coerceAtMost(((pageSize.widthPt - minWidth) / HALF).coerceAtLeast(0f))
-        val marginY = constraints.marginPt
-            .coerceAtMost(((pageSize.heightPt - minHeight) / HALF).coerceAtLeast(0f))
-        val usableWidth = (pageSize.widthPt - marginX * HALF).coerceAtLeast(minWidth)
-        val usableHeight = (pageSize.heightPt - marginY * HALF).coerceAtLeast(minHeight)
-        val maxWidth = constraints.maxWidthPt.coerceAtMost(usableWidth).coerceAtLeast(minWidth)
-        val maxHeight = constraints.maxHeightPt.coerceAtMost(usableHeight).coerceAtLeast(minHeight)
-        return EffectivePageBounds(
-            minX = marginX,
-            minY = marginY,
-            maxX = pageSize.widthPt - marginX,
-            maxY = pageSize.heightPt - marginY,
-            minWidthPt = minWidth,
-            minHeightPt = minHeight,
-            maxWidthPt = maxWidth,
-            maxHeightPt = maxHeight,
-        )
-    }
-
-    private fun finiteOrZero(value: Float): Float = if (value.isFinite()) value else 0f
-
-    private data class AxisLimits(
-        val minPos: Float,
-        val maxPos: Float,
-        val minSize: Float,
-        val maxSize: Float,
-    )
-
-    private data class EffectivePageBounds(
-        val minX: Float,
-        val minY: Float,
-        val maxX: Float,
-        val maxY: Float,
-        val minWidthPt: Float,
-        val minHeightPt: Float,
-        val maxWidthPt: Float,
-        val maxHeightPt: Float,
+    return PdfStampCoordinateMapper.pdfToNormalized(
+        pdfRect = PdfStampCoordinateMapper.presetPdfRect(preset, pageSize, constraints, currentPdf),
+        pageSize = pageSize,
     )
 }
+
+internal fun resizeNormalizedStampByCorner(
+    normalized: NormalizedStampRect,
+    corner: StampResizeCorner,
+    delta: StampResizeDelta,
+    pageSize: PdfPageSize,
+    constraints: PdfStampConstraints = PdfStampConstraints.Default,
+): NormalizedStampRect {
+    val clamped = clampNormalizedStampRect(normalized, pageSize, constraints)
+    val bounds = effectiveBounds(pageSize, constraints)
+    val horizontal = resizeAxis(
+        start = clamped.left,
+        end = clamped.right,
+        delta = finiteOrZero(delta.deltaX),
+        movesStart = corner == StampResizeCorner.TOP_LEFT || corner == StampResizeCorner.BOTTOM_LEFT,
+        limits = AxisLimits(
+            minPos = bounds.minX / pageSize.widthPt,
+            maxPos = bounds.maxX / pageSize.widthPt,
+            minSize = bounds.minWidthPt / pageSize.widthPt,
+            maxSize = bounds.maxWidthPt / pageSize.widthPt,
+        ),
+    )
+    val vertical = resizeAxis(
+        start = clamped.top,
+        end = clamped.bottom,
+        delta = finiteOrZero(delta.deltaY),
+        movesStart = corner == StampResizeCorner.TOP_LEFT || corner == StampResizeCorner.TOP_RIGHT,
+        limits = AxisLimits(
+            minPos = bounds.minY / pageSize.heightPt,
+            maxPos = 1f - (bounds.minY / pageSize.heightPt),
+            minSize = bounds.minHeightPt / pageSize.heightPt,
+            maxSize = bounds.maxHeightPt / pageSize.heightPt,
+        ),
+    )
+    return NormalizedStampRect(
+        left = horizontal.first,
+        top = vertical.first,
+        width = horizontal.second - horizontal.first,
+        height = vertical.second - vertical.first,
+    )
+}
+
+private const val HALF_DIVISOR = 2f
+
+private fun resizeAxis(
+    start: Float,
+    end: Float,
+    delta: Float,
+    movesStart: Boolean,
+    limits: AxisLimits,
+): Pair<Float, Float> = if (movesStart) {
+    val minStart = maxOf(limits.minPos, end - limits.maxSize)
+    val maxStart = (end - limits.minSize).coerceAtLeast(minStart)
+    (start + delta).coerceIn(minStart, maxStart) to end
+} else {
+    val maxEnd = minOf(limits.maxPos, start + limits.maxSize)
+    val minEnd = (start + limits.minSize).coerceAtMost(maxEnd)
+    start to (end + delta).coerceIn(minEnd, maxEnd)
+}
+
+private fun effectiveBounds(pageSize: PdfPageSize, constraints: PdfStampConstraints): EffectivePageBounds {
+    val minWidth = constraints.minWidthPt.coerceAtMost(pageSize.widthPt)
+    val minHeight = constraints.minHeightPt.coerceAtMost(pageSize.heightPt)
+    val marginX = constraints.marginPt
+        .coerceAtMost(((pageSize.widthPt - minWidth) / HALF_DIVISOR).coerceAtLeast(0f))
+    val marginY = constraints.marginPt
+        .coerceAtMost(((pageSize.heightPt - minHeight) / HALF_DIVISOR).coerceAtLeast(0f))
+    val usableWidth = (pageSize.widthPt - marginX * HALF_DIVISOR).coerceAtLeast(minWidth)
+    val usableHeight = (pageSize.heightPt - marginY * HALF_DIVISOR).coerceAtLeast(minHeight)
+    val maxWidth = constraints.maxWidthPt.coerceAtMost(usableWidth).coerceAtLeast(minWidth)
+    val maxHeight = constraints.maxHeightPt.coerceAtMost(usableHeight).coerceAtLeast(minHeight)
+    return EffectivePageBounds(
+        minX = marginX,
+        minY = marginY,
+        maxX = pageSize.widthPt - marginX,
+        maxY = pageSize.heightPt - marginY,
+        minWidthPt = minWidth,
+        minHeightPt = minHeight,
+        maxWidthPt = maxWidth,
+        maxHeightPt = maxHeight,
+    )
+}
+
+private fun finiteOrZero(value: Float): Float = if (value.isFinite()) value else 0f
+
+private data class AxisLimits(
+    val minPos: Float,
+    val maxPos: Float,
+    val minSize: Float,
+    val maxSize: Float,
+)
+
+private data class EffectivePageBounds(
+    val minX: Float,
+    val minY: Float,
+    val maxX: Float,
+    val maxY: Float,
+    val minWidthPt: Float,
+    val minHeightPt: Float,
+    val maxWidthPt: Float,
+    val maxHeightPt: Float,
+)
