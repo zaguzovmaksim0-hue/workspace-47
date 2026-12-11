@@ -16,6 +16,8 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.MutableCreationExtras
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
+import dev.junta.firmamobile.browser.ClientCertPreferenceClearer
+import dev.junta.firmamobile.browser.ClientCertPreferenceCoordinator
 import dev.junta.firmamobile.catalog.PreferencesCatalogPreferencesStore
 import dev.junta.firmamobile.signing.share.ShareSignAdmission
 import dev.junta.firmamobile.signing.share.ShareSignAdmissionRegistry
@@ -76,6 +78,9 @@ class Wave1MainActivityRoutingTest {
         val storeScope = CoroutineScope(catalogStoreJob + Dispatchers.IO)
         val dataStore = PreferenceDataStoreFactory.create(scope = storeScope) { catalogStoreFile }
         app.catalogPreferencesStoreForTest = PreferencesCatalogPreferencesStore(dataStore)
+        app.clientCertPreferenceCoordinator = ClientCertPreferenceCoordinator(
+            clearer = ClientCertPreferenceClearer { onCleared -> onCleared() },
+        )
     }
 
     @After
@@ -90,7 +95,7 @@ class Wave1MainActivityRoutingTest {
         }
     }
 
-    @Test
+    @Test(timeout = 45_000)
     fun resolveWave1WidgetActionMapsOnlyKnownWidgetActions() {
         assertEquals(
             Wave1WidgetAction.OPEN_CATALOG,
@@ -105,7 +110,7 @@ class Wave1MainActivityRoutingTest {
         assertNull(resolveWave1WidgetAction(null))
     }
 
-    @Test
+    @Test(timeout = 45_000)
     fun drainShareSignRequestHandlesEmptyStaleBusyUnavailableAndFresh() {
         var now = 1_000L
         val admission = ShareSignAdmission(
@@ -141,7 +146,7 @@ class Wave1MainActivityRoutingTest {
         assertFalse(admission.hasPending())
     }
 
-    @Test
+    @Test(timeout = 45_000)
     fun coldStartWidgetOpenCatalogNavigatesDirectlyToCatalog() {
         val intent = Intent(app, MainActivity::class.java).setAction(FirmaStatusWidgetProvider.ACTION_OPEN_CATALOG)
         scenario = ActivityScenario.launch(intent)
@@ -155,7 +160,7 @@ class Wave1MainActivityRoutingTest {
         }
     }
 
-    @Test
+    @Test(timeout = 45_000)
     fun warmWidgetActionsRouteBetweenCatalogAndLocalPdfSigningSafely() {
         launch()
         scenario.onActivity { activity ->
@@ -186,7 +191,7 @@ class Wave1MainActivityRoutingTest {
         }
     }
 
-    @Test
+    @Test(timeout = 45_000)
     fun coldStartShareSignAdmitsOnceShowsReviewDialogAndClearsOnCancel() {
         assertEquals(ShareSignAdmissionResult.Admitted, ShareSignAdmissionRegistry.current.admit(sampleShareRequest()))
         launch()
@@ -205,7 +210,7 @@ class Wave1MainActivityRoutingTest {
         assertFalse(ShareSignAdmissionRegistry.current.hasPending())
     }
 
-    @Test
+    @Test(timeout = 45_000)
     fun warmShareSignDeliveryOpensReviewAndRejectsSecondWhileBusy() {
         launch()
         assertEquals(ShareSignAdmissionResult.Admitted, ShareSignAdmissionRegistry.current.admit(sampleShareRequest()))
@@ -231,7 +236,7 @@ class Wave1MainActivityRoutingTest {
         assertEquals(1, rule.onAllNodesWithTag("share-sign-review-dialog").fetchSemanticsNodes().size)
     }
 
-    @Test
+    @Test(timeout = 45_000)
     fun staleShareSignRequestOnlyReportsExpiry() {
         assertEquals(ShareSignAdmissionResult.Admitted, ShareSignAdmissionRegistry.current.admit(sampleShareRequest()))
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(31))
@@ -242,7 +247,7 @@ class Wave1MainActivityRoutingTest {
         rule.onNodeWithTag("share-sign-review-dialog").assertDoesNotExist()
     }
 
-    @Test
+    @Test(timeout = 45_000)
     fun unifiedLocalSigningLeaseBlocksCompetingRoutesAndWidgetNavigation() {
         val entryState = Wave1EntryState()
         val navigation = AppNavigationState()
@@ -278,7 +283,7 @@ class Wave1MainActivityRoutingTest {
         entryState.releaseLease("widget-sign-pdf")
     }
 
-    @Test
+    @Test(timeout = 45_000)
     fun certificateViewModelFactoryBindsApplicationContextAndSafelyTriggersWidgetUpdate() {
         val extras = MutableCreationExtras().apply {
             set(ViewModelProvider.AndroidViewModelFactory.APPLICATION_KEY, app)
