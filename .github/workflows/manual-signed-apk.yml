@@ -1,0 +1,78 @@
+name: Manual Signed APK
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: manual-signed-apk
+  cancel-in-progress: false
+
+jobs:
+  build-signed-apk:
+    name: Build and sign manual APK
+    if: github.ref == 'refs/heads/main'
+    environment: daily-signing
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Checkout exact trusted main commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Set up Java
+        uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+        with:
+          packages: platform-tools
+          log-accepted-android-sdk-licenses: false
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        with:
+          cache-disabled: true
+      - name: Install Android API 37 compile platform and API 36 build-tools
+        run: |
+          set -euo pipefail
+          set +o pipefail
+          yes | sdkmanager --licenses >/dev/null
+          set -o pipefail
+          sdkmanager "platforms;android-37.0" "build-tools;36.0.0"
+      - name: Build verified optimized APK without distribution secrets
+        run: ./gradlew verifyResolvedCoreVersion verifyPortableAapt2Configuration :app:verifyRuntimeDependencyLocks assembleOptimized --no-daemon
+      - name: Sign with persistent signing key
+        env:
+          JFM_DAILY_KEYSTORE_BASE64: ${{ secrets.JFM_DAILY_KEYSTORE_BASE64 }}
+          JFM_DAILY_STORE_PASSWORD: ${{ secrets.JFM_DAILY_STORE_PASSWORD }}
+          JFM_DAILY_KEY_ALIAS: ${{ secrets.JFM_DAILY_KEY_ALIAS }}
+          JFM_DAILY_KEY_PASSWORD: ${{ secrets.JFM_DAILY_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          umask 077
+          export JFM_DAILY_STORE_FILE="$RUNNER_TEMP/firmamobile-manual.p12"
+          trap 'rm -f "$JFM_DAILY_STORE_FILE"' EXIT
+          : "${JFM_DAILY_KEYSTORE_BASE64:?Missing persistent signing keystore}"
+          printf '%s' "$JFM_DAILY_KEYSTORE_BASE64" | base64 --decode > "$JFM_DAILY_STORE_FILE"
+          unset JFM_DAILY_KEYSTORE_BASE64
+          version_name=$(awk -F= '$1 == "versionName" { print $2 }' version.properties | tr -d '\r')
+          : "${version_name:?Missing versionName in version.properties}"
+          apk_name="firma-mobile-${version_name}.apk"
+          bash scripts/ci/sign-daily-apk.sh app/build/outputs/apk/optimized/app-optimized.apk "dist/manual/${apk_name}"
+          cp -f dist/manual/SHA256SUMS dist/manual/SHA256SUMS.txt
+          printf '%s\n' "$GITHUB_SHA" > dist/manual/COMMIT.txt
+      - name: Remove temporary keystore
+        if: always()
+        run: rm -f "$RUNNER_TEMP/firmamobile-manual.p12"
+      - name: Upload signed APK artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: firma-mobile-manual-signed-apk
+          path: dist/manual/
+          if-no-files-found: error
+          retention-days: 14
