@@ -408,20 +408,63 @@ private class Wave29NotificationSystem(
 
     fun denyPrompt() {
         tapWhenReady("permission controller deny button") { root ->
-            val owner = root.packageName.toString()
+            val owner = root.packageName?.toString().orEmpty()
             if (owner.endsWith(".permissioncontroller")) {
                 // The Google controller uses the AOSP resource namespace, not its runtime package.
-                listOf("com.android.permissioncontroller", owner).distinct()
-                    .flatMap { root.findAccessibilityNodeInfosByViewId("$it:id/permission_deny_button") }
-                    .filter { it.isReadyToTap() }
-                    .distinct()
-                    .singleOrNull()
+                val packages = listOf("com.android.permissioncontroller", owner).distinct()
+                val ordinary = findClickableById(root, packages, "permission_deny_button")
+                val candidates = ordinary.ifEmpty {
+                    findClickableById(root, packages, "permission_deny_and_dont_ask_again_button")
+                }
+                val candidate = candidates.singleOrNull()
+                when {
+                    candidate?.isReadyToTap() == true -> candidate
+                    candidate != null -> {
+                        scrollNodeIntoView(candidate)
+                        null
+                    }
+                    candidates.isEmpty() -> {
+                        findScrollable(root)?.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
+                        null
+                    }
+                    else -> null
+                }
             } else null
         }
         waitFor("permission denial and app foreground") {
             !permission.granted() && automation.rootInActiveWindow?.packageName?.toString() == packageName
         }
         assertTrue("The actual deny action must set USER_SET", "USER_SET" in permission.snapshot().flags)
+    }
+
+    private fun findClickableById(
+        root: AccessibilityNodeInfo,
+        packages: List<String>,
+        id: String,
+    ): List<AccessibilityNodeInfo> = packages
+        .flatMap { root.findAccessibilityNodeInfosByViewId("$it:id/$id") }
+        .filter { it.isEnabled && it.isClickable }
+        .distinct()
+
+    private fun scrollNodeIntoView(node: AccessibilityNodeInfo) {
+        if (node.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SHOW_ON_SCREEN.id)) return
+        var ancestor = node.parent
+        while (ancestor != null) {
+            if (ancestor.isScrollable) {
+                ancestor.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
+                return
+            }
+            ancestor = ancestor.parent
+        }
+    }
+
+    private fun findScrollable(root: AccessibilityNodeInfo): AccessibilityNodeInfo? {
+        if (root.isScrollable) return root
+        for (index in 0 until root.childCount) {
+            val child = root.getChild(index) ?: continue
+            findScrollable(child)?.let { return it }
+        }
+        return null
     }
 
     fun grantInSettings() {

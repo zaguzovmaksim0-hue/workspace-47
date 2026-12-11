@@ -6,6 +6,7 @@ import android.net.http.SslError
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.WindowInsets
 import android.webkit.ClientCertRequest
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.SslErrorHandler
@@ -27,6 +28,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextReplacement
@@ -200,6 +202,15 @@ class Wave27DesktopPortalOfflineE2eInstrumentedTest {
         val url = expected.entryUrl.toASCIIString()
         show("catalog-filter-ALL").performScrollTo().performClick()
         show("public-web-address").performTextReplacement(query)
+        rule.onNodeWithTag("public-web-address").performImeAction()
+        rule.waitForIdle()
+        rule.waitUntil(TIMEOUT) {
+            var imeHidden = false
+            scenario.onActivity { activity ->
+                imeHidden = activity.window.decorView.rootWindowInsets?.isVisible(WindowInsets.Type.ime()) == false
+            }
+            imeHidden
+        }
         show("catalog-open-$id").assertIsDisplayed().performClick()
         var found: WebView? = null
         rule.waitUntil(TIMEOUT) {
@@ -294,7 +305,10 @@ class Wave27DesktopPortalOfflineE2eInstrumentedTest {
 
     private fun show(tag: String): androidx.compose.ui.test.SemanticsNodeInteraction {
         val list = rule.onNodeWithTag("catalog-list")
-        rule.waitUntil(TIMEOUT) { runCatching { list.performScrollToNode(hasTestTag(tag)) }.isSuccess }
+        rule.waitUntil(TIMEOUT) {
+            runCatching { list.performScrollToNode(hasTestTag(tag)) }.isSuccess && exists(tag)
+        }
+        rule.waitForIdle()
         return rule.onNodeWithTag(tag)
     }
 

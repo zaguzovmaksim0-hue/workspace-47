@@ -6,6 +6,7 @@ import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowInsets
+import android.view.inputmethod.InputMethodManager
 import android.view.inspector.WindowInspector
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -221,7 +222,16 @@ class Wave30HttpAuthRetryOfflineE2eInstrumentedTest {
         val dialog = WindowInspector.getGlobalWindowViews().singleOrNull {
             it !== activity.window.decorView && it.isShown && it.hasWindowFocus()
         } ?: return false
-        if (dialog.rootWindowInsets?.isVisible(WindowInsets.Type.ime()) != false) return false
+        val imeVisible = dialog.rootWindowInsets?.isVisible(WindowInsets.Type.ime())
+        if (imeVisible != false) {
+            if (imeVisible == true) {
+                dialog.findFocus()?.clearFocus()
+                dialog.windowInsetsController?.hide(WindowInsets.Type.ime())
+                activity.getSystemService(InputMethodManager::class.java)
+                    ?.hideSoftInputFromWindow(dialog.windowToken, 0)
+            }
+            return false
+        }
         val matches = ArrayList<View>()
         dialog.findViewsWithText(matches, label, View.FIND_VIEWS_WITH_TEXT)
         val button = matches.singleOrNull { it is Button && it.text?.toString() == label } ?: return false

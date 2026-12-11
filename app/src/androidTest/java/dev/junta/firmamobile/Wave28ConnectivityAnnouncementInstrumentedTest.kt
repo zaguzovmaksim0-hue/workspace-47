@@ -2,6 +2,8 @@ package dev.junta.firmamobile
 
 import android.content.res.Resources
 import android.os.ParcelFileDescriptor
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -18,6 +20,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
@@ -26,7 +29,9 @@ import dev.junta.firmamobile.network.ConnectivityDiagnosticTarget
 import dev.junta.firmamobile.network.ConnectivityPhase
 import dev.junta.firmamobile.network.ConnectivityPhaseReport
 import dev.junta.firmamobile.ui.BrowserConnectivityDiagnosticsSheet
+import dev.junta.firmamobile.ui.theme.JuntaFirmaTheme
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.math.abs
 import kotlin.random.Random
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.channels.Channel
@@ -87,15 +92,14 @@ class Wave28ConnectivityAnnouncementInstrumentedTest {
 
     @Test
     fun tlsFailureRetryReachableAndCloseCancelAtRealFontScales() {
-        val context = instrumentation.targetContext
         val original = shell("settings get system font_scale").trim()
-        val originalScale = context.resources.configuration.fontScale
+        val originalScale = original.toFloatOrNull() ?: 1f
         check(original == "null" || original.toFloatOrNull()?.isFinite() == true)
         try {
             for (scale in listOf(1f, 2f)) {
                 shell("settings put system font_scale $scale")
                 assertEquals(scale, shell("settings get system font_scale").trim().toFloat(), 0f)
-                rule.waitUntil(15_000) { context.resources.configuration.fontScale == scale }
+                // On API 36 an inactive application context can retain an old fontScale until an Activity launches.
                 exerciseRetry(scale)
             }
         } finally {
@@ -103,7 +107,17 @@ class Wave28ConnectivityAnnouncementInstrumentedTest {
                 else "settings put system font_scale $original"
             shell(restore)
             assertEquals(original, shell("settings get system font_scale").trim())
-            rule.waitUntil(15_000) { context.resources.configuration.fontScale == originalScale }
+            ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
+                awaitActivityFontScale(scenario, originalScale)
+            }
+        }
+    }
+
+    private fun awaitActivityFontScale(scenario: ActivityScenario<ComponentActivity>, scale: Float) {
+        rule.waitUntil(FONT_SCALE_TIMEOUT) {
+            var ready = false
+            scenario.onActivity { ready = abs(it.resources.configuration.fontScale - scale) < FONT_SCALE_EPSILON }
+            ready
         }
     }
 
@@ -113,16 +127,24 @@ class Wave28ConnectivityAnnouncementInstrumentedTest {
         val pending = scriptFor(4, 91)
         val scripts = ArrayDeque(listOf(failure, success, pending))
         val open = mutableStateOf(true)
-        withWave14Content({
-            if (open.value) {
-                BrowserConnectivityDiagnosticsSheet(
-                    target,
-                    probe = { probeTarget, report -> scripts.removeFirst().run(probeTarget, report) },
-                    onClose = { open.value = false },
-                )
+        ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
+            awaitActivityFontScale(scenario, scale)
+            lateinit var activity: ComponentActivity
+            scenario.onActivity {
+                activity = it
+                assertEquals(scale, it.resources.configuration.fontScale, FONT_SCALE_EPSILON)
+                it.setContent {
+                    JuntaFirmaTheme {
+                        if (open.value) {
+                            BrowserConnectivityDiagnosticsSheet(
+                                target,
+                                probe = { probeTarget, report -> scripts.removeFirst().run(probeTarget, report) },
+                                onClose = { open.value = false },
+                            )
+                        }
+                    }
+                }
             }
-        }) { activity ->
-            assertEquals(scale, activity.resources.configuration.fontScale, 0f)
             val strings = activity.resources
             val tls = strings.getString(R.string.wave19_connectivity_phase_tls, "TLS")
             val retry = rule.onNodeWithText(strings.getString(R.string.connectivity_again))
@@ -264,5 +286,10 @@ class Wave28ConnectivityAnnouncementInstrumentedTest {
                 steps.cancel()
             }
         }
+    }
+
+    private companion object {
+        const val FONT_SCALE_TIMEOUT = 30_000L
+        const val FONT_SCALE_EPSILON = 0.01f
     }
 }

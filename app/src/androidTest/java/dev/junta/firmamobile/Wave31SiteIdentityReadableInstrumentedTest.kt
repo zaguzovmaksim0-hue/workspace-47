@@ -44,6 +44,7 @@ import dev.junta.firmamobile.ui.BROWSER_PROFILE_STATUS_TAG
 import dev.junta.firmamobile.ui.BROWSER_PROFILE_TITLE_TAG
 import dev.junta.firmamobile.ui.BrowserSiteInformationDialog
 import dev.junta.firmamobile.ui.theme.JuntaFirmaTheme
+import kotlin.math.abs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -65,7 +66,7 @@ class Wave31SiteIdentityReadableInstrumentedTest {
         val originalLocales = localeManager.applicationLocales
         val originalEffectiveLocales = context.resources.configuration.locales
         val originalScale = shell("settings get system font_scale").trim()
-        val originalConfigurationScale = context.resources.configuration.fontScale
+        val originalConfigurationScale = originalScale.toFloatOrNull() ?: 1f
         val originalSize = overrideValue("wm size", "Override size", Regex("[0-9]+x[0-9]+"))
         val originalDensity = overrideValue("wm density", "Override density", Regex("[0-9]+"))
         check(originalScale == "null" || originalScale.toFloatOrNull()?.isFinite() == true)
@@ -89,9 +90,6 @@ class Wave31SiteIdentityReadableInstrumentedTest {
                     val requested = LocaleList.forLanguageTags(language)
                     localeManager.applicationLocales = requested
                     assertEquals(requested, localeManager.applicationLocales)
-                    rule.waitUntil(timeoutMillis = TIMEOUT) {
-                        matchesConfiguration(context.resources.configuration, language, scale)
-                    }
                     exercise(scale, language)
                 }
             }
@@ -129,9 +127,16 @@ class Wave31SiteIdentityReadableInstrumentedTest {
                 }
             }
             restore {
-                rule.waitUntil(timeoutMillis = TIMEOUT) {
-                    val config = context.resources.configuration
-                    config.fontScale == originalConfigurationScale && config.locales == originalEffectiveLocales
+                ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
+                    rule.waitUntil(timeoutMillis = TIMEOUT) {
+                        var restored = false
+                        scenario.onActivity { activity ->
+                            val config = activity.resources.configuration
+                            restored = abs(config.fontScale - originalConfigurationScale) < FONT_SCALE_EPSILON &&
+                                config.locales == originalEffectiveLocales
+                        }
+                        restored
+                    }
                 }
             }
         }
@@ -139,7 +144,7 @@ class Wave31SiteIdentityReadableInstrumentedTest {
     }
 
     private fun matchesConfiguration(config: Configuration, language: String, scale: Float): Boolean =
-        config.locales[0].language == language && config.fontScale == scale &&
+        config.locales[0].language == language && abs(config.fontScale - scale) < FONT_SCALE_EPSILON &&
             config.screenWidthDp == 320 && config.densityDpi == 160
 
     private fun exercise(scale: Float, language: String) {
@@ -301,11 +306,12 @@ class Wave31SiteIdentityReadableInstrumentedTest {
         scale: Float,
         requireOverflow: Boolean = true,
     ) {
-        val range = scroll.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange]
-        val maximum = range.maxValue()
-        if (scale == 2f && requireOverflow) assertTrue("Expected scrollable content at 200%", maximum > 0f)
-        scroll.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, -maximum) }
-        rule.waitUntil(timeoutMillis = TIMEOUT) { range.value() <= 1f }
+        rule.waitForIdle()
+        fun scrollRange() = scroll.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange]
+        val initialMax = scrollRange().maxValue()
+        if (scale == 2f && requireOverflow) assertTrue("Expected scrollable content at 200%", initialMax > 0f)
+        scroll.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, -initialMax) }
+        rule.waitUntil(timeoutMillis = TIMEOUT) { scrollRange().value() <= 1f }
         val viewport = scroll.getUnclippedBoundsInRoot()
         assertTrue(viewport.width > 0.dp && viewport.height > 0.dp)
         for (node in nodes) {
@@ -313,22 +319,36 @@ class Wave31SiteIdentityReadableInstrumentedTest {
             assertTrue(bounds.top >= viewport.top - 1.dp)
             assertTrue(bounds.left >= viewport.left - 1.dp && bounds.right <= viewport.right + 1.dp)
         }
-        if (maximum > 0f) {
-            scroll.performSemanticsAction(SemanticsActions.ScrollBy) { assertTrue(it(0f, maximum)) }
-        }
-        rule.waitUntil(timeoutMillis = TIMEOUT) { range.value() >= maximum - 1f }
+        rule.waitForIdle()
+        scrollToBottom(scroll)
         for (node in nodes) {
             assertTrue(node.getUnclippedBoundsInRoot().bottom <= viewport.bottom + 1.dp)
             node.performScrollTo().assertIsDisplayed()
             rule.waitForIdle()
             // Return to the end before checking the next node.
-            val currentRange = scroll.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange]
-            val currentMax = currentRange.maxValue()
-            if (currentMax > 0f) {
-                scroll.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, currentMax) }
-                rule.waitUntil(timeoutMillis = TIMEOUT) { currentRange.value() >= currentRange.maxValue() - 1f }
+            scrollToBottom(scroll)
+        }
+    }
+
+    private fun scrollToBottom(scroll: SemanticsNodeInteraction) {
+        fun scrollRange() = scroll.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange]
+        repeat(MAX_SCROLL_ATTEMPTS) {
+            rule.waitForIdle()
+            val current = scrollRange()
+            val remaining = current.maxValue() - current.value()
+            if (remaining <= 1f) return
+            val target = current.value() + remaining
+            scroll.performSemanticsAction(SemanticsActions.ScrollBy) { assertTrue(it(0f, remaining)) }
+            rule.waitUntil(timeoutMillis = TIMEOUT) {
+                val latest = scrollRange()
+                latest.value() >= target - 1f || latest.value() >= latest.maxValue() - 1f
             }
         }
+        val finalRange = scrollRange()
+        assertTrue(
+            "Failed to reach scroll bottom: ${finalRange.value()} / ${finalRange.maxValue()}",
+            finalRange.value() >= finalRange.maxValue() - 1f,
+        )
     }
 
     private fun overrideValue(command: String, prefix: String, pattern: Regex): String? {
@@ -344,6 +364,8 @@ class Wave31SiteIdentityReadableInstrumentedTest {
 
     private companion object {
         const val TIMEOUT = 25_000L
+        const val FONT_SCALE_EPSILON = 0.01f
+        const val MAX_SCROLL_ATTEMPTS = 8
         const val NAME = "Sede electrónica de la Consejería de Presidencia, Administración Pública, " +
             "Interior y Diálogo Social de la Junta de Andalucía"
         val HOST = "a".repeat(63) + "." + "b".repeat(63) + ".sede.administracion.example.es"
