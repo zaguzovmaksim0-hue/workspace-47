@@ -92,14 +92,14 @@ class Wave30CertificateUnlockPersistenceTest {
         // Reboot increments BOOT_COUNT -> must wipe and return null.
         bootCount = 4
         val afterReboot = createCache(storage, keys, { CertificateUnlockBootTime(bootCount, 1_000_000L) })
-        assertNull(afterReboot.restore(reference, baseTime.plusMinutes(5)))
+        assertNull(afterReboot.restore(reference, baseTime.plus(Duration.ofMinutes(5))))
         assertNull(storage.bytes)
 
         // Manual clear() / forget() must wipe stored record and revoke key.
         assertTrue(afterReboot.store(reference, "secret-pass".toCharArray(), baseTime, expiry, 1_000_000L))
         assertTrue(afterReboot.clearAndReport())
         assertNull(storage.bytes)
-        assertNull(afterReboot.restore(reference, baseTime.plusMinutes(1)))
+        assertNull(afterReboot.restore(reference, baseTime.plus(Duration.ofMinutes(1))))
     }
 
     private fun createCache(
