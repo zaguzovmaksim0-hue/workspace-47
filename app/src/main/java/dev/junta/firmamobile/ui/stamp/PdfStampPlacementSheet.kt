@@ -1,6 +1,5 @@
 package dev.junta.firmamobile.ui.stamp
 
-import android.graphics.Bitmap
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -93,7 +92,12 @@ internal data class PdfStampSheetLabels(
     val cancelAction: String = "Cancelar",
     val previousPageSymbol: String = "‹",
     val nextPageSymbol: String = "›",
-    val pageUnavailableText: String = "Vista previa de página",
+    val pagePreviewDescription: String = "Vista previa de la página",
+    val pageLoadingText: String = "Cargando vista previa…",
+    val pageUnavailableText: String = "Vista previa no disponible",
+    val pageTooSmallError: String = "La página es demasiado pequeña para el sello de firma.",
+    val pageOutOfRangeError: String = "El documento supera el límite de 2000 páginas para sello visible.",
+    val invalidGeometryError: String = "Geometría de página no compatible para sello visible.",
 )
 
 internal data class PdfStampSheetCallbacks(
@@ -104,15 +108,19 @@ internal data class PdfStampSheetCallbacks(
 
 /**
  * Modal sheet / dialog for interactively positioning and resizing a visible PDF signature stamp
- * over a rendered PDF page preview.
+ * over an atomic [PdfPagePreviewSnapshot].
  */
 @Composable
 internal fun PdfStampPlacementSheet(
     state: PdfStampPlacementState,
-    pageBitmap: Bitmap?,
+    previewSnapshot: PdfPagePreviewSnapshot,
     callbacks: PdfStampSheetCallbacks,
     labels: PdfStampSheetLabels = PdfStampSheetLabels(),
 ) {
+    val previewReady = isSnapshotAligned(state, previewSnapshot) &&
+        !previewSnapshot.isLoading && previewSnapshot.bitmap != null
+    val confirmEnabled = previewReady && state.validationError == null
+
     Dialog(
         onDismissRequest = callbacks.onCancel,
         properties = DialogProperties(usePlatformDefaultWidth = false),
@@ -131,33 +139,28 @@ internal fun PdfStampPlacementSheet(
                 modifier = Modifier.padding(SHEET_PADDING_DP.dp),
                 verticalArrangement = Arrangement.spacedBy(SECTION_SPACING_DP.dp),
             ) {
-                StampSheetHeader(
-                    labels = labels,
-                    state = state,
-                    onStateChange = callbacks.onStateChange,
-                )
+                StampSheetHeader(labels = labels, state = state, onStateChange = callbacks.onStateChange)
                 Column(
-                    modifier = Modifier
-                        .weight(1f, fill = false)
-                        .fillMaxWidth()
-                        .verticalScroll(rememberScrollState()),
+                    modifier = Modifier.weight(1f, fill = false).fillMaxWidth().verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(SECTION_SPACING_DP.dp),
                 ) {
                     InteractivePdfStampCanvas(
                         state = state,
-                        pageBitmap = pageBitmap,
-                        pageUnavailableText = labels.pageUnavailableText,
+                        previewSnapshot = previewSnapshot,
+                        labels = labels,
                         onStateChange = callbacks.onStateChange,
                     )
                     StampPresetChips(
                         selectedPreset = state.preset,
+                        enabled = state.validationError == null,
                         labels = labels,
                         onSelect = { preset -> callbacks.onStateChange(state.selectPreset(preset)) },
                     )
-                    StampCoordinateReadout(state = state)
+                    StampCoordinateReadout(state = state, labels = labels)
                 }
                 StampSheetActionsRow(
                     state = state,
+                    confirmEnabled = confirmEnabled,
                     labels = labels,
                     callbacks = callbacks,
                 )
@@ -229,8 +232,8 @@ private fun StampPageSelector(
 @Composable
 internal fun InteractivePdfStampCanvas(
     state: PdfStampPlacementState,
-    pageBitmap: Bitmap?,
-    pageUnavailableText: String,
+    previewSnapshot: PdfPagePreviewSnapshot,
+    labels: PdfStampSheetLabels,
     onStateChange: (PdfStampPlacementState) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -238,24 +241,27 @@ internal fun InteractivePdfStampCanvas(
     val latestOnStateChange by rememberUpdatedState(onStateChange)
     var canvasSize by remember { mutableStateOf(IntSize.Zero) }
     val latestCanvasSize by rememberUpdatedState(canvasSize)
-    val pageAspect = state.pageSizePt.aspectRatio.coerceIn(MIN_PREVIEW_ASPECT, MAX_PREVIEW_ASPECT)
+    val pageAspect = state.pageGeometry.displaySizePt.aspectRatio.coerceIn(MIN_PREVIEW_ASPECT, MAX_PREVIEW_ASPECT)
+    val shape = RoundedCornerShape(STAMP_CORNER_RADIUS_DP.dp)
 
     Box(
         modifier = modifier
             .fillMaxWidth()
             .aspectRatio(pageAspect)
-            .clip(RoundedCornerShape(STAMP_CORNER_RADIUS_DP.dp))
+            .clip(shape)
             .background(Color.White)
-            .border(
-                width = PAGE_BORDER_WIDTH_DP.dp,
-                color = MaterialTheme.colorScheme.outlineVariant,
-                shape = RoundedCornerShape(STAMP_CORNER_RADIUS_DP.dp),
-            )
+            .border(PAGE_BORDER_WIDTH_DP.dp, MaterialTheme.colorScheme.outlineVariant, shape)
             .onSizeChanged { canvasSize = it }
             .testTag("pdf-stamp-canvas"),
     ) {
-        PdfPageBackdrop(pageBitmap = pageBitmap, pageUnavailableText = pageUnavailableText)
-        if (canvasSize.width > 0 && canvasSize.height > 0) {
+        PdfPageBackdrop(
+            previewSnapshot = previewSnapshot,
+            snapshotAligned = isSnapshotAligned(state, previewSnapshot),
+            oneBasedPageNumber = state.oneBasedPageNumber,
+            labels = labels,
+        )
+        val canRenderOverlay = canvasSize.width > 0 && canvasSize.height > 0 && state.validationError == null
+        if (canRenderOverlay) {
             StampDraggableOverlay(
                 state = state,
                 canvasSize = canvasSize,
@@ -263,10 +269,7 @@ internal fun InteractivePdfStampCanvas(
                     val size = latestCanvasSize
                     if (size.width > 0 && size.height > 0) {
                         latestOnStateChange(
-                            latestState.moveByNormalized(
-                                deltaX = dxPx / size.width.toFloat(),
-                                deltaY = dyPx / size.height.toFloat(),
-                            ),
+                            latestState.moveByNormalized(dxPx / size.width.toFloat(), dyPx / size.height.toFloat()),
                         )
                     }
                 },
@@ -275,9 +278,9 @@ internal fun InteractivePdfStampCanvas(
                     if (size.width > 0 && size.height > 0) {
                         latestOnStateChange(
                             latestState.resizeByCorner(
-                                corner = corner,
-                                deltaX = dxPx / size.width.toFloat(),
-                                deltaY = dyPx / size.height.toFloat(),
+                                corner,
+                                dxPx / size.width.toFloat(),
+                                dyPx / size.height.toFloat(),
                             ),
                         )
                     }
@@ -288,20 +291,31 @@ internal fun InteractivePdfStampCanvas(
 }
 
 @Composable
-private fun PdfPageBackdrop(pageBitmap: Bitmap?, pageUnavailableText: String) {
-    if (pageBitmap != null) {
+private fun PdfPageBackdrop(
+    previewSnapshot: PdfPagePreviewSnapshot,
+    snapshotAligned: Boolean,
+    oneBasedPageNumber: Int,
+    labels: PdfStampSheetLabels,
+) {
+    val activeBitmap = if (snapshotAligned && !previewSnapshot.isLoading) previewSnapshot.bitmap else null
+    if (activeBitmap != null) {
         Image(
-            bitmap = pageBitmap.asImageBitmap(),
-            contentDescription = pageUnavailableText,
+            bitmap = activeBitmap.asImageBitmap(),
+            contentDescription = "${labels.pagePreviewDescription} $oneBasedPageNumber",
             contentScale = ContentScale.FillBounds,
             modifier = Modifier
                 .fillMaxSize()
                 .testTag("pdf-stamp-page-image"),
         )
     } else {
+        val statusText = if (previewSnapshot.isLoading || !snapshotAligned) {
+            labels.pageLoadingText
+        } else {
+            labels.pageUnavailableText
+        }
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Text(
-                text = pageUnavailableText,
+                text = statusText,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -458,4 +472,12 @@ private fun StampResizeHandle(
                 .border(STAMP_BORDER_WIDTH_DP.dp, accent, CircleShape),
         )
     }
+}
+
+private fun isSnapshotAligned(
+    state: PdfStampPlacementState,
+    snapshot: PdfPagePreviewSnapshot,
+): Boolean {
+    val digestMatches = state.documentDigest.isEmpty() || snapshot.documentDigest == state.documentDigest
+    return digestMatches && snapshot.pageIndex == state.pageIndex && snapshot.pageGeometry == state.pageGeometry
 }
