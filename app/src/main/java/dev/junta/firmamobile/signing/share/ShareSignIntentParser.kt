@@ -1,14 +1,14 @@
 package dev.junta.firmamobile.signing.share
 
-import android.content.ContentResolver
 import android.content.Intent
 import android.net.Uri
-import android.provider.OpenableColumns
+import android.os.Build
+import android.os.Parcelable
 import androidx.core.content.IntentCompat
 
 /**
- * Pure parser that extracts a bounded [ShareSignRequest] from an untrusted Android
- * ACTION_SEND or ACTION_SEND_MULTIPLE Intent without trusting arbitrary extras.
+ * Pure zero-IPC parser that extracts a bounded [ShareSignRequest] from an untrusted Android
+ * ACTION_SEND or ACTION_SEND_MULTIPLE Intent without calling ContentResolver or trusting extras.
  */
 object ShareSignIntentParser {
     const val ACTION_SEND = "android.intent.action.SEND"
@@ -17,14 +17,14 @@ object ShareSignIntentParser {
     private const val MAX_SOURCE_LABEL_CHARS = 128
 
     /**
-     * Parses an Android [Intent] into a [ShareSignRequest], or returns null when the action is
-     * unsupported or no URIs are present. Validation of URI schemes, MIME types, batch caps, and
-     * byte limits is enforced downstream by [ShareSignAdmission].
+     * Parses an Android [Intent] into a normalized [ShareSignRequest] with zero IPC, or returns
+     * null when the action is unsupported or no URIs are present. Validation of URI schemes,
+     * authorities, path traversal, MIME types, and batch caps is enforced downstream by
+     * [ShareSignAdmission] and [ShareSignBoundedReader] before any ContentResolver access.
      */
     fun parse(
         intent: Intent?,
-        contentResolver: ContentResolver? = null,
-        sourceLabel: String? = null,
+        unverifiedSourceLabel: String? = null,
         maxCaptureCount: Int = ShareSignAdmission.DEFAULT_MAX_FILE_COUNT + 1,
     ): ShareSignRequest? {
         val action = intent?.action?.takeIf { it == ACTION_SEND || it == ACTION_SEND_MULTIPLE }
@@ -35,27 +35,22 @@ object ShareSignIntentParser {
             ACTION_SEND_MULTIPLE -> extractMultipleUris(intent, cap)
             else -> emptyList()
         }
-        val boundedUris = uris.take(cap)
-        val fileSizes = contentResolver?.let { queryContentSizes(it, boundedUris) }.orEmpty()
-
         return parseRaw(
             action = action,
             mimeType = intent.type,
-            uris = boundedUris.map(Uri::toString),
-            sourceLabel = sourceLabel,
-            fileSizesBytes = fileSizes,
+            uris = uris.take(cap).map(Uri::toString),
+            unverifiedSourceLabel = unverifiedSourceLabel,
         )
     }
 
     /**
-     * Pure Kotlin entrypoint for parsing raw intent fields without Android framework types.
+     * Pure Kotlin entrypoint for parsing raw intent fields without Android framework types or IPC.
      */
     fun parseRaw(
         action: String?,
         mimeType: String?,
         uris: List<String>,
-        sourceLabel: String? = null,
-        fileSizesBytes: Map<String, Long> = emptyMap(),
+        unverifiedSourceLabel: String? = null,
     ): ShareSignRequest? {
         val isMultiple = when (action) {
             ACTION_SEND -> false
@@ -68,13 +63,29 @@ object ShareSignIntentParser {
         } else {
             ShareSignRequest(
                 uris = if (isMultiple) cleanedUris else listOf(cleanedUris.first()),
-                mimeType = mimeType?.trim()?.takeIf { it.isNotEmpty() },
-                sourceLabel = sanitizeSourceLabel(sourceLabel),
+                mimeType = ShareSignPolicy.normalizeMimeType(mimeType),
+                unverifiedSourceLabel = sanitizeSourceLabel(unverifiedSourceLabel),
                 isMultiple = isMultiple,
-                fileSizesBytes = fileSizesBytes,
+                fileSizesBytes = emptyMap(),
                 requiresUserConfirmation = true,
             )
         }
+    }
+
+    internal fun <T : Any> filterSafeParcelables(
+        rawItems: List<*>?,
+        expectedType: Class<T>,
+        maxCount: Int,
+    ): List<T> {
+        if (rawItems == null || maxCount <= 0) return emptyList()
+        val result = ArrayList<T>(minOf(rawItems.size, maxCount))
+        for (item in rawItems) {
+            if (expectedType.isInstance(item)) {
+                expectedType.cast(item)?.let(result::add)
+                if (result.size >= maxCount) break
+            }
+        }
+        return result
     }
 
     private fun extractSingleUri(intent: Intent): Uri? {
@@ -86,11 +97,9 @@ object ShareSignIntentParser {
     }
 
     private fun extractMultipleUris(intent: Intent, maxCaptureCount: Int): List<Uri> {
-        val extraUris = runCatching {
-            IntentCompat.getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)
-        }.getOrNull()?.filterNotNull().orEmpty()
+        val extraUris = filterSafeParcelables(readRawStreamList(intent), Uri::class.java, maxCaptureCount)
         return if (extraUris.isNotEmpty()) {
-            extraUris.take(maxCaptureCount)
+            extraUris
         } else {
             val clip = intent.clipData
             if (clip == null) {
@@ -101,31 +110,14 @@ object ShareSignIntentParser {
         }
     }
 
-    private fun queryContentSizes(
-        contentResolver: ContentResolver,
-        uris: List<Uri>,
-    ): Map<String, Long> {
-        val sizes = LinkedHashMap<String, Long>()
-        for (uri in uris) {
-            val uriString = uri.toString()
-            if (ShareSignPolicy.isValidContentUri(uriString)) {
-                querySingleContentSize(contentResolver, uri)?.let { sizes[uriString] = it }
-            }
+    @Suppress("DEPRECATION")
+    private fun readRawStreamList(intent: Intent): List<*>? = runCatching {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM, Uri::class.java)
+        } else {
+            intent.getParcelableArrayListExtra<Parcelable>(Intent.EXTRA_STREAM)
         }
-        return sizes
-    }
-
-    private fun querySingleContentSize(contentResolver: ContentResolver, uri: Uri): Long? =
-        runCatching {
-            contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { cursor ->
-                if (cursor.moveToFirst()) {
-                    val column = cursor.getColumnIndex(OpenableColumns.SIZE)
-                    if (column >= 0 && !cursor.isNull(column)) cursor.getLong(column) else null
-                } else {
-                    null
-                }
-            }
-        }.getOrNull()
+    }.getOrNull()
 
     private fun sanitizeSourceLabel(raw: String?): String? {
         if (raw.isNullOrBlank()) return null
