@@ -10,11 +10,13 @@ import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.MutableCreationExtras
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
+import dev.junta.firmamobile.catalog.PreferencesCatalogPreferencesStore
 import dev.junta.firmamobile.signing.share.ShareSignAdmission
 import dev.junta.firmamobile.signing.share.ShareSignAdmissionRegistry
 import dev.junta.firmamobile.signing.share.ShareSignAdmissionResult
@@ -22,8 +24,16 @@ import dev.junta.firmamobile.signing.share.ShareSignDelivery
 import dev.junta.firmamobile.signing.share.ShareSignRequest
 import dev.junta.firmamobile.ui.CertificateViewModel
 import dev.junta.firmamobile.widget.FirmaStatusWidgetProvider
+import java.io.File
 import java.time.Duration
+import java.util.UUID
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -53,6 +63,8 @@ import org.robolectric.util.ReflectionHelpers.ClassParameter
 class Wave1MainActivityRoutingTest {
     @get:Rule val rule = createEmptyComposeRule()
     private lateinit var scenario: ActivityScenario<MainActivity>
+    private val catalogStoreJob = SupervisorJob()
+    private lateinit var catalogStoreFile: File
     private val app get() = ApplicationProvider.getApplicationContext<JuntaFirmaApplication>()
 
     @Before
@@ -60,12 +72,22 @@ class Wave1MainActivityRoutingTest {
         ShareSignAdmissionRegistry.resetForTest()
         shadowOf(app).grantPermissions(Manifest.permission.HIDE_OVERLAY_WINDOWS)
         shadowOf(checkNotNull(app.getSystemService(KeyguardManager::class.java))).setKeyguardLocked(false)
+        catalogStoreFile = File(app.cacheDir, "wave1-routing-${UUID.randomUUID()}.preferences_pb")
+        val storeScope = CoroutineScope(catalogStoreJob + Dispatchers.IO)
+        val dataStore = PreferenceDataStoreFactory.create(scope = storeScope) { catalogStoreFile }
+        app.catalogPreferencesStoreForTest = PreferencesCatalogPreferencesStore(dataStore)
     }
 
     @After
     fun tearDown() {
-        if (::scenario.isInitialized) scenario.close()
-        ShareSignAdmissionRegistry.resetForTest()
+        try {
+            if (::scenario.isInitialized) scenario.close()
+        } finally {
+            app.catalogPreferencesStoreForTest = null
+            runBlocking { withTimeout(20_000) { catalogStoreJob.cancelAndJoin() } }
+            if (::catalogStoreFile.isInitialized) catalogStoreFile.delete()
+            ShareSignAdmissionRegistry.resetForTest()
+        }
     }
 
     @Test
