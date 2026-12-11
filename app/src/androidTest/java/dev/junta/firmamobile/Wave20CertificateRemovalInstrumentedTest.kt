@@ -32,7 +32,6 @@ import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
-import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -231,10 +230,13 @@ class Wave20CertificateRemovalInstrumentedTest {
                 visible.value = true
             }
             confirmButton.assertIsDisplayed()
-            instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
             rule.waitUntil(timeoutMillis = TIMEOUT) {
-                rule.onAllNodesWithTag(CONFIRM).fetchSemanticsNodes().isEmpty()
+                var focused = false
+                scenario.onActivity { focused = focusedDialogGeometry(it) != null }
+                focused
             }
+            instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+            awaitDialogDismissed(scenario) { dismissed == 2 }
             rule.waitForIdle()
             confirmButton.assertDoesNotExist()
             rule.runOnIdle {
@@ -244,9 +246,7 @@ class Wave20CertificateRemovalInstrumentedTest {
             }
             confirmButton.assertIsDisplayed()
             tapOutsideDialog(scenario)
-            rule.waitUntil(timeoutMillis = TIMEOUT) {
-                rule.onAllNodesWithTag(CONFIRM).fetchSemanticsNodes().isEmpty()
-            }
+            awaitDialogDismissed(scenario) { dismissed == 3 }
             rule.waitForIdle()
             confirmButton.assertDoesNotExist()
             rule.runOnIdle {
@@ -266,6 +266,16 @@ class Wave20CertificateRemovalInstrumentedTest {
             }
             confirmButton.assertIsNotEnabled()
             cancelButton.assertIsNotEnabled()
+        }
+    }
+
+    private fun awaitDialogDismissed(scenario: ActivityScenario<ComponentActivity>, isDismissed: () -> Boolean) {
+        rule.waitUntil(timeoutMillis = TIMEOUT) {
+            var ready = false
+            scenario.onActivity { activity ->
+                ready = isDismissed() && activity.window.decorView.hasWindowFocus()
+            }
+            ready
         }
     }
 

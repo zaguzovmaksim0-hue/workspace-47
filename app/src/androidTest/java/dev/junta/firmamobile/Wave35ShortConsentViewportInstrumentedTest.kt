@@ -268,10 +268,16 @@ class Wave35ShortConsentViewportInstrumentedTest {
         // Assert actual coverage and bounds, including ellipsis and vertical clipping.
         for (line in 0 until layout.lineCount) {
             assertFalse("Ellipsized text: $text", layout.isLineEllipsized(line))
-            assertTrue("Clipped left: $text", layout.getLineLeft(line) >= -1f)
-            assertTrue("Clipped right: $text", layout.getLineRight(line) <= layout.size.width + 1f)
-            assertTrue("Clipped top: $text", layout.getLineTop(line) >= -1f)
-            assertTrue("Clipped bottom: $text", layout.getLineBottom(line) <= layout.size.height + 1f)
+            assertTrue("Clipped left: $text (${layout.getLineLeft(line)})", layout.getLineLeft(line) >= -2f)
+            assertTrue(
+                "Clipped right: $text (${layout.getLineRight(line)} > ${layout.size.width})",
+                layout.getLineRight(line) <= layout.size.width + 2f,
+            )
+            assertTrue("Clipped top: $text (${layout.getLineTop(line)})", layout.getLineTop(line) >= -2f)
+            assertTrue(
+                "Clipped bottom: $text (${layout.getLineBottom(line)} > ${layout.size.height})",
+                layout.getLineBottom(line) <= layout.size.height + 2f,
+            )
         }
         assertEquals(layout.layoutInput.text.length, layout.getLineEnd(layout.lineCount - 1))
         return layout

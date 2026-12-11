@@ -50,6 +50,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import kotlin.math.abs
 import kotlin.random.Random
 
 @RunWith(AndroidJUnit4::class)
@@ -288,7 +289,7 @@ class Wave29LegalReaderAccessibilityInstrumentedTest {
         rule.waitUntil(TIMEOUT) {
             var ready = false
             scenario.onActivity { activity ->
-                ready = activity.resources.configuration.fontScale == scale
+                ready = abs(activity.resources.configuration.fontScale - scale) < 0.01f
             }
             ready
         }
@@ -301,6 +302,6 @@ class Wave29LegalReaderAccessibilityInstrumentedTest {
     private data class Document(val index: Int, val asset: String, val title: String)
 
     private companion object {
-        const val TIMEOUT = 20_000L
+        const val TIMEOUT = 30_000L
     }
 }

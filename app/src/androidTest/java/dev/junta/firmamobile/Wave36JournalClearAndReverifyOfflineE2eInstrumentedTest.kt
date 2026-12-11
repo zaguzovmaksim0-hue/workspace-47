@@ -236,7 +236,11 @@ class Wave36JournalClearAndReverifyOfflineE2eInstrumentedTest {
         journalNode("row-${expected.size + 1}").assertDoesNotExist()
         if (expected.size < 2) journalNode("row-2").assertDoesNotExist()
         if (LocalOutcome.FAILED !in expected) {
-            rule.onNodeWithText(resources.getString(R.string.verification_journal_failed)).assertDoesNotExist()
+            // In English, both the row status and the filter chip use "Failed"; exclude the filter chip.
+            rule.onNode(
+                hasText(resources.getString(R.string.verification_journal_failed)) and
+                    !hasTestTag("verification-journal-filter-FAILED"),
+            ).assertDoesNotExist()
         }
     }
 

@@ -4,6 +4,7 @@ import android.content.res.Configuration
 import android.os.ParcelFileDescriptor
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
@@ -22,6 +23,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
+import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
@@ -31,6 +33,7 @@ import dev.junta.firmamobile.signing.BatchSigningFormat
 import dev.junta.firmamobile.signing.NormalizedBatchSigningDocument
 import dev.junta.firmamobile.signing.SigningUiState
 import dev.junta.firmamobile.ui.SigningConfirmationDialog
+import dev.junta.firmamobile.ui.theme.JuntaFirmaTheme
 import java.util.UUID
 import kotlin.math.abs
 import org.junit.Assert.assertEquals
@@ -49,7 +52,7 @@ class Wave36BatchReviewResumeInstrumentedTest {
         withCompactViewport {
             val current = mutableStateOf(batch(1))
             val decisions = mutableListOf<String>()
-            withWave14Content({
+            withCompactDoubleScaleContent({
                 SigningConfirmationDialog(current.value, { decisions += "confirm" }, { decisions += "cancel" })
             }) { activity ->
                 assertEquals(320, activity.resources.configuration.screenWidthDp)
@@ -89,6 +92,28 @@ class Wave36BatchReviewResumeInstrumentedTest {
         }
     }
 
+    private fun withCompactDoubleScaleContent(
+        content: @androidx.compose.runtime.Composable () -> Unit,
+        block: (ComponentActivity) -> Unit,
+    ) {
+        ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
+            rule.waitUntil(TIMEOUT) {
+                var ready = false
+                scenario.onActivity {
+                    ready = it.resources.configuration.screenWidthDp == 320 &&
+                        abs(it.resources.configuration.fontScale - 2f) < 0.01f
+                }
+                ready
+            }
+            lateinit var activity: ComponentActivity
+            scenario.onActivity {
+                activity = it
+                it.setContent { JuntaFirmaTheme { content() } }
+            }
+            block(activity)
+        }
+    }
+
     private fun assertLastPage(activity: ComponentActivity) {
         assertRange(activity, 121, 128, 128)
         rule.onNodeWithTag(PREVIOUS).assertIsEnabled()
@@ -122,15 +147,14 @@ class Wave36BatchReviewResumeInstrumentedTest {
     private fun click(tag: String) = rule.onNodeWithTag(tag).performScrollTo().assertIsDisplayed().performClick()
 
     private fun withRealFontScale(block: () -> Unit) {
-        val context = instrumentation.targetContext
         val original = shell("settings get system font_scale").trim()
-        val originalScale = context.resources.configuration.fontScale
         check(original == "null" || original.toFloatOrNull()?.isFinite() == true)
+        val originalScale = original.toFloatOrNull() ?: 1f
         var primary: Throwable? = null
         try {
             shell("settings put system font_scale 2.0")
             assertEquals(2f, shell("settings get system font_scale").trim().toFloat(), 0f)
-            rule.waitUntil(TIMEOUT) { abs(context.resources.configuration.fontScale - 2f) < 0.01f }
+            // On API 36 an inactive application context can retain an old fontScale until an Activity launches.
             block()
         } catch (failure: Throwable) {
             primary = failure
@@ -143,8 +167,14 @@ class Wave36BatchReviewResumeInstrumentedTest {
                     assertEquals(original, shell("settings get system font_scale").trim())
                 },
                 {
-                    rule.waitUntil(TIMEOUT) {
-                        abs(context.resources.configuration.fontScale - originalScale) < 0.01f
+                    ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
+                        rule.waitUntil(TIMEOUT) {
+                            var restored = false
+                            scenario.onActivity {
+                                restored = abs(it.resources.configuration.fontScale - originalScale) < 0.01f
+                            }
+                            restored
+                        }
                     }
                 },
             ))

@@ -1,12 +1,17 @@
 package dev.junta.firmamobile
 
+import android.graphics.Rect
 import android.os.SystemClock
 import android.view.KeyEvent
+import android.view.View
 import android.view.ViewGroup
+import android.view.WindowInsets
+import android.view.inspector.WindowInspector
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.Button
 import android.widget.EditText
 import android.widget.FrameLayout
 import androidx.activity.ComponentActivity
@@ -204,7 +209,26 @@ class Wave30HttpAuthRetryOfflineE2eInstrumentedTest {
         // The last credential field may still own the IME at 200% font scale.
         // Dismiss only the keyboard, then exercise the actual native button.
         field(PASSWORD).perform(closeSoftKeyboard())
+        waitUntil("IME hidden and dialog action visible") {
+            var ready = false
+            scenario.onActivity { ready = isDialogActionReady(it, label) }
+            ready
+        }
         onView(withText(label)).inRoot(isDialog()).perform(click())
+    }
+
+    private fun isDialogActionReady(activity: ComponentActivity, label: String): Boolean {
+        val dialog = WindowInspector.getGlobalWindowViews().singleOrNull {
+            it !== activity.window.decorView && it.isShown && it.hasWindowFocus()
+        } ?: return false
+        if (dialog.rootWindowInsets?.isVisible(WindowInsets.Type.ime()) != false) return false
+        val matches = ArrayList<View>()
+        dialog.findViewsWithText(matches, label, View.FIND_VIEWS_WITH_TEXT)
+        val button = matches.singleOrNull { it is Button && it.text?.toString() == label } ?: return false
+        val area = button.width.toLong() * button.height.toLong()
+        val visible = Rect()
+        return button.isShown && area > 0L && button.getGlobalVisibleRect(visible) &&
+            visible.width().toLong() * visible.height().toLong() * 10L >= area * 9L
     }
 
     private fun assertNoPrompt() {
