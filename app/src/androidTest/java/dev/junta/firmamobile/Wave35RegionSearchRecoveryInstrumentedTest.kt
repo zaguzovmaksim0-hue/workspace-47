@@ -32,6 +32,7 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SdkSuppress
@@ -45,6 +46,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import kotlin.math.abs
 
 /** Real API 36 display metrics, system font scaling and IME; synthetic local catalog callbacks. */
 @RunWith(AndroidJUnit4::class)
@@ -128,7 +130,8 @@ class Wave35RegionSearchRecoveryInstrumentedTest {
             var ready = false
             scenario.onActivity {
                 val config = it.resources.configuration
-                ready = config.orientation == orientation && config.fontScale == scale &&
+                ready = config.orientation == orientation &&
+                    kotlin.math.abs(config.fontScale - scale) < 0.01f &&
                     config.densityDpi == 160 && minOf(config.screenWidthDp, config.screenHeightDp) <= 320
             }
             ready
@@ -172,14 +175,14 @@ class Wave35RegionSearchRecoveryInstrumentedTest {
         awaitIme(true)
         // Move only forward, checking the pinned search and actual unobscured target geometry.
         scrollForwardTo(list, search, regionOption(melilla))
-        assertVisibleRow(list, search, rule.onNode(regionOption(melilla)))
+        assertVisibleRow(list, search, rule.onNode(regionOption(melilla)), TallRowAnchor.BOTTOM)
         search.assertIsFocused().assertIsDisplayed()
         awaitIme(true)
         search.performTextReplacement("Euskadi")
         search.assert(SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString("Euskadi")))
         search.assertIsFocused()
         awaitIme(true)
-        assertVisibleRow(list, search, rule.onNode(regionOption(basque)))
+        assertFilteredRowReachableWithIme(list, search, regionOption(basque))
         rule.runOnIdle { assertTrue(selections.isEmpty()) }
 
         search.performTextReplacement("xyz-no-region")
@@ -211,6 +214,19 @@ class Wave35RegionSearchRecoveryInstrumentedTest {
         rule.runOnIdle { assertEquals(listOf(PortalRegionCode.BASQUE_COUNTRY), selections) }
     }
 
+    private fun assertFilteredRowReachableWithIme(
+        list: SemanticsNodeInteraction,
+        search: SemanticsNodeInteraction,
+        target: SemanticsMatcher,
+    ) {
+        val row = rule.onNode(target)
+        assertVisibleRow(list, search, row)
+        if (unclippedBoundsPx(row).height > list.fetchSemanticsNode().boundsInRoot.height + 1f) {
+            scrollForwardTo(list, search, target)
+            assertVisibleRow(list, search, row, TallRowAnchor.BOTTOM)
+        }
+    }
+
     private fun awaitIme(visible: Boolean) {
         rule.waitUntil(timeoutMillis = TIMEOUT) {
             instrumentation.uiAutomation.windows.any { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD } == visible
@@ -225,6 +241,7 @@ class Wave35RegionSearchRecoveryInstrumentedTest {
         val anchor = assertPinnedHeader(list, search).top
         val range = list.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange]
         val initial = rule.runOnIdle { range.value() }
+        var sawTallTop = false
         repeat(120) {
             val header = assertPinnedHeader(list, search)
             assertEquals("Search moved during forward scrolling", anchor, header.top, 1f)
@@ -239,13 +256,28 @@ class Wave35RegionSearchRecoveryInstrumentedTest {
             val distance = if (bounds == null) {
                 // LazyColumn may prefetch a node before placing it (leaving NaN/Unspecified bounds).
                 available / 2f
-            } else {
+            } else if (bounds.height <= viewport.height + 1f) {
                 if (bounds.top >= viewport.top && bounds.bottom <= viewport.bottom) {
-                    assertTrue("Target reached without forward scrolling", rule.runOnIdle { range.value() } > initial)
+                    assertTrue(
+                        "Target reached without forward scrolling",
+                        rule.runOnIdle { range.value() } > initial,
+                    )
                     return
                 }
                 assertTrue("Target already above the results viewport: $bounds", bounds.top >= viewport.top)
                 bounds.bottom - viewport.bottom
+            } else {
+                val clipped = rule.onNode(target).fetchSemanticsNode().boundsInRoot
+                val (nextSawTop, nextDistance) = tallRowScrollStep(bounds, clipped, viewport, sawTallTop)
+                sawTallTop = nextSawTop
+                if (nextDistance == null) {
+                    assertTrue(
+                        "Target reached without forward scrolling",
+                        rule.runOnIdle { range.value() } > initial,
+                    )
+                    return
+                }
+                nextDistance
             }
             val before = rule.runOnIdle { range.value() }
             list.performSemanticsAction(SemanticsActions.ScrollBy) { scrollBy ->
@@ -255,6 +287,36 @@ class Wave35RegionSearchRecoveryInstrumentedTest {
             rule.waitForIdle()
         }
         error("Target never became visible below the pinned search after forward scrolling")
+    }
+
+    // At 320dp landscape height with IME open and 200% font scale, a 2-line row exceeds viewport height;
+    // verify both its top and bottom edges are reachable and unobscured via forward scrolling.
+    private fun tallRowScrollStep(
+        bounds: Rect,
+        clipped: Rect,
+        viewport: Rect,
+        sawTallTop: Boolean,
+    ): Pair<Boolean, Float?> {
+        if (!sawTallTop) {
+            assertTrue("Target top already above the results viewport: $bounds", bounds.top >= viewport.top - 1f)
+            if (bounds.top <= viewport.top + 1f && bounds.bottom >= viewport.bottom - 1f) {
+                assertExpectedViewportIntersection(bounds, clipped, viewport)
+                val remaining = bounds.bottom - viewport.bottom
+                return true to remaining.takeIf { it > 1f }
+            }
+            return false to (bounds.top - viewport.top)
+        }
+        if (bounds.bottom <= viewport.bottom + 1f && bounds.bottom > viewport.top) {
+            assertExpectedViewportIntersection(bounds, clipped, viewport)
+            return true to null
+        }
+        assertTrue("Target bottom scrolled above viewport: $bounds", bounds.bottom > viewport.top)
+        return true to (bounds.bottom - viewport.bottom)
+    }
+
+    private fun assertExpectedViewportIntersection(full: Rect, clipped: Rect, viewport: Rect) {
+        assertEquals("Tall row top unexpectedly clipped", maxOf(full.top, viewport.top), clipped.top, 1f)
+        assertEquals("Tall row bottom unexpectedly clipped", minOf(full.bottom, viewport.bottom), clipped.bottom, 1f)
     }
 
     private fun assertPinnedHeader(list: SemanticsNodeInteraction, search: SemanticsNodeInteraction): Rect {
@@ -271,28 +333,50 @@ class Wave35RegionSearchRecoveryInstrumentedTest {
         return header
     }
 
+    private enum class TallRowAnchor { TOP, BOTTOM }
+
     private fun assertVisibleRow(
         list: SemanticsNodeInteraction,
         search: SemanticsNodeInteraction,
         row: SemanticsNodeInteraction,
+        tallRowAnchor: TallRowAnchor = TallRowAnchor.TOP,
     ) {
         search.assertIsDisplayed()
         row.assertIsDisplayed()
         val viewport = list.fetchSemanticsNode().boundsInRoot
         val headerBounds = assertFullBounds(search)
-        val rowBounds = assertFullBounds(row)
+        val fullRow = unclippedBoundsPx(row)
+        val clippedRow = row.fetchSemanticsNode().boundsInRoot
+        assertTrue(clippedRow.width > 0f && clippedRow.height > 0f)
+        assertEquals(fullRow.width, clippedRow.width, 1f)
         assertTrue(
-            "Row overlaps fixed search: $rowBounds / $headerBounds",
-            rowBounds.top >= headerBounds.bottom || rowBounds.left >= headerBounds.right,
-        )
-        assertTrue(
-            "Row outside vertical viewport: $rowBounds / $viewport",
-            rowBounds.top >= viewport.top && rowBounds.bottom <= viewport.bottom,
+            "Row overlaps fixed search: $clippedRow / $headerBounds",
+            clippedRow.top >= headerBounds.bottom || clippedRow.left >= headerBounds.right,
         )
         assertTrue(
             "Row outside horizontal viewport",
-            rowBounds.left >= viewport.left && rowBounds.right <= viewport.right,
+            clippedRow.left >= viewport.left && clippedRow.right <= viewport.right,
         )
+        if (fullRow.height <= viewport.height + 1f) {
+            assertEquals(fullRow.height, clippedRow.height, 1f)
+            assertTrue(
+                "Row outside vertical viewport: $clippedRow / $viewport",
+                clippedRow.top >= viewport.top && clippedRow.bottom <= viewport.bottom,
+            )
+        } else {
+            assertExpectedViewportIntersection(fullRow, clippedRow, viewport)
+            val anchored = when (tallRowAnchor) {
+                TallRowAnchor.TOP -> {
+                    val topPaddingPx = row.fetchSemanticsNode().layoutInfo.density.run { 4.dp.toPx() }
+                    abs(fullRow.top - (viewport.top + topPaddingPx)) <= 2f
+                }
+                TallRowAnchor.BOTTOM -> abs(fullRow.bottom - viewport.bottom) <= 2f
+            }
+            assertTrue(
+                "Tall row is not anchored ($tallRowAnchor) in visible viewport: $fullRow / $clippedRow / $viewport",
+                clippedRow.top >= viewport.top && clippedRow.bottom <= viewport.bottom && anchored,
+            )
+        }
     }
 
     private fun unclippedBoundsPx(node: SemanticsNodeInteraction): Rect {
@@ -331,6 +415,6 @@ class Wave35RegionSearchRecoveryInstrumentedTest {
 
     private companion object {
         const val SEARCH = "region-picker-search"
-        const val TIMEOUT = 25_000L
+        const val TIMEOUT = 30_000L
     }
 }

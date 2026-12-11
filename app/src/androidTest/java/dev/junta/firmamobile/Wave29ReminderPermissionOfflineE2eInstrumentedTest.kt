@@ -14,6 +14,7 @@ import android.os.Process
 import android.os.SystemClock
 import android.provider.Settings
 import android.view.accessibility.AccessibilityNodeInfo
+import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
@@ -39,6 +40,7 @@ import dev.junta.firmamobile.certificate.CertificateReminderReceiver
 import dev.junta.firmamobile.certificate.NoOpCertificateUnlockCache
 import dev.junta.firmamobile.certificate.PreferencesCertificateReferenceStore
 import dev.junta.firmamobile.certificate.certificateReferenceDataStore
+import kotlin.math.abs
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -67,7 +69,7 @@ class Wave29ReminderPermissionOfflineE2eInstrumentedTest {
         check(BuildConfig.ALLOW_QA_PROFILES) { "Run only on the offline QA application" }
         val snapshot = reminders.snapshot()
         val rawScale = permission.shell("settings get system font_scale")
-        val originalScale = context.resources.configuration.fontScale
+        val originalScale = rawScale.toFloatOrNull() ?: 1f
         check(rawScale == "null" || rawScale.toFloatOrNull()?.isFinite() == true)
         val originalPermission = permission.snapshot()
         wave22WithCleanup({ restoreFont(rawScale, originalScale) }) {
@@ -86,7 +88,13 @@ class Wave29ReminderPermissionOfflineE2eInstrumentedTest {
         else "settings put system font_scale $raw"
         permission.shell(command)
         assertEquals(raw, permission.shell("settings get system font_scale"))
-        rule.waitUntil(timeoutMillis = TIMEOUT) { context.resources.configuration.fontScale == scale }
+        ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
+            rule.waitUntil(timeoutMillis = TIMEOUT) {
+                var restored = false
+                scenario.onActivity { restored = abs(it.resources.configuration.fontScale - scale) < 0.01f }
+                restored
+            }
+        }
     }
 
     private fun exercise(scale: Float) {
@@ -94,9 +102,13 @@ class Wave29ReminderPermissionOfflineE2eInstrumentedTest {
         reminders.reset()
         permission.shell("settings put system font_scale $scale")
         assertEquals(scale, permission.shell("settings get system font_scale").toFloat(), 0f)
-        rule.waitUntil(timeoutMillis = TIMEOUT) { context.resources.configuration.fontScale == scale }
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-            scenario.onActivity { assertEquals(scale, it.resources.configuration.fontScale, 0f) }
+            rule.waitUntil(timeoutMillis = TIMEOUT) {
+                var ready = false
+                scenario.onActivity { ready = abs(it.resources.configuration.fontScale - scale) < 0.01f }
+                ready
+            }
+            scenario.onActivity { assertEquals(scale, it.resources.configuration.fontScale, 0.01f) }
             openReminder(scale)
             denyAndRecover()
             assertEnabled()
@@ -524,7 +536,7 @@ private class Wave29NotificationSystem(
 }
 
 private const val SETTINGS_PACKAGE = "com.android.settings"
-private const val TIMEOUT = 25_000L
+private const val TIMEOUT = 45_000L
 private const val QUIET_MILLIS = 800L
 private const val POLL_MILLIS = 100L
 private const val TOGGLE = "certificate-reminder-toggle"

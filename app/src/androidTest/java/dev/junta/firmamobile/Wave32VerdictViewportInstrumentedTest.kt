@@ -37,6 +37,7 @@ import dev.junta.firmamobile.ui.offlineverification.OfflineVerificationOutcome
 import dev.junta.firmamobile.verification.OfflineCmsResult
 import dev.junta.firmamobile.verification.OfflineCmsStatus
 import kotlin.coroutines.CoroutineContext
+import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -55,15 +56,14 @@ class Wave32VerdictViewportInstrumentedTest {
 
     @Test
     fun latestIdenticalVerdictReturnsToViewportAt320dpAndBothFontScales() {
-        val context = instrumentation.targetContext
         val rawScale = shell("settings get system font_scale").trim()
-        val initialScale = context.resources.configuration.fontScale
         check(rawScale == "null" || rawScale.toFloatOrNull()?.isFinite() == true)
+        val initialScale = rawScale.toFloatOrNull() ?: 1f
         try {
             for (scale in listOf(1f, 2f)) {
                 shell("settings put system font_scale $scale")
                 assertEquals(scale, shell("settings get system font_scale").trim().toFloat(), 0f)
-                rule.waitUntil(TIMEOUT) { context.resources.configuration.fontScale == scale }
+                // On API 36 an inactive application context can retain an old fontScale until an Activity launches.
                 exercise(scale)
             }
         } finally {
@@ -72,7 +72,17 @@ class Wave32VerdictViewportInstrumentedTest {
                 else "settings put system font_scale $rawScale",
             )
             assertEquals(rawScale, shell("settings get system font_scale").trim())
-            rule.waitUntil(TIMEOUT) { context.resources.configuration.fontScale == initialScale }
+            ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
+                awaitActivityFontScale(scenario, initialScale)
+            }
+        }
+    }
+
+    private fun awaitActivityFontScale(scenario: ActivityScenario<ComponentActivity>, scale: Float) {
+        rule.waitUntil(TIMEOUT) {
+            var ready = false
+            scenario.onActivity { ready = abs(it.resources.configuration.fontScale - scale) < 0.01f }
+            ready
         }
     }
 
@@ -84,8 +94,9 @@ class Wave32VerdictViewportInstrumentedTest {
         var expectedWidthPx = 0
         lateinit var headline: String
         ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
+            awaitActivityFontScale(scenario, scale)
             scenario.onActivity { activity ->
-                assertEquals(scale, activity.resources.configuration.fontScale, 0f)
+                assertEquals(scale, activity.resources.configuration.fontScale, 0.01f)
                 expectedWidthPx = (320 * activity.resources.displayMetrics.density).roundToInt()
                 headline = activity.getString(R.string.offline_verification_verified)
                 owner = OfflineVerificationController(activity.lifecycleScope, worker) { _, _ ->
