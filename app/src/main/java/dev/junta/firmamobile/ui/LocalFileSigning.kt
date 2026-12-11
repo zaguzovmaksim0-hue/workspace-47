@@ -53,9 +53,204 @@ internal fun localFileSigningEntry(unlocked: Boolean) {
     }
 }
 
+private data class PendingSigningCapture(
+    val token: Long,
+    val ownerGeneration: Long,
+    val documentName: String,
+    val sha256Hex: String,
+    val signerCommonName: String,
+    val signerSubject: String,
+    val signerIssuer: String,
+    val certificateSerialHex: String,
+)
+
+private data class PendingReceiptSave(
+    val receipt: SigningReceiptData,
+    val fileName: String,
+    val ownerGeneration: Long,
+    val saveToken: Long,
+)
+
+private data class SavedReceiptArtifact(
+    val uri: Uri,
+    val fileName: String,
+    val ownerGeneration: Long,
+    val saveToken: Long,
+)
+
+private class LocalSigningReceiptFlow(private val session: CertificateSession) {
+    var snapshot by mutableStateOf<LocalSigningReceiptSnapshot?>(null)
+        private set
+    private var pending: PendingReceiptSave? = null
+    private var saved by mutableStateOf<SavedReceiptArtifact?>(null)
+    private var pickerPending by mutableStateOf(false)
+    private var writing by mutableStateOf(false)
+    private var saveFailed by mutableStateOf(false)
+    private var shareFailed by mutableStateOf(false)
+
+    val busy get() = pickerPending || writing
+
+    val uiState
+        get() = LocalSigningReceiptUiState(
+            saved = saved != null,
+            saveFailed = saveFailed,
+            shareFailed = shareFailed,
+        )
+
+    fun clear() {
+        snapshot = null
+        pending = null
+        saved = null
+        pickerPending = false
+        writing = false
+        saveFailed = false
+        shareFailed = false
+    }
+
+    fun captureForSigning(review: LocalFileSigningState.Review, ownerGeneration: Long?): PendingSigningCapture? {
+        val owner = ownerGeneration?.takeIf { it == session.currentGeneration() }
+        val normalizedSha = review.document.sha256ForDisplay()?.let {
+            runCatching { SigningReceiptFormatter.normalizeSha256Hex(it) }.getOrNull()
+        }
+        if (owner == null || normalizedSha == null) return null
+        val identity = session.identityForSigning()
+        val subject = identity?.certificate?.subjectX500Principal?.name.orEmpty().ifBlank { review.certificateOwner }
+        val issuer = identity?.summary?.issuerName.orEmpty()
+            .ifBlank { identity?.certificate?.issuerX500Principal?.name.orEmpty() }
+        val serial = identity?.certificate?.serialNumber?.toString(SERIAL_HEX_RADIX).orEmpty()
+        return PendingSigningCapture(
+            token = review.token,
+            ownerGeneration = owner,
+            documentName = review.name,
+            sha256Hex = normalizedSha,
+            signerCommonName = review.certificateOwner,
+            signerSubject = subject,
+            signerIssuer = issuer,
+            certificateSerialHex = serial,
+        )
+    }
+
+    fun recordVerifiedCompletion(
+        capture: PendingSigningCapture?,
+        state: LocalFileSigningState,
+        isOwnerValid: (Long) -> Boolean,
+    ) {
+        val ready = (state as? LocalFileSigningState.Ready)
+            ?.takeIf { capture != null && it.token == capture.token }
+        if (capture == null || ready == null || !isOwnerValid(capture.ownerGeneration)) {
+            clear()
+            return
+        }
+        snapshot = LocalSigningReceiptSnapshot(
+            documentName = capture.documentName,
+            sha256Hex = capture.sha256Hex,
+            signerCommonName = capture.signerCommonName,
+            issuerName = capture.signerIssuer,
+            certificateSerialHex = capture.certificateSerialHex,
+            signedAt = Instant.now(),
+            ownerGeneration = capture.ownerGeneration,
+            saveToken = ready.token,
+            signerSubject = capture.signerSubject,
+            signerIssuer = capture.signerIssuer,
+        )
+        pending = null
+        saved = null
+        saveFailed = false
+        shareFailed = false
+    }
+
+    fun launchPicker(
+        savedState: LocalFileSigningState.Saved,
+        flow: LocalSigningInteraction,
+        launch: (String) -> Unit,
+    ) {
+        if (flow.pickerPending) return
+        val current = snapshot?.takeIf { flow.isCurrentOwner(it.ownerGeneration) && it.saveToken != null }
+        val receipt = buildLocalSigningReceiptData(current, savedState.destination)
+        val token = current?.saveToken
+        val owner = current?.ownerGeneration
+        if (receipt == null || token == null || owner == null) return
+        val fileName = SigningReceiptFormatter.buildSafeFileName(receipt)
+        pending = PendingReceiptSave(receipt, fileName, owner, token)
+        pickerPending = true
+        saveFailed = false
+        shareFailed = false
+        runCatching { launch(fileName) }.onFailure {
+            pending = null
+            pickerPending = false
+            saveFailed = true
+        }
+    }
+
+    fun savePicked(
+        uri: Uri?,
+        flow: LocalSigningInteraction,
+        context: Context,
+        scope: CoroutineScope,
+        locale: Locale,
+    ) {
+        pickerPending = false
+        val target = pending
+        pending = null
+        val stillValid = target != null && flow.isCurrentOwner(target.ownerGeneration) &&
+            snapshot?.saveToken == target.saveToken
+        if (uri == null || !stillValid || flow.controller.state.value !is LocalFileSigningState.Saved) return
+        val exclusion = ReceiptWriteExclusion(sourceUri = flow.sourceUri, signatureUri = flow.signatureUri)
+        writing = true
+        saveFailed = false
+        shareFailed = false
+        scope.launch {
+            try {
+                val ok = withContext(Dispatchers.IO) {
+                    writeLocalSigningReceiptPdf(context, uri, target.receipt, locale, exclusion)
+                }
+                applyWriteResult(target, uri, ok, flow)
+            } finally {
+                writing = false
+            }
+        }
+    }
+
+    private fun applyWriteResult(
+        target: PendingReceiptSave,
+        uri: Uri,
+        ok: Boolean,
+        flow: LocalSigningInteraction,
+    ) {
+        val currentMatch = flow.isCurrentOwner(target.ownerGeneration) && snapshot?.saveToken == target.saveToken
+        if (!currentMatch) return
+        saved = if (ok) {
+            SavedReceiptArtifact(uri, target.fileName, target.ownerGeneration, target.saveToken)
+        } else {
+            null
+        }
+        saveFailed = !ok
+    }
+
+    fun shareSaved(
+        savedState: LocalFileSigningState.Saved,
+        flow: LocalSigningInteraction,
+        context: Context,
+    ): Boolean {
+        val artifact = saved?.takeIf {
+            flow.isCurrentOwner(it.ownerGeneration) && snapshot?.saveToken == it.saveToken
+        }
+        val shared = artifact != null && !flow.pickerPending && flow.controller.shareSaved(savedState) {
+            shareLocalSigningReceiptPdf(context, artifact.uri, artifact.fileName)
+        }
+        shareFailed = !shared
+        return shared
+    }
+
+    private companion object {
+        const val SERIAL_HEX_RADIX = 16
+    }
+}
+
 private class LocalSigningInteraction(private val session: CertificateSession) {
     private val holder = lazy { LocalFileSigningController(session) }
     val controller get() = holder.value
+    val receipts = LocalSigningReceiptFlow(session)
     var ownerGeneration by mutableStateOf<Long?>(null)
         private set
     var revoked by mutableStateOf(false)
@@ -65,9 +260,9 @@ private class LocalSigningInteraction(private val session: CertificateSession) {
     var writing by mutableStateOf(false)
     var sourceUri: Uri? = null
     var signatureUri: Uri? = null
-    var receiptSnapshot: LocalSigningReceiptSnapshot? = null
-    var pendingReceipt: SigningReceiptData? = null
-    val pickerPending get() = openToken != null || saveToken != null || writing
+
+    private val signatureBusy get() = openToken != null || saveToken != null || writing
+    val pickerPending get() = signatureBusy || receipts.busy
 
     fun begin(): Long {
         val owner = session.currentGeneration()
@@ -75,8 +270,7 @@ private class LocalSigningInteraction(private val session: CertificateSession) {
         ownerGeneration = owner
         sourceUri = null
         signatureUri = null
-        receiptSnapshot = null
-        pendingReceipt = null
+        receipts.clear()
         return controller.begin(owner)
     }
 
@@ -84,72 +278,26 @@ private class LocalSigningInteraction(private val session: CertificateSession) {
         if (holder.isInitialized()) controller.close()
         ownerGeneration = null
         revoked = false
+        openToken = null
+        saveToken = null
         sourceUri = null
         signatureUri = null
-        receiptSnapshot = null
-        pendingReceipt = null
+        receipts.clear()
     }
 
     fun invalidateOwner() {
         if (ownerGeneration == null) return
         revoked = controller.certificateUnavailable()
         ownerGeneration = null
+        openToken = null
+        saveToken = null
         sourceUri = null
         signatureUri = null
-        pendingReceipt = null
+        receipts.clear()
     }
 
-    fun isCurrentOwner(): Boolean = ownerGeneration == session.currentGeneration()
-
-    fun captureReviewSnapshot(state: LocalFileSigningState) {
-        when (state) {
-            is LocalFileSigningState.Review -> {
-                val id = session.identityForSigning()
-                receiptSnapshot = LocalSigningReceiptSnapshot(
-                    documentName = state.name,
-                    sha256Hex = state.document.sha256ForDisplay().orEmpty(),
-                    signerCommonName = state.certificateOwner,
-                    issuerName = id?.summary?.issuerName.orEmpty(),
-                    certificateSerialHex = id?.certificate?.serialNumber?.toString(SERIAL_HEX_RADIX).orEmpty(),
-                    signedAt = null,
-                )
-            }
-            is LocalFileSigningState.Ready -> {
-                val current = receiptSnapshot
-                if (current != null && current.signedAt == null) {
-                    receiptSnapshot = current.copy(signedAt = Instant.now())
-                }
-            }
-            is LocalFileSigningState.Saved -> {
-                signatureUri = state.destination?.uri?.let { runCatching { Uri.parse(it) }.getOrNull() }
-            }
-            else -> Unit
-        }
-    }
-
-    private companion object {
-        const val SERIAL_HEX_RADIX = 16
-    }
-
-    fun saveAndShareReceipt(uri: Uri?, context: Context, scope: CoroutineScope, locale: Locale) {
-        val receipt = pendingReceipt
-        pendingReceipt = null
-        if (uri == null || receipt == null) return
-        val currentSource = sourceUri
-        val currentSignature = signatureUri
-        scope.launch {
-            val ok = withContext(Dispatchers.IO) {
-                writeLocalSigningReceiptPdf(
-                    context = context,
-                    uri = uri,
-                    data = receipt,
-                    locale = locale,
-                    exclusion = ReceiptWriteExclusion(sourceUri = currentSource, signatureUri = currentSignature),
-                )
-            }
-            if (ok) shareLocalSigningReceiptPdf(context, uri, SigningReceiptFormatter.buildSafeFileName(receipt))
-        }
-    }
+    fun isCurrentOwner(expected: Long? = ownerGeneration): Boolean =
+        expected != null && ownerGeneration == expected && ownerGeneration == session.currentGeneration()
 
     fun launchPicker(open: (Array<String>) -> Unit) {
         if (pickerPending) return
@@ -157,18 +305,6 @@ private class LocalSigningInteraction(private val session: CertificateSession) {
         openToken = token
         runCatching { open(arrayOf("*/*")) }.onFailure { openToken = null; controller.fail(token) }
     }
-
-    fun extras(launchReceipt: (String) -> Unit): LocalSigningExtras = LocalSigningExtras(
-        receiptSnapshot = receiptSnapshot,
-        onGenerateReceiptPdf = { saved ->
-            val receipt = buildLocalSigningReceiptData(receiptSnapshot, saved.destination)
-            if (receipt != null) {
-                pendingReceipt = receipt
-                runCatching { launchReceipt(SigningReceiptFormatter.buildSafeFileName(receipt)) }
-                    .onFailure { pendingReceipt = null }
-            }
-        },
-    )
 }
 
 @Composable
@@ -192,21 +328,20 @@ private fun localFileSigningAction(session: CertificateSession, unlocked: Boolea
         ActivityResultContracts.CreateDocument("application/pkcs7-signature"),
     ) { handleLocalSaveResult(flow, it, context, scope) }
     val receiptSaver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) {
-        flow.saveAndShareReceipt(it, context, scope, locale)
+        flow.receipts.savePicked(it, flow, context, scope, locale)
     }
     localFileSigningLifetime(flow, session, unlocked)
     val choose = { flow.launchPicker(picker::launch) }
     localFileSigningButton(unlocked, flow.pickerPending, choose)
     if ((unlocked && flow.ownerGeneration != null) || flow.revoked) {
         val state by flow.controller.state.collectAsState()
-        flow.captureReviewSnapshot(state)
         localFileSigningDialog(
             state = state,
             pickerPending = flow.pickerPending || !unlocked,
             actions = LocalSigningDialogActions(
                 confirm = { displayed ->
                     if (!flow.pickerPending && flow.isCurrentOwner()) {
-                        confirmLocalFileSigning(displayed, flow.controller, scope) { ready ->
+                        confirmLocalFileSigning(displayed, flow, scope) { ready ->
                             flow.saveToken = ready.token
                             runCatching { saver.launch("${ready.name}.csig") }.onFailure {
                                 flow.saveToken = null
@@ -218,7 +353,12 @@ private fun localFileSigningAction(session: CertificateSession, unlocked: Boolea
                 choose = choose,
                 close = flow::close,
                 share = { saved -> flow.controller.shareSaved(saved) { shareLocalSignature(context, it) } },
-                extras = flow.extras(receiptSaver::launch),
+                extras = LocalSigningExtras(
+                    receiptSnapshot = flow.receipts.snapshot,
+                    onGenerateReceiptPdf = { saved -> flow.receipts.launchPicker(saved, flow, receiptSaver::launch) },
+                    receiptState = flow.receipts.uiState,
+                    onShareReceiptPdf = { saved -> flow.receipts.shareSaved(saved, flow, context) },
+                ),
             ),
         )
     }
@@ -243,6 +383,12 @@ private fun handleLocalSaveResult(
                 withContext(Dispatchers.IO) {
                     saveLocalSigningFile(flow.controller, token, context, uri, sourceUri)
                 }
+                val saved = flow.controller.state.value as? LocalFileSigningState.Saved
+                if (saved != null && flow.isCurrentOwner()) {
+                    flow.signatureUri = saved.destination?.uri
+                        ?.let { runCatching { Uri.parse(it) }.getOrNull() }
+                        ?: uri
+                }
             } finally {
                 flow.writing = false
             }
@@ -253,6 +399,8 @@ private fun handleLocalSaveResult(
 internal data class LocalSigningExtras(
     val receiptSnapshot: LocalSigningReceiptSnapshot? = null,
     val onGenerateReceiptPdf: ((LocalFileSigningState.Saved) -> Unit)? = null,
+    val receiptState: LocalSigningReceiptUiState = LocalSigningReceiptUiState(),
+    val onShareReceiptPdf: ((LocalFileSigningState.Saved) -> Boolean)? = null,
 )
 
 internal class LocalSigningDialogActions(
@@ -294,7 +442,7 @@ internal fun localFileSigningDialog(
                 modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                localFileSigningDetails(state, actions.extras)
+                localFileSigningDetails(state, pickerPending, actions.extras)
                 if (shareFailed) LocalSigningPresentation.message(R.string.ux_w11_02_share_failed)
                 if (LocalSigningPresentation.canChoose(state, pickerPending) &&
                     (state as? LocalFileSigningState.Failed)?.reason != LocalSigningFailure.CertificateUnavailable
@@ -355,6 +503,7 @@ private fun localSigningConfirmButton(
 @Composable
 private fun localFileSigningDetails(
     state: LocalFileSigningState,
+    pickerPending: Boolean = false,
     extras: LocalSigningExtras = LocalSigningExtras(),
 ) {
     when (state) {
@@ -378,6 +527,7 @@ private fun localFileSigningDetails(
                 snapshot = extras.receiptSnapshot,
                 onGenerateReceiptPdf = extras.onGenerateReceiptPdf?.let { action -> { action(state) } },
             )
+            LocalSigningPresentation.receiptActions(state, pickerPending, extras)
         }
         is LocalFileSigningState.Failed -> LocalSigningPresentation.message(state.reason.messageRes)
         LocalFileSigningState.Loading -> LocalSigningPresentation.busy(R.string.local_signing_loading)
@@ -440,6 +590,40 @@ internal object LocalSigningPresentation {
         )
         LinearProgressIndicator(modifier = Modifier.fillMaxWidth().testTag("local-signing-progress"))
     }
+
+    @Composable
+    fun receiptActions(
+        state: LocalFileSigningState.Saved,
+        pickerPending: Boolean,
+        extras: LocalSigningExtras,
+    ) {
+        if (state.destination == null) return
+        val receiptState = extras.receiptState
+        val copy = LocalSigningReceiptCopy.forLocale(rememberHomeLocalePresentation().locale)
+        if (receiptState.saveFailed) {
+            Text(copy.saveFailedMessage, Modifier.fillMaxWidth().testTag("local-signing-receipt-error"))
+            extras.onGenerateReceiptPdf?.let { retry ->
+                TextButton(
+                    onClick = { retry(state) },
+                    enabled = !pickerPending,
+                    modifier = consentActionModifier(Modifier.testTag("local-signing-receipt-retry")),
+                ) { ConsentActionLabel(copy.retrySaveLabel) }
+            }
+        }
+        if (receiptState.saved) {
+            Text(copy.savedMessage, Modifier.fillMaxWidth().testTag("local-signing-receipt-saved"))
+            extras.onShareReceiptPdf?.let { shareReceipt ->
+                TextButton(
+                    onClick = { shareReceipt(state) },
+                    enabled = !pickerPending,
+                    modifier = consentActionModifier(Modifier.testTag("local-signing-receipt-share")),
+                ) { ConsentActionLabel(copy.shareReceiptLabel) }
+            }
+        }
+        if (receiptState.shareFailed) {
+            Text(copy.shareFailedMessage, Modifier.fillMaxWidth().testTag("local-signing-receipt-share-error"))
+        }
+    }
 }
 
 private val LocalSigningFailure.messageRes: Int
@@ -493,13 +677,19 @@ private fun localFileSigningButton(unlocked: Boolean, pickerPending: Boolean, on
 
 private fun confirmLocalFileSigning(
     displayed: LocalFileSigningState,
-    controller: LocalFileSigningController,
-    scope: kotlinx.coroutines.CoroutineScope,
+    flow: LocalSigningInteraction,
+    scope: CoroutineScope,
     save: (LocalFileSigningState.Ready) -> Unit,
 ) {
-    if (controller.state.value !== displayed) return
+    if (flow.controller.state.value !== displayed) return
     when (val current = displayed) {
-        is LocalFileSigningState.Review -> scope.launch(Dispatchers.IO) { controller.sign(current.token) }
+        is LocalFileSigningState.Review -> {
+            val capture = flow.receipts.captureForSigning(current, flow.ownerGeneration)
+            scope.launch {
+                withContext(Dispatchers.IO) { flow.controller.sign(current.token) }
+                flow.receipts.recordVerifiedCompletion(capture, flow.controller.state.value, flow::isCurrentOwner)
+            }
+        }
         is LocalFileSigningState.Ready -> save(current)
         else -> Unit
     }

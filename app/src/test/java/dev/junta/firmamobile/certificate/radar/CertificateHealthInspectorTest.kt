@@ -386,6 +386,99 @@ class CertificateHealthInspectorTest {
         )
     }
 
+
+    @Test
+    fun isApplicableFnmtCitizenProfileDistinguishesCitizenFromRepresentativeLegalEntityAndUnknown() {
+        assertTrue(
+            CertificateHealthInspector.isApplicableFnmtCitizenProfile(
+                recognizedIssuer = RecognizedCertificateIssuer.FNMT_RCM,
+                issuerDistinguishedName = "CN=AC FNMT Usuarios,OU=Ceres,O=FNMT-RCM,C=ES",
+                subjectDistinguishedName = "CN=CIUDADANO PRUEBA - 12345678Z,C=ES",
+            ),
+        )
+        assertTrue(
+            CertificateHealthInspector.isApplicableFnmtCitizenProfile(
+                recognizedIssuer = RecognizedCertificateIssuer.FNMT_RCM,
+                issuerDistinguishedName = "CN=FNMT Clase 2 CA,O=FNMT-RCM,C=ES",
+            ),
+        )
+        assertFalse(
+            CertificateHealthInspector.isApplicableFnmtCitizenProfile(
+                recognizedIssuer = RecognizedCertificateIssuer.FNMT_RCM,
+                issuerDistinguishedName = "CN=AC Representación,OU=Ceres,O=FNMT-RCM,C=ES",
+            ),
+        )
+        assertFalse(
+            CertificateHealthInspector.isApplicableFnmtCitizenProfile(
+                recognizedIssuer = RecognizedCertificateIssuer.FNMT_RCM,
+                issuerDistinguishedName = "CN=AC FNMT Representante de Persona Jurídica,O=FNMT-RCM,C=ES",
+            ),
+        )
+        assertFalse(
+            CertificateHealthInspector.isApplicableFnmtCitizenProfile(
+                recognizedIssuer = RecognizedCertificateIssuer.FNMT_RCM,
+                issuerDistinguishedName = "CN=AC FNMT Persona Jurídica,O=FNMT-RCM,C=ES",
+            ),
+        )
+        assertFalse(
+            CertificateHealthInspector.isApplicableFnmtCitizenProfile(
+                recognizedIssuer = RecognizedCertificateIssuer.FNMT_RCM,
+                issuerDistinguishedName = "O=FNMT-RCM,C=ES",
+            ),
+        )
+        assertFalse(
+            CertificateHealthInspector.isApplicableFnmtCitizenProfile(
+                recognizedIssuer = RecognizedCertificateIssuer.FNMT_RCM,
+                issuerDistinguishedName = "CN=AC FNMT Usuarios,O=FNMT-RCM,C=ES",
+                subjectDistinguishedName = "CN=ACME SL - REPRESENTANTE PERSONA JURIDICA,C=ES",
+            ),
+        )
+        assertFalse(
+            CertificateHealthInspector.isApplicableFnmtCitizenProfile(
+                recognizedIssuer = RecognizedCertificateIssuer.UNKNOWN,
+                issuerDistinguishedName = "CN=Example Private CA,O=Unknown Corp,C=US",
+            ),
+        )
+        assertFalse(
+            CertificateHealthInspector.isApplicableFnmtCitizenProfile(
+                recognizedIssuer = RecognizedCertificateIssuer.DNIE,
+                issuerDistinguishedName = "CN=AC DNIE 004,O=Dirección General de la Policía,C=ES",
+            ),
+        )
+    }
+
+    @Test
+    fun fnmtPersonaJuridicaAndRepresentanteReceiveNeutralIssuerCheckGuidanceOnly() {
+        val checkNow = Instant.parse("2026-05-01T10:00:00Z")
+        val excludedIssuers = listOf(
+            "CN=AC Representación,OU=Ceres,O=FNMT-RCM,C=ES",
+            "CN=AC FNMT Representante,O=FNMT-RCM,C=ES",
+            "CN=AC FNMT Persona Jurídica,O=FNMT-RCM,C=ES",
+            "O=FNMT-RCM,C=ES",
+        )
+
+        for (issuerDn in excludedIssuers) {
+            val cert = buildSelfSignedCert(
+                issuerDn = issuerDn,
+                notBefore = checkNow.minus(Duration.ofDays(300)),
+                notAfter = checkNow.plus(Duration.ofDays(25)),
+                keyUsageBits = KeyUsage.digitalSignature,
+            )
+            val report = CertificateHealthInspector.inspect(cert, now = checkNow, zoneId = madrid)
+
+            assertEquals(RecognizedCertificateIssuer.FNMT_RCM, report.recognizedIssuer)
+            assertNull(report.renewalAssessment)
+            assertNull(report.renewalUrl)
+            assertFalse(CertificateHealthActionCode.RENEW_ONLINE_FNMT_WINDOW in report.actionCodes)
+            assertTrue(CertificateHealthActionCode.CERTIFICATE_EXPIRING_SOON in report.actionCodes)
+            val detail = report.findings.first {
+                it.code == CertificateHealthActionCode.CERTIFICATE_EXPIRING_SOON
+            }.detail
+            assertTrue(detail.contains("issuing authority", ignoreCase = true))
+            assertTrue(detail.contains("not cryptographic trust", ignoreCase = true))
+        }
+    }
+
     private companion object {
         private val provider = BouncyCastleProvider()
         private val serialCounter = AtomicLong(100)

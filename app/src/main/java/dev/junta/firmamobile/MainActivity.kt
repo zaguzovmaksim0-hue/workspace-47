@@ -190,7 +190,7 @@ class MainActivity : ComponentActivity() {
         signing?.hasOwner() == true || pendingExternalApp != null || pendingExternalHandoff != null ||
             certificatePanelVisible || certificateReturnToken != null || documentDownloadReturnToken != null ||
             browserFileReturnToken != null || nativeSaveLedger.busy ||
-            wave1EntryState.pendingShareSign != null ||
+            wave1EntryState.isLocalSigningBusy ||
             (browserFileChooserDelegate.isInitialized() && browserFileChooser.pickerBusy)
     }
     private var startupJob: kotlinx.coroutines.Job? = null
@@ -807,6 +807,13 @@ class MainActivity : ComponentActivity() {
                     certificatePanelVisible = certificatePanelVisible,
                     onUnlockCertificate = { navigation.showCertificatePanel() },
                 )
+                Wave1WidgetSignPdfOverlay(
+                    entryState = wave1EntryState,
+                    session = app.certificateSession,
+                    certificateUnlocked = certificateState is CertificateUiState.Unlocked,
+                    certificatePanelVisible = certificatePanelVisible,
+                    onCertificateDestination = destination == AppDestination.Certificate,
+                )
                 externalAfirmaPrompt?.let { prompt ->
                     LaunchedEffect(prompt.token, prompt.phase) {
                         while (prompt.phase != dev.junta.firmamobile.afirma.servlet.AfirmaConsentPhase.FINISHED) {
@@ -1091,8 +1098,14 @@ class MainActivity : ComponentActivity() {
         val app = application as JuntaFirmaApplication
         val busy = app.signingAdmission.externalActive ||
             app.signingAdmission.portalBusy() ||
-            wave1EntryState.pendingShareSign != null
-        applyWave1WidgetNavigation(action, navigation, wave1EntryState, isBusy = busy)
+            wave1EntryState.isLocalSigningBusy
+        applyWave1WidgetNavigation(
+            action = action,
+            navigation = navigation,
+            entryState = wave1EntryState,
+            isBusy = busy,
+            onCancelSigning = { cancelSigning(SigningCancelReason.NAVIGATION) },
+        )
     }
 
     private fun drainShareSign() {
@@ -1149,6 +1162,7 @@ class MainActivity : ComponentActivity() {
         unregisterReceiver(externalScreenOffReceiver)
         clearExternalApp()
         pendingExternalHandoff = null
+        if (!wave1EntryState.pickerPending) wave1EntryState.clearShareSign()
         if (::catalogSmokeHook.isInitialized) catalogSmokeHook.stop()
         cancelSigning(SigningCancelReason.BACKGROUND)
         revokeExternalOwner()
@@ -1285,7 +1299,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
-        wave1EntryState.pendingShareSign = null
+        wave1EntryState.clearAll()
         nativeSaveLedger.invalidateOwner()
         navigation.clearBrowserSessions()
         (application as JuntaFirmaApplication).certificateUnlockAuthentication.unbind(this)

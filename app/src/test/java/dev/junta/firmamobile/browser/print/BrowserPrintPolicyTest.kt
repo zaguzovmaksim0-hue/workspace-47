@@ -3,6 +3,7 @@ package dev.junta.firmamobile.browser.print
 import java.time.LocalDate
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -220,6 +221,44 @@ class BrowserPrintPolicyTest {
             date = fixedDate,
         )
         assertEquals("FirmaMobile_Document_2026-12-11.pdf", reservedHost)
+    }
+
+    @Test
+    fun sanitizesJobNameOverrideStrictlyAndFallsBackToGenericDocument() {
+        val defaults = BrowserPdfExportOptions()
+        assertNull(defaults.jobNameOverride)
+        assertEquals("FirmaMobile_Document", defaults.resolvedJobName)
+
+        val explicitGeneric = BrowserPdfExportOptions(
+            externalPrintServiceConsentGranted = true,
+            isMainFrameCommitted = true,
+            hasBrowserError = false,
+            hasTlsError = false,
+            navigationGeneration = 3L,
+            jobNameOverride = "FirmaMobile_Document",
+        )
+        assertEquals("FirmaMobile_Document", explicitGeneric.resolvedJobName)
+
+        val customAllowed = BrowserPdfExportOptions(jobNameOverride = "Receipt-2026_A4")
+        assertEquals("Receipt-2026_A4", customAllowed.resolvedJobName)
+
+        val sanitized = BrowserPrintPolicy.sanitizeJobNameOverride("../Justificante María\r\n?id=1")
+        assertEquals("Justificante_Mar_a_id_1", sanitized)
+        assertTrue(sanitized.matches(Regex("[A-Za-z0-9_-]+")))
+
+        val longOverride = "A".repeat(BrowserPrintPolicy.MAX_JOB_NAME_OVERRIDE_LENGTH + 40)
+        val truncated = BrowserPrintPolicy.sanitizeJobNameOverride(longOverride)
+        assertEquals(BrowserPrintPolicy.MAX_JOB_NAME_OVERRIDE_LENGTH, truncated.length)
+        assertTrue(truncated.matches(Regex("[A-Za-z0-9_-]+")))
+
+        val fallbackInputs = listOf(null, "", "   ", "../../..", "日本語/🚀", "---___", "CON", "nul", "com1", "LPT9")
+        for (input in fallbackInputs) {
+            assertEquals(
+                "Expected generic fallback for <$input>",
+                "FirmaMobile_Document",
+                BrowserPrintPolicy.sanitizeJobNameOverride(input),
+            )
+        }
     }
 
     @Test

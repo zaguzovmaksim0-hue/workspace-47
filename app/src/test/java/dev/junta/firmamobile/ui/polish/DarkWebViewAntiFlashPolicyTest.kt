@@ -114,7 +114,15 @@ class DarkWebViewAntiFlashPolicyTest {
         // Stale callbacks from nav1 must not disturb nav2's opaque cover.
         assertEquals(AntiFlashCoverPhase.OPAQUE, policy.onFadeOutCompleted(nav1.navigationId).phase)
         assertEquals(AntiFlashCoverPhase.OPAQUE, policy.onPageCommitVisible(navigationId = nav1.navigationId).phase)
-        assertEquals(AntiFlashCoverPhase.OPAQUE, policy.onSafetyTimeout(nowMs = 9_999L, navigationId = nav1.navigationId).phase)
+        assertEquals(
+            AntiFlashCoverPhase.OPAQUE,
+            policy.onPageFinished("https://portal.example/step1", navigationId = nav1.navigationId).phase,
+        )
+        assertEquals("https://portal.example/step2", policy.state.activeUrl)
+        assertEquals(
+            AntiFlashCoverPhase.OPAQUE,
+            policy.onSafetyTimeout(nowMs = 9_999L, navigationId = nav1.navigationId).phase,
+        )
 
         // Valid commit for nav2 transitions cleanly to fade-out and then hidden.
         val nav2Committed = policy.onPageCommitVisible("https://portal.example/step2", navigationId = nav2.navigationId)
@@ -125,6 +133,78 @@ class DarkWebViewAntiFlashPolicyTest {
         val nav3 = policy.onPageStarted("https://portal.example/step3", nowMs = 4_000L)
         assertEquals(AntiFlashCoverPhase.OPAQUE, nav3.phase)
         assertEquals(nav2.navigationId + 1L, nav3.navigationId)
+    }
+
+    @Test
+    fun staleOnPageFinishedFromPreviousNavigationWithSameUrlIsIgnored() {
+        val sameUrl = "https://sede.agenciatributaria.gob.es/tramite"
+        val policy = DarkWebViewAntiFlashPolicy(darkModeEnabled = true, safetyTimeoutMs = 1_500L)
+
+        val nav1 = policy.onPageStarted(sameUrl, nowMs = 1_000L)
+        val nav2 = policy.onPageStarted(sameUrl, nowMs = 1_300L)
+        assertEquals(nav1.navigationId + 1L, nav2.navigationId)
+
+        val afterStaleFinished = policy.onPageFinished(url = sameUrl, navigationId = nav1.navigationId)
+        assertEquals(AntiFlashCoverPhase.OPAQUE, afterStaleFinished.phase)
+        assertTrue(afterStaleFinished.isOpaque)
+        assertEquals(nav2.navigationId, afterStaleFinished.navigationId)
+        assertEquals(2_800L, afterStaleFinished.timeoutDeadlineMs)
+        assertFalse(afterStaleFinished.revealedByTimeout)
+
+        val afterActiveFinished = policy.onPageFinished(url = sameUrl, navigationId = nav2.navigationId)
+        assertEquals(AntiFlashCoverPhase.FADING_OUT, afterActiveFinished.phase)
+        assertNull(afterActiveFinished.timeoutDeadlineMs)
+        assertFalse(afterActiveFinished.revealedByTimeout)
+
+        val hidden = policy.onFadeOutCompleted(nav2.navigationId)
+        assertEquals(AntiFlashCoverPhase.HIDDEN, hidden.phase)
+        assertFalse(hidden.isCoverVisible)
+    }
+
+    @Test
+    fun staleVisualCommitFromPreviousNavigationWithSameUrlIsIgnored() {
+        val sameUrl = "https://sede.administracion.gob.es/ciudadano"
+        val policy = DarkWebViewAntiFlashPolicy(darkModeEnabled = true, safetyTimeoutMs = 1_500L)
+
+        val nav1 = policy.onPageStarted(sameUrl, nowMs = 2_000L)
+        val nav2 = policy.onPageStarted(sameUrl, nowMs = 2_400L)
+        assertEquals(nav1.navigationId + 1L, nav2.navigationId)
+
+        val afterStaleCommit = policy.onPageCommitVisible(url = sameUrl, navigationId = nav1.navigationId)
+        assertEquals(AntiFlashCoverPhase.OPAQUE, afterStaleCommit.phase)
+        assertTrue(afterStaleCommit.isOpaque)
+        assertEquals(nav2.navigationId, afterStaleCommit.navigationId)
+        assertEquals(3_900L, afterStaleCommit.timeoutDeadlineMs)
+
+        val afterActiveCommit = policy.onPageCommitVisible(url = sameUrl, navigationId = nav2.navigationId)
+        assertEquals(AntiFlashCoverPhase.FADING_OUT, afterActiveCommit.phase)
+        assertNull(afterActiveCommit.timeoutDeadlineMs)
+        assertFalse(afterActiveCommit.revealedByTimeout)
+
+        val hidden = policy.onFadeOutCompleted(nav2.navigationId)
+        assertEquals(AntiFlashCoverPhase.HIDDEN, hidden.phase)
+        assertFalse(hidden.isCoverVisible)
+    }
+
+    @Test
+    fun nonPositiveAndFutureNavigationIdsAreIgnoredByCommitAndFinish() {
+        val url = "https://sede.gob.es/cert"
+        val policy = DarkWebViewAntiFlashPolicy(darkModeEnabled = true, safetyTimeoutMs = 1_000L)
+        val active = policy.onPageStarted(url, nowMs = 500L)
+
+        assertEquals(AntiFlashCoverPhase.OPAQUE, policy.onPageFinished(url, navigationId = 0L).phase)
+        assertEquals(AntiFlashCoverPhase.OPAQUE, policy.onPageFinished(url, navigationId = -1L).phase)
+        assertEquals(
+            AntiFlashCoverPhase.OPAQUE,
+            policy.onPageFinished(url, navigationId = active.navigationId + 1L).phase,
+        )
+        assertEquals(AntiFlashCoverPhase.OPAQUE, policy.onPageCommitVisible(url, navigationId = 0L).phase)
+        assertEquals(AntiFlashCoverPhase.OPAQUE, policy.onPageCommitVisible(url, navigationId = -1L).phase)
+        assertEquals(
+            AntiFlashCoverPhase.OPAQUE,
+            policy.onPageCommitVisible(url, navigationId = active.navigationId + 1L).phase,
+        )
+        assertEquals(1_500L, policy.state.timeoutDeadlineMs)
     }
 
     @Test
@@ -191,6 +271,11 @@ class DarkWebViewAntiFlashPolicyTest {
         assertEquals(started.navigationId + 1L, resetState.navigationId)
 
         assertEquals(AntiFlashCoverPhase.HIDDEN, policy.onPageCommitVisible(navigationId = started.navigationId).phase)
+        assertEquals(
+            AntiFlashCoverPhase.HIDDEN,
+            policy.onPageFinished("https://sede.gob.es/", navigationId = started.navigationId).phase,
+        )
+        assertNull(policy.state.activeUrl)
     }
 
     @Test(expected = IllegalArgumentException::class)

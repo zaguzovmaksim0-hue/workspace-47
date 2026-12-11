@@ -15,17 +15,18 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.ui.window.DialogProperties
-import androidx.compose.ui.window.SecureFlagPolicy
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -44,9 +45,13 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.SecureFlagPolicy
 import androidx.core.os.ConfigurationCompat
 import dev.junta.firmamobile.R
 import dev.junta.firmamobile.browser.SiteDataCleaner
@@ -56,8 +61,6 @@ import dev.junta.firmamobile.browser.certswitch.HotCertSwitchEvent
 import dev.junta.firmamobile.browser.certswitch.HotCertSwitchMenuItem
 import dev.junta.firmamobile.browser.certswitch.HotCertSwitchMenuState
 import dev.junta.firmamobile.browser.certswitch.HotCertSwitchResult
-import dev.junta.firmamobile.browser.print.BrowserPagePdfExporter
-import dev.junta.firmamobile.browser.print.BrowserPdfExportOptions
 import dev.junta.firmamobile.browser.print.BrowserPdfExportResult
 import dev.junta.firmamobile.browser.print.BrowserPrintPolicy
 import dev.junta.firmamobile.catalog.scenarios.GuidedScenarioBanner
@@ -68,10 +71,29 @@ import dev.junta.firmamobile.ui.polish.AntiFlashCoverPhase
 import dev.junta.firmamobile.ui.polish.AntiFlashCoverState
 import dev.junta.firmamobile.ui.polish.DarkWebViewAntiFlashPolicy
 import dev.junta.firmamobile.ui.theme.JuntaInk
-import java.net.URI
+import dev.junta.firmamobile.ui.theme.JuntaTealDark
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.delay
+
+internal enum class PendingBrowserActionKind {
+    HOT_CERT_SWITCH,
+    EXPORT_PDF,
+}
+
+internal data class PendingBrowserActionConsent(
+    val kind: PendingBrowserActionKind,
+    val url: String,
+    val origin: String?,
+    val navigationGeneration: Long,
+    val pageIdentity: String,
+) {
+    fun matches(other: PendingBrowserActionConsent): Boolean =
+        url == other.url &&
+            origin == other.origin &&
+            navigationGeneration == other.navigationGeneration &&
+            pageIdentity == other.pageIdentity
+}
 
 internal data class Wave1BrowserMenuActions(
     val hotCertSwitchState: HotCertSwitchMenuState,
@@ -79,12 +101,10 @@ internal data class Wave1BrowserMenuActions(
     val exportPdfLabel: String,
     val exportPdfEnabled: Boolean,
     val onExportPdf: () -> Unit,
-    val pendingHotSwitchConfirm: Boolean = false,
+    val pendingConsent: PendingBrowserActionConsent? = null,
     val onConfirmHotSwitch: () -> Unit = {},
-    val onDismissHotSwitch: () -> Unit = {},
-    val pendingPrintConfirm: Boolean = false,
     val onConfirmPrint: () -> Unit = {},
-    val onDismissPrint: () -> Unit = {},
+    val onDismissConsent: () -> Unit = {},
 )
 
 internal val LocalWave1BrowserMenuActions = compositionLocalOf<Wave1BrowserMenuActions?> { null }
@@ -98,6 +118,8 @@ internal data class Wave1BrowserPageContext(
     val isLoading: Boolean = true,
     val hasTlsError: Boolean = false,
     val navigationGeneration: Long = 0L,
+    val isPopup: Boolean = false,
+    val pageIdentity: String = "",
 )
 
 internal data class Wave1BrowserMenuCallbacks(
@@ -116,8 +138,10 @@ internal class BrowserAntiFlashController(
     var coverState: AntiFlashCoverState by mutableStateOf(policy.state)
         private set
 
-    fun dispatch(update: DarkWebViewAntiFlashPolicy.(Long) -> AntiFlashCoverState) {
-        coverState = policy.update(clockMs())
+    fun dispatch(update: DarkWebViewAntiFlashPolicy.(Long) -> AntiFlashCoverState): AntiFlashCoverState {
+        val next = policy.update(clockMs())
+        coverState = next
+        return next
     }
 }
 
@@ -132,6 +156,7 @@ private val currentConfigLocale: Locale
 internal object Wave1BrowserWiring {
     const val ANTI_FLASH_COVER_TAG = "browser-dark-anti-flash-cover"
     const val EXPORT_PDF_MENU_ITEM_TAG = "browser-export-pdf-menu-item"
+    const val QUICK_ACTIONS_BUTTON_TAG = "browser-wave1-actions-button"
     const val CATALOG_SCENARIOS_TAG = "catalog-guided-scenarios"
 
     fun applyWebViewAntiFlashBackground(
@@ -146,6 +171,16 @@ internal object Wave1BrowserWiring {
         url: String?,
         certificateAvailable: Boolean,
     ): Boolean = certificateAvailable && BrowserPrintPolicy.isPrintableUrl(url)
+
+    fun resolveQuickActionsLabel(locale: Locale): String =
+        when (locale.language.lowercase(Locale.ROOT)) {
+            "es" -> "Acciones de página"
+            "ca" -> "Accions de pàgina"
+            "eu" -> "Orriko ekintzak"
+            "gl" -> "Accións de páxina"
+            "ru" -> "Действия со страницей"
+            else -> "Page actions"
+        }
 
     fun resolveExportPdfLabel(locale: Locale): String =
         when (locale.language.lowercase(Locale.ROOT)) {
@@ -231,133 +266,143 @@ internal fun rememberWave1BrowserMenuActions(
         )
     }
     val isBusy by coordinator.isBusy.collectAsState()
-    var pendingHotSwitchConfirm by remember { mutableStateOf(false) }
-    var pendingPrintConfirm by remember { mutableStateOf(false) }
+    var pendingConsent by remember { mutableStateOf<PendingBrowserActionConsent?>(null) }
     val hotCertState = HotCertSwitchMenuState(
         isBusy = isBusy,
-        enabled = Wave1BrowserWiring.canHotSwitchCertificate(page.currentUrl, page.certificateAvailable),
+        enabled = Wave1BrowserActionConsentCoordinator.isHotSwitchAllowed(page),
         activeHost = BrowserAddressPresentation.exactHostOf(page.currentUrl),
         localeOverride = activeLocale,
     )
-    val exportPdfEnabled = !page.isLoading &&
-        page.isMainFrameCommitted &&
-        !page.hasBrowserError &&
-        !page.hasTlsError &&
-        BrowserPrintPolicy.isPrintableUrl(page.currentUrl)
+    val consentOps = Wave1BrowserActionConsentCoordinator
+    val exportPdfEnabled = consentOps.isExportPdfAllowed(page)
+    val hotSwitchReady = hotCertState.enabled && !isBusy
+    val activeConsent = consentOps.resolveActiveConsent(pendingConsent, page, hotSwitchReady, exportPdfEnabled)
+    LaunchedEffect(pendingConsent, activeConsent) {
+        if (pendingConsent != null && activeConsent == null) pendingConsent = null
+    }
+    val runtime = HotSwitchDispatchRuntime(mainHandler, isActive, activeLocale)
     return Wave1BrowserMenuActions(
         hotCertSwitchState = hotCertState,
-        onHotCertSwitch = { if (hotCertState.enabled && !isBusy) pendingHotSwitchConfirm = true },
+        onHotCertSwitch = {
+            if (hotCertState.enabled && !isBusy) {
+                pendingConsent = consentOps.captureActionConsent(PendingBrowserActionKind.HOT_CERT_SWITCH, latestPage)
+            }
+        },
         exportPdfLabel = Wave1BrowserWiring.resolveExportPdfLabel(activeLocale),
         exportPdfEnabled = exportPdfEnabled,
-        onExportPdf = { if (exportPdfEnabled) pendingPrintConfirm = true },
-        pendingHotSwitchConfirm = pendingHotSwitchConfirm,
-        onDismissHotSwitch = { pendingHotSwitchConfirm = false },
-        onConfirmHotSwitch = {
-            pendingHotSwitchConfirm = false
-            executeWave1HotSwitch(
-                coordinator = coordinator,
-                page = latestPage,
-                callbacks = latestCallbacks,
-                runtime = HotSwitchDispatchRuntime(mainHandler, isActive, activeLocale),
-            )
-        },
-        pendingPrintConfirm = pendingPrintConfirm,
-        onDismissPrint = { pendingPrintConfirm = false },
-        onConfirmPrint = {
-            pendingPrintConfirm = false
-            executeWave1ExportPdf(context, latestPage, activeLocale, latestCallbacks.onNotice)
-        },
-    )
-}
-
-private data class HotSwitchDispatchRuntime(
-    val mainHandler: Handler,
-    val isActive: AtomicBoolean,
-    val locale: Locale,
-)
-
-private fun executeWave1HotSwitch(
-    coordinator: HotCertSwitchCoordinator,
-    page: Wave1BrowserPageContext,
-    callbacks: Wave1BrowserMenuCallbacks,
-    runtime: HotSwitchDispatchRuntime,
-) {
-    val targetUrl = page.webViewProvider()
-        ?.let { view -> runCatching { view.url }.getOrNull() }
-        ?.takeIf(String::isNotBlank)
-        ?: page.currentUrl
-    coordinator.switchCertificate(targetUrl, allowGlobalClientCertReset = true) { event ->
-        runtime.mainHandler.post {
-            if (!runtime.isActive.get()) return@post
-            Wave1BrowserWiring.resolveActionNotice(runtime.locale, hotSwitchEvent = event)
-                ?.let(callbacks.onNotice)
-            if (event.result == HotCertSwitchResult.READY_FOR_RELOAD) {
-                callbacks.onReloadAfterHotSwitch()
+        onExportPdf = {
+            if (exportPdfEnabled) {
+                pendingConsent = consentOps.captureActionConsent(PendingBrowserActionKind.EXPORT_PDF, latestPage)
             }
-        }
-    }
-}
-
-private fun executeWave1ExportPdf(
-    context: android.content.Context,
-    snapshot: Wave1BrowserPageContext,
-    locale: Locale,
-    onNotice: (String) -> Unit,
-) {
-    val result = BrowserPagePdfExporter.exportCurrentPage(
-        context = context,
-        webView = snapshot.webViewProvider(),
-        options = BrowserPdfExportOptions(
-            externalPrintServiceConsentGranted = true,
-            isMainFrameCommitted = snapshot.isMainFrameCommitted && !snapshot.isLoading,
-            hasBrowserError = snapshot.hasBrowserError,
-            hasTlsError = snapshot.hasTlsError,
-            navigationGeneration = snapshot.navigationGeneration,
-            jobNameOverride = "FirmaMobile_Document",
-        ),
+        },
+        pendingConsent = activeConsent,
+        onDismissConsent = { pendingConsent = null },
+        onConfirmHotSwitch = {
+            val expected = pendingConsent.also { pendingConsent = null }
+            consentOps.confirmHotSwitch(expected, coordinator, latestPage, latestCallbacks, runtime)
+        },
+        onConfirmPrint = {
+            val expected = pendingConsent.also { pendingConsent = null }
+            consentOps.confirmExportPdf(expected, context, latestPage, activeLocale, latestCallbacks.onNotice)
+        },
     )
-    Wave1BrowserWiring.resolveActionNotice(locale, pdfResult = result)?.let(onNotice)
 }
 
 @Composable
 internal fun Wave1BrowserConsentDialogs(actions: Wave1BrowserMenuActions) {
-    if (actions.pendingHotSwitchConfirm) {
-        AlertDialog(
-            onDismissRequest = actions.onDismissHotSwitch,
-            properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
-            title = { Text("Reset WebView client certificates") },
-            text = {
-                Text(
-                    "This clears cached client-certificate decisions across the app's WebView " +
-                        "and host site data so you can choose a different certificate.",
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = actions.onConfirmHotSwitch) { Text("Reset") }
-            },
-            dismissButton = {
-                TextButton(onClick = actions.onDismissHotSwitch) { Text("Cancel") }
-            },
+    when (actions.pendingConsent?.kind) {
+        PendingBrowserActionKind.HOT_CERT_SWITCH -> HotCertSwitchConsentDialog(
+            onConfirm = actions.onConfirmHotSwitch,
+            onDismiss = actions.onDismissConsent,
         )
+        PendingBrowserActionKind.EXPORT_PDF -> ExportPdfConsentDialog(
+            title = actions.exportPdfLabel,
+            onConfirm = actions.onConfirmPrint,
+            onDismiss = actions.onDismissConsent,
+        )
+        null -> Unit
     }
-    if (actions.pendingPrintConfirm) {
-        AlertDialog(
-            onDismissRequest = actions.onDismissPrint,
-            properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
-            title = { Text(actions.exportPdfLabel) },
-            text = {
-                Text(
-                    "Android's print service will receive this page so you can save it as PDF " +
-                        "or print it. Continue only if you trust the selected print service.",
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = actions.onConfirmPrint) { Text("Continue") }
-            },
-            dismissButton = {
-                TextButton(onClick = actions.onDismissPrint) { Text("Cancel") }
-            },
-        )
+}
+
+@Composable
+private fun HotCertSwitchConsentDialog(
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
+        title = { Text("Reset WebView client certificates") },
+        text = {
+            Text(
+                "This clears cached client-certificate decisions across the app's WebView " +
+                    "and host site data so you can choose a different certificate.",
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = onConfirm) { Text("Reset") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        },
+    )
+}
+
+@Composable
+private fun ExportPdfConsentDialog(
+    title: String,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
+        title = { Text(title) },
+        text = {
+            Text(
+                "Android's print service will receive this page so you can save it as PDF " +
+                    "or print it. Continue only if you trust the selected print service.",
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = onConfirm) { Text("Continue") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        },
+    )
+}
+
+@Composable
+internal fun Wave1BrowserToolbarMenuButton() {
+    val actions = LocalWave1BrowserMenuActions.current ?: return
+    var expanded by remember { mutableStateOf(false) }
+    val description = Wave1BrowserWiring.resolveQuickActionsLabel(currentConfigLocale)
+    Box {
+        IconButton(
+            onClick = { expanded = true },
+            modifier = Modifier
+                .size(48.dp)
+                .testTag(Wave1BrowserWiring.QUICK_ACTIONS_BUTTON_TAG)
+                .semantics { contentDescription = description },
+        ) {
+            Icon(
+                painter = painterResource(R.drawable.ic_ui_document),
+                contentDescription = null,
+                tint = JuntaTealDark,
+                modifier = Modifier.size(22.dp),
+            )
+        }
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+            modifier = Modifier.widthIn(min = 232.dp, max = 280.dp),
+        ) {
+            Wave1BrowserOverflowItems(
+                actions = actions,
+                onDismiss = { expanded = false },
+            )
+        }
     }
 }
 
@@ -391,9 +436,12 @@ internal fun Wave1BrowserOverflowItems(
                 modifier = Modifier.size(20.dp),
             )
         },
+        enabled = actions.exportPdfEnabled,
         onClick = {
-            onDismiss()
-            actions.onExportPdf()
+            if (actions.exportPdfEnabled) {
+                onDismiss()
+                actions.onExportPdf()
+            }
         },
         modifier = Modifier
             .heightIn(min = 48.dp)

@@ -30,7 +30,12 @@ data class BrowserPdfExportOptions(
     val orientation: PrintOrientation = PrintOrientation.PORTRAIT,
     val colorMode: PrintColorMode = PrintColorMode.COLOR,
     val date: LocalDate = LocalDate.now(ZoneOffset.UTC),
-)
+    val jobNameOverride: String? = null,
+) {
+    /** Strictly sanitized ASCII print job name that never leaks page titles or URLs. */
+    val resolvedJobName: String
+        get() = BrowserPrintPolicy.sanitizeJobNameOverride(jobNameOverride)
+}
 
 sealed interface BrowserPdfExportResult {
     data class Started(
@@ -51,7 +56,8 @@ sealed interface BrowserPdfExportResult {
 /**
  * Defensive Android wrapper around [PrintManager] and [WebView.createPrintDocumentAdapter]
  * for saving HTTPS browser receipts as A4 PDFs with explicit external-spooler consent,
- * main-frame TLS/commit checks, and PII-free print job names.
+ * main-frame TLS/commit checks, and strictly sanitized generic print job names that never
+ * leak page titles or URLs to external print services.
  */
 object BrowserPagePdfExporter {
     fun exportCurrentPage(
@@ -80,7 +86,7 @@ object BrowserPagePdfExporter {
                 )
             ) {
                 is PrintEligibility.Rejected -> BrowserPdfExportResult.Rejected(eligibility.reason)
-                is PrintEligibility.Allowed -> startPrintJob(context, webView!!, urlResult.url, options)
+                is PrintEligibility.Allowed -> startPrintJob(context, webView!!, options)
             }
         }
     }
@@ -141,16 +147,12 @@ object BrowserPagePdfExporter {
     private fun startPrintJob(
         context: Context,
         webView: WebView,
-        currentUrl: String?,
         options: BrowserPdfExportOptions,
     ): BrowserPdfExportResult {
         val printManager = resolvePrintManager(context)
             ?: return BrowserPdfExportResult.Failed(PrintExportFailureReason.PRINT_SERVICE_UNAVAILABLE)
 
-        val jobName = BrowserPrintPolicy.buildJobName(
-            url = currentUrl,
-            date = options.date,
-        )
+        val jobName = options.resolvedJobName
         val attributes = toAndroidPrintAttributes(
             BrowserPrintPolicy.defaultPrintAttributes(
                 orientation = options.orientation,

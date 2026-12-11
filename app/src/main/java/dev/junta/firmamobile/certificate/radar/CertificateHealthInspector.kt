@@ -11,9 +11,10 @@ import javax.security.auth.x500.X500Principal
 /**
  * Traffic-light summary for local X.509 metadata health advisory.
  *
- * [GREEN] means only that local metadata checks (validity period, KeyUsage, issuer recognition,
- * and clock skew) passed. Cryptographic trust chain (PKIX) and revocation (OCSP/CRL) status are
- * [CryptographicVerificationStatus.NOT_CHECKED_LOCALLY] and are never implied by [GREEN].
+ * [GREEN] means only that local metadata checks (validity period, KeyUsage, heuristic issuer
+ * name recognition, and clock skew) passed. Cryptographic trust chain (PKIX) and revocation
+ * (OCSP/CRL) status are [CryptographicVerificationStatus.NOT_CHECKED_LOCALLY] and are never
+ * implied by [GREEN].
  */
 enum class CertificateHealthTrafficLight {
     GREEN,
@@ -44,7 +45,7 @@ data class LocalVerificationScope(
         get() = false
 }
 
-/** Recognized Spanish qualified trust service providers and public CAs. */
+/** Heuristically recognized Spanish qualified trust service providers and public CAs by DN name. */
 enum class RecognizedCertificateIssuer {
     FNMT_RCM,
     DNIE,
@@ -130,8 +131,8 @@ data class CertificateHealthReport(
  *
  * Evaluates local X.509 metadata only: exact `Instant` validity period, calendar-day FNMT 60-day
  * renewal advisory (only for applicable FNMT citizen profiles), X.509 KeyUsage (`digitalSignature`
- * and `nonRepudiation`), Spanish QTSP issuer recognition, and device clock skew. Does NOT perform
- * PKIX trust chain validation or OCSP/CRL revocation checks.
+ * and `nonRepudiation`), heuristic Spanish QTSP issuer name recognition, and device clock skew.
+ * Does NOT perform PKIX trust chain validation or OCSP/CRL revocation checks.
  */
 object CertificateHealthInspector {
     private const val KEY_USAGE_DIGITAL_SIGNATURE_BIT = 0
@@ -151,6 +152,9 @@ object CertificateHealthInspector {
     )
     private val FNMT_EXCLUDED_PROFILE_KEYWORDS: List<String> = listOf(
         "REPRESENTACION",
+        "REPRESENTANTE",
+        "PERSONA JURIDICA",
+        "PERSONALIDAD JURIDICA",
         "ADMINISTRACION PUBLICA",
         "SECTOR PUBLICO",
         "COMPONENTE",
@@ -197,7 +201,11 @@ object CertificateHealthInspector {
         val isNotYetValid = !isMalformed && now.isBefore(notBefore)
         val isExpired = !isMalformed && now.isAfter(notAfter)
         val daysRemaining = FnmtRenewalWindowPolicy.daysRemaining(notAfter = notAfter, now = now, zoneId = zoneId)
-        val eligibleForFnmt = isApplicableFnmtProfile(recognizedIssuer, issuerDn) && !isMalformed && !isNotYetValid
+        val eligibleForFnmt = isApplicableFnmtCitizenProfile(
+            recognizedIssuer = recognizedIssuer,
+            issuerDistinguishedName = issuerDn,
+            subjectDistinguishedName = subjectDn,
+        ) && !isMalformed && !isNotYetValid
         val renewalAssessment = if (eligibleForFnmt) FnmtRenewalWindowPolicy.evaluate(notAfter, now, zoneId) else null
         val keyUsage = inspectKeyUsage(certificate.keyUsage)
         val clockSkew = inspectClockSkew(now, notBefore, referenceTime, maxAllowedClockSkew)
@@ -205,7 +213,8 @@ object CertificateHealthInspector {
             addAll(collectValidityFindings(now, notBefore, notAfter, zoneId, renewalAssessment))
             addAll(collectKeyUsageFindings(keyUsage))
             if (recognizedIssuer == RecognizedCertificateIssuer.UNKNOWN) {
-                val msg = "Issuer '$issuerDn' is not in the recognized Spanish QTSP list."
+                val msg = "Issuer '$issuerDn' did not match the heuristic Spanish QTSP name list " +
+                    "(name-based advisory, not a cryptographic trust check)."
                 val code = CertificateHealthActionCode.UNRECOGNIZED_ISSUER
                 add(CertificateHealthFinding(code, CertificateHealthTrafficLight.AMBER, msg))
             }
@@ -234,7 +243,11 @@ object CertificateHealthInspector {
         )
     }
 
-    /** Recognizes major Spanish public/qualified issuers from an X.500 issuer distinguished name. */
+    /**
+     * Heuristically recognizes major Spanish public/qualified issuers from an X.500 issuer
+     * distinguished name. String matching is advisory only and does NOT verify cryptographic
+     * PKIX trust or revocation status.
+     */
     fun recognizeIssuer(issuerDistinguishedName: String): RecognizedCertificateIssuer {
         val normalized = normalizeForMatching(issuerDistinguishedName)
         return ISSUER_KEYWORDS
@@ -244,21 +257,38 @@ object CertificateHealthInspector {
     }
 
     /**
-     * Returns `true` only when [recognizedIssuer] is [RecognizedCertificateIssuer.FNMT_RCM] and
-     * [issuerDistinguishedName] matches an applicable FNMT citizen (`persona física`) profile.
+     * Heuristic predicate returning `true` only when [recognizedIssuer] is
+     * [RecognizedCertificateIssuer.FNMT_RCM] and [issuerDistinguishedName] (cross-checked
+     * against [subjectDistinguishedName]) matches an applicable FNMT citizen (`persona física`)
+     * profile while excluding representative, legal-entity, public-sector, component, and seal
+     * profiles.
+     *
+     * Name matching is advisory only and does NOT verify cryptographic PKIX trust.
      */
-    fun isApplicableFnmtProfile(
+    fun isApplicableFnmtCitizenProfile(
         recognizedIssuer: RecognizedCertificateIssuer,
         issuerDistinguishedName: String,
+        subjectDistinguishedName: String = "",
     ): Boolean {
         if (recognizedIssuer != RecognizedCertificateIssuer.FNMT_RCM) {
             return false
         }
-        val normalized = normalizeForMatching(issuerDistinguishedName)
-        val matchesCitizen = FNMT_CITIZEN_PROFILE_KEYWORDS.any(normalized::contains)
-        val matchesExcluded = FNMT_EXCLUDED_PROFILE_KEYWORDS.any(normalized::contains)
+        val normalizedIssuer = normalizeForMatching(issuerDistinguishedName)
+        val normalizedSubject = normalizeForMatching(subjectDistinguishedName)
+        val combined = "$normalizedIssuer $normalizedSubject"
+        val matchesCitizen = FNMT_CITIZEN_PROFILE_KEYWORDS.any(normalizedIssuer::contains)
+        val matchesExcluded = FNMT_EXCLUDED_PROFILE_KEYWORDS.any(combined::contains)
         return matchesCitizen && !matchesExcluded
     }
+
+    /** Backward-compatible alias for [isApplicableFnmtCitizenProfile]. */
+    fun isApplicableFnmtProfile(
+        recognizedIssuer: RecognizedCertificateIssuer,
+        issuerDistinguishedName: String,
+    ): Boolean = isApplicableFnmtCitizenProfile(
+        recognizedIssuer = recognizedIssuer,
+        issuerDistinguishedName = issuerDistinguishedName,
+    )
 
     fun inspectKeyUsage(keyUsageBits: BooleanArray?): KeyUsageAssessment {
         if (keyUsageBits == null) {
@@ -339,14 +369,16 @@ private fun collectExpiryFindings(
     fnmtRenewal: FnmtRenewalAssessment?,
 ): List<CertificateHealthFinding> = buildList {
     val assessment = fnmtRenewal ?: FnmtRenewalWindowPolicy.evaluate(notAfter = notAfter, now = now, zoneId = zoneId)
-    val isFnmt = fnmtRenewal != null
+    val isFnmtCitizen = fnmtRenewal != null
     when {
         assessment.isExpired -> {
-            val detail = if (isFnmt) {
-                "Certificate expired (${assessment.daysRemaining} calendar days); FNMT online renewal is closed. " +
-                    "Re-issuance depends on FNMT rules (video-ID, DNIe, or accreditation office)."
+            val detail = if (isFnmtCitizen) {
+                "Certificate expired (${assessment.daysRemaining} calendar days); FNMT Persona Física " +
+                    "online renewal is closed. Re-issuance depends on FNMT rules (video-ID, DNIe, or " +
+                    "accreditation office; heuristic name match, not cryptographic trust)."
             } else {
-                "Certificate expired (${assessment.daysRemaining} calendar days)."
+                "Certificate expired (${assessment.daysRemaining} calendar days); check re-issuance rules " +
+                    "with your issuing authority (heuristic issuer match, not cryptographic trust)."
             }
             add(
                 CertificateHealthFinding(
@@ -357,16 +389,18 @@ private fun collectExpiryFindings(
             )
         }
         assessment.status == FnmtRenewalWindowStatus.ONLINE_RENEWAL_OPEN -> {
-            val code = if (isFnmt) {
+            val code = if (isFnmtCitizen) {
                 CertificateHealthActionCode.RENEW_ONLINE_FNMT_WINDOW
             } else {
                 CertificateHealthActionCode.CERTIFICATE_EXPIRING_SOON
             }
-            val detail = if (isFnmt) {
-                "Certificate expires in ${assessment.daysRemaining} calendar day(s); within FNMT 60-day " +
-                    "advisory window (online renewal eligibility depends on FNMT rules)."
+            val detail = if (isFnmtCitizen) {
+                "Certificate expires in ${assessment.daysRemaining} calendar day(s); within FNMT " +
+                    "Persona Física 60-day advisory window (heuristic name match, not cryptographic " +
+                    "trust; online renewal eligibility depends on FNMT rules)."
             } else {
-                "Certificate expires in ${assessment.daysRemaining} calendar day(s); renew via issuing authority."
+                "Certificate expires in ${assessment.daysRemaining} calendar day(s); check renewal rules " +
+                    "with your issuing authority (heuristic issuer match, not cryptographic trust)."
             }
             add(CertificateHealthFinding(code, CertificateHealthTrafficLight.AMBER, detail))
         }

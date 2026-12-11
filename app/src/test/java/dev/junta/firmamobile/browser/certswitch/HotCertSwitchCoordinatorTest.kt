@@ -59,6 +59,7 @@ class HotCertSwitchCoordinatorTest {
         )
         val event = emitted.single()
         assertEquals(HotCertSwitchResult.PARTIAL_CLEAR_REQUIRES_FRESH_SESSION, event.result)
+        assertFalse(event.isFullIsolationConfirmed)
         assertEquals("sede.agenciatributaria.gob.es", event.host)
         assertEquals("https://sede.agenciatributaria.gob.es", event.origin)
         assertEquals(SiteClearResult.WEB_STORAGE_CLEARED_COOKIE_CLEAR_UNAVAILABLE, event.siteClearResult)
@@ -476,6 +477,57 @@ class HotCertSwitchCoordinatorTest {
             ),
             timeline,
         )
+    }
+
+    @Test
+    fun partialResetMessagingIsHonestAndNeverPromisesAppRestartIsolation() {
+        val locales = listOf(
+            Locale.forLanguageTag("en-US"),
+            Locale.forLanguageTag("es-ES"),
+            Locale.forLanguageTag("ca-ES"),
+            Locale.forLanguageTag("eu-ES"),
+            Locale.forLanguageTag("gl-ES"),
+            Locale.forLanguageTag("ru-RU"),
+            Locale.forLanguageTag("fr-FR"),
+        )
+        val forbiddenRestartTerms = listOf("restart", "reinicia", "berrabiarazi", "перезапуст")
+        val partialEvent = HotCertSwitchEvent(
+            result = HotCertSwitchResult.PARTIAL_CLEAR_REQUIRES_FRESH_SESSION,
+            host = "sede.gob.es",
+            origin = "https://sede.gob.es",
+            siteClearResult = SiteClearResult.WEB_STORAGE_CLEARED_COOKIE_CLEAR_UNAVAILABLE,
+        )
+        assertFalse(partialEvent.isFullIsolationConfirmed)
+        assertTrue(HotCertSwitchEvent(HotCertSwitchResult.READY_FOR_RELOAD).isFullIsolationConfirmed)
+
+        for (locale in locales) {
+            val message = HotCertSwitchCoordinator.resolveNoticeMessage(partialEvent, locale)
+            assertTrue("Expected non-blank partial notice for $locale", message.isNotBlank())
+            for (term in forbiddenRestartTerms) {
+                assertFalse(
+                    "Partial notice for $locale must not advise app restart ('$term'): $message",
+                    message.contains(term, ignoreCase = true),
+                )
+            }
+        }
+
+        val englishPartial = HotCertSwitchCoordinator.resolveNoticeMessage(
+            HotCertSwitchResult.PARTIAL_CLEAR_REQUIRES_FRESH_SESSION,
+            Locale.ENGLISH,
+        )
+        assertTrue(englishPartial.contains("in-memory", ignoreCase = true))
+        assertTrue(englishPartial.contains("session state", ignoreCase = true))
+        assertTrue(englishPartial.contains("persistent cookies", ignoreCase = true))
+        assertTrue(englishPartial.contains("not guaranteed", ignoreCase = true))
+
+        for (result in HotCertSwitchResult.entries) {
+            val msg = HotCertSwitchCoordinator.resolveNoticeMessage(result, Locale.ENGLISH)
+            assertTrue("Expected non-blank notice for $result", msg.isNotBlank())
+            assertFalse(
+                "Notice for $result must not advise app restart: $msg",
+                msg.contains("restart", ignoreCase = true),
+            )
+        }
     }
 
     @Test

@@ -467,10 +467,12 @@ fun BrowserScreen(
         mutableStateOf(validatedEntryUrl)
     }
     var pageLoading by remember { mutableStateOf(false) }
+    var hasCommittedMainFrame by remember { mutableStateOf(false) }
     var webViewRecreationEpoch by remember { mutableIntStateOf(0) }
     val darkTheme = MaterialTheme.colorScheme.background.isDarkSurface
     val antiFlashSurfaceArgb = MaterialTheme.colorScheme.background.toArgb()
     val antiFlashController = remember { BrowserAntiFlashController(darkTheme) }
+    val antiFlashNavigationId = remember { mutableLongStateOf(0L) }
     LaunchedEffect(darkTheme) {
         antiFlashController.dispatch { setDarkMode(darkTheme) }
         webViewRef.get()?.let { view ->
@@ -1470,6 +1472,7 @@ fun BrowserScreen(
                     interactiveClientAuth.revokeCachedChoice()
                 }
                 if (loadFeedback.observationRevision != observed.observationRevision) return
+                hasCommittedMainFrame = false
                 browserError = error
                 val epoch = navigationEpoch.longValue
                 val failed = loadFeedback.copy(ownerEpoch = epoch).fail(
@@ -1507,6 +1510,7 @@ fun BrowserScreen(
                 abandonClientAuth()
                 advanceNavigationEpoch()
                 onCancelSigning(SigningCancelReason.NAVIGATION, null)
+                hasCommittedMainFrame = false
                 browserError = BrowserErrorCode.RENDER_PROCESS_GONE
                 settleLoadFeedback()
                 pageLoading = false
@@ -1547,10 +1551,12 @@ fun BrowserScreen(
             }
 
             override fun onTopLevelLoadFailed(error: BrowserErrorCode) {
+                hasCommittedMainFrame = false
                 browserError = error
                 settleLoadFeedback()
                 pageLoading = false
-                antiFlashController.dispatch { onPageFinished(currentUrl) }
+                val navId = antiFlashNavigationId.longValue
+                antiFlashController.dispatch { onPageFinished(currentUrl, navId) }
             }
 
             override fun onTopLevelLoadSettled() {
@@ -1559,7 +1565,10 @@ fun BrowserScreen(
             }
 
             override fun onTopLevelNavigationStarted(url: String) {
-                antiFlashController.dispatch { now -> onPageStarted(url, now) }
+                hasCommittedMainFrame = false
+                antiFlashNavigationId.longValue = antiFlashController.dispatch { now ->
+                    onPageStarted(url, now)
+                }.navigationId
                 nativeDocumentGate.invalidate()
                 activePopup?.transport?.invalidateDownloads()
                 cookieView?.thirdPartyCookies?.invalidatePending()
@@ -1614,7 +1623,9 @@ fun BrowserScreen(
             override fun onTopLevelPageCommitted(view: WebView, url: String) {
                 val epoch = navigationEpoch.longValue
                 if (!nativeDocumentCurrent(view, epoch, url)) return
-                antiFlashController.dispatch { onPageCommitVisible(url, coverState.navigationId) }
+                hasCommittedMainFrame = true
+                val navId = antiFlashNavigationId.longValue
+                antiFlashController.dispatch { onPageCommitVisible(url, navId) }
                 val probe = nativeDocumentGate.probe()
                 runCatching {
                     view.evaluateJavascript(NativeAfirmaDocumentGate.DOCUMENT_ID_PROBE) { result ->
@@ -1626,7 +1637,8 @@ fun BrowserScreen(
             }
 
             override fun onTopLevelPageFinished(url: String) {
-                antiFlashController.dispatch { onPageFinished(url, coverState.navigationId) }
+                val navId = antiFlashNavigationId.longValue
+                antiFlashController.dispatch { onPageFinished(url, navId) }
                 val finishedState = clearReloadState.onPageFinished(url, validatedEntryUrl)
                 if (clearReloadState != ClearReloadRetentionState.IDLE &&
                     finishedState == ClearReloadRetentionState.IDLE
@@ -2113,10 +2125,13 @@ fun BrowserScreen(
             certificateAvailable = certificateState != null,
             hasBrowserError = browserError != null,
             webViewProvider = { webViewRef.get() },
-            isMainFrameCommitted = !pageLoading && browserError == null && currentUrl.isNotBlank(),
+            isMainFrameCommitted = hasCommittedMainFrame,
             isLoading = pageLoading,
-            hasTlsError = browserError != null,
+            hasTlsError = browserError == BrowserErrorCode.SSL_ERROR,
             navigationGeneration = navigationEpoch.longValue,
+            isPopup = popupTransport != null,
+            pageIdentity = "${if (popupTransport != null) "popup" else "main"}:$webViewRecreationEpoch:" +
+                "${effectiveTopLevelProfileId.orEmpty()}:${antiFlashNavigationId.longValue}",
         ),
         callbacks = Wave1BrowserMenuCallbacks(
             siteDataCleaner = siteDataCleaner,
@@ -2300,7 +2315,10 @@ fun BrowserScreen(
                     val cookieHandoff = pendingCookieHandoff.getAndSet(null)
                     TrustedJuntaWebView(context, popupParentCookies, cookieHandoff).also { webView ->
                         Wave1BrowserWiring.applyWebViewAntiFlashBackground(webView, darkTheme, antiFlashSurfaceArgb)
-                        antiFlashController.dispatch { now -> onPageStarted(currentUrl, now) }
+                        hasCommittedMainFrame = false
+                        antiFlashNavigationId.longValue = antiFlashController.dispatch { now ->
+                            onPageStarted(currentUrl, now)
+                        }.navigationId
                         webView.setDesktopSite(checkNotNull(desktopStartup.mode))
                         webView.layoutParams = ViewGroup.LayoutParams(
                             ViewGroup.LayoutParams.MATCH_PARENT,
@@ -2995,7 +3013,8 @@ fun BrowserScreen(
                     },
                     modifier = Modifier.fillMaxSize(),
                     onRelease = {
-                        antiFlashController.dispatch { reset() }
+                        hasCommittedMainFrame = false
+                        antiFlashNavigationId.longValue = antiFlashController.dispatch { reset() }.navigationId
                         releaseWebView(it)
                     },
                 )

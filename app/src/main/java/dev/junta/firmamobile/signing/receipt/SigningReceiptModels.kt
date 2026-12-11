@@ -26,7 +26,7 @@ data class SigningReceiptData(
     override fun toString(): String {
         val normalizedHex = runCatching { SigningReceiptFormatter.normalizeSha256Hex(sha256Hex) }.getOrNull()
         val digestPrefix = normalizedHex?.take(DIGEST_PREFIX_LENGTH) ?: REDACTED
-        val safeTimestamp = runCatching { SigningReceiptFormatter.normalizeUtcTimestamp(signedAtUtcIso) }
+        val safeTimestamp = runCatching { SigningReceiptValidator.validateUtcTimestamp(signedAtUtcIso) }
             .getOrDefault(REDACTED)
         val safeFormat = signatureFormat.trim()
             .takeIf { it.matches(SAFE_FORMAT_REGEX) }

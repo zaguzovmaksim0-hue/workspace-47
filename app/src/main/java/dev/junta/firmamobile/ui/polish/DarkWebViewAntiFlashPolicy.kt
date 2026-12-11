@@ -111,32 +111,24 @@ class DarkWebViewAntiFlashPolicy(
 
     /**
      * Signals `WebViewClient.onPageCommitVisible` for the given [navigationId].
-     * Transitions an opaque cover into [AntiFlashCoverPhase.FADING_OUT] (or directly to
-     * [AntiFlashCoverPhase.HIDDEN] when [fadeOutDurationMs] is zero).
+     * Enforces active navigation generation matching so delayed visual commits from earlier
+     * navigations (including reloads of the same URL) cannot dismiss a newer opaque cover.
      */
     fun onPageCommitVisible(
         url: String? = null,
         navigationId: Long = state.navigationId,
-    ): AntiFlashCoverState =
-        if (navigationId == state.navigationId && state.phase == AntiFlashCoverPhase.OPAQUE) {
-            beginReveal(url = url, byTimeout = false)
-        } else {
-            state
-        }
+    ): AntiFlashCoverState = revealIfActiveNavigation(url = url, navigationId = navigationId)
 
     /**
      * Secondary fallback for `WebViewClient.onPageFinished` if `onPageCommitVisible` was not
      * delivered (for example on custom error pages or aborted sub-navigations).
+     * Enforces active navigation generation matching identically to [onPageCommitVisible] so a
+     * delayed `onPageFinished` from a superseded navigation (even for the same URL) is ignored.
      */
     fun onPageFinished(
         url: String? = null,
         navigationId: Long = state.navigationId,
-    ): AntiFlashCoverState =
-        if (navigationId == state.navigationId && state.phase == AntiFlashCoverPhase.OPAQUE) {
-            beginReveal(url = url, byTimeout = false)
-        } else {
-            state
-        }
+    ): AntiFlashCoverState = revealIfActiveNavigation(url = url, navigationId = navigationId)
 
     /**
      * Evaluates the safety timeout at [nowMs] for [navigationId]. Reveals the WebView if the
@@ -147,7 +139,7 @@ class DarkWebViewAntiFlashPolicy(
         navigationId: Long = state.navigationId,
     ): AntiFlashCoverState {
         val deadline = state.timeoutDeadlineMs
-        val shouldReveal = navigationId == state.navigationId &&
+        val shouldReveal = isActiveNavigation(navigationId) &&
             deadline != null &&
             state.phase == AntiFlashCoverPhase.OPAQUE &&
             nowMs >= deadline
@@ -159,7 +151,7 @@ class DarkWebViewAntiFlashPolicy(
      * Stale completions from an earlier navigation never hide a newer opaque cover.
      */
     fun onFadeOutCompleted(navigationId: Long = state.navigationId): AntiFlashCoverState {
-        if (navigationId == state.navigationId && state.phase == AntiFlashCoverPhase.FADING_OUT) {
+        if (isActiveNavigation(navigationId) && state.phase == AntiFlashCoverPhase.FADING_OUT) {
             state = state.copy(phase = AntiFlashCoverPhase.HIDDEN)
         }
         return state
@@ -176,6 +168,19 @@ class DarkWebViewAntiFlashPolicy(
         )
         return state
     }
+
+    private fun isActiveNavigation(navigationId: Long): Boolean =
+        navigationId > 0L && navigationId == state.navigationId
+
+    private fun revealIfActiveNavigation(
+        url: String?,
+        navigationId: Long,
+    ): AntiFlashCoverState =
+        if (isActiveNavigation(navigationId) && state.phase == AntiFlashCoverPhase.OPAQUE) {
+            beginReveal(url = url, byTimeout = false)
+        } else {
+            state
+        }
 
     private fun beginReveal(
         url: String?,

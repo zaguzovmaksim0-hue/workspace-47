@@ -103,6 +103,7 @@ internal fun IndustrialBrowserTopBar(
             onHome = onHome,
             onReload = onReload,
         ) {
+            Wave1BrowserToolbarMenuButton()
             Box {
                 BrowserChromeIconButton(
                     iconRes = R.drawable.ic_browser_more,

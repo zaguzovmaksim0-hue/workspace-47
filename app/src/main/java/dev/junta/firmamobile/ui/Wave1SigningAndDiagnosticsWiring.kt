@@ -3,8 +3,10 @@ package dev.junta.firmamobile.ui
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.graphics.Bitmap
+import android.database.ContentObserver
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -21,16 +23,18 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.core.app.NotificationManagerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import dev.junta.firmamobile.JuntaFirmaApplication
 import dev.junta.firmamobile.certificate.CertificateSessionState
 import dev.junta.firmamobile.diagnostics.AfirmaHandlerState
@@ -64,7 +68,9 @@ import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.roundToInt
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.launch
 
 private const val A4_WIDTH_PT = 595f
 private const val MIN_PAGE_HEIGHT_PT = 200f
@@ -76,14 +82,16 @@ internal fun LocalPdfStampPlacementAction(
     state: LocalFileSigningState.Review,
     onConfirmed: (PdfStampPlacementState, PdfStampRect) -> Unit,
 ) {
-    val previewSource = state.previewSource ?: return
+    val previewSource = state.previewSource
+    val documentDigest = state.document.sha256ForDisplay()?.trim().orEmpty()
+    if (previewSource == null || documentDigest.isBlank()) return
     val lang = DiagnosticLocale.fromLocale(rememberHomeLocalePresentation().locale)
     var sheetOpen by remember(state.token) { mutableStateOf(false) }
     var confirmedRect by remember(state.token) { mutableStateOf<PdfStampRect?>(null) }
-    var placement by remember(state.token) {
+    var placement by remember(state.token, documentDigest) {
         val dateText = STAMP_DATE_FORMATTER.withZone(ZoneOffset.UTC).format(Instant.now())
         val info = PdfStampPreviewInfo(state.certificateOwner, state.name, dateText)
-        mutableStateOf(PdfStampPlacementState.initial(info))
+        mutableStateOf(PdfStampPlacementState.initial(info).copy(documentDigest = documentDigest))
     }
     val label = when (lang) {
         DiagnosticLocale.ES -> "Posicionar sello"
@@ -104,7 +112,7 @@ internal fun LocalPdfStampPlacementAction(
     }
     if (!sheetOpen) return
     LocalPdfStampSheetHost(
-        documentDigest = state.document.sha256ForDisplay().orEmpty(),
+        documentDigest = documentDigest,
         previewSource = previewSource,
         placement = placement,
         callbacks = PdfStampSheetCallbacks(
@@ -117,37 +125,47 @@ internal fun LocalPdfStampPlacementAction(
     )
 }
 
+/**
+ * Hosts [PdfStampPlacementSheet] bound to a non-blank [documentDigest].
+ *
+ * Fails closed when [documentDigest] is blank so no empty wildcard digest can bypass snapshot
+ * verification. The rendered-bitmap aspect ratio below uses [A4_WIDTH_PT] as a preview
+ * approximation only; real PDF page geometry (MediaBox, CropBox origin/dimensions, and page
+ * rotation) is required before any future PAdES visible-signature re-enablement.
+ */
 @Composable
-private fun LocalPdfStampSheetHost(
+internal fun LocalPdfStampSheetHost(
     documentDigest: String,
     previewSource: PdfPreviewSource,
     placement: PdfStampPlacementState,
     callbacks: PdfStampSheetCallbacks,
 ) {
+    val digest = documentDigest.trim()
+    if (digest.isBlank()) return
+    val bound = if (placement.documentDigest == digest) placement else placement.copy(documentDigest = digest)
     val context = LocalContext.current
-    var renderSnapshot by remember(documentDigest, placement.pageIndex) {
-        mutableStateOf<PdfPagePreviewSnapshot?>(null)
-    }
-    var pageLoading by remember(documentDigest, placement.pageIndex) { mutableStateOf(true) }
+    var renderSnapshot by remember(digest, bound.pageIndex) { mutableStateOf<PdfPagePreviewSnapshot?>(null) }
+    var pageLoading by remember(digest, bound.pageIndex) { mutableStateOf(true) }
     val session = remember(previewSource) { pdfPreviewSession(context.applicationContext, previewSource) }
     LaunchedEffect(session) { try { awaitCancellation() } finally { session.close() } }
-    LaunchedEffect(session, documentDigest, placement.pageIndex) {
+    LaunchedEffect(session, digest, bound.pageIndex) {
         renderSnapshot = null
         pageLoading = true
-        val targetIndex = placement.pageIndex
+        val targetIndex = bound.pageIndex
         val rendered = runCatching { session.read(targetIndex) }.getOrNull()
-        if (rendered != null && targetIndex == placement.pageIndex) {
+        if (rendered != null && targetIndex == bound.pageIndex) {
             val h = (A4_WIDTH_PT * rendered.image.height / rendered.image.width.coerceAtLeast(1))
                 .coerceIn(MIN_PAGE_HEIGHT_PT, MAX_PAGE_HEIGHT_PT)
             val size = PdfPageSize(A4_WIDTH_PT, h)
-            if (rendered.pageCount != placement.pageCount || size != placement.pageSizePt) {
+            if (rendered.pageCount != bound.pageCount || size != bound.pageSizePt) {
                 callbacks.onStateChange(
-                    placement.copy(pageCount = rendered.pageCount.coerceAtLeast(1))
-                        .withPage(targetIndex, PdfPageGeometry(size)),
+                    bound.copy(pageCount = rendered.pageCount.coerceAtLeast(1))
+                        .withPage(targetIndex, PdfPageGeometry(size))
+                        .copy(documentDigest = digest),
                 )
             }
             renderSnapshot = PdfPagePreviewSnapshot(
-                documentDigest = documentDigest,
+                documentDigest = digest,
                 pageIndex = targetIndex,
                 pageSizePt = size,
                 bitmap = rendered.image,
@@ -157,17 +175,13 @@ private fun LocalPdfStampSheetHost(
         pageLoading = false
     }
     val snapshot = renderSnapshot ?: PdfPagePreviewSnapshot(
-        documentDigest = documentDigest,
-        pageIndex = placement.pageIndex,
-        pageSizePt = placement.pageSizePt,
+        digest,
+        bound.pageIndex,
+        bound.pageSizePt,
         bitmap = null,
         isLoading = pageLoading,
     )
-    PdfStampPlacementSheet(
-        state = placement,
-        previewSnapshot = snapshot,
-        callbacks = callbacks,
-    )
+    PdfStampPlacementSheet(state = bound, previewSnapshot = snapshot, callbacks = callbacks)
 }
 
 @Composable
@@ -254,12 +268,11 @@ internal fun collectLocalHealthCheckInput(
 }
 
 @Composable
-internal fun LocalHealthDoctorAndShareSection(
-    target: ConnectivityDiagnosticTarget?,
-    locale: Locale,
-) {
-    val context = LocalContext.current
-    val lifecycleOwner = LocalLifecycleOwner.current
+private fun rememberDiagnosticsRefreshTick(
+    context: Context,
+    lifecycleOwner: LifecycleOwner,
+): Int {
+    val scope = rememberCoroutineScope()
     var refreshTick by remember { mutableIntStateOf(0) }
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -268,8 +281,45 @@ internal fun LocalHealthDoctorAndShareSection(
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
-    val report = remember(context, locale, refreshTick) {
-        AppHealthCheckEngine.evaluate(collectLocalHealthCheckInput(context), locale)
+    val session = (context.applicationContext as? JuntaFirmaApplication)?.certificateSession
+    DisposableEffect(session, refreshTick) {
+        val subscription = session?.observeGeneration(session.currentGeneration()) {
+            scope.launch(Dispatchers.Main) { refreshTick += 1 }
+        }
+        onDispose { subscription?.close() }
+    }
+    DisposableEffect(context) {
+        val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
+            override fun onChange(selfChange: Boolean) {
+                refreshTick += 1
+            }
+        }
+        val registered = runCatching {
+            context.contentResolver.registerContentObserver(
+                Settings.Global.getUriFor(Settings.Global.AUTO_TIME),
+                false,
+                observer,
+            )
+        }.isSuccess
+        onDispose {
+            if (registered) runCatching { context.contentResolver.unregisterContentObserver(observer) }
+        }
+    }
+    return refreshTick
+}
+
+@Composable
+internal fun LocalHealthDoctorAndShareSection(
+    target: ConnectivityDiagnosticTarget?,
+    locale: Locale,
+    refreshKey: Any? = null,
+    collectInput: (Context) -> AppHealthCheckInput = ::collectLocalHealthCheckInput,
+) {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val refreshTick = rememberDiagnosticsRefreshTick(context, lifecycleOwner)
+    val report = remember(context, target, locale, refreshKey, collectInput, refreshTick) {
+        AppHealthCheckEngine.evaluate(collectInput(context), locale)
     }
     val shareMessage = remember(locale, target?.host) {
         ShareSolutionCopy.build(locale = locale, portalName = target?.host)

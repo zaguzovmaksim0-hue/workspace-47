@@ -29,7 +29,54 @@ internal data class LocalSigningReceiptSnapshot(
     val issuerName: String = "",
     val certificateSerialHex: String = "",
     val signedAt: Instant? = null,
+    val ownerGeneration: Long? = null,
+    val saveToken: Long? = null,
+    val signerSubject: String = signerCommonName,
+    val signerIssuer: String = issuerName,
 )
+
+internal data class LocalSigningReceiptUiState(
+    val saved: Boolean = false,
+    val saveFailed: Boolean = false,
+    val shareFailed: Boolean = false,
+)
+
+internal data class LocalSigningReceiptCopy(
+    val savedMessage: String,
+    val saveFailedMessage: String,
+    val retrySaveLabel: String,
+    val shareReceiptLabel: String,
+    val shareFailedMessage: String,
+) {
+    companion object {
+        fun forLocale(locale: Locale): LocalSigningReceiptCopy =
+            when (SigningReceiptLocale.fromLocale(locale)) {
+                SigningReceiptLocale.ES -> LocalSigningReceiptCopy(
+                    savedMessage = "Justificante PDF guardado.",
+                    saveFailedMessage = "No se pudo guardar el justificante PDF. " +
+                        "Elige otra ubicación e inténtalo de nuevo.",
+                    retrySaveLabel = "Reintentar guardar justificante",
+                    shareReceiptLabel = "Compartir justificante PDF",
+                    shareFailedMessage = "No se pudo abrir el menú para compartir el justificante PDF.",
+                )
+                SigningReceiptLocale.RU -> LocalSigningReceiptCopy(
+                    savedMessage = "PDF-квитанция сохранена.",
+                    saveFailedMessage = "Не удалось сохранить PDF-квитанцию. " +
+                        "Выберите другое место и повторите попытку.",
+                    retrySaveLabel = "Повторить сохранение квитанции",
+                    shareReceiptLabel = "Поделиться PDF-квитанцией",
+                    shareFailedMessage = "Не удалось открыть меню для отправки PDF-квитанции.",
+                )
+                SigningReceiptLocale.EN -> LocalSigningReceiptCopy(
+                    savedMessage = "PDF receipt saved.",
+                    saveFailedMessage = "Could not save the PDF receipt. Choose another location and try again.",
+                    retrySaveLabel = "Retry saving receipt",
+                    shareReceiptLabel = "Share PDF receipt",
+                    shareFailedMessage = "Could not open the share chooser for the PDF receipt.",
+                )
+            }
+    }
+}
 
 internal fun localSignatureShareIntent(destination: LocalSigningDestination): Intent =
     localSignatureShareIntent(destination, knownType = null)
@@ -90,20 +137,21 @@ internal fun buildLocalSigningReceiptData(
     snapshot: LocalSigningReceiptSnapshot?,
     destination: LocalSigningDestination?,
 ): SigningReceiptData? {
-    val verified = snapshot?.takeIf { it.signedAt != null } ?: return null
+    val verified = snapshot?.takeIf { it.signedAt != null && destination != null } ?: return null
     val safeSha256 = runCatching { SigningReceiptFormatter.normalizeSha256Hex(verified.sha256Hex) }
         .getOrNull()
-    val documentName = verified.documentName.ifBlank { destination?.name.orEmpty() }
+    val destName = destination?.name.orEmpty()
+    val documentName = verified.documentName.ifBlank { destName }
     return if (safeSha256 == null || documentName.isBlank()) {
         null
     } else {
         SigningReceiptData(
             documentName = documentName,
-            signedFileName = destination?.name.orEmpty().ifBlank { "$documentName.csig" },
+            signedFileName = destName.ifBlank { "$documentName.csig" },
             sha256Hex = safeSha256,
-            signerCommonName = verified.signerCommonName,
+            signerCommonName = verified.signerCommonName.ifBlank { verified.signerSubject },
             signerIdentifier = "",
-            issuerName = verified.issuerName,
+            issuerName = verified.issuerName.ifBlank { verified.signerIssuer },
             certificateSerialHex = verified.certificateSerialHex,
             signedAtUtcIso = verified.signedAt.toString(),
             signatureFormat = "CAdES",

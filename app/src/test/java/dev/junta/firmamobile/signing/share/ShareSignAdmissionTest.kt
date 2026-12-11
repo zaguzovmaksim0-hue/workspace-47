@@ -1,13 +1,17 @@
 package dev.junta.firmamobile.signing.share
 
 import android.net.Uri
+import dev.junta.firmamobile.signing.BouncyCastleCadesSigner
 import java.io.ByteArrayInputStream
+import java.io.IOException
 import java.io.InputStream
 import java.util.concurrent.Callable
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -24,9 +28,14 @@ import org.junit.Test
 class ShareSignAdmissionTest {
 
     @Test
-    fun admitsManifestAlignedPdfAndXmlContentUris() {
+    fun admitsManifestAlignedPdfAndXmlContentUrisAndAlignsLimitsWithLocalSigning() {
         var now = 1_000L
         val admission = ShareSignAdmission(ttlNanos = 100L, nowNanos = { now })
+
+        assertEquals(1, ShareSignAdmission.DEFAULT_MAX_FILE_COUNT)
+        assertEquals(BouncyCastleCadesSigner.MAX_INPUT_BYTES.toLong(), ShareSignAdmission.DEFAULT_MAX_FILE_BYTES)
+        assertEquals(BouncyCastleCadesSigner.MAX_INPUT_BYTES.toLong(), ShareSignAdmission.DEFAULT_MAX_BATCH_BYTES)
+        assertEquals(BouncyCastleCadesSigner.MAX_INPUT_BYTES.toLong(), admission.maxFileBytes)
 
         val pdf = request(
             uris = listOf("content://com.android.providers.downloads.documents/document/42"),
@@ -52,22 +61,68 @@ class ShareSignAdmissionTest {
         )
         assertSame(ShareSignAdmissionResult.Admitted, admission.admit(textXml))
         assertEquals("text/xml", (admission.take() as ShareSignDelivery.Fresh).request.mimeType)
-
-        val pdfBatch = request(
-            uris = listOf(
-                "content://org.example.files/docs/a.pdf",
-                "content://org.example.files/docs/b.pdf",
-                "content://com.android.externalstorage.documents/document/primary%3ADownload%2Fc.pdf",
-            ),
-            mimeType = "application/pdf",
-            isMultiple = true,
-        )
-        assertSame(ShareSignAdmissionResult.Admitted, admission.admit(pdfBatch))
-        assertEquals(3, (admission.take() as ShareSignDelivery.Fresh).request.uris.size)
     }
 
     @Test
-    fun enforcesManifestMimeAlignmentAndRejectsWildcardsAndMultiXml() {
+    fun explicitlyRejectsActionSendMultipleEvenWithSingleUri() = runBlocking {
+        val admission = ShareSignAdmission(ttlNanos = 100L, nowNanos = { 0L })
+        val singleMulti = request(
+            uris = listOf("content://org.example.files/only_one.pdf"),
+            mimeType = "application/pdf",
+            isMultiple = true,
+        )
+        val multiBatch = request(
+            uris = listOf("content://org.example.files/a.pdf", "content://org.example.files/b.pdf"),
+            mimeType = "application/pdf",
+            isMultiple = true,
+        )
+
+        assertEquals(
+            ShareSignAdmissionResult.Rejected(ShareSignRejectionReason.MULTIPLE_NOT_SUPPORTED),
+            admission.admit(singleMulti),
+        )
+        assertEquals(
+            ShareSignAdmissionResult.Rejected(ShareSignRejectionReason.MULTIPLE_NOT_SUPPORTED),
+            admission.admit(multiBatch),
+        )
+        var launched = false
+        assertEquals(
+            ShareSignLaunchResult.REJECTED,
+            admission.launchPending(singleMulti) {
+                launched = true
+                true
+            },
+        )
+        assertFalse(launched)
+        assertFalse(admission.hasPending())
+
+        assertNull(
+            ShareSignIntentParser.parseRaw(
+                action = ShareSignIntentParser.ACTION_SEND_MULTIPLE,
+                mimeType = "application/pdf",
+                uris = listOf("content://org.example.files/only_one.pdf"),
+            ),
+        )
+        assertNull(
+            ShareSignIntentParser.parseRaw(
+                action = ShareSignIntentParser.ACTION_SEND_MULTIPLE,
+                mimeType = "application/pdf",
+                uris = listOf("content://org.example.files/1.pdf", "content://org.example.files/2.pdf"),
+            ),
+        )
+
+        val openCalls = AtomicInteger(0)
+        val reader = ShareSignBoundedReader(ioDispatcher = Dispatchers.Unconfined)
+        val readResult = reader.readBatch(singleMulti) {
+            openCalls.incrementAndGet()
+            ByteArrayInputStream("%PDF-1.7".toByteArray())
+        }
+        assertEquals(ShareSignReadResult.Rejected(ShareSignRejectionReason.MULTIPLE_NOT_SUPPORTED), readResult)
+        assertEquals(0, openCalls.get())
+    }
+
+    @Test
+    fun enforcesManifestMimeAlignmentAndRejectsWildcards() {
         val admission = ShareSignAdmission(ttlNanos = 100L, nowNanos = { 0L })
         val rejectedRequests = listOf(
             request(uris = listOf("content://org.example.files/photo.jpg"), mimeType = "image/jpeg"),
@@ -76,21 +131,6 @@ class ShareSignAdmissionTest {
             request(uris = listOf("content://org.example.files/doc.pdf"), mimeType = "application/octet-stream"),
             request(uris = listOf("content://org.example.files/doc.pdf"), mimeType = null),
             request(uris = listOf("content://org.example.files/doc.xsig"), mimeType = "application/xsig"),
-            request(
-                uris = listOf("content://org.example.files/a.pdf", "content://org.example.files/b.pdf"),
-                mimeType = "*/*",
-                isMultiple = true,
-            ),
-            request(
-                uris = listOf("content://org.example.files/a.xml", "content://org.example.files/b.xml"),
-                mimeType = "application/xml",
-                isMultiple = true,
-            ),
-            request(
-                uris = listOf("content://org.example.files/a.xml", "content://org.example.files/b.xml"),
-                mimeType = "text/xml",
-                isMultiple = true,
-            ),
         )
 
         for (candidate in rejectedRequests) {
@@ -140,19 +180,6 @@ class ShareSignAdmissionTest {
                 result,
             )
         }
-
-        val mixedBatchWithFileUri = request(
-            uris = listOf(
-                "content://org.example.files/ok.pdf",
-                "file:///data/local/tmp/evil.pdf",
-            ),
-            mimeType = "application/pdf",
-            isMultiple = true,
-        )
-        assertEquals(
-            ShareSignAdmissionResult.Rejected(ShareSignRejectionReason.INVALID_URI_SCHEME),
-            admission.admit(mixedBatchWithFileUri),
-        )
         assertFalse(admission.hasPending())
     }
 
@@ -182,11 +209,11 @@ class ShareSignAdmissionTest {
     }
 
     @Test
-    fun enforcesBatchCapAndEmptyRequestRejection() {
+    fun enforcesFileCountCapAndEmptyRequestRejection() {
         val admission = ShareSignAdmission(
             ttlNanos = 100L,
             nowNanos = { 0L },
-            limits = ShareSignLimits(maxFileCount = 20),
+            limits = ShareSignLimits(maxFileCount = 1),
         )
 
         assertEquals(
@@ -194,17 +221,10 @@ class ShareSignAdmissionTest {
             admission.admit(request(uris = emptyList(), mimeType = "application/pdf")),
         )
 
-        val atLimit = (1..20).map { "content://org.example.files/doc_$it.pdf" }
-        assertSame(
-            ShareSignAdmissionResult.Admitted,
-            admission.admit(request(uris = atLimit, mimeType = "application/pdf", isMultiple = true)),
-        )
-        assertEquals(20, (admission.take() as ShareSignDelivery.Fresh).request.uris.size)
-
-        val overCount = (1..21).map { "content://org.example.files/doc_$it.pdf" }
+        val overCount = listOf("content://org.example.files/doc_1.pdf", "content://org.example.files/doc_2.pdf")
         assertEquals(
             ShareSignAdmissionResult.Rejected(ShareSignRejectionReason.TOO_MANY_FILES),
-            admission.admit(request(uris = overCount, mimeType = "application/pdf", isMultiple = true)),
+            admission.admit(request(uris = overCount, mimeType = "application/pdf")),
         )
         assertFalse(admission.hasPending())
     }
@@ -216,7 +236,7 @@ class ShareSignAdmissionTest {
         val admission = ShareSignAdmission(
             ttlNanos = 100L,
             nowNanos = { 0L },
-            limits = ShareSignLimits(maxFileBytes = maxFileBytes, maxBatchBytes = maxBatchBytes),
+            limits = ShareSignLimits(maxFileCount = 3, maxFileBytes = maxFileBytes, maxBatchBytes = maxBatchBytes),
         )
         val uri1 = "content://org.example.files/doc1.pdf"
         val uri2 = "content://org.example.files/doc2.pdf"
@@ -228,9 +248,7 @@ class ShareSignAdmissionTest {
 
         assertEquals(
             ShareSignAdmissionResult.Rejected(ShareSignRejectionReason.FILE_TOO_LARGE),
-            admission.admit(
-                request(uris = listOf(uri1), fileSizesBytes = mapOf(uri1 to maxFileBytes + 1L)),
-            ),
+            admission.admit(request(uris = listOf(uri1), fileSizesBytes = mapOf(uri1 to maxFileBytes + 1L))),
         )
         assertEquals(
             ShareSignAdmissionResult.Rejected(ShareSignRejectionReason.INVALID_FILE_SIZE),
@@ -241,53 +259,51 @@ class ShareSignAdmissionTest {
             admission.admit(
                 request(
                     uris = listOf(uri1, uri2, uri3),
-                    isMultiple = true,
                     fileSizesBytes = mapOf(uri1 to 1_000L, uri2 to 1_000L, uri3 to 100L),
-                ),
-            ),
-        )
-        assertSame(
-            ShareSignAdmissionResult.Admitted,
-            admission.admit(
-                request(
-                    uris = listOf(uri1, uri2),
-                    isMultiple = true,
-                    fileSizesBytes = mapOf(uri1 to maxFileBytes, uri2 to maxFileBytes),
                 ),
             ),
         )
     }
 
     @Test
-    fun consumedStaleAndClockRollbackSlotsAreClearedAndNeverExecuted() {
+    fun admissionTtlExpiresStaleSlotsAndRejectsUnboundedTtl() {
+        assertThrows(IllegalArgumentException::class.java) {
+            ShareSignAdmission(ttlNanos = 0L)
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            ShareSignAdmission(ttlNanos = TimeUnit.SECONDS.toNanos(ShareSignAdmission.MAX_TTL_SECONDS + 1L))
+        }
+
         var now = 100L
         val admission = ShareSignAdmission(ttlNanos = 10L, nowNanos = { now })
 
         assertSame(ShareSignDelivery.None, admission.take())
         assertFalse(admission.hasPending())
+        assertFalse(admission.purgeExpired())
 
         assertSame(ShareSignAdmissionResult.Admitted, admission.admit(request(uris = listOf("content://a/1.pdf"))))
         assertTrue(admission.hasPending())
+        assertFalse(admission.purgeExpired())
         now = 109L
         assertEquals(listOf("content://a/1.pdf"), (admission.take() as ShareSignDelivery.Fresh).request.uris)
         assertFalse(admission.hasPending())
-        assertSame(ShareSignDelivery.None, admission.take())
 
         assertSame(ShareSignAdmissionResult.Admitted, admission.admit(request(uris = listOf("content://a/2.pdf"))))
         now = 119L
-        assertSame(ShareSignDelivery.Stale, admission.take())
         assertFalse(admission.hasPending())
+        assertSame(ShareSignDelivery.Stale, admission.take())
         assertSame(ShareSignDelivery.None, admission.take())
 
         assertSame(ShareSignAdmissionResult.Admitted, admission.admit(request(uris = listOf("content://a/3.pdf"))))
-        now = 50L
-        assertSame(ShareSignDelivery.Stale, admission.take())
+        now = 130L
         assertFalse(admission.hasPending())
+        assertTrue(admission.purgeExpired())
+        assertSame(ShareSignDelivery.None, admission.take())
 
         assertSame(ShareSignAdmissionResult.Admitted, admission.admit(request(uris = listOf("content://a/4.pdf"))))
-        admission.clear()
+        now = 50L
         assertFalse(admission.hasPending())
-        assertSame(ShareSignDelivery.None, admission.take())
+        assertSame(ShareSignDelivery.Stale, admission.take())
     }
 
     @Test
@@ -300,10 +316,7 @@ class ShareSignAdmissionTest {
 
         assertSame(ShareSignAdmissionResult.Admitted, admission.admit(first))
         now = 105L
-        assertEquals(
-            ShareSignAdmissionResult.Rejected(ShareSignRejectionReason.BUSY),
-            admission.admit(second),
-        )
+        assertEquals(ShareSignAdmissionResult.Rejected(ShareSignRejectionReason.BUSY), admission.admit(second))
         assertEquals(first.uris, (admission.take() as ShareSignDelivery.Fresh).request.uris)
 
         assertSame(ShareSignAdmissionResult.Admitted, admission.admit(first))
@@ -313,16 +326,6 @@ class ShareSignAdmissionTest {
 
         assertEquals(ShareSignLaunchResult.UNAVAILABLE, admission.launchPending(first) { false })
         assertFalse(admission.hasPending())
-
-        var called = false
-        assertEquals(
-            ShareSignLaunchResult.REJECTED,
-            admission.launchPending(request(uris = listOf("file:///bad.pdf"))) {
-                called = true
-                true
-            },
-        )
-        assertFalse(called)
 
         assertEquals(
             ShareSignLaunchResult.UNAVAILABLE,
@@ -359,8 +362,7 @@ class ShareSignAdmissionTest {
         assertFalse(req.toString().contains("private-tax-return"))
         assertFalse(req.toString().contains("secret.caller"))
         assertTrue(req.toString().contains("isSourceVerified=false"))
-        val delivery = ShareSignDelivery.Fresh(req)
-        assertEquals("Fresh(count=1)", delivery.toString())
+        assertEquals("Fresh(count=1)", ShareSignDelivery.Fresh(req).toString())
     }
 
     @Test
@@ -394,7 +396,7 @@ class ShareSignAdmissionTest {
     }
 
     @Test
-    fun zeroIpcParserExtractsNormalizedRequestsAndFiltersMixedTypeParcelables() {
+    fun zeroIpcParserExtractsSingleNormalizedRequestAndFiltersMixedParcelables() {
         val single = ShareSignIntentParser.parseRaw(
             action = ShareSignIntentParser.ACTION_SEND,
             mimeType = "application/pdf; charset=utf-8",
@@ -402,25 +404,14 @@ class ShareSignAdmissionTest {
             unverifiedSourceLabel = "com.example.mail\u0000\n",
         )
         assertNotNull(single)
-        assertEquals(listOf("content://org.example.files/one.pdf"), single!!.uris)
-        assertEquals("application/pdf", single.mimeType)
-        assertEquals("com.example.mail", single.unverifiedSourceLabel)
-        assertFalse(single.isSourceVerified)
-        assertTrue(single.fileSizesBytes.isEmpty())
-        assertFalse(single.isMultiple)
-        assertTrue(single.requiresUserConfirmation)
-
-        val multi = ShareSignIntentParser.parseRaw(
-            action = ShareSignIntentParser.ACTION_SEND_MULTIPLE,
-            mimeType = "application/pdf",
-            uris = listOf("content://org.example.files/1.pdf", "content://org.example.files/2.pdf"),
-            unverifiedSourceLabel = "x".repeat(200),
-        )
-        assertNotNull(multi)
-        assertEquals(2, multi!!.uris.size)
-        assertTrue(multi.isMultiple)
-        assertEquals(128, multi.unverifiedSourceLabel?.length)
-        assertTrue(multi.fileSizesBytes.isEmpty())
+        val parsedSingle = requireNotNull(single)
+        assertEquals(listOf("content://org.example.files/one.pdf"), parsedSingle.uris)
+        assertEquals("application/pdf", parsedSingle.mimeType)
+        assertEquals("com.example.mail", parsedSingle.unverifiedSourceLabel)
+        assertFalse(parsedSingle.isSourceVerified)
+        assertTrue(parsedSingle.fileSizesBytes.isEmpty())
+        assertFalse(parsedSingle.isMultiple)
+        assertTrue(parsedSingle.requiresUserConfirmation)
 
         assertNull(
             ShareSignIntentParser.parseRaw(
@@ -494,33 +485,28 @@ class ShareSignAdmissionTest {
     }
 
     @Test
-    fun boundedReaderEnforcesStreamingByteCapsAndCancellation() {
+    fun boundedReaderEnforcesStreamingByteCapsAndCoroutineCancellation() {
+        val allocated = mutableListOf<ByteArray>()
         val reader = ShareSignBoundedReader(
             limits = ShareSignLimits(maxFileCount = 5, maxFileBytes = 64L, maxBatchBytes = 100L),
             ioDispatcher = Dispatchers.Unconfined,
+            allocate = { size -> ByteArray(size).also(allocated::add) },
         )
         runBlocking {
             val oversizedFile = reader.readBatch(
                 request(uris = listOf("content://org.example.files/big.pdf"), mimeType = "application/pdf"),
             ) { ByteArrayInputStream(("%PDF-" + "A".repeat(70)).toByteArray()) }
             assertEquals(ShareSignReadResult.Rejected(ShareSignRejectionReason.FILE_TOO_LARGE), oversizedFile)
-
-            val sixtyBytes = ("%PDF-" + "A".repeat(55)).toByteArray()
-            val oversizedBatch = reader.readBatch(
-                request(
-                    uris = listOf("content://org.example.files/1.pdf", "content://org.example.files/2.pdf"),
-                    mimeType = "application/pdf",
-                    isMultiple = true,
-                ),
-            ) { ByteArrayInputStream(sixtyBytes) }
-            assertEquals(ShareSignReadResult.Rejected(ShareSignRejectionReason.BATCH_TOO_LARGE), oversizedBatch)
+            assertAllZeroized(allocated)
         }
 
+        allocated.clear()
         val closed = AtomicBoolean(false)
         val job = Job()
         val cancellingStream = object : InputStream() {
             override fun read(): Int = -1
             override fun read(b: ByteArray, off: Int, len: Int): Int {
+                b[off] = 0x5A
                 job.cancel()
                 return 1
             }
@@ -534,6 +520,128 @@ class ShareSignAdmissionTest {
             }
         }
         assertTrue(closed.get())
+        assertAllZeroized(allocated)
+    }
+
+    @Test
+    fun boundedReaderEnforcesDeadlineUnblocksStalledProviderAndZeroizesBuffers() = runBlocking {
+        val allocated = mutableListOf<ByteArray>()
+        val closed = AtomicBoolean(false)
+        val closeLatch = CountDownLatch(1)
+        val stalledStream = object : InputStream() {
+            override fun read(): Int = -1
+            override fun read(b: ByteArray, off: Int, len: Int): Int {
+                b[off] = 0x7F
+                closeLatch.await(2, TimeUnit.SECONDS)
+                throw IOException("aborted by deadline")
+            }
+            override fun close() {
+                closed.set(true)
+                closeLatch.countDown()
+            }
+        }
+        val reader = ShareSignBoundedReader(
+            limits = ShareSignLimits(maxFileCount = 1, maxFileBytes = 1_024L, maxBatchBytes = 1_024L),
+            ioDispatcher = Dispatchers.IO,
+            readTimeoutMillis = 50L,
+            allocate = { size -> ByteArray(size).also(allocated::add) },
+        )
+
+        val result = reader.readBatch(request(uris = listOf("content://org.example.files/stalled.pdf"))) {
+            stalledStream
+        }
+        assertEquals(ShareSignReadResult.Rejected(ShareSignRejectionReason.READ_TIMEOUT), result)
+        assertTrue(closed.get())
+        assertAllZeroized(allocated)
+    }
+
+    @Test
+    fun boundedReaderSupportsCancelHookAndZeroizesOnIoErrorAndInvalidMagic() = runBlocking {
+        val allocated = mutableListOf<ByteArray>()
+        val reader = ShareSignBoundedReader(
+            limits = ShareSignLimits(maxFileCount = 1, maxFileBytes = 1_024L, maxBatchBytes = 1_024L),
+            ioDispatcher = Dispatchers.Unconfined,
+            allocate = { size -> ByteArray(size).also(allocated::add) },
+        )
+
+        val preCancelledHook = TestCancelHook(initiallyCanceled = true)
+        val openCalls = AtomicInteger(0)
+        val preCancelledResult = reader.readBatch(
+            request(uris = listOf("content://org.example.files/cancelled.pdf")),
+            preCancelledHook,
+        ) {
+            openCalls.incrementAndGet()
+            ByteArrayInputStream("%PDF-1.7".toByteArray())
+        }
+        assertEquals(ShareSignReadResult.Rejected(ShareSignRejectionReason.READ_CANCELLED), preCancelledResult)
+        assertEquals(0, openCalls.get())
+
+        val midCancelHook = TestCancelHook(initiallyCanceled = false)
+        val midClosed = AtomicBoolean(false)
+        val midStream = object : InputStream() {
+            override fun read(): Int = -1
+            override fun read(b: ByteArray, off: Int, len: Int): Int {
+                b[off] = 0x42
+                midCancelHook.cancel()
+                return 1
+            }
+            override fun close() {
+                midClosed.set(true)
+            }
+        }
+        val midResult = reader.readBatch(
+            request(uris = listOf("content://org.example.files/mid.pdf")),
+            midCancelHook,
+        ) { midStream }
+        assertEquals(ShareSignReadResult.Rejected(ShareSignRejectionReason.READ_CANCELLED), midResult)
+        assertTrue(midClosed.get())
+        assertAllZeroized(allocated)
+
+        allocated.clear()
+        val ioErrStream = object : InputStream() {
+            override fun read(): Int = -1
+            override fun read(b: ByteArray, off: Int, len: Int): Int {
+                b[off] = 0x33
+                throw IOException("provider crash")
+            }
+        }
+        val ioErrResult = reader.readBatch(request(uris = listOf("content://org.example.files/err.pdf"))) {
+            ioErrStream
+        }
+        assertEquals(ShareSignReadResult.Rejected(ShareSignRejectionReason.INVALID_FILE_SIZE), ioErrResult)
+        assertAllZeroized(allocated)
+
+        allocated.clear()
+        val badMagicResult = reader.readBatch(request(uris = listOf("content://org.example.files/notpdf.pdf"))) {
+            ByteArrayInputStream("SECRET_PAYLOAD_NOT_PDF".toByteArray())
+        }
+        assertEquals(ShareSignReadResult.Rejected(ShareSignRejectionReason.INVALID_CONTENT_MAGIC), badMagicResult)
+        assertAllZeroized(allocated)
+    }
+
+    private fun assertAllZeroized(buffers: List<ByteArray>) {
+        assertTrue("Expected at least one allocated temporary buffer", buffers.isNotEmpty())
+        for (buf in buffers) {
+            assertTrue("Temporary buffer was not zeroized", buf.all { it == 0.toByte() })
+        }
+    }
+
+    private class TestCancelHook(initiallyCanceled: Boolean) : ReadCancelHook {
+        private val canceled = AtomicBoolean(initiallyCanceled)
+        private val listenerRef = AtomicReference<(() -> Unit)?>(null)
+
+        override fun isCanceled(): Boolean = canceled.get()
+
+        override fun cancel() {
+            if (canceled.compareAndSet(false, true)) {
+                listenerRef.get()?.invoke()
+            }
+        }
+
+        override fun setOnCancelListener(listener: () -> Unit) {
+            listenerRef.set(listener)
+            if (canceled.get()) listener()
+        }
     }
 
     private fun request(

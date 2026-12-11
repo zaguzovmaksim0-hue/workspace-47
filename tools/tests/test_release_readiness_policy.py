@@ -52,16 +52,6 @@ PUBLIC_COMPONENTS = {
             ("category", "name", "android.intent.category.DEFAULT"),
             ("data", "mimeType", "text/xml"),
         ),
-        (
-            ("action", "name", "android.intent.action.SEND_MULTIPLE"),
-            ("category", "name", "android.intent.category.DEFAULT"),
-            ("data", "mimeType", "application/pdf"),
-        ),
-    ),
-    ("receiver", ".widget.FirmaStatusWidgetProvider"): (
-        (
-            ("action", "name", "android.appwidget.action.APPWIDGET_UPDATE"),
-        ),
     ),
 }
 

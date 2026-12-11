@@ -1,18 +1,9 @@
 package dev.junta.firmamobile.signing.share
 
-import android.content.ContentResolver
-import android.net.Uri
 import android.os.SystemClock
 import androidx.annotation.VisibleForTesting
-import java.io.ByteArrayOutputStream
-import java.io.IOException
-import java.io.InputStream
+import dev.junta.firmamobile.signing.BouncyCastleCadesSigner
 import java.util.concurrent.TimeUnit
-import kotlinx.coroutines.CoroutineDispatcher
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.withContext
 
 /**
  * Validated share-sheet payload waiting for explicit user review and confirmation in MainActivity.
@@ -58,6 +49,7 @@ data class ShareSignLimits(
 
 enum class ShareSignRejectionReason {
     EMPTY_REQUEST,
+    MULTIPLE_NOT_SUPPORTED,
     TOO_MANY_FILES,
     INVALID_URI_SCHEME,
     INTERNAL_AUTHORITY,
@@ -66,6 +58,8 @@ enum class ShareSignRejectionReason {
     BATCH_TOO_LARGE,
     INVALID_FILE_SIZE,
     INVALID_CONTENT_MAGIC,
+    READ_TIMEOUT,
+    READ_CANCELLED,
     BUSY,
 }
 
@@ -112,7 +106,8 @@ enum class ShareSignLaunchResult {
  * Bounded, thread-safe in-process intake slot for untrusted external Share Sheet intents.
  * Mirrors [dev.junta.firmamobile.afirma.external.ExternalAfirmaInbox]:
  * - Never replaces a fresh pending request (fail-closed with BUSY).
- * - Stale or clock-rolled-back slots are overwritten by a new valid request and never executed on take().
+ * - Enforces a bounded admission TTL (default 30s, max 5 minutes) so stale or clock-rolled-back
+ *   slots expire automatically, are overwritten by new valid requests, and never execute on take().
  * - A failed launcher call withdraws only its own slot.
  */
 class ShareSignAdmission(
@@ -135,7 +130,10 @@ class ShareSignAdmission(
         get() = limits.maxBatchBytes
 
     init {
-        require(ttlNanos > 0L) { "ttlNanos must be positive" }
+        val maxTtlNanos = TimeUnit.SECONDS.toNanos(MAX_TTL_SECONDS)
+        require(ttlNanos in 1L..maxTtlNanos) {
+            "ttlNanos must be in 1..$maxTtlNanos"
+        }
     }
 
     fun admit(request: ShareSignRequest): ShareSignAdmissionResult =
@@ -183,7 +181,18 @@ class ShareSignAdmission(
     }
 
     @Synchronized
-    fun hasPending(): Boolean = pending != null
+    fun hasPending(): Boolean {
+        val slot = pending
+        return slot != null && isFresh(slot, nowNanos())
+    }
+
+    @Synchronized
+    fun purgeExpired(): Boolean {
+        val slot = pending
+        val expired = slot != null && !isFresh(slot, nowNanos())
+        if (expired) pending = null
+        return expired
+    }
 
     fun isFileSizeAllowed(sizeBytes: Long): Boolean = sizeBytes in 1L..limits.maxFileBytes
 
@@ -196,9 +205,11 @@ class ShareSignAdmission(
     private fun reserve(request: ShareSignRequest): ReserveOutcome {
         val rejection = ShareSignPolicy.validate(request, limits, appPackageName)
         val now = nowNanos()
+        val activeSlot = pending?.takeIf { isFresh(it, now) }
+        if (activeSlot == null) pending = null
         return when {
             rejection != null -> ReserveOutcome.Failed(rejection)
-            pending?.let { isFresh(it, now) } == true -> ReserveOutcome.Failed(ShareSignRejectionReason.BUSY)
+            activeSlot != null -> ReserveOutcome.Failed(ShareSignRejectionReason.BUSY)
             else -> {
                 val canonical = request.copy(
                     uris = request.uris.toList(),
@@ -217,146 +228,13 @@ class ShareSignAdmission(
         now >= slot.receivedAt && (now - slot.receivedAt) in 0L until ttlNanos
 
     companion object {
-        private const val BYTES_PER_KIB = 1024L
-        private const val BYTES_PER_MIB = BYTES_PER_KIB * BYTES_PER_KIB
-        private const val DEFAULT_MAX_FILE_MIB = 25L
-        private const val DEFAULT_MAX_BATCH_MIB = 50L
-
         const val DEFAULT_TTL_SECONDS = 30L
-        const val DEFAULT_MAX_FILE_COUNT = 20
+        const val MAX_TTL_SECONDS = 300L
+        const val DEFAULT_MAX_FILE_COUNT = 1
         const val MAX_ALLOWED_FILE_COUNT = 100
-        const val DEFAULT_MAX_FILE_BYTES = DEFAULT_MAX_FILE_MIB * BYTES_PER_MIB
-        const val DEFAULT_MAX_BATCH_BYTES = DEFAULT_MAX_BATCH_MIB * BYTES_PER_MIB
+        const val DEFAULT_MAX_FILE_BYTES = BouncyCastleCadesSigner.MAX_INPUT_BYTES.toLong()
+        const val DEFAULT_MAX_BATCH_BYTES = DEFAULT_MAX_FILE_BYTES
         const val MAX_URI_CHARS = 4_096
-    }
-}
-
-/**
- * Async, cancellable bounded reader for admitted [ShareSignRequest] URIs.
- * Re-validates URI scheme, authority, path traversal, and MIME policy before opening any stream,
- * enforces per-file and total-batch byte caps while streaming, and verifies PDF/XML magic bytes
- * without external XML entities.
- */
-class ShareSignBoundedReader(
-    private val limits: ShareSignLimits = ShareSignLimits(),
-    private val appPackageName: String = ShareSignPolicy.APP_PACKAGE_PREFIX,
-    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
-) {
-    private sealed interface SingleRead {
-        class Bytes(val data: ByteArray) : SingleRead
-        class Failed(val reason: ShareSignRejectionReason) : SingleRead
-    }
-
-    private sealed interface DocumentRead {
-        class Ready(val document: ShareSignLoadedDocument) : DocumentRead
-        class Failed(val reason: ShareSignRejectionReason) : DocumentRead
-    }
-
-    suspend fun readBatch(
-        request: ShareSignRequest,
-        contentResolver: ContentResolver,
-    ): ShareSignReadResult = readBatch(request) { uri ->
-        runCatching { contentResolver.openInputStream(Uri.parse(uri)) }.getOrNull()
-    }
-
-    suspend fun readBatch(
-        request: ShareSignRequest,
-        openStream: (String) -> InputStream?,
-    ): ShareSignReadResult = withContext(ioDispatcher) {
-        val rejection = ShareSignPolicy.validate(request, limits, appPackageName)
-        if (rejection != null) {
-            ShareSignReadResult.Rejected(rejection)
-        } else {
-            readValidatedUris(request, openStream)
-        }
-    }
-
-    private suspend fun readValidatedUris(
-        request: ShareSignRequest,
-        openStream: (String) -> InputStream?,
-    ): ShareSignReadResult {
-        val documents = ArrayList<ShareSignLoadedDocument>(request.uris.size)
-        var batchBytesRead = 0L
-        for (uri in request.uris) {
-            currentCoroutineContext().ensureActive()
-            val remaining = limits.maxBatchBytes - batchBytesRead
-            when (val loaded = loadSingleDocument(uri, request.mimeType, remaining, openStream)) {
-                is DocumentRead.Failed -> return ShareSignReadResult.Rejected(loaded.reason)
-                is DocumentRead.Ready -> {
-                    batchBytesRead += loaded.document.bytes.size.toLong()
-                    documents.add(loaded.document)
-                }
-            }
-        }
-        return ShareSignReadResult.Loaded(documents)
-    }
-
-    private suspend fun loadSingleDocument(
-        uri: String,
-        declaredMimeType: String?,
-        remainingBatchBytes: Long,
-        openStream: (String) -> InputStream?,
-    ): DocumentRead {
-        val stream = try {
-            openStream(uri)
-        } catch (_: IOException) {
-            null
-        } catch (_: SecurityException) {
-            null
-        } ?: return DocumentRead.Failed(ShareSignRejectionReason.INVALID_FILE_SIZE)
-        return when (val outcome = readBoundedStream(stream, remainingBatchBytes)) {
-            is SingleRead.Failed -> DocumentRead.Failed(outcome.reason)
-            is SingleRead.Bytes -> {
-                val format = ShareSignContentSniffer.sniff(outcome.data, declaredMimeType)
-                if (format == null) {
-                    DocumentRead.Failed(ShareSignRejectionReason.INVALID_CONTENT_MAGIC)
-                } else {
-                    DocumentRead.Ready(ShareSignLoadedDocument(uri, format, outcome.data))
-                }
-            }
-        }
-    }
-
-    private suspend fun readBoundedStream(
-        stream: InputStream,
-        remainingBatchBytes: Long,
-    ): SingleRead = try {
-        val effectiveLimit = minOf(limits.maxFileBytes, remainingBatchBytes)
-        stream.use { input -> drainBounded(input, effectiveLimit) }
-    } catch (_: IOException) {
-        SingleRead.Failed(ShareSignRejectionReason.INVALID_FILE_SIZE)
-    } catch (_: SecurityException) {
-        SingleRead.Failed(ShareSignRejectionReason.INVALID_FILE_SIZE)
-    }
-
-    private suspend fun drainBounded(input: InputStream, effectiveLimit: Long): SingleRead {
-        val output = ByteArrayOutputStream()
-        val buffer = ByteArray(READ_BUFFER_BYTES)
-        var total = 0L
-        var read = input.read(buffer)
-        while (read >= 0) {
-            currentCoroutineContext().ensureActive()
-            total += read.toLong()
-            if (total > effectiveLimit) {
-                val reason = if (total > limits.maxFileBytes) {
-                    ShareSignRejectionReason.FILE_TOO_LARGE
-                } else {
-                    ShareSignRejectionReason.BATCH_TOO_LARGE
-                }
-                return SingleRead.Failed(reason)
-            }
-            output.write(buffer, 0, read)
-            read = input.read(buffer)
-        }
-        return if (total == 0L) {
-            SingleRead.Failed(ShareSignRejectionReason.INVALID_FILE_SIZE)
-        } else {
-            SingleRead.Bytes(output.toByteArray())
-        }
-    }
-
-    companion object {
-        private const val READ_BUFFER_BYTES = 8_192
     }
 }
 

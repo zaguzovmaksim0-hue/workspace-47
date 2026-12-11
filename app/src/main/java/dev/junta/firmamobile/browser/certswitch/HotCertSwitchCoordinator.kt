@@ -6,6 +6,7 @@ import dev.junta.firmamobile.browser.SiteClearResult
 import dev.junta.firmamobile.browser.SiteDataCleaner
 import dev.junta.firmamobile.browser.WebViewProfileCapabilities
 import java.net.URI
+import java.util.Locale
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -15,16 +16,17 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /**
- * Coordinates a 1-tap hot certificate reset & switch on the active HTTPS domain
- * without restarting the application:
+ * Coordinates a 1-tap hot certificate reset & switch on the active HTTPS domain:
  *
  * 1. Requires explicit user confirmation (`allowGlobalClientCertReset = true`) before invoking
  *    [certPreferenceClearer], because Android's `WebView.clearClientCertPreferences` resets
- *    client certificate selections globally across all origins and WebView instances.
- * 2. Clears scoped site data for the active host via [hostSiteDataCleaner].
+ *    in-memory client certificate selections globally across all origins and WebView instances.
+ * 2. Performs best-effort origin storage and session-state clearing via [hostSiteDataCleaner].
  * 3. Fails closed with [HotCertSwitchResult.PARTIAL_CLEAR_REQUIRES_FRESH_SESSION] whenever
  *    [SiteClearResult.WEB_STORAGE_CLEARED_COOKIE_CLEAR_UNAVAILABLE] is returned, never emitting
  *    [HotCertSwitchResult.READY_FOR_RELOAD] unless full session isolation is confirmed.
+ *    Persistent cookies are not guaranteed to vanish on app restart; partial reset notices
+ *    honestly state that only in-memory client-cert cache and session state were cleared.
  *
  * Enforces single-flight execution with generation/owner-token guards and a bounded completion
  * timeout so dropped or late platform callbacks cannot leave the coordinator wedged or corrupt
@@ -281,9 +283,112 @@ class HotCertSwitchCoordinator(
         val rejectedEvent: HotCertSwitchEvent?,
     )
 
-    internal companion object {
+    companion object {
         private const val EVENT_BUFFER_CAPACITY = 16
         private const val IDLE_GENERATION = 0L
         internal const val DEFAULT_COMPLETION_TIMEOUT_MS = 5_000L
+
+        private val partialClearNotices = mapOf(
+            "es" to "Solo se borró la caché en memoria de certificados y el estado de sesión. " +
+                "Las cookies persistentes pueden permanecer, por lo que no se garantiza un aislamiento completo.",
+            "ca" to "Només s'ha esborrat la memòria cau en memòria de certificats i l'estat de sessió. " +
+                "Les galetes persistents poden romandre, així que no es garanteix un aïllament complet.",
+            "eu" to "Memoriako ziurtagirien cachea eta saioaren egoera bakarrik garbitu dira. " +
+                "Cookie iraunkorrak gera daitezke; beraz, ez da erabateko isolamendua bermatzen.",
+            "gl" to "Só se borrou a caché en memoria de certificados e o estado da sesión. " +
+                "As cookies persistentes poden permanecer, polo que non se garante un illamento completo.",
+            "ru" to "Очищены только кэш сертификатов в памяти и состояние сессии. " +
+                "Постоянные cookie могут сохраниться, поэтому полная изоляция не гарантируется.",
+            "en" to "Only in-memory client certificate cache and session state were cleared. " +
+                "Persistent cookies may remain, so full session isolation is not guaranteed.",
+        )
+
+        private val readyForReloadNotices = mapOf(
+            "es" to "Caché de certificados y sesión del sitio borradas. Recargando página…",
+            "ca" to "Memòria cau de certificats i sessió del lloc esborrades. Recarregant la pàgina…",
+            "eu" to "Ziurtagirien cachea eta guneko saioa garbitu dira. Orria birkargatzen…",
+            "gl" to "Caché de certificados e sesión do sitio borradas. Recargando a páxina…",
+            "ru" to "Кэш сертификатов и сессия сайта очищены. Перезагрузка страницы…",
+            "en" to "Client certificate cache and site session cleared. Reloading page…",
+        )
+
+        private val failedNotices = mapOf(
+            "es" to "No se pudo restablecer el certificado cliente en esta página.",
+            "ca" to "No s'ha pogut restablir el certificat client en aquesta pàgina.",
+            "eu" to "Ezin izan da bezero-ziurtagiria berrezarri orri honetan.",
+            "gl" to "Non se puido restablecer o certificado cliente nesta páxina.",
+            "ru" to "Не удалось сбросить клиентский сертификат на этой странице.",
+            "en" to "Could not reset the client certificate on this page.",
+        )
+
+        private val timedOutNotices = mapOf(
+            "es" to "El restablecimiento del certificado agotó el tiempo de espera; " +
+                "es posible que solo se haya borrado parte del estado de sesión.",
+            "ca" to "El restabliment del certificat ha esgotat el temps d'espera; " +
+                "pot ser que només s'hagi esborrat part de l'estat de sessió.",
+            "eu" to "Ziurtagiria berrezartzeko denbora agortu da; " +
+                "baliteke saioaren egoeraren zati bat bakarrik garbitu izana.",
+            "gl" to "O restablecemento do certificado esgotou o tempo de espera; " +
+                "é posible que só se borrara parte do estado da sesión.",
+            "ru" to "Истекло время ожидания сброса сертификата; " +
+                "возможно, очищена только часть состояния сессии.",
+            "en" to "Certificate reset timed out; only partial session state may have been cleared.",
+        )
+
+        private val confirmationRequiredNotices = mapOf(
+            "es" to "Se requiere confirmación antes de borrar la caché de certificados cliente.",
+            "ca" to "Cal confirmació abans d'esborrar la memòria cau de certificats client.",
+            "eu" to "Berrespena behar da bezero-ziurtagirien cachea garbitu aurretik.",
+            "gl" to "Requírese confirmación antes de borrar a caché de certificados cliente.",
+            "ru" to "Перед очисткой кэша клиентских сертификатов требуется подтверждение.",
+            "en" to "Confirmation is required before clearing cached client certificates.",
+        )
+
+        private val busyNotices = mapOf(
+            "es" to "Ya hay un restablecimiento de certificado en curso.",
+            "ca" to "Ja hi ha un restabliment de certificat en curs.",
+            "eu" to "Ziurtagiria berrezartzeko prozesu bat abian da jada.",
+            "gl" to "Xa hai un restablecemento de certificado en curso.",
+            "ru" to "Сброс сертификата уже выполняется.",
+            "en" to "A certificate reset is already in progress.",
+        )
+
+        private val invalidUrlNotices = mapOf(
+            "es" to "El cambio de certificado solo está disponible en páginas HTTPS válidas.",
+            "ca" to "El canvi de certificat només està disponible en pàgines HTTPS vàlides.",
+            "eu" to "Ziurtagiria aldatzea HTTPS orri baliozkoetan bakarrik dago erabilgarri.",
+            "gl" to "O cambio de certificado só está dispoñible en páxinas HTTPS válidas.",
+            "ru" to "Смена сертификата доступна только на корректных HTTPS-страницах.",
+            "en" to "Certificate switching is only available on valid HTTPS pages.",
+        )
+
+        /**
+         * Resolves an honest, localized user-facing status notice for [result].
+         *
+         * Partial-clear notices explicitly state that only in-memory client-certificate cache
+         * and session state were cleared and never claim that restarting the app guarantees
+         * an isolated certificate switch.
+         */
+        fun resolveNoticeMessage(
+            result: HotCertSwitchResult,
+            locale: Locale = Locale.ENGLISH,
+        ): String {
+            val lang = locale.language.lowercase(Locale.ROOT)
+            val table = when (result) {
+                HotCertSwitchResult.READY_FOR_RELOAD -> readyForReloadNotices
+                HotCertSwitchResult.PARTIAL_CLEAR_REQUIRES_FRESH_SESSION -> partialClearNotices
+                HotCertSwitchResult.GLOBAL_RESET_CONFIRMATION_REQUIRED -> confirmationRequiredNotices
+                HotCertSwitchResult.INVALID_URL -> invalidUrlNotices
+                HotCertSwitchResult.BUSY -> busyNotices
+                HotCertSwitchResult.TIMED_OUT -> timedOutNotices
+                HotCertSwitchResult.FAILED -> failedNotices
+            }
+            return table[lang] ?: table.getValue("en")
+        }
+
+        fun resolveNoticeMessage(
+            event: HotCertSwitchEvent,
+            locale: Locale = Locale.ENGLISH,
+        ): String = resolveNoticeMessage(event.result, locale)
     }
 }

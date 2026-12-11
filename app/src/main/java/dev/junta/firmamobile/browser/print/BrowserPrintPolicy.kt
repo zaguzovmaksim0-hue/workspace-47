@@ -73,21 +73,26 @@ private val reservedDeviceRegex = Regex(
     RegexOption.IGNORE_CASE,
 )
 
+private val nonJobNameCharRegex = Regex("[^A-Za-z0-9_-]")
+private val multipleUnderscoresRegex = Regex("_+")
+
 /**
  * Pure Kotlin policy for browser receipt PDF export:
  * - Gates external Android PrintManager handoff on explicit user consent.
  * - Blocks export when main-frame navigation is uncommitted or a TLS/browser error is present.
  * - Restricts printing to syntactically valid public-style `https://` URLs (syntax check only;
  *   TLS trust must be reported via [PrintPageSnapshot.hasTlsError]).
- * - Builds privacy-safe, PII-free ASCII PDF job names `FirmaMobile_<host|Document>_<UTC_date>.pdf`
- *   without ever embedding web page titles.
+ * - Sanitizes generic ASCII job name overrides (`[A-Za-z0-9_-]`, bounded length, fallback
+ *   `FirmaMobile_Document`) so page titles and URLs are never leaked into Android PrintManager.
  * - Provides sensible ISO A4 print attributes for Spanish e-government receipts.
  */
 object BrowserPrintPolicy {
     const val MAX_JOB_NAME_LENGTH = 120
+    const val MAX_JOB_NAME_OVERRIDE_LENGTH = 64
     const val MAX_HOST_SEGMENT_LENGTH = 48
     const val JOB_NAME_PREFIX = "FirmaMobile"
     const val FALLBACK_DOCUMENT_LABEL = "Document"
+    const val DEFAULT_GENERIC_JOB_NAME = "${JOB_NAME_PREFIX}_${FALLBACK_DOCUMENT_LABEL}"
     const val PDF_EXTENSION = ".pdf"
 
     private val dateFormatter: DateTimeFormatter = DateTimeFormatter.ISO_LOCAL_DATE
@@ -134,6 +139,26 @@ object BrowserPrintPolicy {
         hasBrowserError: Boolean = false,
         externalPrintServiceConsentGranted: Boolean = true,
     ): Boolean = evaluateUrl(rawUrl, hasBrowserError, externalPrintServiceConsentGranted) is PrintEligibility.Allowed
+
+    /**
+     * Strictly sanitizes a caller-provided print job name override to ASCII alphanumeric,
+     * underscore, and dash characters within [MAX_JOB_NAME_OVERRIDE_LENGTH], falling back to
+     * [DEFAULT_GENERIC_JOB_NAME] (`FirmaMobile_Document`) if blank, empty after sanitization,
+     * or matching a reserved device name.
+     */
+    fun sanitizeJobNameOverride(rawOverride: String?): String {
+        val cleaned = rawOverride
+            ?.takeIf(String::isNotBlank)
+            ?.replace(nonJobNameCharRegex, "_")
+            ?.replace(multipleUnderscoresRegex, "_")
+            ?.trim('_', '-')
+            ?.take(MAX_JOB_NAME_OVERRIDE_LENGTH)
+            ?.trimEnd('_', '-')
+            .orEmpty()
+
+        val isReserved = reservedDeviceRegex.matches(cleaned)
+        return if (cleaned.isEmpty() || isReserved) DEFAULT_GENERIC_JOB_NAME else cleaned
+    }
 
     /**
      * Builds a privacy-safe print job name (`FirmaMobile_<host>_<UTC_date>.pdf` or
@@ -186,7 +211,7 @@ object BrowserPrintPolicy {
             ?.lowercase(Locale.ROOT)
             ?.replace(Regex("[^a-z0-9.-]"), "_")
             ?.replace(Regex("\\.{2,}"), ".")
-            ?.replace(Regex("_+"), "_")
+            ?.replace(multipleUnderscoresRegex, "_")
             ?.trim('.', '-', '_')
             ?.take(MAX_HOST_SEGMENT_LENGTH)
             ?.trimEnd('.', '-', '_')

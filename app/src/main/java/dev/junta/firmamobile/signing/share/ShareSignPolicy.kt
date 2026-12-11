@@ -18,13 +18,13 @@ internal object ShareSignPolicy {
         "application/xml",
         "text/xml",
     )
-    private val MULTIPLE_ALLOWED_MIME_TYPES: Set<String> = setOf(MIME_PDF)
 
     fun validate(
         request: ShareSignRequest,
         limits: ShareSignLimits,
         appPackageName: String = APP_PACKAGE_PREFIX,
     ): ShareSignRejectionReason? = when {
+        request.isMultiple -> ShareSignRejectionReason.MULTIPLE_NOT_SUPPORTED
         request.uris.isEmpty() -> ShareSignRejectionReason.EMPTY_REQUEST
         request.uris.size > limits.maxFileCount -> ShareSignRejectionReason.TOO_MANY_FILES
         request.uris.any { !isValidContentUri(it) } -> ShareSignRejectionReason.INVALID_URI_SCHEME
@@ -92,12 +92,8 @@ internal object ShareSignPolicy {
             ?.takeIf { it.isNotEmpty() }
 
     fun isSupportedMimeType(mimeType: String?, isMultiple: Boolean): Boolean {
-        val normalized = normalizeMimeType(mimeType) ?: return false
-        return if (isMultiple) {
-            normalized in MULTIPLE_ALLOWED_MIME_TYPES
-        } else {
-            normalized in SINGLE_ALLOWED_MIME_TYPES
-        }
+        val normalized = normalizeMimeType(mimeType)
+        return !isMultiple && normalized != null && normalized in SINGLE_ALLOWED_MIME_TYPES
     }
 
     fun exceedsBatchCap(sizes: Collection<Long>, maxBatchBytes: Long): Boolean {

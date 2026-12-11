@@ -13,15 +13,16 @@ import java.util.concurrent.TimeUnit
  */
 enum class HotCertSwitchResult {
     /**
-     * Full session isolation confirmed (client cert preferences, storage, and session cookies
+     * Full session isolation confirmed (client cert preferences, storage, and cookies
      * cleared); caller may safely reload the page in place.
      */
     READY_FOR_RELOAD,
 
     /**
-     * Fail-closed partial outcome: cached client cert preferences and WebStorage were cleared,
-     * but scoped cookie/TLS session clearing is unavailable or unconfirmed. Callers must NOT
-     * treat the current WebView session as cleanly isolated and should open a fresh session.
+     * Fail-closed partial outcome: only the in-memory client-certificate cache and best-effort
+     * origin storage/session state were cleared; persistent cookies are not guaranteed to be
+     * cleared (including across an app restart). Callers must NOT claim a fully isolated switch
+     * completed or advise that restarting the app guarantees isolation.
      */
     PARTIAL_CLEAR_REQUIRES_FRESH_SESSION,
 
@@ -70,7 +71,11 @@ data class HotCertSwitchEvent(
     val origin: String? = null,
     val siteClearResult: SiteClearResult? = null,
     val failureReason: HotCertSwitchFailureReason? = null,
-)
+) {
+    /** True only when full session isolation was confirmed and an in-place reload is safe. */
+    val isFullIsolationConfirmed: Boolean
+        get() = result == HotCertSwitchResult.READY_FOR_RELOAD
+}
 
 /**
  * Narrow abstraction for clearing scoped cookies and site data for a single HTTPS origin/host.

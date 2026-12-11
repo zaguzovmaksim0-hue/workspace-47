@@ -28,53 +28,107 @@ import dev.junta.firmamobile.ui.theme.JuntaInk
 import dev.junta.firmamobile.ui.theme.JuntaMutedInk
 import java.util.Locale
 
+/**
+ * Local UI advisory model for certificate renewal radar.
+ *
+ * [recognizedIssuer] and [isApplicableFnmtCitizenProfile] are derived purely from heuristic
+ * X.500 name matching and do NOT verify cryptographic PKIX trust or revocation status.
+ */
 internal data class CertificateRenewalRadarModel(
     val assessment: FnmtRenewalAssessment,
     val recognizedIssuer: RecognizedCertificateIssuer,
+    val isApplicableFnmtCitizenProfile: Boolean,
 )
 
 internal fun evaluateCertificateRenewalRadar(
     summary: CertificateSummary,
     snapshot: CertificateClockSnapshot,
-): CertificateRenewalRadarModel = CertificateRenewalRadarModel(
-    assessment = FnmtRenewalWindowPolicy.evaluate(
-        notAfter = summary.validUntil,
-        now = snapshot.now,
-        zoneId = FnmtRenewalWindowPolicy.SPAIN_ZONE_ID,
-    ),
-    recognizedIssuer = CertificateHealthInspector.recognizeIssuer(summary.issuerName),
-)
+): CertificateRenewalRadarModel {
+    val recognizedIssuer = CertificateHealthInspector.recognizeIssuer(summary.issuerName)
+    val isApplicableCitizenProfile = CertificateHealthInspector.isApplicableFnmtCitizenProfile(
+        recognizedIssuer = recognizedIssuer,
+        issuerDistinguishedName = summary.issuerName,
+        subjectDistinguishedName = summary.ownerName,
+    )
+    return CertificateRenewalRadarModel(
+        assessment = FnmtRenewalWindowPolicy.evaluate(
+            notAfter = summary.validUntil,
+            now = snapshot.now,
+            zoneId = FnmtRenewalWindowPolicy.SPAIN_ZONE_ID,
+        ),
+        recognizedIssuer = recognizedIssuer,
+        isApplicableFnmtCitizenProfile = isApplicableCitizenProfile,
+    )
+}
 
 internal fun formatRenewalRadarCopy(
     radar: CertificateRenewalRadarModel,
     locale: Locale,
-): String? = if (radar.recognizedIssuer != RecognizedCertificateIssuer.FNMT_RCM) {
-    null
-} else {
+): String? {
     val assessment = radar.assessment
     val lang = DiagnosticLocale.fromLocale(locale)
-    formatRenewalRadarBaseCopy(assessment, lang)?.plus(formatRenewalRadarTaxSuffix(assessment, lang))
+    return if (radar.isApplicableFnmtCitizenProfile) {
+        formatFnmtCitizenRadarCopy(assessment, lang)
+            ?.plus(formatRenewalRadarTaxSuffix(assessment, lang))
+    } else {
+        formatNeutralIssuerCheckCopy(assessment, lang)
+    }
 }
 
-private fun formatRenewalRadarBaseCopy(
+private fun formatFnmtCitizenRadarCopy(
     assessment: FnmtRenewalAssessment,
     lang: DiagnosticLocale,
 ): String? = when (assessment.status) {
     FnmtRenewalWindowStatus.ONLINE_RENEWAL_OPEN -> when (lang) {
         DiagnosticLocale.ES ->
-            "Aviso FNMT: ventana orientativa de 60 días (${assessment.daysRemaining} d); sujeto a elegibilidad FNMT."
+            "Aviso orientativo FNMT Persona Física (${assessment.daysRemaining} d): ventana de 60 días " +
+                "sujeta a elegibilidad FNMT (emisor detectado por heurística de nombre, no confianza criptográfica)."
         DiagnosticLocale.EN ->
-            "FNMT advisory: 60-day renewal window (${assessment.daysRemaining}d); subject to FNMT eligibility."
+            "FNMT Persona Física advisory (${assessment.daysRemaining}d): 60-day renewal window subject to " +
+                "FNMT eligibility (issuer matched by name heuristic, not cryptographic trust)."
         DiagnosticLocale.RU ->
-            "Справка FNMT: ориентировочное окно 60 дн. (${assessment.daysRemaining} дн.); зависит от правил FNMT."
+            "Справка FNMT (физлицо, ${assessment.daysRemaining} дн.): окно 60 дн. зависит от правил FNMT " +
+                "(издатель определён эвристикой по имени, не криптографическая проверка доверия)."
     }
     FnmtRenewalWindowStatus.EXPIRED_ONLINE_RENEWAL_CLOSED -> when (lang) {
         DiagnosticLocale.ES ->
-            "Renovación online FNMT cerrada; requiere nueva emisión (vídeo, DNIe u oficina)."
+            "Renovación online FNMT Persona Física cerrada; requiere nueva emisión (vídeo, DNIe u oficina). " +
+                "Emisor detectado por heurística de nombre, no confianza criptográfica."
         DiagnosticLocale.EN ->
-            "FNMT online renewal closed; new issuance required (video ID, DNIe, or office)."
+            "FNMT Persona Física online renewal closed; new issuance required (video ID, DNIe, or office). " +
+                "Issuer matched by name heuristic, not cryptographic trust."
         DiagnosticLocale.RU ->
-            "Онлайн-продление FNMT закрыто; требуется новый выпуск (видео, DNIe или офис)."
+            "Онлайн-продление FNMT (физлицо) закрыто; требуется новый выпуск (видео, DNIe или офис). " +
+                "Издатель определён эвристикой по имени, не криптографическая проверка доверия."
+    }
+    FnmtRenewalWindowStatus.HEALTHY -> null
+}
+
+private fun formatNeutralIssuerCheckCopy(
+    assessment: FnmtRenewalAssessment,
+    lang: DiagnosticLocale,
+): String? = when (assessment.status) {
+    FnmtRenewalWindowStatus.ONLINE_RENEWAL_OPEN -> when (lang) {
+        DiagnosticLocale.ES ->
+            "Aviso de renovación (${assessment.daysRemaining} d): comprueba los requisitos y plazos con tu " +
+                "autoridad emisora (reconocimiento heurístico por nombre, no confianza criptográfica)."
+        DiagnosticLocale.EN ->
+            "Renewal advisory (${assessment.daysRemaining}d): check renewal rules and deadlines with your " +
+                "issuing authority (heuristic name match, not cryptographic trust)."
+        DiagnosticLocale.RU ->
+            "Справка по продлению (${assessment.daysRemaining} дн.): уточните правила и сроки у вашего " +
+                "издателя (эвристика по имени, не криптографическое доверие)."
+    }
+    FnmtRenewalWindowStatus.EXPIRED_ONLINE_RENEWAL_CLOSED -> when (lang) {
+        DiagnosticLocale.ES ->
+            "Certificado caducado: consulta el procedimiento de reemisión con tu autoridad emisora " +
+                "(reconocimiento heurístico por nombre, no confianza criptográfica)."
+        DiagnosticLocale.EN ->
+            "Certificate expired: check re-issuance procedures with your issuing authority " +
+                "(heuristic name match, not cryptographic trust)."
+        DiagnosticLocale.RU ->
+            "Сертификат истёк: уточните порядок перевыпуска у вашего издателя " +
+                "(эвристика по имени, не криптографическое доверие)."
     }
     FnmtRenewalWindowStatus.HEALTHY -> null
 }
@@ -89,6 +143,23 @@ private fun formatRenewalRadarTaxSuffix(
         DiagnosticLocale.ES -> " Indicador aproximado de campaña fiscal AEAT ($windows, no plazo oficial)."
         DiagnosticLocale.EN -> " Approximate AEAT tax campaign indicator ($windows, not an official deadline)."
         DiagnosticLocale.RU -> " Ориентировочный период кампании AEAT ($windows, не официальный срок)."
+    }
+}
+
+private fun formatRadarCardHeading(
+    isApplicableFnmtCitizenProfile: Boolean,
+    lang: DiagnosticLocale,
+): String = if (isApplicableFnmtCitizenProfile) {
+    when (lang) {
+        DiagnosticLocale.ES -> "Radar de renovación FNMT"
+        DiagnosticLocale.EN -> "FNMT renewal radar"
+        DiagnosticLocale.RU -> "Радар продления FNMT"
+    }
+} else {
+    when (lang) {
+        DiagnosticLocale.ES -> "Aviso de renovación del certificado"
+        DiagnosticLocale.EN -> "Certificate renewal advisory"
+        DiagnosticLocale.RU -> "Справка по продлению сертификата"
     }
 }
 
@@ -113,11 +184,10 @@ internal fun CertificateFnmtRadarCard(
     modifier: Modifier = Modifier,
 ) {
     val copy = remember(radar, locale) { formatRenewalRadarCopy(radar, locale) } ?: return
-    val headingText = when (DiagnosticLocale.fromLocale(locale)) {
-        DiagnosticLocale.ES -> "Radar de renovación FNMT"
-        DiagnosticLocale.EN -> "FNMT renewal radar"
-        DiagnosticLocale.RU -> "Радар продления FNMT"
-    }
+    val headingText = formatRadarCardHeading(
+        isApplicableFnmtCitizenProfile = radar.isApplicableFnmtCitizenProfile,
+        lang = DiagnosticLocale.fromLocale(locale),
+    )
     Row(
         modifier = modifier
             .fillMaxWidth()
