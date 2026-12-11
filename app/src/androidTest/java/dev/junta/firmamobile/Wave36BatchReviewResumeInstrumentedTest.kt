@@ -7,6 +7,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertHeightIsAtLeast
@@ -16,6 +17,7 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -97,13 +99,13 @@ class Wave36BatchReviewResumeInstrumentedTest {
         block: (ComponentActivity) -> Unit,
     ) {
         ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
-            rule.waitUntil(TIMEOUT) {
-                var ready = false
-                scenario.onActivity {
-                    ready = it.resources.configuration.screenWidthDp == 320 &&
-                        abs(it.resources.configuration.fontScale - 2f) < 0.01f
-                }
-                ready
+            awaitFontScale(
+                rule = rule,
+                scenario = scenario,
+                reapply = { shell("settings put system font_scale $DOUBLE_FONT_SCALE") },
+            ) {
+                it.resources.configuration.screenWidthDp == COMPACT_WIDTH_DP &&
+                    abs(it.resources.configuration.fontScale - DOUBLE_FONT_SCALE) < FONT_SCALE_EPSILON
             }
             lateinit var activity: ComponentActivity
             scenario.onActivity {
@@ -160,20 +162,20 @@ class Wave36BatchReviewResumeInstrumentedTest {
             primary = failure
             throw failure
         } finally {
+            val restoreCommand = if (original == "null") "settings delete system font_scale"
+            else "settings put system font_scale $original"
             restoreAll(primary, listOf(
                 {
-                    shell(if (original == "null") "settings delete system font_scale"
-                        else "settings put system font_scale $original")
+                    shell(restoreCommand)
                     assertEquals(original, shell("settings get system font_scale").trim())
                 },
                 {
                     ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
-                        rule.waitUntil(TIMEOUT) {
-                            var restored = false
-                            scenario.onActivity {
-                                restored = abs(it.resources.configuration.fontScale - originalScale) < 0.01f
-                            }
-                            restored
+                        awaitFontScale(rule, scenario, {
+                            shell(restoreCommand)
+                            assertEquals(original, shell("settings get system font_scale").trim())
+                        }) {
+                            abs(it.resources.configuration.fontScale - originalScale) < FONT_SCALE_EPSILON
                         }
                     }
                 },
@@ -250,12 +252,38 @@ class Wave36BatchReviewResumeInstrumentedTest {
 
     private companion object {
         const val TIMEOUT = 25_000L
+        const val COMPACT_WIDTH_DP = 320
+        const val DOUBLE_FONT_SCALE = 2f
+        const val FONT_SCALE_EPSILON = 0.01f
         const val TOGGLE = "signing-batch-documents-toggle"
         const val PREVIOUS = "signing-batch-page-previous"
         const val NEXT = "signing-batch-page-next"
         const val CANCEL = "signing-confirmation-cancel"
     }
 }
+
+private fun awaitFontScale(
+    rule: ComposeTestRule,
+    scenario: ActivityScenario<ComponentActivity>,
+    reapply: () -> Unit,
+    matches: (ComponentActivity) -> Boolean,
+) {
+    val applied = {
+        var ready = false
+        scenario.onActivity { ready = matches(it) }
+        ready
+    }
+    try {
+        rule.waitUntil(timeoutMillis = FONT_SCALE_RETRY_MILLIS, condition = applied)
+    } catch (_: ComposeTimeoutException) {
+        reapply()
+        scenario.recreate()
+        rule.waitUntil(timeoutMillis = FONT_SCALE_TIMEOUT_MILLIS, condition = applied)
+    }
+}
+
+private const val FONT_SCALE_RETRY_MILLIS = 5_000L
+private const val FONT_SCALE_TIMEOUT_MILLIS = 25_000L
 
 private fun overrideValue(command: String, prefix: String, pattern: Regex): String? {
     val value = shell(command).lineSequence().firstOrNull { it.startsWith("$prefix:") }
