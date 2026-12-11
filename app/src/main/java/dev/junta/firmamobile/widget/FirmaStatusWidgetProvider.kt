@@ -6,6 +6,7 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.os.SystemClock
 import android.widget.RemoteViews
 import androidx.core.content.ContextCompat
 import dev.junta.firmamobile.MainActivity
@@ -47,15 +48,19 @@ class FirmaStatusWidgetProvider : AppWidgetProvider() {
 
         val pendingResult = goAsync()
         CoroutineScope(Dispatchers.IO).launch {
+            var rescheduleNeeded = false
             var finishedNormally = false
             try {
-                refreshQueuedWidgets(appContext, appWidgetManager)
+                rescheduleNeeded = refreshQueuedWidgets(appContext, appWidgetManager)
                 finishedNormally = true
             } finally {
                 if (!finishedNormally) {
-                    drainOrFinishRefresh(canContinue = false)
+                    rescheduleNeeded = finishRefreshPreservingOverflow()
                 }
                 pendingResult.finish()
+                if (rescheduleNeeded) {
+                    requestUpdate(appContext)
+                }
             }
         }
     }
@@ -63,19 +68,29 @@ class FirmaStatusWidgetProvider : AppWidgetProvider() {
     private suspend fun refreshQueuedWidgets(
         appContext: Context,
         appWidgetManager: AppWidgetManager,
-    ) {
+    ): Boolean {
+        val deadlineMs = SystemClock.elapsedRealtime() + UPDATE_DEADLINE_MILLIS
         var pass = 0
         var batch = drainOrFinishRefresh(canContinue = true)
         while (batch.isNotEmpty()) {
-            val state = runSafeWidgetLoad { loadWidgetState(appContext) }
+            val remainingMs = (deadlineMs - SystemClock.elapsedRealtime()).coerceAtLeast(1L)
+            val state = runSafeWidgetLoad(timeoutMillis = minOf(UPDATE_TIMEOUT_MILLIS, remainingMs)) {
+                loadWidgetState(appContext)
+            }
             val locale = WidgetLocale.fromLocale(Locale.getDefault())
             for (appWidgetId in batch) {
                 val views = buildRemoteViews(appContext, state, locale)
                 appWidgetManager.updateAppWidget(appWidgetId, views)
             }
             pass += 1
-            batch = drainOrFinishRefresh(canContinue = pass < MAX_COALESCED_PASSES)
+            val canContinue = pass < MAX_COALESCED_PASSES &&
+                SystemClock.elapsedRealtime() < deadlineMs
+            if (!canContinue) {
+                return finishRefreshPreservingOverflow()
+            }
+            batch = drainOrFinishRefresh(canContinue = true)
         }
+        return false
     }
 
     private suspend fun loadWidgetState(
@@ -99,8 +114,9 @@ class FirmaStatusWidgetProvider : AppWidgetProvider() {
 
         private const val REQUEST_CODE_SIGN_PDF = 4701
         private const val REQUEST_CODE_OPEN_CATALOG = 4702
-        private const val UPDATE_TIMEOUT_MILLIS = 5_000L
-        private const val MAX_COALESCED_PASSES = 3
+        private const val UPDATE_TIMEOUT_MILLIS = 3_500L
+        private const val UPDATE_DEADLINE_MILLIS = 7_000L
+        private const val MAX_COALESCED_PASSES = 2
 
         internal val SAFE_FALLBACK_STATE = FirmaWidgetState(
             status = WidgetCertStatus.NO_CERTIFICATE,
@@ -126,6 +142,12 @@ class FirmaStatusWidgetProvider : AppWidgetProvider() {
                 refreshInFlight = true
                 true
             }
+        }
+
+        internal fun finishRefreshPreservingOverflow(): Boolean = synchronized(refreshLock) {
+            val hasMore = pendingWidgetIds.isNotEmpty()
+            refreshInFlight = false
+            hasMore
         }
 
         internal fun drainOrFinishRefresh(canContinue: Boolean): IntArray = synchronized(refreshLock) {

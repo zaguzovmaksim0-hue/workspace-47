@@ -1612,9 +1612,9 @@ fun BrowserScreen(
             }
 
             override fun onTopLevelPageCommitted(view: WebView, url: String) {
-                antiFlashController.dispatch { onPageCommitVisible(url) }
                 val epoch = navigationEpoch.longValue
                 if (!nativeDocumentCurrent(view, epoch, url)) return
+                antiFlashController.dispatch { onPageCommitVisible(url, coverState.navigationId) }
                 val probe = nativeDocumentGate.probe()
                 runCatching {
                     view.evaluateJavascript(NativeAfirmaDocumentGate.DOCUMENT_ID_PROBE) { result ->
@@ -1626,7 +1626,7 @@ fun BrowserScreen(
             }
 
             override fun onTopLevelPageFinished(url: String) {
-                antiFlashController.dispatch { onPageFinished(url) }
+                antiFlashController.dispatch { onPageFinished(url, coverState.navigationId) }
                 val finishedState = clearReloadState.onPageFinished(url, validatedEntryUrl)
                 if (clearReloadState != ClearReloadRetentionState.IDLE &&
                     finishedState == ClearReloadRetentionState.IDLE
@@ -2113,6 +2113,10 @@ fun BrowserScreen(
             certificateAvailable = certificateState != null,
             hasBrowserError = browserError != null,
             webViewProvider = { webViewRef.get() },
+            isMainFrameCommitted = !pageLoading && browserError == null && currentUrl.isNotBlank(),
+            isLoading = pageLoading,
+            hasTlsError = browserError != null,
+            navigationGeneration = navigationEpoch.longValue,
         ),
         callbacks = Wave1BrowserMenuCallbacks(
             siteDataCleaner = siteDataCleaner,
@@ -2121,6 +2125,7 @@ fun BrowserScreen(
             onNotice = { interactionNotice = it },
         ),
     )
+    Wave1BrowserConsentDialogs(wave1MenuActions)
     CompositionLocalProvider(LocalWave1BrowserMenuActions provides wave1MenuActions) {
     BrowserLayout(
         clearCurrentOriginOnly = selectedServiceId == null,

@@ -2,6 +2,7 @@ package dev.junta.firmamobile.ui
 
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.net.Uri
 import android.provider.Settings
@@ -14,17 +15,22 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.core.app.NotificationManagerCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import dev.junta.firmamobile.JuntaFirmaApplication
 import dev.junta.firmamobile.certificate.CertificateSessionState
 import dev.junta.firmamobile.diagnostics.AfirmaHandlerState
@@ -41,6 +47,7 @@ import dev.junta.firmamobile.diagnostics.ShareSolutionCopy
 import dev.junta.firmamobile.diagnostics.SystemClockHealthInput
 import dev.junta.firmamobile.network.ConnectivityDiagnosticTarget
 import dev.junta.firmamobile.signing.LocalFileSigningState
+import dev.junta.firmamobile.signing.PdfPreviewSource
 import dev.junta.firmamobile.ui.polish.CryptoStampHaptics
 import dev.junta.firmamobile.ui.polish.CryptoStampMetadata
 import dev.junta.firmamobile.ui.polish.CryptoStampSuccessOverlay
@@ -97,7 +104,7 @@ internal fun LocalPdfStampPlacementAction(
     }
     if (!sheetOpen) return
     LocalPdfStampSheetHost(
-        token = state.token.toString(),
+        documentDigest = state.document.sha256ForDisplay().orEmpty(),
         previewSource = previewSource,
         placement = placement,
         callbacks = PdfStampSheetCallbacks(
@@ -112,41 +119,53 @@ internal fun LocalPdfStampPlacementAction(
 
 @Composable
 private fun LocalPdfStampSheetHost(
-    token: String,
+    documentDigest: String,
     previewSource: PdfPreviewSource,
     placement: PdfStampPlacementState,
     callbacks: PdfStampSheetCallbacks,
 ) {
     val context = LocalContext.current
-    var pageBitmap by remember(token) { mutableStateOf<Bitmap?>(null) }
-    var pageLoading by remember(token) { mutableStateOf(true) }
+    var renderSnapshot by remember(documentDigest, placement.pageIndex) {
+        mutableStateOf<PdfPagePreviewSnapshot?>(null)
+    }
+    var pageLoading by remember(documentDigest, placement.pageIndex) { mutableStateOf(true) }
     val session = remember(previewSource) { pdfPreviewSession(context.applicationContext, previewSource) }
     LaunchedEffect(session) { try { awaitCancellation() } finally { session.close() } }
-    LaunchedEffect(session, placement.pageIndex) {
+    LaunchedEffect(session, documentDigest, placement.pageIndex) {
+        renderSnapshot = null
         pageLoading = true
-        runCatching { session.read(placement.pageIndex) }.getOrNull()?.let { page ->
-            pageBitmap = page.image
-            val h = (A4_WIDTH_PT * page.image.height / page.image.width.coerceAtLeast(1))
+        val targetIndex = placement.pageIndex
+        val rendered = runCatching { session.read(targetIndex) }.getOrNull()
+        if (rendered != null && targetIndex == placement.pageIndex) {
+            val h = (A4_WIDTH_PT * rendered.image.height / rendered.image.width.coerceAtLeast(1))
                 .coerceIn(MIN_PAGE_HEIGHT_PT, MAX_PAGE_HEIGHT_PT)
             val size = PdfPageSize(A4_WIDTH_PT, h)
-            if (page.pageCount != placement.pageCount || size != placement.pageSizePt) {
+            if (rendered.pageCount != placement.pageCount || size != placement.pageSizePt) {
                 callbacks.onStateChange(
-                    placement.copy(pageCount = page.pageCount.coerceAtLeast(1))
-                        .withPage(placement.pageIndex, PdfPageGeometry(size)),
+                    placement.copy(pageCount = rendered.pageCount.coerceAtLeast(1))
+                        .withPage(targetIndex, PdfPageGeometry(size)),
                 )
             }
+            renderSnapshot = PdfPagePreviewSnapshot(
+                documentDigest = documentDigest,
+                pageIndex = targetIndex,
+                pageSizePt = size,
+                bitmap = rendered.image,
+                isLoading = false,
+            )
         }
         pageLoading = false
     }
+    val snapshot = renderSnapshot ?: PdfPagePreviewSnapshot(
+        documentDigest = documentDigest,
+        pageIndex = placement.pageIndex,
+        pageSizePt = placement.pageSizePt,
+        bitmap = null,
+        isLoading = pageLoading,
+    )
     PdfStampPlacementSheet(
         state = placement,
-        previewSnapshot = PdfPagePreviewSnapshot(
-            documentDigest = token,
-            pageIndex = placement.pageIndex,
-            pageSizePt = placement.pageSizePt,
-            bitmap = pageBitmap,
-            isLoading = pageLoading,
-        ),
+        previewSnapshot = snapshot,
         callbacks = callbacks,
     )
 }
@@ -155,13 +174,13 @@ private fun LocalPdfStampSheetHost(
 internal fun LocalSigningSuccessSection(
     state: LocalFileSigningState.Saved,
     snapshot: LocalSigningReceiptSnapshot?,
-    onGenerateReceiptPdf: () -> Unit,
+    onGenerateReceiptPdf: (() -> Unit)?,
 ) {
     val context = LocalContext.current
     val locale = rememberHomeLocalePresentation().locale
     val receipt = remember(state.destination, snapshot) {
         buildLocalSigningReceiptData(snapshot, state.destination)
-    }
+    } ?: return
     val metadata = remember(receipt) {
         CryptoStampMetadata(
             documentName = receipt.signedFileName.ifBlank { receipt.documentName },
@@ -176,11 +195,13 @@ internal fun LocalSigningSuccessSection(
     }
     LaunchedEffect(state) { CryptoStampHaptics.performStamp(context = context) }
     CryptoStampSuccessOverlay(metadata = metadata, playHaptics = false)
-    TextButton(
-        onClick = onGenerateReceiptPdf,
-        modifier = consentActionModifier(Modifier.testTag("local-signing-receipt-pdf")),
-    ) {
-        ConsentActionLabel(receiptLabel)
+    if (onGenerateReceiptPdf != null) {
+        TextButton(
+            onClick = onGenerateReceiptPdf,
+            modifier = consentActionModifier(Modifier.testTag("local-signing-receipt-pdf")),
+        ) {
+            ConsentActionLabel(receiptLabel)
+        }
     }
 }
 
@@ -206,10 +227,11 @@ internal fun collectLocalHealthCheckInput(
     }
     val afirmaState = runCatching {
         val intent = Intent(Intent.ACTION_VIEW, Uri.parse("afirma://"))
+        val resolved = context.packageManager.resolveActivity(intent, PackageManager.MATCH_DEFAULT_ONLY)
         val matches = context.packageManager.queryIntentActivities(intent, 0)
         when {
             matches.isEmpty() -> AfirmaHandlerState.UNAVAILABLE
-            matches.first().activityInfo?.packageName == context.packageName -> AfirmaHandlerState.REGISTERED_DEFAULT
+            resolved?.activityInfo?.packageName == context.packageName -> AfirmaHandlerState.REGISTERED_DEFAULT
             else -> AfirmaHandlerState.REGISTERED_NON_DEFAULT
         }
     }.getOrDefault(AfirmaHandlerState.UNAVAILABLE)
@@ -237,7 +259,16 @@ internal fun LocalHealthDoctorAndShareSection(
     locale: Locale,
 ) {
     val context = LocalContext.current
-    val report = remember(context, locale) {
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var refreshTick by remember { mutableIntStateOf(0) }
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) refreshTick += 1
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    val report = remember(context, locale, refreshTick) {
         AppHealthCheckEngine.evaluate(collectLocalHealthCheckInput(context), locale)
     }
     val shareMessage = remember(locale, target?.host) {

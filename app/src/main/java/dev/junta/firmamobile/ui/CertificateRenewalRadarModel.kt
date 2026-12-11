@@ -40,7 +40,7 @@ internal fun evaluateCertificateRenewalRadar(
     assessment = FnmtRenewalWindowPolicy.evaluate(
         notAfter = summary.validUntil,
         now = snapshot.now,
-        zoneId = snapshot.zone,
+        zoneId = FnmtRenewalWindowPolicy.SPAIN_ZONE_ID,
     ),
     recognizedIssuer = CertificateHealthInspector.recognizeIssuer(summary.issuerName),
 )
@@ -48,11 +48,12 @@ internal fun evaluateCertificateRenewalRadar(
 internal fun formatRenewalRadarCopy(
     radar: CertificateRenewalRadarModel,
     locale: Locale,
-): String? {
+): String? = if (radar.recognizedIssuer != RecognizedCertificateIssuer.FNMT_RCM) {
+    null
+} else {
     val assessment = radar.assessment
     val lang = DiagnosticLocale.fromLocale(locale)
-    val base = formatRenewalRadarBaseCopy(assessment, lang) ?: return null
-    return base + formatRenewalRadarTaxSuffix(assessment, lang)
+    formatRenewalRadarBaseCopy(assessment, lang)?.plus(formatRenewalRadarTaxSuffix(assessment, lang))
 }
 
 private fun formatRenewalRadarBaseCopy(
@@ -60,14 +61,20 @@ private fun formatRenewalRadarBaseCopy(
     lang: DiagnosticLocale,
 ): String? = when (assessment.status) {
     FnmtRenewalWindowStatus.ONLINE_RENEWAL_OPEN -> when (lang) {
-        DiagnosticLocale.ES -> "Ventana FNMT de 60 días abierta (${assessment.daysRemaining} d)."
-        DiagnosticLocale.EN -> "FNMT 60-day online renewal window open (${assessment.daysRemaining}d)."
-        DiagnosticLocale.RU -> "Открыто окно онлайн-продления FNMT 60 дн. (${assessment.daysRemaining} дн.)."
+        DiagnosticLocale.ES ->
+            "Aviso FNMT: ventana orientativa de 60 días (${assessment.daysRemaining} d); sujeto a elegibilidad FNMT."
+        DiagnosticLocale.EN ->
+            "FNMT advisory: 60-day renewal window (${assessment.daysRemaining}d); subject to FNMT eligibility."
+        DiagnosticLocale.RU ->
+            "Справка FNMT: ориентировочное окно 60 дн. (${assessment.daysRemaining} дн.); зависит от правил FNMT."
     }
-    FnmtRenewalWindowStatus.EXPIRED_OFFICE_VISIT_REQUIRED -> when (lang) {
-        DiagnosticLocale.ES -> "Renovación online cerrada; requiere acreditación presencial."
-        DiagnosticLocale.EN -> "Online renewal closed; in-person accreditation required."
-        DiagnosticLocale.RU -> "Онлайн-продление закрыто; требуется очное подтверждение."
+    FnmtRenewalWindowStatus.EXPIRED_ONLINE_RENEWAL_CLOSED -> when (lang) {
+        DiagnosticLocale.ES ->
+            "Renovación online FNMT cerrada; requiere nueva emisión (vídeo, DNIe u oficina)."
+        DiagnosticLocale.EN ->
+            "FNMT online renewal closed; new issuance required (video ID, DNIe, or office)."
+        DiagnosticLocale.RU ->
+            "Онлайн-продление FNMT закрыто; требуется новый выпуск (видео, DNIe или офис)."
     }
     FnmtRenewalWindowStatus.HEALTHY -> null
 }
@@ -79,9 +86,9 @@ private fun formatRenewalRadarTaxSuffix(
     if (!assessment.overlapsTaxWindow) return ""
     val windows = assessment.overlappingTaxWindows.joinToString("/") { it.name }
     return when (lang) {
-        DiagnosticLocale.ES -> " Coincide con campaña fiscal AEAT ($windows)."
-        DiagnosticLocale.EN -> " Overlaps AEAT tax campaign ($windows)."
-        DiagnosticLocale.RU -> " Совпадает с налоговым периодом AEAT ($windows)."
+        DiagnosticLocale.ES -> " Indicador aproximado de campaña fiscal AEAT ($windows, no plazo oficial)."
+        DiagnosticLocale.EN -> " Approximate AEAT tax campaign indicator ($windows, not an official deadline)."
+        DiagnosticLocale.RU -> " Ориентировочный период кампании AEAT ($windows, не официальный срок)."
     }
 }
 

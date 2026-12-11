@@ -1088,9 +1088,11 @@ class MainActivity : ComponentActivity() {
 
     private fun handleWidgetIntent(intent: Intent?) {
         val action = resolveWave1WidgetAction(intent) ?: return
-        applyWave1WidgetNavigation(action, navigation, wave1EntryState) {
-            cancelSigning(SigningCancelReason.NAVIGATION)
-        }
+        val app = application as JuntaFirmaApplication
+        val busy = app.signingAdmission.externalActive ||
+            app.signingAdmission.portalBusy() ||
+            wave1EntryState.pendingShareSign != null
+        applyWave1WidgetNavigation(action, navigation, wave1EntryState, isBusy = busy)
     }
 
     private fun drainShareSign() {

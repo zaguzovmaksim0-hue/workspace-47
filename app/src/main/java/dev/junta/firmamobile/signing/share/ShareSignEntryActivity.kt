@@ -18,10 +18,15 @@ class ShareSignEntryActivity : Activity() {
         super.onCreate(savedInstanceState)
         try {
             if (savedInstanceState == null) {
-                ShareSignIntentParser.parse(
+                val parsed = ShareSignIntentParser.parse(
                     intent = intent,
                     unverifiedSourceLabel = referrer?.host,
-                )?.let(::deliver)
+                )
+                if (parsed == null || parsed.uris.size != 1) {
+                    Toast.makeText(this, R.string.external_afirma_rejected, Toast.LENGTH_LONG).show()
+                } else {
+                    deliver(parsed)
+                }
             }
         } finally {
             finish() // Theme.NoDisplay requires finishing before onResume.

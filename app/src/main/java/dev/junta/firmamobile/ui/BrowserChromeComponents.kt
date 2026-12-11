@@ -90,7 +90,6 @@ internal fun IndustrialBrowserTopBar(
     modifier: Modifier = Modifier,
     windowInsets: WindowInsets = WindowInsets(0, 0, 0, 0),
     cookieMenu: CookieCompatibilityMenu? = null,
-    wave1MenuActions: Wave1BrowserMenuActions? = LocalWave1BrowserMenuActions.current,
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
 
@@ -138,7 +137,6 @@ internal fun IndustrialBrowserTopBar(
                         menuExpanded = false
                         onDeleteAllBrowserDataRequested()
                     },
-                    wave1MenuActions = wave1MenuActions,
                 )
             }
         }
@@ -274,7 +272,6 @@ internal fun BrowserOverflowMenu(
     desktopSite: Boolean = false,
     onToggleDesktopSite: (() -> Unit)? = null,
     cookieMenu: CookieCompatibilityMenu? = null,
-    wave1MenuActions: Wave1BrowserMenuActions? = null,
 ) {
     DropdownMenu(
         expanded = expanded,
@@ -315,7 +312,6 @@ internal fun BrowserOverflowMenu(
             text = stringResource(R.string.browser_lock_certificate),
             onClick = onLockCertificate,
         )
-        wave1MenuActions?.let { Wave1BrowserOverflowItems(it, onDismissRequest) }
         BrowserMenuItem(
             iconRes = R.drawable.ic_ui_delete,
             text = stringResource(R.string.browser_clear_current_site),

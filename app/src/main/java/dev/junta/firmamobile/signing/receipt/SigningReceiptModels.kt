@@ -24,23 +24,29 @@ data class SigningReceiptData(
     val verificationSummary: String? = null,
 ) {
     override fun toString(): String {
-        val digestPrefix = sha256Hex
-            .filter { !it.isWhitespace() && it != ':' && it != '-' }
-            .take(DIGEST_PREFIX_LENGTH)
-            .uppercase(Locale.ROOT)
-            .ifEmpty { REDACTED }
+        val normalizedHex = runCatching { SigningReceiptFormatter.normalizeSha256Hex(sha256Hex) }.getOrNull()
+        val digestPrefix = normalizedHex?.take(DIGEST_PREFIX_LENGTH) ?: REDACTED
+        val safeTimestamp = runCatching { SigningReceiptFormatter.normalizeUtcTimestamp(signedAtUtcIso) }
+            .getOrDefault(REDACTED)
+        val safeFormat = signatureFormat.trim()
+            .takeIf { it.matches(SAFE_FORMAT_REGEX) }
+            ?: REDACTED
         return "SigningReceiptData(" +
             "documentName=$REDACTED, " +
             "signedFileName=$REDACTED, " +
             "sha256Prefix=$digestPrefix, " +
             "signerCommonName=$REDACTED, " +
             "signerIdentifier=$REDACTED, " +
-            "issuerName=$issuerName, " +
+            "issuerName=$REDACTED, " +
             "certificateSerialHex=$REDACTED, " +
-            "signedAtUtcIso=$signedAtUtcIso, " +
-            "signatureFormat=$signatureFormat, " +
+            "signedAtUtcIso=$safeTimestamp, " +
+            "signatureFormat=$safeFormat, " +
             "originDomain=$REDACTED, " +
             "verificationSummary=$REDACTED)"
+    }
+
+    private companion object {
+        val SAFE_FORMAT_REGEX = Regex("^[A-Za-z0-9._-]{1,24}$")
     }
 }
 

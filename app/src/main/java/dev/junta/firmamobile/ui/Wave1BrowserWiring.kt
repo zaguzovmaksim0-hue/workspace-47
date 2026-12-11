@@ -17,11 +17,15 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.SecureFlagPolicy
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -73,7 +77,14 @@ internal data class Wave1BrowserMenuActions(
     val hotCertSwitchState: HotCertSwitchMenuState,
     val onHotCertSwitch: () -> Unit,
     val exportPdfLabel: String,
+    val exportPdfEnabled: Boolean,
     val onExportPdf: () -> Unit,
+    val pendingHotSwitchConfirm: Boolean = false,
+    val onConfirmHotSwitch: () -> Unit = {},
+    val onDismissHotSwitch: () -> Unit = {},
+    val pendingPrintConfirm: Boolean = false,
+    val onConfirmPrint: () -> Unit = {},
+    val onDismissPrint: () -> Unit = {},
 )
 
 internal val LocalWave1BrowserMenuActions = compositionLocalOf<Wave1BrowserMenuActions?> { null }
@@ -83,6 +94,10 @@ internal data class Wave1BrowserPageContext(
     val certificateAvailable: Boolean,
     val hasBrowserError: Boolean,
     val webViewProvider: () -> WebView?,
+    val isMainFrameCommitted: Boolean = false,
+    val isLoading: Boolean = true,
+    val hasTlsError: Boolean = false,
+    val navigationGeneration: Long = 0L,
 )
 
 internal data class Wave1BrowserMenuCallbacks(
@@ -159,12 +174,12 @@ internal object Wave1BrowserWiring {
         "en" to "Certificate reset. Reloading page…",
     )
     private val hotSwitchPartialNotices = mapOf(
-        "es" to "Sesión limpiada parcialmente. Abre una nueva pestaña para cambiar de certificado.",
-        "ca" to "Sessió netejada parcialment. Obre una pestanya nova per canviar de certificat.",
-        "eu" to "Saioa partzialki garbitu da. Ireki fitxa berri bat ziurtagiria aldatzeko.",
-        "gl" to "Sesión limpada parcialmente. Abre unha nova lapela para cambiar de certificado.",
-        "ru" to "Сессия очищена частично. Откройте новую вкладку для чистой смены сертификата.",
-        "en" to "Session partially cleared. Open a fresh tab to switch certificates.",
+        "es" to "Sesión limpiada parcialmente. Para cambiar de certificado con seguridad, reinicia la app.",
+        "ca" to "Sessió netejada parcialment. Per canviar de certificat amb seguretat, reinicia l'app.",
+        "eu" to "Saioa partzialki garbitu da. Ziurtagiria segurtasunez aldatzeko, berrabiarazi aplikazioa.",
+        "gl" to "Sesión limpada parcialmente. Para cambiar de certificado con seguridade, reinicia a app.",
+        "ru" to "Сессия очищена частично. Для надёжной смены сертификата перезапустите приложение.",
+        "en" to "Session partially cleared. Restart the app for an isolated certificate switch.",
     )
     private val hotSwitchFailedNotices = mapOf(
         "es" to "No se pudo cambiar el certificado en esta página.",
@@ -216,44 +231,134 @@ internal fun rememberWave1BrowserMenuActions(
         )
     }
     val isBusy by coordinator.isBusy.collectAsState()
+    var pendingHotSwitchConfirm by remember { mutableStateOf(false) }
+    var pendingPrintConfirm by remember { mutableStateOf(false) }
     val hotCertState = HotCertSwitchMenuState(
         isBusy = isBusy,
         enabled = Wave1BrowserWiring.canHotSwitchCertificate(page.currentUrl, page.certificateAvailable),
         activeHost = BrowserAddressPresentation.exactHostOf(page.currentUrl),
         localeOverride = activeLocale,
     )
+    val exportPdfEnabled = !page.isLoading &&
+        page.isMainFrameCommitted &&
+        !page.hasBrowserError &&
+        !page.hasTlsError &&
+        BrowserPrintPolicy.isPrintableUrl(page.currentUrl)
     return Wave1BrowserMenuActions(
         hotCertSwitchState = hotCertState,
-        onHotCertSwitch = {
-            val targetUrl = latestPage.webViewProvider()
-                ?.let { view -> runCatching { view.url }.getOrNull() }
-                ?.takeIf(String::isNotBlank)
-                ?: latestPage.currentUrl
-            coordinator.switchCertificate(targetUrl, allowGlobalClientCertReset = true) { event ->
-                mainHandler.post {
-                    if (!isActive.get()) return@post
-                    Wave1BrowserWiring.resolveActionNotice(activeLocale, hotSwitchEvent = event)
-                        ?.let(latestCallbacks.onNotice)
-                    if (event.result == HotCertSwitchResult.READY_FOR_RELOAD) {
-                        latestCallbacks.onReloadAfterHotSwitch()
-                    }
-                }
-            }
-        },
+        onHotCertSwitch = { if (hotCertState.enabled && !isBusy) pendingHotSwitchConfirm = true },
         exportPdfLabel = Wave1BrowserWiring.resolveExportPdfLabel(activeLocale),
-        onExportPdf = {
-            val result = BrowserPagePdfExporter.exportCurrentPage(
-                context = context,
-                webView = latestPage.webViewProvider(),
-                options = BrowserPdfExportOptions(
-                    externalPrintServiceConsentGranted = true,
-                    hasBrowserError = latestPage.hasBrowserError,
-                ),
+        exportPdfEnabled = exportPdfEnabled,
+        onExportPdf = { if (exportPdfEnabled) pendingPrintConfirm = true },
+        pendingHotSwitchConfirm = pendingHotSwitchConfirm,
+        onDismissHotSwitch = { pendingHotSwitchConfirm = false },
+        onConfirmHotSwitch = {
+            pendingHotSwitchConfirm = false
+            executeWave1HotSwitch(
+                coordinator = coordinator,
+                page = latestPage,
+                callbacks = latestCallbacks,
+                runtime = HotSwitchDispatchRuntime(mainHandler, isActive, activeLocale),
             )
-            Wave1BrowserWiring.resolveActionNotice(activeLocale, pdfResult = result)
-                ?.let(latestCallbacks.onNotice)
+        },
+        pendingPrintConfirm = pendingPrintConfirm,
+        onDismissPrint = { pendingPrintConfirm = false },
+        onConfirmPrint = {
+            pendingPrintConfirm = false
+            executeWave1ExportPdf(context, latestPage, activeLocale, latestCallbacks.onNotice)
         },
     )
+}
+
+private data class HotSwitchDispatchRuntime(
+    val mainHandler: Handler,
+    val isActive: AtomicBoolean,
+    val locale: Locale,
+)
+
+private fun executeWave1HotSwitch(
+    coordinator: HotCertSwitchCoordinator,
+    page: Wave1BrowserPageContext,
+    callbacks: Wave1BrowserMenuCallbacks,
+    runtime: HotSwitchDispatchRuntime,
+) {
+    val targetUrl = page.webViewProvider()
+        ?.let { view -> runCatching { view.url }.getOrNull() }
+        ?.takeIf(String::isNotBlank)
+        ?: page.currentUrl
+    coordinator.switchCertificate(targetUrl, allowGlobalClientCertReset = true) { event ->
+        runtime.mainHandler.post {
+            if (!runtime.isActive.get()) return@post
+            Wave1BrowserWiring.resolveActionNotice(runtime.locale, hotSwitchEvent = event)
+                ?.let(callbacks.onNotice)
+            if (event.result == HotCertSwitchResult.READY_FOR_RELOAD) {
+                callbacks.onReloadAfterHotSwitch()
+            }
+        }
+    }
+}
+
+private fun executeWave1ExportPdf(
+    context: android.content.Context,
+    snapshot: Wave1BrowserPageContext,
+    locale: Locale,
+    onNotice: (String) -> Unit,
+) {
+    val result = BrowserPagePdfExporter.exportCurrentPage(
+        context = context,
+        webView = snapshot.webViewProvider(),
+        options = BrowserPdfExportOptions(
+            externalPrintServiceConsentGranted = true,
+            isMainFrameCommitted = snapshot.isMainFrameCommitted && !snapshot.isLoading,
+            hasBrowserError = snapshot.hasBrowserError,
+            hasTlsError = snapshot.hasTlsError,
+            navigationGeneration = snapshot.navigationGeneration,
+            jobNameOverride = "FirmaMobile_Document",
+        ),
+    )
+    Wave1BrowserWiring.resolveActionNotice(locale, pdfResult = result)?.let(onNotice)
+}
+
+@Composable
+internal fun Wave1BrowserConsentDialogs(actions: Wave1BrowserMenuActions) {
+    if (actions.pendingHotSwitchConfirm) {
+        AlertDialog(
+            onDismissRequest = actions.onDismissHotSwitch,
+            properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
+            title = { Text("Reset WebView client certificates") },
+            text = {
+                Text(
+                    "This clears cached client-certificate decisions across the app's WebView " +
+                        "and host site data so you can choose a different certificate.",
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = actions.onConfirmHotSwitch) { Text("Reset") }
+            },
+            dismissButton = {
+                TextButton(onClick = actions.onDismissHotSwitch) { Text("Cancel") }
+            },
+        )
+    }
+    if (actions.pendingPrintConfirm) {
+        AlertDialog(
+            onDismissRequest = actions.onDismissPrint,
+            properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
+            title = { Text(actions.exportPdfLabel) },
+            text = {
+                Text(
+                    "Android's print service will receive this page so you can save it as PDF " +
+                        "or print it. Continue only if you trust the selected print service.",
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = actions.onConfirmPrint) { Text("Continue") }
+            },
+            dismissButton = {
+                TextButton(onClick = actions.onDismissPrint) { Text("Cancel") }
+            },
+        )
+    }
 }
 
 @Composable
