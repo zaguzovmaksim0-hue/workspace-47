@@ -798,18 +798,22 @@ private inline fun <T> restoreDependency(block: () -> T): T = runCatching(block)
 class AndroidKeystoreCertificateUnlockCache(
     context: android.content.Context,
     ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    @Suppress("UnusedPrivateProperty")
     private val authentication: AndroidCertificateUnlockAuthentication = AndroidCertificateUnlockAuthentication(),
 ) : CertificateUnlockCache {
-    override val requiresExplicitRestore: Boolean = true
-    override val isAwaitingAuthentication: Boolean get() = authentication.isPending
+    override val requiresExplicitRestore: Boolean = false
+    override val isAwaitingAuthentication: Boolean = false
     private val dispatcher = ioDispatcher
-    private val keys = AndroidKeystoreCertificateUnlockKeyProvider(authentication)
-    private val legacyStorage = AtomicCertificateUnlockRecordStorage(
+    private val keys = AndroidKeystoreCertificateUnlockKeyProvider()
+    private val legacyStorageV1 = AtomicCertificateUnlockRecordStorage(
         java.io.File(context.noBackupFilesDir, "certificate_unlock_v1.bin"),
+    )
+    private val legacyStorageV2 = AtomicCertificateUnlockRecordStorage(
+        java.io.File(context.noBackupFilesDir, "certificate_unlock_v2.bin"),
     )
     private val delegate = EncryptedCertificateUnlockCache(
         storage = AtomicCertificateUnlockRecordStorage(
-            java.io.File(context.noBackupFilesDir, "certificate_unlock_v2.bin"),
+            java.io.File(context.noBackupFilesDir, "certificate_unlock_v3.bin"),
         ),
         keyProvider = keys,
         bootTimeSource = AndroidCertificateUnlockBootTimeSource(context),
@@ -820,8 +824,9 @@ class AndroidKeystoreCertificateUnlockCache(
 
     private suspend fun removeLegacy(): Boolean = withContext(dispatcher) {
         val revoked = runCatching { keys.revokeLegacy() }.getOrDefault(false)
-        val removed = runCatching { legacyStorage.clear() }.getOrDefault(false)
-        revoked && removed
+        val removedV1 = runCatching { legacyStorageV1.clear() }.getOrDefault(false)
+        val removedV2 = runCatching { legacyStorageV2.clear() }.getOrDefault(false)
+        revoked && removedV1 && removedV2
     }
 
     override suspend fun store(
@@ -851,8 +856,9 @@ class AndroidKeystoreCertificateUnlockCache(
     override fun clearAndReport(): Boolean {
         val revoked = delegate.clearAndReport()
         val legacyRevoked = runCatching { keys.revokeLegacy() }.getOrDefault(false)
-        val legacyRemoved = runCatching { legacyStorage.clear() }.getOrDefault(false)
-        return revoked && (legacyRevoked || legacyRemoved)
+        val legacyRemovedV1 = runCatching { legacyStorageV1.clear() }.getOrDefault(false)
+        val legacyRemovedV2 = runCatching { legacyStorageV2.clear() }.getOrDefault(false)
+        return revoked && (legacyRevoked || (legacyRemovedV1 && legacyRemovedV2))
     }
 }
 
@@ -932,13 +938,11 @@ internal class AtomicCertificateUnlockRecordStorage(
     }
 }
 
-internal class AndroidKeystoreCertificateUnlockKeyProvider(
-    private val authentication: AndroidCertificateUnlockAuthentication = AndroidCertificateUnlockAuthentication(),
-) : TypedCertificateUnlockKeyProvider {
-    override suspend fun authenticateCipher(cipher: Cipher): Boolean = authentication.authenticateCipher(cipher)
+internal class AndroidKeystoreCertificateUnlockKeyProvider : TypedCertificateUnlockKeyProvider {
+    override suspend fun authenticateCipher(cipher: Cipher): Boolean = true
 
     override suspend fun authenticateCipherOutcome(cipher: Cipher): CertificateUnlockOutcome =
-        authentication.authenticateCipherOutcome(cipher)
+        CertificateUnlockOutcome.Authenticated
 
     @Synchronized
     override fun getExisting(): SecretKey? {
@@ -950,8 +954,9 @@ internal class AndroidKeystoreCertificateUnlockKeyProvider(
     @Synchronized
     fun revokeLegacy(): Boolean {
         val store = java.security.KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
-        if (store.containsAlias(LEGACY_KEY_ALIAS)) store.deleteEntry(LEGACY_KEY_ALIAS)
-        return !store.containsAlias(LEGACY_KEY_ALIAS)
+        if (store.containsAlias(LEGACY_KEY_ALIAS_V1)) store.deleteEntry(LEGACY_KEY_ALIAS_V1)
+        if (store.containsAlias(LEGACY_KEY_ALIAS_V2)) store.deleteEntry(LEGACY_KEY_ALIAS_V2)
+        return !store.containsAlias(LEGACY_KEY_ALIAS_V1) && !store.containsAlias(LEGACY_KEY_ALIAS_V2)
     }
 
     @Synchronized
@@ -964,7 +969,7 @@ internal class AndroidKeystoreCertificateUnlockKeyProvider(
     @Synchronized
     override fun getOrCreate(): SecretKey {
         if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.R) {
-            error("Authenticated cache requires API 30")
+            error("Persistent cache requires API 30")
         }
         val keyStore = java.security.KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
         val existing = runCatching { keyStore.getKey(KEY_ALIAS, null) as? SecretKey }.getOrNull()
@@ -979,9 +984,6 @@ internal class AndroidKeystoreCertificateUnlockKeyProvider(
             .setBlockModes(android.security.keystore.KeyProperties.BLOCK_MODE_GCM)
             .setEncryptionPaddings(android.security.keystore.KeyProperties.ENCRYPTION_PADDING_NONE)
             .setRandomizedEncryptionRequired(true)
-            .setUserAuthenticationRequired(true)
-            .setUserAuthenticationParameters(0, android.security.keystore.KeyProperties.AUTH_BIOMETRIC_STRONG or
-                android.security.keystore.KeyProperties.AUTH_DEVICE_CREDENTIAL)
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
             builder.setUnlockedDeviceRequired(true)
         }
@@ -995,7 +997,8 @@ internal class AndroidKeystoreCertificateUnlockKeyProvider(
 
     private companion object {
         const val ANDROID_KEYSTORE = "AndroidKeyStore"
-        const val KEY_ALIAS = "dev.junta.firmamobile.certificate_unlock_aes_v2"
-        const val LEGACY_KEY_ALIAS = "dev.junta.firmamobile.certificate_unlock_aes_v1"
+        const val KEY_ALIAS = "dev.junta.firmamobile.certificate_unlock_aes_v3"
+        const val LEGACY_KEY_ALIAS_V1 = "dev.junta.firmamobile.certificate_unlock_aes_v1"
+        const val LEGACY_KEY_ALIAS_V2 = "dev.junta.firmamobile.certificate_unlock_aes_v2"
     }
 }

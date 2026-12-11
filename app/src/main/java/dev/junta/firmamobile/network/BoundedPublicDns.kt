@@ -1,6 +1,7 @@
 package dev.junta.firmamobile.network
 
 import java.io.IOException
+import java.net.Inet4Address
 import java.net.InetAddress
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
@@ -297,6 +298,12 @@ internal object BoundedPublicDns {
         throw error
     }
 
+    internal fun orderIpv4First(addresses: List<InetAddress>): List<InetAddress> {
+        if (addresses.size <= 1) return addresses
+        val (ipv4, other) = addresses.partition { it is Inet4Address }
+        return if (ipv4.isEmpty() || other.isEmpty()) addresses else ipv4 + other
+    }
+
     fun publicDns(
         failureMessage: String,
         timeoutMillis: Long = DEFAULT_DNS_TIMEOUT_MILLIS,
@@ -306,6 +313,6 @@ internal object BoundedPublicDns {
         if (addresses.isEmpty() || addresses.any { !PublicIpAddressPolicy.isPublicRoutable(it) }) {
             throw UnknownHostException(failureMessage)
         }
-        addresses
+        orderIpv4First(addresses)
     }
 }

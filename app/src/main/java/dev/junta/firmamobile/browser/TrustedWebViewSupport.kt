@@ -3,6 +3,8 @@ package dev.junta.firmamobile.browser
 import android.annotation.SuppressLint
 import android.view.ViewGroup
 import android.webkit.WebSettings
+import androidx.webkit.WebSettingsCompat
+import androidx.webkit.WebViewFeature
 
 @SuppressLint("SetJavaScriptEnabled")
 @Suppress("DEPRECATION")
@@ -21,6 +23,11 @@ internal fun WebSettings.configureTrustedBrowserSettings() {
     setSupportMultipleWindows(false)
     setGeolocationEnabled(false)
     mediaPlaybackRequiresUserGesture = true
+    runCatching {
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.REQUESTED_WITH_HEADER_ALLOW_LIST)) {
+            WebSettingsCompat.setRequestedWithHeaderOriginAllowList(this, emptySet())
+        }
+    }
 }
 
 internal fun TrustedJuntaWebView.destroyForCookieCleanup(): Boolean {

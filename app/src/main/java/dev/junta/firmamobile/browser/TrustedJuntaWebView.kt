@@ -22,6 +22,7 @@ class TrustedJuntaWebView internal constructor(
 ) : CookieNetworkWebView(context) {
     constructor(context: Context) : this(context, null)
     private val defaultUserAgent = settings.userAgentString.orEmpty()
+    private val mobileUserAgent = BrowserUserAgentPolicy.mobile(defaultUserAgent)
     internal override val chrome = JuntaWebChromeClient()
     internal var uploadChooserOutcomeListener: (UploadChooserOutcome) -> Unit = {}
     private val downloads = dev.junta.firmamobile.browser.download.BrowserDownloadCapture(this)
@@ -84,6 +85,7 @@ class TrustedJuntaWebView internal constructor(
 
     init {
         settings.configureTrustedBrowserSettings()
+        if (settings.userAgentString != mobileUserAgent) settings.userAgentString = mobileUserAgent
         webAuthnEngineState = NativeWebAuthnSupport.configure(settings)
         webChromeClient = chrome
         CookieManager.getInstance().apply {
@@ -96,7 +98,7 @@ class TrustedJuntaWebView internal constructor(
 
     /** Apply before the first navigation or through the owning browser's secure reload action. */
     fun setDesktopSite(enabled: Boolean) {
-        val userAgent = if (enabled) BrowserUserAgentPolicy.desktop(defaultUserAgent) else defaultUserAgent
+        val userAgent = if (enabled) BrowserUserAgentPolicy.desktop(defaultUserAgent) else mobileUserAgent
         if (settings.userAgentString != userAgent) settings.userAgentString = userAgent
     }
 

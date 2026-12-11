@@ -114,6 +114,9 @@ class JuntaFirmaApplication : Application() {
     internal lateinit var secureTunnelRuntime: SecureTunnelRuntime
         private set
 
+    internal lateinit var networkChangeMonitor: dev.junta.firmamobile.network.NetworkChangeMonitor
+        private set
+
     override fun onCreate() = startupTrace("JuntaFirma.appOnCreate") {
         super.onCreate()
         RuntimeProfileScope.configure(false)
@@ -140,6 +143,7 @@ class JuntaFirmaApplication : Application() {
         certificateSession = certificateModule.session
         certificateUnlockCache = certificateModule.unlockCache
         certificateGateway = certificateModule.gateway
+        networkChangeMonitor = dev.junta.firmamobile.network.NetworkChangeMonitor(this).apply { start() }
     }
 
     private companion object {
