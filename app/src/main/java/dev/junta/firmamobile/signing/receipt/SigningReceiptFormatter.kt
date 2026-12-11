@@ -1,45 +1,28 @@
 package dev.junta.firmamobile.signing.receipt
 
 import java.text.Normalizer
-import java.time.Instant
-import java.time.ZoneOffset
-import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 private const val PAYLOAD_PREFIX = "JFM-RECEIPT"
 private const val PAYLOAD_VERSION = "v1"
 private const val FILE_PREFIX = "Justificante"
 private const val FILE_EXTENSION = ".pdf"
-private const val FALLBACK_STEM = "documento"
-private const val FALLBACK_DATE = "unknown-date"
-private const val MAX_STEM_LENGTH = 64
 private const val SHA256_HEX_LENGTH = 64
 private const val SHA256_GROUP_SIZE = 8
 private const val SHA256_LINE_GROUP_COUNT = 4
 private const val SHA256_TOTAL_GROUP_COUNT = 8
-private const val ASCII_UPPER_BOUND = 128
-private const val MAX_EXTENSION_LENGTH = 10
+private const val AUDIT_SHA256_PREFIX_LENGTH = 16
 
 private val SHA256_PATTERN = Regex("[0-9A-F]{$SHA256_HEX_LENGTH}")
 private val HEX_PATTERN = Regex("[0-9A-F]+")
-private val ISO_DATE_PREFIX = Regex("^(\\d{4}-\\d{2}-\\d{2})(?:[T\\s].*)?$")
-private val RESERVED_DEVICE_NAME = Regex(
-    "CON|PRN|AUX|NUL|CONIN[$]|CONOUT[$]|CLOCK[$]|COM[1-9]|LPT[1-9]",
-    RegexOption.IGNORE_CASE,
-)
-private val IGNORED_CHAR_TYPES = setOf(
-    Character.FORMAT.toInt(),
-    Character.SURROGATE.toInt(),
-    Character.LINE_SEPARATOR.toInt(),
-    Character.PARAGRAPH_SEPARATOR.toInt(),
-)
 
 /**
  * Pure Kotlin deterministic formatter for electronic signing receipts.
  *
  * Produces:
  *  - structured plain-text summary for clipboard / sharing
- *  - compact, locale-independent verification payload for QR / audit logs
+ *  - redacted, locale-independent audit payload for diagnostics/logs
+ *  - explicit full export payload when the user opts in to full metadata export
  *  - safe output PDF filenames (`Justificante_<sanitized>_<date>.pdf`)
  */
 object SigningReceiptFormatter {
@@ -142,9 +125,10 @@ object SigningReceiptFormatter {
         data: SigningReceiptData,
         locale: SigningReceiptLocale = SigningReceiptLocale.ES,
     ): String {
+        val validated = SigningReceiptValidator.validateReceiptData(data)
         val labels = SigningReceiptStrings.forLocale(locale)
-        val shaLines = formatSha256Lines(data.sha256Hex)
-        val originText = sanitizeSingleLine(data.originDomain).ifEmpty { labels.localOriginFallback }
+        val shaLines = formatSha256Lines(validated.sha256Hex)
+        val originText = validated.originDomain ?: labels.localOriginFallback
         val verificationText = sanitizeSingleLine(data.verificationSummary).ifEmpty { labels.verificationDefault }
         val serialText = formatCertificateSerial(data.certificateSerialHex).ifEmpty { labels.emptyValue }
         val payload = formatVerificationPayload(data)
@@ -157,7 +141,7 @@ object SigningReceiptFormatter {
             appendLine("${labels.documentName}: ${displayOrFallback(data.documentName, labels.emptyValue)}")
             appendLine("${labels.signedFileName}: ${displayOrFallback(data.signedFileName, labels.emptyValue)}")
             appendLine("${labels.signatureFormat}: ${displayOrFallback(data.signatureFormat, labels.emptyValue)}")
-            appendLine("${labels.signedAtUtc}: ${displayOrFallback(data.signedAtUtcIso, labels.emptyValue)}")
+            appendLine("${labels.signedAtUtc}: ${validated.signedAtUtcIso}")
             appendLine("${labels.originDomain}: $originText")
             appendLine()
             appendLine("[${labels.sectionSigner}]")
@@ -180,21 +164,46 @@ object SigningReceiptFormatter {
     }
 
     /**
-     * Builds a deterministic, locale-independent compact verification payload string
-     * suitable for QR code encoding and audit logs.
+     * Builds a deterministic, locale-independent redacted diagnostic/audit payload.
+     * Omits PII (`signerIdentifier`, `certificateSerialHex`, `originDomain`, `signerCommonName`, `documentName`)
+     * and retains only non-PII metadata: version, format, UTC timestamp, and a short SHA-256 prefix.
      */
     fun formatVerificationPayload(data: SigningReceiptData): String {
-        val normalizedSha256 = normalizeSha256Hex(data.sha256Hex)
+        val validated = SigningReceiptValidator.validateReceiptData(data)
         val normalizedFormat = sanitizeSingleLine(data.signatureFormat).uppercase(Locale.ROOT)
-        val normalizedTimestamp = sanitizeSingleLine(data.signedAtUtcIso)
-        val normalizedSerial = compactSerialForPayload(data.certificateSerialHex)
-        val normalizedIdentifier = sanitizeSingleLine(data.signerIdentifier)
-        val normalizedOrigin = sanitizeSingleLine(data.originDomain).lowercase(Locale.ROOT)
-
+        val digestPrefix = validated.sha256Hex.take(AUDIT_SHA256_PREFIX_LENGTH)
         val fields = listOf(
             "fmt" to normalizedFormat,
-            "ts" to normalizedTimestamp,
-            "sha256" to normalizedSha256,
+            "ts" to validated.signedAtUtcIso,
+            "sha256" to digestPrefix,
+        )
+        return buildString {
+            append(PAYLOAD_PREFIX)
+            append('|')
+            append(PAYLOAD_VERSION)
+            for ((key, value) in fields) {
+                append('|')
+                append(key)
+                append('=')
+                append(escapePayloadValue(value))
+            }
+        }
+    }
+
+    /**
+     * Builds a deterministic, locale-independent full export payload for explicit user-initiated export.
+     * Includes full SHA-256 digest, certificate serial, signer identifier, and validated origin host.
+     */
+    fun formatFullExportPayload(data: SigningReceiptData): String {
+        val validated = SigningReceiptValidator.validateReceiptData(data)
+        val normalizedFormat = sanitizeSingleLine(data.signatureFormat).uppercase(Locale.ROOT)
+        val normalizedSerial = compactSerialForPayload(data.certificateSerialHex)
+        val normalizedIdentifier = sanitizeSingleLine(data.signerIdentifier)
+        val normalizedOrigin = validated.originDomain.orEmpty()
+        val fields = listOf(
+            "fmt" to normalizedFormat,
+            "ts" to validated.signedAtUtcIso,
+            "sha256" to validated.sha256Hex,
             "serial" to normalizedSerial,
             "id" to normalizedIdentifier,
             "origin" to normalizedOrigin,
@@ -228,111 +237,3 @@ object SigningReceiptFormatter {
         return "${FILE_PREFIX}_${sanitizedStem}_${safeDate}$FILE_EXTENSION"
     }
 }
-
-private fun sanitizeFileNameStem(rawName: String): String {
-    val terminal = extractTerminalSegment(rawName)
-    val safeChars = if (terminal.isEmpty()) {
-        ""
-    } else {
-        val withoutExt = stripSingleExtension(terminal)
-        toSafeAsciiStem(Normalizer.normalize(withoutExt, Normalizer.Form.NFKD))
-    }
-    return when {
-        safeChars.isEmpty() -> FALLBACK_STEM
-        RESERVED_DEVICE_NAME.matches(safeChars) -> "doc_$safeChars"
-        else -> safeChars
-    }
-}
-
-private fun extractUtcDate(signedAtUtcIso: String): String {
-    val cleaned = SigningReceiptFormatter.sanitizeSingleLine(signedAtUtcIso)
-    val parsedInstantDate = cleaned.takeIf(String::isNotEmpty)?.let { text ->
-        runCatching {
-            Instant.parse(text).atZone(ZoneOffset.UTC).toLocalDate()
-                .format(DateTimeFormatter.ISO_LOCAL_DATE)
-        }.getOrNull()
-    }
-    return parsedInstantDate
-        ?: ISO_DATE_PREFIX.matchEntire(cleaned)?.groupValues?.get(1)
-        ?: FALLBACK_DATE
-}
-
-private fun extractTerminalSegment(rawName: String): String {
-    if (rawName.isBlank()) return ""
-    val withoutControls = buildString(rawName.length) {
-        rawName.codePoints().forEach { cp ->
-            if (!Character.isISOControl(cp) && Character.getType(cp) !in IGNORED_CHAR_TYPES) {
-                appendCodePoint(cp)
-            }
-        }
-    }
-    return Normalizer.normalize(withoutControls, Normalizer.Form.NFC)
-        .replace('\\', '/')
-        .split('/')
-        .lastOrNull { segment ->
-            val trimmed = segment.trim()
-            trimmed.isNotEmpty() && trimmed != "." && trimmed != ".."
-        }
-        .orEmpty()
-}
-
-private fun toSafeAsciiStem(decomposed: String): String = buildString(decomposed.length) {
-    var lastWasUnderscore = false
-    decomposed.codePoints().forEach { cp ->
-        if (Character.getType(cp) != Character.NON_SPACING_MARK.toInt()) {
-            val ch = if (cp < ASCII_UPPER_BOUND) cp.toChar() else '\u0000'
-            val allowed = (ch in 'A'..'Z') || (ch in 'a'..'z') || (ch in '0'..'9') || ch == '-'
-            if (allowed) {
-                append(ch)
-                lastWasUnderscore = false
-            } else if (!lastWasUnderscore) {
-                append('_')
-                lastWasUnderscore = true
-            }
-        }
-    }
-}.trim('_', '-', '.').take(MAX_STEM_LENGTH).trim('_', '-', '.')
-
-private fun extractCompactHex(trimmed: String): String {
-    val withoutPrefix = if (trimmed.startsWith("0x", ignoreCase = true)) {
-        trimmed.substring(2)
-    } else {
-        trimmed
-    }
-    return buildString(withoutPrefix.length) {
-        withoutPrefix.forEach { ch ->
-            if (!ch.isWhitespace() && ch != ':' && ch != '-') {
-                append(ch.uppercaseChar())
-            }
-        }
-    }
-}
-
-private fun stripSingleExtension(fileName: String): String {
-    val dotIndex = fileName.lastIndexOf('.')
-    val hasShortAlphaNumExt = dotIndex in 1 until fileName.lastIndex &&
-        fileName.substring(dotIndex + 1).let { ext ->
-            ext.length in 1..MAX_EXTENSION_LENGTH && ext.all(Char::isLetterOrDigit)
-        }
-    return if (hasShortAlphaNumExt) fileName.substring(0, dotIndex) else fileName
-}
-
-private fun compactSerialForPayload(raw: String): String {
-    val cleaned = SigningReceiptFormatter.sanitizeSingleLine(raw)
-    val compact = extractCompactHex(cleaned)
-    return if (compact.isNotEmpty() && HEX_PATTERN.matches(compact)) compact else cleaned
-}
-
-private fun escapePayloadValue(value: String): String = buildString(value.length) {
-    value.forEach { ch ->
-        when (ch) {
-            '%' -> append("%25")
-            '|' -> append("%7C")
-            '=' -> append("%3D")
-            else -> append(ch)
-        }
-    }
-}
-
-private fun displayOrFallback(value: String?, fallback: String): String =
-    SigningReceiptFormatter.sanitizeSingleLine(value).ifEmpty { fallback }

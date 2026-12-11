@@ -3,9 +3,11 @@ package dev.junta.firmamobile.signing.receipt
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
+import java.io.ByteArrayOutputStream
 import java.util.Locale
 
 class SigningReceiptFormatterTest {
@@ -13,6 +15,7 @@ class SigningReceiptFormatterTest {
     private val sampleSha256Lower =
         "a3f19c0b4e7d2a85f10c6b39d4e8a712c5b90e4f2a6d8c13e7b54a90d2c8f614"
     private val sampleSha256Upper = sampleSha256Lower.uppercase(Locale.ROOT)
+    private val sampleSha256Prefix16 = sampleSha256Upper.take(16)
 
     private fun sampleReceipt(
         documentName: String = "contrato_alquiler.pdf",
@@ -39,6 +42,27 @@ class SigningReceiptFormatterTest {
         originDomain = originDomain,
         verificationSummary = verificationSummary,
     )
+
+    @Test
+    fun signingReceiptData_toStringRedactsPii() {
+        val data = sampleReceipt()
+        val rendered = data.toString()
+
+        assertFalse(rendered.contains(data.signerCommonName))
+        assertFalse(rendered.contains(data.signerIdentifier))
+        assertFalse(rendered.contains(data.certificateSerialHex))
+        assertFalse(rendered.contains(data.documentName))
+        assertFalse(rendered.contains(data.signedFileName))
+        assertFalse(rendered.contains(data.originDomain!!))
+        assertFalse(rendered.contains(data.verificationSummary!!))
+        assertFalse(rendered.contains(sampleSha256Lower))
+        assertFalse(rendered.contains(sampleSha256Upper))
+
+        assertTrue(rendered.contains("[REDACTED]"))
+        assertTrue(rendered.contains("signatureFormat=PAdES"))
+        assertTrue(rendered.contains("signedAtUtcIso=2026-12-11T12:34:56Z"))
+        assertTrue(rendered.contains("sha256Prefix=A3F19C0B"))
+    }
 
     @Test
     fun normalizeSha256Hex_acceptsLowercaseAndSeparators() {
@@ -142,7 +166,7 @@ class SigningReceiptFormatterTest {
     }
 
     @Test
-    fun localization_supportsEsEnRuAndFallbacks() {
+    fun localization_supportsEsEnRuAndHonestDefaultVerificationText() {
         val es = SigningReceiptStrings.forLocale(SigningReceiptLocale.ES)
         val en = SigningReceiptStrings.forLocale(SigningReceiptLocale.EN)
         val ru = SigningReceiptStrings.forLocale(SigningReceiptLocale.RU)
@@ -150,6 +174,13 @@ class SigningReceiptFormatterTest {
         assertEquals("Justificante de firma electrónica", es.title)
         assertEquals("Electronic Signature Receipt", en.title)
         assertEquals("Подтверждение электронной подписи", ru.title)
+
+        assertTrue(es.verificationDefault.contains("Resumen local"))
+        assertTrue(es.verificationDefault.contains("No constituye una verificación criptográfica"))
+        assertTrue(en.verificationDefault.contains("Local summary"))
+        assertTrue(en.verificationDefault.contains("Not an independent cryptographic"))
+        assertTrue(ru.verificationDefault.contains("Локальная сводка"))
+        assertTrue(ru.verificationDefault.contains("Не является независимой криптографической"))
 
         assertNotEquals(es.sectionDocument, en.sectionDocument)
         assertNotEquals(en.sectionDocument, ru.sectionDocument)
@@ -163,7 +194,7 @@ class SigningReceiptFormatterTest {
     }
 
     @Test
-    fun formatPlainText_localizesAllThreeLanguagesAndUsesFallbacksForOptionalFields() {
+    fun formatPlainText_localizesAllThreeLanguagesAndUsesHonestDefaultWhenBlank() {
         val localOnly = sampleReceipt(originDomain = null, verificationSummary = "   ")
 
         val textEs = SigningReceiptFormatter.formatPlainText(localOnly, SigningReceiptLocale.ES)
@@ -173,16 +204,18 @@ class SigningReceiptFormatterTest {
         assertTrue(textEs.contains("Justificante de firma electrónica"))
         assertTrue(textEs.contains("Firma local en dispositivo"))
         assertTrue(textEs.contains("Número de serie: 4A:1F:9C:02:8E"))
+        assertTrue(textEs.contains(SigningReceiptStrings.forLocale(SigningReceiptLocale.ES).verificationDefault))
 
         assertTrue(textEn.contains("Electronic Signature Receipt"))
         assertTrue(textEn.contains("Local on-device signing"))
         assertTrue(textEn.contains("Certificate serial: 4A:1F:9C:02:8E"))
+        assertTrue(textEn.contains(SigningReceiptStrings.forLocale(SigningReceiptLocale.EN).verificationDefault))
 
         assertTrue(textRu.contains("Подтверждение электронной подписи"))
         assertTrue(textRu.contains("Локальная подпись на устройстве"))
         assertTrue(textRu.contains("Серийный номер: 4A:1F:9C:02:8E"))
+        assertTrue(textRu.contains(SigningReceiptStrings.forLocale(SigningReceiptLocale.RU).verificationDefault))
 
-        // All locales include the exact same deterministic audit payload
         val expectedPayload = SigningReceiptFormatter.formatVerificationPayload(localOnly)
         assertTrue(textEs.contains(expectedPayload))
         assertTrue(textEn.contains(expectedPayload))
@@ -190,11 +223,9 @@ class SigningReceiptFormatterTest {
     }
 
     @Test
-    fun formatVerificationPayload_isDeterministicAndLocaleIndependent() {
+    fun formatVerificationPayload_redactsPiiAndIsLocaleIndependent() {
         val data = sampleReceipt(signatureFormat = "pades", originDomain = "SEDE.JUNTADEANDALUCIA.ES")
-        val expected =
-            "JFM-RECEIPT|v1|fmt=PADES|ts=2026-12-11T12:34:56Z|sha256=$sampleSha256Upper|" +
-                "serial=4A1F9C028E|id=IDCES-12345678Z|origin=sede.juntadeandalucia.es"
+        val expected = "JFM-RECEIPT|v1|fmt=PADES|ts=2026-12-11T12:34:56Z|sha256=$sampleSha256Prefix16"
 
         val previousDefault = Locale.getDefault()
         try {
@@ -205,27 +236,105 @@ class SigningReceiptFormatterTest {
 
             assertEquals(expected, trPayload)
             assertEquals(expected, usPayload)
+            assertFalse(trPayload.contains(data.signerIdentifier))
+            assertFalse(trPayload.contains("4A1F9C028E"))
+            assertFalse(trPayload.contains("sede.juntadeandalucia.es"))
+            assertFalse(trPayload.contains(sampleSha256Upper))
         } finally {
             Locale.setDefault(previousDefault)
         }
     }
 
     @Test
-    fun formatVerificationPayload_escapesDelimitersAndStripsControls() {
-        val injected = sampleReceipt(
+    fun formatFullExportPayload_includesFullMetadataAndEscapesDelimiters() {
+        val data = sampleReceipt(
+            signatureFormat = "pades",
             signerIdentifier = "ID|fake=1%20\r\n\u202E",
-            originDomain = "portal.example.es|admin=true",
+            originDomain = "SEDE.JUNTADEANDALUCIA.ES",
         )
-        val payload = SigningReceiptFormatter.formatVerificationPayload(injected)
+        val payload = SigningReceiptFormatter.formatFullExportPayload(data)
+        val expected = "JFM-RECEIPT|v1|fmt=PADES|ts=2026-12-11T12:34:56Z|sha256=$sampleSha256Upper|" +
+            "serial=4A1F9C028E|id=ID%7Cfake%3D1%2520|origin=sede.juntadeandalucia.es"
 
-        // Exact 8 pipe-delimited tokens: prefix, version, fmt, ts, sha256, serial, id, origin
+        assertEquals(expected, payload)
         val parts = payload.split('|')
         assertEquals(8, parts.size)
-        assertEquals("id=ID%7Cfake%3D1%2520", parts[6])
-        assertEquals("origin=portal.example.es%7Cadmin%3Dtrue", parts[7])
         assertFalse(payload.contains('\r'))
         assertFalse(payload.contains('\n'))
         assertFalse(payload.contains('\u202E'))
+    }
+
+    @Test
+    fun validator_validatesUtcTimestampAndHostOnlyOriginDomain() {
+        assertEquals(
+            "2026-12-11T12:34:56Z",
+            SigningReceiptValidator.validateUtcTimestamp("2026-12-11T12:34:56Z"),
+        )
+        assertEquals(
+            "sede.juntadeandalucia.es",
+            SigningReceiptValidator.validateOriginDomain("SEDE.JUNTADEANDALUCIA.ES"),
+        )
+        assertNull(SigningReceiptValidator.validateOriginDomain("   "))
+        assertNull(SigningReceiptValidator.validateOriginDomain(null))
+
+        val invalidTimestamps = listOf(
+            "",
+            "not-a-timestamp",
+            "2026-12-11",
+            "2026-12-11T12:34:56+02:00",
+            "2026-12-11T12:34:56Z\r\n",
+        )
+        invalidTimestamps.forEach { badTs ->
+            try {
+                SigningReceiptValidator.validateUtcTimestamp(badTs)
+                fail("Expected IllegalArgumentException for timestamp: '$badTs'")
+            } catch (_: IllegalArgumentException) {
+                // expected
+            }
+        }
+
+        val invalidOrigins = listOf(
+            "https://sede.juntadeandalucia.es",
+            "user:pass@sede.juntadeandalucia.es",
+            "user@sede.juntadeandalucia.es",
+            "sede.juntadeandalucia.es/tramites",
+            "sede.juntadeandalucia.es?token=secret",
+            "sede.juntadeandalucia.es#frag",
+            "sede.juntadeandalucia.es:443",
+            "portal.example.es|admin=true",
+            "localhost",
+            "-bad.example.es",
+        )
+        invalidOrigins.forEach { badOrigin ->
+            try {
+                SigningReceiptValidator.validateOriginDomain(badOrigin)
+                fail("Expected IllegalArgumentException for originDomain: '$badOrigin'")
+            } catch (_: IllegalArgumentException) {
+                // expected
+            }
+        }
+    }
+
+    @Test
+    fun pdfGenerator_validatesDataBeforePageCreationAndWritesNoPartialOutput() {
+        val invalidCases = listOf(
+            sampleReceipt(sha256Hex = "not-a-valid-sha256"),
+            sampleReceipt(signedAtUtcIso = "not-a-timestamp"),
+            sampleReceipt(originDomain = "https://user:pass@sede.example.es/path?q=1"),
+        )
+        invalidCases.forEach { invalidData ->
+            val output = ByteArrayOutputStream()
+            try {
+                SigningReceiptPdfGenerator.generate(
+                    data = invalidData,
+                    locale = SigningReceiptLocale.ES,
+                    outputStream = output,
+                )
+                fail("Expected IllegalArgumentException before PDF page creation")
+            } catch (_: IllegalArgumentException) {
+                assertEquals(0, output.size())
+            }
+        }
     }
 
     @Test

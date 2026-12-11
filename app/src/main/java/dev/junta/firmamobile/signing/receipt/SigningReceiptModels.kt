@@ -2,6 +2,9 @@ package dev.junta.firmamobile.signing.receipt
 
 import java.util.Locale
 
+private const val REDACTED = "[REDACTED]"
+private const val DIGEST_PREFIX_LENGTH = 8
+
 /**
  * Immutable metadata describing a completed electronic signature operation,
  * used to render a human-readable and auditable signing receipt
@@ -19,6 +22,35 @@ data class SigningReceiptData(
     val signatureFormat: String,
     val originDomain: String? = null,
     val verificationSummary: String? = null,
+) {
+    override fun toString(): String {
+        val digestPrefix = sha256Hex
+            .filter { !it.isWhitespace() && it != ':' && it != '-' }
+            .take(DIGEST_PREFIX_LENGTH)
+            .uppercase(Locale.ROOT)
+            .ifEmpty { REDACTED }
+        return "SigningReceiptData(" +
+            "documentName=$REDACTED, " +
+            "signedFileName=$REDACTED, " +
+            "sha256Prefix=$digestPrefix, " +
+            "signerCommonName=$REDACTED, " +
+            "signerIdentifier=$REDACTED, " +
+            "issuerName=$issuerName, " +
+            "certificateSerialHex=$REDACTED, " +
+            "signedAtUtcIso=$signedAtUtcIso, " +
+            "signatureFormat=$signatureFormat, " +
+            "originDomain=$REDACTED, " +
+            "verificationSummary=$REDACTED)"
+    }
+}
+
+/**
+ * Validated, normalized core fields extracted from [SigningReceiptData].
+ */
+data class ValidatedReceiptData(
+    val sha256Hex: String,
+    val signedAtUtcIso: String,
+    val originDomain: String?,
 )
 
 enum class SigningReceiptLocale(val languageTag: String) {
@@ -69,7 +101,7 @@ data class SigningReceiptLabels(
 object SigningReceiptStrings {
     private val spanish = SigningReceiptLabels(
         title = "Justificante de firma electrónica",
-        subtitle = "Resumen criptográfico de verificación",
+        subtitle = "Resumen local de la operación de firma",
         sectionDocument = "Datos del documento",
         sectionSigner = "Datos del firmante y certificado",
         sectionChecksum = "Huella digital SHA-256",
@@ -86,7 +118,8 @@ object SigningReceiptStrings {
         certificateSerial = "Número de serie",
         sha256Label = "SHA-256",
         verificationSummary = "Resultado",
-        verificationDefault = "Firma generada localmente con el certificado del usuario.",
+        verificationDefault = "Resumen local de la operación de firma en el dispositivo. " +
+            "No constituye una verificación criptográfica independiente ni de terceros.",
         auditPayloadLabel = "Código de auditoría",
         footerNote = "Este justificante resume los metadatos de la operación de firma electrónica " +
             "y no sustituye al documento firmado.",
@@ -95,7 +128,7 @@ object SigningReceiptStrings {
 
     private val english = SigningReceiptLabels(
         title = "Electronic Signature Receipt",
-        subtitle = "Cryptographic verification summary",
+        subtitle = "Local signing operation summary",
         sectionDocument = "Document Details",
         sectionSigner = "Signer & Certificate Details",
         sectionChecksum = "SHA-256 Checksum",
@@ -112,7 +145,8 @@ object SigningReceiptStrings {
         certificateSerial = "Certificate serial",
         sha256Label = "SHA-256",
         verificationSummary = "Status",
-        verificationDefault = "Signature generated locally with the user's certificate.",
+        verificationDefault = "Local summary of the on-device signing operation. " +
+            "Not an independent cryptographic or third-party verification proof.",
         auditPayloadLabel = "Audit payload",
         footerNote = "This receipt summarizes the electronic signing metadata " +
             "and does not replace the signed document.",
@@ -121,7 +155,7 @@ object SigningReceiptStrings {
 
     private val russian = SigningReceiptLabels(
         title = "Подтверждение электронной подписи",
-        subtitle = "Криптографическая сводка проверки",
+        subtitle = "Локальная сводка операции подписания",
         sectionDocument = "Сведения о документе",
         sectionSigner = "Сведения о подписанте и сертификате",
         sectionChecksum = "Контрольная сумма SHA-256",
@@ -138,7 +172,8 @@ object SigningReceiptStrings {
         certificateSerial = "Серийный номер",
         sha256Label = "SHA-256",
         verificationSummary = "Результат",
-        verificationDefault = "Подпись сформирована локально с использованием сертификата пользователя.",
+        verificationDefault = "Локальная сводка операции подписания на устройстве. " +
+            "Не является независимой криптографической или сторонней проверкой.",
         auditPayloadLabel = "Код аудита",
         footerNote = "Данное подтверждение содержит метаданные операции электронной подписи " +
             "и не заменяет подписанный документ.",
