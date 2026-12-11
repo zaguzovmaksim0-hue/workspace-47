@@ -11,7 +11,7 @@ import dev.junta.firmamobile.R
  * Exported Theme.NoDisplay trampoline for Android Share Sheet (ACTION_SEND / ACTION_SEND_MULTIPLE).
  * Mirrors [dev.junta.firmamobile.afirma.external.ExternalAfirmaEntryActivity]: queues the parsed
  * request in [ShareSignAdmissionRegistry] and opens MainActivity via the app's own launcher intent
- * without forwarding untrusted extras or auto-signing.
+ * without forwarding untrusted extras, calling ContentResolver on the UI thread, or auto-signing.
  */
 class ShareSignEntryActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -20,8 +20,7 @@ class ShareSignEntryActivity : Activity() {
             if (savedInstanceState == null) {
                 ShareSignIntentParser.parse(
                     intent = intent,
-                    contentResolver = contentResolver,
-                    sourceLabel = referrer?.host,
+                    unverifiedSourceLabel = referrer?.host,
                 )?.let(::deliver)
             }
         } finally {
