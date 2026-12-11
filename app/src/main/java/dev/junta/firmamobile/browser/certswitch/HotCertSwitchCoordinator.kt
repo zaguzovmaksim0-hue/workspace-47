@@ -6,8 +6,6 @@ import dev.junta.firmamobile.browser.SiteClearResult
 import dev.junta.firmamobile.browser.SiteDataCleaner
 import dev.junta.firmamobile.browser.WebViewProfileCapabilities
 import java.net.URI
-import java.util.Locale
-import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -17,76 +15,49 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /**
- * Outcome of a 1-tap hot certificate switch request on the active domain.
- */
-enum class HotCertSwitchResult {
-    /** Cached client cert preference and scoped host data cleared; caller may reload the page. */
-    READY_FOR_RELOAD,
-
-    /** Active URL is missing, malformed, or not a valid HTTPS URL. */
-    INVALID_URL,
-
-    /** Another hot certificate switch is already in flight (single-flight guard). */
-    BUSY,
-
-    /** Either client cert clearing or scoped host data clearing failed; coordinator is ready to retry. */
-    FAILED,
-}
-
-/**
- * Structured event emitted for every hot certificate switch attempt.
- */
-data class HotCertSwitchEvent(
-    val result: HotCertSwitchResult,
-    val host: String? = null,
-    val targetUrl: String? = null,
-    val siteClearResult: SiteClearResult? = null,
-    val cause: Throwable? = null,
-)
-
-/**
- * Narrow abstraction for clearing scoped cookies and site data for a single HTTPS origin/host.
- */
-fun interface HostSiteDataCleaner {
-    fun clearHostData(url: URI): SiteClearResult
-}
-
-/**
- * Default adapter delegating scoped host cleanup to the existing [SiteDataCleaner].
- */
-class SiteDataCleanerHostAdapter(
-    private val siteDataCleaner: SiteDataCleaner,
-    private val capabilitiesProvider: () -> WebViewProfileCapabilities,
-) : HostSiteDataCleaner {
-    override fun clearHostData(url: URI): SiteClearResult =
-        siteDataCleaner.clearSessionOrigin(url, capabilitiesProvider())
-}
-
-/**
  * Coordinates a 1-tap hot certificate reset & switch on the active HTTPS domain
  * without restarting the application:
  *
- * 1. Clears cached WebView client certificate preferences via [certPreferenceClearer].
- * 2. Clears scoped cookies and site data for the active host via [hostSiteDataCleaner].
- * 3. Emits a structured [HotCertSwitchEvent] with [HotCertSwitchResult.READY_FOR_RELOAD].
+ * 1. Requires explicit user confirmation (`allowGlobalClientCertReset = true`) before invoking
+ *    [certPreferenceClearer], because Android's `WebView.clearClientCertPreferences` resets
+ *    client certificate selections globally across all origins and WebView instances.
+ * 2. Clears scoped site data for the active host via [hostSiteDataCleaner].
+ * 3. Fails closed with [HotCertSwitchResult.PARTIAL_CLEAR_REQUIRES_FRESH_SESSION] whenever
+ *    [SiteClearResult.WEB_STORAGE_CLEARED_COOKIE_CLEAR_UNAVAILABLE] is returned, never emitting
+ *    [HotCertSwitchResult.READY_FOR_RELOAD] unless full session isolation is confirmed.
  *
- * Enforces single-flight execution so rapid double-taps immediately emit [HotCertSwitchResult.BUSY]
- * without racing or duplicating cleanup calls.
+ * Enforces single-flight execution with generation/owner-token guards and a bounded completion
+ * timeout so dropped or late platform callbacks cannot leave the coordinator wedged or corrupt
+ * a subsequent switch. Lock release and terminal state publication are linearized under a single
+ * monitor.
  */
 class HotCertSwitchCoordinator(
     private val certPreferenceClearer: ClientCertPreferenceClearer = AndroidClientCertPreferenceClearer,
     private val hostSiteDataCleaner: HostSiteDataCleaner,
+    private val timeoutScheduler: HotCertSwitchTimeoutScheduler = DaemonHotCertSwitchTimeoutScheduler,
+    private val timeoutMs: Long = DEFAULT_COMPLETION_TIMEOUT_MS,
 ) {
     constructor(
         siteDataCleaner: SiteDataCleaner,
         capabilitiesProvider: () -> WebViewProfileCapabilities,
         certPreferenceClearer: ClientCertPreferenceClearer = AndroidClientCertPreferenceClearer,
+        timeoutScheduler: HotCertSwitchTimeoutScheduler = DaemonHotCertSwitchTimeoutScheduler,
+        timeoutMs: Long = DEFAULT_COMPLETION_TIMEOUT_MS,
     ) : this(
         certPreferenceClearer = certPreferenceClearer,
         hostSiteDataCleaner = SiteDataCleanerHostAdapter(siteDataCleaner, capabilitiesProvider),
+        timeoutScheduler = timeoutScheduler,
+        timeoutMs = timeoutMs,
     )
 
-    private val inFlight = AtomicBoolean(false)
+    init {
+        require(timeoutMs > 0L) { "timeoutMs must be positive" }
+    }
+
+    private val stateLock = Any()
+    private var activeGeneration: Long = IDLE_GENERATION
+    private var nextGeneration: Long = IDLE_GENERATION
+    private var activeTimeoutCancel: (() -> Unit)? = null
 
     private val mutableBusy = MutableStateFlow(false)
     val isBusy: StateFlow<Boolean> = mutableBusy.asStateFlow()
@@ -103,146 +74,216 @@ class HotCertSwitchCoordinator(
     /**
      * Starts a hot certificate switch for [currentUrl].
      *
-     * Synchronous rejections ([HotCertSwitchResult.BUSY], [HotCertSwitchResult.INVALID_URL])
-     * invoke [onResult] immediately. Successful or failed asynchronous completions invoke
-     * [onResult] once the injected clearer finishes and the single-flight lock is released.
+     * Because Android's `WebView.clearClientCertPreferences` clears cached client certificate
+     * selections globally across all origins and tabs, callers must explicitly confirm that global
+     * reset by passing [allowGlobalClientCertReset] = `true`. When `false` (default), no clearers
+     * are invoked and [HotCertSwitchResult.GLOBAL_RESET_CONFIRMATION_REQUIRED] is emitted.
+     *
+     * Synchronous rejections ([HotCertSwitchResult.BUSY],
+     * [HotCertSwitchResult.GLOBAL_RESET_CONFIRMATION_REQUIRED], [HotCertSwitchResult.INVALID_URL])
+     * invoke [onResult] immediately. Asynchronous completions or timeouts invoke [onResult] once
+     * the single-flight lock is released and terminal state is published.
      */
     fun switchCertificate(
         currentUrl: String?,
+        allowGlobalClientCertReset: Boolean = false,
         onResult: (HotCertSwitchEvent) -> Unit = {},
     ) {
-        if (!inFlight.compareAndSet(false, true)) {
-            emitEvent(
-                event = HotCertSwitchEvent(
-                    result = HotCertSwitchResult.BUSY,
-                    targetUrl = currentUrl,
-                ),
-                onResult = onResult,
-            )
+        val normalizedUri = HotCertSwitchOrigin.parseValidHttpsUri(currentUrl)
+        val origin = normalizedUri?.let(HotCertSwitchOrigin::formatOrigin)
+        val attempt = tryAcquireFlight(normalizedUri, origin, allowGlobalClientCertReset)
+        if (attempt.rejectedEvent != null) {
+            onResult(attempt.rejectedEvent)
             return
         }
+        if (normalizedUri != null && origin != null) {
+            beginCertClear(attempt.generation, normalizedUri, origin, onResult)
+        }
+    }
 
-        val normalizedUri = parseValidHttpsUri(currentUrl)
-        if (normalizedUri == null) {
-            inFlight.set(false)
-            emitEvent(
-                event = HotCertSwitchEvent(
-                    result = HotCertSwitchResult.INVALID_URL,
-                    targetUrl = currentUrl,
-                ),
-                onResult = onResult,
+    private fun tryAcquireFlight(
+        normalizedUri: URI?,
+        origin: String?,
+        allowGlobalClientCertReset: Boolean,
+    ): FlightAttempt = synchronized(stateLock) {
+        val rejected = when {
+            activeGeneration != IDLE_GENERATION -> HotCertSwitchEvent(
+                result = HotCertSwitchResult.BUSY,
+                host = normalizedUri?.host,
+                origin = origin,
             )
+            !allowGlobalClientCertReset -> HotCertSwitchEvent(
+                result = HotCertSwitchResult.GLOBAL_RESET_CONFIRMATION_REQUIRED,
+                host = normalizedUri?.host,
+                origin = origin,
+            )
+            normalizedUri == null || origin == null -> HotCertSwitchEvent(
+                result = HotCertSwitchResult.INVALID_URL,
+            )
+            else -> null
+        }
+        if (rejected != null) {
+            publishEventLocked(rejected)
+            FlightAttempt(generation = IDLE_GENERATION, rejectedEvent = rejected)
         } else {
-            beginCertClear(normalizedUri, onResult)
+            nextGeneration += 1L
+            val generation = nextGeneration
+            activeGeneration = generation
+            mutableBusy.value = true
+            FlightAttempt(generation = generation, rejectedEvent = null)
         }
     }
 
     private fun beginCertClear(
+        generation: Long,
         normalizedUri: URI,
+        origin: String,
         onResult: (HotCertSwitchEvent) -> Unit,
     ) {
-        mutableBusy.value = true
-        val callbackHandled = AtomicBoolean(false)
-
+        if (!armTimeout(generation, normalizedUri, origin, onResult)) return
         runCatching {
             certPreferenceClearer.clear {
-                if (callbackHandled.compareAndSet(false, true)) {
-                    completeAfterCertClear(normalizedUri, onResult)
-                }
+                completeAfterCertClear(generation, normalizedUri, origin, onResult)
             }
-        }.onFailure { error ->
-            if (callbackHandled.compareAndSet(false, true)) {
-                releaseSingleFlight()
-                emitEvent(
+        }.onFailure {
+            completeIfOwner(
+                generation = generation,
+                event = HotCertSwitchEvent(
+                    result = HotCertSwitchResult.FAILED,
+                    host = normalizedUri.host,
+                    origin = origin,
+                    failureReason = HotCertSwitchFailureReason.CERT_PREFERENCE_CLEAR_ERROR,
+                ),
+                onResult = onResult,
+            )
+        }
+    }
+
+    private fun armTimeout(
+        generation: Long,
+        normalizedUri: URI,
+        origin: String,
+        onResult: (HotCertSwitchEvent) -> Unit,
+    ): Boolean {
+        val cancelHandle = runCatching {
+            timeoutScheduler.schedule(timeoutMs) {
+                completeIfOwner(
+                    generation = generation,
                     event = HotCertSwitchEvent(
-                        result = HotCertSwitchResult.FAILED,
+                        result = HotCertSwitchResult.TIMED_OUT,
                         host = normalizedUri.host,
-                        targetUrl = normalizedUri.toASCIIString(),
-                        cause = error,
+                        origin = origin,
                     ),
                     onResult = onResult,
                 )
             }
+        }.getOrElse {
+            completeIfOwner(
+                generation = generation,
+                event = HotCertSwitchEvent(
+                    result = HotCertSwitchResult.FAILED,
+                    host = normalizedUri.host,
+                    origin = origin,
+                    failureReason = HotCertSwitchFailureReason.TIMEOUT_SCHEDULER_ERROR,
+                ),
+                onResult = onResult,
+            )
+            return false
         }
+
+        val retained = synchronized(stateLock) {
+            if (activeGeneration == generation) {
+                activeTimeoutCancel = cancelHandle
+                true
+            } else {
+                false
+            }
+        }
+        if (!retained) runCatching { cancelHandle() }
+        return retained
     }
 
     private fun completeAfterCertClear(
+        generation: Long,
         normalizedUri: URI,
+        origin: String,
         onResult: (HotCertSwitchEvent) -> Unit,
     ) {
+        if (!isActiveOwner(generation)) return
         val event = runCatching {
-            val clearResult = hostSiteDataCleaner.clearHostData(normalizedUri)
-            val status = if (clearResult == SiteClearResult.FAILED) {
-                HotCertSwitchResult.FAILED
-            } else {
-                HotCertSwitchResult.READY_FOR_RELOAD
-            }
-            HotCertSwitchEvent(
-                result = status,
-                host = normalizedUri.host,
-                targetUrl = normalizedUri.toASCIIString(),
-                siteClearResult = clearResult,
-            )
-        }.getOrElse { error ->
+            mapSiteClearEvent(normalizedUri, origin, hostSiteDataCleaner.clearHostData(normalizedUri))
+        }.getOrElse {
             HotCertSwitchEvent(
                 result = HotCertSwitchResult.FAILED,
                 host = normalizedUri.host,
-                targetUrl = normalizedUri.toASCIIString(),
-                cause = error,
+                origin = origin,
+                failureReason = HotCertSwitchFailureReason.SITE_DATA_CLEAR_ERROR,
             )
         }
-        releaseSingleFlight()
-        emitEvent(event = event, onResult = onResult)
+        completeIfOwner(generation = generation, event = event, onResult = onResult)
     }
 
-    private fun releaseSingleFlight() {
-        mutableBusy.value = false
-        inFlight.set(false)
+    private fun mapSiteClearEvent(
+        normalizedUri: URI,
+        origin: String,
+        clearResult: SiteClearResult,
+    ): HotCertSwitchEvent = when (clearResult) {
+        SiteClearResult.FAILED -> HotCertSwitchEvent(
+            result = HotCertSwitchResult.FAILED,
+            host = normalizedUri.host,
+            origin = origin,
+            siteClearResult = clearResult,
+            failureReason = HotCertSwitchFailureReason.SITE_DATA_CLEAR_FAILED,
+        )
+        SiteClearResult.WEB_STORAGE_CLEARED_COOKIE_CLEAR_UNAVAILABLE -> HotCertSwitchEvent(
+            result = HotCertSwitchResult.PARTIAL_CLEAR_REQUIRES_FRESH_SESSION,
+            host = normalizedUri.host,
+            origin = origin,
+            siteClearResult = clearResult,
+        )
     }
 
-    private fun emitEvent(
+    private fun completeIfOwner(
+        generation: Long,
         event: HotCertSwitchEvent,
         onResult: (HotCertSwitchEvent) -> Unit,
     ) {
+        var cancelHandle: (() -> Unit)? = null
+        val completed = synchronized(stateLock) {
+            if (activeGeneration != generation) {
+                false
+            } else {
+                cancelHandle = activeTimeoutCancel
+                activeTimeoutCancel = null
+                activeGeneration = IDLE_GENERATION
+                mutableBusy.value = false
+                publishEventLocked(event)
+                true
+            }
+        }
+        if (completed) {
+            runCatching { cancelHandle?.invoke() }
+            onResult(event)
+        }
+    }
+
+    private fun isActiveOwner(generation: Long): Boolean = synchronized(stateLock) {
+        activeGeneration == generation
+    }
+
+    private fun publishEventLocked(event: HotCertSwitchEvent) {
         mutableLastEvent.value = event
         mutableEvents.tryEmit(event)
-        onResult(event)
     }
+
+    private data class FlightAttempt(
+        val generation: Long,
+        val rejectedEvent: HotCertSwitchEvent?,
+    )
 
     internal companion object {
         private const val EVENT_BUFFER_CAPACITY = 16
-        private const val HTTPS_SCHEME = "https"
-        private const val MIN_PORT = 1
-        private const val MAX_PORT = 65535
-
-        internal fun parseValidHttpsUri(rawUrl: String?): URI? {
-            val trimmed = rawUrl?.trim()?.takeIf { it.isNotEmpty() && it.none(Char::isISOControl) }
-                ?: return null
-            return runCatching { normalizeHttpsUri(URI(trimmed)) }.getOrNull()
-        }
-
-        private fun normalizeHttpsUri(parsed: URI): URI? {
-            val scheme = parsed.scheme?.lowercase(Locale.ROOT)
-            val rawHost = parsed.host?.takeIf(String::isNotBlank)
-            val port = parsed.port
-            val isValidStructure = !parsed.isOpaque &&
-                parsed.userInfo == null &&
-                scheme == HTTPS_SCHEME &&
-                rawHost != null &&
-                (port == -1 || port in MIN_PORT..MAX_PORT)
-            if (!isValidStructure) return null
-
-            val expectedAuthority = if (port == -1) rawHost else "$rawHost:$port"
-            val rawPath = parsed.rawPath?.takeIf(String::isNotEmpty) ?: "/"
-            val isValidAuthorityAndPath = parsed.rawAuthority == expectedAuthority && rawPath.startsWith('/')
-            return if (!isValidAuthorityAndPath) {
-                null
-            } else {
-                val normalizedHost = rawHost!!.lowercase(Locale.ROOT)
-                val authority = if (port == -1) normalizedHost else "$normalizedHost:$port"
-                val querySuffix = parsed.rawQuery?.let { "?$it" }.orEmpty()
-                URI("$HTTPS_SCHEME://$authority$rawPath$querySuffix")
-            }
-        }
+        private const val IDLE_GENERATION = 0L
+        internal const val DEFAULT_COMPLETION_TIMEOUT_MS = 5_000L
     }
 }

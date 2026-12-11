@@ -12,16 +12,16 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class HotCertSwitchCoordinatorTest {
 
     @Test
-    fun switchExecutesInStrictOrderCertClearThenCookieClearThenReloadSignal() {
+    fun partialSiteClearFailsClosedWithPartialClearRequiresFreshSession() {
         val timeline = mutableListOf<String>()
         val clearer = ManualCertClearer { timeline += "cert_clear_started" }
+        val scheduler = FakeTimeoutScheduler()
         val cleaner = HostSiteDataCleaner { uri ->
             timeline += "site_data_cleared:${uri.host}"
             SiteClearResult.WEB_STORAGE_CLEARED_COOKIE_CLEAR_UNAVAILABLE
@@ -29,15 +29,18 @@ class HotCertSwitchCoordinatorTest {
         val coordinator = HotCertSwitchCoordinator(
             certPreferenceClearer = clearer,
             hostSiteDataCleaner = cleaner,
+            timeoutScheduler = scheduler,
         )
         val emitted = mutableListOf<HotCertSwitchEvent>()
 
-        coordinator.switchCertificate("https://sede.agenciatributaria.gob.es/wlpl/start") { event ->
+        coordinator.switchCertificate(
+            currentUrl = "https://sede.agenciatributaria.gob.es/wlpl/start",
+            allowGlobalClientCertReset = true,
+        ) { event ->
             timeline += "result:${event.result}"
             emitted += event
         }
 
-        // Before cert clear completes, site data cleaner must not have run yet.
         assertTrue(coordinator.isBusy.value)
         assertEquals(listOf("cert_clear_started"), timeline)
         assertTrue(emitted.isEmpty())
@@ -45,26 +48,59 @@ class HotCertSwitchCoordinatorTest {
         clearer.completeNext()
 
         assertFalse(coordinator.isBusy.value)
+        assertEquals(1, scheduler.cancelledCount)
         assertEquals(
             listOf(
                 "cert_clear_started",
                 "site_data_cleared:sede.agenciatributaria.gob.es",
-                "result:READY_FOR_RELOAD",
+                "result:PARTIAL_CLEAR_REQUIRES_FRESH_SESSION",
             ),
             timeline,
         )
-        assertEquals(1, emitted.size)
         val event = emitted.single()
-        assertEquals(HotCertSwitchResult.READY_FOR_RELOAD, event.result)
+        assertEquals(HotCertSwitchResult.PARTIAL_CLEAR_REQUIRES_FRESH_SESSION, event.result)
         assertEquals("sede.agenciatributaria.gob.es", event.host)
-        assertEquals("https://sede.agenciatributaria.gob.es/wlpl/start", event.targetUrl)
+        assertEquals("https://sede.agenciatributaria.gob.es", event.origin)
         assertEquals(SiteClearResult.WEB_STORAGE_CLEARED_COOKIE_CLEAR_UNAVAILABLE, event.siteClearResult)
+        assertNull(event.failureReason)
         assertEquals(event, coordinator.lastEvent.value)
     }
 
     @Test
-    fun singleFlightGuardRejectsRapidDoubleTapsWithBusyWithoutRacing() {
+    fun globalClientCertResetGuardBlocksWithoutExplicitConfirmation() {
+        var certClearCalls = 0
+        var siteClearCalls = 0
+        val scheduler = FakeTimeoutScheduler()
+        val coordinator = HotCertSwitchCoordinator(
+            certPreferenceClearer = {
+                certClearCalls += 1
+                it()
+            },
+            hostSiteDataCleaner = {
+                siteClearCalls += 1
+                SiteClearResult.WEB_STORAGE_CLEARED_COOKIE_CLEAR_UNAVAILABLE
+            },
+            timeoutScheduler = scheduler,
+        )
+        val emitted = mutableListOf<HotCertSwitchEvent>()
+
+        coordinator.switchCertificate("https://sede.gob.es/tramite?token=secret") { emitted += it }
+
+        assertEquals(0, certClearCalls)
+        assertEquals(0, siteClearCalls)
+        assertEquals(0, scheduler.scheduledCount)
+        assertFalse(coordinator.isBusy.value)
+        val event = emitted.single()
+        assertEquals(HotCertSwitchResult.GLOBAL_RESET_CONFIRMATION_REQUIRED, event.result)
+        assertEquals("sede.gob.es", event.host)
+        assertEquals("https://sede.gob.es", event.origin)
+        assertEquals(event, coordinator.lastEvent.value)
+    }
+
+    @Test
+    fun boundedTimeoutRecoversFromDroppedCallbackAndAllowsRetry() {
         val clearer = ManualCertClearer()
+        val scheduler = FakeTimeoutScheduler()
         var cleanerCalls = 0
         val coordinator = HotCertSwitchCoordinator(
             certPreferenceClearer = clearer,
@@ -72,39 +108,180 @@ class HotCertSwitchCoordinatorTest {
                 cleanerCalls += 1
                 SiteClearResult.WEB_STORAGE_CLEARED_COOKIE_CLEAR_UNAVAILABLE
             },
+            timeoutScheduler = scheduler,
+            timeoutMs = 2_500L,
         )
         val firstEvents = mutableListOf<HotCertSwitchEvent>()
-        val secondEvents = mutableListOf<HotCertSwitchEvent>()
-        val thirdEvents = mutableListOf<HotCertSwitchEvent>()
 
-        coordinator.switchCertificate("https://sede.seg-social.gob.es/wps/portal") { firstEvents += it }
+        coordinator.switchCertificate(
+            currentUrl = "https://sede.gob.es/portal?session=secret",
+            allowGlobalClientCertReset = true,
+        ) { firstEvents += it }
+
         assertTrue(coordinator.isBusy.value)
-
-        // Rapid double-tap and triple-tap while first switch is still clearing cert prefs.
-        coordinator.switchCertificate("https://sede.seg-social.gob.es/wps/portal") { secondEvents += it }
-        coordinator.switchCertificate("https://other.gob.es/") { thirdEvents += it }
-
+        assertEquals(2_500L, scheduler.lastTimeoutMs)
         assertEquals(1, clearer.pendingCount())
-        assertEquals(0, cleanerCalls)
-        assertEquals(listOf(HotCertSwitchResult.BUSY), secondEvents.map { it.result })
-        assertEquals(listOf(HotCertSwitchResult.BUSY), thirdEvents.map { it.result })
-        assertTrue(firstEvents.isEmpty())
-        assertTrue(coordinator.isBusy.value)
 
-        clearer.completeNext()
+        // Platform drops callback; bounded timeout fires and releases lock atomically.
+        scheduler.triggerTimeout(0)
+
+        assertFalse(coordinator.isBusy.value)
+        assertEquals(0, cleanerCalls)
+        val timeoutEvent = firstEvents.single()
+        assertEquals(HotCertSwitchResult.TIMED_OUT, timeoutEvent.result)
+        assertEquals("sede.gob.es", timeoutEvent.host)
+        assertEquals("https://sede.gob.es", timeoutEvent.origin)
+        assertEquals(timeoutEvent, coordinator.lastEvent.value)
+
+        // Subsequent retry after timeout succeeds cleanly.
+        val retryEvents = mutableListOf<HotCertSwitchEvent>()
+        coordinator.switchCertificate(
+            currentUrl = "https://sede.gob.es/portal",
+            allowGlobalClientCertReset = true,
+        ) { retryEvents += it }
+        assertTrue(coordinator.isBusy.value)
+        clearer.completeLast()
 
         assertFalse(coordinator.isBusy.value)
         assertEquals(1, cleanerCalls)
-        assertEquals(listOf(HotCertSwitchResult.READY_FOR_RELOAD), firstEvents.map { it.result })
+        assertEquals(
+            listOf(HotCertSwitchResult.PARTIAL_CLEAR_REQUIRES_FRESH_SESSION),
+            retryEvents.map { it.result },
+        )
+    }
 
-        // Subsequent tap after completion is accepted normally.
-        val fourthEvents = mutableListOf<HotCertSwitchEvent>()
-        coordinator.switchCertificate("https://sede.seg-social.gob.es/wps/portal") { fourthEvents += it }
+    @Test
+    fun staleGenerationCallbackIsIgnoredWhenIdleOrNewGenerationInFlight() {
+        val clearer = ManualCertClearer()
+        val scheduler = FakeTimeoutScheduler()
+        var cleanerCalls = 0
+        val coordinator = HotCertSwitchCoordinator(
+            certPreferenceClearer = clearer,
+            hostSiteDataCleaner = {
+                cleanerCalls += 1
+                SiteClearResult.WEB_STORAGE_CLEARED_COOKIE_CLEAR_UNAVAILABLE
+            },
+            timeoutScheduler = scheduler,
+        )
+        val gen1Events = mutableListOf<HotCertSwitchEvent>()
+        val gen2Events = mutableListOf<HotCertSwitchEvent>()
+
+        // Generation 1 starts and times out.
+        coordinator.switchCertificate(
+            currentUrl = "https://first.gob.es/a",
+            allowGlobalClientCertReset = true,
+        ) { gen1Events += it }
+        val gen1Callback = clearer.takeFirst()
+        scheduler.triggerTimeout(0)
+        assertEquals(listOf(HotCertSwitchResult.TIMED_OUT), gen1Events.map { it.result })
+
+        // Late callback while coordinator is idle must be ignored.
+        gen1Callback.invoke()
+        assertEquals(0, cleanerCalls)
+        assertEquals(1, gen1Events.size)
+        assertFalse(coordinator.isBusy.value)
+
+        // Generation 2 starts; another late gen1 callback must not touch gen2 or cleaner.
+        coordinator.switchCertificate(
+            currentUrl = "https://second.gob.es/b",
+            allowGlobalClientCertReset = true,
+        ) { gen2Events += it }
         assertTrue(coordinator.isBusy.value)
+        gen1Callback.invoke()
+        assertTrue(coordinator.isBusy.value)
+        assertEquals(0, cleanerCalls)
+        assertTrue(gen2Events.isEmpty())
+
+        // Generation 2 completes normally.
         clearer.completeNext()
         assertFalse(coordinator.isBusy.value)
-        assertEquals(2, cleanerCalls)
-        assertEquals(listOf(HotCertSwitchResult.READY_FOR_RELOAD), fourthEvents.map { it.result })
+        assertEquals(1, cleanerCalls)
+        assertEquals(1, gen2Events.size)
+        assertEquals("https://second.gob.es", gen2Events.single().origin)
+        assertEquals(HotCertSwitchResult.PARTIAL_CLEAR_REQUIRES_FRESH_SESSION, gen2Events.single().result)
+    }
+
+    @Test
+    fun originOnlySanitizationStripsPathQueryFragmentAndNeverLeaksPii() {
+        val seenUris = mutableListOf<URI>()
+        val coordinator = HotCertSwitchCoordinator(
+            certPreferenceClearer = { it() },
+            hostSiteDataCleaner = { uri ->
+                seenUris += uri
+                SiteClearResult.WEB_STORAGE_CLEARED_COOKIE_CLEAR_UNAVAILABLE
+            },
+            timeoutScheduler = FakeTimeoutScheduler(),
+        )
+        var nonDefaultPortEvent: HotCertSwitchEvent? = null
+        coordinator.switchCertificate(
+            currentUrl = "  HTTPS://Sede.Gob.ES:8443/Carpeta/auth?token=secret123&dni=12345678A#frag  ",
+            allowGlobalClientCertReset = true,
+        ) { nonDefaultPortEvent = it }
+
+        assertNotNull(nonDefaultPortEvent)
+        assertEquals(HotCertSwitchResult.PARTIAL_CLEAR_REQUIRES_FRESH_SESSION, nonDefaultPortEvent!!.result)
+        assertEquals("sede.gob.es", nonDefaultPortEvent!!.host)
+        assertEquals("https://sede.gob.es:8443", nonDefaultPortEvent!!.origin)
+        assertFalse(nonDefaultPortEvent.toString().contains("secret123"))
+        assertFalse(nonDefaultPortEvent.toString().contains("12345678A"))
+        assertFalse(nonDefaultPortEvent.toString().contains("frag"))
+        assertEquals(URI("https://sede.gob.es:8443/Carpeta/auth"), seenUris.single())
+
+        var defaultPortEvent: HotCertSwitchEvent? = null
+        coordinator.switchCertificate(
+            currentUrl = "https://Sede.Gob.ES:443/Carpeta?code=topsecret#section",
+            allowGlobalClientCertReset = true,
+        ) { defaultPortEvent = it }
+
+        assertEquals("https://sede.gob.es", defaultPortEvent!!.origin)
+        assertFalse(defaultPortEvent.toString().contains("topsecret"))
+    }
+
+    @Test
+    fun singleFlightGuardRejectsRapidDoubleTapsWithBusyAndLinearizesRelease() {
+        val clearer = ManualCertClearer()
+        val scheduler = FakeTimeoutScheduler()
+        var cleanerCalls = 0
+        val coordinator = HotCertSwitchCoordinator(
+            certPreferenceClearer = clearer,
+            hostSiteDataCleaner = {
+                cleanerCalls += 1
+                SiteClearResult.WEB_STORAGE_CLEARED_COOKIE_CLEAR_UNAVAILABLE
+            },
+            timeoutScheduler = scheduler,
+        )
+        val firstEvents = mutableListOf<HotCertSwitchEvent>()
+        val secondEvents = mutableListOf<HotCertSwitchEvent>()
+        var busyDuringCallback: Boolean? = null
+        var lastEventDuringCallback: HotCertSwitchEvent? = null
+
+        coordinator.switchCertificate(
+            currentUrl = "https://sede.seg-social.gob.es/wps/portal?secret=1",
+            allowGlobalClientCertReset = true,
+        ) { event ->
+            busyDuringCallback = coordinator.isBusy.value
+            lastEventDuringCallback = coordinator.lastEvent.value
+            firstEvents += event
+        }
+        assertTrue(coordinator.isBusy.value)
+
+        coordinator.switchCertificate(
+            currentUrl = "https://sede.seg-social.gob.es/wps/portal?secret=2",
+            allowGlobalClientCertReset = true,
+        ) { secondEvents += it }
+
+        assertEquals(1, clearer.pendingCount())
+        assertEquals(0, cleanerCalls)
+        assertEquals(HotCertSwitchResult.BUSY, secondEvents.single().result)
+        assertEquals("https://sede.seg-social.gob.es", secondEvents.single().origin)
+        assertFalse(secondEvents.single().toString().contains("secret"))
+
+        clearer.completeNext()
+
+        assertEquals(false, busyDuringCallback)
+        assertEquals(firstEvents.single(), lastEventDuringCallback)
+        assertFalse(coordinator.isBusy.value)
+        assertEquals(1, cleanerCalls)
     }
 
     @Test
@@ -120,23 +297,26 @@ class HotCertSwitchCoordinatorTest {
                 cleanerCalls += 1
                 SiteClearResult.WEB_STORAGE_CLEARED_COOKIE_CLEAR_UNAVAILABLE
             },
+            timeoutScheduler = FakeTimeoutScheduler(),
         )
         val results = mutableListOf<HotCertSwitchResult>()
 
-        coordinator.switchCertificate("https://sede.gob.es/tramite") { results += it.result }
+        coordinator.switchCertificate(
+            currentUrl = "https://sede.gob.es/tramite",
+            allowGlobalClientCertReset = true,
+        ) { results += it.result }
         assertNotNull(capturedCallback)
 
-        // Platform fires callback twice for the same clear.
         capturedCallback!!.invoke()
         capturedCallback!!.invoke()
 
         assertEquals(1, cleanerCalls)
-        assertEquals(listOf(HotCertSwitchResult.READY_FOR_RELOAD), results)
+        assertEquals(listOf(HotCertSwitchResult.PARTIAL_CLEAR_REQUIRES_FRESH_SESSION), results)
         assertFalse(coordinator.isBusy.value)
     }
 
     @Test
-    fun nonHttpsAndMalformedUrlsAreRejectedWithoutInvokingClearers() {
+    fun nonHttpsAndMalformedUrlsAreRejectedWithoutLeakingRawInput() {
         var certClearCalls = 0
         var siteClearCalls = 0
         val coordinator = HotCertSwitchCoordinator(
@@ -148,13 +328,14 @@ class HotCertSwitchCoordinatorTest {
                 siteClearCalls += 1
                 SiteClearResult.WEB_STORAGE_CLEARED_COOKIE_CLEAR_UNAVAILABLE
             },
+            timeoutScheduler = FakeTimeoutScheduler(),
         )
 
         val invalidUrls = listOf(
             null,
             "",
             "   ",
-            "http://sede.agenciatributaria.gob.es/",
+            "http://sede.agenciatributaria.gob.es/?token=leak",
             "http://localhost:8080/login",
             "file:///etc/passwd",
             "javascript:alert(1)",
@@ -168,10 +349,11 @@ class HotCertSwitchCoordinatorTest {
 
         for (candidate in invalidUrls) {
             val received = mutableListOf<HotCertSwitchEvent>()
-            coordinator.switchCertificate(candidate) { received += it }
-            assertEquals("Expected INVALID_URL for <$candidate>", 1, received.size)
-            assertEquals("Expected INVALID_URL for <$candidate>", HotCertSwitchResult.INVALID_URL, received.single().result)
-            assertNull(received.single().host)
+            coordinator.switchCertificate(candidate, allowGlobalClientCertReset = true) { received += it }
+            val event = received.single()
+            assertEquals("Expected INVALID_URL for <$candidate>", HotCertSwitchResult.INVALID_URL, event.result)
+            assertNull(event.host)
+            assertNull(event.origin)
             assertFalse("Coordinator must stay idle after INVALID_URL", coordinator.isBusy.value)
         }
 
@@ -180,92 +362,58 @@ class HotCertSwitchCoordinatorTest {
     }
 
     @Test
-    fun uppercaseHttpsSchemeAndHostAreNormalizedBeforeCleaning() {
-        val seenUris = mutableListOf<URI>()
-        val coordinator = HotCertSwitchCoordinator(
-            certPreferenceClearer = { it() },
-            hostSiteDataCleaner = { uri ->
-                seenUris += uri
-                SiteClearResult.WEB_STORAGE_CLEARED_COOKIE_CLEAR_UNAVAILABLE
-            },
-        )
-        var event: HotCertSwitchEvent? = null
-
-        coordinator.switchCertificate("  HTTPS://Sede.Gob.ES/Carpeta?tab=1  ") { event = it }
-
-        assertNotNull(event)
-        assertEquals(HotCertSwitchResult.READY_FOR_RELOAD, event!!.result)
-        assertEquals("sede.gob.es", event!!.host)
-        assertEquals(URI("https://sede.gob.es/Carpeta?tab=1"), seenUris.single())
-    }
-
-    @Test
-    fun recoversCleanlyWhenCertPreferenceClearerThrows() {
-        var shouldThrow = true
-        val boom = IllegalStateException("WebView clear failed")
-        var siteClearCalls = 0
+    fun recoversCleanlyFromClearerErrorsWithSanitizedFailureReasons() {
+        var certShouldThrow = true
+        var cleanerMode = 0
         val coordinator = HotCertSwitchCoordinator(
             certPreferenceClearer = { onCleared ->
-                if (shouldThrow) throw boom else onCleared()
+                if (certShouldThrow) throw IllegalStateException("secret-token-in-error") else onCleared()
             },
             hostSiteDataCleaner = {
-                siteClearCalls += 1
-                SiteClearResult.WEB_STORAGE_CLEARED_COOKIE_CLEAR_UNAVAILABLE
-            },
-        )
-
-        var firstEvent: HotCertSwitchEvent? = null
-        coordinator.switchCertificate("https://sede.gob.es/portal") { firstEvent = it }
-
-        assertNotNull(firstEvent)
-        assertEquals(HotCertSwitchResult.FAILED, firstEvent!!.result)
-        assertSame(boom, firstEvent!!.cause)
-        assertEquals(0, siteClearCalls)
-        assertFalse("Coordinator must release single-flight lock after cert clearer exception", coordinator.isBusy.value)
-
-        // Retry after recovery succeeds.
-        shouldThrow = false
-        var retryEvent: HotCertSwitchEvent? = null
-        coordinator.switchCertificate("https://sede.gob.es/portal") { retryEvent = it }
-
-        assertNotNull(retryEvent)
-        assertEquals(HotCertSwitchResult.READY_FOR_RELOAD, retryEvent!!.result)
-        assertEquals(1, siteClearCalls)
-        assertFalse(coordinator.isBusy.value)
-    }
-
-    @Test
-    fun recoversCleanlyWhenSiteDataCleanerThrowsOrReturnsFailed() {
-        val boom = RuntimeException("Cookie store unavailable")
-        var mode = 0 // 0 = throw, 1 = SiteClearResult.FAILED, 2 = success
-        val coordinator = HotCertSwitchCoordinator(
-            certPreferenceClearer = { it() },
-            hostSiteDataCleaner = {
-                when (mode) {
-                    0 -> throw boom
+                when (cleanerMode) {
+                    0 -> throw RuntimeException("cookie-pii-in-error")
                     1 -> SiteClearResult.FAILED
                     else -> SiteClearResult.WEB_STORAGE_CLEARED_COOKIE_CLEAR_UNAVAILABLE
                 }
             },
+            timeoutScheduler = FakeTimeoutScheduler(),
         )
 
-        var throwEvent: HotCertSwitchEvent? = null
-        coordinator.switchCertificate("https://sede.gob.es/portal") { throwEvent = it }
-        assertEquals(HotCertSwitchResult.FAILED, throwEvent!!.result)
-        assertSame(boom, throwEvent!!.cause)
+        var certErrorEvent: HotCertSwitchEvent? = null
+        coordinator.switchCertificate("https://sede.gob.es/portal", allowGlobalClientCertReset = true) {
+            certErrorEvent = it
+        }
+        assertEquals(HotCertSwitchResult.FAILED, certErrorEvent!!.result)
+        assertEquals(HotCertSwitchFailureReason.CERT_PREFERENCE_CLEAR_ERROR, certErrorEvent!!.failureReason)
+        assertFalse(certErrorEvent.toString().contains("secret-token-in-error"))
         assertFalse(coordinator.isBusy.value)
 
-        mode = 1
+        certShouldThrow = false
+        var cleanerErrorEvent: HotCertSwitchEvent? = null
+        coordinator.switchCertificate("https://sede.gob.es/portal", allowGlobalClientCertReset = true) {
+            cleanerErrorEvent = it
+        }
+        assertEquals(HotCertSwitchResult.FAILED, cleanerErrorEvent!!.result)
+        assertEquals(HotCertSwitchFailureReason.SITE_DATA_CLEAR_ERROR, cleanerErrorEvent!!.failureReason)
+        assertFalse(cleanerErrorEvent.toString().contains("cookie-pii-in-error"))
+        assertFalse(coordinator.isBusy.value)
+
+        cleanerMode = 1
         var failedResultEvent: HotCertSwitchEvent? = null
-        coordinator.switchCertificate("https://sede.gob.es/portal") { failedResultEvent = it }
+        coordinator.switchCertificate("https://sede.gob.es/portal", allowGlobalClientCertReset = true) {
+            failedResultEvent = it
+        }
         assertEquals(HotCertSwitchResult.FAILED, failedResultEvent!!.result)
         assertEquals(SiteClearResult.FAILED, failedResultEvent!!.siteClearResult)
+        assertEquals(HotCertSwitchFailureReason.SITE_DATA_CLEAR_FAILED, failedResultEvent!!.failureReason)
         assertFalse(coordinator.isBusy.value)
 
-        mode = 2
+        cleanerMode = 2
         var recoveredEvent: HotCertSwitchEvent? = null
-        coordinator.switchCertificate("https://sede.gob.es/portal") { recoveredEvent = it }
-        assertEquals(HotCertSwitchResult.READY_FOR_RELOAD, recoveredEvent!!.result)
+        coordinator.switchCertificate("https://sede.gob.es/portal", allowGlobalClientCertReset = true) {
+            recoveredEvent = it
+        }
+        assertEquals(HotCertSwitchResult.PARTIAL_CLEAR_REQUIRES_FRESH_SESSION, recoveredEvent!!.result)
         assertFalse(coordinator.isBusy.value)
     }
 
@@ -299,11 +447,15 @@ class HotCertSwitchCoordinatorTest {
             siteDataCleaner = siteDataCleaner,
             capabilitiesProvider = { capabilities },
             certPreferenceClearer = clearer,
+            timeoutScheduler = FakeTimeoutScheduler(),
         )
 
         var emitted: HotCertSwitchEvent? = null
-        coordinator.switchCertificate("https://sede.gob.es/tramite") {
-            timeline += "reload_ready"
+        coordinator.switchCertificate(
+            currentUrl = "https://sede.gob.es/tramite?token=secret",
+            allowGlobalClientCertReset = true,
+        ) {
+            timeline += "switch_done:${it.result}"
             emitted = it
         }
 
@@ -311,14 +463,16 @@ class HotCertSwitchCoordinatorTest {
         clearer.completeNext()
 
         assertNotNull(emitted)
-        assertEquals(HotCertSwitchResult.READY_FOR_RELOAD, emitted!!.result)
+        assertEquals(HotCertSwitchResult.PARTIAL_CLEAR_REQUIRES_FRESH_SESSION, emitted!!.result)
+        assertEquals("https://sede.gob.es", emitted!!.origin)
         assertEquals(
             listOf(
                 "cert_clear",
                 "deleteOrigin:https://sede.gob.es",
-                "setCookie:https://sede.gob.es/tramite:JSESSIONID=; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Path=/; Secure",
+                "setCookie:https://sede.gob.es/tramite:" +
+                    "JSESSIONID=; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Path=/; Secure",
                 "flush",
-                "reload_ready",
+                "switch_done:PARTIAL_CLEAR_REQUIRES_FRESH_SESSION",
             ),
             timeline,
         )
@@ -329,8 +483,28 @@ class HotCertSwitchCoordinatorTest {
         assertEquals("Cambiar certificado", resolveHotCertSwitchLabels(Locale.forLanguageTag("es-ES")).actionLabel)
         assertEquals("Switch certificate", resolveHotCertSwitchLabels(Locale.forLanguageTag("en-US")).actionLabel)
         assertEquals("Сменить сертификат", resolveHotCertSwitchLabels(Locale.forLanguageTag("ru-RU")).actionLabel)
-        // Unknown locale falls back to English.
         assertEquals("Switch certificate", resolveHotCertSwitchLabels(Locale.forLanguageTag("fr-FR")).actionLabel)
+    }
+
+    private class FakeTimeoutScheduler : HotCertSwitchTimeoutScheduler {
+        private val scheduled = mutableListOf<() -> Unit>()
+        var scheduledCount: Int = 0
+            private set
+        var cancelledCount: Int = 0
+            private set
+        var lastTimeoutMs: Long? = null
+            private set
+
+        override fun schedule(timeoutMs: Long, onTimeout: () -> Unit): () -> Unit {
+            scheduledCount += 1
+            lastTimeoutMs = timeoutMs
+            scheduled += onTimeout
+            return { cancelledCount += 1 }
+        }
+
+        fun triggerTimeout(index: Int) {
+            scheduled[index].invoke()
+        }
     }
 
     private class ManualCertClearer(
@@ -345,8 +519,14 @@ class HotCertSwitchCoordinatorTest {
 
         fun pendingCount(): Int = pending.size
 
+        fun takeFirst(): () -> Unit = pending.removeFirst()
+
         fun completeNext() {
             pending.removeFirst().invoke()
+        }
+
+        fun completeLast() {
+            pending.removeLast().invoke()
         }
     }
 
