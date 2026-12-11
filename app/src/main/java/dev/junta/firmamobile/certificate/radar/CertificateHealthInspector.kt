@@ -8,11 +8,40 @@ import java.time.ZoneId
 import java.util.Locale
 import javax.security.auth.x500.X500Principal
 
-/** Traffic-light summary for overall certificate health. */
+/**
+ * Traffic-light summary for local X.509 metadata health advisory.
+ *
+ * [GREEN] means only that local metadata checks (validity period, KeyUsage, issuer recognition,
+ * and clock skew) passed. Cryptographic trust chain (PKIX) and revocation (OCSP/CRL) status are
+ * [CryptographicVerificationStatus.NOT_CHECKED_LOCALLY] and are never implied by [GREEN].
+ */
 enum class CertificateHealthTrafficLight {
     GREEN,
     AMBER,
     RED,
+}
+
+/**
+ * Explicit verification state for cryptographic checks excluded from local metadata inspection.
+ */
+enum class CryptographicVerificationStatus {
+    /** Not evaluated locally; callers must not treat local GREEN health as PKIX-trusted or unrevoked. */
+    NOT_CHECKED_LOCALLY,
+}
+
+/**
+ * Explicit record of cryptographic checks NOT performed by [CertificateHealthInspector].
+ */
+data class LocalVerificationScope(
+    val trustChainStatus: CryptographicVerificationStatus =
+        CryptographicVerificationStatus.NOT_CHECKED_LOCALLY,
+    val revocationStatus: CryptographicVerificationStatus =
+        CryptographicVerificationStatus.NOT_CHECKED_LOCALLY,
+    val advisoryOnly: Boolean = true,
+) {
+    /** Always `false`: local inspection never performs PKIX chain or OCSP/CRL verification. */
+    val isCryptographicallyVerified: Boolean
+        get() = false
 }
 
 /** Recognized Spanish qualified trust service providers and public CAs. */
@@ -29,8 +58,9 @@ enum class RecognizedCertificateIssuer {
 /** Machine-readable actionable codes emitted by [CertificateHealthInspector]. */
 enum class CertificateHealthActionCode {
     RENEW_ONLINE_FNMT_WINDOW,
+    CERTIFICATE_EXPIRING_SOON,
     RENEW_URGENT_TAX_WINDOW_OVERLAP,
-    CERTIFICATE_EXPIRED_OFFICE_VISIT,
+    CERTIFICATE_EXPIRED,
     CERTIFICATE_NOT_YET_VALID,
     VALIDITY_PERIOD_MALFORMED,
     KEY_USAGE_NOT_FOR_SIGNING,
@@ -68,7 +98,13 @@ data class ClockSkewAssessment(
         get() = detected || suspected
 }
 
-/** Complete structured traffic-light health report for an X.509 signing certificate. */
+/**
+ * Structured local health advisory report for an X.509 signing certificate.
+ *
+ * Local health is advisory only: [verificationScope] explicitly records that trust chain (PKIX)
+ * and revocation (OCSP/CRL) are [CryptographicVerificationStatus.NOT_CHECKED_LOCALLY].
+ * [renewalAssessment] and [renewalUrl] are populated only for applicable FNMT citizen profiles.
+ */
 data class CertificateHealthReport(
     val trafficLight: CertificateHealthTrafficLight,
     val recognizedIssuer: RecognizedCertificateIssuer,
@@ -76,9 +112,12 @@ data class CertificateHealthReport(
     val subjectDistinguishedName: String,
     val notBefore: Instant,
     val notAfter: Instant,
-    val renewalAssessment: FnmtRenewalAssessment,
+    val isExpired: Boolean,
+    val daysRemaining: Long,
+    val renewalAssessment: FnmtRenewalAssessment?,
     val keyUsage: KeyUsageAssessment,
     val clockSkew: ClockSkewAssessment,
+    val verificationScope: LocalVerificationScope = LocalVerificationScope(),
     val findings: List<CertificateHealthFinding>,
     val renewalUrl: String?,
 ) {
@@ -87,11 +126,12 @@ data class CertificateHealthReport(
 }
 
 /**
- * Pure Kotlin X.509 certificate health inspector.
+ * Pure Kotlin X.509 local certificate health inspector.
  *
- * Evaluates validity period, FNMT 60-day renewal radar, X.509 KeyUsage (`digitalSignature` and
- * `nonRepudiation`), Spanish QTSP issuer recognition, and device clock skew, producing a
- * structured traffic-light [CertificateHealthReport].
+ * Evaluates local X.509 metadata only: exact `Instant` validity period, calendar-day FNMT 60-day
+ * renewal advisory (only for applicable FNMT citizen profiles), X.509 KeyUsage (`digitalSignature`
+ * and `nonRepudiation`), Spanish QTSP issuer recognition, and device clock skew. Does NOT perform
+ * PKIX trust chain validation or OCSP/CRL revocation checks.
  */
 object CertificateHealthInspector {
     private const val KEY_USAGE_DIGITAL_SIGNATURE_BIT = 0
@@ -104,6 +144,18 @@ object CertificateHealthInspector {
     val MIN_PLAUSIBLE_DEVICE_INSTANT: Instant = Instant.parse("2020-01-01T00:00:00Z")
 
     private val COMBINING_MARKS_REGEX = Regex("\\p{Mn}+")
+    private val FNMT_CITIZEN_PROFILE_KEYWORDS: List<String> = listOf(
+        "AC FNMT USUARIOS",
+        "FNMT CLASE 2",
+        "PERSONA FISICA",
+    )
+    private val FNMT_EXCLUDED_PROFILE_KEYWORDS: List<String> = listOf(
+        "REPRESENTACION",
+        "ADMINISTRACION PUBLICA",
+        "SECTOR PUBLICO",
+        "COMPONENTE",
+        "SELLO",
+    )
     private val ISSUER_KEYWORDS: List<Pair<RecognizedCertificateIssuer, List<String>>> = listOf(
         RecognizedCertificateIssuer.FNMT_RCM to listOf(
             "FNMT",
@@ -140,37 +192,30 @@ object CertificateHealthInspector {
         val notAfter = certificate.notAfter.toInstant()
         val issuerDn = certificate.issuerX500Principal.getName(X500Principal.RFC2253)
         val subjectDn = certificate.subjectX500Principal.getName(X500Principal.RFC2253)
-
         val recognizedIssuer = recognizeIssuer(issuerDn)
-        val renewalAssessment = FnmtRenewalWindowPolicy.evaluate(notAfter = notAfter, now = now, zoneId = zoneId)
+        val isMalformed = notAfter.isBefore(notBefore)
+        val isNotYetValid = !isMalformed && now.isBefore(notBefore)
+        val isExpired = !isMalformed && now.isAfter(notAfter)
+        val daysRemaining = FnmtRenewalWindowPolicy.daysRemaining(notAfter = notAfter, now = now, zoneId = zoneId)
+        val eligibleForFnmt = isApplicableFnmtProfile(recognizedIssuer, issuerDn) && !isMalformed && !isNotYetValid
+        val renewalAssessment = if (eligibleForFnmt) FnmtRenewalWindowPolicy.evaluate(notAfter, now, zoneId) else null
         val keyUsage = inspectKeyUsage(certificate.keyUsage)
         val clockSkew = inspectClockSkew(now, notBefore, referenceTime, maxAllowedClockSkew)
-
         val findings = buildList {
-            addAll(collectValidityFindings(now, notBefore, notAfter, renewalAssessment))
+            addAll(collectValidityFindings(now, notBefore, notAfter, zoneId, renewalAssessment))
             addAll(collectKeyUsageFindings(keyUsage))
             if (recognizedIssuer == RecognizedCertificateIssuer.UNKNOWN) {
-                add(
-                    CertificateHealthFinding(
-                        code = CertificateHealthActionCode.UNRECOGNIZED_ISSUER,
-                        severity = CertificateHealthTrafficLight.AMBER,
-                        detail = "Issuer '$issuerDn' is not in the recognized Spanish QTSP list.",
-                    ),
-                )
+                val msg = "Issuer '$issuerDn' is not in the recognized Spanish QTSP list."
+                val code = CertificateHealthActionCode.UNRECOGNIZED_ISSUER
+                add(CertificateHealthFinding(code, CertificateHealthTrafficLight.AMBER, msg))
             }
             addAll(collectClockSkewFindings(clockSkew))
         }
-
         val trafficLight = when {
             findings.any { it.severity == CertificateHealthTrafficLight.RED } -> CertificateHealthTrafficLight.RED
             findings.any { it.severity == CertificateHealthTrafficLight.AMBER } -> CertificateHealthTrafficLight.AMBER
             else -> CertificateHealthTrafficLight.GREEN
         }
-        val renewalUrl = renewalAssessment.renewalUrl.takeIf {
-            recognizedIssuer == RecognizedCertificateIssuer.FNMT_RCM &&
-                renewalAssessment.status != FnmtRenewalWindowStatus.HEALTHY
-        }
-
         return CertificateHealthReport(
             trafficLight = trafficLight,
             recognizedIssuer = recognizedIssuer,
@@ -178,11 +223,14 @@ object CertificateHealthInspector {
             subjectDistinguishedName = subjectDn,
             notBefore = notBefore,
             notAfter = notAfter,
+            isExpired = isExpired,
+            daysRemaining = daysRemaining,
             renewalAssessment = renewalAssessment,
             keyUsage = keyUsage,
             clockSkew = clockSkew,
+            verificationScope = LocalVerificationScope(),
             findings = findings,
-            renewalUrl = renewalUrl,
+            renewalUrl = renewalAssessment?.renewalUrl?.takeIf { !isExpired && !isNotYetValid },
         )
     }
 
@@ -193,6 +241,23 @@ object CertificateHealthInspector {
             .firstOrNull { (_, keywords) -> keywords.any(normalized::contains) }
             ?.first
             ?: RecognizedCertificateIssuer.UNKNOWN
+    }
+
+    /**
+     * Returns `true` only when [recognizedIssuer] is [RecognizedCertificateIssuer.FNMT_RCM] and
+     * [issuerDistinguishedName] matches an applicable FNMT citizen (`persona física`) profile.
+     */
+    fun isApplicableFnmtProfile(
+        recognizedIssuer: RecognizedCertificateIssuer,
+        issuerDistinguishedName: String,
+    ): Boolean {
+        if (recognizedIssuer != RecognizedCertificateIssuer.FNMT_RCM) {
+            return false
+        }
+        val normalized = normalizeForMatching(issuerDistinguishedName)
+        val matchesCitizen = FNMT_CITIZEN_PROFILE_KEYWORDS.any(normalized::contains)
+        val matchesExcluded = FNMT_EXCLUDED_PROFILE_KEYWORDS.any(normalized::contains)
+        return matchesCitizen && !matchesExcluded
     }
 
     fun inspectKeyUsage(keyUsageBits: BooleanArray?): KeyUsageAssessment {
@@ -247,57 +312,76 @@ private fun collectValidityFindings(
     now: Instant,
     notBefore: Instant,
     notAfter: Instant,
-    renewalAssessment: FnmtRenewalAssessment,
+    zoneId: ZoneId,
+    fnmtRenewal: FnmtRenewalAssessment?,
+): List<CertificateHealthFinding> = when {
+    notAfter.isBefore(notBefore) -> listOf(
+        CertificateHealthFinding(
+            code = CertificateHealthActionCode.VALIDITY_PERIOD_MALFORMED,
+            severity = CertificateHealthTrafficLight.RED,
+            detail = "Certificate notAfter ($notAfter) precedes notBefore ($notBefore).",
+        ),
+    )
+    now.isBefore(notBefore) -> listOf(
+        CertificateHealthFinding(
+            code = CertificateHealthActionCode.CERTIFICATE_NOT_YET_VALID,
+            severity = CertificateHealthTrafficLight.RED,
+            detail = "Certificate is not valid until $notBefore.",
+        ),
+    )
+    else -> collectExpiryFindings(now, notAfter, zoneId, fnmtRenewal)
+}
+
+private fun collectExpiryFindings(
+    now: Instant,
+    notAfter: Instant,
+    zoneId: ZoneId,
+    fnmtRenewal: FnmtRenewalAssessment?,
 ): List<CertificateHealthFinding> = buildList {
-    if (notAfter.isBefore(notBefore)) {
+    val assessment = fnmtRenewal ?: FnmtRenewalWindowPolicy.evaluate(notAfter = notAfter, now = now, zoneId = zoneId)
+    val isFnmt = fnmtRenewal != null
+    when {
+        assessment.isExpired -> {
+            val detail = if (isFnmt) {
+                "Certificate expired (${assessment.daysRemaining} calendar days); FNMT online renewal is closed. " +
+                    "Re-issuance depends on FNMT rules (video-ID, DNIe, or accreditation office)."
+            } else {
+                "Certificate expired (${assessment.daysRemaining} calendar days)."
+            }
+            add(
+                CertificateHealthFinding(
+                    CertificateHealthActionCode.CERTIFICATE_EXPIRED,
+                    CertificateHealthTrafficLight.RED,
+                    detail,
+                ),
+            )
+        }
+        assessment.status == FnmtRenewalWindowStatus.ONLINE_RENEWAL_OPEN -> {
+            val code = if (isFnmt) {
+                CertificateHealthActionCode.RENEW_ONLINE_FNMT_WINDOW
+            } else {
+                CertificateHealthActionCode.CERTIFICATE_EXPIRING_SOON
+            }
+            val detail = if (isFnmt) {
+                "Certificate expires in ${assessment.daysRemaining} calendar day(s); within FNMT 60-day " +
+                    "advisory window (online renewal eligibility depends on FNMT rules)."
+            } else {
+                "Certificate expires in ${assessment.daysRemaining} calendar day(s); renew via issuing authority."
+            }
+            add(CertificateHealthFinding(code, CertificateHealthTrafficLight.AMBER, detail))
+        }
+    }
+    if (assessment.overlapsTaxWindow && assessment.status != FnmtRenewalWindowStatus.HEALTHY) {
+        val windows = assessment.overlappingTaxWindows.joinToString()
+        val detail = "Expiry/renewal period overlaps approximate seasonal AEAT tax campaign indicator(s): " +
+            "$windows (not official statutory deadlines; dates vary by form, weekends/holidays, and domiciliation)."
         add(
             CertificateHealthFinding(
-                code = CertificateHealthActionCode.VALIDITY_PERIOD_MALFORMED,
-                severity = CertificateHealthTrafficLight.RED,
-                detail = "Certificate notAfter ($notAfter) precedes notBefore ($notBefore).",
+                CertificateHealthActionCode.RENEW_URGENT_TAX_WINDOW_OVERLAP,
+                CertificateHealthTrafficLight.AMBER,
+                detail,
             ),
         )
-    } else {
-        if (now.isBefore(notBefore)) {
-            add(
-                CertificateHealthFinding(
-                    code = CertificateHealthActionCode.CERTIFICATE_NOT_YET_VALID,
-                    severity = CertificateHealthTrafficLight.RED,
-                    detail = "Certificate is not valid until $notBefore.",
-                ),
-            )
-        }
-        when (renewalAssessment.status) {
-            FnmtRenewalWindowStatus.EXPIRED_OFFICE_VISIT_REQUIRED -> add(
-                CertificateHealthFinding(
-                    code = CertificateHealthActionCode.CERTIFICATE_EXPIRED_OFFICE_VISIT,
-                    severity = CertificateHealthTrafficLight.RED,
-                    detail = "Certificate expired (${renewalAssessment.daysRemaining} days remaining); " +
-                        "online renewal closed.",
-                ),
-            )
-            FnmtRenewalWindowStatus.ONLINE_RENEWAL_OPEN -> add(
-                CertificateHealthFinding(
-                    code = CertificateHealthActionCode.RENEW_ONLINE_FNMT_WINDOW,
-                    severity = CertificateHealthTrafficLight.AMBER,
-                    detail = "Certificate expires in ${renewalAssessment.daysRemaining} days; " +
-                        "FNMT 60-day online renewal window is open.",
-                ),
-            )
-            FnmtRenewalWindowStatus.HEALTHY -> Unit
-        }
-        if (renewalAssessment.overlapsTaxWindow &&
-            renewalAssessment.status != FnmtRenewalWindowStatus.HEALTHY
-        ) {
-            val windows = renewalAssessment.overlappingTaxWindows.joinToString()
-            add(
-                CertificateHealthFinding(
-                    code = CertificateHealthActionCode.RENEW_URGENT_TAX_WINDOW_OVERLAP,
-                    severity = CertificateHealthTrafficLight.AMBER,
-                    detail = "Renewal period overlaps Spanish quarterly tax window(s): $windows.",
-                ),
-            )
-        }
     }
 }
 
