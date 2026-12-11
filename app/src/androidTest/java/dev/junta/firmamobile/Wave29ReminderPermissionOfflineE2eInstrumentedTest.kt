@@ -5,6 +5,7 @@ import android.accessibilityservice.AccessibilityServiceInfo
 import android.app.Instrumentation
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.app.UiAutomation
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -15,6 +16,7 @@ import android.os.SystemClock
 import android.provider.Settings
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
@@ -25,6 +27,7 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -86,28 +89,21 @@ class Wave29ReminderPermissionOfflineE2eInstrumentedTest {
     private fun restoreFont(raw: String, scale: Float) {
         val command = if (raw == "null") "settings delete system font_scale"
         else "settings put system font_scale $raw"
-        permission.shell(command)
-        assertEquals(raw, permission.shell("settings get system font_scale"))
         ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
-            rule.waitUntil(timeoutMillis = TIMEOUT) {
-                var restored = false
-                scenario.onActivity { restored = abs(it.resources.configuration.fontScale - scale) < 0.01f }
-                restored
-            }
+            permission.shell(command)
+            assertEquals(raw, permission.shell("settings get system font_scale"))
+            awaitActivityFontScale(rule, scenario, scale) { permission.shell(command) }
         }
     }
 
     private fun exercise(scale: Float) {
         permission.resetDenied()
         reminders.reset()
-        permission.shell("settings put system font_scale $scale")
-        assertEquals(scale, permission.shell("settings get system font_scale").toFloat(), 0f)
+        val setCommand = "settings put system font_scale $scale"
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-            rule.waitUntil(timeoutMillis = TIMEOUT) {
-                var ready = false
-                scenario.onActivity { ready = abs(it.resources.configuration.fontScale - scale) < 0.01f }
-                ready
-            }
+            permission.shell(setCommand)
+            assertEquals(scale, permission.shell("settings get system font_scale").toFloat(), 0f)
+            awaitActivityFontScale(rule, scenario, scale) { permission.shell(setCommand) }
             scenario.onActivity { assertEquals(scale, it.resources.configuration.fontScale, 0.01f) }
             openReminder(scale)
             denyAndRecover()
@@ -413,9 +409,10 @@ private class Wave29NotificationSystem(
                 // The Google controller uses the AOSP resource namespace, not its runtime package.
                 val packages = listOf("com.android.permissioncontroller", owner).distinct()
                 val ordinary = findClickableById(root, packages, "permission_deny_button")
-                val candidates = ordinary.ifEmpty {
+                val byId = ordinary.ifEmpty {
                     findClickableById(root, packages, "permission_deny_and_dont_ask_again_button")
                 }
+                val candidates = byId.ifEmpty { findDenyButtonsByText(root) }
                 val candidate = candidates.singleOrNull()
                 when {
                     candidate?.isReadyToTap() == true -> candidate
@@ -443,7 +440,7 @@ private class Wave29NotificationSystem(
         id: String,
     ): List<AccessibilityNodeInfo> = packages
         .flatMap { root.findAccessibilityNodeInfosByViewId("$it:id/$id") }
-        .filter { it.isEnabled && it.isClickable }
+        .mapNotNull(::clickableTarget)
         .distinct()
 
     private fun scrollNodeIntoView(node: AccessibilityNodeInfo) {
@@ -550,7 +547,7 @@ private class Wave29NotificationSystem(
             if (ready()) return
             SystemClock.sleep(POLL_MILLIS)
         } while (SystemClock.elapsedRealtime() < deadline)
-        error("Timed out: $description")
+        error("Timed out: $description (${accessibilitySnapshot(automation)})")
     }
 
     private fun AccessibilityNodeInfo.isReadyToTap() = isVisibleToUser && isEnabled && isClickable
@@ -578,8 +575,96 @@ private class Wave29NotificationSystem(
     }
 }
 
+private fun <A : ComponentActivity> awaitActivityFontScale(
+    rule: ComposeTestRule,
+    scenario: ActivityScenario<A>,
+    scale: Float,
+    reapply: () -> Unit,
+) {
+    val applied = {
+        var ready = false
+        scenario.onActivity { ready = abs(it.resources.configuration.fontScale - scale) < 0.01f }
+        ready
+    }
+    try {
+        rule.waitUntil(timeoutMillis = FONT_SCALE_RETRY_MILLIS, condition = applied)
+    } catch (_: ComposeTimeoutException) {
+        reapply()
+        scenario.recreate()
+        rule.waitUntil(timeoutMillis = TIMEOUT, condition = applied)
+    }
+}
+
+private fun clickableTarget(node: AccessibilityNodeInfo): AccessibilityNodeInfo? {
+    var current: AccessibilityNodeInfo? = node
+    while (current != null) {
+        if (current.isEnabled && current.isClickable) return current
+        current = current.parent
+    }
+    return null
+}
+
+private fun findDenyButtonsByText(root: AccessibilityNodeInfo): List<AccessibilityNodeInfo> {
+    val matches = mutableListOf<AccessibilityNodeInfo>()
+    collectDenyTextMatches(root, matches)
+    return matches.mapNotNull(::clickableTarget).distinct()
+}
+
+private fun collectDenyTextMatches(node: AccessibilityNodeInfo, matches: MutableList<AccessibilityNodeInfo>) {
+    val matched = listOfNotNull(node.text, node.contentDescription).any { raw ->
+        raw.toString().replace('\u2019', '\'').trim().lowercase() in DENY_BUTTON_LABELS
+    }
+    if (matched) matches += node
+    for (index in 0 until node.childCount) {
+        node.getChild(index)?.let { collectDenyTextMatches(it, matches) }
+    }
+}
+
+private fun accessibilitySnapshot(automation: UiAutomation): String = runCatching {
+    val active = automation.rootInActiveWindow?.packageName?.toString()
+    val windows = automation.windows.mapNotNull { it.root?.packageName?.toString() }.distinct()
+    val controllerRoot = automation.windows.mapNotNull { it.root }
+        .firstOrNull { it.packageName?.toString().orEmpty().endsWith(".permissioncontroller") }
+        ?: automation.rootInActiveWindow?.takeIf {
+            it.packageName?.toString().orEmpty().endsWith(".permissioncontroller")
+        }
+    val nodes = controllerRoot?.let { collectDiagnosticNodes(it) }.orEmpty()
+    "active=$active, windows=$windows, controllerNodes=$nodes"
+}.getOrElse { failure ->
+    "snapshot_error=${failure.javaClass.simpleName}: ${failure.message}"
+}
+
+private fun collectDiagnosticNodes(root: AccessibilityNodeInfo): List<String> {
+    val summary = mutableListOf<String>()
+    fun walk(node: AccessibilityNodeInfo) {
+        if (summary.size >= MAX_DIAGNOSTIC_NODES) return
+        val id = node.viewIdResourceName?.substringAfter(":id/", node.viewIdResourceName)
+        val text = node.text?.toString()?.take(MAX_DIAGNOSTIC_TEXT)
+        if (node.isClickable || id != null || !text.isNullOrBlank()) {
+            summary += "id=$id text=$text vis=${node.isVisibleToUser} clk=${node.isClickable} en=${node.isEnabled}"
+        }
+        for (index in 0 until node.childCount) {
+            node.getChild(index)?.let(::walk)
+        }
+    }
+    walk(root)
+    return summary
+}
+
+private val DENY_BUTTON_LABELS = setOf(
+    "don't allow",
+    "deny",
+    "deny & don't ask again",
+    "no permitir",
+    "no permetre",
+    "ez baimendu",
+    "non permitir",
+)
 private const val SETTINGS_PACKAGE = "com.android.settings"
 private const val TIMEOUT = 45_000L
+private const val FONT_SCALE_RETRY_MILLIS = 5_000L
+private const val MAX_DIAGNOSTIC_NODES = 12
+private const val MAX_DIAGNOSTIC_TEXT = 40
 private const val QUIET_MILLIS = 800L
 private const val POLL_MILLIS = 100L
 private const val TOGGLE = "certificate-reminder-toggle"
