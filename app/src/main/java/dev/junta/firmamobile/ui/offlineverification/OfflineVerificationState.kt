@@ -21,8 +21,12 @@ internal data class OfflineVerificationState(
     val verifiedSigners: Int = 0,
     val document: OfflineDocumentVerification? = null,
     val verdictGeneration: Long = 0L,
+    val pdfOriginalConflict: Boolean = false,
 ) {
-    val canVerify: Boolean get() = cmsSelected && !busy && picking == null
+    val needsOriginalRemoval: Boolean
+        get() = pdfOriginalConflict && originalSelected &&
+            outcome == OfflineVerificationOutcome.INVALID && document == null
+    val canVerify: Boolean get() = cmsSelected && !busy && picking == null && !needsOriginalRemoval
     val hasSelection: Boolean get() = cmsSelected || originalSelected
 }
 
@@ -32,4 +36,12 @@ internal data class OfflineVerificationCompletion(
     val outcome: OfflineVerificationOutcome,
     val verifiedSigners: Int = 0,
     val document: OfflineDocumentVerification? = null,
-)
+    val pdfOriginalConflict: Boolean = false,
+) {
+    init {
+        // An input mismatch is never a cryptographic result, even for a well-formed PDF.
+        if (pdfOriginalConflict) {
+            require(outcome == OfflineVerificationOutcome.INVALID && verifiedSigners == 0 && document == null)
+        }
+    }
+}

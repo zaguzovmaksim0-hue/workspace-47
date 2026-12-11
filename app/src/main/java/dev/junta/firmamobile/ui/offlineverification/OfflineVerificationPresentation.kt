@@ -19,7 +19,9 @@ internal class OfflineVerificationPresentation private constructor(
     val isPdf: Boolean = state.document != null
     val showUnsignedChanges: Boolean = state.document?.unsignedChanges == true
     private val originalSelected: Boolean = state.originalSelected
-    val tone: OfflineVerdictTone get() = OfflineVerdictTone.from(nextStep)
+    val needsOriginalRemoval: Boolean = state.needsOriginalRemoval
+    val tone: OfflineVerdictTone
+        get() = if (needsOriginalRemoval) OfflineVerdictTone.NOT_CHECKED else OfflineVerdictTone.from(nextStep)
     val requiresOriginal: Boolean get() = tone == OfflineVerdictTone.ACTION_REQUIRED
     val positive: Boolean get() = nextStep == OfflineVerificationOutcome.VERIFIED
 
@@ -29,7 +31,11 @@ internal class OfflineVerificationPresentation private constructor(
     @get:StringRes
     val headlineRes: Int get() = when (nextStep) {
         OfflineVerificationOutcome.VERIFIED -> R.string.offline_verification_verified
-        OfflineVerificationOutcome.INVALID -> R.string.signature_verification_invalid
+        OfflineVerificationOutcome.INVALID -> if (needsOriginalRemoval) {
+            R.string.offline_verification_pdf_only
+        } else {
+            R.string.signature_verification_invalid
+        }
         OfflineVerificationOutcome.UNSUPPORTED -> R.string.signature_verification_unsupported
         OfflineVerificationOutcome.LIMIT_EXCEEDED -> R.string.signature_verification_limit_exceeded
         OfflineVerificationOutcome.DETACHED_CONTENT_REQUIRED -> R.string.offline_verification_detached_required
@@ -39,10 +45,10 @@ internal class OfflineVerificationPresentation private constructor(
     @get:StringRes
     val hintRes: Int get() = when (nextStep) {
         OfflineVerificationOutcome.VERIFIED -> R.string.astra10_verify_integrity_hint
-        OfflineVerificationOutcome.INVALID -> if (originalSelected) {
-            R.string.astra10_verify_original_hint
-        } else {
-            R.string.offline_verification_next_invalid
+        OfflineVerificationOutcome.INVALID -> when {
+            needsOriginalRemoval -> R.string.offline_verification_pdf_remove
+            originalSelected -> R.string.astra10_verify_original_hint
+            else -> R.string.offline_verification_next_invalid
         }
         OfflineVerificationOutcome.UNSUPPORTED -> R.string.astra10_verify_format_hint
         OfflineVerificationOutcome.LIMIT_EXCEEDED -> R.string.astra10_verify_limits_hint

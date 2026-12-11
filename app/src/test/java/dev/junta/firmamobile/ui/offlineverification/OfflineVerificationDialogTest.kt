@@ -98,6 +98,37 @@ class OfflineVerificationDialogTest {
     }
 
     @Test
+    fun extraOriginalIsRemovedInPlaceWithoutReadingItOrDiagnosingThePdfAsInvalid() {
+        val pdf = SyntheticOfflineDocument(OfflinePadesVerifierTest.signedPdf())
+        val original = SyntheticOfflineDocument(byteArrayOf(7))
+        showDialog(pdf, original)
+        rule.onNodeWithTag("offline-verification-pick-cms").performScrollTo().performClick()
+        rule.onNodeWithTag("offline-verification-pick-original").performScrollTo().performClick()
+        rule.onNodeWithTag("offline-verification-verify").performClick()
+        awaitOutcome(OfflineVerificationOutcome.INVALID)
+        rule.onNodeWithText(text(R.string.offline_verification_pdf_only)).assertExists()
+        rule.onNodeWithText(text(R.string.wave11_verdict_invalid)).assertDoesNotExist()
+        rule.onNodeWithText(text(R.string.signature_verification_invalid)).assertDoesNotExist()
+        rule.onNodeWithText(text(R.string.signature_verification_scope)).assertExists()
+        rule.onNodeWithTag("offline-verification-verify").assertDoesNotExist()
+        rule.onNodeWithTag("offline-verification-pick-original").assertDoesNotExist()
+        rule.onAllNodesWithTag("offline-verification-clear-original").assertCountEquals(1)
+        rule.onNodeWithTag("offline-verification-clear-original").performScrollTo().performClick()
+        rule.onNodeWithTag("offline-verification-result").assertDoesNotExist()
+        rule.runOnIdle {
+            assertTrue(controller.state.value.cmsSelected)
+            assertTrue(!controller.state.value.originalSelected)
+            assertEquals(0, original.opens)
+            assertEquals(1, pdf.opens)
+        }
+        rule.onNodeWithTag("offline-verification-verify").assertIsEnabled().performClick()
+        awaitOutcome(OfflineVerificationOutcome.VERIFIED)
+        assertEquals(0, original.opens)
+        assertEquals(2, pdf.opens)
+        assertOneClose()
+    }
+
+    @Test
     fun providerFailureDisplaysOnlyFixedMessageNotUriFilenameOrException() {
         val source = object : OfflineDocumentSource {
             override fun declaredSize(): Long = throw IOException("content://synthetic/private/name.p7m CANARY-DOCUMENT")

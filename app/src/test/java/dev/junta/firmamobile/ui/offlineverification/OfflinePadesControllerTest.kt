@@ -16,6 +16,17 @@ import org.junit.Test
 
 /** Real SAF-shaped bounded loader, verifier, controller and metadata-only journal. */
 class OfflinePadesControllerTest {
+    @Test fun conflictingInputsCannotClaimASignatureResult() {
+        OfflineVerificationOutcome.entries.forEach { outcome ->
+            for (count in 0..8) {
+                val accepted = runCatching {
+                    OfflineVerificationCompletion(outcome, count, pdfOriginalConflict = true)
+                }.isSuccess
+                assertEquals(outcome == OfflineVerificationOutcome.INVALID && count == 0, accepted)
+            }
+        }
+    }
+
     @Test fun validPdfPublishesTransientSignerAndOnlyTypedJournalOutcome() = runBlocking {
         val journal = InMemoryOperationJournal()
         val owner = OfflineVerificationController(this, Dispatchers.Unconfined, onTerminal = {
@@ -57,7 +68,16 @@ class OfflinePadesControllerTest {
         choose(OfflineInputKind.ORIGINAL, byteArrayOf())
         owner.verify(); yield()
         assertEquals(OfflineVerificationOutcome.INVALID, owner.state.value.outcome)
+        val conflict = owner.state.value
+        assertTrue(conflict.needsOriginalRemoval)
+        assertFalse(conflict.canVerify)
+        owner.verify(); yield()
+        assertEquals(conflict, owner.state.value)
+        owner.completeSelection(owner.beginSelection(OfflineInputKind.CMS)!!, null)
+        assertEquals(conflict, owner.state.value)
         owner.clearOriginal()
+        assertTrue(owner.state.value.canVerify)
+        assertFalse(owner.state.value.needsOriginalRemoval)
         val oversize = object : OfflineDocumentSource {
             override fun declaredSize(): Long? = null
             override fun open() = OfflineOpenedDocument(null, object : InputStream() {

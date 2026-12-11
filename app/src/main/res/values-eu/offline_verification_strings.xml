@@ -45,4 +45,6 @@
         Balio juridikoa egiaztatzeko, erabili ziurtagiria ere egiaztatzen duen baliozkotze-zerbitzu bat.
     </string>
     <string name="offline_verification_revision_invalid">Berrikuspen honen osotasuna ez da egiaztatu.</string>
+    <string name="offline_verification_pdf_only">PDF bat egiaztatzeko, hautatu sinatutako PDFa bakarrik.</string>
+    <string name="offline_verification_pdf_remove">Kendu jatorrizkoa eta sakatu Egiaztatu. Ez da fitxategirik ezabatuko.</string>
 </resources>

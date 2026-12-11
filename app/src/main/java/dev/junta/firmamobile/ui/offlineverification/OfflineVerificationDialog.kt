@@ -79,7 +79,9 @@ internal fun OfflineVerificationDialog(
     val confirm: @Composable () -> Unit = {
         if (hasResult) {
             OfflineVerificationClose(
-                close, state.outcome != OfflineVerificationOutcome.DETACHED_CONTENT_REQUIRED, compact,
+                close,
+                state.outcome != OfflineVerificationOutcome.DETACHED_CONTENT_REQUIRED && !state.needsOriginalRemoval,
+                compact,
             )
         } else {
             Button(

@@ -38,7 +38,6 @@ import org.bouncycastle.cms.SignerInformation
 import org.bouncycastle.cms.jcajce.JcaSimpleSignerInfoVerifierBuilder
 import org.bouncycastle.tsp.TimeStampToken
 
-private const val MAX_DISPLAY_CHARACTERS = 256
 private const val MAX_PDF_MEMORY_BYTES = 16_777_216L
 private const val SUBFILTER_CADES_DETACHED = "ETSI.CAdES.detached"
 
@@ -62,11 +61,6 @@ internal data class OfflineDocumentVerification(
     // The CMS signer's own revision coverage remains unchanged.
     val verifiedTrailingTimestampCoverage: Boolean = false,
 )
-
-/** Metadata is transient UI data only; never pass it to the session journal. */
-internal fun offlineDisplayText(value: String): String = value.take(MAX_DISPLAY_CHARACTERS).filterNot {
-    it.isISOControl() || it in '\u202A'..'\u202E' || it in '\u2066'..'\u2069'
-}
 
 private data class ExtractedPdfInspection(
     val history: List<NativePdfPriorSignature>,
