@@ -124,9 +124,14 @@ class Wave27DesktopPortalOfflineE2eInstrumentedTest {
     }
 
     private fun exerciseNavigation(scenario: ActivityScenario<MainActivity>, fontScale: Float) {
-        lateinit var mobile: String
-        scenario.onActivity { mobile = WebSettings.getDefaultUserAgent(it) }
-        val desktop = BrowserUserAgentPolicy.desktop(mobile)
+        lateinit var platform: String
+        scenario.onActivity { platform = WebSettings.getDefaultUserAgent(it) }
+        // Both modes derive independently from the platform UA, never from each other.
+        val mobile = BrowserUserAgentPolicy.mobile(platform)
+        val desktop = BrowserUserAgentPolicy.desktop(platform)
+        assertTrue(mobile.contains("Chrome/"))
+        assertFalse(mobile.contains("; wv"))
+        assertFalse(mobile.contains("Version/4.0"))
         assertNotEquals(mobile, desktop)
         assertTrue(desktop.contains("X11; Linux x86_64"))
         assertFalse(desktop.contains("Mobile"))

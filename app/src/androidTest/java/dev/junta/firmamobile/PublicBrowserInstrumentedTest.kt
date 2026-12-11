@@ -191,6 +191,7 @@ val strings = checkNotNull(activityContext).resources
     }
 
     private fun render(scenario: ActivityScenario<MainActivity>, current: AtomicReference<WebView?>) {
+        rule.awaitReadyHomeBeforeReplacingContent()
         scenario.onActivity { activity ->
             val app = activity.application as JuntaFirmaApplication
             activity.setContent {

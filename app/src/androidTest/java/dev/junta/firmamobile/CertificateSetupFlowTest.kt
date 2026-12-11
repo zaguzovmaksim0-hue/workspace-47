@@ -5,6 +5,7 @@ import android.util.Base64
 import android.view.WindowManager.LayoutParams.FLAG_SECURE
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -56,9 +57,12 @@ class CertificateSetupFlowTest {
 
         TestCertificateDependencies.install(repository, session).use {
             ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-var activityContext: android.content.Context? = null
-scenario.onActivity { activityContext = it }
-val strings = checkNotNull(activityContext).resources
+                lateinit var strings: android.content.res.Resources
+                scenario.onActivity { strings = it.resources }
+                val password = strings.getString(R.string.certificate_password)
+                rule.waitUntil(timeoutMillis = 15_000) {
+                    rule.onAllNodesWithContentDescription(password).fetchSemanticsNodes().isNotEmpty()
+                }
                 rule.onNodeWithContentDescription(strings.getString(R.string.certificate_password))
                     .performScrollTo()
                     .assertIsDisplayed()
