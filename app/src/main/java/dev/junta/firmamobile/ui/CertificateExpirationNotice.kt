@@ -23,6 +23,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import dev.junta.firmamobile.R
 import dev.junta.firmamobile.certificate.CertificateSummary
+import dev.junta.firmamobile.certificate.radar.FnmtRenewalWindowStatus
 import dev.junta.firmamobile.ui.theme.JuntaInk
 import dev.junta.firmamobile.ui.theme.JuntaMutedInk
 import java.time.Instant
@@ -40,10 +41,31 @@ internal fun CertificateExpirationNotice(
     snapshot: CertificateClockSnapshot,
     modifier: Modifier = Modifier,
 ) {
-    val notice = snapshot.validity(summary).lifecycleNotice() ?: return
-    val instant = if (notice == Wave12CertLifecyclePresentation.StartsLater) summary.validFrom else summary.validUntil
+    val presentation = rememberHomeLocalePresentation()
+    val radar = remember(summary.issuerName, summary.validUntil, snapshot.now, snapshot.zone) {
+        evaluateCertificateRenewalRadar(summary, snapshot)
+    }
+    val notice = snapshot.validity(summary).lifecycleNotice()
+    if (notice == null) {
+        if (radar.assessment.status == FnmtRenewalWindowStatus.ONLINE_RENEWAL_OPEN) {
+            CertificateFnmtRadarCard(radar = radar, locale = presentation.locale, modifier = modifier)
+        }
+        return
+    }
+    CertificateExpirationNoticeBody(summary, snapshot, notice, radar, modifier)
+}
+
+@Composable
+private fun CertificateExpirationNoticeBody(
+    summary: CertificateSummary,
+    snapshot: CertificateClockSnapshot,
+    notice: Wave12CertLifecyclePresentation,
+    radar: CertificateRenewalRadarModel,
+    modifier: Modifier,
+) {
     val presentation = rememberHomeLocalePresentation()
     val locale = presentation.locale
+    val instant = if (notice == Wave12CertLifecyclePresentation.StartsLater) summary.validFrom else summary.validUntil
     val timestamp = remember(instant, snapshot.zone, locale, notice) {
         notice.displayTimestamp(instant, snapshot.zone, locale)
     }
@@ -52,12 +74,9 @@ internal fun CertificateExpirationNotice(
     val detail = notice.detailResource()
     val spokenDetail = presentation.text(detail, exactTime)
     Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .testTag("certificate-expiration-notice")
+        modifier = modifier.fillMaxWidth().testTag("certificate-expiration-notice")
             .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }
-            .firmaBodyRecess(JuntaFieldShape, depth = 3.dp)
-            .padding(horizontal = 14.dp, vertical = 12.dp),
+            .firmaBodyRecess(JuntaFieldShape, depth = 3.dp).padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.Top,
     ) {
         FirmaLed(
@@ -69,10 +88,7 @@ internal fun CertificateExpirationNotice(
             modifier = Modifier.padding(top = 6.dp),
         )
         Spacer(modifier = Modifier.width(12.dp))
-        Column(
-            modifier = Modifier.weight(1f).fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(3.dp),
-        ) {
+        Column(modifier = Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(
                 presentation.text(notice.titleResource()),
                 modifier = Modifier.fillMaxWidth().semantics { heading() },
@@ -91,6 +107,9 @@ internal fun CertificateExpirationNotice(
                 color = JuntaMutedInk,
                 style = MaterialTheme.typography.bodySmall,
             )
+            if (notice != Wave12CertLifecyclePresentation.StartsLater) {
+                CertificateRenewalRadarInlineNote(radar = radar, locale = locale)
+            }
         }
     }
 }

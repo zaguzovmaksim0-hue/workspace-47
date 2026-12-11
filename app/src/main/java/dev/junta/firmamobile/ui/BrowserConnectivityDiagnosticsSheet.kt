@@ -131,6 +131,7 @@ private fun ConnectivitySummaryBody(
     reports: List<ConnectivityPhaseReport>,
     result: ConnectivityDiagnosticResult?,
 ) {
+    val locale = rememberHomeLocalePresentation().locale
     ConnectivitySummary(result)
     target?.let { Text(it.host, modifier = Modifier.fillMaxWidth(), style = MaterialTheme.typography.titleMedium) }
     Text(
@@ -139,6 +140,7 @@ private fun ConnectivitySummaryBody(
         style = MaterialTheme.typography.bodySmall,
     )
     ConnectivityDetails(target, reports, result)
+    LocalHealthDoctorAndShareSection(target = target, locale = locale)
 }
 
 @Composable
