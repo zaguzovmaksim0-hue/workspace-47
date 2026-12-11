@@ -16,6 +16,8 @@ import android.os.SystemClock
 import android.provider.Settings
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
@@ -133,7 +135,7 @@ class Wave29ReminderPermissionOfflineE2eInstrumentedTest {
 
     private fun denyAndRecover() {
         assertDisabled()
-        dialogNode(TOGGLE).performClick()
+        triggerPermissionToggle()
         system.denyPrompt()
         waitForStatus(R.string.wave12_cert_life_reminder_blocked)
         dialogNode(TOGGLE).performScrollTo().assertIsDisplayed().assertIsOff()
@@ -173,6 +175,23 @@ class Wave29ReminderPermissionOfflineE2eInstrumentedTest {
         dialogNode(TOGGLE).performScrollTo().assertIsDisplayed().assertIsEnabled().assertIsOff()
         reminders.assertState(false)
         system.assertAppStaysForeground()
+    }
+
+    private fun triggerPermissionToggle() {
+        dialogNode(TOGGLE).performScrollTo().assertIsDisplayed().assertIsEnabled().performClick()
+        rule.waitForIdle()
+        val matcher = hasTestTag(TOGGLE) and
+            hasText(context.getString(R.string.wave12_cert_life_reminder_off)) and
+            hasAnyAncestor(isDialog())
+        val deadline = SystemClock.elapsedRealtime() + TOGGLE_TRANSITION_WAIT_MILLIS
+        while (SystemClock.elapsedRealtime() < deadline) {
+            if (!system.isAppActive()) return
+            val node = rule.onAllNodes(matcher).fetchSemanticsNodes().singleOrNull() ?: return
+            if (node.config.getOrNull(SemanticsProperties.Disabled) != null) return
+            SystemClock.sleep(POLL_MILLIS)
+        }
+        dialogNode(TOGGLE).performScrollTo().assertIsDisplayed().assertIsEnabled().performClick()
+        rule.waitForIdle()
     }
 
     private fun waitForStatus(resource: Int) {
@@ -402,6 +421,8 @@ private class Wave29NotificationSystem(
         }
     }
 
+    fun isAppActive(): Boolean = automation.rootInActiveWindow?.packageName?.toString() == packageName
+
     fun denyPrompt() {
         tapWhenReady("permission controller deny button") { root ->
             val owner = root.packageName?.toString().orEmpty()
@@ -547,7 +568,9 @@ private class Wave29NotificationSystem(
             if (ready()) return
             SystemClock.sleep(POLL_MILLIS)
         } while (SystemClock.elapsedRealtime() < deadline)
-        error("Timed out: $description (${accessibilitySnapshot(automation)})")
+        val permInfo = runCatching { permission.snapshot().toString() }
+            .getOrElse { "perm_error=${it.javaClass.simpleName}: ${it.message}" }
+        error("Timed out: $description (${accessibilitySnapshot(automation)}, perm=$permInfo)")
     }
 
     private fun AccessibilityNodeInfo.isReadyToTap() = isVisibleToUser && isEnabled && isClickable
@@ -666,6 +689,7 @@ private const val FONT_SCALE_RETRY_MILLIS = 5_000L
 private const val MAX_DIAGNOSTIC_NODES = 12
 private const val MAX_DIAGNOSTIC_TEXT = 40
 private const val QUIET_MILLIS = 800L
+private const val TOGGLE_TRANSITION_WAIT_MILLIS = 2_000L
 private const val POLL_MILLIS = 100L
 private const val TOGGLE = "certificate-reminder-toggle"
 private const val CLOSE = "certificate-reminder-close"

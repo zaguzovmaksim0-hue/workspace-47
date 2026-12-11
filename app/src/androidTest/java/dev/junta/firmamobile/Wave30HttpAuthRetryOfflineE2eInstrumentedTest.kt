@@ -210,36 +210,63 @@ class Wave30HttpAuthRetryOfflineE2eInstrumentedTest {
         // The last credential field may still own the IME at 200% font scale.
         // Dismiss only the keyboard, then exercise the actual native button.
         field(PASSWORD).perform(closeSoftKeyboard())
-        waitUntil("IME hidden and dialog action visible") {
+        var diagnostic = "uninspected"
+        waitUntil({ "IME hidden and dialog action visible ($diagnostic)" }) {
             var ready = false
-            scenario.onActivity { ready = isDialogActionReady(it, label) }
+            scenario.onActivity { activity ->
+                val state = inspectDialogAction(activity, label)
+                diagnostic = state.diagnostic
+                ready = state.ready
+            }
             ready
         }
         onView(withText(label)).inRoot(isDialog()).perform(click())
     }
 
-    private fun isDialogActionReady(activity: ComponentActivity, label: String): Boolean {
+    private fun inspectDialogAction(activity: ComponentActivity, label: String): DialogActionState {
         val dialog = WindowInspector.getGlobalWindowViews().singleOrNull {
             it !== activity.window.decorView && it.isShown && it.hasWindowFocus()
-        } ?: return false
-        val imeVisible = dialog.rootWindowInsets?.isVisible(WindowInsets.Type.ime())
-        if (imeVisible != false) {
-            if (imeVisible == true) {
-                dialog.findFocus()?.clearFocus()
-                dialog.windowInsetsController?.hide(WindowInsets.Type.ime())
-                activity.getSystemService(InputMethodManager::class.java)
-                    ?.hideSoftInputFromWindow(dialog.windowToken, 0)
-            }
-            return false
         }
+        val imeVisible = dialog?.rootWindowInsets?.isVisible(WindowInsets.Type.ime())
+        return when {
+            dialog == null -> DialogActionState(false, "no focused dialog window")
+            imeVisible != false -> {
+                if (imeVisible == true) hideDialogIme(activity, dialog)
+                DialogActionState(false, "imeVisible=$imeVisible")
+            }
+            else -> inspectDialogButton(dialog, label)
+        }
+    }
+
+    private fun hideDialogIme(activity: ComponentActivity, dialog: View) {
+        dialog.windowInsetsController?.hide(WindowInsets.Type.ime())
+        val token = dialog.findFocus()?.windowToken ?: dialog.windowToken
+        activity.getSystemService(InputMethodManager::class.java)?.hideSoftInputFromWindow(token, 0)
+    }
+
+    private fun inspectDialogButton(dialog: View, label: String): DialogActionState {
         val matches = ArrayList<View>()
         dialog.findViewsWithText(matches, label, View.FIND_VIEWS_WITH_TEXT)
-        val button = matches.singleOrNull { it is Button && it.text?.toString() == label } ?: return false
+        val button = matches.singleOrNull { it is Button && it.text?.toString() == label }
+            ?: return DialogActionState(false, "button='$label' matches=${matches.size}")
         val area = button.width.toLong() * button.height.toLong()
         val visible = Rect()
-        return button.isShown && area > 0L && button.getGlobalVisibleRect(visible) &&
-            visible.width().toLong() * visible.height().toLong() * 10L >= area * 9L
+        val hasVisibleRect = button.isShown && area > 0L && button.getGlobalVisibleRect(visible)
+        val visibleArea = if (hasVisibleRect) visible.width().toLong() * visible.height().toLong() else 0L
+        return if (hasVisibleRect && visibleArea * 10L >= area * 9L) {
+            DialogActionState(true, "ready")
+        } else {
+            val scrolled = button.requestRectangleOnScreen(Rect(0, 0, button.width, button.height), true)
+            val parent = button.parent as? View
+            DialogActionState(
+                false,
+                "shown=${button.isShown} size=${button.width}x${button.height} visible=$visible " +
+                    "scrolled=$scrolled parent=${parent?.javaClass?.simpleName}:${parent?.width}x${parent?.height}",
+            )
+        }
     }
+
+    private data class DialogActionState(val ready: Boolean, val diagnostic: String)
 
     private fun assertNoPrompt() {
         // Called only after the underlying WebView has regained window focus.
@@ -259,14 +286,18 @@ class Wave30HttpAuthRetryOfflineE2eInstrumentedTest {
         }
     }
 
-    private fun waitUntil(description: String, condition: () -> Boolean) {
+    private fun waitUntil(description: String, condition: () -> Boolean) =
+        waitUntil({ description }, condition)
+
+    private fun waitUntil(description: () -> String, condition: () -> Boolean) {
         val deadline = SystemClock.uptimeMillis() + TIMEOUT
         while (SystemClock.uptimeMillis() < deadline) {
             instrumentation.waitForIdleSync()
             if (condition()) return
             SystemClock.sleep(25)
         }
-        assertTrue(description, condition())
+        val passed = condition()
+        assertTrue(description(), passed)
     }
 
     private fun shell(command: String): String =
