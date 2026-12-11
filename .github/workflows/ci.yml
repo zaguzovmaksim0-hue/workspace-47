@@ -112,9 +112,9 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p app/build/reports/runtime-licenses
-          ./gradlew verifyResolvedCoreVersion verifyPortableAapt2Configuration :app:verifyRuntimeDependencyLocks --no-daemon
+          bash scripts/ci/gradle-with-retry.sh verifyResolvedCoreVersion verifyPortableAapt2Configuration :app:verifyRuntimeDependencyLocks --no-daemon
           for variant in optimized release; do
-            ./gradlew :app:dependencies --configuration "${variant}RuntimeClasspath" --no-daemon > "app/build/reports/runtime-licenses/${variant}-graph.txt"
+            bash scripts/ci/gradle-with-retry.sh :app:dependencies --configuration "${variant}RuntimeClasspath" --no-daemon > "app/build/reports/runtime-licenses/${variant}-graph.txt"
             python3 tools/collect_runtime_license_evidence.py \
               --cache "${GRADLE_USER_HOME:-$HOME/.gradle}/caches/modules-2/files-2.1" \
               --configuration "${variant}RuntimeClasspath" \
@@ -141,8 +141,8 @@ jobs:
           export JFM_RELEASE_KEY_ALIAS=ci-only
           trap 'rm -f "$JFM_RELEASE_STORE_FILE"' EXIT
           keytool -genkeypair -keystore "$JFM_RELEASE_STORE_FILE" -storetype PKCS12 -alias "$JFM_RELEASE_KEY_ALIAS" -keyalg RSA -keysize 3072 -validity 2 -dname "CN=CI ONLY NOT FOR DISTRIBUTION" -storepass:env JFM_RELEASE_STORE_PASSWORD -keypass:env JFM_RELEASE_KEY_PASSWORD -noprompt
-          ./gradlew testReleaseUnitTest --no-daemon
-          ./gradlew lintRelease assembleRelease --no-daemon
+          bash scripts/ci/gradle-with-retry.sh testReleaseUnitTest --no-daemon
+          bash scripts/ci/gradle-with-retry.sh lintRelease assembleRelease --no-daemon
           python3 tools/verify_legal_bundle.py --apk app/build/outputs/apk/release/app-release.apk
           printf '%s\n' "$VERIFY_REF" > app/build/outputs/apk/release/SOURCE_COMMIT.txt
           printf '%s\n' 'CI-ONLY SIGNATURE. MUST BE VERIFIED AND RE-SIGNED PRIVATELY BEFORE DISTRIBUTION.' > app/build/outputs/apk/release/DO_NOT_DISTRIBUTE.txt
@@ -215,7 +215,7 @@ jobs:
           mkdir -p "$dir"
           printf 'org.gradle.jvmargs=-Xmx4g -Dfile.encoding=UTF-8\n' >> "$dir/gradle.properties"
       - name: Run debug metadata, unit tests, lint, and APK build
-        run: ./gradlew verifyResolvedCoreVersion verifyPortableAapt2Configuration testDebugUnitTest lintDebug assembleDebug --no-daemon
+        run: bash scripts/ci/gradle-with-retry.sh verifyResolvedCoreVersion verifyPortableAapt2Configuration testDebugUnitTest lintDebug assembleDebug --no-daemon
       - name: Verify Android debug artifacts
         run: scripts/ci/verify-android-artifacts.sh --variant debug
       - name: Retain Android debug unit and lint reports
@@ -279,7 +279,7 @@ jobs:
           mkdir -p "$dir"
           printf 'org.gradle.jvmargs=-Xmx4g -Dfile.encoding=UTF-8\n' >> "$dir/gradle.properties"
       - name: Run QA metadata, unit tests, lint, and APK builds
-        run: ./gradlew verifyResolvedCoreVersion verifyPortableAapt2Configuration testQaUnitTest lintQa assembleQa assembleQaAndroidTest --no-daemon
+        run: bash scripts/ci/gradle-with-retry.sh verifyResolvedCoreVersion verifyPortableAapt2Configuration testQaUnitTest lintQa assembleQa assembleQaAndroidTest --no-daemon
       - name: Verify Android artifacts
         run: scripts/ci/verify-android-artifacts.sh --variant qa
       - name: Record QA artifact provenance
@@ -359,7 +359,7 @@ jobs:
           mkdir -p "$dir"
           printf 'org.gradle.jvmargs=-Xmx4g -Dfile.encoding=UTF-8\n' >> "$dir/gradle.properties"
       - name: Run optimized metadata, unit tests, lint, and APK build
-        run: ./gradlew verifyResolvedCoreVersion verifyPortableAapt2Configuration testOptimizedUnitTest lintOptimized assembleOptimized --no-daemon
+        run: bash scripts/ci/gradle-with-retry.sh verifyResolvedCoreVersion verifyPortableAapt2Configuration testOptimizedUnitTest lintOptimized assembleOptimized --no-daemon
       - name: Verify Android optimized artifacts
         run: scripts/ci/verify-android-artifacts.sh --variant optimized
       - name: Retain optimized candidate
@@ -407,8 +407,9 @@ jobs:
     name: Android instrumentation shard ${{ matrix.shard }}
     strategy:
       fail-fast: false
+      max-parallel: 12
       matrix:
-        shard: [0, 1, 2, 3, 4, 5]
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
     env:
       W47_INSTRUMENTATION_SHARD: ${{ matrix.shard }}
     # Nightly synthetic checks or explicit manual opt-in; PRs/pushes stay non-E2E.
@@ -453,7 +454,7 @@ jobs:
       # Compile while the emulator is absent. This avoids competing compiler
       # and emulator memory on a cold runner; the harness still installs/tests.
       - name: Build QA APKs before starting emulator
-        run: ./gradlew assembleQa assembleQaAndroidTest --no-daemon --console=plain
+        run: bash scripts/ci/gradle-with-retry.sh assembleQa assembleQaAndroidTest --no-daemon --console=plain
       - name: Run QA instrumentation on Android 16 emulator
         uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
@@ -576,7 +577,7 @@ jobs:
           export JFM_RELEASE_KEY_ALIAS=ci-only
           trap 'rm -f "$JFM_RELEASE_STORE_FILE"' EXIT
           keytool -genkeypair -keystore "$JFM_RELEASE_STORE_FILE" -storetype PKCS12 -alias "$JFM_RELEASE_KEY_ALIAS" -keyalg RSA -keysize 3072 -validity 2 -dname "CN=CI ONLY NOT FOR DISTRIBUTION" -storepass:env JFM_RELEASE_STORE_PASSWORD -keypass:env JFM_RELEASE_KEY_PASSWORD -noprompt
-          ./gradlew assembleRelease --no-daemon
+          bash scripts/ci/gradle-with-retry.sh assembleRelease --no-daemon
       - name: Run release R8 startup smoke on Android 16 emulator
         uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:

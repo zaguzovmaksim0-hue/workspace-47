@@ -47,8 +47,8 @@ class DailyCiGateTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.gate([self.push, self.full], lambda r, candidate=jobs: candidate)
 
-    def test_all_six_shards_are_required_individually(self):
-        shards = {f"Android instrumentation shard {index}" for index in range(6)}
+    def test_all_twelve_shards_are_required_individually(self):
+        shards = {f"Android instrumentation shard {index}" for index in range(12)}
         self.assertEqual(shards | AGGREGATE_JOBS, FULL_JOBS)
         self.assertEqual(2, self.gate([self.push, self.full]))
         for name in sorted(shards):
@@ -60,10 +60,11 @@ class DailyCiGateTest(unittest.TestCase):
                     self.gate([self.push, self.full], lambda r: [
                         dict(j, conclusion=conclusion) if j["name"] == name else j
                         for j in self.jobs])
-        old_matrix = [j for j in self.jobs if j["name"] in AGGREGATE_JOBS
-                      or j["name"] in {f"Android instrumentation shard {i}" for i in range(3)}]
-        with self.assertRaises(ValueError):
-            self.gate([self.push, self.full], lambda r: old_matrix)
+        for old_count in (3, 6):
+            old_matrix = [j for j in self.jobs if j["name"] in AGGREGATE_JOBS
+                          or j["name"] in {f"Android instrumentation shard {i}" for i in range(old_count)}]
+            with self.subTest(old_count=old_count), self.assertRaises(ValueError):
+                self.gate([self.push, self.full], lambda r, candidate=old_matrix: candidate)
 
     def test_freshness_sha_branch_and_push_security(self):
         for overrides in ({"head_sha": "other"}, {"head_branch": "fork"},

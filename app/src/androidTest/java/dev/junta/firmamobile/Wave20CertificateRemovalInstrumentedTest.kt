@@ -217,8 +217,10 @@ class Wave20CertificateRemovalInstrumentedTest {
             }
             val confirmButton = rule.onNodeWithTag(CONFIRM).assertIsEnabled()
             val cancelButton = rule.onNodeWithTag(CANCEL).assertIsEnabled()
+            awaitStableDialogGeometry(scenario)
             assertStackedActions(delete, cancel)
             assertScrollableWarning(name, warning)
+            awaitStableDialogGeometry(scenario)
             assertStackedActions(delete, cancel)
             rule.runOnIdle { assertEquals(0, confirmed) }
 
@@ -279,7 +281,7 @@ class Wave20CertificateRemovalInstrumentedTest {
         }
     }
 
-    private fun tapOutsideDialog(scenario: ActivityScenario<ComponentActivity>) {
+    private fun awaitStableDialogGeometry(scenario: ActivityScenario<ComponentActivity>): Pair<Rect, Rect> {
         rule.waitForIdle()
         var settled: Pair<Rect, Rect>? = null
         rule.waitUntil(timeoutMillis = TIMEOUT) {
@@ -290,7 +292,11 @@ class Wave20CertificateRemovalInstrumentedTest {
             settled = snapshot
             stable
         }
-        val (dialog, safe) = checkNotNull(settled)
+        return checkNotNull(settled)
+    }
+
+    private fun tapOutsideDialog(scenario: ActivityScenario<ComponentActivity>) {
+        val (dialog, safe) = awaitStableDialogGeometry(scenario)
         val margins = listOf(
             Rect(safe.left, safe.top, safe.right, minOf(safe.bottom, dialog.top)),
             Rect(safe.left, maxOf(safe.top, dialog.bottom), safe.right, safe.bottom),
@@ -348,7 +354,7 @@ class Wave20CertificateRemovalInstrumentedTest {
         assertEquals(upper.right, lower.right)
         assertTrue(upper.width >= 200.dp)
         assertTrue(upper.height >= 48.dp && lower.height >= 48.dp)
-        assertTrue(upper.bottom <= lower.top)
+        assertTrue("Expected confirm ($upper) above cancel ($lower)", upper.bottom <= lower.top)
         for ((label, button) in listOf(delete to confirm, cancel to dismiss)) {
             val text = rule.onNodeWithText(label, useUnmergedTree = true).assertIsDisplayed()
             assertFullBounds(text)

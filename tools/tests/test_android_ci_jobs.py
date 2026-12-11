@@ -86,8 +86,8 @@ class AndroidCiJobsTest(unittest.TestCase):
             "verifyRuntimeDependencyLocks",
             "tools/collect_runtime_license_evidence.py",
             "scripts/ci/verify-release-fail-closed.sh",
-            "./gradlew testReleaseUnitTest --no-daemon",
-            "./gradlew lintRelease assembleRelease --no-daemon",
+            "bash scripts/ci/gradle-with-retry.sh testReleaseUnitTest --no-daemon",
+            "bash scripts/ci/gradle-with-retry.sh lintRelease assembleRelease --no-daemon",
             "tools/verify_legal_bundle.py --apk app/build/outputs/apk/release/app-release.apk",
         ):
             self.assertIn(command, release)
@@ -98,10 +98,10 @@ class AndroidCiJobsTest(unittest.TestCase):
         ]
         self.assertEqual(1, len(signer_steps))
         signer_lines = signer_steps[0].splitlines()
-        test_index = signer_lines.index("./gradlew testReleaseUnitTest --no-daemon")
+        test_index = signer_lines.index("bash scripts/ci/gradle-with-retry.sh testReleaseUnitTest --no-daemon")
         self.assertEqual("set -euo pipefail", signer_lines[0])
         self.assertEqual(
-            "./gradlew lintRelease assembleRelease --no-daemon",
+            "bash scripts/ci/gradle-with-retry.sh lintRelease assembleRelease --no-daemon",
             signer_lines[test_index + 1],
         )
         self.assertTrue(any("keytool -genkeypair" in line for line in signer_lines[:test_index]))

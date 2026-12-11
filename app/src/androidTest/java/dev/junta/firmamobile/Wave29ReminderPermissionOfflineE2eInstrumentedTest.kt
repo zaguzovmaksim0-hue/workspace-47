@@ -436,35 +436,68 @@ private class Wave29NotificationSystem(
         automation.windows.any { it.root?.packageName?.toString().orEmpty().endsWith(".permissioncontroller") }
 
     fun denyPrompt() {
-        tapWhenReady("permission controller deny button") { root ->
-            val owner = root.packageName?.toString().orEmpty()
-            if (owner.endsWith(".permissioncontroller")) {
-                // The Google controller uses the AOSP resource namespace, not its runtime package.
-                val packages = listOf("com.android.permissioncontroller", owner).distinct()
-                val ordinary = findClickableById(root, packages, "permission_deny_button")
-                val byId = ordinary.ifEmpty {
-                    findClickableById(root, packages, "permission_deny_and_dont_ask_again_button")
-                }
-                val candidates = byId.ifEmpty { findDenyButtonsByText(root) }
-                val candidate = candidates.singleOrNull()
-                when {
-                    candidate?.isReadyToTap() == true -> candidate
-                    candidate != null -> {
-                        scrollNodeIntoView(candidate)
-                        null
-                    }
-                    candidates.isEmpty() -> {
-                        findScrollable(root)?.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
-                        null
-                    }
-                    else -> null
-                }
-            } else null
-        }
+        var attempted = false
+        var lastAttemptAt = Long.MIN_VALUE
+        var useTapFallback = false
         waitFor("permission denial and app foreground") {
-            !permission.granted() && automation.rootInActiveWindow?.packageName?.toString() == packageName
+            if (
+                attempted &&
+                !permission.granted() &&
+                isAppActive() &&
+                !hasPermissionControllerWindow() &&
+                "USER_SET" in permission.snapshot().flags
+            ) {
+                return@waitFor true
+            }
+            val now = SystemClock.elapsedRealtime()
+            if (lastAttemptAt == Long.MIN_VALUE || now - lastAttemptAt >= DENY_RETRY_MILLIS) {
+                val target = readyNode(::findDenyButton)
+                if (target != null) {
+                    val clicked = !useTapFallback && target.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+                    var acted = clicked
+                    if (!clicked) {
+                        val bounds = Rect()
+                        target.getBoundsInScreen(bounds)
+                        if (!bounds.isEmpty) {
+                            permission.shell("input tap ${bounds.centerX()} ${bounds.centerY()}")
+                            acted = true
+                        }
+                    }
+                    if (acted) {
+                        attempted = true
+                        useTapFallback = !useTapFallback
+                        lastAttemptAt = now
+                    }
+                }
+            }
+            false
         }
         assertTrue("The actual deny action must set USER_SET", "USER_SET" in permission.snapshot().flags)
+    }
+
+    private fun findDenyButton(root: AccessibilityNodeInfo): AccessibilityNodeInfo? {
+        val owner = root.packageName?.toString().orEmpty()
+        if (!owner.endsWith(".permissioncontroller")) return null
+        // The Google controller uses the AOSP resource namespace, not its runtime package.
+        val packages = listOf("com.android.permissioncontroller", owner).distinct()
+        val ordinary = findClickableById(root, packages, "permission_deny_button")
+        val byId = ordinary.ifEmpty {
+            findClickableById(root, packages, "permission_deny_and_dont_ask_again_button")
+        }
+        val candidates = byId.ifEmpty { findDenyButtonsByText(root) }
+        val candidate = candidates.singleOrNull()
+        return when {
+            candidate?.isReadyToTap() == true -> candidate
+            candidate != null -> {
+                scrollNodeIntoView(candidate)
+                null
+            }
+            candidates.isEmpty() -> {
+                findScrollable(root)?.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
+                null
+            }
+            else -> null
+        }
     }
 
     private fun findClickableById(
@@ -702,6 +735,7 @@ private const val MAX_DIAGNOSTIC_NODES = 12
 private const val MAX_DIAGNOSTIC_TEXT = 40
 private const val QUIET_MILLIS = 800L
 private const val TOGGLE_TRANSITION_WAIT_MILLIS = 2_000L
+private const val DENY_RETRY_MILLIS = 1_000L
 private const val POLL_MILLIS = 100L
 private const val TOGGLE = "certificate-reminder-toggle"
 private const val CLOSE = "certificate-reminder-close"

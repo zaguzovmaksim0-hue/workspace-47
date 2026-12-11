@@ -7,8 +7,8 @@ set -euo pipefail
   exit 64
 }
 # Reject invalid shard configuration before any emulator access.
-if [[ -n "${W47_INSTRUMENTATION_SHARD:-}" && ! "$W47_INSTRUMENTATION_SHARD" =~ ^[0-5]$ ]]; then
-  echo "Invalid W47_INSTRUMENTATION_SHARD: expected 0 through 5." >&2
+if [[ -n "${W47_INSTRUMENTATION_SHARD:-}" && ! "$W47_INSTRUMENTATION_SHARD" =~ ^([0-9]|1[01])$ ]]; then
+  echo "Invalid W47_INSTRUMENTATION_SHARD: expected 0 through 11." >&2
   exit 64
 fi
 [[ "$(adb -e shell getprop ro.kernel.qemu | tr -d '\r')" == "1" ]] || {
@@ -102,7 +102,7 @@ launcher_monitor_pid=$!
 # manual real-credential class is excluded. No failing test class or method is filtered.
 shard_args=()
 if [[ -n "${W47_INSTRUMENTATION_SHARD:-}" ]]; then
-  shard_args+=("-Pandroid.testInstrumentationRunnerArguments.numShards=6"
+  shard_args+=("-Pandroid.testInstrumentationRunnerArguments.numShards=12"
     "-Pandroid.testInstrumentationRunnerArguments.shardIndex=$W47_INSTRUMENTATION_SHARD")
 fi
 printf 'instrumentation_scope=full\n' >> "$state_dir/source.txt"

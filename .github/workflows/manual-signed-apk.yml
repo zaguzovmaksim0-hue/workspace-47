@@ -45,7 +45,7 @@ jobs:
           set -o pipefail
           sdkmanager "platforms;android-37.0" "build-tools;36.0.0"
       - name: Build verified optimized APK without distribution secrets
-        run: ./gradlew verifyResolvedCoreVersion verifyPortableAapt2Configuration :app:verifyRuntimeDependencyLocks assembleOptimized --no-daemon
+        run: bash scripts/ci/gradle-with-retry.sh verifyResolvedCoreVersion verifyPortableAapt2Configuration :app:verifyRuntimeDependencyLocks assembleOptimized --no-daemon
       - name: Sign with persistent signing key
         env:
           JFM_DAILY_KEYSTORE_BASE64: ${{ secrets.JFM_DAILY_KEYSTORE_BASE64 }}
