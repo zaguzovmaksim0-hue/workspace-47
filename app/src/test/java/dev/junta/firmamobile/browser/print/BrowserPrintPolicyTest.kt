@@ -65,7 +65,7 @@ class BrowserPrintPolicyTest {
     }
 
     @Test
-    fun rejectsEmptyMalformedAndUntrustedLocalUrls() {
+    fun rejectsEmptyMalformedAndDisallowedHostSyntaxUrls() {
         assertEquals(
             PrintEligibility.Rejected(PrintRejectionReason.EMPTY_URL),
             BrowserPrintPolicy.evaluateUrl(null),
@@ -83,82 +83,125 @@ class BrowserPrintPolicyTest {
             BrowserPrintPolicy.evaluateUrl("https://sede.aeat.es/\u0000bad"),
         )
         assertEquals(
-            PrintEligibility.Rejected(PrintRejectionReason.UNTRUSTED_HOST),
+            PrintEligibility.Rejected(PrintRejectionReason.DISALLOWED_HOST_SYNTAX),
             BrowserPrintPolicy.evaluateUrl("https://localhost/admin"),
         )
         assertEquals(
-            PrintEligibility.Rejected(PrintRejectionReason.UNTRUSTED_HOST),
+            PrintEligibility.Rejected(PrintRejectionReason.DISALLOWED_HOST_SYNTAX),
             BrowserPrintPolicy.evaluateUrl("https://127.0.0.1/receipt"),
         )
     }
 
     @Test
-    fun sanitizesSpanishAccentedTitlesToAsciiSafeJobNames() {
-        val fullDiacritics = BrowserPrintPolicy.buildJobName(
+    fun blocksUncommittedNavigationAndTlsErrors() {
+        val uncommitted = PrintPageSnapshot(
             url = "https://sede.aeat.es/justificante",
-            pageTitle = "Resolución: España, Pingüino & Barça (Año 2026)",
-            date = fixedDate,
+            isMainFrameCommitted = false,
+            hasTlsError = false,
+            navigationGeneration = 12L,
         )
         assertEquals(
-            "2026-12-11_sede.aeat.es_Resolucion_Espana_Pinguino_Barca_Ano_2026.pdf",
-            fullDiacritics,
+            PrintEligibility.Rejected(PrintRejectionReason.UNCOMMITTED_NAVIGATION),
+            BrowserPrintPolicy.evaluatePage(uncommitted, externalPrintServiceConsentGranted = true),
         )
-        assertTrue(fullDiacritics.all { it.code < 128 })
+        assertFalse(BrowserPrintPolicy.isPrintablePage(uncommitted, externalPrintServiceConsentGranted = true))
 
-        val boundedAccented = BrowserPrintPolicy.buildJobName(
+        val negativeGeneration = PrintPageSnapshot(
             url = "https://sede.aeat.es/justificante",
-            pageTitle = "Justificante de presentación — Resolución (España, Año 2026 / Pingüino & Barça)",
-            date = fixedDate,
+            isMainFrameCommitted = true,
+            navigationGeneration = -1L,
         )
         assertEquals(
-            "2026-12-11_sede.aeat.es_Justificante_de_presentacion_Resolucion_Espana_Ano_2026.pdf",
-            boundedAccented,
+            PrintEligibility.Rejected(PrintRejectionReason.UNCOMMITTED_NAVIGATION),
+            BrowserPrintPolicy.evaluatePage(negativeGeneration, externalPrintServiceConsentGranted = true),
         )
-        assertTrue(boundedAccented.all { it.code < 128 })
+
+        val tlsError = PrintPageSnapshot(
+            url = "https://sede.aeat.es/justificante",
+            isMainFrameCommitted = true,
+            hasTlsError = true,
+            navigationGeneration = 12L,
+        )
+        assertEquals(
+            PrintEligibility.Rejected(PrintRejectionReason.TLS_ERROR),
+            BrowserPrintPolicy.evaluatePage(tlsError, externalPrintServiceConsentGranted = true),
+        )
+
+        val validCommitted = PrintPageSnapshot(
+            url = "https://sede.aeat.es/justificante",
+            isMainFrameCommitted = true,
+            hasTlsError = false,
+            hasBrowserError = false,
+            navigationGeneration = 42L,
+        )
+        val allowed = BrowserPrintPolicy.evaluatePage(validCommitted, externalPrintServiceConsentGranted = true)
+        assertTrue(allowed is PrintEligibility.Allowed)
+        assertEquals(42L, (allowed as PrintEligibility.Allowed).navigationGeneration)
     }
 
     @Test
-    fun stripsPathTraversalControlsAndReservedDeviceNames() {
-        val traversal = BrowserPrintPolicy.buildJobName(
-            url = "https://sede.aeat.es",
-            pageTitle = "../../etc/passwd\\..\\..\\secret\u0000\r\n",
-            date = fixedDate,
+    fun gatesExportOnExternalPrintServiceConsent() {
+        val snapshot = PrintPageSnapshot(
+            url = "https://sede.aeat.es/justificante",
+            isMainFrameCommitted = true,
+            hasTlsError = false,
+            navigationGeneration = 7L,
         )
-        assertEquals("2026-12-11_sede.aeat.es_etc_passwd_secret.pdf", traversal)
-        assertFalse(traversal.contains(".."))
-        assertFalse(traversal.contains("/"))
-        assertFalse(traversal.contains("\\"))
 
-        val onlyTraversal = BrowserPrintPolicy.buildJobName(
-            url = "https://sede.aeat.es",
-            pageTitle = "../../../...\\\\",
-            date = fixedDate,
+        assertEquals(
+            PrintEligibility.Rejected(PrintRejectionReason.EXTERNAL_PRINT_CONSENT_REQUIRED),
+            BrowserPrintPolicy.evaluatePage(snapshot),
         )
-        assertEquals("2026-12-11_sede.aeat.es_justificante.pdf", onlyTraversal)
-
-        val reserved = BrowserPrintPolicy.buildJobName(
-            url = "https://sede.aeat.es",
-            pageTitle = "CON",
-            date = fixedDate,
+        assertFalse(BrowserPrintPolicy.isPrintablePage(snapshot))
+        assertEquals(
+            PrintEligibility.Rejected(PrintRejectionReason.EXTERNAL_PRINT_CONSENT_REQUIRED),
+            BrowserPrintPolicy.evaluateUrl(
+                rawUrl = "https://sede.aeat.es/justificante",
+                externalPrintServiceConsentGranted = false,
+            ),
         )
-        assertEquals("2026-12-11_sede.aeat.es_justificante.pdf", reserved)
-
-        val nonAsciiFallback = BrowserPrintPolicy.buildJobName(
-            url = "https://sede.aeat.es",
-            pageTitle = "🎉📄 日本語",
-            date = fixedDate,
-        )
-        assertEquals("2026-12-11_sede.aeat.es_justificante.pdf", nonAsciiFallback)
+        assertTrue(BrowserPrintPolicy.isPrintablePage(snapshot, externalPrintServiceConsentGranted = true))
+        assertFalse(BrowserPdfExportOptions().externalPrintServiceConsentGranted)
     }
 
     @Test
-    fun enforcesStrictLengthBoundsForVeryLongHostsAndTitles() {
+    fun buildsPrivacySafeGenericJobNameIgnoringPageTitlePii() {
+        val jobName = BrowserPrintPolicy.buildJobName(
+            url = "https://sede.aeat.es/wlpl/REGI-JDIT/justificante",
+            pageTitle = "Justificante IRPF - María García López - DNI 12345678Z - Expediente 2026/998877",
+            date = fixedDate,
+        )
+        assertEquals("FirmaMobile_sede.aeat.es_2026-12-11.pdf", jobName)
+        assertFalse(jobName.contains("Maria", ignoreCase = true))
+        assertFalse(jobName.contains("Garcia", ignoreCase = true))
+        assertFalse(jobName.contains("12345678Z"))
+        assertFalse(jobName.contains("998877"))
+        assertTrue(jobName.all { it.code < 128 })
+
+        val nieAndTraversal = BrowserPrintPolicy.buildJobName(
+            url = "https://sede.seg-social.gob.es/recibo",
+            pageTitle = "../../NIE X1234567L Juan Pérez\u0000\r\n",
+            date = fixedDate,
+        )
+        assertEquals("FirmaMobile_sede.seg-social.gob.es_2026-12-11.pdf", nieAndTraversal)
+        assertFalse(nieAndTraversal.contains("X1234567L"))
+        assertFalse(nieAndTraversal.contains(".."))
+
+        val missingUrl = BrowserPrintPolicy.buildJobName(
+            url = "about:blank",
+            pageTitle = "Certificado DNI 00000000T",
+            date = fixedDate,
+        )
+        assertEquals("FirmaMobile_Document_2026-12-11.pdf", missingUrl)
+    }
+
+    @Test
+    fun enforcesStrictLengthBoundsAndAsciiSafetyForLongHosts() {
         val longSubdomain = "a".repeat(50) + "." + "b".repeat(50) + ".gob.es"
-        val longTitle = "Justificante_de_presentación_telemática_".repeat(40)
 
         val jobName = BrowserPrintPolicy.buildJobName(
             url = "https://$longSubdomain/documento",
-            pageTitle = longTitle,
+            pageTitle = "DNI 12345678Z",
             date = fixedDate,
         )
 
@@ -166,21 +209,17 @@ class BrowserPrintPolicyTest {
             "Job name length ${jobName.length} exceeded ${BrowserPrintPolicy.MAX_JOB_NAME_LENGTH}: $jobName",
             jobName.length <= BrowserPrintPolicy.MAX_JOB_NAME_LENGTH,
         )
-        assertTrue(jobName.startsWith("2026-12-11_"))
-        assertTrue(jobName.endsWith(".pdf"))
-        assertFalse(jobName.endsWith("_.pdf"))
-        assertFalse(jobName.endsWith("-.pdf"))
+        assertTrue(jobName.startsWith("FirmaMobile_"))
+        assertTrue(jobName.endsWith("_2026-12-11.pdf"))
+        assertFalse(jobName.contains("12345678Z"))
         assertTrue(jobName.all { it.code < 128 })
-    }
 
-    @Test
-    fun fallsBackGracefullyWhenUrlOrTitleIsMissing() {
-        val jobName = BrowserPrintPolicy.buildJobName(
-            url = "about:blank",
-            pageTitle = null,
+        val reservedHost = BrowserPrintPolicy.buildJobName(
+            url = "https://con.es/doc",
+            pageTitle = "Secret Title",
             date = fixedDate,
         )
-        assertEquals("2026-12-11_pagina_justificante.pdf", jobName)
+        assertEquals("FirmaMobile_Document_2026-12-11.pdf", reservedHost)
     }
 
     @Test
