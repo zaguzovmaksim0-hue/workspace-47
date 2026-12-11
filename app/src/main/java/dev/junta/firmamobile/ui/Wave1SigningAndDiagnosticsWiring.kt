@@ -87,12 +87,9 @@ internal fun LocalPdfStampPlacementAction(
     onConfirmed: (PdfStampPlacementState, PdfStampRect) -> Unit,
 ) {
     val previewSource = state.previewSource ?: return
-    val context = LocalContext.current
     val lang = DiagnosticLocale.fromLocale(rememberHomeLocalePresentation().locale)
     var sheetOpen by remember(state.token) { mutableStateOf(false) }
     var confirmedRect by remember(state.token) { mutableStateOf<PdfStampRect?>(null) }
-    var pageBitmap by remember(state.token) { mutableStateOf<Bitmap?>(null) }
-    var pageLoading by remember(state.token) { mutableStateOf(true) }
     var placement by remember(state.token) {
         val dateText = STAMP_DATE_FORMATTER.withZone(ZoneOffset.UTC).format(Instant.now())
         val info = PdfStampPreviewInfo(state.certificateOwner, state.name, dateText)
@@ -116,6 +113,30 @@ internal fun LocalPdfStampPlacementAction(
         )
     }
     if (!sheetOpen) return
+    LocalPdfStampSheetHost(
+        token = state.token.toString(),
+        previewSource = previewSource,
+        placement = placement,
+        callbacks = PdfStampSheetCallbacks(
+            onStateChange = { placement = it },
+            onConfirm = { next, rect ->
+                placement = next; confirmedRect = rect; onConfirmed(next, rect); sheetOpen = false
+            },
+            onCancel = { sheetOpen = false },
+        ),
+    )
+}
+
+@Composable
+private fun LocalPdfStampSheetHost(
+    token: String,
+    previewSource: PdfPreviewSource,
+    placement: PdfStampPlacementState,
+    callbacks: PdfStampSheetCallbacks,
+) {
+    val context = LocalContext.current
+    var pageBitmap by remember(token) { mutableStateOf<Bitmap?>(null) }
+    var pageLoading by remember(token) { mutableStateOf(true) }
     val session = remember(previewSource) { pdfPreviewSession(context.applicationContext, previewSource) }
     LaunchedEffect(session) { try { awaitCancellation() } finally { session.close() } }
     LaunchedEffect(session, placement.pageIndex) {
@@ -126,29 +147,24 @@ internal fun LocalPdfStampPlacementAction(
                 .coerceIn(MIN_PAGE_HEIGHT_PT, MAX_PAGE_HEIGHT_PT)
             val size = PdfPageSize(A4_WIDTH_PT, h)
             if (page.pageCount != placement.pageCount || size != placement.pageSizePt) {
-                placement = placement.copy(pageCount = page.pageCount.coerceAtLeast(1))
-                    .withPage(placement.pageIndex, PdfPageGeometry(size))
+                callbacks.onStateChange(
+                    placement.copy(pageCount = page.pageCount.coerceAtLeast(1))
+                        .withPage(placement.pageIndex, PdfPageGeometry(size)),
+                )
             }
         }
         pageLoading = false
     }
-    val snapshot = PdfPagePreviewSnapshot(
-        documentDigest = state.token.toString(),
-        pageIndex = placement.pageIndex,
-        pageSizePt = placement.pageSizePt,
-        bitmap = pageBitmap,
-        isLoading = pageLoading,
-    )
     PdfStampPlacementSheet(
         state = placement,
-        previewSnapshot = snapshot,
-        callbacks = PdfStampSheetCallbacks(
-            onStateChange = { placement = it },
-            onConfirm = { next, rect ->
-                placement = next; confirmedRect = rect; onConfirmed(next, rect); sheetOpen = false
-            },
-            onCancel = { sheetOpen = false },
+        previewSnapshot = PdfPagePreviewSnapshot(
+            documentDigest = token,
+            pageIndex = placement.pageIndex,
+            pageSizePt = placement.pageSizePt,
+            bitmap = pageBitmap,
+            isLoading = pageLoading,
         ),
+        callbacks = callbacks,
     )
 }
 
