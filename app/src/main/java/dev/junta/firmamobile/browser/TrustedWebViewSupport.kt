@@ -6,7 +6,7 @@ import android.webkit.WebSettings
 import androidx.webkit.WebSettingsCompat
 import androidx.webkit.WebViewFeature
 
-@SuppressLint("SetJavaScriptEnabled")
+@SuppressLint("SetJavaScriptEnabled", "RestrictedApi")
 @Suppress("DEPRECATION")
 internal fun WebSettings.configureTrustedBrowserSettings() {
     javaScriptEnabled = true
