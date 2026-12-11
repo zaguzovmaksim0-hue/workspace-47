@@ -103,12 +103,18 @@ class OfflineVerificationIntegrationTest {
         assertEquals(expected.document, withoutOriginal.document)
 
         val empty = CountingOriginal(byteArrayOf())
-        assertEquals(OfflineVerificationCompletion(OfflineVerificationOutcome.INVALID), verify(pdf, empty))
+        assertEquals(
+            OfflineVerificationCompletion(OfflineVerificationOutcome.INVALID, pdfOriginalConflict = true),
+            verify(pdf, empty),
+        )
         empty.assertUntouched()
 
         for (fault in SourceFault.entries) {
             val original = CountingOriginal(byteArrayOf(7), fault)
-            assertEquals(OfflineVerificationCompletion(OfflineVerificationOutcome.INVALID), verify(pdf, original))
+            assertEquals(
+                OfflineVerificationCompletion(OfflineVerificationOutcome.INVALID, pdfOriginalConflict = true),
+                verify(pdf, original),
+            )
             original.assertUntouched()
         }
     }
@@ -221,7 +227,7 @@ class OfflineVerificationIntegrationTest {
                 val original = if (mode == "absent") null else CountingOriginal(originalBytes, fault)
                 val expected = when {
                     name == "pdf" && original != null ->
-                        OfflineVerificationCompletion(OfflineVerificationOutcome.INVALID)
+                        OfflineVerificationCompletion(OfflineVerificationOutcome.INVALID, pdfOriginalConflict = true)
                     name == "pdf" -> expectedPdf
                     mode == "throwing" -> OfflineVerificationCompletion(OfflineVerificationOutcome.READ_FAILED)
                     name == "xml" || name == "xml-marker" ->

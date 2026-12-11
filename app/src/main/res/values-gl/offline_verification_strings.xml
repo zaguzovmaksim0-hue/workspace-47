@@ -45,4 +45,6 @@
         Para acreditar a validez xurídica, usa un servizo de validación que tamén comprobe o certificado.
     </string>
     <string name="offline_verification_revision_invalid">Integridade desta revisión non comprobada.</string>
+    <string name="offline_verification_pdf_only">Para comprobar un PDF, selecciona só o PDF asinado.</string>
+    <string name="offline_verification_pdf_remove">Quita o orixinal e preme Verificar. Non se borrará ningún ficheiro.</string>
 </resources>

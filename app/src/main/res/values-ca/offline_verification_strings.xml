@@ -45,4 +45,6 @@
         Per acreditar la validesa jurídica, fes servir un servei de validació que també comprovi el certificat.
     </string>
     <string name="offline_verification_revision_invalid">Integritat d’aquesta revisió no comprovada.</string>
+    <string name="offline_verification_pdf_only">Per comprovar un PDF, selecciona només el PDF signat.</string>
+    <string name="offline_verification_pdf_remove">Treu l’original i prem Verificar. No s’esborrarà cap fitxer.</string>
 </resources>

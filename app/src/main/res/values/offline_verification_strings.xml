@@ -45,4 +45,6 @@
         Para acreditar la validez jurídica, utiliza un servicio de validación que compruebe también el certificado.
     </string>
     <string name="offline_verification_revision_invalid">Integridad de esta revisión no comprobada.</string>
+    <string name="offline_verification_pdf_only">Para comprobar un PDF, selecciona solo el PDF firmado.</string>
+    <string name="offline_verification_pdf_remove">Quita el original y pulsa Verificar. No se borrará ningún archivo.</string>
 </resources>

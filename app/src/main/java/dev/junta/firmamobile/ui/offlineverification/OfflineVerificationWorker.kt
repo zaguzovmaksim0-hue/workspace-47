@@ -38,7 +38,10 @@ internal object OfflineVerificationWorker {
                 val isPdf = !isXml && OfflinePadesVerifier.isPdf(cms)
                 if (isPdf && originalSource != null) {
                     context.ensureActive()
-                    return@withLock OfflineVerificationCompletion(OfflineVerificationOutcome.INVALID)
+                    return@withLock OfflineVerificationCompletion(
+                        OfflineVerificationOutcome.INVALID,
+                        pdfOriginalConflict = true,
+                    )
                 }
                 original = originalSource?.let { source ->
                     BoundedOfflineDocument.read(source, OfflineInputKind.ORIGINAL) { context.ensureActive() }

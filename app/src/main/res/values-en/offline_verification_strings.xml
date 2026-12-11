@@ -45,4 +45,6 @@
         For legal validity, use a validation service that also checks the certificate.
     </string>
     <string name="offline_verification_revision_invalid">Integrity of this revision not verified.</string>
+    <string name="offline_verification_pdf_only">To check a PDF, select only the signed PDF.</string>
+    <string name="offline_verification_pdf_remove">Remove the original and tap Verify. No files will be deleted.</string>
 </resources>

@@ -79,7 +79,7 @@ internal class OfflineVerificationController(
         invalidate()
         val ticket = generation
         activeGeneration = ticket // Only an accepted explicit Verify owns a terminal callback.
-        mutableState.value = state.value.copy(busy = true, outcome = null, verifiedSigners = 0, document = null)
+        mutableState.value = committedInputs.copy(busy = true)
         operation = scope.launch {
             val result = withContext(workerDispatcher) {
                 OfflineVerificationWorker.verify(cmsSource, originalSource, verifyCms = verifyCms)
@@ -91,6 +91,7 @@ internal class OfflineVerificationController(
                     outcome = result.outcome,
                     verifiedSigners = result.verifiedSigners,
                     document = result.document,
+                    pdfOriginalConflict = result.pdfOriginalConflict,
                     // A new accepted verdict is distinct even when every display value is identical.
                     verdictGeneration = state.value.verdictGeneration + 1,
                 )

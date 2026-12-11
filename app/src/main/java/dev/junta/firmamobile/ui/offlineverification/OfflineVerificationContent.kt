@@ -77,7 +77,9 @@ internal fun OfflineVerificationContent(
             }
         }
         if (presentation != null) {
-            OfflineVerificationResult(presentation, onPickOriginal, state.picking == null && !state.busy)
+            OfflineVerificationResult(
+                presentation, onPickOriginal, controller::clearOriginal, state.picking == null && !state.busy,
+            )
         }
         OfflineVerificationInputs(state, onPickCms, onPickOriginal, controller::clearOriginal)
         if (presentation == null) {
@@ -87,7 +89,7 @@ internal fun OfflineVerificationContent(
             )
             OfflineVerificationNote(stringResource(R.string.wave11_verdict_offline_note))
         }
-        if (presentation != null) {
+        if (presentation != null && !presentation.needsOriginalRemoval) {
             TextButton(
                 onClick = controller::verify,
                 enabled = state.canVerify,
@@ -167,8 +169,8 @@ private fun OfflineVerificationInputs(
         onClick = onPickCms,
         testTag = "offline-verification-pick-cms",
     )
-    // The result supplies the one primary picker action when an original is required.
-    if (state.outcome == OfflineVerificationOutcome.DETACHED_CONTENT_REQUIRED) return
+    // The result supplies the single corrective action, next to the explanation.
+    if (state.outcome == OfflineVerificationOutcome.DETACHED_CONTENT_REQUIRED || state.needsOriginalRemoval) return
     val originalLabel = if (state.originalSelected) {
         R.string.offline_verification_original_selected
     } else {
@@ -251,6 +253,7 @@ private fun OfflineFileChoice(
 private fun OfflineVerificationResult(
     presentation: OfflineVerificationPresentation,
     onPickOriginal: () -> Unit,
+    onClearOriginal: () -> Unit,
     pickerEnabled: Boolean,
 ) {
     val resultModifier = if (presentation.isPdf) {
@@ -261,13 +264,19 @@ private fun OfflineVerificationResult(
     Column(modifier = resultModifier) {
         OfflineResultSurface(presentation.tone) {
             OfflineVerificationSummary(presentation)
-            if (presentation.requiresOriginal) {
+            if (presentation.needsOriginalRemoval || presentation.requiresOriginal) {
+                val remove = presentation.needsOriginalRemoval
+                val tag = if (remove) "offline-verification-clear-original" else "offline-verification-pick-original"
+                val label = if (remove) {
+                    R.string.offline_verification_clear_original
+                } else {
+                    R.string.wave11_verdict_choose_original
+                }
                 Button(
-                    onClick = onPickOriginal,
+                    onClick = if (remove) onClearOriginal else onPickOriginal,
                     enabled = pickerEnabled,
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                        .testTag("offline-verification-pick-original"),
-                ) { OfflineOriginalLabel(R.string.wave11_verdict_choose_original) }
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag(tag),
+                ) { OfflineOriginalLabel(label) }
             }
             if (presentation.showUnsignedChanges) {
                 Text(stringResource(R.string.signature_verification_unsigned_changes), fontWeight = FontWeight.Medium)
