@@ -52,13 +52,19 @@ class Wave36FallbackSubmissionClarityInstrumentedTest {
     fun guidanceAndActionsInEveryLocaleAtBothFontScales() {
         val originalLocales = localeManager.applicationLocales
         val originalFont = shell("settings get system font_scale").trim()
-        val originalConfig = context.resources.configuration
-        val originalScale = originalConfig.fontScale
-        val originalLanguage = originalConfig.locales[0].language
-        val originalWidth = originalConfig.screenWidthDp
+        check(originalFont == "null" || originalFont.toFloatOrNull()?.isFinite() == true)
+        lateinit var originalLanguage: String
+        var originalWidth = 0
+        ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                val config = activity.resources.configuration
+                originalLanguage = config.locales[0].language
+                originalWidth = config.screenWidthDp
+            }
+        }
+        val originalScale = originalFont.toFloatOrNull() ?: 1f
         val originalSize = overrideValue("wm size", "Override size", Regex("[0-9]+x[0-9]+"))
         val originalDensity = overrideValue("wm density", "Override density", Regex("[0-9]+"))
-        check(originalFont == "null" || originalFont.toFloatOrNull()?.isFinite() == true)
         var primary: Throwable? = null
         try {
             shell("wm density 160")
@@ -93,7 +99,11 @@ class Wave36FallbackSubmissionClarityInstrumentedTest {
                     shell("wm density ${originalDensity ?: "reset"}")
                     assertEquals(originalDensity, overrideValue("wm density", "Override density", Regex("[0-9]+")))
                 },
-                { awaitConfiguration(originalLanguage, originalScale, originalWidth) },
+                {
+                    ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
+                        awaitActivityConfiguration(scenario, originalLanguage, originalScale, originalWidth)
+                    }
+                },
             ))
         }
     }
@@ -109,7 +119,7 @@ class Wave36FallbackSubmissionClarityInstrumentedTest {
             for (scale in listOf(1f, 2f)) {
                 shell("settings put system font_scale $scale")
                 assertEquals(scale, shell("settings get system font_scale").trim().toFloat(), 0f)
-                awaitConfiguration(language, scale, WIDTH)
+                // On API 36 an inactive application context can retain an old fontScale until an Activity launches.
                 for (case in Case.entries) {
                     exercise(language, scale, copy, case)
                 }
@@ -117,12 +127,21 @@ class Wave36FallbackSubmissionClarityInstrumentedTest {
         }
     }
 
-    private fun awaitConfiguration(language: String, scale: Float, width: Int) {
+    private fun awaitActivityConfiguration(
+        scenario: ActivityScenario<ComponentActivity>,
+        language: String,
+        scale: Float,
+        width: Int,
+    ) {
         rule.waitUntil(timeoutMillis = TIMEOUT) {
-            val config = context.resources.configuration
-            config.locales[0].language == language &&
-                abs(config.fontScale - scale) < 0.01f &&
-                config.screenWidthDp == width
+            var ready = false
+            scenario.onActivity { activity ->
+                val config = activity.resources.configuration
+                ready = config.locales[0].language == language &&
+                    abs(config.fontScale - scale) < 0.01f &&
+                    config.screenWidthDp == width
+            }
+            ready
         }
     }
 
@@ -130,6 +149,7 @@ class Wave36FallbackSubmissionClarityInstrumentedTest {
         val pending = mutableStateOf<AfirmaFallbackPrompt?>(null)
         val events = mutableListOf<String>()
         ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
+            awaitActivityConfiguration(scenario, language, scale, WIDTH)
             lateinit var close: String
             lateinit var official: String
             val guidance = copy.guidance(case)
@@ -329,7 +349,7 @@ class Wave36FallbackSubmissionClarityInstrumentedTest {
 
     private companion object {
         const val WIDTH = 320
-        const val TIMEOUT = 25_000L
+        const val TIMEOUT = 30_000L
         const val PRIMARY = "wave23-fallback-primary"
         const val SECONDARY = "wave23-fallback-secondary"
         const val CLOSE = "close"

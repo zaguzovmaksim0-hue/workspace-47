@@ -68,7 +68,7 @@ class Wave35ShortConsentViewportInstrumentedTest {
         val localeManager = context.getSystemService(LocaleManager::class.java)!!
         val originalLocales = localeManager.applicationLocales
         val previousFont = shell("settings get system font_scale").trim()
-        val originalScale = context.resources.configuration.fontScale
+        val originalScale = previousFont.toFloatOrNull() ?: 1f
         check(previousFont == "null" || previousFont.toFloatOrNull()?.isFinite() == true)
 
         // Nested restoration scopes ensure both settings are restored even if the
@@ -83,8 +83,15 @@ class Wave35ShortConsentViewportInstrumentedTest {
                 val restored = shell("settings get system font_scale").trim()
                 if (previousFont == "null") assertEquals("null", restored)
                 else assertEquals(previousFont.toFloat(), restored.toFloat(), 0f)
-                rule.waitUntil(timeoutMillis = 25_000L) {
-                    kotlin.math.abs(context.resources.configuration.fontScale - originalScale) < 0.01f
+                ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
+                    rule.waitUntil(timeoutMillis = 30_000L) {
+                        var restoredScale = false
+                        scenario.onActivity {
+                            restoredScale =
+                                kotlin.math.abs(it.resources.configuration.fontScale - originalScale) < 0.01f
+                        }
+                        restoredScale
+                    }
                 }
             }) {
                 shell("settings put system font_scale $scale")

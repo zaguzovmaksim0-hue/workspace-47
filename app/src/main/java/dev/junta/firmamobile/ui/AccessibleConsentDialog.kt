@@ -74,8 +74,13 @@ internal fun consentActionModifier(modifier: Modifier = Modifier): Modifier =
 /** Reserve the available button width instead of rounding intrinsic text width down. */
 @Composable
 internal fun ConsentActionLabel(text: String) {
-    Text(text, modifier = if (compactConsentLayout()) Modifier.fillMaxWidth() else Modifier,
-        textAlign = TextAlign.Center, softWrap = true)
+    val compact = compactConsentLayout()
+    Text(
+        text,
+        modifier = if (compact) Modifier.fillMaxWidth() else Modifier,
+        textAlign = if (compact) TextAlign.Center else TextAlign.Unspecified,
+        softWrap = true,
+    )
 }
 
 @Composable
