@@ -39,6 +39,7 @@ The current CI/security workflows provide the broad candidate gate:
 
 - **Android unit, lint, APK** (required aggregate)
   - independent `android-debug`, `android-qa`, `android-optimized` (25 minutes each) and `android-release` (35 minutes) jobs run in parallel; the existing required check succeeds only if all four succeed
+  - Each variant retains its full unit suite. The four Android jobs keep the 4 GiB Gradle heap and 2 GiB per test JVM. Only GitHub-hosted runners with at least four available CPUs and 12 GiB of memory may use two test JVMs. Smaller or unknown environments stay at one; release unit tests still finish before release lint/assembly.
   - a failure, cancellation or skipped prerequisite fails the aggregate; no test result is converted into a skip or retry
   - `verifyResolvedCoreVersion`
   - `verifyPortableAapt2Configuration`

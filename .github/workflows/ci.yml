@@ -99,14 +99,8 @@ jobs:
       - name: Install Android API 37 toolchain in user-owned SDK
         shell: bash
         run: bash scripts/ci/prepare-android-sdk.sh
-      - name: Raise CI Gradle heap
-        # Release unit-test compilation hit GC overhead at the project's 2 GB default; phone builds keep it.
-        shell: bash
-        run: |
-          set -euo pipefail
-          dir="${GRADLE_USER_HOME:-$HOME/.gradle}"
-          mkdir -p "$dir"
-          printf 'org.gradle.jvmargs=-Xmx4g -Dfile.encoding=UTF-8\n' >> "$dir/gradle.properties"
+      - name: Configure bounded Gradle and test JVMs
+        run: python3 scripts/ci/configure-android-gradle.py
       - name: Verify dependency metadata, portable toolchain, and locked runtime licenses
         shell: bash
         run: |
@@ -207,13 +201,8 @@ jobs:
       - name: Install Android API 37 toolchain in user-owned SDK
         shell: bash
         run: bash scripts/ci/prepare-android-sdk.sh
-      - name: Raise CI Gradle heap
-        shell: bash
-        run: |
-          set -euo pipefail
-          dir="${GRADLE_USER_HOME:-$HOME/.gradle}"
-          mkdir -p "$dir"
-          printf 'org.gradle.jvmargs=-Xmx4g -Dfile.encoding=UTF-8\n' >> "$dir/gradle.properties"
+      - name: Configure bounded Gradle and test JVMs
+        run: python3 scripts/ci/configure-android-gradle.py
       - name: Run debug metadata, unit tests, lint, and APK build
         run: bash scripts/ci/gradle-with-retry.sh verifyResolvedCoreVersion verifyPortableAapt2Configuration testDebugUnitTest lintDebug assembleDebug --no-daemon
       - name: Verify Android debug artifacts
@@ -271,13 +260,8 @@ jobs:
       - name: Install Android API 37 toolchain in user-owned SDK
         shell: bash
         run: bash scripts/ci/prepare-android-sdk.sh
-      - name: Raise CI Gradle heap
-        shell: bash
-        run: |
-          set -euo pipefail
-          dir="${GRADLE_USER_HOME:-$HOME/.gradle}"
-          mkdir -p "$dir"
-          printf 'org.gradle.jvmargs=-Xmx4g -Dfile.encoding=UTF-8\n' >> "$dir/gradle.properties"
+      - name: Configure bounded Gradle and test JVMs
+        run: python3 scripts/ci/configure-android-gradle.py
       - name: Run QA metadata, unit tests, lint, and APK builds
         run: bash scripts/ci/gradle-with-retry.sh verifyResolvedCoreVersion verifyPortableAapt2Configuration testQaUnitTest lintQa assembleQa assembleQaAndroidTest --no-daemon
       - name: Verify Android artifacts
@@ -351,13 +335,8 @@ jobs:
       - name: Install Android API 37 toolchain in user-owned SDK
         shell: bash
         run: bash scripts/ci/prepare-android-sdk.sh
-      - name: Raise CI Gradle heap
-        shell: bash
-        run: |
-          set -euo pipefail
-          dir="${GRADLE_USER_HOME:-$HOME/.gradle}"
-          mkdir -p "$dir"
-          printf 'org.gradle.jvmargs=-Xmx4g -Dfile.encoding=UTF-8\n' >> "$dir/gradle.properties"
+      - name: Configure bounded Gradle and test JVMs
+        run: python3 scripts/ci/configure-android-gradle.py
       - name: Run optimized metadata, unit tests, lint, and APK build
         run: bash scripts/ci/gradle-with-retry.sh verifyResolvedCoreVersion verifyPortableAapt2Configuration testOptimizedUnitTest lintOptimized assembleOptimized --no-daemon
       - name: Verify Android optimized artifacts
