@@ -134,6 +134,9 @@ class MainActivity : ComponentActivity() {
         browserFileReturnToken = null
         browserFileChooser.deliver(result.resultCode, result.data)
     }
+    private val smartUploadAssistant by lazy {
+        dev.junta.firmamobile.browser.upload.SmartUploadAssistant(applicationContext)
+    }
     private val browserFileChooserDelegate = lazy {
         dev.junta.firmamobile.browser.BrowserFileChooser(
             navigationEpoch = { currentNavigationEpoch },
@@ -150,7 +153,7 @@ class MainActivity : ComponentActivity() {
                 }
             },
             permissionDispatcher = Dispatchers.IO,
-        )
+        ).apply { smartUpload = smartUploadAssistant }
     }
     private val browserFileChooser: dev.junta.firmamobile.browser.BrowserFileChooser by browserFileChooserDelegate
 
@@ -755,6 +758,7 @@ class MainActivity : ComponentActivity() {
                                         },
                                     )
                                 }
+                                dev.junta.firmamobile.ui.SmartUploadAssistantSheet(smartUploadAssistant)
                                 DisposableEffect(sessionId) {
                                     onDispose {
                                         navigation.invalidateBrowserSession(sessionId)

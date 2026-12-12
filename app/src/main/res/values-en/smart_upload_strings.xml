@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="browser_upload_smart_title">Attach to the form</string>
+    <string name="browser_upload_smart_file">Choose a file</string>
+    <string name="browser_upload_smart_local">You can also turn photos into a PDF on this device. Nothing is attached until you confirm.</string>
+    <string name="browser_upload_smart_photos">Choose photos</string>
+    <string name="browser_upload_smart_more">Add photos</string>
+    <string name="browser_upload_smart_review">Review the pages in order. Your original photos stay unchanged.</string>
+    <string name="browser_upload_smart_page">Page %1$d</string>
+    <string name="browser_upload_smart_remove">Remove page %1$d</string>
+    <string name="browser_upload_smart_budget">Choose the limit shown on the form. The PDF will be smaller than that limit (1 MB = 1,000,000 bytes).</string>
+    <string name="browser_upload_smart_mb">%1$d MB</string>
+    <string name="browser_upload_smart_prepare">Prepare PDF</string>
+    <string name="browser_upload_smart_working">Preparing your document on this device…</string>
+    <string name="browser_upload_smart_ready">PDF ready: %1$s bytes. Pages: %2$d. Not attached yet.</string>
+    <string name="browser_upload_smart_attach">Attach this PDF</string>
+    <string name="browser_upload_smart_instead">Choose a file instead of this PDF</string>
+    <string name="browser_upload_smart_unreadable">Those photos weren’t added. Choose local images you can open, such as JPG or PNG files.</string>
+    <string name="browser_upload_smart_small">A photo is too small to read clearly. Retake it closer or choose a higher-resolution image.</string>
+    <string name="browser_upload_smart_large">An image is too large to process here. Choose a smaller copy.</string>
+    <string name="browser_upload_smart_pages">The PDF can have up to %1$d pages. Choose fewer photos or attach an existing file.</string>
+    <string name="browser_upload_smart_picker">Couldn’t open the photo picker. Try choosing a file.</string>
+    <string name="browser_upload_smart_size">The pages won’t fit without losing readability. None were removed. Choose a higher limit only if the form allows it, or use an existing file.</string>
+    <string name="browser_upload_smart_failed">Couldn’t prepare the document. Check available space and try again, or choose a file.</string>
+    <string name="browser_upload_smart_timeout">Preparation took too long. Try again with photos stored on this device, or choose a file.</string>
+    <string name="browser_upload_smart_quota">This page has reached its temporary PDF limit. You can still choose an existing file.</string>
+</resources>

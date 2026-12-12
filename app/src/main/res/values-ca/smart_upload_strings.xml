@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="browser_upload_smart_title">Adjunta al formulari</string>
+    <string name="browser_upload_smart_file">Tria un fitxer</string>
+    <string name="browser_upload_smart_local">També pots crear un PDF amb fotos en aquest dispositiu. No s’adjuntarà res fins que ho confirmis.</string>
+    <string name="browser_upload_smart_photos">Tria fotos</string>
+    <string name="browser_upload_smart_more">Afegeix fotos</string>
+    <string name="browser_upload_smart_review">Revisa les pàgines en ordre. Les fotos originals no canvien.</string>
+    <string name="browser_upload_smart_page">Pàgina %1$d</string>
+    <string name="browser_upload_smart_remove">Treu la pàgina %1$d</string>
+    <string name="browser_upload_smart_budget">Tria el límit que indica el formulari. El PDF ocuparà menys d’aquest límit (1 MB = 1 000 000 bytes).</string>
+    <string name="browser_upload_smart_mb">%1$d MB</string>
+    <string name="browser_upload_smart_prepare">Prepara el PDF</string>
+    <string name="browser_upload_smart_working">S’està preparant el document al dispositiu…</string>
+    <string name="browser_upload_smart_ready">PDF llest: %1$s bytes. Pàgines: %2$d. Encara no s’ha adjuntat.</string>
+    <string name="browser_upload_smart_attach">Adjunta aquest PDF</string>
+    <string name="browser_upload_smart_instead">Tria un fitxer en lloc d’aquest PDF</string>
+    <string name="browser_upload_smart_unreadable">No s’han afegit aquestes fotos. Tria imatges locals que puguis obrir, com ara JPG o PNG.</string>
+    <string name="browser_upload_smart_small">Una foto és massa petita per llegir-la bé. Acosta-t’hi i repeteix-la o tria una imatge de més resolució.</string>
+    <string name="browser_upload_smart_large">Una imatge és massa gran per processar-la aquí. Tria’n una còpia més petita.</string>
+    <string name="browser_upload_smart_pages">El PDF admet fins a %1$d pàgines. Tria menys fotos o adjunta un fitxer ja preparat.</string>
+    <string name="browser_upload_smart_picker">No s’ha pogut obrir el selector de fotos. Prova de triar un fitxer.</string>
+    <string name="browser_upload_smart_size">No hi caben totes les pàgines sense perdre llegibilitat. No se n’ha tret cap. Tria un límit més alt només si el formulari ho permet o fes servir un fitxer preparat.</string>
+    <string name="browser_upload_smart_failed">No s’ha pogut preparar el document. Comprova l’espai disponible i torna-ho a provar o tria un fitxer.</string>
+    <string name="browser_upload_smart_timeout">La preparació ha trigat massa. Torna-ho a provar amb fotos del dispositiu o tria un fitxer.</string>
+    <string name="browser_upload_smart_quota">Aquesta pàgina ha arribat al límit de PDF temporals. Pots triar un fitxer existent.</string>
+</resources>

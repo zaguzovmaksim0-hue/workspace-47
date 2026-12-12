@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="browser_upload_smart_title">Anexar ao formulario</string>
+    <string name="browser_upload_smart_file">Escoller un ficheiro</string>
+    <string name="browser_upload_smart_local">Tamén podes crear un PDF con fotos neste dispositivo. Non se anexará nada ata que o confirmes.</string>
+    <string name="browser_upload_smart_photos">Escoller fotos</string>
+    <string name="browser_upload_smart_more">Engadir fotos</string>
+    <string name="browser_upload_smart_review">Revisa as páxinas en orde. As fotos orixinais non cambian.</string>
+    <string name="browser_upload_smart_page">Páxina %1$d</string>
+    <string name="browser_upload_smart_remove">Quitar a páxina %1$d</string>
+    <string name="browser_upload_smart_budget">Escolle o límite que indica o formulario. O PDF ocupará menos dese límite (1 MB = 1 000 000 bytes).</string>
+    <string name="browser_upload_smart_mb">%1$d MB</string>
+    <string name="browser_upload_smart_prepare">Preparar PDF</string>
+    <string name="browser_upload_smart_working">Preparando o documento no dispositivo…</string>
+    <string name="browser_upload_smart_ready">PDF listo: %1$s bytes. Páxinas: %2$d. Aínda non se anexou.</string>
+    <string name="browser_upload_smart_attach">Anexar este PDF</string>
+    <string name="browser_upload_smart_instead">Escoller un ficheiro no canto do PDF</string>
+    <string name="browser_upload_smart_unreadable">Non se engadiron esas fotos. Escolle imaxes locais que poidas abrir, por exemplo, en formato JPG ou PNG.</string>
+    <string name="browser_upload_smart_small">Unha foto é pequena de máis para lela ben. Achégate e repítea ou escolle unha imaxe de maior resolución.</string>
+    <string name="browser_upload_smart_large">Unha imaxe é grande de máis para procesala aquí. Escolle unha copia máis pequena.</string>
+    <string name="browser_upload_smart_pages">O PDF admite ata %1$d páxinas. Escolle menos fotos ou anexa un ficheiro preparado.</string>
+    <string name="browser_upload_smart_picker">Non se puido abrir o selector de fotos. Proba a escoller un ficheiro.</string>
+    <string name="browser_upload_smart_size">Non caben todas as páxinas sen perder lexibilidade. Non se quitou ningunha. Escolle un límite maior só se o permite o formulario ou usa un ficheiro preparado.</string>
+    <string name="browser_upload_smart_failed">Non se puido preparar o documento. Comproba o espazo dispoñible e téntao de novo ou escolle un ficheiro.</string>
+    <string name="browser_upload_smart_timeout">A preparación tardou demasiado. Téntao de novo con fotos gardadas no dispositivo ou escolle un ficheiro.</string>
+    <string name="browser_upload_smart_quota">Xa se acadou o límite de PDF temporais desta páxina. Podes escoller un ficheiro existente.</string>
+</resources>
