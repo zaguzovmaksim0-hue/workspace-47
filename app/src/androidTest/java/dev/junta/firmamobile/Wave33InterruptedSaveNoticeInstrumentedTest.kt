@@ -64,28 +64,31 @@ class Wave33InterruptedSaveNoticeInstrumentedTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val context = instrumentation.targetContext
 
-    @Test fun interruptedNoticeAcrossLocalesAndRealFontScales() {
+    @Test fun interruptedSaveInFiveLanguagesWith100PercentFont() = exerciseMatrix(1f)
+
+    @Test fun interruptedSaveInFiveLanguagesWith200PercentFont() = exerciseMatrix(2f)
+
+    private fun exerciseMatrix(scale: Float) {
         val locales = checkNotNull(context.getSystemService(LocaleManager::class.java))
         val oldLocales = locales.applicationLocales
         val oldScale = shell("settings get system font_scale").trim()
-        val oldConfigScale = context.resources.configuration.fontScale
+        val viewport = InstrumentedViewportSnapshot(context)
         val oldSize = overrideValue("wm size", "Override size", Regex("[0-9]+x[0-9]+"))
         val oldDensity = overrideValue("wm density", "Override density", Regex("[0-9]+"))
         var primary: Throwable? = null
         try {
             shell("wm density 160")
             shell("wm size 320x720")
+            // Apply a real system font change once, not again for every language.
+            shell("settings put system font_scale $scale")
+            assertEquals(scale, shell("settings get system font_scale").trim().toFloat(), 0f)
             for (language in listOf("es", "en", "ca", "eu", "gl")) {
                 val selected = LocaleList.forLanguageTags(language)
                 instrumentation.runOnMainSync { locales.applicationLocales = selected }
                 rule.waitUntil(TIMEOUT) { locales.applicationLocales == selected }
                 assertEquals(selected, locales.applicationLocales)
-                for (scale in listOf(1f, 2f)) {
-                    shell("settings put system font_scale $scale")
-                    assertEquals(scale, shell("settings get system font_scale").trim().toFloat(), 0f)
-                    for (named in listOf(false, true)) {
-                        exercise(language, scale, named)
-                    }
+                for (named in listOf(false, true)) {
+                    exercise(language, scale, named)
                 }
             }
         } catch (failure: Throwable) {
@@ -105,12 +108,7 @@ class Wave33InterruptedSaveNoticeInstrumentedTest {
                     rule.waitUntil(TIMEOUT) { locales.applicationLocales == oldLocales }
                     assertEquals(oldLocales, locales.applicationLocales)
                 },
-                {
-                    rule.waitUntil(TIMEOUT) {
-                        val config = context.resources.configuration
-                        config.fontScale == oldConfigScale
-                    }
-                },
+                { rule.waitUntil(TIMEOUT) { viewport.isRestored() } },
                 { assertEquals(oldScale, shell("settings get system font_scale").trim()) },
                 { assertEquals(oldSize, overrideValue("wm size", "Override size", Regex("[0-9]+x[0-9]+"))) },
                 { assertEquals(oldDensity, overrideValue("wm density", "Override density", Regex("[0-9]+"))) },

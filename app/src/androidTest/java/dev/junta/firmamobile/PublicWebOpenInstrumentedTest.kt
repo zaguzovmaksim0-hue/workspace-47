@@ -94,7 +94,7 @@ class PublicWebOpenInstrumentedTest {
         val manager = checkNotNull(context.getSystemService(LocaleManager::class.java))
         val originalLocales = manager.applicationLocales
         val originalScale = shell("settings --user current get system font_scale").trim()
-        val originalConfigurationScale = context.resources.configuration.fontScale
+        val viewport = InstrumentedViewportSnapshot(context)
         val originalSize = overrideValue("wm size", "Override size")
         val originalDensity = overrideValue("wm density", "Override density")
         require(originalScale == "null" || originalScale.toFloatOrNull()?.isFinite() == true)
@@ -137,9 +137,7 @@ class PublicWebOpenInstrumentedTest {
             }
             assertEquals(originalSize, overrideValue("wm size", "Override size"))
             assertEquals(originalDensity, overrideValue("wm density", "Override density"))
-            rule.waitUntil(timeoutMillis = 25_000) {
-                context.resources.configuration.fontScale == originalConfigurationScale
-            }
+            rule.waitUntil(timeoutMillis = 25_000) { viewport.isRestored() }
         }
     }
 

@@ -3,11 +3,9 @@ package dev.junta.firmamobile
 import android.app.LocaleManager
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
-import android.graphics.Rect
 import android.os.LocaleList
 import android.os.ParcelFileDescriptor
 import android.view.KeyEvent
-import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Box
@@ -58,36 +56,34 @@ class Wave34PortalCertificateConfirmationInstrumentedTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val localeManager = instrumentation.targetContext.getSystemService(LocaleManager::class.java)!!
 
-    @Test fun portalActionsInPortrait() = exerciseMatrix(landscape = false)
+    @Test fun portalCertificateActionsInPortraitWith100PercentFont() = exerciseMatrix(1f, landscape = false)
 
-    @Test fun portalActionsInCompactLandscape() = exerciseMatrix(landscape = true)
+    @Test fun portalCertificateActionsInPortraitWith200PercentFont() = exerciseMatrix(2f, landscape = false)
 
-    private fun exerciseMatrix(landscape: Boolean) {
+    @Test fun portalActionsAcrossLocalesInCompactLandscapeWith100PercentFont() = exerciseMatrix(1f, landscape = true)
+
+    @Test fun portalActionsAcrossLocalesInCompactLandscapeWith200PercentFont() = exerciseMatrix(2f, landscape = true)
+
+    private fun exerciseMatrix(scale: Float, landscape: Boolean) {
         val originalLocales = localeManager.applicationLocales
         val originalScale = shell("settings get system font_scale")
         val context = instrumentation.targetContext
-        val windowManager = checkNotNull(context.getSystemService(WindowManager::class.java))
-        val originalConfig = Configuration(context.resources.configuration)
-        val originalBounds = Rect(windowManager.maximumWindowMetrics.bounds)
+        val viewport = InstrumentedViewportSnapshot(context)
         val originalSize = overrideValue("wm size", "Override size", Regex("[0-9]+x[0-9]+"))
         val originalDensity = overrideValue("wm density", "Override density", Regex("[0-9]+"))
         check(originalScale == "null" || originalScale.toFloatOrNull()?.isFinite() == true)
         try {
             shell("wm density 160")
             shell("wm size 320x720")
+            shell("settings put system font_scale $scale")
+            assertEquals(scale, shell("settings get system font_scale").toFloat(), 0f)
             for (locale in listOf("es", "en", "ca", "eu", "gl")) {
                 val requested = LocaleList.forLanguageTags(locale)
                 localeManager.applicationLocales = requested
                 rule.waitUntil(timeoutMillis = TIMEOUT) { localeManager.applicationLocales == requested }
                 assertEquals(locale, localeManager.applicationLocales.toLanguageTags())
-                for (scale in listOf(1f, 2f)) {
-                    shell("settings put system font_scale $scale")
-                    assertEquals(scale, shell("settings get system font_scale").toFloat(), 0f)
-                    rule.waitUntil(timeoutMillis = TIMEOUT) {
-                        instrumentation.targetContext.resources.configuration.fontScale == scale
-                    }
-                    exerciseConfiguration(locale, scale, landscape)
-                }
+                rule.waitUntil(timeoutMillis = TIMEOUT) { context.resources.configuration.fontScale == scale }
+                exerciseConfiguration(locale, scale, landscape)
             }
         } finally {
             try {
@@ -109,17 +105,7 @@ class Wave34PortalCertificateConfirmationInstrumentedTest {
                     }
                 }
             }
-            // A successful wm reset can still leave the next fixture observing a landscape
-            // viewport while the launcher rotates back. Wait for the whole original display.
-            rule.waitUntil(timeoutMillis = TIMEOUT) {
-                val restored = context.resources.configuration
-                restored.fontScale == originalConfig.fontScale &&
-                    restored.orientation == originalConfig.orientation &&
-                    restored.screenWidthDp == originalConfig.screenWidthDp &&
-                    restored.screenHeightDp == originalConfig.screenHeightDp &&
-                    restored.densityDpi == originalConfig.densityDpi &&
-                    windowManager.maximumWindowMetrics.bounds == originalBounds
-            }
+            rule.waitUntil(timeoutMillis = TIMEOUT) { viewport.isRestored() }
         }
     }
 
