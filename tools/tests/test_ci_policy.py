@@ -239,6 +239,31 @@ class CiPolicyTest(unittest.TestCase):
         self.assertIn("set +o pipefail", source)
         self.assertIn("set -o pipefail", source)
 
+    def test_keep_dependency_caches_between_main_pushes_but_still_prune_periodically(self) -> None:
+        import yaml
+
+        workflow = yaml.load(self.read(CI), Loader=yaml.BaseLoader)
+        self.assertEqual(["main"], workflow["on"]["push"]["branches"])
+        self.assertTrue(workflow["on"]["schedule"][0]["cron"])
+        target = {"android-debug", "android-qa", "android-optimized"}
+        configured = set()
+        for name, job in workflow["jobs"].items():
+            for step in job.get("steps", []):
+                if not step.get("uses", "").startswith("gradle/actions/setup-gradle@"):
+                    continue
+                options = step["with"]
+                if name not in target:
+                    self.assertNotIn("cache-cleanup", options, name)
+                    continue
+                self.assertNotIn(name, configured)
+                configured.add(name)
+                self.assertEqual("${{ github.event_name == 'pull_request' }}", options["cache-read-only"])
+                self.assertEqual(
+                    "${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && 'never' || 'on-success' }}",
+                    options.get("cache-cleanup"), name,
+                )
+        self.assertEqual(target, configured)
+
     def test_ci_does_not_restore_cache_into_hosted_android_sdk(self) -> None:
         source = self.read(CI)
         self.assertNotIn("/usr/local/lib/android/sdk/", source)
