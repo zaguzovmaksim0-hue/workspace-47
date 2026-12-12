@@ -16,12 +16,6 @@ import dev.junta.firmamobile.signing.LocalSigningDestination
 import java.io.OutputStream
 import kotlinx.coroutines.CancellationException
 
-private const val DESTINATION_NAME_MAX_CHARS = 165
-private const val DESTINATION_NAME_MAX_BYTES = 255
-// Reserve five UTF-16 units and UTF-8 bytes for the .csig suffix added by the picker.
-private const val SOURCE_NAME_MAX_CHARS = DESTINATION_NAME_MAX_CHARS - 5
-private const val SOURCE_NAME_MAX_BYTES = DESTINATION_NAME_MAX_BYTES - 5
-
 internal object LocalSigningOpenDocument : ActivityResultContracts.OpenDocument() {
     override fun createIntent(context: Context, input: Array<String>): Intent =
         super.createIntent(context, input).apply {
@@ -38,38 +32,6 @@ internal fun localSigningName(context: Context, uri: Uri, fallback: String): Str
         sanitizeDestinationName(cursor.getString(index))
     }
 }.getOrNull() ?: sanitizeDestinationName(fallback) ?: "unnamed"
-
-private fun sanitizeDestinationName(name: String?): String? =
-    sanitizeLocalSigningName(name, DESTINATION_NAME_MAX_CHARS, DESTINATION_NAME_MAX_BYTES)
-
-private fun sanitizeLocalSigningName(
-    name: String?,
-    maxChars: Int = SOURCE_NAME_MAX_CHARS,
-    maxBytes: Int = SOURCE_NAME_MAX_BYTES,
-): String? {
-    val raw = name.orEmpty()
-    val result = StringBuilder()
-    var index = 0
-    var bytes = 0
-    while (index < raw.length && result.length < maxChars) {
-        val codePoint = raw.codePointAt(index)
-        index += Character.charCount(codePoint)
-        val type = Character.getType(codePoint)
-        if (!Character.isISOControl(codePoint) && type != Character.FORMAT.toInt() &&
-            type != Character.SURROGATE.toInt()
-        ) {
-            val part =
-                if (codePoint == '/'.code || codePoint == '\\'.code) "_" else String(Character.toChars(codePoint))
-            val partBytes = part.toByteArray(Charsets.UTF_8).size
-            if (result.length + part.length > maxChars ||
-                bytes + partBytes > maxBytes
-            ) break
-            result.append(part)
-            bytes += partBytes
-        }
-    }
-    return result.toString().trimStart().trimEnd { it == '.' || it.isWhitespace() }.ifBlank { null }
-}
 
 internal data class LocalSigningMetadata(val name: String, val size: Long?)
 

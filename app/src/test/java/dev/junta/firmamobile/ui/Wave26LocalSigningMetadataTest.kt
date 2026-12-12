@@ -102,6 +102,79 @@ class Wave26LocalSigningMetadataTest {
     }
 
     @Test
+    fun longProviderLabelsRetainDistinctDocumentTailsBeforeAndAfterSaving() {
+        val fixture = Fixture()
+        val prefix = "Justificante ".repeat(30)
+        val first = fixture.readName(prefix + "2026-01.PDF")
+        val second = fixture.readName(prefix + "2026-02.PDF")
+        assertTrue(first != second)
+        assertTrue(first.endsWith("2026-01.PDF"))
+        assertTrue(second.endsWith("2026-02.PDF"))
+        assertTrue('…' in first)
+        assertEquals("$first.csig", fixture.readDestinationName("$first.csig"))
+        val finalName = "申請".repeat(90) + "recibo-12.csig"
+        val displayed = fixture.readDestinationName(finalName)
+        assertTrue(displayed.endsWith("recibo-12.csig"))
+        assertEquals(displayed, fixture.readDestinationName(null, finalName))
+        assertPortableName(displayed, 165, 255)
+        assertEquals("Acta enero final.pdf", fixture.readName("Acta\u2028enero\u2029final.pdf"))
+    }
+
+    @Test
+    fun seededDocumentSuffixesSurviveBothBudgetsWithoutInventingAnExtension() {
+        val fixture = Fixture()
+        val random = Random(470255)
+        val fragments = listOf("Trámite", "esmena", "申請", "📑", "abç", "ziurtagiria", "xestión")
+        repeat(128) { index ->
+            val suffix = "-$index." + listOf("PDF", "pdf", "xml", "xsig", "csig", "p7m", "p7s").random(random)
+            val raw = fragments.random(random).repeat(random.nextInt(180, 241)) + suffix
+            val visible = fixture.readName(raw)
+            assertTrue(visible.endsWith(suffix))
+            assertTrue('…' in visible)
+            assertEquals(visible, fixture.readName(visible))
+            assertPortableSignatureName(visible)
+            assertEquals("$visible.csig", fixture.readDestinationName("$visible.csig"))
+        }
+        assertEquals("informe", fixture.readName("informe"))
+        assertEquals("a".repeat(159), fixture.readName("a".repeat(159) + ".tail"))
+    }
+
+    @Test
+    fun invisibleProviderPaddingDoesNotConsumeTheReceiptNumber() {
+        val fixture = Fixture()
+        val random = Random(432110)
+        val start = "Recibo ".repeat(48)
+        repeat(64) { index ->
+            val padding = listOf("\u200B", "\u2060", "\u200E", "\u0000", "\uDB40\uDC01")
+                .random(random).repeat(random.nextInt(26, 81))
+            val name = "$start📄-$index"
+            val display = fixture.readName("$name$padding.pdf")
+            assertEquals(fixture.readName("$name.pdf"), display)
+            assertEquals(fixture.readDestinationName("$name.csig"), fixture.readDestinationName("$name$padding.csig"))
+            assertTrue(display.endsWith("📄-$index.pdf"))
+            assertPortableSignatureName(display)
+        }
+    }
+
+    @Test
+    fun paddingDoesNotHideTheExtensionOrShortenAnOtherwiseExactFit() {
+        val fixture = Fixture()
+        val full = "a".repeat(156) + ".pdf"
+        val multibyte = "漢".repeat(82) + ".pdf"
+        for (name in listOf(full, multibyte)) {
+            assertEquals(name, fixture.readName(" ".repeat(16) + name + "  "))
+            assertEquals(name, fixture.readName(name + " ".repeat(90)))
+            assertEquals("$name.csig", fixture.readDestinationName("$name.csig" + " ".repeat(90)))
+        }
+        for (suffix in listOf(".pdf", ".docx", ".odt", ".xlsx", ".csv", ".txt", ".png", ".jpg")) {
+            val raw = "Informe_".repeat(60) + "2026-12-10" + suffix + " ".repeat(80)
+            val name = fixture.readName(raw)
+            assertTrue(name.endsWith("2026-12-10$suffix"))
+            assertPortableSignatureName(name)
+        }
+    }
+
+    @Test
     fun destinationPreservesCompleteSignatureSuffixAtBothLimits() {
         val fixture = Fixture()
         val names = listOf(
@@ -180,7 +253,7 @@ class Wave26LocalSigningMetadataTest {
         val random = Random(3201)
         val tokens = listOf(
             "a", "Z", "9", ".", " ", "ñ", "é", "ü", "\u0301", "\u0327", "漢", "署",
-            "😀", "𐐷", "\u0000", "\u001f", "\u007f", "\u0085", "\u202e",
+            "😀", "𐐷", "\u2028", "\u2029", "\u0000", "\u001f", "\u007f", "\u0085", "\u202e",
             "\uD800", "\uDC00", "\uDB40\uDC01", "/", "\\",
         )
         repeat(600) { iteration ->
@@ -222,7 +295,9 @@ class Wave26LocalSigningMetadataTest {
         assertTrue(name.toByteArray(Charsets.UTF_8).size <= maxBytes)
         assertTrue('/' !in name && '\\' !in name)
         assertTrue(name.codePoints().noneMatch {
-            Character.isISOControl(it) || Character.getType(it) == Character.FORMAT.toInt()
+            Character.isISOControl(it) || Character.getType(it) in setOf(
+                Character.FORMAT.toInt(), Character.LINE_SEPARATOR.toInt(), Character.PARAGRAPH_SEPARATOR.toInt(),
+            )
         })
     }
 
