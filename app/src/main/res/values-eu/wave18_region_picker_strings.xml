@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="wave18_region_picker_search">Iragazi eskualdeak</string>
+    <string name="wave18_region_picker_search">Eskualdea edo probintzia</string>
     <string name="wave18_region_picker_clear">Garbitu bilaketa</string>
     <string name="wave18_region_picker_no_matches">Ez dago bilaketarekin bat datorren eskualderik.</string>
+    <string name="wave18_region_picker_too_long">Idatzi eskualdearen edo probintziaren izena bakarrik.</string>
 </resources>

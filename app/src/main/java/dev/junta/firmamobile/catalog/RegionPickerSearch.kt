@@ -48,13 +48,13 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.junta.firmamobile.R
 import dev.junta.firmamobile.ui.theme.JuntaPaper
 import java.text.Normalizer
 import java.util.Locale
 
+private const val MAX_REGION_PICKER_QUERY_LENGTH = 180
 private val regionDiacritics = Regex("\\p{M}+")
 private val regionSeparators = Regex("[\\s\\p{Z}\\p{P}]+")
 
@@ -97,17 +97,26 @@ private val regionAcronyms = mapOf(
     "rm" to PortalRegionCode.MURCIA,
 )
 
+// Null means the last paste was rejected. A controlled BasicTextField may echo
+// the resulting empty editor on focus loss; only an explicit clear may dismiss it.
+internal fun nextRegionPickerDraft(previous: String?, value: String): String? = when {
+    previous == null && value.isEmpty() -> null
+    value.length > MAX_REGION_PICKER_QUERY_LENGTH -> null
+    else -> value
+}
+
 internal fun filterRegionPickerRegions(
     selected: PortalRegionCode,
     query: String,
     localizedNames: Map<PortalRegionCode, String>,
     spanishNames: Map<PortalRegionCode, String>,
 ): List<PortalRegionCode> {
+    if (query.length > MAX_REGION_PICKER_QUERY_LENGTH) return emptyList()
     val normalized = normalizeRegionPickerQuery(query)
-    regionAcronyms[normalized]?.let { return listOf(it) }
+    val suggestions = PortalRegionResolver.pickerSuggestions(query)
     val ordered = listOf(selected) + PortalRegionCode.entries.filterNot { it == selected }
-    return ordered.filter { region ->
-        normalized.isEmpty() || (listOfNotNull(
+    return regionAcronyms[normalized]?.let { listOf(it) } ?: ordered.filter { region ->
+        normalized.isEmpty() || region in suggestions || (listOfNotNull(
             localizedNames[region], spanishNames[region],
         ) + regionalNames[region].orEmpty()).any { normalizeRegionPickerQuery(it).contains(normalized) }
     }
@@ -156,18 +165,20 @@ internal fun RegionPickerSearchContent(
     location: @Composable () -> Unit,
     option: @Composable (PortalRegionCode, String) -> Unit,
 ) {
-    var query by rememberSaveable { mutableStateOf("") }
+    // A rejected paste is represented by null, never a saved or searchable prefix.
+    var query by rememberSaveable { mutableStateOf<String?>("") }
     val localizedNames = nameResources.mapValues { (_, resource) -> stringResource(resource) }
     val spanishNames = regionPickerSpanishNames(nameResources)
     val regions = remember(selectedRegion, query, localizedNames, spanishNames) {
-        filterRegionPickerRegions(selectedRegion, query, localizedNames, spanishNames)
+        query?.let { filterRegionPickerRegions(selectedRegion, it, localizedNames, spanishNames) }.orEmpty()
     }
     val listState = rememberLazyListState()
-    val updateQuery: (String) -> Unit = { value ->
+    val setQuery: (String?) -> Unit = { value ->
         query = value
         // Start each new result set after the scrollable heading and location action.
         listState.requestScrollToItem(2)
     }
+    val editQuery: (String) -> Unit = { value -> setQuery(nextRegionPickerDraft(query, value)) }
     val configuration = LocalConfiguration.current
     val layout = RegionPickerLayout.resolve(
         isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE,
@@ -175,21 +186,23 @@ internal fun RegionPickerSearchContent(
     )
     val results: @Composable (Modifier) -> Unit = { modifier ->
         RegionPickerResults(
-            listState, regions, localizedNames, heading, location, option, { updateQuery("") }, modifier,
+            listState, regions, localizedNames, heading, location, option,
+            empty = { RegionPickerNoMatches(query == null) { setQuery("") } },
+            modifier = modifier,
         )
     }
     // A short landscape IME leaves room for one row, not a vertical stack of two targets.
     if (layout.sideBySide) {
         Row(Modifier.fillMaxSize()) {
             Box(Modifier.weight(REGION_PICKER_SEARCH_WEIGHT).padding(horizontal = 18.dp)) {
-                RegionPickerSearchField(query, updateQuery)
+                RegionPickerSearchField(query.orEmpty(), editQuery)
             }
             results(Modifier.weight(REGION_PICKER_RESULTS_WEIGHT))
         }
     } else {
         Column(Modifier.fillMaxSize()) {
             Box(Modifier.fillMaxWidth().padding(horizontal = 18.dp)) {
-                RegionPickerSearchField(query, updateQuery)
+                RegionPickerSearchField(query.orEmpty(), editQuery)
             }
             results(Modifier.weight(1f))
         }
@@ -205,7 +218,7 @@ private fun RegionPickerResults(
     heading: @Composable () -> Unit,
     location: @Composable () -> Unit,
     option: @Composable (PortalRegionCode, String) -> Unit,
-    onClear: () -> Unit,
+    empty: @Composable () -> Unit,
     modifier: Modifier,
 ) {
     LazyColumn(
@@ -222,7 +235,7 @@ private fun RegionPickerResults(
         }
         if (regions.isEmpty()) {
             item(key = "empty") {
-                Column(Modifier.padding(top = 4.dp)) { RegionPickerNoMatches(onClear) }
+                Column(Modifier.padding(top = 4.dp)) { empty() }
             }
         }
         items(regions, key = { it.wireValue }, contentType = { "region-option" }) { region ->
@@ -264,8 +277,8 @@ private fun RegionPickerSearchField(query: String, onQueryChange: (String) -> Un
                             label,
                             modifier = Modifier.clearAndSetSemantics {},
                             color = colors.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
+                            // Wrap the full region/province hint at large font scales.
+                            style = MaterialTheme.typography.bodyLarge,
                         )
                     }
                     inner()
@@ -287,10 +300,11 @@ private fun RegionPickerSearchField(query: String, onQueryChange: (String) -> Un
 }
 
 @Composable
-private fun RegionPickerNoMatches(onClear: () -> Unit) {
+private fun RegionPickerNoMatches(tooLong: Boolean, onClear: () -> Unit) {
+    val message = if (tooLong) R.string.wave18_region_picker_too_long else R.string.wave18_region_picker_no_matches
     Column(modifier = Modifier.fillMaxWidth().testTag("region-picker-empty")) {
         Text(
-            stringResource(R.string.wave18_region_picker_no_matches),
+            stringResource(message),
             modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
         )
         TextButton(onClick = onClear, modifier = Modifier.testTag("region-picker-empty-clear")) {

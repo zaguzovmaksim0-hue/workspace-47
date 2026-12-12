@@ -38,6 +38,24 @@ object PortalRegionResolver {
         .replace(NON_ALPHANUMERIC, " ")
         .trim()
 
+    /**
+     * Suggestions for the manual territory picker only. Do not use these prefixes for
+     * geolocation or add province names to every portal in the corresponding region.
+     */
+    internal fun pickerSuggestions(value: String): Set<PortalRegionCode> {
+        if (value.length !in MIN_PICKER_PREFIX..MAX_FIELD_LENGTH) return emptySet()
+        val key = value.regionKey()
+        return when {
+            key.length < MIN_PICKER_PREFIX -> emptySet()
+            '/' in value -> setOfNotNull(resolveField(value))
+            else -> buildSet {
+                resolveField(value)?.let(::add)
+                pickerNames.forEach { (name, region) -> if (name.startsWith(key)) add(region) }
+            }
+        }
+    }
+
+    private const val MIN_PICKER_PREFIX = 3
     private const val MAX_FIELD_LENGTH = 180
     private val COMBINING_MARKS = Regex("\\p{M}+")
     private val NON_ALPHANUMERIC = Regex("[^a-z0-9]+")
@@ -190,6 +208,12 @@ object PortalRegionResolver {
             "Alicante", "Alacant", "Castellón", "Castelló", "Castelló de la Plana", "Castellón de la Plana",
             "Valencia",
         )
+    }
+
+    // Official country-wide terms belong in the picker, never in automatic location results.
+    private val pickerNames by lazy {
+        REGION_ALIASES.filterNot { (name, region) -> name == region.wireValue.regionKey() } +
+            REGION_NAMES.getValue(PortalRegionCode.SPAIN).associate { it.regionKey() to PortalRegionCode.SPAIN }
     }
 
     private fun MutableMap<String, PortalRegionCode>.aliases(region: PortalRegionCode, vararg names: String) =
