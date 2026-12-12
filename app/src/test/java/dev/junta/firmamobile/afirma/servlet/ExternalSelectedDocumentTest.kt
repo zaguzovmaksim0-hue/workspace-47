@@ -16,6 +16,18 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ExternalSelectedDocumentTest {
+    @Test fun incompleteSignAndSaveStillGetsTheSpecificUnsupportedOperationResponse() = runBlocking {
+        val f = Fixture(this, "Incomplete")
+        f.controller.use {
+            f.focus()
+            assertEquals(ExternalAfirmaReceiveResult.SIGN_AND_SAVE_UNSUPPORTED,
+                f.controller.receiveResult("afirma://signandsave?dat=YQ", documentRequests = true))
+            assertFalse(f.controller.hasPending)
+            assertEquals(0, f.keyReads)
+            assertNull(f.wire)
+        }
+    }
+
     @Test fun unverifiedCallerGetsNoDeliveryUntilReviewOfTheActualChosenDocument() = runBlocking {
         val f = Fixture(this, "InputExternal")
         f.controller.use {
@@ -37,6 +49,7 @@ class ExternalSelectedDocumentTest {
             assertEquals(1, f.source.opens)
             assertTrue(review.details.externalContext === first.details.externalContext)
             assertNull(review.details.sourceOrigin)
+            assertTrue(review.selectedOnDevice)
             assertEquals("https://storage.example:9443/store", review.details.destination)
             assertNotEquals(first.token, review.token)
             assertNull(f.wire)

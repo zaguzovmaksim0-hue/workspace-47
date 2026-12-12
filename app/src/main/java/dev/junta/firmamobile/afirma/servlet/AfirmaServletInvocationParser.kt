@@ -49,6 +49,7 @@ internal object AfirmaServletInvocationParser {
                 "signandsave" -> {
                     if (!documentRequests) unsupported("signandsave_not_implemented")
                     val fields = parameters(uri.rawQuery ?: invalid("missing_parameters"))
+                    if (!fields["cop"].equals("sign", true)) unsupported("signandsave_not_implemented")
                     parseFileSigning(fields, source, external, saving = true)
                 }
                 else -> {

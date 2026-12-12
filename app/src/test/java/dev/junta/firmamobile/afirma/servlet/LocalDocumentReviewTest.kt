@@ -158,6 +158,7 @@ class LocalDocumentReviewTest {
         fun pick(): UUID {
             val pending = checkNotNull(prompt.value)
             assertFalse(pending.canConfirm)
+            assertFalse(pending.selectedOnDevice)
             assertFalse(controller.confirm(pending.token))
             assertFalse(controller.requestCancellation(pending.token))
             assertNull(pending.details.payloadSha256)
@@ -188,6 +189,7 @@ class LocalDocumentReviewTest {
             assertNotEquals(initial.token, review.token)
             assertFalse(controller.confirm(initial.token))
             assertNull(review.fileInput)
+            assertTrue(review.selectedOnDevice)
             assertEquals(1, file.opens)
             assertTrue(file.buffer!!.all { it == 0.toByte() })
             assertEquals(xml.size, review.details.payloadBytes)

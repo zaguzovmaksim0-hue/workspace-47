@@ -90,6 +90,7 @@ internal data class AfirmaConsentPrompt(
     val invoiceReview: FacturaeReviewData? = null,
     val fileTransfer: AfirmaFileTransfer? = null,
     val fileInput: AfirmaFileInput? = null,
+    val selectedOnDevice: Boolean = false,
 ) {
     val canConfirm: Boolean get() = fileInput == null && phase == AfirmaConsentPhase.REVIEW &&
         problem == null && certificateOwner != null
@@ -107,6 +108,7 @@ internal class AfirmaConsentController<Owner : Any>(
     private val monotonicNanos: () -> Long = MonotonicSecurityTime::nowNanos,
 ) : Closeable {
     private class Pending<Owner>(val owner: Owner, val epoch: Long, val operation: PreparedAfirmaOperation, val born: Long) {
+        val requestedFile = operation.fileInput != null
         var details = operation.details
         var token = UUID.randomUUID()
         var fingerprint: String? = null
@@ -423,6 +425,7 @@ internal class AfirmaConsentController<Owner : Any>(
             certificateEvidence = pending.certificateEvidence,
             fileTransfer = pending.operation.fileTransfer,
             fileInput = pending.operation.fileInput,
+            selectedOnDevice = pending.requestedFile && pending.operation.fileInput == null,
             invoiceReview = if (pending.phase == AfirmaConsentPhase.REVIEW) pending.operation.invoiceReview else null,
             pdfPreviews = if (pending.phase == AfirmaConsentPhase.REVIEW)
                 pending.operation.pdfPreviews else emptyMap()))
