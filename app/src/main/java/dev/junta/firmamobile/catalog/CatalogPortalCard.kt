@@ -46,6 +46,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.junta.firmamobile.R
+import dev.junta.firmamobile.catalog.search.CatalogMatchReason
 import dev.junta.firmamobile.ui.FirmaKey
 import dev.junta.firmamobile.ui.FirmaDivider
 import dev.junta.firmamobile.ui.FirmaKeyStyle
@@ -76,6 +77,7 @@ internal fun CatalogPortalCard(
     onOpen: (PortalCatalogItem) -> Unit,
     onToggleFavorite: (PortalCatalogItem) -> Unit,
     modifier: Modifier = Modifier,
+    reason: CatalogMatchReason? = null,
 ) {
     Box(modifier = modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -87,6 +89,7 @@ internal fun CatalogPortalCard(
                 CatalogPortalOpenSurface(
                     portal = portal,
                     onOpen = { onOpen(portal) },
+                    reason = reason,
                     modifier = Modifier.weight(1f),
                 )
                 CatalogFavoriteStar(
@@ -107,6 +110,7 @@ internal fun CatalogPortalCard(
 private fun CatalogPortalOpenSurface(
     portal: PortalCatalogItem,
     onOpen: () -> Unit,
+    reason: CatalogMatchReason?,
     modifier: Modifier = Modifier,
 ) {
     val verified = portal.supportStatus == PortalSupportStatus.VERIFIED_E2E
@@ -131,7 +135,7 @@ private fun CatalogPortalOpenSurface(
             animate = false,
         )
         Spacer(modifier = Modifier.width(16.dp))
-        CatalogPortalTexts(portal, ink, modifier = Modifier.weight(1f))
+        CatalogPortalTexts(portal, ink, reason, modifier = Modifier.weight(1f))
     }
 }
 
@@ -139,7 +143,12 @@ private fun CatalogPortalOpenSurface(
  * leave too little room for a full authority name and the identifying territory. */
 @Suppress("FunctionNaming")
 @Composable
-private fun CatalogPortalTexts(portal: PortalCatalogItem, ink: Color, modifier: Modifier = Modifier) {
+private fun CatalogPortalTexts(
+    portal: PortalCatalogItem,
+    ink: Color,
+    reason: CatalogMatchReason?,
+    modifier: Modifier = Modifier,
+) {
     Column(modifier = modifier) {
         Text(
             text = portal.displayName,
@@ -156,6 +165,15 @@ private fun CatalogPortalTexts(portal: PortalCatalogItem, ink: Color, modifier: 
             fontSize = 13.5.sp,
             lineHeight = 18.sp,
         )
+        if (reason != null) {
+            Text(
+                text = reason.text(LocalConfiguration.current.locales[0]),
+                style = MaterialTheme.typography.bodyMedium,
+                color = JuntaInk,
+                modifier = Modifier.fillMaxWidth().padding(top = 4.dp)
+                    .testTag("catalog-reason-${portal.portalId.value}"),
+            )
+        }
         portal.destinationUrl.host?.let { host ->
             Spacer(modifier = Modifier.height(4.dp))
             Text(

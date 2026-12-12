@@ -241,6 +241,7 @@ internal fun LazyListScope.catalogFlatRows(
             isFavorite = portal.portalId in favoritePortalIds,
             onOpen = actions.onOpenPortal,
             onToggleFavorite = actions.onToggleFavorite,
+            reason = actions.reasons[portal.portalId],
         )
     }
 }

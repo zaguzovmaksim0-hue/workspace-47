@@ -1,5 +1,7 @@
 package dev.junta.firmamobile.catalog
 
+import android.content.res.Resources
+import androidx.lifecycle.viewmodel.CreationExtras
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -61,6 +63,7 @@ data class PortalCatalogUiState(
     val regionScope: PortalCatalogRegionScope = PortalCatalogRegionScope.ALL,
     val onSelectRegionScope: (PortalCatalogRegionScope) -> Unit = {},
     val viewport: CatalogViewportState? = null,
+    val intent: CatalogIntentPresentation? = null,
 )
 
 @Suppress("TooManyFunctions")
@@ -69,6 +72,7 @@ class PortalCatalogViewModel(
     private val preferencesStore: CatalogPreferencesStore,
     private val regionDetector: RegionDetector,
     computationDispatcher: CoroutineDispatcher = Dispatchers.Default,
+    catalogResources: Resources? = null,
 ) : ViewModel() {
     private val viewport = CatalogViewportState()
     private val searchText = MutableStateFlow(CatalogSearchUpdate("", 0, external = true))
@@ -80,6 +84,10 @@ class PortalCatalogViewModel(
     private var detectionJob: Job? = null
     private val userMessage = MutableStateFlow<CatalogUserMessage?>(null)
     private val sectionCache = CatalogSectionCache(repository::portals)
+    // CreationExtras holds application resources. Do not read or index anything on the UI caller.
+    private val intentSearch by lazy {
+        catalogResources?.let(repository::intentIndex)?.let(::CatalogDiscoveryEngine)
+    }
 
     // Only actual catalog inputs rebuild/search the catalog. Location progress
     // and snackbar dismissal must not repeat normalization, sorting or grouping.
@@ -96,6 +104,7 @@ class PortalCatalogViewModel(
             recentPortalIds = preferences.recentPortalIds,
             selectedRegion = preferences.selectedRegion,
         )
+        val result = sectionCache.render(query, repository.bundledCatalogVersion, intentSearch)
         PortalCatalogUiState(
             searchText = search.text,
             selectedRegion = preferences.selectedRegion,
@@ -104,7 +113,8 @@ class PortalCatalogViewModel(
             filter = selection.filter,
             regionScope = selection.regionScope,
             onSelectRegionScope = selectScope,
-            sections = sectionCache.sections(query, repository.bundledCatalogVersion),
+            sections = result.sections,
+            intent = result.intent,
             searchRevision = search.revision,
             searchReset = search.external,
             viewport = viewport,
@@ -246,10 +256,15 @@ class PortalCatalogViewModel(
         private val preferencesStore: CatalogPreferencesStore,
         private val regionDetector: RegionDetector,
     ) : ViewModelProvider.Factory {
+        override fun <T : ViewModel> create(modelClass: Class<T>): T = create(modelClass, CreationExtras.Empty)
+
         @Suppress("UNCHECKED_CAST")
-        override fun <T : ViewModel> create(modelClass: Class<T>): T {
+        override fun <T : ViewModel> create(modelClass: Class<T>, extras: CreationExtras): T {
             require(modelClass.isAssignableFrom(PortalCatalogViewModel::class.java))
-            return PortalCatalogViewModel(repository, preferencesStore, regionDetector) as T
+            val resources = extras[ViewModelProvider.AndroidViewModelFactory.APPLICATION_KEY]?.resources
+            return PortalCatalogViewModel(
+                repository, preferencesStore, regionDetector, catalogResources = resources,
+            ) as T
         }
     }
 
