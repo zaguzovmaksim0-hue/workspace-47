@@ -1,5 +1,7 @@
 package dev.junta.firmamobile.catalog
 
+import dev.junta.firmamobile.catalog.search.CatalogDocument
+import dev.junta.firmamobile.catalog.search.CitizenCatalogSearch
 import dev.junta.firmamobile.profile.Capability
 import dev.junta.firmamobile.browser.PublicBrowserAddress
 import dev.junta.firmamobile.profile.CompatibilityStatus
@@ -30,17 +32,14 @@ class PortalCatalogRepository(
     private val searchIndex by lazy {
         val names = publicCatalog.entries.associate { it.portalId to it.displayName }
         val profileNames = profileCatalog.profiles.associate { it.profileId to it.displayName }
-        CatalogSearchIndex(resolvedItems.map { item ->
-            val fields = listOfNotNull(
-                names[item.portalId], item.profileId?.let(profileNames::get), item.displayName,
-                item.organization, item.territory, item.purpose,
-            ) + catalogSearchAliases(item.portalId) + PortalRegionResolver.searchNames(item.regionCode)
-            CatalogSearchIndex.Row(item.portalId.value, item.regionCode.ordinal, item.displayName, fields, item)
+        CitizenCatalogSearch(resolvedItems.map { item ->
+            CatalogDocument(item, listOfNotNull(names[item.portalId], item.profileId?.let(profileNames::get)))
         })
     }
 
     fun portals(query: PortalCatalogQuery = PortalCatalogQuery()): List<PortalCatalogItem> {
-        val filtered = searchIndex.find(query.searchText, query.selectedRegion?.ordinal) { it.matchesFilter(query) }
+        val filtered = searchIndex.find(query.searchText, query.selectedRegion?.ordinal)
+            .filter { it.matchesFilter(query) }
         if (query.filter != PortalCatalogFilter.RECENT) return filtered
         val recentOrder = query.recentPortalIds.withIndex().associate { (index, id) -> id to index }
         return filtered.sortedBy { recentOrder.getValue(it.portalId) }
