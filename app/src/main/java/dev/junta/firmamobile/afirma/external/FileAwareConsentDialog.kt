@@ -131,7 +131,7 @@ private fun FileStageBody(prompt: AfirmaConsentPrompt, panel: DocumentPanel) {
             prompt.details.algorithm?.let { Text(stringResource(R.string.native_afirma_algorithm, it)) }
             if (prompt.fileInput == null) FileSignatureReview(prompt)
         }
-        if (prompt.fileTransfer?.step?.value is FileStep.ChooseTarget) {
+        if (prompt.fileTransfer?.step?.collectAsState()?.value is FileStep.ChooseTarget) {
             Text(stringResource(R.string.document_stage_suggested, prompt.fileTransfer.output.fileName))
         }
         val signingFailed = prompt.problem == AfirmaConsentProblem.FAILED &&
