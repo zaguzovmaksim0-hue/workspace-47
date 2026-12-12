@@ -103,6 +103,22 @@ class Astra11CertificateHelpSaveableTest {
     }
 
     @Test
+    fun oversizedPastesNeverSaveASecretPrefixOrInventATokenOnRecreation() {
+        val random = Random(251_173)
+        val entries = localizedEntries("es")
+        repeat(128) {
+            val accepted = "FNMT".padEnd(random.nextInt(4, 513), ' ')
+            assertEquals(accepted, certificateHelpSavedQuery(accepted))
+            val padding = " ".repeat(random.nextInt(513, 2049))
+            for (raw in listOf("FNMT" + padding, padding + "FNMT", padding + "\uD801\uDC00")) {
+                assertTrue(filterCertificateHelp(entries, raw).isEmpty())
+                assertEquals(null, certificateHelpSavedQuery(raw))
+            }
+            assertEquals("", certificateHelpSavedQuery(padding))
+        }
+    }
+
+    @Test
     fun oversizedQueryIsBoundedAcrossRecreationAndPreservesRejection() {
         val entries = localizedEntries("es")
         val random = Random(370312)
@@ -117,22 +133,33 @@ class Astra11CertificateHelpSaveableTest {
         }
         for (raw in cases) {
             val saved = certificateHelpSavedQuery(raw)
-            assertTrue(saved.length <= 512)
-            assertTrue(saved.isEmpty() || !saved.last().isHighSurrogate())
-            assertEquals(filterCertificateHelp(entries, raw), filterCertificateHelp(entries, saved))
+            // A rejected paste carries no raw text or fabricated searchable prefix into saved state.
+            assertEquals(if (raw.isBlank()) "" else null, saved)
+            assertEquals(filterCertificateHelp(entries, raw), saved?.let { filterCertificateHelp(entries, it) }.orEmpty())
         }
 
         launchHost().use { scenario ->
             val open = mutableStateOf(true)
             scenario.showHelp(open)
             val search = rule.onNodeWithTag("certificate-help-search")
+            val message = ApplicationProvider.getApplicationContext<Context>()
+                .getString(R.string.wave25_cert_help_too_long)
             search.performTextReplacement(" ".repeat(600) + "FNMT")
+            assertEquals("", search.fetchSemanticsNode().config[SemanticsProperties.EditableText].text)
             rule.onNodeWithTag("certificate-help-empty").assertIsDisplayed()
+            rule.onNodeWithText(message).assertIsDisplayed()
+            search.performImeAction()
+            rule.onNodeWithText(message).assertIsDisplayed()
             scenario.recreate()
             scenario.showHelp(open)
             val restored = search.fetchSemanticsNode().config[SemanticsProperties.EditableText].text
-            assertTrue(restored.length <= 512)
+            assertEquals("", restored)
             rule.onNodeWithTag("certificate-help-empty").assertIsDisplayed()
+            rule.onNodeWithText(message).assertIsDisplayed()
+            rule.onNodeWithTag("certificate-help-clear").performClick()
+            rule.onNodeWithTag("certificate-help-empty").assertDoesNotExist()
+            search.performTextReplacement("FNMT")
+            rule.onNodeWithTag("certificate-help-INVALID_PASSWORD").assertIsDisplayed()
         }
     }
 

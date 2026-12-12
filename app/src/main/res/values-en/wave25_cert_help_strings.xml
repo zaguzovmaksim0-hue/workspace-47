@@ -3,4 +3,5 @@
     <string name="wave25_cert_help_search">Search help</string>
     <string name="wave25_cert_help_clear">Clear search · Common solutions</string>
     <string name="wave25_cert_help_empty">No results. Try another word or clear the search.</string>
+    <string name="wave25_cert_help_too_long">This is too long. Try “password” or “expired”.</string>
 </resources>

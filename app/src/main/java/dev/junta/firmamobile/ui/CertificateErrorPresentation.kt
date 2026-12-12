@@ -19,14 +19,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
@@ -100,17 +101,22 @@ internal val certificateHelpOrder = listOf(
 // Search aliases are available in all five bundled languages, independently of the current UI locale.
 private const val FNMT_HELP = "FNMT Fábrica Nacional de Moneda y Timbre"
 private const val PKCS12_HELP = "PKCS12 PKCS#12 p12 pfx"
+// A mobile keyboard, an issuer notice and the app UI can use different languages.
+// Keywords only retrieve existing guidance; they never classify a certificate failure.
+private const val PASSWORD_HELP = "contraseña password contrasenya pasahitza contrasinal"
+private const val PRIVATE_KEY_HELP = "clave privada private key clau privada gako pribatua chave privada"
+private const val EXPIRY_HELP = "caducado expired caducat iraungi caducou"
 private const val MAX_CERTIFICATE_HELP_QUERY_LENGTH = 256
 private const val SAVED_CERTIFICATE_HELP_QUERY_LIMIT = 512
 private val certificateHelpKeywords = mapOf(
-    CertificateUiError.PASSWORD_INVALID_OR_FILE to "$FNMT_HELP $PKCS12_HELP",
-    CertificateUiError.INVALID_PASSWORD to "$FNMT_HELP $PKCS12_HELP",
+    CertificateUiError.PASSWORD_INVALID_OR_FILE to "$FNMT_HELP $PKCS12_HELP $PASSWORD_HELP",
+    CertificateUiError.INVALID_PASSWORD to "$FNMT_HELP $PKCS12_HELP $PASSWORD_HELP",
     CertificateUiError.INVALID_PKCS12_FILE to "$FNMT_HELP $PKCS12_HELP",
     CertificateUiError.UNSUPPORTED_PKCS12_ENCRYPTION to "$FNMT_HELP $PKCS12_HELP",
-    CertificateUiError.PRIVATE_KEY_MISSING to "$FNMT_HELP $PKCS12_HELP",
+    CertificateUiError.PRIVATE_KEY_MISSING to "$FNMT_HELP $PKCS12_HELP $PRIVATE_KEY_HELP",
     CertificateUiError.KEY_CERTIFICATE_MISMATCH to "$FNMT_HELP $PKCS12_HELP",
     CertificateUiError.CERTIFICATE_EXPIRED to
-        "$FNMT_HELP renovar renewal renew renovació berritu berritzea",
+        "$FNMT_HELP $EXPIRY_HELP renovar renewal renew renovació berritu berritzea",
     CertificateUiError.CERTIFICATE_NOT_SELECTED to
         "$FNMT_HELP $PKCS12_HELP Android descargar download descarregar deskargatu",
     CertificateUiError.DOCUMENT_UNAVAILABLE to
@@ -162,28 +168,21 @@ internal fun filterCertificateHelp(entries: List<CertificateHelpEntry>, query: S
         }
     }
 
-private val certificateHelpQuerySaver = Saver<String, String>(
-    save = { certificateHelpSavedQuery(it) },
-    restore = { it },
-)
-
-internal fun certificateHelpSavedQuery(raw: String): String = when {
+/** null is a rejected paste: retain neither a partial query nor an invented token to keep it rejected. */
+internal fun certificateHelpSavedQuery(raw: String): String? = when {
     raw.length <= SAVED_CERTIFICATE_HELP_QUERY_LIMIT -> raw
     !raw.hasCertificateHelpToken() -> ""
-    else -> {
-        val end = SAVED_CERTIFICATE_HELP_QUERY_LIMIT - 2
-        val prefix = raw.take(if (raw[end - 1].isHighSurrogate()) end - 1 else end)
-        prefix + if (prefix.hasCertificateHelpToken()) "…" else "a…"
-    }
+    else -> null
 }
 
 @Composable
 internal fun ColumnScope.certificateHelpList() {
-    var query by rememberSaveable(stateSaver = certificateHelpQuerySaver) { mutableStateOf("") }
+    var query by rememberSaveable { mutableStateOf<String?>("") }
     val entries = certificateHelpOrder.map { error ->
         CertificateHelpEntry(error, stringResource(error.helpTitleRes), stringResource(error.recoveryHintRes))
     }
-    val matches = remember(entries, query) { filterCertificateHelp(entries, query) }
+    val matches = remember(entries, query) { query?.let { filterCertificateHelp(entries, it) }.orEmpty() }
+    val tooLong = query == null || query.orEmpty().length > MAX_CERTIFICATE_HELP_QUERY_LENGTH
     val listState = rememberLazyListState()
     LazyColumn(
         modifier = Modifier.weight(1f).fillMaxWidth().testTag("certificate-help-list"),
@@ -194,7 +193,7 @@ internal fun ColumnScope.certificateHelpList() {
         item(key = "search") {
             certificateHelpSearch(query) { next ->
                 if (query != next) {
-                    query = next
+                    query = certificateHelpSavedQuery(next)
                     // Only edits reset the viewport; recreation restores the list alongside its filter.
                     listState.requestScrollToItem(0)
                 }
@@ -203,8 +202,11 @@ internal fun ColumnScope.certificateHelpList() {
         if (matches.isEmpty()) {
             item(key = "empty") {
                 Text(
-                    stringResource(R.string.wave25_cert_help_empty),
-                    modifier = Modifier.fillMaxWidth().testTag("certificate-help-empty"),
+                    stringResource(
+                        if (tooLong) R.string.wave25_cert_help_too_long else R.string.wave25_cert_help_empty,
+                    ),
+                    modifier = Modifier.fillMaxWidth().testTag("certificate-help-empty")
+                        .semantics { liveRegion = LiveRegionMode.Polite },
                     style = MaterialTheme.typography.bodyLarge,
                     softWrap = true,
                 )
@@ -232,19 +234,20 @@ internal fun ColumnScope.certificateHelpList() {
 }
 
 @Composable
-private fun certificateHelpSearch(query: String, onQueryChange: (String) -> Unit) {
+private fun certificateHelpSearch(query: String?, onQueryChange: (String) -> Unit) {
     val focusManager = LocalFocusManager.current
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         OutlinedTextField(
-            value = query,
-            onValueChange = onQueryChange,
+            value = query.orEmpty(),
+            // Synchronization on focus loss is not a tap on the separate clear action.
+            onValueChange = { if (it != query.orEmpty()) onQueryChange(it) },
             modifier = Modifier.fillMaxWidth().testTag("certificate-help-search"),
             label = { Text(stringResource(R.string.wave25_cert_help_search), softWrap = true) },
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
             keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
             maxLines = 3,
         )
-        if (query.isNotEmpty()) {
+        if (query != "") {
             TextButton(
                 onClick = {
                     focusManager.clearFocus()

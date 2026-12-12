@@ -103,6 +103,39 @@ class Wave20CertificateRemovalTest {
     }
 
     @Test
+    fun repeatedNamesHaveDistinctActionsAndRemovalConfirmationFollowsTheVisibleChoice() {
+        val first = entry("first", "Persona", withKey = false)
+        val second = entry("second", "Persona", withKey = false)
+        val entries = mutableStateOf(listOf(first, second))
+        val calls = mutableListOf<String>()
+        rule.setContent {
+            val actions = SavedCertificatesActions(
+                SavedCertificatesUiState(entries.value),
+                onAdd = {}, onSwitch = { calls += "use:" + it.id }, onRemove = { calls += "remove:" + it.id },
+            )
+            CompositionLocalProvider(LocalSavedCertificates provides actions) {
+                JuntaFirmaTheme {
+                    Column(Modifier.verticalScroll(rememberScrollState())) {
+                        savedCertificatesSection(CertificateUiState.NoCertificate())
+                    }
+                }
+            }
+        }
+        val name = label(R.string.saved_certificate_choice_number, "Persona", 2, 2)
+        rule.onNode(hasContentDescription(label(R.string.saved_certificate_use_named, name)))
+            .performScrollTo().performClick()
+        val remove = hasContentDescription(label(R.string.saved_certificate_remove_named, name))
+        rule.onNode(remove).performScrollTo().performClick()
+        rule.onNodeWithTag("certificate-removal-name").assertTextEquals(name)
+        rule.runOnIdle { entries.value = listOf(second, first) }
+        rule.onNodeWithTag("confirm-key-deletion").assertDoesNotExist()
+        rule.onNode(remove).performScrollTo().performClick()
+        rule.onNodeWithTag("certificate-removal-name").assertTextEquals(name)
+        rule.onNodeWithTag("confirm-key-deletion").performClick()
+        rule.runOnIdle { assertEquals(listOf("use:second", "remove:first"), calls) }
+    }
+
+    @Test
     fun deletionConfirmationSurvivesRestorationOnlyForMatchingRevision() {
         val restoration = StateRestorationTester(rule)
         val initial = entry("target-rev", "Certificado", withKey = false)
@@ -170,11 +203,15 @@ class Wave20CertificateRemovalTest {
     }
 
     private fun openRemoval(sample: Sample) {
+        val other = sample.other.signingKey?.displayName ?: checkNotNull(sample.other.reference).displayName
+        val name = if (sample.name == other) {
+            label(R.string.saved_certificate_choice_number, sample.name, if (sample.reverse) 2 else 1, 2)
+        } else sample.name
         rule.onNode(
-            hasContentDescription(label(R.string.saved_certificate_remove_named, sample.name)) and
+            hasContentDescription(label(R.string.saved_certificate_remove_named, name)) and
                 hasAnyAncestor(hasTestTag("saved-certificate-${sample.target.id}")),
         ).performScrollTo().performClick()
-        rule.onNodeWithTag("certificate-removal-name").assertTextEquals(sample.name)
+        rule.onNodeWithTag("certificate-removal-name").assertTextEquals(name)
         rule.onNodeWithTag("certificate-removal-warning").assertTextEquals(warning(sample.target.signingKey != null))
     }
 

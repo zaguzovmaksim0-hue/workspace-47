@@ -3,4 +3,5 @@
     <string name="wave25_cert_help_search">Bilatu laguntzan</string>
     <string name="wave25_cert_help_clear">Garbitu bilaketa · Ohiko konponbideak</string>
     <string name="wave25_cert_help_empty">Ez dago emaitzarik. Saiatu beste hitz batekin edo garbitu bilaketa.</string>
+    <string name="wave25_cert_help_too_long">Testua luzeegia da. Probatu «pasahitza» edo «iraungi».</string>
 </resources>

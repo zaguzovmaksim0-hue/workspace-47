@@ -206,7 +206,7 @@ internal fun CertificateDocumentAccess.inspectCertificate(uri: Uri): Certificate
     return failure?.let(CertificateSelectionResult::Failure) ?: CertificateSelectionResult.Success(
         StoredCertificateReference(
             uri = uri,
-            displayName = CertificateDisplayNamePolicy.sanitize(rawDisplayName),
+            displayName = CertificateDisplayNamePolicy.selectedFileLabel(rawDisplayName),
             mimeType = checkNotNull(normalizedMime),
             size = metadata.size?.takeIf { it >= 0 },
             summary = null,
