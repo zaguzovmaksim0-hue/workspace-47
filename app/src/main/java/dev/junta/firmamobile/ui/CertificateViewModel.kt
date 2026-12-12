@@ -14,6 +14,7 @@ import dev.junta.firmamobile.certificate.CertificateSelectionResult
 import dev.junta.firmamobile.certificate.CertificateRestoreFailure
 import dev.junta.firmamobile.certificate.CertificateRestoreResult
 import dev.junta.firmamobile.certificate.CertificateSession
+import dev.junta.firmamobile.certificate.CertificateSessionState
 import dev.junta.firmamobile.certificate.CertificateUnlockRetention
 import dev.junta.firmamobile.certificate.CertificateUnlockCache
 import dev.junta.firmamobile.certificate.NoOpCertificateUnlockCache
@@ -395,6 +396,15 @@ class CertificateViewModel(
         }
         revocationJob = job
         job.start()
+    }
+
+    /** A clock refresh is not a foreground transition. Reflect an ended session without
+     * starting a restore, clearing saved data or touching a replacement selection. */
+    internal fun refreshVisibleUnlock(visible: CertificateUiState.Unlocked) {
+        if (mutableState.value !== visible) return
+        if (session.state() !is CertificateSessionState.Unlocked) {
+            mutableState.compareAndSet(visible, visible.reference.toLockedState(visible.summary))
+        }
     }
 
     fun onAppForegrounded() {

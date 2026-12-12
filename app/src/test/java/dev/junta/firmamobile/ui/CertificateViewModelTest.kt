@@ -111,6 +111,45 @@ class CertificateViewModelTest {
     }
 
     @Test
+    fun visiblePanelStopsSayingReadyOnExpiryWithoutRestoringOrClearingAPassword() = runTest(dispatcher) {
+        val identity = validIdentity()
+        val selected = reference(summary = identity.summary)
+        val monotonic = MutableMonotonicClock(1_000_000_000L)
+        val civil = Clock.fixed(TestCertificateFactory.now, ZoneOffset.UTC)
+        val session = CertificateSession(clock = civil, monotonicNanos = monotonic::nowNanos)
+        val cache = FakeCertificateUnlockCache().apply {
+            restoredPassword = TestCertificateFactory.password()
+            restoredExpiry = civil.instant().plus(Duration.ofHours(12))
+            restoredLease = CertificateUnlockLease(
+                expiresAt = checkNotNull(restoredExpiry),
+                observedAtMonotonicNanos = monotonic.nowNanos(),
+                lifetimeNanos = Duration.ofMinutes(1).toNanos(),
+            )
+        }
+        val gateway = FakeCertificateGateway().apply {
+            current = selected
+            unlockResult = CertificateLoadResult.Success(identity)
+        }
+        val viewModel = viewModel(gateway, session, cache)
+        advanceUntilIdle()
+        val visible = viewModel.state.value as CertificateUiState.Unlocked
+        val restores = cache.restoreCalls
+        val clears = cache.clearCalls
+        monotonic.advance(Duration.ofSeconds(59))
+        viewModel.refreshVisibleUnlock(visible)
+        assertSame(visible, viewModel.state.value)
+
+        monotonic.advance(Duration.ofSeconds(1))
+        viewModel.refreshVisibleUnlock(visible)
+        assertNull(session.identityForSigning())
+        assertEquals(CertificateUiState.Locked(selected, identity.summary, null), viewModel.state.value)
+        viewModel.refreshVisibleUnlock(visible)
+        advanceUntilIdle()
+        assertEquals(restores, cache.restoreCalls)
+        assertEquals(clears, cache.clearCalls)
+    }
+
+    @Test
     fun cachedLeaseExpiringDuringGatewayReloadCannotBeRenewedFromCivilExpiry() = runTest(dispatcher) {
         val identity = validIdentity()
         val selected = reference(summary = identity.summary)

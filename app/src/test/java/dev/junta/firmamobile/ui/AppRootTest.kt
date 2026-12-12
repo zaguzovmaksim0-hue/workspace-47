@@ -249,6 +249,28 @@ class AppRootTest {
     }
 
     @Test
+    fun visibleClockChecksOnlyTheDisplayedUnlockedSelection() {
+        val summary = summary()
+        val visible = CertificateUiState.Unlocked(reference(summary), summary)
+        val state = mutableStateOf<CertificateUiState>(visible)
+        var refreshed = 0
+        rule.setContent {
+            JuntaFirmaTheme {
+                AppRoot(
+                    state = state.value,
+                    onRefreshVisibleUnlock = {
+                        check(it === visible)
+                        refreshed++
+                        state.value = CertificateUiState.Locked(it.reference, it.summary, null)
+                    },
+                )
+            }
+        }
+        rule.onNodeWithText("listo").assertDoesNotExist()
+        rule.runOnIdle { check(refreshed == 1) }
+    }
+
+    @Test
     fun expiredUnlockedCertificateKeepsSessionStatusSeparateFromValidity() {
         val summary = summary().copy(
             validFrom = Instant.EPOCH,

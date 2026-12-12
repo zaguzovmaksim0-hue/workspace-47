@@ -41,6 +41,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -107,13 +108,14 @@ fun AppRoot(
     onForget: () -> Unit = {},
     onContinue: () -> Unit = {},
     verificationJournal: InMemoryOperationJournal = remember { InMemoryOperationJournal() },
+    onRefreshVisibleUnlock: (CertificateUiState.Unlocked) -> Unit = {},
     onLeaveCertificateSurface: () -> Unit = {},
 ) {
     val onLeave by rememberUpdatedState(onLeaveCertificateSurface)
     DisposableEffect(Unit) { onDispose { onLeave() } }
     var legalInformationVisible by rememberSaveable { mutableStateOf(false) }
     if (legalInformationVisible) LegalInformationDialog(onDismiss = { legalInformationVisible = false })
-    val snapshot = rememberCertificateForegroundClock(state.currentSummary())
+    val snapshot = rememberVisibleCertificateClock(state, onRefreshVisibleUnlock)
     val options = CertificateOptions(onLock = onLock, onSelectCertificate = onSelectCertificate, onForget = onForget)
     Box(
         modifier = Modifier
@@ -164,6 +166,20 @@ fun AppRoot(
             }
         }
     }
+}
+
+/** Reuse the existing foreground tick and time-change events, never a second timer. */
+@Composable
+private fun rememberVisibleCertificateClock(
+    state: CertificateUiState,
+    onRefreshVisibleUnlock: (CertificateUiState.Unlocked) -> Unit,
+): CertificateClockSnapshot {
+    val snapshot = rememberCertificateForegroundClock(state.currentSummary())
+    if (state is CertificateUiState.Unlocked) {
+        val refresh by rememberUpdatedState(onRefreshVisibleUnlock)
+        LaunchedEffect(state, snapshot) { refresh(state) }
+    }
+    return snapshot
 }
 
 /** Opens the catalogue without unlocking anything first. */
