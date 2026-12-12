@@ -2,6 +2,7 @@ import java.net.IDN
 import java.security.MessageDigest
 import java.util.Base64
 import java.util.Locale
+import org.gradle.api.artifacts.component.ModuleComponentIdentifier
 import org.gradle.api.artifacts.dsl.LockMode
 import org.gradle.api.file.DirectoryProperty
 import org.gradle.api.file.RegularFileProperty
@@ -179,6 +180,18 @@ val verifyRuntimeDependencyLocks by tasks.registering {
             }
             configuration.incoming.artifactView { }.files.files.size
         }
+    }
+}
+
+/** Resolve only external archives. No app build, unit tests, lint or signing in this retryable step. */
+tasks.register("prepareDailyUnitTestDependencies") {
+    group = "verification"
+    description = "Prepares the verified external dependencies needed for the optimized unit tests."
+    notCompatibleWithConfigurationCache("Resolves the optimized unit test classpath at execution time")
+    doLast {
+        val artifacts = configurations.getByName("optimizedUnitTestRuntimeClasspath")
+            .incoming.artifactView { componentFilter { it is ModuleComponentIdentifier } }
+        check(artifacts.files.files.isNotEmpty()) { "Missing optimized unit test dependencies" }
     }
 }
 

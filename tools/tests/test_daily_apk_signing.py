@@ -65,6 +65,58 @@ class DailyApkSigningTest(unittest.TestCase):
         self.assertIn("if: always()", workflow)
         self.assertNotIn("path: ${{ runner.temp }}", workflow)
 
+    def test_daily_retries_resolving_external_inputs_not_tests_or_signing(self):
+        workflow = (ROOT / ".github/workflows/daily-apk.yml").read_text()
+        resolver = "bash scripts/ci/gradle-with-retry.sh :app:prepareDailyUnitTestDependencies --no-daemon"
+        full_build = ("./gradlew verifyResolvedCoreVersion verifyPortableAapt2Configuration "
+                      ":app:verifyRuntimeDependencyLocks assembleOptimized testOptimizedUnitTest "
+                      "lintOptimized --no-daemon")
+        self.assertEqual([f"        run: {resolver}"], [
+            line for line in workflow.splitlines() if "gradle-with-retry" in line
+        ])
+        self.assertEqual([f"        run: {full_build}"], [
+            line for line in workflow.splitlines() if "./gradlew" in line
+        ])
+        self.assertIn("cache-disabled: true", workflow)
+        self.assertNotIn("GRADLE_RETRY_", workflow)
+        self.assertNotIn("GRADLE_WRAPPER", workflow)
+        self.assertNotIn("continue-on-error:", workflow)
+        self.assertLess(workflow.index("tools/verify_daily_ci.py"), workflow.index(resolver))
+        self.assertLess(workflow.index(resolver), workflow.index(full_build))
+        self.assertLess(workflow.index(full_build), workflow.index("- name: Sign with persistent daily key"))
+        source = (ROOT / "app/build.gradle.kts").read_text()
+        task = source.split('tasks.register("prepareDailyUnitTestDependencies") {', 1)[1].split("\n}", 1)[0]
+        self.assertIn('configurations.getByName("optimizedUnitTestRuntimeClasspath")', task)
+        self.assertIn("componentFilter { it is ModuleComponentIdentifier }", task)
+        self.assertIn("check(artifacts.files.files.isNotEmpty())", task)
+        self.assertNotIn("dependsOn", task)
+        self.assertNotIn("finalizedBy", task)
+        self.assertNotIn("lenient", task.lower())
+
+    def test_daily_dependency_429_retries_only_the_non_secret_task(self):
+        from tools.tests.test_gradle_retry import GradleWithRetryTest
+
+        args = (":app:prepareDailyUnitTestDependencies", "--no-daemon")
+        artifact = "nativeruntime-dist-compat-1.0.19.jar"
+        url = f"https://repo.maven.apache.org/maven2/org/robolectric/nativeruntime-dist-compat/1.0.19/{artifact}"
+        failure = (
+            "* What went wrong:\n"
+            "Execution failed for task ':app:prepareDailyUnitTestDependencies'.\n"
+            "> Could not resolve all files for configuration ':app:optimizedUnitTestRuntimeClasspath'.\n"
+            f"   > Could not download {artifact} (org.robolectric:nativeruntime-dist-compat:1.0.19)\n"
+            f"      > Could not get resource '{url}'.\n"
+            f"         > Could not GET '{url}'.\n"
+            "            > Received status code 429 from server: Too Many Requests\n"
+            "* Try:\n"
+        )
+        for veto in ("", "Dependency verification failed", "There were failing tests", "Signing config"):
+            with self.subTest(veto=veto):
+                fake = ('if (( count == 1 )); then\n'
+                        "cat >&2 <<'LOG'\n" + failure + veto + "\nLOG\nexit 1\nfi\n")
+                result, attempts = GradleWithRetryTest().run_wrapper(fake, args=args)
+                self.assertEqual(1 if veto else 2, attempts)
+                self.assertEqual(1 if veto else 0, result.returncode)
+
     def test_no_secret_or_debug_fallback_in_signing_script(self):
         script = (ROOT / "scripts/ci/sign-daily-apk.sh").read_text()
         self.assertIn("set -euo pipefail", script)
