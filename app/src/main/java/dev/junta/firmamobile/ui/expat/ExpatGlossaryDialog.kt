@@ -50,16 +50,18 @@ import androidx.compose.ui.window.SecureFlagPolicy
 import dev.junta.firmamobile.R
 import dev.junta.firmamobile.ui.theme.JuntaHairline
 import dev.junta.firmamobile.ui.theme.JuntaInk
-import dev.junta.firmamobile.ui.theme.JuntaMutedInk
 import dev.junta.firmamobile.ui.theme.JuntaPaper
 
 /** This native view can only explain the bundled dictionary. It cannot send input to a portal. */
 @Composable
-internal fun ExpatGlossaryDialog(copy: PortalCopy, onDismiss: () -> Unit) {
-    var language by remember { mutableStateOf(GlossaryLanguage.forDevice(copy.language)) }
+internal fun ExpatGlossaryDialog(
+    copy: PortalCopy,
+    page: GlossaryPage? = null,
+    onDismiss: () -> Unit,
+) {
+    var language by remember { mutableStateOf(page?.initialLanguage ?: GlossaryLanguage.forDevice(copy.language)) }
     var query by remember { mutableStateOf<String?>("") }
     val state = remember { LazyListState() }
-    val matches = remember(copy, query) { query?.let(copy.glossary::search).orEmpty() }
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false, securePolicy = SecureFlagPolicy.SecureOn),
@@ -80,7 +82,7 @@ internal fun ExpatGlossaryDialog(copy: PortalCopy, onDismiss: () -> Unit) {
                     query = value.takeIf { it.length <= MAX_GLOSSARY_LABEL }
                     state.requestScrollToItem(0)
                 }
-                GlossaryResults(copy, language, state, matches, query == "")
+                GlossaryResults(copy, language, state, query, page)
             }
         }
     }
@@ -139,22 +141,23 @@ private fun GlossaryResults(
     copy: PortalCopy,
     language: GlossaryLanguage,
     state: LazyListState,
-    matches: List<GlossaryEntry>,
-    browsing: Boolean,
+    query: String?,
+    page: GlossaryPage?,
 ) {
+    var browseAll by remember(page?.result) { mutableStateOf(false) }
+    val matches = remember(copy, query, page?.result, browseAll) {
+        val visible = if (query == "" && !browseAll) page?.entries(copy.glossary).orEmpty() else emptyList()
+        visible.ifEmpty { query?.let(copy.glossary::search).orEmpty() }
+    }
     LazyColumn(
         modifier = Modifier.fillMaxWidth().testTag("expat-results"),
         state = state,
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        if (browsing) {
+        if (query == "") {
             item("intro") {
-                Text(copy[PortalLabel.TITLE], style = MaterialTheme.typography.titleLarge,
-                    modifier = Modifier.semantics { heading() })
-                Text(copy[PortalLabel.SEARCH], color = JuntaInk)
-                Text(copy[PortalLabel.SENSITIVE], color = JuntaMutedInk)
-                Text(copy[PortalLabel.DESCRIPTION], color = JuntaMutedInk)
+                GlossaryIntro(copy, page.takeUnless { browseAll }, language) { browseAll = true }
             }
         }
         if (matches.isEmpty()) {

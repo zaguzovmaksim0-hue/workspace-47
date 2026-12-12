@@ -11,6 +11,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -83,12 +84,78 @@ class ExpatGlossaryDialogTest {
         rule.onNodeWithTag("expat-search").assertDoesNotExist()
     }
 
+    @Test
+    fun staticMatchesComeFirstAndBrowseDoesNotRepeatTheRead() {
+        var reads = 0
+        val page = GlossaryPage(GlossaryLanguage.RU, PortalReadResult.Matches(listOf(6, 1))) { reads++ }
+        show(page = page) {
+            showTerm("Подтверждение регистрации обращения")
+            rule.onNodeWithTag("expat-results").performScrollToNode(hasText("Todos los términos"))
+            rule.onNodeWithTag("expat-browse").performClick()
+            rule.onNodeWithTag("expat-search").performTextReplacement("NIE")
+            showTerm("Личный номер иностранца")
+            assertTrue(reads == 0)
+        }
+    }
+
+    @Test
+    fun pageIsNotReadOnOpenTypingLanguageChangeOrDismiss() {
+        val requests = mutableListOf<GlossaryLanguage>()
+        val page = GlossaryPage(GlossaryLanguage.EN, PortalReadResult.Manual) { requests.add(it) }
+        show(page = page) {
+            rule.onNodeWithTag("expat-search").performTextReplacement("Firma")
+            rule.onNodeWithTag("expat-clear").performClick()
+            rule.onNodeWithTag("expat-language").performClick()
+            rule.onNodeWithText("Українська").performClick()
+            assertTrue(requests.isEmpty())
+            rule.onNodeWithTag("expat-explain").performClick()
+            rule.onNodeWithTag("expat-close").performClick()
+            assertTrue(requests == listOf(GlossaryLanguage.UK))
+        }
+    }
+
+    @Test
+    fun toolbarScopeIsManualOnlyWithoutAnAuthorisedOwnerAndClearsOnNavigation() {
+        val primary = mutableStateOf(true)
+        val epoch = mutableStateOf(1L)
+        var sourceRequests = 0
+        var dismissals = 0
+        val app = RuntimeEnvironment.getApplication()
+        val component = ComponentName(app, ComponentActivity::class.java)
+        shadowOf(app.packageManager).addActivityIfNotPresent(component)
+        ActivityScenario.launch<ComponentActivity>(Intent().setComponent(component)).use { scenario ->
+            scenario.onActivity { activity ->
+                activity.setContent {
+                    JuntaFirmaTheme {
+                        PortalToolsHost(
+                            primary.value, epoch.value, 0, source = { sourceRequests++; null },
+                        ) { PortalToolsMenu { dismissals++ } }
+                    }
+                }
+            }
+            rule.waitUntil(10_000) { rule.onAllNodesWithTag("expat-menu").fetchSemanticsNodes().isNotEmpty() }
+            rule.onNodeWithTag("expat-menu").performClick()
+            assertTrue(dismissals == 1 && sourceRequests == 0)
+            rule.onNodeWithTag("expat-explain").performClick()
+            showTerm("No se puede consultar esta página")
+            assertTrue(sourceRequests == 1)
+            rule.runOnIdle { epoch.value++ }
+            rule.onNodeWithTag("expat-search").assertDoesNotExist()
+            rule.onNodeWithTag("expat-menu").performClick()
+            rule.onNodeWithText("No se puede consultar", substring = true).assertDoesNotExist()
+            rule.runOnIdle { primary.value = false }
+            rule.onNodeWithTag("expat-menu").assertDoesNotExist()
+            rule.onNodeWithTag("expat-search").assertDoesNotExist()
+            assertTrue(sourceRequests == 1)
+        }
+    }
+
     private fun showTerm(text: String) {
         rule.onNodeWithTag("expat-results").performScrollToNode(hasText(text, substring = true))
         rule.onNodeWithText(text, substring = true).assertIsDisplayed()
     }
 
-    private fun show(scale: Float = 1f, check: () -> Unit) {
+    private fun show(scale: Float = 1f, page: GlossaryPage? = null, check: () -> Unit) {
         val app = RuntimeEnvironment.getApplication()
         val component = ComponentName(app, ComponentActivity::class.java)
         shadowOf(app.packageManager).addActivityIfNotPresent(component)
@@ -100,14 +167,14 @@ class ExpatGlossaryDialogTest {
                         val density = Density(LocalDensity.current.density, scale)
                         CompositionLocalProvider(LocalDensity provides density) {
                             if (visible.value && copy != null) {
-                                ExpatGlossaryDialog(copy = copy, onDismiss = { visible.value = false })
+                                ExpatGlossaryDialog(copy = copy, page = page, onDismiss = { visible.value = false })
                             }
                         }
                     }
                 }
             }
             rule.waitUntil(10_000) {
-                runCatching { rule.onNodeWithTag("expat-search").fetchSemanticsNode() }.isSuccess
+                rule.onAllNodesWithTag("expat-search").fetchSemanticsNodes().isNotEmpty()
             }
             check()
         }
