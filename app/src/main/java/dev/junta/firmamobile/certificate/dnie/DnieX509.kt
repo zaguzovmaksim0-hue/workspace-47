@@ -2,8 +2,12 @@ package dev.junta.firmamobile.certificate.dnie
 
 import java.io.IOException
 import java.math.BigInteger
+import java.time.Instant
+import java.util.Locale
 import java.util.concurrent.CancellationException
+import org.bouncycastle.asn1.ASN1GeneralizedTime
 import org.bouncycastle.asn1.ASN1ObjectIdentifier
+import org.bouncycastle.asn1.ASN1UTCTime
 import org.bouncycastle.asn1.DERNull
 import org.bouncycastle.asn1.pkcs.PKCSObjectIdentifiers
 import org.bouncycastle.asn1.pkcs.RSAPublicKey
@@ -13,6 +17,7 @@ import org.bouncycastle.asn1.x509.CertificatePolicies
 import org.bouncycastle.asn1.x509.Extension
 import org.bouncycastle.asn1.x509.Extensions
 import org.bouncycastle.asn1.x509.KeyUsage
+import org.bouncycastle.asn1.x509.Time
 
 /**
  * A strict subset for reporting claimed dates, never a trust decision. Roles must match both
@@ -39,8 +44,8 @@ internal object DnieX509 {
         expectDnie(certificate.versionNumber == VERSION_3)
         verifyAlgorithms(certificate)
         verifyRole(certificate, role == DnieFile.AUTHENTICATION)
-        val start = certificate.startDate.date.toInstant()
-        val end = certificate.endDate.date.toInstant()
+        val start = certificate.startDate.checkedInstant()
+        val end = certificate.endDate.checkedInstant()
         expectDnie(start < end)
         DnieCertificateDates(start, end)
     } catch (cancelled: CancellationException) {
@@ -49,6 +54,20 @@ internal object DnieX509 {
         throw DnieFailure()
     } catch (_: RuntimeException) {
         throw DnieFailure()
+    }
+
+    // A lenient provider can turn a non-existent February date into March. Require an exact
+    // same-type UTC round trip before displaying either public date (RFC 5280, section 4.1.2.5).
+    private fun Time.checkedInstant(): Instant {
+        val parsed = date
+        val original = toASN1Primitive()
+        val canonical = when (original) {
+            is ASN1UTCTime -> ASN1UTCTime(parsed, Locale.ROOT)
+            is ASN1GeneralizedTime -> ASN1GeneralizedTime(parsed, Locale.ROOT)
+            else -> throw DnieFailure()
+        }
+        expectDnie(original == canonical)
+        return parsed.toInstant()
     }
 
     private fun Extensions.required(id: ASN1ObjectIdentifier): Extension = getExtension(id) ?: throw DnieFailure()

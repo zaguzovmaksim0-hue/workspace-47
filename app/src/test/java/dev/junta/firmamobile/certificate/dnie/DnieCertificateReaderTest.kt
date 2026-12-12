@@ -132,6 +132,26 @@ class DnieCertificateReaderTest {
         }
     }
 
+    @Test fun impossibleCalendarDatesCannotTurnIntoAMarchValidityPeriod() {
+        // Change only a public test fixture's fixed-width validity fields. No signature trust is inferred.
+        fun replaceTime(before: String, after: String): ByteArray {
+            val encoded = sign.toString(Charsets.ISO_8859_1)
+            check(before.length == after.length && before in encoded)
+            return encoded.replaceFirst(before, after).toByteArray(Charsets.ISO_8859_1)
+        }
+        val invalid = listOf(
+            replaceTime("250102120000Z", "250229120000Z"),
+            replaceTime("280103120000Z", "270229120000Z"),
+            replaceTime("280103120000Z", "280231120000Z"),
+        )
+        for (candidate in invalid) {
+            assertThrows(DnieFailure::class.java) { DnieX509.dates(candidate, DnieFile.SIGNATURE) }
+        }
+        val leap = replaceTime("280103120000Z", "280229120000Z")
+        val dates = DnieX509.dates(leap, DnieFile.SIGNATURE)
+        assertEquals(Instant.parse("2028-02-29T12:00:00Z"), dates.until)
+    }
+
     @Test fun boundedZlibRequiresExactLengthsChecksumAndNoAdditionalPayload() {
         val packed = compressed(auth)
         val valid = DnieCertificateBytes.unpack(packed)
