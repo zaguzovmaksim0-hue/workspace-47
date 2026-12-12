@@ -41,6 +41,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -107,13 +108,14 @@ fun AppRoot(
     onForget: () -> Unit = {},
     onContinue: () -> Unit = {},
     verificationJournal: InMemoryOperationJournal = remember { InMemoryOperationJournal() },
+    onRefreshVisibleUnlock: (CertificateUiState.Unlocked) -> Unit = {},
     onLeaveCertificateSurface: () -> Unit = {},
 ) {
     val onLeave by rememberUpdatedState(onLeaveCertificateSurface)
     DisposableEffect(Unit) { onDispose { onLeave() } }
     var legalInformationVisible by rememberSaveable { mutableStateOf(false) }
     if (legalInformationVisible) LegalInformationDialog(onDismiss = { legalInformationVisible = false })
-    val snapshot = rememberCertificateForegroundClock(state.currentSummary())
+    val snapshot = rememberVisibleCertificateClock(state, onRefreshVisibleUnlock)
     val options = CertificateOptions(onLock = onLock, onSelectCertificate = onSelectCertificate, onForget = onForget)
     Box(
         modifier = Modifier
@@ -166,6 +168,20 @@ fun AppRoot(
     }
 }
 
+/** Reuse the existing foreground tick and time-change events, never a second timer. */
+@Composable
+private fun rememberVisibleCertificateClock(
+    state: CertificateUiState,
+    onRefreshVisibleUnlock: (CertificateUiState.Unlocked) -> Unit,
+): CertificateClockSnapshot {
+    val snapshot = rememberCertificateForegroundClock(state.currentSummary())
+    if (state is CertificateUiState.Unlocked) {
+        val refresh by rememberUpdatedState(onRefreshVisibleUnlock)
+        LaunchedEffect(state, snapshot) { refresh(state) }
+    }
+    return snapshot
+}
+
 /** Opens the catalogue without unlocking anything first. */
 @Suppress("FunctionNaming") // Compose UI naming convention.
 @Composable
@@ -182,14 +198,18 @@ private fun BrowseWithoutCertificate(onContinue: () -> Unit) {
 private const val HOME_HEADER_NARROW_WIDTH_DP = 360
 private const val HOME_HEADER_LARGE_FONT_SCALE = 1.5f
 
+@Composable
+private fun compactHomeLayout(): Boolean =
+    LocalConfiguration.current.screenWidthDp <= HOME_HEADER_NARROW_WIDTH_DP ||
+        LocalConfiguration.current.fontScale >= HOME_HEADER_LARGE_FONT_SCALE
+
 /** Lowercase wordmark, the disclosure under it and the device status LED. */
 @Suppress("FunctionNaming") // Compose UI naming convention.
 @Composable
 private fun HomeHeader(state: CertificateUiState, snapshot: CertificateClockSnapshot) {
     val appName = stringResource(R.string.app_name)
     val (statusRes, led) = homeStatus(state)
-    val compact = LocalConfiguration.current.screenWidthDp <= HOME_HEADER_NARROW_WIDTH_DP ||
-        LocalConfiguration.current.fontScale >= HOME_HEADER_LARGE_FONT_SCALE
+    val compact = compactHomeLayout()
     val status: @Composable (Modifier) -> Unit = { modifier ->
         Row(
             modifier = modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
@@ -394,27 +414,16 @@ private fun ProtectedCard(copy: String) {
 @Composable
 private fun CertificatePlate(state: CertificateUiState, options: CertificateOptions) {
     val selectedKey = LocalSavedCertificates.current?.state?.activeKey?.signingKey
-    val name = when (state) {
-        CertificateUiState.LoadingReference -> null
-        is CertificateUiState.NoCertificate -> selectedKey?.displayName
-        is CertificateUiState.Locked -> state.reference.displayName
-        is CertificateUiState.Unlocking -> state.reference.displayName
-        is CertificateUiState.Unlocked -> state.reference.displayName
-    }?.let { certificateDisplayNameText(it) } ?: return
+    val source = if (state is CertificateUiState.NoCertificate) selectedKey?.displayName
+        else state.activeReference()?.displayName
+    val name = source?.let { certificateDisplayNameText(it) } ?: return
     val plateLabel = if (state.currentSummary()?.ownerName?.isNotBlank() == true) {
         stringResource(R.string.home_active_certificate)
     } else name
     val spoken = if (plateLabel != name) plateLabel else stringResource(R.string.certificate_selected, name)
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(top = 6.dp, start = 2.dp)
-            .heightIn(min = 48.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
+    val label: @Composable (Modifier) -> Unit = { modifier ->
         Box(
-            modifier = Modifier
-                .weight(1f)
+            modifier = modifier
                 .then(
                     if (state is CertificateUiState.NoCertificate) {
                         Modifier.testTag("selected-keystore-certificate")
@@ -429,13 +438,28 @@ private fun CertificatePlate(state: CertificateUiState, options: CertificateOpti
                 color = JuntaMutedInk,
                 style = firmaMono(13.sp),
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+                overflow = if (plateLabel == name) TextOverflow.MiddleEllipsis else TextOverflow.Ellipsis,
             )
         }
-        if (state.offersCertificateOptions()) {
-            Spacer(modifier = Modifier.width(10.dp))
-            EjectKey(onClick = options.onSelectCertificate)
-            CertificateOptionsMenu(state, options)
+    }
+    val controls: @Composable () -> Unit = {
+        EjectKey(onClick = options.onSelectCertificate)
+        CertificateOptionsMenu(state, options)
+    }
+    val strip = Modifier.fillMaxWidth().padding(top = 6.dp, start = 2.dp).heightIn(min = 48.dp)
+    if (state.offersCertificateOptions() && compactHomeLayout()) {
+        // The year and extension can disappear when a narrow strip also has to fit both keys.
+        Column(modifier = strip, horizontalAlignment = Alignment.End) {
+            label(Modifier.fillMaxWidth())
+            Row(verticalAlignment = Alignment.CenterVertically) { controls() }
+        }
+    } else {
+        Row(modifier = strip, verticalAlignment = Alignment.CenterVertically) {
+            label(Modifier.weight(1f))
+            if (state.offersCertificateOptions()) {
+                Spacer(modifier = Modifier.width(10.dp))
+                controls()
+            }
         }
     }
 }

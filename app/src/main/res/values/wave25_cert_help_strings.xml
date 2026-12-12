@@ -3,4 +3,5 @@
     <string name="wave25_cert_help_search">Buscar en la ayuda</string>
     <string name="wave25_cert_help_clear">Borrar búsqueda · Soluciones habituales</string>
     <string name="wave25_cert_help_empty">No hay resultados. Prueba con otra palabra o borra la búsqueda.</string>
+    <string name="wave25_cert_help_too_long">El texto es demasiado largo. Prueba con «contraseña» o «caducado».</string>
 </resources>

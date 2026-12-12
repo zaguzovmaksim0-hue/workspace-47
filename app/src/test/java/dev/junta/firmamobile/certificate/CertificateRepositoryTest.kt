@@ -110,6 +110,53 @@ class CertificateRepositoryTest {
     }
 
     @Test
+    fun newCertificateLabelsKeepTheirDistinctEndWithoutSplittingCharacters() {
+        val access = FakeDocumentAccess()
+        val uri = Uri.parse("content://documents/long-name")
+        val random = Random(261213)
+        repeat(128) { round ->
+            val common = "á".repeat(255) + "🌼".repeat(random.nextInt(1, 120))
+            val labels = listOf("-2025.p12", "-2026.PFX").map { suffix ->
+                access.metadata = CertificateDocumentMetadata(
+                    common + "\u202E\uDFFF" + suffix, "application/octet-stream", 4096L,
+                )
+                val selected = access.inspectCertificate(uri) as CertificateSelectionResult.Success
+                val label = selected.reference.displayName
+                assertTrue("round=$round", label.length <= 256 && label.endsWith(suffix))
+                assertEquals(label, String(label.toByteArray(), Charsets.UTF_8))
+                assertEquals(label, CertificateDisplayNamePolicy.sanitize(label))
+                assertEquals(CertificateDisplayName.Named(label), CertificateDisplayNamePolicy.presentation(label))
+                label
+            }
+            assertEquals(2, labels.distinct().size)
+        }
+        assertTrue(access.persisted.isEmpty() && access.opened.isEmpty())
+    }
+
+    @Test
+    fun invisiblePaddingDoesNotMakeDifferentCertificateYearsIdentical() {
+        val access = FakeDocumentAccess()
+        val uri = Uri.parse("content://documents/versions")
+        val prefix = "Identidad-".repeat(31)
+        val random = Random(481210)
+        repeat(64) {
+            val padding = listOf("\u2060", "\u200E", "\u200B", "\uDB40\uDC01").random(random)
+                .repeat(random.nextInt(42, 73))
+            val labels = listOf("2025", "2026").map { year ->
+                val plain = "$prefix🌼-$year"
+                access.metadata = CertificateDocumentMetadata("$plain$padding.PFX", "application/octet-stream", 4096L)
+                val selected = access.inspectCertificate(uri) as CertificateSelectionResult.Success
+                selected.reference.displayName.also { name ->
+                    assertEquals(CertificateDisplayNamePolicy.selectedFileLabel("$plain.PFX"), name)
+                    assertTrue(name.endsWith("🌼-$year.PFX"))
+                }
+            }
+            assertEquals(2, labels.distinct().size)
+        }
+        assertTrue(access.persisted.isEmpty() && access.opened.isEmpty())
+    }
+
+    @Test
     fun officialPkcs12MimeDoesNotDependOnProviderFilename() = runTest {
         val access = FakeDocumentAccess().apply {
             metadata = CertificateDocumentMetadata(

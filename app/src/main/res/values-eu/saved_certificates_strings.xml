@@ -4,6 +4,7 @@
     <string name="saved_certificate_add">Gehitu ziurtagiria</string>
     <string name="saved_certificate_use">Erabili</string>
     <string name="saved_certificate_remove">Kendu</string>
+    <string name="saved_certificate_choice_number">%1$s (%2$d/%3$d)</string>
     <string name="saved_certificate_use_named">Erabili %1$s ziurtagiria</string>
     <string name="saved_certificate_remove_named">Kendu %1$s ziurtagiria</string>
     <string name="saved_certificate_error">Ezin izan da ziurtagirien zerrenda eguneratu</string>

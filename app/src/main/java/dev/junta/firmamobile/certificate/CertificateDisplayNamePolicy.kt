@@ -1,5 +1,7 @@
 package dev.junta.firmamobile.certificate
 
+import dev.junta.firmamobile.text.visibleFileTail
+
 internal object CertificateDisplayNamePolicy {
     const val DEFAULT_DISPLAY_NAME = STORED_DEFAULT_CERTIFICATE_NAME
 
@@ -16,6 +18,18 @@ internal object CertificateDisplayNamePolicy {
             ?.joinToString("")
             ?.trim()
         return sanitized.orEmpty().ifBlank { DEFAULT_DISPLAY_NAME }
+    }
+
+    /** Only for new file selections, never an identifier or a reason to accept a document.
+     * Keep the extension and distinguishing suffix; leave legacy catalogue validation unchanged. */
+    fun selectedFileLabel(displayName: String?): String {
+        val source = displayName.orEmpty().trim()
+        // Look one full code point past the limit, even if it needs a surrogate pair.
+        val prefix = boundedText(source, MAX_DISPLAY_NAME_LENGTH + MAX_CODE_POINT_UNITS)
+        if (prefix.length <= MAX_DISPLAY_NAME_LENGTH) return prefix.trim().ifBlank { DEFAULT_DISPLAY_NAME }
+        val tail = visibleFileTail(source, FILE_END_LENGTH) { !isHiddenCodePoint(it) }.trimEnd()
+        val head = boundedText(prefix, MAX_DISPLAY_NAME_LENGTH - tail.length - 1).trim()
+        return if (head.isBlank() && tail.isBlank()) DEFAULT_DISPLAY_NAME else "$head…$tail"
     }
 
     /** Render even legacy names and untrusted subject/issuer CNs as a single bounded line. A display
@@ -59,4 +73,6 @@ internal object CertificateDisplayNamePolicy {
 
     private const val MAX_SUBJECT_LENGTH = 2048
     private const val MAX_DISPLAY_NAME_LENGTH = 256
+    private const val FILE_END_LENGTH = 40
+    private const val MAX_CODE_POINT_UNITS = 2
 }

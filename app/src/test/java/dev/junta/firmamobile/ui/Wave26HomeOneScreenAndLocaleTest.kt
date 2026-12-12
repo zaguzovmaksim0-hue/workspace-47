@@ -9,6 +9,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
@@ -19,6 +20,8 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.core.os.ConfigurationCompat
 import androidx.test.core.app.ApplicationProvider
 import dev.junta.firmamobile.R
@@ -193,6 +196,32 @@ class Wave26HomeOneScreenAndLocaleTest {
             val status = CertificateValidityStatus.entries.random(random)
             assertEquals(status == CertificateValidityStatus.VALID && day > 60, compactValidityEligible(status, day))
         }
+    }
+
+    @Test
+    @Config(qualifiers = "es-rES-w320dp-h800dp-mdpi")
+    fun narrowPlateKeepsBothEndsAndTheFullSpokenNameAboveTheChangeAction() {
+        val name = "Ana-" + "certificado-".repeat(12) + "2027.p12"
+        val locked = CertificateUiState.Locked(fixtureReference().copy(displayName = name, summary = null), null, null)
+        var changes = 0
+        rule.setContent { JuntaFirmaTheme { AppRoot(state = locked, onSelectCertificate = { changes++ }) } }
+
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val spoken = rule.onNodeWithText(context.getString(R.string.certificate_selected, name))
+        spoken.performScrollTo().assertIsDisplayed()
+        val plate = rule.onNodeWithText(name, useUnmergedTree = true).fetchSemanticsNode()
+        val getLayout = checkNotNull(plate.config[SemanticsActions.GetTextLayoutResult].action)
+        val layouts = mutableListOf<TextLayoutResult>()
+        rule.runOnIdle { assertTrue(getLayout(layouts)) }
+        val layout = layouts.single()
+        assertEquals(1, layout.lineCount)
+        assertEquals(name, layout.layoutInput.text.text)
+        assertEquals(TextOverflow.MiddleEllipsis, layout.layoutInput.overflow)
+
+        val change = rule.onNodeWithContentDescription(context.getString(R.string.home_eject_description))
+        assertTrue(spoken.getUnclippedBoundsInRoot().bottom <= change.getUnclippedBoundsInRoot().top)
+        change.performScrollTo().assertIsDisplayed().performClick()
+        rule.runOnIdle { assertEquals(1, changes) }
     }
 
     @Test fun ordinaryHomeFitsAndDetailsExpand() {

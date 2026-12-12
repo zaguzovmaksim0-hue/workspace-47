@@ -125,6 +125,35 @@ class Wave25CertificateHelpSearchTest {
     }
 
     @Test
+    fun certificateVocabularyTravelsWithTheUserNotTheDisplayLanguage() {
+        val random = Random(470205)
+        val needs = mapOf(
+            CertificateUiError.INVALID_PASSWORD to listOf(
+                "pfx contraseña", "password p12", "contrasenya fnmt", "pasahitza pfx", "contrasinal p12",
+            ),
+            CertificateUiError.CERTIFICATE_EXPIRED to listOf(
+                "fnmt caducado", "expired fnmt", "caducat fnmt", "fnmt iraungi", "caducou fnmt",
+            ),
+            CertificateUiError.PRIVATE_KEY_MISSING to listOf(
+                "clave privada p12", "pfx private key", "clau privada pfx", "gako pribatua p12", "chave privada p12",
+            ),
+        )
+        for (language in listOf("es", "en", "ca", "eu", "gl")) {
+            val topics = localizedEntries(language)
+            for ((expected, queries) in needs) {
+                for (query in queries) {
+                    val mixed = query.uppercase(Locale.ROOT).split(' ').shuffled(random).joinToString(" / ")
+                    val results = filterCertificateHelp(topics, mixed)
+                    assertTrue("$language: $mixed", results.any { it.error == expected })
+                    assertEquals(results, filterCertificateHelp(topics, query))
+                    assertEquals(results, topics.filter { it in results })
+                    assertTrue(filterCertificateHelp(topics, "$mixed zzunknown").isEmpty())
+                }
+            }
+        }
+    }
+
+    @Test
     fun seededTokenPropertiesAcrossAllBundledTopicsAndLanguages() {
         val seed = Random(280401)
         for (language in listOf("es", "en", "ca", "gl", "eu")) {

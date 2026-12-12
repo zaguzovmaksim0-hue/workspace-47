@@ -76,21 +76,24 @@ internal fun savedCertificatesSection(state: CertificateUiState) {
             }
             return@Column
         }
-        if (saved.isNotEmpty()) {
-            FirmaSectionRule(
-                label = stringResource(R.string.saved_certificates_title),
-                count = saved.size.toString(),
-                modifier = Modifier.padding(top = 22.dp, bottom = 2.dp),
-            )
-        }
-        val selectionInFlight = state is CertificateUiState.LoadingReference
-        saved.forEach { row ->
-            key(row.entry.id) {
+        if (saved.isNotEmpty()) FirmaSectionRule(
+            label = stringResource(R.string.saved_certificates_title),
+            count = saved.size.toString(),
+            modifier = Modifier.padding(top = 22.dp, bottom = 2.dp),
+        )
+        val names = saved.map { certificateDisplayNameText(it.displayName) }
+        val pattern = stringResource(R.string.saved_certificate_choice_number)
+        val choices = remember(names, pattern) { savedCertificateChoices(names, pattern) }
+        saved.forEachIndexed { index, row ->
+            val choice = choices[index]
+            // A moved duplicate must never inherit a confirmation for its former position.
+            key(row.entry.id, choice.number, choice.count) {
                 savedCertificateRow(
                     row = row,
+                    choice = choice,
                     clock = clock,
                     actions = actions,
-                    selectionInFlight = selectionInFlight,
+                    selectionInFlight = state is CertificateUiState.LoadingReference,
                     expanded = row.entry.id in retained,
                 ) {
                     expanded = toggleSavedDetails(expanded, ids, row.entry.id)
@@ -214,13 +217,14 @@ private const val LARGE_TEXT_SCALE = 1.5f
 @Composable
 private fun savedCertificateRow(
     row: SavedCertificateRowPresentation,
+    choice: SavedCertificateChoice,
     clock: CertificateClockSnapshot,
     actions: SavedCertificatesActions,
     selectionInFlight: Boolean,
     expanded: Boolean,
     onToggle: () -> Unit,
 ) {
-    val name = certificateDisplayNameText(row.displayName)
+    val name = choice.label(stringResource(R.string.saved_certificate_choice_number))
     val prefix = if (row.selected) "current-saved-certificate" else "saved-certificate"
     Column(Modifier.fillMaxWidth().testTag("$prefix-${row.entry.id}")) {
         BoxWithConstraints(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(vertical = 8.dp)) {

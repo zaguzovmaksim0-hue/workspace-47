@@ -33,23 +33,25 @@ import androidx.compose.ui.text.style.TextAlign
 import dev.junta.firmamobile.R
 
 private const val UNTRACKED_PAGE = -1
-private const val SAVED_PAGE_JUMP_DRAFT_LIMIT = 64
+private const val PAGE_JUMP_DRAFT_LIMIT = 64
 
 private val pageJumpDraftSaver = Saver<String, String>(
     save = { pdfPageJumpSavedDraft(it) },
-    restore = { it },
+    restore = { pdfPageJumpSavedDraft(it) },
 )
 
+/** Apply the same limit during editing and restoration. A long valid page can lose
+ * leading zeroes; an invalid one must never turn into an actionable numeric prefix. */
 internal fun pdfPageJumpSavedDraft(raw: String): String = when {
-    raw.length <= SAVED_PAGE_JUMP_DRAFT_LIMIT -> raw
+    raw.length <= PAGE_JUMP_DRAFT_LIMIT -> raw
     raw.isBlank() -> ""
     raw.all { it in '0'..'9' } ->
-        raw.trimStart('0').ifEmpty { "0" }.toIntOrNull()?.toString() ?: truncatedJumpDraft(raw)
+        raw.toIntOrNull()?.toString() ?: truncatedJumpDraft(raw)
     else -> truncatedJumpDraft(raw)
 }
 
 private fun truncatedJumpDraft(raw: String): String {
-    val end = SAVED_PAGE_JUMP_DRAFT_LIMIT - 1
+    val end = PAGE_JUMP_DRAFT_LIMIT - 1
     return raw.take(if (raw[end - 1].isHighSurrogate()) end - 1 else end) + "…"
 }
 
@@ -115,7 +117,7 @@ private fun PageJumpInput(pageCount: Int, onJump: (String) -> Boolean, onClose: 
     Column(Modifier.fillMaxWidth()) {
         OutlinedTextField(
             value = input,
-            onValueChange = { input = it; invalid = false },
+            onValueChange = { input = pdfPageJumpSavedDraft(it); invalid = false },
             modifier = Modifier.fillMaxWidth().focusRequester(inputFocus).testTag("pdf-preview-jump-input"),
             label = { Text(stringResource(R.string.pdf_preview_jump_number), Modifier.fillMaxWidth()) },
             singleLine = true,

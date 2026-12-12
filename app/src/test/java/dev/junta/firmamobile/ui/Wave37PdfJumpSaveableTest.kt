@@ -201,6 +201,9 @@ class Wave37PdfJumpSaveableTest {
         }
         open.performClick()
         field.performTextReplacement("1" + "0".repeat(2000))
+        // Bound the actual editor, not only the eventual saved-state copy. A clipped
+        // value must still be rejected, even when the retained prefix is a page.
+        assertDraft("1" + "0".repeat(62) + "…")
         field.performImeAction()
         errorNode.assertExists()
 
@@ -212,11 +215,32 @@ class Wave37PdfJumpSaveableTest {
         errorNode.assertExists()
 
         field.performTextReplacement("0".repeat(80) + "3")
+        assertDraft("3")
+        rule.runOnIdle { assertTrue(jumped.isEmpty()) }
         restoration.emulateSavedInstanceStateRestore()
         assertDraft("3")
         field.performImeAction()
         field.assertDoesNotExist()
         rule.runOnIdle { assertEquals(listOf(2), jumped) }
+    }
+
+    @Test fun longDraftNeverChangesNavigationWhenEditedSavedOrRestored() {
+        val random = Random(47064)
+        val policy = PdfPreviewPagePolicy.initial().withPageCount(256)
+        repeat(512) { index ->
+            val prefix = "0".repeat(random.nextInt(65, 512))
+            val page = random.nextInt(1, 257).toString()
+            val raw = when (index % 4) {
+                0 -> prefix + page
+                1 -> page + prefix
+                2 -> prefix + page + "x"
+                else -> "0".repeat(62) + "📄" + prefix + page
+            }
+            val bounded = pdfPageJumpSavedDraft(raw)
+            assertTrue(bounded.length <= 64)
+            assertEquals(bounded, pdfPageJumpSavedDraft(bounded))
+            assertEquals(policy.jumpToPage(raw), policy.jumpToPage(bounded))
+        }
     }
 
     private fun assertDraft(expected: String) {

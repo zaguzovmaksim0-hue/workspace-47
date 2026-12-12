@@ -3,4 +3,5 @@
     <string name="wave25_cert_help_search">Cerca a l’ajuda</string>
     <string name="wave25_cert_help_clear">Esborra la cerca · Solucions habituals</string>
     <string name="wave25_cert_help_empty">No hi ha resultats. Prova una altra paraula o esborra la cerca.</string>
+    <string name="wave25_cert_help_too_long">El text és massa llarg. Prova amb «contrasenya» o «caducat».</string>
 </resources>
