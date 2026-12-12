@@ -106,9 +106,18 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p app/build/reports/runtime-licenses
-          bash scripts/ci/gradle-with-retry.sh verifyResolvedCoreVersion verifyPortableAapt2Configuration :app:verifyRuntimeDependencyLocks --no-daemon
+          bash scripts/ci/gradle-with-retry.sh verifyResolvedCoreVersion verifyPortableAapt2Configuration :app:verifyRuntimeDependencyLocks :app:optimizedRuntimeLicenseGraph :app:releaseRuntimeLicenseGraph --no-daemon
           for variant in optimized release; do
-            bash scripts/ci/gradle-with-retry.sh :app:dependencies --configuration "${variant}RuntimeClasspath" --no-daemon > "app/build/reports/runtime-licenses/${variant}-graph.txt"
+            graph="app/build/reports/runtime-licenses/${variant}-graph.txt"
+            awk -v expected="${variant}RuntimeClasspath" '
+              /^[[:alnum:]]+RuntimeClasspath([[:space:]]|$)/ {
+                if (found || $1 != expected) invalid = 1
+                found = 1
+              }
+              found && ($1 == "+---" || $1 == "\\---") { module = 1 }
+              / FAILED([[:space:]]|$)/ { invalid = 1 }
+              END { exit !(found && module && !invalid) }
+            ' "$graph" || { echo "Invalid runtime graph: $variant" >&2; exit 1; }
             python3 tools/collect_runtime_license_evidence.py \
               --cache "${GRADLE_USER_HOME:-$HOME/.gradle}/caches/modules-2/files-2.1" \
               --configuration "${variant}RuntimeClasspath" \

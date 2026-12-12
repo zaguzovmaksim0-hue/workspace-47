@@ -138,6 +138,47 @@ class AndroidCiJobsTest(unittest.TestCase):
             gradle = next(s for s in self.jobs[job]["steps"] if s.get("uses", "").startswith("gradle/actions/setup-gradle@"))
             self.assertEqual("${{ github.event_name == 'pull_request' }}", gradle["with"]["cache-read-only"])
 
+    def test_runtime_graphs_share_the_lock_verification_without_losing_variant_evidence(self):
+        steps = self.jobs["android-release"]["steps"]
+        gate = next(step["run"] for step in steps if "collect_runtime_license_evidence.py" in step.get("run", ""))
+        builds = [line for line in gate.splitlines() if "gradle-with-retry.sh" in line]
+        self.assertEqual(1, len(builds))
+        self.assertIn(":app:verifyRuntimeDependencyLocks", builds[0])
+        for variant in ("optimized", "release"):
+            self.assertIn(f":app:{variant}RuntimeLicenseGraph", builds[0])
+        self.assertIn('for variant in optimized release; do', gate)
+        self.assertIn('--configuration "${variant}RuntimeClasspath"', gate)
+        self.assertIn('verify_legal_bundle.py --inventory "app/build/reports/runtime-licenses/${variant}/inventory.json"', gate)
+
+    def test_runtime_evidence_rejects_empty_failed_or_mismatched_graphs(self):
+        steps = self.jobs["android-release"]["steps"]
+        gate = next(step["run"] for step in steps if "collect_runtime_license_evidence.py" in step.get("run", ""))
+        # Run the actual preflight with fixtures only. No SDK, credentials, cache, or network.
+        self.assertIn('graph="', gate)
+        check = gate[gate.index('graph="'):gate.index("python3 tools/collect_runtime_license_evidence.py")]
+        for variant, other in (("optimized", "release"), ("release", "optimized")):
+            header = f"{variant}RuntimeClasspath - locked runtime"
+            for contents, expected in (
+                (None, False), ("", False), (header, False),
+                (header + "\nNo dependencies", False),
+                (header + "\n+--- org.example:a:1 FAILED", False),
+                (header + "\n+--- org.example:a:1\n+--- org.example:b:1 FAILED", False),
+                (f"{other}RuntimeClasspath\n+--- org.example:a:1", False),
+                (header + f"\n{other}RuntimeClasspath\n+--- org.example:a:1", False),
+                (header + "\n+--- org.example:a:1", True),
+                (header + "\n\\--- org.example:b:1", True),
+            ):
+                with self.subTest(variant=variant, graph=contents), tempfile.TemporaryDirectory() as root:
+                    path = Path(root) / "app/build/reports/runtime-licenses" / f"{variant}-graph.txt"
+                    path.parent.mkdir(parents=True)
+                    if contents is not None:
+                        path.write_text(contents + "\n")
+                    result = subprocess.run(
+                        ["bash", "-euo", "pipefail", "-c", check],
+                        cwd=root, env=dict(os.environ, variant=variant), capture_output=True, timeout=5,
+                    )
+                    self.assertEqual(expected, result.returncode == 0, result.stderr)
+
     def test_toolchain_cache_targets_only_user_owned_sdk_packages(self):
         cache_root = "${{ runner.temp }}/firmamobile-android-sdk"
         paths = {
