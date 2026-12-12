@@ -40,6 +40,15 @@
             android:exported="false"
             android:excludeFromRecents="true"
             android:theme="@style/Theme.JuntaFirmaMobile.Overlay" />
+        <provider
+            android:name=".browser.upload.SmartUploadFileProvider"
+            android:authorities="${applicationId}.smartupload"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/smart_upload_paths" />
+        </provider>
         <!-- Untrusted external afirma:// requests. Holds no logic: the URI waits in an in-process slot until
              a resumed, focused MainActivity admits it and the user confirms it once (ADR 0006). Its own empty
              task lets the launcher intent reuse or create the app task without dropping or duplicating it. -->

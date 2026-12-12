@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="browser_upload_smart_camera">Atera argazki bat</string>
+    <string name="browser_upload_smart_camera_more">Atera beste orri baten argazkia</string>
+    <string name="browser_upload_smart_retake">Atera berriro %1$d. orriaren argazkia</string>
+    <string name="browser_upload_smart_camera_unavailable">Ezin izan da kamera erabili. Aukeratu gailuko argazkiak edo prestatutako fitxategi bat.</string>
+    <string name="browser_upload_smart_camera_empty">Kamerak ez du argazki irakurgarririk gorde. Atera berriro edo aukeratu gailuko argazki bat.</string>
+</resources>

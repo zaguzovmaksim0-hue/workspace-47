@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="browser_upload_smart_edit">Review and edit page %1$d</string>
+    <string name="browser_upload_smart_position">Position in PDF: %1$d of %2$d</string>
+    <string name="browser_upload_smart_earlier">Move earlier</string>
+    <string name="browser_upload_smart_later">Move later</string>
+    <string name="browser_upload_smart_rotate">Rotate 90° clockwise</string>
+    <string name="browser_upload_smart_contrast">High-contrast black and white</string>
+    <string name="browser_upload_smart_trim">Trim only blank edges. Check that all details and codes remain readable.</string>
+    <string name="browser_upload_smart_left">Left</string>
+    <string name="browser_upload_smart_top">Top</string>
+    <string name="browser_upload_smart_right">Right</string>
+    <string name="browser_upload_smart_bottom">Bottom</string>
+    <string name="browser_upload_smart_edge">Trim · %1$s: %2$d%%</string>
+    <string name="browser_upload_smart_overcrop">The page would be too small. Trim less or retake the photo closer.</string>
+    <string name="browser_upload_smart_reset">Reset page</string>
+    <string name="browser_upload_smart_apply">Apply changes</string>
+    <string name="browser_upload_smart_discard">Go back without changing this page</string>
+</resources>

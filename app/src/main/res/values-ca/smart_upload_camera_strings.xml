@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="browser_upload_smart_camera">Fes una foto</string>
+    <string name="browser_upload_smart_camera_more">Fotografia una altra pàgina</string>
+    <string name="browser_upload_smart_retake">Torna a fotografiar la pàgina %1$d</string>
+    <string name="browser_upload_smart_camera_unavailable">No s’ha pogut fer servir la càmera. Tria fotos del dispositiu o un fitxer ja preparat.</string>
+    <string name="browser_upload_smart_camera_empty">La càmera no ha desat cap foto llegible. Torna-la a fer o tria una foto del dispositiu.</string>
+</resources>
