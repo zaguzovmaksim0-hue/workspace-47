@@ -1,5 +1,6 @@
 package dev.junta.firmamobile.ui.offlineverification
 
+import dev.junta.firmamobile.docintel.OfficialPdfSource
 import dev.junta.firmamobile.history.LocalOutcome
 import dev.junta.firmamobile.verification.OfflineCmsResult
 import dev.junta.firmamobile.verification.OfflineCmsVerifier
@@ -35,6 +36,18 @@ internal class OfflineVerificationController(
     private var generation = 0L
     private var activeGeneration: Long? = null
     private var closed = false
+
+    /** No source or bytes in state. An old result cannot borrow the next selection. */
+    val currentPdfSource: OfficialPdfSource?
+        get() {
+            val verdict = state.value
+            val selected = cms
+            if (selected == null || !verdict.canVerify || verdict.document == null) return null
+            return OfficialPdfSource {
+                check(state.value === verdict)
+                selected.open().stream
+            }
+        }
 
     fun beginSelection(kind: OfflineInputKind): OfflineSelection? {
         if (closed) return null

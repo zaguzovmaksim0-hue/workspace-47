@@ -36,6 +36,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import dev.junta.firmamobile.R
+import dev.junta.firmamobile.ui.docintel.DocumentIntelligenceSheet
 
 @Composable
 internal fun DocumentDownloadScreen(
@@ -314,6 +315,7 @@ private fun SavedReceiptContent(saved: SavedDownloadActions, suggestedName: Stri
             else R.string.saved_receipt_share_failed
         Text(stringResource(message), modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
     }
+    DocumentIntelligenceSheet(remember(saved, context) { saved.pdfSource(context.contentResolver) })
     OutlinedButton(
         onClick = onClose,
         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("download-close"),

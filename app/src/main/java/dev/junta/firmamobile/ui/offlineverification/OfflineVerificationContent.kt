@@ -48,6 +48,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import dev.junta.firmamobile.R
 import dev.junta.firmamobile.ui.JuntaFieldShape
+import dev.junta.firmamobile.ui.docintel.DocumentIntelligenceSheet
 import dev.junta.firmamobile.verification.OfflineDocumentSignature
 
 @Suppress("FunctionNaming") // Unit-returning Compose UI follows the framework naming convention.
@@ -80,6 +81,9 @@ internal fun OfflineVerificationContent(
             OfflineVerificationResult(
                 presentation, onPickOriginal, controller::clearOriginal, state.picking == null && !state.busy,
             )
+            if (presentation.isPdf && controller.state.value === state) {
+                DocumentIntelligenceSheet(remember(controller, state) { controller.currentPdfSource })
+            }
         }
         OfflineVerificationInputs(state, onPickCms, onPickOriginal, controller::clearOriginal)
         if (presentation == null) {
