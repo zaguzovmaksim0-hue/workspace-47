@@ -1,15 +1,24 @@
 package dev.junta.firmamobile.afirma.servlet
 
 import java.net.InetAddress
+import java.net.SocketException
 import java.net.URI
 import java.net.URLDecoder
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.random.Random
 import kotlinx.coroutines.runBlocking
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
 import okhttp3.Dns
 import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.asResponseBody
 import okhttp3.tls.HandshakeCertificates
 import okhttp3.tls.HeldCertificate
+import okio.Buffer
+import okio.ForwardingSource
+import okio.buffer
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -55,6 +64,43 @@ class NativeSigningServiceTransportTest {
             assertEquals(1, server.requestCount)
         }
     }
+    @Test fun failedOrTruncatedReadsPreserveRequestStateWithoutReplaying() = runBlocking<Unit> {
+        val random = Random(470_733)
+        repeat(32) { index ->
+            val started = index % 2 == 0
+            val disconnected = index % 4 < 2
+            val attempts = AtomicInteger()
+            val partial = Buffer().writeUtf8("x".repeat(random.nextInt(1, 16_385)))
+            val declared = partial.size + 1
+            val service = NativeHttpsSigningService(Dns { error("No network expected") }) {
+                OkHttpClient.Builder().addInterceptor { chain ->
+                    attempts.incrementAndGet()
+                    val request = chain.request()
+                    if (started) checkNotNull(request.body).writeTo(Buffer())
+                    val source = object : ForwardingSource(partial) {
+                        override fun read(sink: Buffer, byteCount: Long): Long {
+                            if (disconnected && partial.exhausted()) throw SocketException("synthetic read error")
+                            return super.read(sink, byteCount)
+                        }
+                    }.buffer()
+                    Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(200).message("OK")
+                        .body(source.asResponseBody(contentLength = declared)).build()
+                }
+            }
+            try {
+                service.exchange(URI("https://service.example/phase"), mapOf("op" to "pre")).use {
+                    fail("A partial response was accepted")
+                }
+            } catch (error: NativeServiceException) {
+                assertEquals(started, error.requestStarted)
+                assertNull(error.status)
+                assertNull(error.cause)
+                assertFalse(error.message.orEmpty().contains("synthetic"))
+            }
+            assertEquals(1, attempts.get())
+        }
+    }
+
     @Test fun largeDocumentFormsAndPostResultAreAcceptedButPreStaysBounded() = runBlocking<Unit> {
         fixture { server, service, endpoint ->
             val document = "A".repeat(NativeAfirmaLimits.DOCUMENT_BASE64_CHARS - 1) + "="
