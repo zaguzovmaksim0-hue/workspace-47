@@ -1,0 +1,639 @@
+diff --git a/app/src/main/java/dev/junta/firmamobile/ui/ConsentReviewRecoveryGuide.kt b/app/src/main/java/dev/junta/firmamobile/ui/ConsentReviewRecoveryGuide.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..b9c45aa0a54d430d7eba4b1b3c6ccbcd81c32ca7
+--- /dev/null
++++ b/app/src/main/java/dev/junta/firmamobile/ui/ConsentReviewRecoveryGuide.kt
+@@ -0,0 +1,71 @@
++package dev.junta.firmamobile.ui
++
++import androidx.annotation.StringRes
++import androidx.compose.foundation.layout.fillMaxWidth
++import androidx.compose.material3.Text
++import androidx.compose.material3.TextButton
++import androidx.compose.runtime.Composable
++import androidx.compose.runtime.getValue
++import androidx.compose.runtime.mutableStateOf
++import androidx.compose.runtime.remember
++import androidx.compose.runtime.setValue
++import androidx.compose.ui.Modifier
++import androidx.compose.ui.platform.testTag
++import androidx.compose.ui.res.stringResource
++import androidx.compose.ui.semantics.semantics
++import androidx.compose.ui.semantics.stateDescription
++import androidx.compose.ui.text.AnnotatedString
++import dev.junta.firmamobile.R
++import dev.junta.firmamobile.afirma.servlet.AfirmaConsentProblem
++import dev.junta.firmamobile.afirma.servlet.AfirmaConsentPrompt
++
++/** Guidance only. Neither a delivery acknowledgment nor a positive local
++ * batch result tells us that an administration registered an application. */
++@StringRes
++private fun recoveryAdvice(prompt: AfirmaConsentPrompt): Int? = when (prompt.problem) {
++    null, AfirmaConsentProblem.LOCKED, AfirmaConsentProblem.INCOMPATIBLE -> null
++    AfirmaConsentProblem.CANCELLED,
++    AfirmaConsentProblem.CANCEL_ACKNOWLEDGED,
++    AfirmaConsentProblem.CANCEL_HANDED_TO_PAGE,
++    AfirmaConsentProblem.CANCEL_NOT_SENT,
++    AfirmaConsentProblem.CANCEL_REJECTED,
++    AfirmaConsentProblem.CANCEL_UNCERTAIN -> R.string.consent_recovery_cancellation
++    AfirmaConsentProblem.EXPIRED,
++    AfirmaConsentProblem.ACKNOWLEDGED,
++    AfirmaConsentProblem.HANDED_TO_PAGE,
++    AfirmaConsentProblem.REJECTED,
++    AfirmaConsentProblem.UNCERTAIN,
++    AfirmaConsentProblem.NOT_SENT,
++    AfirmaConsentProblem.FAILED -> when (prompt.details.operation) {
++        "selectcert" -> R.string.consent_recovery_certificate
++        "batch" -> R.string.consent_recovery_batch
++        else -> when (prompt.problem) {
++            AfirmaConsentProblem.NOT_SENT, AfirmaConsentProblem.FAILED -> R.string.consent_recovery_incomplete
++            else -> R.string.consent_recovery_receipt
++        }
++    }
++}
++
++@Composable
++internal fun ConsentRecoveryGuide(prompt: AfirmaConsentPrompt) {
++    val advice = recoveryAdvice(prompt) ?: return
++    var expanded by remember(prompt.token, prompt.problem, advice) { mutableStateOf(false) }
++    val description = stringResource(
++        if (expanded) R.string.native_consent_expanded else R.string.native_consent_collapsed,
++    )
++    TextButton(
++        onClick = { expanded = !expanded },
++        modifier = consentActionModifier(Modifier.fillMaxWidth().testTag("consent-recovery-toggle"))
++            .semantics { stateDescription = description },
++    ) {
++        ConsentActionLabel(stringResource(
++            if (expanded) R.string.consent_recovery_hide else R.string.consent_recovery_show,
++        ))
++    }
++    if (expanded) {
++        Text(
++            AnnotatedString(stringResource(advice)),
++            Modifier.fillMaxWidth().testTag("consent-recovery-guidance"),
++        )
++    }
++}
+diff --git a/app/src/main/java/dev/junta/firmamobile/ui/NativeAfirmaConsentDialog.kt b/app/src/main/java/dev/junta/firmamobile/ui/NativeAfirmaConsentDialog.kt
+index 5b4370f41888c3e9e2dff9569639a2e81a22c8e4..5827f2f68de199e36c2085647d2460379126b367 100644
+--- a/app/src/main/java/dev/junta/firmamobile/ui/NativeAfirmaConsentDialog.kt
++++ b/app/src/main/java/dev/junta/firmamobile/ui/NativeAfirmaConsentDialog.kt
+@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Column
+ import androidx.compose.material3.Text
+ import androidx.compose.material3.TextButton
+ import androidx.compose.runtime.Composable
++import androidx.compose.runtime.remember
+ import androidx.compose.ui.Modifier
+ import androidx.compose.ui.platform.testTag
+ import androidx.compose.ui.res.stringResource
+@@ -37,7 +38,7 @@ internal fun NativeAfirmaConsentDialog(
+     actions: NativeConsentActions,
+     owner: ExternalOwnerBinding? = null,
+ ) {
+-    val confirmArmed = rememberConsentArmed(prompt.token to prompt.canConfirm)
++    val confirmArmed = nativeConfirmationArmed(prompt, owner)
+     val finished = prompt.phase == AfirmaConsentPhase.FINISHED
+     val review = prompt.phase == AfirmaConsentPhase.REVIEW
+     val external = prompt.details.externalContext != null
+@@ -55,6 +56,12 @@ internal fun NativeAfirmaConsentDialog(
+             FilterObscuredTouches()
+             Column(Modifier.fillMaxWidth(),
+                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
++                if (review && !reviewOwnerAvailable(prompt, owner)) {
++                    Text(
++                        stringResource(R.string.native_consent_owner_unavailable),
++                        Modifier.fillMaxWidth().testTag("native-afirma-owner-unavailable"),
++                    )
++                }
+                 ConsentExternalWarning(prompt, external)
+                 ConsentIdentity(prompt, external)
+                 Text(stringResource(R.string.signing_clean_compatibility_notice))
+@@ -63,6 +70,7 @@ internal fun NativeAfirmaConsentDialog(
+                 ConsentSignaturePolicy(prompt)
+                 ConsentProgress(prompt, review, finished, external)
+                 ConsentProblem(prompt)
++                if (finished) ConsentRecoveryGuide(prompt)
+                 ConsentDetails(prompt)
+             }
+         },
+@@ -81,6 +89,22 @@ private fun ConsentTitle(prompt: AfirmaConsentPrompt, finished: Boolean, review:
+     }), style = MaterialTheme.typography.headlineSmall, color = JuntaTeal)
+ }
+ 
++/** A generation is necessary for the external window, but not sufficient:
++ * externalOwnerClick still checks ownership and focus at the actual click. */
++private fun reviewOwnerAvailable(prompt: AfirmaConsentPrompt, owner: ExternalOwnerBinding?): Boolean =
++    if (owner == null) prompt.details.externalContext == null else owner.generation != null
++
++@Composable
++private fun nativeConfirmationArmed(prompt: AfirmaConsentPrompt, owner: ExternalOwnerBinding?): Boolean {
++    if (!prompt.canConfirm || !reviewOwnerAvailable(prompt, owner)) return false
++    // Only an unchanged review may retain the elapsed delay. Do not key on callbacks,
++    // temporary preview objects, or the binding instance rebuilt on recomposition.
++    val reviewKey = remember(
++        prompt.token, prompt.details, prompt.certificateOwner, prompt.certificateEvidence, owner?.generation,
++    ) { Any() }
++    return rememberConsentArmed(reviewKey)
++}
++
+ @Composable
+ private fun ConsentConfirm(
+     prompt: AfirmaConsentPrompt,
+@@ -108,6 +132,7 @@ private fun ConsentConfirm(
+             text = stringResource(R.string.interactive_tls_unlock),
+             onClick = externalOwnerClick(owner?.generation, owner?.canConfirm, actions.onUnlock),
+             modifier = Modifier.testTag("native-afirma-unlock"),
++            enabled = reviewOwnerAvailable(prompt, owner),
+         )
+     }
+ }
+@@ -139,7 +164,8 @@ private fun ConsentPrimaryButton(
+     modifier: Modifier = Modifier,
+     enabled: Boolean = true,
+ ) {
+-    Button(onClick = onClick, enabled = enabled, modifier = modifier.fillMaxWidth().heightIn(min = 50.dp),
++    Button(onClick = { if (enabled) onClick() }, enabled = enabled,
++        modifier = modifier.fillMaxWidth().heightIn(min = 50.dp),
+         shape = JuntaPanelShape) {
+         Text(text, style = MaterialTheme.typography.labelLarge)
+     }
+diff --git a/app/src/main/res/values-ca/consent_review_portal_recovery_strings.xml b/app/src/main/res/values-ca/consent_review_portal_recovery_strings.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..d7e8ade98f50ea335d7881a676b136f084c6f3ed
+--- /dev/null
++++ b/app/src/main/res/values-ca/consent_review_portal_recovery_strings.xml
+@@ -0,0 +1,10 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="consent_recovery_show">Què he de comprovar a la seu?</string>
++    <string name="consent_recovery_hide">Amaga les indicacions</string>
++    <string name="consent_recovery_receipt">Busca a la seu un justificant de registre d’aquest tràmit amb número i data. Si no el trobes, consulta l’estat de l’expedient abans de tornar a signar.</string>
++    <string name="consent_recovery_cancellation">Consulta si l’expedient continua actiu a la seu. Cancel·lar aquí no retira un tràmit ja presentat.</string>
++    <string name="consent_recovery_certificate">Comprova si la seu t’ha identificat o encara et demana que triïs un certificat. Triar-lo no signa cap document.</string>
++    <string name="consent_recovery_batch">Consulta a la seu l’estat de cada document. Si falta algun justificant, comprova aquell document abans de repetir el lot.</string>
++    <string name="consent_recovery_incomplete">Comprova si la seu ha desat un esborrany. Si n’hi ha un, revisa’n l’estat abans d’iniciar una altra sol·licitud.</string>
++</resources>
+diff --git a/app/src/main/res/values-ca/consent_review_window_strings.xml b/app/src/main/res/values-ca/consent_review_window_strings.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..0384bdaf0c6e8f235529cdf925a7705334d70b00
+--- /dev/null
++++ b/app/src/main/res/values-ca/consent_review_window_strings.xml
+@@ -0,0 +1,4 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="native_consent_owner_unavailable">Només pots continuar a la finestra activa d’aquesta sol·licitud.</string>
++</resources>
+diff --git a/app/src/main/res/values-en/consent_review_portal_recovery_strings.xml b/app/src/main/res/values-en/consent_review_portal_recovery_strings.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..566a66b1ecb59ad8a1c2884156c8bedf2be78791
+--- /dev/null
++++ b/app/src/main/res/values-en/consent_review_portal_recovery_strings.xml
+@@ -0,0 +1,10 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="consent_recovery_show">What should I check on the portal?</string>
++    <string name="consent_recovery_hide">Hide guidance</string>
++    <string name="consent_recovery_receipt">Look on the portal for a registration receipt for this procedure with a number and date. If you cannot find one, check the case status before signing again.</string>
++    <string name="consent_recovery_cancellation">Check whether the case is still active on the portal. Canceling here does not withdraw an application you already submitted.</string>
++    <string name="consent_recovery_certificate">Check whether the portal has identified you or still asks you to choose a certificate. Choosing one does not sign a document.</string>
++    <string name="consent_recovery_batch">Check the status of each document on the portal. If any receipt is missing, check that document before repeating the batch.</string>
++    <string name="consent_recovery_incomplete">Check whether the portal saved a draft. If so, review its status before starting another application.</string>
++</resources>
+diff --git a/app/src/main/res/values-en/consent_review_window_strings.xml b/app/src/main/res/values-en/consent_review_window_strings.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..67c323ec10bb519a00a3945881faf79e78769c2a
+--- /dev/null
++++ b/app/src/main/res/values-en/consent_review_window_strings.xml
+@@ -0,0 +1,4 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="native_consent_owner_unavailable">You can only continue in the active window for this request.</string>
++</resources>
+diff --git a/app/src/main/res/values-eu/consent_review_portal_recovery_strings.xml b/app/src/main/res/values-eu/consent_review_portal_recovery_strings.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..7b83cfdbf012af9569ae867975a245d2b7203832
+--- /dev/null
++++ b/app/src/main/res/values-eu/consent_review_portal_recovery_strings.xml
+@@ -0,0 +1,10 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="consent_recovery_show">Zer egiaztatu behar dut egoitzan?</string>
++    <string name="consent_recovery_hide">Ezkutatu argibideak</string>
++    <string name="consent_recovery_receipt">Bilatu izapide honen erregistro-agiria egoitzan, zenbakia eta data dituena. Aurkitzen ez baduzu, egiaztatu espedientearen egoera berriro sinatu aurretik.</string>
++    <string name="consent_recovery_cancellation">Egiaztatu egoitzan espedienteak aktibo jarraitzen duen. Hemen bertan behera uzteak ez du jada aurkeztutako eskaera erretiratzen.</string>
++    <string name="consent_recovery_certificate">Egiaztatu egoitzak identifikatu zaituen edo oraindik ziurtagiri bat hautatzeko eskatzen dizun. Hautatzeak ez du dokumenturik sinatzen.</string>
++    <string name="consent_recovery_batch">Egiaztatu dokumentu bakoitzaren egoera egoitzan. Frogagiriren bat falta bada, egiaztatu dokumentu hori sorta osoa errepikatu aurretik.</string>
++    <string name="consent_recovery_incomplete">Egiaztatu egoitzak zirriborroa gorde duen. Hala bada, berrikusi haren egoera beste eskaera bat hasi aurretik.</string>
++</resources>
+diff --git a/app/src/main/res/values-eu/consent_review_window_strings.xml b/app/src/main/res/values-eu/consent_review_window_strings.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..e5b1d96126579763c18dd8ea8cc992345ffcef54
+--- /dev/null
++++ b/app/src/main/res/values-eu/consent_review_window_strings.xml
+@@ -0,0 +1,4 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="native_consent_owner_unavailable">Eskaera honen leiho aktiboan bakarrik jarrai dezakezu.</string>
++</resources>
+diff --git a/app/src/main/res/values-gl/consent_review_portal_recovery_strings.xml b/app/src/main/res/values-gl/consent_review_portal_recovery_strings.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..8cbc14e7216ef6f3e91dc17d3b39dc3f0815c8fc
+--- /dev/null
++++ b/app/src/main/res/values-gl/consent_review_portal_recovery_strings.xml
+@@ -0,0 +1,10 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="consent_recovery_show">Que comprobo na sede?</string>
++    <string name="consent_recovery_hide">Agochar indicacións</string>
++    <string name="consent_recovery_receipt">Busca na sede un xustificante de rexistro deste trámite con número e data. Se non o atopas, consulta o estado do expediente antes de volver asinar.</string>
++    <string name="consent_recovery_cancellation">Consulta se o expediente segue activo na sede. Cancelar aquí non retira un trámite xa presentado.</string>
++    <string name="consent_recovery_certificate">Comproba se a sede te identificou ou aínda che pide que escollas un certificado. Escollelo non asina ningún documento.</string>
++    <string name="consent_recovery_batch">Consulta na sede o estado de cada documento. Se falta algún xustificante, comproba ese documento antes de repetir o lote.</string>
++    <string name="consent_recovery_incomplete">Comproba se a sede gardou un borrador. Se existe, revisa o seu estado antes de iniciar outra solicitude.</string>
++</resources>
+diff --git a/app/src/main/res/values-gl/consent_review_window_strings.xml b/app/src/main/res/values-gl/consent_review_window_strings.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..a7af3b30d783d091ce95c1bf103b5af1d793bc0a
+--- /dev/null
++++ b/app/src/main/res/values-gl/consent_review_window_strings.xml
+@@ -0,0 +1,4 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="native_consent_owner_unavailable">Só podes continuar na xanela activa desta solicitude.</string>
++</resources>
+diff --git a/app/src/main/res/values/consent_review_portal_recovery_strings.xml b/app/src/main/res/values/consent_review_portal_recovery_strings.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..fcefcbcd84528a5ebf2ab98a474bc0bd74b1ecfc
+--- /dev/null
++++ b/app/src/main/res/values/consent_review_portal_recovery_strings.xml
+@@ -0,0 +1,10 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="consent_recovery_show">¿Qué compruebo en la sede?</string>
++    <string name="consent_recovery_hide">Ocultar orientación</string>
++    <string name="consent_recovery_receipt">Busca en la sede un justificante de registro de este trámite con número y fecha. Si no lo encuentras, consulta el estado del expediente antes de volver a firmar.</string>
++    <string name="consent_recovery_cancellation">Consulta si el expediente sigue activo en la sede. Cancelar aquí no retira un trámite ya presentado.</string>
++    <string name="consent_recovery_certificate">Comprueba si la sede te ha identificado o aún te pide elegir un certificado. Elegirlo no firma ningún documento.</string>
++    <string name="consent_recovery_batch">Consulta en la sede el estado de cada documento. Si falta algún justificante, comprueba ese documento antes de repetir el lote.</string>
++    <string name="consent_recovery_incomplete">Comprueba si la sede guardó un borrador. Si existe, revisa su estado antes de iniciar otra solicitud.</string>
++</resources>
+diff --git a/app/src/main/res/values/consent_review_window_strings.xml b/app/src/main/res/values/consent_review_window_strings.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..c160f752d04f81a09b37766bba204eb17eaa4d4a
+--- /dev/null
++++ b/app/src/main/res/values/consent_review_window_strings.xml
+@@ -0,0 +1,4 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="native_consent_owner_unavailable">Solo puedes continuar en la ventana activa de esta solicitud.</string>
++</resources>
+diff --git a/app/src/test/java/dev/junta/firmamobile/ui/NativeConsentRecoveryGuideTest.kt b/app/src/test/java/dev/junta/firmamobile/ui/NativeConsentRecoveryGuideTest.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..3b649732cba580864f32da5569be50a45c3bbb77
+--- /dev/null
++++ b/app/src/test/java/dev/junta/firmamobile/ui/NativeConsentRecoveryGuideTest.kt
+@@ -0,0 +1,156 @@
++package dev.junta.firmamobile.ui
++
++import android.app.Application
++import android.content.res.Configuration
++import androidx.compose.runtime.CompositionLocalProvider
++import androidx.compose.runtime.mutableStateOf
++import androidx.compose.ui.platform.LocalResources
++import androidx.compose.ui.semantics.SemanticsProperties
++import androidx.compose.ui.test.assertHeightIsAtLeast
++import androidx.compose.ui.test.assertIsDisplayed
++import androidx.compose.ui.test.assertIsEnabled
++import androidx.compose.ui.test.assertTextContains
++import androidx.compose.ui.test.onNodeWithTag
++import androidx.compose.ui.test.performClick
++import androidx.compose.ui.test.performScrollTo
++import androidx.compose.ui.unit.dp
++import dev.junta.firmamobile.afirma.servlet.AfirmaConsentDetails
++import dev.junta.firmamobile.afirma.servlet.AfirmaConsentPhase
++import dev.junta.firmamobile.afirma.servlet.AfirmaConsentProblem
++import dev.junta.firmamobile.afirma.servlet.AfirmaConsentPrompt
++import dev.junta.firmamobile.afirma.servlet.AfirmaResultSummary
++import dev.junta.firmamobile.testing.createComposeRule
++import dev.junta.firmamobile.ui.theme.JuntaFirmaTheme
++import java.util.Locale
++import java.util.UUID
++import kotlin.random.Random
++import org.junit.Assert.assertEquals
++import org.junit.Assert.assertTrue
++import org.junit.Rule
++import org.junit.Test
++import org.junit.runner.RunWith
++import org.robolectric.RobolectricTestRunner
++import org.robolectric.RuntimeEnvironment
++import org.robolectric.annotation.Config
++import org.robolectric.annotation.ConscryptMode
++import org.robolectric.annotation.GraphicsMode
++import org.robolectric.annotation.SQLiteMode
++
++@RunWith(RobolectricTestRunner::class)
++@Config(application = Application::class, sdk = [36], qualifiers = "es-rES-w320dp-h640dp-mdpi")
++@ConscryptMode(ConscryptMode.Mode.OFF)
++@GraphicsMode(GraphicsMode.Mode.NATIVE)
++@SQLiteMode(SQLiteMode.Mode.LEGACY)
++class NativeConsentRecoveryGuideTest {
++    @get:Rule val rule = createComposeRule()
++    private val events = mutableListOf<String>()
++    private val completed = AfirmaConsentPrompt(
++        UUID(47, 123), AfirmaConsentDetails(
++            "https://portal.example.invalid", "https://store.example.invalid/endpoint",
++            "sign", "CAdES", "SHA256withRSA", 128, "a".repeat(64),
++        ), AfirmaConsentPhase.FINISHED, "Synthetic identity", AfirmaConsentProblem.UNCERTAIN,
++    )
++    private val current = mutableStateOf(completed)
++    private val language = mutableStateOf("es")
++    private val toggle get() = rule.onNodeWithTag("consent-recovery-toggle")
++    private val guidance get() = rule.onNodeWithTag("consent-recovery-guidance")
++    private val close get() = rule.onNodeWithTag("native-afirma-close")
++
++    @Test
++    fun terminalAdviceDistinguishesReceiptsCancellationAndIncompleteWorkWithoutRetrying() = withTestFontScale(2f) {
++        show()
++        val cancellation = setOf(
++            AfirmaConsentProblem.CANCELLED, AfirmaConsentProblem.CANCEL_ACKNOWLEDGED,
++            AfirmaConsentProblem.CANCEL_HANDED_TO_PAGE, AfirmaConsentProblem.CANCEL_NOT_SENT,
++            AfirmaConsentProblem.CANCEL_REJECTED, AfirmaConsentProblem.CANCEL_UNCERTAIN,
++        )
++        val review = setOf(AfirmaConsentProblem.LOCKED, AfirmaConsentProblem.INCOMPATIBLE)
++        for (problem in (AfirmaConsentProblem.entries - review).shuffled(Random(47265))) {
++            rule.runOnIdle { current.value = completed.copy(problem = problem) }
++            guidance.assertDoesNotExist()
++            open()
++            val expected = when (problem) {
++                in cancellation -> "no retira"
++                AfirmaConsentProblem.NOT_SENT, AfirmaConsentProblem.FAILED -> "borrador"
++                else -> "número y fecha"
++            }
++            guidance.assertTextContains(expected, substring = true)
++            rule.onNodeWithTag("native-afirma-confirm").assertDoesNotExist()
++            rule.onNodeWithTag("native-afirma-cancel").assertDoesNotExist()
++            close.assertIsEnabled().assertIsDisplayed()
++        }
++        rule.runOnIdle { assertTrue(events.isEmpty()) }
++        close.performClick()
++        rule.runOnIdle { assertEquals(listOf("close"), events) }
++    }
++
++    @Test
++    fun certificateAndBatchHaveDistinctGuidanceThatClearsOnReplacementInEveryLanguage() = withTestFontScale(2f) {
++        show()
++        val batch = completed.copy(
++            details = completed.details.copy(operation = "batch", batchItems = 7, delegatedSigning = true),
++            resultSummary = AfirmaResultSummary.Batch(7, 3),
++        )
++        val certificate = completed.copy(details = completed.details.copy(
++            operation = "selectcert", payloadBytes = 0, payloadSha256 = null, format = null, algorithm = null,
++        ))
++        for ((index, locale) in listOf("es", "en", "ca", "eu", "gl").withIndex()) {
++            rule.runOnIdle {
++                language.value = locale
++                current.value = batch.copy(token = UUID(47, index.toLong()))
++            }
++            guidance.assertDoesNotExist()
++            open()
++            val batchText = advice()
++            if (index == 0) guidance.assertTextContains("cada documento", substring = true)
++            rule.runOnIdle { current.value = certificate }
++            guidance.assertDoesNotExist()
++            open()
++            assertTrue(advice() != batchText)
++            if (index == 0) guidance.assertTextContains("certificado", substring = true)
++            toggle.performScrollTo().performClick()
++            guidance.assertDoesNotExist()
++        }
++        rule.runOnIdle { assertTrue(events.isEmpty()) }
++        close.assertIsDisplayed().assertIsEnabled().performClick()
++        rule.runOnIdle { assertEquals(listOf("close"), events) }
++    }
++
++    @Test
++    fun noGuidanceWithoutATerminalReportAndCloseNeverRequiresReadingIt() {
++        show()
++        for (phase in AfirmaConsentPhase.entries) {
++            rule.runOnIdle { current.value = completed.copy(phase = phase, problem = null) }
++            toggle.assertDoesNotExist()
++            guidance.assertDoesNotExist()
++        }
++        rule.runOnIdle { current.value = completed }
++        toggle.assertExists()
++        close.assertIsDisplayed().assertIsEnabled().performClick()
++        rule.runOnIdle { assertEquals(listOf("close"), events) }
++    }
++
++    private fun open() {
++        toggle.performScrollTo().assertIsDisplayed().assertHeightIsAtLeast(48.dp).performClick()
++        guidance.performScrollTo().assertIsDisplayed()
++        assertNodeTextReadable(guidance, requireBoundedWidth = true, expectedFontScale = 2f)
++        assertTrue(!advice().contains("example.invalid") && !advice().contains("Synthetic identity"))
++    }
++
++    private fun advice() = guidance.fetchSemanticsNode().config[SemanticsProperties.Text].single().text
++
++    private fun show() {
++        rule.setContent {
++            val app = RuntimeEnvironment.getApplication()
++            val config = Configuration(app.resources.configuration).apply {
++                setLocale(Locale.forLanguageTag(language.value))
++            }
++            CompositionLocalProvider(LocalResources provides app.createConfigurationContext(config).resources) {
++                JuntaFirmaTheme {
++                    NativeAfirmaConsentDialog(current.value, { events += "sign" }, { events += "unlock" },
++                        { events += "cancel" }, { events += "close" })
++                }
++            }
++        }
++    }
++}
+diff --git a/app/src/test/java/dev/junta/firmamobile/ui/NativeConsentReviewBindingTest.kt b/app/src/test/java/dev/junta/firmamobile/ui/NativeConsentReviewBindingTest.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..dadbffae5e57dd570e41a13288b463df474f3dea
+--- /dev/null
++++ b/app/src/test/java/dev/junta/firmamobile/ui/NativeConsentReviewBindingTest.kt
+@@ -0,0 +1,181 @@
++package dev.junta.firmamobile.ui
++
++import android.app.Application
++import android.view.WindowManager.LayoutParams.FLAG_SECURE
++import androidx.compose.runtime.mutableStateOf
++import androidx.compose.ui.test.assertHeightIsAtLeast
++import androidx.compose.ui.test.assertIsDisplayed
++import androidx.compose.ui.test.assertIsEnabled
++import androidx.compose.ui.test.assertIsNotEnabled
++import androidx.compose.ui.test.onNodeWithTag
++import androidx.compose.ui.test.performClick
++import androidx.compose.ui.test.performScrollTo
++import androidx.compose.ui.unit.dp
++import dev.junta.firmamobile.afirma.servlet.AfirmaCertificateEvidence
++import dev.junta.firmamobile.afirma.servlet.AfirmaConsentDetails
++import dev.junta.firmamobile.afirma.servlet.AfirmaConsentPhase
++import dev.junta.firmamobile.afirma.servlet.AfirmaConsentProblem
++import dev.junta.firmamobile.afirma.servlet.AfirmaConsentPrompt
++import dev.junta.firmamobile.afirma.servlet.ExternalAfirmaContext
++import dev.junta.firmamobile.testing.createComposeRule
++import dev.junta.firmamobile.ui.theme.JuntaFirmaTheme
++import java.util.UUID
++import kotlin.random.Random
++import org.junit.Assert.assertEquals
++import org.junit.Assert.assertTrue
++import org.junit.Rule
++import org.junit.Test
++import org.junit.runner.RunWith
++import org.robolectric.RobolectricTestRunner
++import org.robolectric.annotation.Config
++import org.robolectric.annotation.ConscryptMode
++import org.robolectric.annotation.GraphicsMode
++import org.robolectric.annotation.SQLiteMode
++import org.robolectric.shadows.ShadowDialog
++
++@RunWith(RobolectricTestRunner::class)
++@Config(application = Application::class, sdk = [36], qualifiers = "es-rES-w320dp-h640dp-mdpi")
++@ConscryptMode(ConscryptMode.Mode.OFF)
++@GraphicsMode(GraphicsMode.Mode.NATIVE)
++@SQLiteMode(SQLiteMode.Mode.LEGACY)
++class NativeConsentReviewBindingTest {
++    @get:Rule val rule = createComposeRule()
++    private val confirm get() = rule.onNodeWithTag("native-afirma-confirm")
++    private val cancel get() = rule.onNodeWithTag("native-afirma-cancel")
++
++    @Test
++    fun everyMaterialChangeStartsANewReviewButEqualCopiesKeepTheClock() = withTestFontScale(2f) {
++        val changes = listOf<(AfirmaConsentPrompt) -> AfirmaConsentPrompt>(
++            { it.copy(certificateOwner = "Second fixture") },
++            { it.copy(certificateEvidence = AfirmaCertificateEvidence(100, "b".repeat(64))) },
++            { it.copy(details = it.details.copy(operation = "selectcert")) },
++            { it.copy(details = it.details.copy(destination = "https://second.example.invalid")) },
++            { it.copy(details = it.details.copy(payloadSha256 = "c".repeat(64))) },
++            { it.copy(details = it.details.copy(requiresExactCertificate = true)) },
++            { it.copy(token = UUID(47, 2)) },
++        )
++        val current = mutableStateOf(prompt())
++        val redraw = mutableStateOf(0)
++        val events = mutableListOf<Int>()
++        rule.mainClock.autoAdvance = false
++        rule.setContent {
++            val generation = redraw.value
++            JuntaFirmaTheme {
++                NativeAfirmaConsentDialog(current.value, { events += generation }, {}, {}, {})
++            }
++        }
++        assertNewDelay()
++        for (change in changes.shuffled(Random(4712))) {
++            rule.runOnIdle { current.value = change(current.value) }
++            assertNewDelay()
++            rule.runOnIdle {
++                current.value = current.value.copy(details = current.value.details.copy())
++                redraw.value++
++            }
++            advanceFrames()
++            confirm.assertIsEnabled()
++        }
++        rule.runOnIdle { assertTrue(events.isEmpty()) }
++        confirm.performClick()
++        rule.runOnIdle { assertEquals(listOf(changes.size), events) }
++    }
++
++    @Test
++    fun missingAndReplacedOwnersCannotInheritAnActiveButtonOrSkipWindowValidation() {
++        rule.mainClock.autoAdvance = false
++        val ownerId = mutableStateOf<Long?>(null)
++        val allow = mutableStateOf(false)
++        val external = prompt().let { it.copy(details = it.details.copy(
++            sourceOrigin = null,
++            externalContext = ExternalAfirmaContext.from("afirma://sign?fileid=fixture"),
++        )) }
++        val current = mutableStateOf(external)
++        val events = mutableListOf<String>()
++        val probes = mutableListOf<Long>()
++        rule.setContent {
++            val owner = ExternalOwnerBinding(ownerId.value, { _, _, _ -> }) { id, _ ->
++                probes += id
++                allow.value
++            }
++            JuntaFirmaTheme {
++                NativeAfirmaConsentDialog(current.value, NativeConsentActions(
++                    { events += "confirm" }, { events += "unlock" }, { events += "cancel" }, {},
++                ), owner)
++            }
++        }
++        rule.mainClock.advanceTimeBy(CONSENT_ARM_DELAY_MS + 200)
++        confirm.assertIsNotEnabled()
++        rule.runOnIdle { ownerId.value = 1 }
++        assertNewDelay()
++        confirm.performClick()
++        rule.runOnIdle {
++            assertTrue(events.isEmpty())
++            assertEquals(listOf(1L), probes)
++            allow.value = true
++            ownerId.value = 2
++        }
++        assertNewDelay()
++        confirm.performClick()
++        rule.runOnIdle {
++            assertEquals(listOf(1L, 2L), probes)
++            assertEquals(listOf("confirm"), events)
++            current.value = external.copy(certificateOwner = null, problem = AfirmaConsentProblem.LOCKED)
++            ownerId.value = null
++        }
++        advanceFrames()
++        confirm.assertDoesNotExist()
++        rule.onNodeWithTag("native-afirma-unlock").assertIsNotEnabled()
++        cancel.assertIsEnabled().performClick()
++        rule.runOnIdle { assertEquals(listOf("confirm", "cancel"), events) }
++    }
++
++    @Test
++    fun anExternalRequestWithoutABindingCannotFallBackToBrowserConsent() = withTestFontScale(2f) {
++        val base = prompt()
++        val external = base.copy(details = base.details.copy(
++            sourceOrigin = null, externalContext = ExternalAfirmaContext.from("afirma://sign?fileid=fixture"),
++        ))
++        val events = mutableListOf<String>()
++        rule.setContent {
++            JuntaFirmaTheme {
++                NativeAfirmaConsentDialog(external, { events += "confirm" }, {}, { events += "cancel" }, {})
++            }
++        }
++        rule.mainClock.advanceTimeBy(CONSENT_ARM_DELAY_MS + 200)
++        confirm.assertIsNotEnabled()
++        val notice = rule.onNodeWithTag("native-afirma-owner-unavailable").performScrollTo().assertIsDisplayed()
++        assertNodeTextReadable(notice, requireBoundedWidth = true, expectedFontScale = 2f)
++        cancel.assertIsDisplayed().assertIsEnabled().performClick()
++        rule.runOnIdle { assertEquals(listOf("cancel"), events) }
++    }
++
++    private fun assertNewDelay() {
++        advanceFrames()
++        confirm.assertIsDisplayed().assertIsNotEnabled().assertHeightIsAtLeast(48.dp)
++        cancel.assertIsDisplayed().assertIsEnabled()
++        rule.runOnIdle {
++            val window = checkNotNull(ShadowDialog.getLatestDialog().window)
++            assertTrue(window.attributes.flags and FLAG_SECURE != 0)
++        }
++        rule.mainClock.advanceTimeBy(CONSENT_ARM_DELAY_MS - 100)
++        confirm.assertIsNotEnabled()
++        rule.mainClock.advanceTimeBy(200)
++        confirm.assertIsEnabled()
++    }
++
++    private fun advanceFrames() {
++        rule.waitForIdle()
++        repeat(2) {
++            rule.mainClock.advanceTimeByFrame()
++            rule.waitForIdle()
++        }
++    }
++
++    private fun prompt() = AfirmaConsentPrompt(
++        UUID(47, 1),
++        AfirmaConsentDetails("https://portal.example.invalid", "https://first.example.invalid",
++            "sign", "CAdES", "SHA256withRSA", 8, "a".repeat(64)),
++        AfirmaConsentPhase.REVIEW, "First fixture", null,
++        certificateEvidence = AfirmaCertificateEvidence(100, "a".repeat(64)),
++    )
++}

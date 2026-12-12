@@ -1,0 +1,270 @@
+diff --git a/app/src/main/java/dev/junta/firmamobile/ui/SigningStatusDialog.kt b/app/src/main/java/dev/junta/firmamobile/ui/SigningStatusDialog.kt
+index b684b86c4c3c6da1dc2c0b69b12484021bd41649..1783171a709fa5ec5fac52f26c7dc5d28b4818a9 100644
+--- a/app/src/main/java/dev/junta/firmamobile/ui/SigningStatusDialog.kt
++++ b/app/src/main/java/dev/junta/firmamobile/ui/SigningStatusDialog.kt
+@@ -5,17 +5,23 @@ import androidx.compose.foundation.BorderStroke
+ import androidx.compose.foundation.layout.Column
+ import androidx.compose.foundation.layout.fillMaxWidth
+ import androidx.compose.foundation.layout.padding
++import androidx.compose.foundation.relocation.BringIntoViewRequester
++import androidx.compose.foundation.relocation.bringIntoViewRequester
+ import androidx.compose.material3.LinearProgressIndicator
+ import androidx.compose.material3.MaterialTheme
+ import androidx.compose.material3.Surface
+ import androidx.compose.material3.Text
+ import androidx.compose.material3.TextButton
+ import androidx.compose.runtime.Composable
++import androidx.compose.runtime.LaunchedEffect
+ import androidx.compose.runtime.getValue
+ import androidx.compose.runtime.mutableStateOf
+ import androidx.compose.runtime.remember
++import androidx.compose.runtime.saveable.rememberSaveable
+ import androidx.compose.runtime.setValue
++import androidx.compose.runtime.withFrameNanos
+ import androidx.compose.ui.Modifier
++import androidx.compose.ui.geometry.Rect
+ import androidx.compose.ui.platform.testTag
+ import androidx.compose.ui.res.stringResource
+ import androidx.compose.ui.semantics.LiveRegionMode
+@@ -30,6 +36,7 @@ import androidx.compose.ui.window.SecureFlagPolicy
+ import dev.junta.firmamobile.R
+ import dev.junta.firmamobile.signing.SigningErrorCode
+ import dev.junta.firmamobile.signing.SigningUiState
++import java.util.UUID
+ 
+ internal enum class PortalSigningStatusPhase(val terminal: Boolean) {
+     CONNECTING(false), SIGNING(false), COMPLETED(true), FAILED(true),
+@@ -97,6 +104,9 @@ internal fun SigningStatusDialog(
+     onDismiss: () -> Unit,
+ ) {
+     val copy = portalSigningStatusCopy(state) ?: return
++    val review = remember(state) { statusReviewKey(state, copy.phase) }
++    val title = remember { BringIntoViewRequester() }
++    val summary = remember { BringIntoViewRequester() }
+     AccessibleConsentDialog(
+         onDismissRequest = { if (copy.terminal) onDismiss() },
+         properties = DialogProperties(
+@@ -105,20 +115,27 @@ internal fun SigningStatusDialog(
+             securePolicy = SecureFlagPolicy.SecureOn,
+         ),
+         bodyModifier = Modifier.fillMaxWidth(),
+-        title = { Text(AnnotatedString(stringResource(copy.title)), modifier = Modifier.fillMaxWidth()) },
++        title = {
++            Text(
++                AnnotatedString(stringResource(copy.title)),
++                modifier = Modifier.fillMaxWidth().bringIntoViewRequester(title),
++            )
++        },
+         text = {
+             // Keep the same live node when progress gives way to the final outcome.
+             Text(
+                 AnnotatedString(stringResource(copy.summary)),
+-                modifier = Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
++                modifier = Modifier.fillMaxWidth().bringIntoViewRequester(summary)
++                    .semantics { liveRegion = LiveRegionMode.Polite },
+             )
++            PositionSigningStatus(review, title, summary)
+             if (!copy.terminal) {
+                 LinearProgressIndicator(
+                     modifier = Modifier.fillMaxWidth().testTag("signing-status-progress"),
+                 )
+             }
+             SigningNextStep(copy.nextStep)
+-            if (state is SigningUiState.Failed) SigningFailureDetails(state)
++            if (state is SigningUiState.Failed) SigningFailureDetails(state, review)
+         },
+         confirmButton = {
+             if (copy.terminal) {
+@@ -131,6 +148,35 @@ internal fun SigningStatusDialog(
+     )
+ }
+ 
++// Save only an opaque presentation key, not a prompt, request data or a dismissal.
++// An unidentified failure cannot prove that a restored review still belongs to it.
++private fun statusReviewKey(state: SigningUiState, phase: PortalSigningStatusPhase): String {
++    val id = when (state) {
++        is SigningUiState.ConnectingSecurely -> state.requestId
++        is SigningUiState.Signing -> state.requestId
++        is SigningUiState.Completed -> state.requestId
++        is SigningUiState.Failed -> state.requestId
++        is SigningUiState.AwaitingConfirmation, SigningUiState.Idle -> null
++    } ?: return UUID.randomUUID().toString()
++    val code = (state as? SigningUiState.Failed)?.code
++    return UUID.nameUUIDFromBytes("$id/$phase/$code".encodeToByteArray()).toString()
++}
++
++@Composable
++private fun PositionSigningStatus(review: String, title: BringIntoViewRequester, summary: BringIntoViewRequester) {
++    var previous by rememberSaveable { mutableStateOf(review) }
++    LaunchedEffect(review) {
++        if (previous != review) {
++            // The title scrolls on short or large-text displays, but is fixed elsewhere.
++            withFrameNanos { }
++            val top = Rect(0f, 0f, 1f, 1f)
++            summary.bringIntoView(top)
++            title.bringIntoView(top)
++            previous = review
++        }
++    }
++}
++
+ @Composable
+ private fun SigningNextStep(@StringRes step: Int) {
+     SigningSummaryCard {
+@@ -147,8 +193,9 @@ private fun SigningNextStep(@StringRes step: Int) {
+ }
+ 
+ @Composable
+-private fun SigningFailureDetails(state: SigningUiState.Failed) {
+-    var expanded by remember(state.requestId, state.code) { mutableStateOf(false) }
++private fun SigningFailureDetails(state: SigningUiState.Failed, review: String) {
++    var expandedFor by rememberSaveable(review) { mutableStateOf<String?>(null) }
++    val expanded = expandedFor == review
+     val description = stringResource(
+         if (expanded) R.string.native_consent_expanded else R.string.native_consent_collapsed,
+     )
+@@ -160,7 +207,7 @@ private fun SigningFailureDetails(state: SigningUiState.Failed) {
+     ) {
+         Column {
+             TextButton(
+-                onClick = { expanded = !expanded },
++                onClick = { expandedFor = if (expandedFor == review) null else review },
+                 modifier = consentActionModifier(Modifier.fillMaxWidth().testTag("signing-error-details-toggle"))
+                     .semantics { stateDescription = description },
+             ) {
+diff --git a/app/src/test/java/dev/junta/firmamobile/ui/SigningStatusReviewPositionTest.kt b/app/src/test/java/dev/junta/firmamobile/ui/SigningStatusReviewPositionTest.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..f50ecf9b244266ead50c20ae919d05ab8ff1f2f8
+--- /dev/null
++++ b/app/src/test/java/dev/junta/firmamobile/ui/SigningStatusReviewPositionTest.kt
+@@ -0,0 +1,130 @@
++package dev.junta.firmamobile.ui
++
++import android.app.Application
++import androidx.activity.ComponentActivity
++import androidx.compose.runtime.mutableStateOf
++import androidx.compose.ui.platform.ComposeView
++import androidx.compose.ui.semantics.LiveRegionMode
++import androidx.compose.ui.semantics.SemanticsProperties
++import androidx.compose.ui.test.SemanticsMatcher
++import androidx.compose.ui.test.assertCountEquals
++import androidx.compose.ui.test.assertIsDisplayed
++import androidx.compose.ui.test.hasScrollAction
++import androidx.compose.ui.test.onNodeWithTag
++import androidx.compose.ui.test.onNodeWithText
++import androidx.compose.ui.test.performClick
++import androidx.compose.ui.test.performScrollTo
++import androidx.test.core.app.ActivityScenario
++import dev.junta.firmamobile.R
++import dev.junta.firmamobile.signing.SigningErrorCode
++import dev.junta.firmamobile.signing.SigningUiState
++import dev.junta.firmamobile.testing.createComposeRule
++import dev.junta.firmamobile.ui.theme.JuntaFirmaTheme
++import java.util.UUID
++import kotlin.random.Random
++import org.junit.Assert.assertEquals
++import org.junit.Assert.assertTrue
++import org.junit.Rule
++import org.junit.Test
++import org.junit.runner.RunWith
++import org.robolectric.RobolectricTestRunner
++import org.robolectric.RuntimeEnvironment
++import org.robolectric.annotation.Config
++import org.robolectric.annotation.ConscryptMode
++import org.robolectric.annotation.GraphicsMode
++import org.robolectric.annotation.SQLiteMode
++
++@RunWith(RobolectricTestRunner::class)
++@Config(application = Application::class, sdk = [36], qualifiers = "es-rES-w320dp-h640dp-mdpi")
++@ConscryptMode(ConscryptMode.Mode.OFF)
++@GraphicsMode(GraphicsMode.Mode.NATIVE)
++@SQLiteMode(SQLiteMode.Mode.LEGACY)
++class SigningStatusReviewPositionTest {
++    @get:Rule val rule = createComposeRule()
++    private val id = UUID(47, 5)
++    private val initial = SigningUiState.Failed(id, SigningErrorCode.NETWORK_RESULT_UNCERTAIN)
++    private val details get() = rule.onNodeWithTag("signing-error-details")
++    private val live = SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite)
++    private var closes = 0
++
++    @Test
++    fun recreationResumesOnlyTheSameClosedErrorNeverAReplacedOrAnonymousOne() = withTestFontScale(2f) {
++        val collision = UUID(5, 47)
++        assertEquals(id.hashCode(), collision.hashCode())
++        ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
++            scenario.show(initial)
++            val position = openAndRead()
++            scenario.recreate()
++            scenario.show(initial.copy())
++            details.assertIsDisplayed()
++            assertEquals(position, scrollPosition(), 1f)
++            val changed = initial.copy(requestId = collision)
++            val anonymous = initial.copy(requestId = null)
++            for (next in listOf(changed, changed.copy(code = SigningErrorCode.REQUEST_EXPIRED), anonymous, anonymous)) {
++                scenario.recreate()
++                scenario.show(next)
++                assertFresh(next)
++                openAndRead()
++            }
++        }
++        assertEquals(0, closes)
++    }
++
++    @Test
++    @Config(qualifiers = "eu-rES-w640dp-h360dp-land-mdpi")
++    fun liveStatusRewindsOnNewPhaseOrFailureButNotOnUnrelatedRecomposition() = withTestFontScale(2f) {
++        val current = mutableStateOf<SigningUiState>(initial)
++        val redraw = mutableStateOf(0)
++        rule.setContent {
++            val count = redraw.value
++            JuntaFirmaTheme { SigningStatusDialog(current.value) { closes += count + 1 } }
++        }
++        val liveId = rule.onNode(live).fetchSemanticsNode().id
++        val changes = SigningErrorCode.entries.filter { it != initial.code }.shuffled(Random(4745)).take(5)
++        for (code in changes) {
++            val position = openAndRead()
++            rule.runOnIdle { redraw.value++ }
++            details.assertIsDisplayed()
++            assertEquals(position, scrollPosition(), 1f)
++            val next = initial.copy(code = code)
++            rule.runOnIdle { current.value = next }
++            assertFresh(next)
++            assertEquals(liveId, rule.onNode(live).fetchSemanticsNode().id)
++        }
++        openAndRead()
++        for (next in listOf(SigningUiState.ConnectingSecurely(id), SigningUiState.Signing(id), SigningUiState.Completed(id))) {
++            rule.runOnIdle { current.value = next }
++            assertFresh(next)
++            assertEquals(liveId, rule.onNode(live).fetchSemanticsNode().id)
++            rule.onNodeWithTag("signing-status-next-step").performScrollTo().assertIsDisplayed()
++        }
++        assertEquals(0, closes)
++    }
++
++    private fun ActivityScenario<ComponentActivity>.show(state: SigningUiState) = onActivity { activity ->
++        activity.setContentView(ComposeView(activity).apply {
++            id = android.R.id.custom
++            setContent { JuntaFirmaTheme { SigningStatusDialog(state) { closes++ } } }
++        })
++    }
++
++    private fun openAndRead(): Float {
++        rule.onNodeWithTag("signing-error-details-toggle").performScrollTo().performClick()
++        details.performScrollTo().assertIsDisplayed()
++        return scrollPosition().also { assertTrue(it > 0f) }
++    }
++
++    private fun assertFresh(state: SigningUiState) {
++        val copy = requireNotNull(portalSigningStatusCopy(state))
++        val app = RuntimeEnvironment.getApplication()
++        details.assertDoesNotExist()
++        rule.onAllNodes(live).assertCountEquals(1)
++        assertEquals(0f, scrollPosition(), 1f)
++        rule.onNodeWithText(app.getString(copy.title)).assertIsDisplayed()
++        val close = rule.onNodeWithText(app.getString(R.string.close))
++        if (copy.terminal) close.assertIsDisplayed() else close.assertDoesNotExist()
++    }
++
++    private fun scrollPosition() = rule.onNode(hasScrollAction()).fetchSemanticsNode()
++        .config[SemanticsProperties.VerticalScrollAxisRange].value()
++}

@@ -1,0 +1,257 @@
+diff --git a/app/src/main/java/dev/junta/firmamobile/browser/download/DocumentDownloadScreen.kt b/app/src/main/java/dev/junta/firmamobile/browser/download/DocumentDownloadScreen.kt
+index a5e9e732b992a8de137df347d16349d45ab1bc5c..9880246a5acf0681fdb9dc43077aa486ecbff665 100644
+--- a/app/src/main/java/dev/junta/firmamobile/browser/download/DocumentDownloadScreen.kt
++++ b/app/src/main/java/dev/junta/firmamobile/browser/download/DocumentDownloadScreen.kt
+@@ -45,10 +45,7 @@ internal fun DocumentDownloadScreen(
+     Surface(Modifier.fillMaxSize()) {
+         val saved = presentation.saved
+         if (saved != null) {
+-            Column(
+-                Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(24.dp),
+-                verticalArrangement = Arrangement.spacedBy(14.dp),
+-            ) { SavedReceiptContent(saved, presentation.fileName, onClose) }
++            SavedReceiptContent(saved, presentation.fileName, onClose)
+         } else {
+             DownloadPresentationUi.Layout(
+                 details = { DownloadPresentationUi.Details(plan, presentation) },
+@@ -282,43 +279,51 @@ private fun SavedReceiptContent(saved: SavedDownloadActions, suggestedName: Stri
+     val context = LocalContext.current
+     var failure by remember(saved) { mutableStateOf<SavedDownloadAction?>(null) }
+     val name = saved.displayName ?: suggestedName?.let { stringResource(R.string.saved_receipt_suggested_name, it) }
+-    Text(
+-        stringResource(R.string.saved_receipt_title),
+-        style = MaterialTheme.typography.headlineSmall,
+-        modifier = Modifier.testTag("download-status").semantics {
+-            heading()
+-            liveRegion = LiveRegionMode.Polite
+-        },
+-    )
+-    if (name != null) Text(name, style = MaterialTheme.typography.titleMedium,
+-        modifier = Modifier.testTag("download-file-name"))
+-    val size = android.text.format.Formatter.formatShortFileSize(context, saved.bytes)
+-    Text(stringResource(R.string.saved_receipt_size, size))
+     val action: (SavedDownloadAction) -> Unit = { kind ->
+         failure = kind.takeUnless { saved.launch(it, context::startActivity) }
+     }
+-    Button(onClick = { action(SavedDownloadAction.OPEN) },
+-        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("download-open"),
+-        contentPadding = PaddingValues(horizontal = 24.dp),
+-    ) {
+-        DownloadPresentationUi.ActionLabel(stringResource(R.string.saved_receipt_open))
+-    }
+-    OutlinedButton(onClick = { action(SavedDownloadAction.SHARE) },
+-        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("download-share"),
+-        contentPadding = PaddingValues(horizontal = 24.dp),
+-    ) {
+-        DownloadPresentationUi.ActionLabel(stringResource(R.string.saved_receipt_share))
+-    }
+-    failure?.let {
+-        val message = if (it == SavedDownloadAction.OPEN) R.string.saved_receipt_open_failed
+-            else R.string.saved_receipt_share_failed
+-        Text(stringResource(message), modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+-    }
+-    OutlinedButton(
+-        onClick = onClose,
+-        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("download-close"),
+-        contentPadding = PaddingValues(horizontal = 24.dp),
+-    ) {
+-        DownloadPresentationUi.ActionLabel(stringResource(R.string.saved_receipt_return))
+-    }
++    SavedReceiptLayout(
++        details = {
++            Text(
++                stringResource(R.string.saved_receipt_title),
++                style = MaterialTheme.typography.headlineSmall,
++                modifier = Modifier.testTag("download-status").semantics {
++                    heading()
++                    liveRegion = LiveRegionMode.Polite
++                },
++            )
++            failure?.let {
++                val message = if (it == SavedDownloadAction.OPEN) R.string.saved_receipt_open_failed
++                    else R.string.saved_receipt_share_failed
++                Text(stringResource(message), modifier = Modifier.testTag("download-action-error").semantics {
++                    liveRegion = LiveRegionMode.Polite
++                })
++            }
++            val size = android.text.format.Formatter.formatShortFileSize(context, saved.bytes)
++            Text(stringResource(R.string.saved_receipt_size, size))
++            if (name != null) Text(name, style = MaterialTheme.typography.titleMedium,
++                modifier = Modifier.testTag("download-file-name"))
++        },
++        actions = {
++            Button(onClick = { action(SavedDownloadAction.OPEN) },
++                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("download-open"),
++                contentPadding = PaddingValues(horizontal = 24.dp),
++            ) {
++                DownloadPresentationUi.ActionLabel(stringResource(R.string.saved_receipt_open))
++            }
++            OutlinedButton(onClick = { action(SavedDownloadAction.SHARE) },
++                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("download-share"),
++                contentPadding = PaddingValues(horizontal = 24.dp),
++            ) {
++                DownloadPresentationUi.ActionLabel(stringResource(R.string.saved_receipt_share))
++            }
++            OutlinedButton(
++                onClick = onClose,
++                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("download-close"),
++                contentPadding = PaddingValues(horizontal = 24.dp),
++            ) {
++                DownloadPresentationUi.ActionLabel(stringResource(R.string.saved_receipt_return))
++            }
++        },
++    )
+ }
+diff --git a/app/src/main/java/dev/junta/firmamobile/browser/download/SavedReceiptLayout.kt b/app/src/main/java/dev/junta/firmamobile/browser/download/SavedReceiptLayout.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..63abff06d7c5e5750bee41216ff1918421c16187
+--- /dev/null
++++ b/app/src/main/java/dev/junta/firmamobile/browser/download/SavedReceiptLayout.kt
+@@ -0,0 +1,39 @@
++package dev.junta.firmamobile.browser.download
++
++import androidx.compose.foundation.layout.Arrangement
++import androidx.compose.foundation.layout.BoxWithConstraints
++import androidx.compose.foundation.layout.Column
++import androidx.compose.foundation.layout.Row
++import androidx.compose.foundation.layout.fillMaxSize
++import androidx.compose.foundation.layout.padding
++import androidx.compose.foundation.layout.safeDrawingPadding
++import androidx.compose.foundation.rememberScrollState
++import androidx.compose.foundation.verticalScroll
++import androidx.compose.runtime.Composable
++import androidx.compose.ui.Modifier
++import androidx.compose.ui.unit.dp
++
++/**
++ * Keep the full provider name inspectable without making users scroll through it to open the file.
++ * On short landscape screens the details and actions can use the full height side by side.
++ */
++@Composable
++internal fun SavedReceiptLayout(details: @Composable () -> Unit, actions: @Composable () -> Unit) {
++    BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding()) {
++        if (maxWidth >= 520.dp && maxHeight < 420.dp) {
++            Row(Modifier.fillMaxSize()) {
++                Column(
++                    Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp),
++                    verticalArrangement = Arrangement.spacedBy(12.dp),
++                ) { details() }
++                Column(
++                    Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(12.dp),
++                    verticalArrangement = Arrangement.spacedBy(8.dp),
++                ) { actions() }
++            }
++        } else {
++            // Reuse the download screen's bounded action area and single-scroll narrow fallback.
++            DownloadPresentationUi.Layout(details, actions)
++        }
++    }
++}
+diff --git a/app/src/test/java/dev/junta/firmamobile/browser/download/SavedReceiptViewportTest.kt b/app/src/test/java/dev/junta/firmamobile/browser/download/SavedReceiptViewportTest.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..9a2a7f872cd57e5b7aa924cd0a42ecc7a4bede46
+--- /dev/null
++++ b/app/src/test/java/dev/junta/firmamobile/browser/download/SavedReceiptViewportTest.kt
+@@ -0,0 +1,102 @@
++package dev.junta.firmamobile.browser.download
++
++import android.content.ActivityNotFoundException
++import android.content.ContextWrapper
++import android.content.Intent
++import android.net.Uri
++import androidx.compose.foundation.layout.Box
++import androidx.compose.foundation.layout.size
++import androidx.compose.material3.MaterialTheme
++import androidx.compose.runtime.CompositionLocalProvider
++import androidx.compose.ui.Modifier
++import androidx.compose.ui.platform.LocalContext
++import androidx.compose.ui.platform.LocalDensity
++import androidx.compose.ui.semantics.LiveRegionMode
++import androidx.compose.ui.semantics.SemanticsProperties
++import androidx.compose.ui.test.SemanticsMatcher
++import androidx.compose.ui.test.assert
++import androidx.compose.ui.test.assertHeightIsAtLeast
++import androidx.compose.ui.test.assertIsDisplayed
++import androidx.compose.ui.test.assertTextEquals
++import androidx.compose.ui.test.onNodeWithTag
++import androidx.compose.ui.test.performClick
++import androidx.compose.ui.test.performScrollTo
++import androidx.compose.ui.unit.Density
++import androidx.compose.ui.unit.dp
++import dev.junta.firmamobile.testing.createComposeRule
++import org.junit.Assert.assertEquals
++import org.junit.Rule
++import org.junit.Test
++import org.junit.runner.RunWith
++import org.robolectric.RobolectricTestRunner
++import org.robolectric.RuntimeEnvironment
++import org.robolectric.annotation.Config
++import org.robolectric.annotation.ConscryptMode
++import org.robolectric.annotation.GraphicsMode
++import org.robolectric.annotation.SQLiteMode
++
++@RunWith(RobolectricTestRunner::class)
++@ConscryptMode(ConscryptMode.Mode.OFF)
++@GraphicsMode(GraphicsMode.Mode.NATIVE)
++@SQLiteMode(SQLiteMode.Mode.LEGACY)
++@Config(qualifiers = "es-rES-w720dp-h720dp")
++class SavedReceiptViewportTest {
++    @get:Rule val rule = createComposeRule()
++    private val name = "Justificante de presentación electrónica ".repeat(12) + "012345.pdf"
++
++    @Test fun longNameDoesNotPushActionsOffThePortraitScreen() = checkViewport(320, 600)
++
++    @Test fun shortLandscapeKeepsActionsIndependentOfTheLongName() = checkViewport(620, 240)
++
++    @Test fun veryNarrowSplitScreenStillScrollsToEveryAction() = checkViewport(240, 228, pinned = false)
++
++    private fun checkViewport(width: Int, height: Int, pinned: Boolean = true) {
++        val receipt = checkNotNull(SavedDownloadActions.confirmed(
++            Uri.parse("content://receipt.example/document/123"), name, "application/pdf", 123,
++        ))
++        var closes = 0
++        var launches = 0
++        val context = object : ContextWrapper(RuntimeEnvironment.getApplication()) {
++            override fun startActivity(intent: Intent) {
++                launches++
++                throw ActivityNotFoundException("Synthetic viewer is unavailable")
++            }
++        }
++        rule.setContent {
++            val density = LocalDensity.current
++            CompositionLocalProvider(
++                LocalDensity provides Density(density.density, 2f),
++                LocalContext provides context,
++            ) {
++                MaterialTheme {
++                    Box(Modifier.size(width.dp, height.dp)) {
++                        DocumentDownloadScreen(
++                            null, DownloadPresentation(DocumentDownloadState.SAVED, 123, saved = receipt),
++                            onStart = { error("Never resubmit") }, onSave = { error("No extra save") },
++                            onClose = { closes++ },
++                        )
++                    }
++                }
++            }
++        }
++        rule.onNodeWithTag("download-status").assertIsDisplayed()
++            .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
++            .assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
++        rule.onNodeWithTag("download-file-name").assertTextEquals(name)
++        if (pinned) rule.onNodeWithTag("download-open").assertIsDisplayed()
++        for (tag in listOf("download-open", "download-share", "download-close")) {
++            rule.onNodeWithTag(tag).performScrollTo().assertIsDisplayed().assertHeightIsAtLeast(48.dp)
++        }
++        rule.onNodeWithTag("download-file-name").performScrollTo().assertIsDisplayed()
++        rule.onNodeWithTag("download-open").performScrollTo().performClick()
++        rule.onNodeWithTag("download-action-error").performScrollTo().assertIsDisplayed()
++            .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
++        rule.onNodeWithTag("download-save").assertDoesNotExist()
++        rule.onNodeWithTag("download-start").assertDoesNotExist()
++        rule.onNodeWithTag("download-close").performScrollTo().performClick()
++        rule.runOnIdle {
++            assertEquals(1, closes)
++            assertEquals(1, launches)
++        }
++    }
++}

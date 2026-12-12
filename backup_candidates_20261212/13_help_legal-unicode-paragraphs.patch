@@ -1,0 +1,175 @@
+diff --git a/app/src/main/java/dev/junta/firmamobile/ui/LegalInformationDialog.kt b/app/src/main/java/dev/junta/firmamobile/ui/LegalInformationDialog.kt
+index 5c7b56f55bcac5a9ccff41cd991f9decd3cf11ec..cf9d86072c2701c046ef3f30f17f3127f1939a97 100644
+--- a/app/src/main/java/dev/junta/firmamobile/ui/LegalInformationDialog.kt
++++ b/app/src/main/java/dev/junta/firmamobile/ui/LegalInformationDialog.kt
+@@ -51,9 +51,6 @@ internal fun validLegalAsset(asset: String): Boolean {
+     return isTextAsset && validSegments && noControls
+ }
+ 
+-internal fun legalTextChunks(text: String): List<String> =
+-    text.split("\n\n").flatMap { paragraph -> paragraph.chunked(2_000) }.filter(String::isNotBlank)
+-
+ @Composable
+ @Suppress("FunctionNaming") // Compose UI naming convention.
+ internal fun LegalInformationDialog(
+diff --git a/app/src/main/java/dev/junta/firmamobile/ui/LegalReaderContent.kt b/app/src/main/java/dev/junta/firmamobile/ui/LegalReaderContent.kt
+index f378de439d30be75646fe6ae4255995e7546ad59..15a777c40c7cd24894ef8623816683886c9f3fbd 100644
+--- a/app/src/main/java/dev/junta/firmamobile/ui/LegalReaderContent.kt
++++ b/app/src/main/java/dev/junta/firmamobile/ui/LegalReaderContent.kt
+@@ -22,7 +22,6 @@ import androidx.compose.material3.Text
+ import androidx.compose.runtime.Composable
+ import androidx.compose.runtime.getValue
+ import androidx.compose.runtime.produceState
+-import androidx.compose.runtime.remember
+ import androidx.compose.ui.Alignment
+ import androidx.compose.ui.Modifier
+ import androidx.compose.ui.platform.testTag
+@@ -52,13 +51,12 @@ internal fun ColumnScope.legalDocumentReader(
+     loadError: String,
+     documentSource: suspend (Context, String, String) -> String,
+ ) {
+-    val content by produceState<String?>(null, selected.asset, loadError) {
++    val content by produceState<List<String>?>(null, selected.asset, loadError) {
+         value = withContext(Dispatchers.IO) {
+-            documentSource(context, selected.asset, loadError)
++            legalTextChunks(documentSource(context, selected.asset, loadError))
+         }
+     }
+-    val chunks = remember(content) { content?.let(::legalTextChunks).orEmpty() }
+-    legalDocumentContent(selected.localizedTitle(), content, chunks)
++    legalDocumentContent(selected.localizedTitle(), content)
+ }
+ 
+ @Composable
+@@ -102,7 +100,7 @@ private fun legalLoading() {
+ }
+ 
+ @Composable
+-private fun ColumnScope.legalDocumentContent(title: String, content: String?, chunks: List<String>) {
++private fun ColumnScope.legalDocumentContent(title: String, content: List<String>?) {
+     LazyColumn(
+         Modifier.weight(1f).testTag("legal-document-text"),
+         contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
+@@ -119,9 +117,9 @@ private fun ColumnScope.legalDocumentContent(title: String, content: String?, ch
+         if (content == null) {
+             item { legalLoading() }
+         } else {
+-            items(chunks.size) { index ->
++            items(content.size) { index ->
+                 Text(
+-                    chunks[index],
++                    content[index],
+                     color = JuntaInk,
+                     style = MaterialTheme.typography.bodyLarge,
+                     modifier = Modifier.testTag("legal-document-chunk-$index"),
+diff --git a/app/src/main/java/dev/junta/firmamobile/ui/LegalTextChunks.kt b/app/src/main/java/dev/junta/firmamobile/ui/LegalTextChunks.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..5010bb8e0fce199dd8a0535704378ae24d59f00d
+--- /dev/null
++++ b/app/src/main/java/dev/junta/firmamobile/ui/LegalTextChunks.kt
+@@ -0,0 +1,39 @@
++package dev.junta.firmamobile.ui
++
++import java.text.BreakIterator
++import java.util.Locale
++
++private const val LEGAL_CHUNK_LIMIT = 2_000
++private const val WORD_BREAK_WINDOW = 256
++
++/** Paragraph spacing belongs to the reader; within each paragraph preserve every character. */
++internal fun legalTextChunks(text: String): List<String> = buildList {
++    text.splitToSequence("\n\n").filterNot(String::isBlank).forEach { paragraph ->
++        if (paragraph.length <= LEGAL_CHUNK_LIMIT) {
++            add(paragraph)
++        } else {
++            val characters = BreakIterator.getCharacterInstance(Locale.ROOT).apply { setText(paragraph) }
++            var start = 0
++            while (start < paragraph.length) {
++                val end = paragraph.readableChunkEnd(start, characters)
++                add(paragraph.substring(start, end))
++                start = end
++            }
++        }
++    }
++}
++
++private fun String.readableChunkEnd(start: Int, characters: BreakIterator): Int {
++    if (length - start <= LEGAL_CHUNK_LIMIT) return length
++    val limit = start + LEGAL_CHUNK_LIMIT
++    val candidate = (limit downTo limit - WORD_BREAK_WINDOW).firstOrNull { this[it - 1].isWhitespace() }
++        ?: limit
++    val boundary = if (characters.isBoundary(candidate)) candidate else characters.preceding(candidate)
++    // An unusually long combining sequence can exceed an entire item. Keep the hard bound,
++    // advance by at least one code point and never leave half a surrogate pair behind.
++    return when {
++        boundary > start -> boundary
++        this[limit - 1].isHighSurrogate() && this[limit].isLowSurrogate() -> limit - 1
++        else -> limit
++    }
++}
+diff --git a/app/src/test/java/dev/junta/firmamobile/ui/LegalTextChunksTest.kt b/app/src/test/java/dev/junta/firmamobile/ui/LegalTextChunksTest.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..6c4625b4fca23b07716bf7595e68693676a85a3b
+--- /dev/null
++++ b/app/src/test/java/dev/junta/firmamobile/ui/LegalTextChunksTest.kt
+@@ -0,0 +1,60 @@
++package dev.junta.firmamobile.ui
++
++import java.nio.charset.StandardCharsets
++import kotlin.random.Random
++import org.junit.Assert.assertEquals
++import org.junit.Assert.assertFalse
++import org.junit.Assert.assertTrue
++import org.junit.Test
++
++class LegalTextChunksTest {
++    @Test
++    fun nearbyWordBreaksWinOverSplittingWordsEvenAfterTheFirstChunk() {
++        val paragraph = "licensed language ".repeat(470) + "end"
++        val chunks = legalTextChunks(paragraph)
++        assertTrue(chunks.size > 3)
++        assertTrue(chunks.dropLast(1).all { it.endsWith(' ') })
++        assertEquals(paragraph, chunks.joinToString(""))
++    }
++
++    @Test
++    fun aLongTokenDoesNotCutSurrogatePairsOrPutAnAccentOnTheNextLine() {
++        for (cluster in listOf("🙂", "a\u0308", "a\u0301\u0327", "\r\n")) {
++            val paragraph = "x".repeat(1999) + cluster + "y".repeat(2200)
++            val parts = legalTextChunks(paragraph)
++            assertEquals(paragraph, parts.joinToString(""))
++            assertTrue("Cluster was split: $cluster", parts.any { it.contains(cluster) })
++            assertTrue(parts.all { it.length <= 2_000 })
++        }
++    }
++
++    @Test
++    fun seededMixedScriptsAndLongTokensRoundTripWithoutReplacementCharacters() {
++        val random = Random(473078)
++        val pieces = listOf("Licencia", "de", "🙂", "界", "e\u0301", "Δ", "ა", " ", "\t", "𐐷")
++        repeat(160) {
++            val paragraph = buildString {
++                append("x".repeat(random.nextInt(1_800, 2_001)))
++                append("🙂")
++                repeat(random.nextInt(1_000, 3_000)) { append(pieces.random(random)) }
++            }
++            val parts = legalTextChunks(paragraph)
++            assertEquals(paragraph, parts.joinToString(""))
++            for (part in parts) {
++                assertTrue(part.length in 1..2_000)
++                assertTrue(StandardCharsets.UTF_8.newEncoder().canEncode(part))
++                assertFalse(part.startsWith('\u0301'))
++            }
++        }
++    }
++
++    @Test
++    fun evenAClusterLargerThanTheLimitTerminatesWithoutDroppingAnyCodeUnits() {
++        val input = "a" + "\u0301".repeat(6_000) + "🙂" + "\u0301".repeat(2_000)
++        val parts = legalTextChunks(input)
++        assertEquals(input, parts.joinToString(""))
++        assertTrue(parts.all { it.length in 1..2_000 })
++        assertTrue(legalTextChunks(" \n\n\t\n\n").isEmpty())
++        assertEquals(listOf("one", "two"), legalTextChunks("one\n\ntwo"))
++    }
++}

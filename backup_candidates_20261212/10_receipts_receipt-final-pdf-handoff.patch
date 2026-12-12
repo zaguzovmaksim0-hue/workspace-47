@@ -1,0 +1,321 @@
+diff --git a/app/src/main/java/dev/junta/firmamobile/browser/download/DocumentDownloadActivity.kt b/app/src/main/java/dev/junta/firmamobile/browser/download/DocumentDownloadActivity.kt
+index 8fc2bc71f26e217edf2507fa93216f60894408a7..779f719e1299bddbf64bb3314f32bc39233cf1cd 100644
+--- a/app/src/main/java/dev/junta/firmamobile/browser/download/DocumentDownloadActivity.kt
++++ b/app/src/main/java/dev/junta/firmamobile/browser/download/DocumentDownloadActivity.kt
+@@ -59,11 +59,7 @@ class DocumentDownloadActivity : ComponentActivity() {
+                     onStart = model::start,
+                     onSave = {
+                         if (model.beginPicker()) try {
+-                            destination.launch(Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+-                                addCategory(Intent.CATEGORY_OPENABLE)
+-                                type = DownloadMimePolicy.safe(model.plan?.mimeType)
+-                                putExtra(Intent.EXTRA_TITLE, model.fileName ?: "documento.bin")
+-                            })
++                            destination.launch(model.pickerIntent)
+                         } catch (_: Exception) { model.pickerCancelled() }
+                     },
+                     onClose = { model.cancel(); finish() },
+@@ -191,6 +187,14 @@ internal class DocumentDownloadModel private constructor(
+         }
+     }
+ 
++    val pickerIntent: Intent
++        get() = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
++            addCategory(Intent.CATEGORY_OPENABLE)
++            type = if (staged?.hasPdfHint == true && plan?.acceptsPdfHint == true) ReceiptPdfHint.TYPE
++                else DownloadMimePolicy.safe(plan?.mimeType)
++            putExtra(Intent.EXTRA_TITLE, fileName ?: "documento.bin")
++        }
++
+     fun beginPicker(): Boolean {
+         val canPick = state in setOf(DocumentDownloadState.READY, DocumentDownloadState.SAVE_FAILED)
+         if (!canPick || staged == null) return false
+diff --git a/app/src/main/java/dev/junta/firmamobile/browser/download/DocumentDownloadPlan.kt b/app/src/main/java/dev/junta/firmamobile/browser/download/DocumentDownloadPlan.kt
+index 3111ba3b699f129917e8f5c1e9bb5f39cf3dde4b..326f632a1066e94424a8690ff681b6c18a5eea97 100644
+--- a/app/src/main/java/dev/junta/firmamobile/browser/download/DocumentDownloadPlan.kt
++++ b/app/src/main/java/dev/junta/firmamobile/browser/download/DocumentDownloadPlan.kt
+@@ -43,6 +43,11 @@ internal class DocumentDownloadPlan private constructor(
+     val replaysForm: Boolean get() = form != null
+     val isInline: Boolean get() = inline != null
+ 
++    // A missing/generic browser type is different from an active type that was neutralised.
++    // Keep that distinction without retaining a second copy of the untrusted header.
++    internal var acceptsPdfHint: Boolean = false
++        private set
++
+     private val discarded = AtomicBoolean(false)
+ 
+     /** A staging record can exist before a document is valid for presentation. */
+@@ -92,6 +97,10 @@ internal class DocumentDownloadPlan private constructor(
+             if (acceptedIdentity == null) clientIdentity?.close()
+             return DocumentDownloadPlan(target, origin(source), origin(target), DownloadFileName.safe(proposedName),
+                 mime(mimeType), lengthHint, ua, source, sessionCookies, form, null, acceptedIdentity)
++                .also { plan ->
++                    plan.acceptsPdfHint = mimeType.isNullOrEmpty() ||
++                        DownloadMimePolicy.parse(mimeType) == DownloadMimePolicy.FALLBACK
++                }
+         }
+ 
+         private fun permitsIdentity(identity: ClientTlsIdentity, source: URI, target: URI, method: String): Boolean {
+diff --git a/app/src/main/java/dev/junta/firmamobile/browser/download/DocumentDownloadTransport.kt b/app/src/main/java/dev/junta/firmamobile/browser/download/DocumentDownloadTransport.kt
+index 17f1cdda9dd2c9f0c01b9a4ed128e0e61c474acb..58725daa5923ac282207665520079334e701838b 100644
+--- a/app/src/main/java/dev/junta/firmamobile/browser/download/DocumentDownloadTransport.kt
++++ b/app/src/main/java/dev/junta/firmamobile/browser/download/DocumentDownloadTransport.kt
+@@ -36,6 +36,7 @@ internal class StagedDocument(
+     val bytes: Long,
+     val sha256: String,
+     val fileName: String? = null,
++    val hasPdfHint: Boolean = false,
+ ) : AutoCloseable {
+     init { synchronized(active) { active.add(file.absolutePath) } }
+     override fun close() { abandon(file) }
+@@ -264,6 +265,10 @@ internal class DocumentDownloadTransport(
+                                 if (!continuation.isActive) {
+                                     throw DocumentDownloadException(DocumentDownloadProblem.CANCELLED)
+                                 }
++                                val name = DownloadFileName.fromContentDisposition(
++                                    it.headers("Content-Disposition").singleOrNull(),
++                                )
++                                val pdfName = ReceiptPdfHint.suggest(it, plan, name)
+                                 val receipt = body.byteStream().use { input -> file.outputStream().use { output ->
+                                     copyReceipt(input, output, length,
+                                         active = {
+@@ -274,10 +279,9 @@ internal class DocumentDownloadTransport(
+                                 if (!continuation.isActive) {
+                                     throw DocumentDownloadException(DocumentDownloadProblem.CANCELLED)
+                                 }
+-                                val name = DownloadFileName.fromContentDisposition(
+-                                    it.headers("Content-Disposition").singleOrNull(),
+-                                )
+-                                outcome = Outcome.Done(StagedDocument(file, receipt.bytes, receipt.sha256, name))
++                                outcome = Outcome.Done(StagedDocument(
++                                    file, receipt.bytes, receipt.sha256, pdfName ?: name, hasPdfHint = pdfName != null,
++                                ))
+                             }
+                         } catch (failure: DocumentDownloadException) { problem = failure.problem }
+                         catch (_: Exception) {
+diff --git a/app/src/main/java/dev/junta/firmamobile/browser/download/ReceiptPdfHint.kt b/app/src/main/java/dev/junta/firmamobile/browser/download/ReceiptPdfHint.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..bc72c281bd0153398ba88a8dd7c1dc8c253f5c1c
+--- /dev/null
++++ b/app/src/main/java/dev/junta/firmamobile/browser/download/ReceiptPdfHint.kt
+@@ -0,0 +1,34 @@
++package dev.junta.firmamobile.browser.download
++
++import okhttp3.Response
++
++/** Only a save-picker hint for a generic offer, not PDF validation or a trust decision.
++ * Require agreement between the final response, the leading version line and both labels.
++ * Never infer a type from a redirect, a suffix, or an executable type coerced to octet-stream.
++ */
++internal object ReceiptPdfHint {
++    const val TYPE = "application/pdf"
++    private const val PREFIX_BYTES = 9L
++    private val header = Regex("""%PDF-(?:1\.[0-7]|2\.0)[\r\n]""")
++
++    fun suggest(response: Response, plan: DocumentDownloadPlan, finalName: String?): String? {
++        val type = DownloadMimePolicy.parse(response.headers("Content-Type").singleOrNull())
++        val name = finalName ?: plan.fileName
++        val dispositionKnown = finalName != null || response.headers("Content-Disposition").isEmpty()
++        val namesAgree = dispositionKnown && compatible(plan.fileName) && compatible(name)
++        val eligible = plan.acceptsPdfHint && type == TYPE && namesAgree
++        if (!eligible) return null
++        val prefix = response.peekBody(PREFIX_BYTES).use { it.bytes() }
++        return try {
++            if (header.matches(String(prefix, Charsets.US_ASCII))) {
++                DownloadFileName.safe(name.substringBefore('.') + ".pdf")
++            } else null
++        } finally { prefix.fill(0) }
++    }
++
++    private fun compatible(name: String): Boolean {
++        // Sanitised multi-part names can include a neutralised active extension followed by .bin.
++        val suffix = name.substringAfter('.', "")
++        return suffix.isEmpty() || suffix.equals("pdf", ignoreCase = true) || suffix.equals("bin", ignoreCase = true)
++    }
++}
+diff --git a/app/src/test/java/dev/junta/firmamobile/browser/download/DocumentDownloadSaveTest.kt b/app/src/test/java/dev/junta/firmamobile/browser/download/DocumentDownloadSaveTest.kt
+index c3b52f9f53e395f607ddb28f77c814557e8f4609..093c4ec882cdfc218e580cc0ac60d088937226bd 100644
+--- a/app/src/test/java/dev/junta/firmamobile/browser/download/DocumentDownloadSaveTest.kt
++++ b/app/src/test/java/dev/junta/firmamobile/browser/download/DocumentDownloadSaveTest.kt
+@@ -3,6 +3,7 @@ package dev.junta.firmamobile.browser.download
+ import android.content.ContentProvider
+ import android.content.ContentValues
+ import android.content.Context
++import android.content.Intent
+ import android.content.pm.ProviderInfo
+ import android.database.Cursor
+ import android.database.MatrixCursor
+@@ -50,6 +51,31 @@ class DocumentDownloadSaveTest {
+         assertArrayEquals(f.bytes, f.target.readBytes()); assertFalse(f.source.exists())
+         f.model.start(); assertEquals(1, f.fetches)
+     }
++    @Test fun aStagedPdfHintSurvivesChangingFoldersWithoutAnotherRequest() =
++        fixture(plannedMime = DownloadMimePolicy.FALLBACK, hasPdfHint = true) { f ->
++            f.model.start(); f.waitState(DocumentDownloadState.READY)
++            repeat(2) {
++                assertTrue(f.model.beginPicker())
++                val intent = f.model.pickerIntent
++                assertEquals(Intent.ACTION_CREATE_DOCUMENT, intent.action)
++                assertTrue(intent.hasCategory(Intent.CATEGORY_OPENABLE))
++                assertEquals("application/pdf", intent.type)
++                assertEquals("Resolución+.pdf", intent.getStringExtra(Intent.EXTRA_TITLE))
++                assertEquals(setOf(Intent.EXTRA_TITLE), checkNotNull(intent.extras).keySet())
++                assertNull(intent.data)
++                assertEquals(0, intent.flags)
++                f.model.pickerCancelled()
++            }
++            assertEquals(1, f.fetches)
++        }
++
++    @Test fun aPdfLabelAloneNeverPromotesAnActiveOrUnknownOffer() =
++        fixture(plannedMime = "image/svg+xml") { f ->
++            f.model.start(); f.waitState(DocumentDownloadState.READY)
++            assertTrue(f.model.beginPicker())
++            assertEquals(DownloadMimePolicy.FALLBACK, f.model.pickerIntent.type)
++        }
++
+     @Test fun pickerCancellationCanResumeSavingWithoutAnotherGet() = fixture { f ->
+         f.model.start(); f.waitState(DocumentDownloadState.READY)
+         assertTrue(f.model.beginPicker()); f.model.pickerCancelled()
+@@ -113,7 +139,7 @@ class DocumentDownloadSaveTest {
+         f.model.start(); f.waitState(DocumentDownloadState.READY)
+         f.model.cancel(); assertFalse(f.source.exists()); assertEquals(DocumentDownloadState.EXPIRED, f.model.state)
+     }
+-    private class Fixture {
++    private class Fixture(plannedMime: String, hasPdfHint: Boolean) {
+         val context = ApplicationProvider.getApplicationContext<Context>()
+         val directory = Files.createTempDirectory("download-save-").toFile()
+         val bytes = "%PDF-synthetic export".toByteArray()
+@@ -122,11 +148,11 @@ class DocumentDownloadSaveTest {
+         val provider = Provider(target)
+         val uri = Uri.parse("content://download-save-fixture/document/new")
+         var fetches = 0
+-        val plan = checkNotNull(DocumentDownloadPlan.create("https://docs.example/page", "https://docs.example/file", "document.pdf", "application/pdf", -1, "test", null))
++        val plan = checkNotNull(DocumentDownloadPlan.create("https://docs.example/page", "https://docs.example/file", "document.pdf", plannedMime, -1, "test", null))
+         val model = DocumentDownloadModel(plan, directory) { _, _, _ ->
+             fetches++
+             val digest = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+-            StagedDocument(source, bytes.size.toLong(), digest, "Resolución+.pdf")
++            StagedDocument(source, bytes.size.toLong(), digest, "Resolución+.pdf", hasPdfHint)
+         }
+         init {
+             provider.attachInfo(context, ProviderInfo().apply { authority = "download-save-fixture" })
+@@ -191,9 +217,11 @@ class DocumentDownloadSaveTest {
+             return Bundle()
+         }
+     }
+-    private fun fixture(block: (Fixture) -> Unit) {
++    private fun fixture(
++        plannedMime: String = "application/pdf", hasPdfHint: Boolean = false, block: (Fixture) -> Unit,
++    ) {
+         Dispatchers.setMain(Dispatchers.Unconfined)
+-        val f = Fixture()
++        val f = Fixture(plannedMime, hasPdfHint)
+         try { block(f) } finally { f.model.cancel(); f.directory.deleteRecursively(); Dispatchers.resetMain() }
+     }
+ }
+diff --git a/app/src/test/java/dev/junta/firmamobile/browser/download/DocumentDownloadTransportTest.kt b/app/src/test/java/dev/junta/firmamobile/browser/download/DocumentDownloadTransportTest.kt
+index 24af6cf042d002174f22f4b07f757b53775ca71e..4c50741f1d0cd8664dd384ad82baff1e7fda786a 100644
+--- a/app/src/test/java/dev/junta/firmamobile/browser/download/DocumentDownloadTransportTest.kt
++++ b/app/src/test/java/dev/junta/firmamobile/browser/download/DocumentDownloadTransportTest.kt
+@@ -84,6 +84,26 @@ class DocumentDownloadTransportTest {
+         runBlocking { f.transport.fetch(plan, f.directory) }.use { assertNull(it.fileName) }
+     }
+ 
++    @Test fun genericOfferUsesFinalPdfEvidenceForASavableReceiptName() = fixture { f ->
++        val payload = "%PDF-1.7\nsynthetic receipt\n%%EOF"
++        f.server.enqueue(MockResponse.Builder().code(302).addHeader("Location", "/final")
++            .addHeader("Content-Type", "text/javascript")
++            .addHeader("Content-Disposition", "attachment; filename=not-the-receipt.js").build())
++        f.server.enqueue(MockResponse.Builder().code(200).addHeader("Content-Type", "application/pdf")
++            .addHeader("Content-Disposition", "attachment; filename=acuse.bin").body(payload).build())
++        val plan = checkNotNull(DocumentDownloadPlan.create(
++            "https://download.example/page", "https://download.example/start", "descarga.bin",
++            "application/octet-stream", -1, "Fixture",
++        ))
++        runBlocking { f.transport.fetch(plan, f.directory) }.use {
++            assertEquals("acuse.pdf", it.fileName)
++            assertTrue(it.hasPdfHint)
++            assertArrayEquals(payload.toByteArray(), it.file.readBytes())
++        }
++        assertEquals(2, f.server.requestCount)
++        assertTrue(f.directory.listFiles().orEmpty().isEmpty())
++    }
++
+     @Test fun sameNamedBrowserCookiesForDifferentPathsAreAllSent() {
+         val url = "https://download.example/a/b".toHttpUrl()
+         assertEquals("sid=path; sid=root; x=1", DocumentDownloadTransport.cookieHeader("sid=path; sid=root; x=1", emptyList()))
+diff --git a/app/src/test/java/dev/junta/firmamobile/browser/download/ReceiptPdfHintTest.kt b/app/src/test/java/dev/junta/firmamobile/browser/download/ReceiptPdfHintTest.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..9e2eae209b8c53ddc0e61bee7bfff0ca0ff3c7c3
+--- /dev/null
++++ b/app/src/test/java/dev/junta/firmamobile/browser/download/ReceiptPdfHintTest.kt
+@@ -0,0 +1,67 @@
++package dev.junta.firmamobile.browser.download
++
++import kotlin.random.Random
++import okhttp3.Protocol
++import okhttp3.Request
++import okhttp3.Response
++import okhttp3.ResponseBody.Companion.toResponseBody
++import org.junit.Assert.assertArrayEquals
++import org.junit.Assert.assertEquals
++import org.junit.Assert.assertNull
++import org.junit.Assert.assertTrue
++import org.junit.Test
++
++class ReceiptPdfHintTest {
++    private val pdf = "%PDF-1.7\nsynthetic\n%%EOF"
++    private val generic = DownloadMimePolicy.FALLBACK
++
++    @Test fun onlyTheFinalUnambiguousHeaderAndPdfVersionLineCanPromoteGenericMetadata() {
++        assertEquals("Documento.pdf", hint())
++        assertEquals("Resguardo.pdf", hint(label = "Resguardo", type = "APPLICATION/PDF; charset=binary"))
++        assertEquals("Resolución.pdf", hint(label = "Resolución.PDF", payload = "%PDF-2.0\r\n"))
++        assertEquals("Entrada.pdf", hint(originalType = null, originalName = "Entrada.bin", label = null))
++        for (label in listOf("a.exe", "a.js.bin", "a.apk.pdf", "a.xml", "a.xsig", "a.p7s", "a.zip", "a.csig")) {
++            assertNull(hint(label = label))
++            assertNull(hint(originalName = label))
++        }
++        for (type in listOf("application/xml", "image/svg+xml", "application/x-msdownload", "text/html", "invalid")) {
++            assertNull(hint(type = type))
++            assertNull(hint(originalType = type))
++        }
++        assertNull(hint(type = generic))
++        assertNull(hint(duplicate = true))
++        for (payload in listOf("PK\u0003\u0004", "<html>Login", "", "%PDF-", "x$pdf", "%PDF-1.7x", "%PDF-3.0\r")) {
++            assertNull(hint(payload = payload))
++        }
++    }
++
++    @Test fun changingOneByteOfTheHeaderCannotPromoteANonPdfSeed44981() {
++        val random = Random(44981)
++        repeat(1024) {
++            val changed = pdf.toCharArray()
++            changed[random.nextInt(9)] = ('a'..'z').random(random)
++            assertNull(hint(payload = changed.concatToString()))
++        }
++        val name = checkNotNull(hint(label = "Á".repeat(500) + ".bin"))
++        assertTrue(name.toByteArray().size <= 180)
++        assertTrue(name.endsWith(".pdf"))
++    }
++
++    private fun hint(
++        label: String? = "Documento.bin", type: String = "application/pdf", payload: String = pdf,
++        originalType: String? = generic, originalName: String = "Documento.bin", duplicate: Boolean = false,
++    ): String? {
++        val plan = checkNotNull(DocumentDownloadPlan.create(
++            "https://portal.example/", "https://portal.example/file", originalName, originalType, -1, "fixture",
++        ))
++        val response = Response.Builder().request(Request.Builder().url("https://portal.example/file").build())
++            .protocol(Protocol.HTTP_1_1).code(200).message("OK").addHeader("Content-Type", type)
++            .apply { if (duplicate) addHeader("Content-Type", "text/javascript") }
++            .body(payload.toResponseBody()).build()
++        return response.use {
++            val hint = ReceiptPdfHint.suggest(it, plan, label?.let(DownloadFileName::safe))
++            assertArrayEquals(payload.toByteArray(), it.body.bytes())
++            hint
++        }
++    }
++}

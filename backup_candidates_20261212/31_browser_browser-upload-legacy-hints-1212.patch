@@ -1,0 +1,185 @@
+diff --git a/app/src/main/java/dev/junta/firmamobile/browser/UploadAcceptTypes.kt b/app/src/main/java/dev/junta/firmamobile/browser/UploadAcceptTypes.kt
+index 397ad881b5df7b1c46944903f0e41637f50c16d9..7a7ee25d13bd92f71eb82d5f39af25ed45c6a816 100644
+--- a/app/src/main/java/dev/junta/firmamobile/browser/UploadAcceptTypes.kt
++++ b/app/src/main/java/dev/junta/firmamobile/browser/UploadAcceptTypes.kt
+@@ -6,18 +6,28 @@ internal object UploadAcceptTypes {
+         ".pdf" to "application/pdf",
+         ".jpg" to "image/jpeg",
+         ".jpeg" to "image/jpeg",
++        ".jpe" to "image/jpeg",
++        ".tif" to "image/tiff",
++        ".tiff" to "image/tiff",
++        ".svg" to "image/svg+xml",
+         ".png" to "image/png",
+         ".gif" to "image/gif",
+         ".webp" to "image/webp",
+         ".xml" to "application/xml",
+         ".txt" to "text/plain",
+         ".csv" to "text/csv",
++        ".tsv" to "text/tab-separated-values",
+         ".doc" to "application/msword",
+         ".docx" to "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+         ".odt" to "application/vnd.oasis.opendocument.text",
+         ".xls" to "application/vnd.ms-excel",
+         ".xlsx" to "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+         ".ods" to "application/vnd.oasis.opendocument.spreadsheet",
++        ".ppt" to "application/vnd.ms-powerpoint",
++        ".pps" to "application/vnd.ms-powerpoint",
++        ".pptx" to "application/vnd.openxmlformats-officedocument.presentationml.presentation",
++        ".odp" to "application/vnd.oasis.opendocument.presentation",
++        ".odg" to "application/vnd.oasis.opendocument.graphics",
+         ".zip" to "application/zip",
+     )
+     private val mime = Regex("[a-z0-9!#$&^_.+-]+/(?:[a-z0-9!#$&^_.+-]+|\\*)")
+diff --git a/app/src/test/java/dev/junta/firmamobile/browser/PortalUploadFormatHintsTest.kt b/app/src/test/java/dev/junta/firmamobile/browser/PortalUploadFormatHintsTest.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..47bd1bc08e97c83aa81285e2729cfd8f58c11ccd
+--- /dev/null
++++ b/app/src/test/java/dev/junta/firmamobile/browser/PortalUploadFormatHintsTest.kt
+@@ -0,0 +1,67 @@
++package dev.junta.firmamobile.browser
++
++import kotlin.random.Random
++import org.junit.Assert.assertEquals
++import org.junit.Assert.assertTrue
++import org.junit.Test
++
++class PortalUploadFormatHintsTest {
++    private val examples = listOf(
++        ".pdf" to "application/pdf",
++        ".tif" to "image/tiff",
++        ".tiff" to "image/tiff",
++        ".jpe" to "image/jpeg",
++        ".jpeg" to "image/jpeg",
++        ".svg" to "image/svg+xml",
++        ".tsv" to "text/tab-separated-values",
++        ".ppt" to "application/vnd.ms-powerpoint",
++        ".pps" to "application/vnd.ms-powerpoint",
++        ".pptx" to "application/vnd.openxmlformats-officedocument.presentationml.presentation",
++        ".odp" to "application/vnd.oasis.opendocument.presentation",
++        ".odg" to "application/vnd.oasis.opendocument.graphics",
++    )
++
++    @Test fun scannedReceiptsAndOfficeAnnexesKeepTheirPickerFilters() {
++        examples.forEach { (suffix, type) ->
++            assertEquals(suffix, listOf(type), UploadAcceptTypes.resolve(arrayOf(suffix)))
++        }
++        assertEquals(
++            listOf("image/tiff", "application/pdf", "image/jpeg"),
++            UploadAcceptTypes.resolve(arrayOf(" .tiF; application/pdf ", ".TIFF,image/jpeg,.jpe")),
++        )
++    }
++
++    @Test fun mixedProviderHintsAreAllRepresentedOrThePickerRemainsUnrestricted() {
++        val random = Random(4701212)
++        val unspecified = listOf(".xsig", ".csig", ".p7s", ".p7m", ".other", ".heic", ".heif", "*/*")
++        repeat(1024) { index ->
++            val chosen = List(random.nextInt(1, 25)) { examples.random(random) }
++            val tokens = chosen.map { (suffix, type) ->
++                if (random.nextBoolean()) " ${suffix.uppercase()} " else type
++            }.toMutableList()
++            val unrestricted = index % 2 == 0
++            if (unrestricted) tokens.add(random.nextInt(tokens.size + 1), unspecified.random(random))
++            val hints = tokens.chunked(random.nextInt(1, 6)).map {
++                it.joinToString(if (random.nextBoolean()) ";" else ",")
++            }.toTypedArray()
++            val expected = if (unrestricted) emptyList() else chosen.map { it.second }.distinct()
++            assertEquals("case $index", expected, UploadAcceptTypes.resolve(hints))
++        }
++    }
++
++    @Test fun unsupportedLegacyCameraExtensionsDoNotHideOtherSelectableFiles() {
++        // Some Android MIME registries do not know these extensions. A site's explicit MIME hint
++        // is still honored, but never infer one from an ambiguous extension.
++        for (suffix in listOf(".HEIC", ".heif")) {
++            assertTrue(UploadAcceptTypes.resolve(arrayOf(".tif, .jpeg", suffix)).isEmpty())
++        }
++        assertEquals(listOf("image/heic"), UploadAcceptTypes.resolve(arrayOf("image/heic")))
++    }
++
++    @Test fun equivalentScanExtensionsCountOnlyOnceAtTheTypeLimit() {
++        val other = List(15) { "application/x-format-$it" }
++        val full = other + listOf(".tif", "image/tiff", ".TIFF")
++        assertEquals(other + "image/tiff", UploadAcceptTypes.resolve(full.toTypedArray()))
++        assertTrue(UploadAcceptTypes.resolve((full + ".odg").toTypedArray()).isEmpty())
++    }
++}
+diff --git a/app/src/test/java/dev/junta/firmamobile/browser/PortalUploadPickerHintsTest.kt b/app/src/test/java/dev/junta/firmamobile/browser/PortalUploadPickerHintsTest.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..9d938b564c7a212547f50b85ebebff23a624ddf0
+--- /dev/null
++++ b/app/src/test/java/dev/junta/firmamobile/browser/PortalUploadPickerHintsTest.kt
+@@ -0,0 +1,73 @@
++package dev.junta.firmamobile.browser
++
++import android.app.Activity
++import android.content.Intent
++import android.net.Uri
++import android.webkit.WebChromeClient.FileChooserParams
++import android.webkit.WebView
++import org.junit.Assert.assertEquals
++import org.junit.Assert.assertTrue
++import org.junit.Test
++import org.junit.runner.RunWith
++import org.robolectric.RobolectricTestRunner
++import org.robolectric.RuntimeEnvironment
++import org.robolectric.annotation.ConscryptMode
++import org.robolectric.annotation.GraphicsMode
++import org.robolectric.annotation.LooperMode
++
++@RunWith(RobolectricTestRunner::class)
++@ConscryptMode(ConscryptMode.Mode.OFF)
++@GraphicsMode(GraphicsMode.Mode.LEGACY)
++@LooperMode(LooperMode.Mode.PAUSED)
++class PortalUploadPickerHintsTest {
++    @Test fun pickerUsesTheCompleteFilterOrNoneAndStillRequiresAReadGrant() {
++        val view = WebView(RuntimeEnvironment.getApplication())
++        val worker = UploadPermissionGate()
++        val launches = mutableListOf<Intent>()
++        val candidate = Uri.parse("content://documents.example/receipt.tif")
++        var granted = false
++        val chooser = BrowserFileChooser({ 1L }, { it === view }, { granted }, { launches.add(it) }, worker)
++        val cases = listOf(
++            ".tiff,.TIF" to listOf("image/tiff"),
++            ".pdf,.TIF,.jpe" to listOf("application/pdf", "image/tiff", "image/jpeg"),
++            ".odp;.pps" to listOf("application/vnd.oasis.opendocument.presentation", "application/vnd.ms-powerpoint"),
++            ".tif,.xsig" to emptyList(),
++            ".tif,.heic" to emptyList(),
++        )
++        try {
++            for ((hints, types) in cases) {
++                for (allowRead in listOf(false, true)) {
++                    granted = allowRead
++                    val replies = mutableListOf<List<Uri>?>()
++                    chooser.open(view, { replies.add(it?.toList()) }, params(hints))
++                    val request = launches.single()
++                    launches.clear()
++                    assertTrue(replies.isEmpty())
++                    assertEquals(Intent.ACTION_OPEN_DOCUMENT, request.action)
++                    assertTrue(request.hasCategory(Intent.CATEGORY_OPENABLE))
++                    assertEquals(Intent.FLAG_GRANT_READ_URI_PERMISSION, request.flags)
++                    assertEquals(types.singleOrNull() ?: "*/*", request.type)
++                    assertEquals(
++                        types.takeIf { it.size > 1 },
++                        request.getStringArrayExtra(Intent.EXTRA_MIME_TYPES)?.toList(),
++                    )
++                    chooser.deliver(Activity.RESULT_OK, Intent().setData(candidate))
++                    worker.drain()
++                    assertEquals(listOf(if (allowRead) listOf(candidate) else null), replies)
++                }
++            }
++        } finally {
++            chooser.close()
++            view.destroy()
++        }
++    }
++
++    private fun params(hints: String) = object : FileChooserParams() {
++        override fun getMode() = MODE_OPEN
++        override fun getAcceptTypes() = arrayOf(hints)
++        override fun isCaptureEnabled() = false
++        override fun getTitle(): CharSequence? = null
++        override fun getFilenameHint(): String? = null
++        override fun createIntent() = Intent(Intent.ACTION_OPEN_DOCUMENT)
++    }
++}

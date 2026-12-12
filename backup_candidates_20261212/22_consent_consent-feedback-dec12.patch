@@ -1,0 +1,172 @@
+diff --git a/app/src/main/java/dev/junta/firmamobile/ui/NativeConsentDetails.kt b/app/src/main/java/dev/junta/firmamobile/ui/NativeConsentDetails.kt
+index 35e4b4e6fed794d1c3bb23bbd351e9d5616765d2..51a7df99c10ba3b78f836889096c7b29407d984b 100644
+--- a/app/src/main/java/dev/junta/firmamobile/ui/NativeConsentDetails.kt
++++ b/app/src/main/java/dev/junta/firmamobile/ui/NativeConsentDetails.kt
+@@ -84,11 +84,18 @@ internal fun ConsentProgress(prompt: AfirmaConsentPrompt, review: Boolean, finis
+         AfirmaConsentPhase.CANCELLING -> stringResource(R.string.native_afirma_cancel_progress)
+         else -> null
+     }
+-    if (statusText != null) {
+-        Column(modifier = Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }) {
+-            Text(statusText)
+-            if (prompt.phase == AfirmaConsentPhase.CANCELLING) {
+-                Text(stringResource(R.string.native_afirma_cancel_stop_warning))
++    // Reuse the progress announcement for the actual delivery outcome. Do not
++    // merge the origin, certificate, technical details or any receipt into it.
++    val outcome = prompt.problem?.takeIf { finished }
++    if (statusText != null || outcome != null) {
++        Column(Modifier.fillMaxWidth().semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }) {
++            if (outcome != null) {
++                ConsentProblemMessage(outcome)
++            } else if (statusText != null) {
++                Text(statusText, Modifier.fillMaxWidth())
++                if (prompt.phase == AfirmaConsentPhase.CANCELLING) {
++                    Text(stringResource(R.string.native_afirma_cancel_stop_warning), Modifier.fillMaxWidth())
++                }
+             }
+         }
+     }
+@@ -192,6 +199,8 @@ private object ConsentPdfPicker {
+ 
+ @Composable
+ internal fun ConsentProblem(prompt: AfirmaConsentPrompt) {
++    // FINISHED belongs to the existing progress live region, never a second copy here.
++    if (prompt.phase == AfirmaConsentPhase.FINISHED) return
+     if (prompt.problem == null && prompt.phase == AfirmaConsentPhase.REVIEW) {
+         Text(stringResource(R.string.native_afirma_review_notice))
+     }
+diff --git a/app/src/test/java/dev/junta/firmamobile/ui/NativeConsentOutcomeAnnouncementTest.kt b/app/src/test/java/dev/junta/firmamobile/ui/NativeConsentOutcomeAnnouncementTest.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..ab196561e187f5269d3a5248c3548853c643a67c
+--- /dev/null
++++ b/app/src/test/java/dev/junta/firmamobile/ui/NativeConsentOutcomeAnnouncementTest.kt
+@@ -0,0 +1,129 @@
++package dev.junta.firmamobile.ui
++
++import android.app.Application
++import androidx.compose.runtime.mutableStateOf
++import androidx.compose.ui.semantics.LiveRegionMode
++import androidx.compose.ui.semantics.SemanticsProperties
++import androidx.compose.ui.test.SemanticsMatcher
++import androidx.compose.ui.test.assert
++import androidx.compose.ui.test.assertCountEquals
++import androidx.compose.ui.test.assertIsDisplayed
++import androidx.compose.ui.test.assertIsEnabled
++import androidx.compose.ui.test.assertTextEquals
++import androidx.compose.ui.test.onNodeWithTag
++import androidx.compose.ui.test.onNodeWithText
++import androidx.compose.ui.test.performClick
++import androidx.compose.ui.test.performScrollTo
++import dev.junta.firmamobile.R
++import dev.junta.firmamobile.afirma.servlet.AfirmaConsentDetails
++import dev.junta.firmamobile.afirma.servlet.AfirmaConsentPhase
++import dev.junta.firmamobile.afirma.servlet.AfirmaConsentProblem
++import dev.junta.firmamobile.afirma.servlet.AfirmaConsentPrompt
++import dev.junta.firmamobile.testing.createComposeRule
++import dev.junta.firmamobile.ui.theme.JuntaFirmaTheme
++import java.util.UUID
++import kotlin.random.Random
++import org.junit.Assert.assertEquals
++import org.junit.Rule
++import org.junit.Test
++import org.junit.runner.RunWith
++import org.robolectric.RobolectricTestRunner
++import org.robolectric.RuntimeEnvironment
++import org.robolectric.annotation.Config
++import org.robolectric.annotation.ConscryptMode
++import org.robolectric.annotation.GraphicsMode
++import org.robolectric.annotation.SQLiteMode
++
++@RunWith(RobolectricTestRunner::class)
++@Config(application = Application::class, sdk = [36], qualifiers = "es-rES-w320dp-h640dp-mdpi")
++@ConscryptMode(ConscryptMode.Mode.OFF)
++@GraphicsMode(GraphicsMode.Mode.NATIVE)
++@SQLiteMode(SQLiteMode.Mode.LEGACY)
++class NativeConsentOutcomeAnnouncementTest {
++    @get:Rule val rule = createComposeRule()
++    private val live = SemanticsMatcher.keyIsDefined(SemanticsProperties.LiveRegion)
++    private val polite = SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite)
++    private val base = AfirmaConsentPrompt(
++        UUID(47, 3),
++        AfirmaConsentDetails(
++            "https://portal.example.invalid", "https://service.example.invalid",
++            "sign", "CAdES", "SHA256withRSA", 4, "b".repeat(64),
++        ),
++        AfirmaConsentPhase.WORKING, "Synthetic review identity", null,
++    )
++
++    @Test
++    fun oneAnnouncementContinuesThroughDeliveryAndCancellationWithoutReadingIdentityOrTechnicalData() =
++        withTestFontScale(2f) {
++            val state = mutableStateOf(base)
++            val events = mutableListOf<String>()
++            rule.setContent {
++                JuntaFirmaTheme {
++                    NativeAfirmaConsentDialog(
++                        state.value, { events += "sign" }, { events += "unlock" },
++                        { events += "cancel" }, { events += "close" },
++                    )
++                }
++            }
++            val nodeId = rule.onNode(live).fetchSemanticsNode().id
++            val app = RuntimeEnvironment.getApplication()
++            val expected = mapOf(
++                AfirmaConsentProblem.EXPIRED to R.string.native_afirma_expired,
++                AfirmaConsentProblem.CANCELLED to R.string.native_afirma_cancelled,
++                AfirmaConsentProblem.FAILED to R.string.native_afirma_failed,
++                AfirmaConsentProblem.ACKNOWLEDGED to R.string.native_afirma_stored,
++                AfirmaConsentProblem.HANDED_TO_PAGE to R.string.native_afirma_handed_to_page,
++                AfirmaConsentProblem.REJECTED to R.string.native_afirma_rejected,
++                AfirmaConsentProblem.UNCERTAIN to R.string.native_afirma_uncertain,
++                AfirmaConsentProblem.NOT_SENT to R.string.native_afirma_not_sent,
++                AfirmaConsentProblem.CANCEL_ACKNOWLEDGED to R.string.native_afirma_cancel_acknowledged,
++                AfirmaConsentProblem.CANCEL_HANDED_TO_PAGE to R.string.native_afirma_cancel_handed_to_page,
++                AfirmaConsentProblem.CANCEL_NOT_SENT to R.string.native_afirma_cancel_not_sent,
++                AfirmaConsentProblem.CANCEL_REJECTED to R.string.native_afirma_cancel_rejected,
++                AfirmaConsentProblem.CANCEL_UNCERTAIN to R.string.native_afirma_cancel_uncertain,
++            )
++            val reviewProblems = setOf(AfirmaConsentProblem.LOCKED, AfirmaConsentProblem.INCOMPATIBLE)
++            assertEquals(AfirmaConsentProblem.entries.toSet() - reviewProblems, expected.keys)
++            for ((outcome, label) in expected.entries.shuffled(Random(4723))) {
++                val sending = if (outcome.name.startsWith("CANCEL_")) AfirmaConsentPhase.CANCELLING
++                    else AfirmaConsentPhase.SENDING
++                rule.runOnIdle { state.value = base.copy(phase = sending) }
++                assertEquals(nodeId, rule.onNode(live).fetchSemanticsNode().id)
++                rule.onNodeWithTag("native-afirma-progress").assertExists()
++                rule.runOnIdle { state.value = base.copy(phase = AfirmaConsentPhase.FINISHED, problem = outcome) }
++                val message = app.getString(label)
++                rule.onAllNodes(live, useUnmergedTree = true).assertCountEquals(1)
++                val announcement = rule.onNode(live).assert(polite).assertTextEquals(message)
++                assertEquals(nodeId, announcement.fetchSemanticsNode().id)
++                val exact = rule.onNodeWithText(message, useUnmergedTree = true).performScrollTo().assertIsDisplayed()
++                assertNodeTextReadable(exact, message, requireBoundedWidth = true, expectedFontScale = 2f)
++                rule.onNodeWithTag("native-afirma-progress").assertDoesNotExist()
++                rule.onNodeWithTag("native-afirma-confirm").assertDoesNotExist()
++                rule.onNodeWithTag("native-afirma-close").assertIsDisplayed().assertIsEnabled()
++            }
++            rule.onNodeWithTag("native-afirma-details-toggle").performScrollTo().performClick()
++            rule.onAllNodes(live).assertCountEquals(1)
++            rule.onNode(live).assertTextEquals(app.getString(expected.getValue(checkNotNull(state.value.problem))))
++            rule.runOnIdle { assertEquals(emptyList<String>(), events) }
++            rule.onNodeWithTag("native-afirma-close").performClick()
++            rule.runOnIdle { assertEquals(listOf("close"), events) }
++        }
++
++    @Test
++    fun noAnnouncementIsInventedForMissingOutcomeAndReviewIsNotCompletion() {
++        val state = mutableStateOf(base.copy(phase = AfirmaConsentPhase.FINISHED))
++        rule.setContent { JuntaFirmaTheme { NativeAfirmaConsentDialog(state.value, {}, {}, {}, {}) } }
++        rule.onAllNodes(live).assertCountEquals(0)
++        rule.onNodeWithTag("native-afirma-progress").assertDoesNotExist()
++        rule.runOnIdle {
++            state.value = base.copy(
++                phase = AfirmaConsentPhase.REVIEW, certificateOwner = null, problem = AfirmaConsentProblem.LOCKED,
++            )
++        }
++        rule.onAllNodes(live).assertCountEquals(0)
++        rule.onNodeWithText(RuntimeEnvironment.getApplication().getString(R.string.native_afirma_locked))
++            .performScrollTo().assertIsDisplayed()
++        rule.onNodeWithTag("native-afirma-unlock").assertIsEnabled()
++        rule.onNodeWithTag("native-afirma-close").assertDoesNotExist()
++    }
++}

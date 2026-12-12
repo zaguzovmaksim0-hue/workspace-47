@@ -1,0 +1,325 @@
+diff --git a/app/src/main/java/dev/junta/firmamobile/browser/download/DocumentDownloadActivity.kt b/app/src/main/java/dev/junta/firmamobile/browser/download/DocumentDownloadActivity.kt
+index 8fc2bc71f26e217edf2507fa93216f60894408a7..fc1e2b109d7226d8ab920610c7028b365a952349 100644
+--- a/app/src/main/java/dev/junta/firmamobile/browser/download/DocumentDownloadActivity.kt
++++ b/app/src/main/java/dev/junta/firmamobile/browser/download/DocumentDownloadActivity.kt
+@@ -24,6 +24,7 @@ import kotlinx.coroutines.CoroutineStart
+ import kotlinx.coroutines.Dispatchers
+ import kotlinx.coroutines.Job
+ import kotlinx.coroutines.NonCancellable
++import kotlinx.coroutines.ensureActive
+ import kotlinx.coroutines.launch
+ import kotlinx.coroutines.withContext
+ 
+@@ -207,11 +208,12 @@ internal class DocumentDownloadModel private constructor(
+             val exportingJob = coroutineContext[Job]!!
+             var committed = false
+             var wasEmptyBeforeWrite = false
+-            var recoverableFailure = false
++            var failedState: DocumentDownloadState? = null
+             try {
+                 val finished = withContext(Dispatchers.IO) {
+                     wasEmptyBeforeWrite = isConfirmedEmptyDocument(resolver, uri)
+-                    val receipt = source.file.inputStream().use { input ->
++                    val receipt = source.withVerifiedInput({ exportingJob.isActive }) { input ->
++                        exportingJob.ensureActive()
+                         val destination = resolver.openOutputStream(uri, "wt")
+                             ?: throw java.io.IOException("Destination unavailable")
+                         destination.use { output ->
+@@ -219,7 +221,7 @@ internal class DocumentDownloadModel private constructor(
+                                 active = { exportingJob.isActive })
+                         }
+                     }
+-                    check(receipt.bytes == source.bytes && receipt.sha256 == source.sha256)
++                    source.requireMatchingReceipt(receipt)
+                     // The file is complete. A cancellation during optional provider metadata lookup
+                     // must not delete a verified document the user already saved.
+                     committed = true
+@@ -227,7 +229,8 @@ internal class DocumentDownloadModel private constructor(
+                 }
+                 finishSave(finished)
+             } catch (cancelled: CancellationException) { throw cancelled }
+-            catch (_: Exception) { recoverableFailure = true }
++            catch (_: ReceiptSourceLost) { failedState = DocumentDownloadState.FAILED }
++            catch (_: Exception) { failedState = DocumentDownloadState.SAVE_FAILED }
+             finally {
+                 if (!committed && wasEmptyBeforeWrite) withContext(NonCancellable + Dispatchers.IO) {
+                     // Only remove a newly created empty document; never delete pre-existing user files.
+@@ -235,8 +238,12 @@ internal class DocumentDownloadModel private constructor(
+                 }
+                 // Do not expose retry while deletion of the earlier destination
+                 // is still running: a provider may reuse a just-created URI.
+-                if (recoverableFailure && state == DocumentDownloadState.COPYING) {
+-                    state = DocumentDownloadState.SAVE_FAILED
++                if (failedState != null && state == DocumentDownloadState.COPYING) {
++                    if (failedState == DocumentDownloadState.FAILED) {
++                        releaseCurrent()
++                        problem = DocumentDownloadProblem.STAGED_COPY_LOST
++                    }
++                    state = failedState
+                 }
+             }
+         }
+diff --git a/app/src/main/java/dev/junta/firmamobile/browser/download/DocumentDownloadScreen.kt b/app/src/main/java/dev/junta/firmamobile/browser/download/DocumentDownloadScreen.kt
+index a5e9e732b992a8de137df347d16349d45ab1bc5c..85d6193e035c5e712239c38d2dde8dff0b46650f 100644
+--- a/app/src/main/java/dev/junta/firmamobile/browser/download/DocumentDownloadScreen.kt
++++ b/app/src/main/java/dev/junta/firmamobile/browser/download/DocumentDownloadScreen.kt
+@@ -204,6 +204,7 @@ private fun failureMessage(problem: DocumentDownloadProblem?): Int = when (probl
+     DocumentDownloadProblem.NETWORK -> R.string.wave17_download_network
+     DocumentDownloadProblem.SERVER -> R.string.wave17_download_server
+     DocumentDownloadProblem.STORAGE -> R.string.wave17_download_storage
++    DocumentDownloadProblem.STAGED_COPY_LOST -> R.string.receipt_temporary_copy_lost
+     DocumentDownloadProblem.CANCELLED -> R.string.wave17_download_cancelled
+     null -> R.string.wave17_download_unknown
+ }
+@@ -214,6 +215,7 @@ internal fun recoveryHint(state: DocumentDownloadState, problem: DocumentDownloa
+         DocumentDownloadProblem.AUTHENTICATION, DocumentDownloadProblem.NOT_DOCUMENT ->
+             R.string.wave17_download_hint_auth
+         DocumentDownloadProblem.STORAGE -> R.string.wave17_download_hint_storage
++        DocumentDownloadProblem.STAGED_COPY_LOST -> R.string.receipt_temporary_copy_hint
+         DocumentDownloadProblem.TOO_LARGE -> R.string.wave17_download_hint_large
+         DocumentDownloadProblem.REDIRECT -> R.string.wave17_download_hint_redirect
+         DocumentDownloadProblem.SERVER, DocumentDownloadProblem.CANCELLED, null -> R.string.wave17_download_hint_server
+diff --git a/app/src/main/java/dev/junta/firmamobile/browser/download/DocumentDownloadTransport.kt b/app/src/main/java/dev/junta/firmamobile/browser/download/DocumentDownloadTransport.kt
+index 17f1cdda9dd2c9f0c01b9a4ed128e0e61c474acb..0b741353faf94de261e8f1696562c6e022d2184f 100644
+--- a/app/src/main/java/dev/junta/firmamobile/browser/download/DocumentDownloadTransport.kt
++++ b/app/src/main/java/dev/junta/firmamobile/browser/download/DocumentDownloadTransport.kt
+@@ -29,7 +29,9 @@ import okhttp3.Request
+ import okhttp3.RequestBody.Companion.toRequestBody
+ import okhttp3.Response
+ 
+-internal enum class DocumentDownloadProblem { NETWORK, SERVER, REDIRECT, AUTHENTICATION, TOO_LARGE, NOT_DOCUMENT, CANCELLED, STORAGE }
++internal enum class DocumentDownloadProblem {
++    NETWORK, SERVER, REDIRECT, AUTHENTICATION, TOO_LARGE, NOT_DOCUMENT, CANCELLED, STORAGE, STAGED_COPY_LOST,
++}
+ internal class DocumentDownloadException(val problem: DocumentDownloadProblem) : IOException("Document transfer: $problem")
+ internal class StagedDocument(
+     val file: File,
+diff --git a/app/src/main/java/dev/junta/firmamobile/browser/download/ReceiptSourceLost.kt b/app/src/main/java/dev/junta/firmamobile/browser/download/ReceiptSourceLost.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..17410775a9132224616d8057c1640b7532f711a6
+--- /dev/null
++++ b/app/src/main/java/dev/junta/firmamobile/browser/download/ReceiptSourceLost.kt
+@@ -0,0 +1,47 @@
++package dev.junta.firmamobile.browser.download
++
++import java.io.IOException
++import java.io.InputStream
++import java.io.OutputStream
++import kotlinx.coroutines.CancellationException
++
++/** A lost cache file cannot be repaired by choosing another destination. */
++internal class ReceiptSourceLost : IOException("Temporary document unavailable")
++
++/**
++ * Verify before opening a provider with "wt": opening alone can truncate an existing file.
++ * Hash the bounded stream on IO, then rewind the same descriptor rather than reopening a path.
++ * The write still has its own digest check. Do not classify provider errors as a lost source.
++ */
++internal fun <T> StagedDocument.withVerifiedInput(active: () -> Boolean, write: (InputStream) -> T): T {
++    val stream = readTemporaryFile { file.inputStream() }
++    return stream.use { input ->
++        readTemporaryFile {
++            val receipt = copyReceipt(input, DigestOnlyOutput, bytes, active = {
++                if (!active()) throw CancellationException("Stopped checking the temporary copy")
++                true
++            })
++            requireMatchingReceipt(receipt)
++            input.channel.position(0L)
++        }
++        write(input)
++    }
++}
++
++internal fun StagedDocument.requireMatchingReceipt(receipt: BoundedDocumentCopy.Receipt) {
++    if (receipt.bytes != bytes || receipt.sha256 != sha256) throw ReceiptSourceLost()
++}
++
++private inline fun <T> readTemporaryFile(block: () -> T): T = try {
++    block()
++} catch (_: IOException) {
++    throw ReceiptSourceLost()
++} catch (_: SecurityException) {
++    throw ReceiptSourceLost()
++}
++
++// BoundedDocumentCopy already hashes each chunk and clears its own buffer.
++private object DigestOnlyOutput : OutputStream() {
++    override fun write(b: Int) = Unit
++    override fun write(b: ByteArray, off: Int, len: Int) = Unit
++}
+diff --git a/app/src/main/res/values-ca/receipt_temporary_copy_strings.xml b/app/src/main/res/values-ca/receipt_temporary_copy_strings.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..7d657d701a8490a719ca682c12b23936d9d2aed9
+--- /dev/null
++++ b/app/src/main/res/values-ca/receipt_temporary_copy_strings.xml
+@@ -0,0 +1,5 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="receipt_temporary_copy_lost">La còpia temporal ja no està disponible o està malmesa.</string>
++    <string name="receipt_temporary_copy_hint">Torna al portal i busca el document al teu expedient.</string>
++</resources>
+diff --git a/app/src/main/res/values-en/receipt_temporary_copy_strings.xml b/app/src/main/res/values-en/receipt_temporary_copy_strings.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..8969fce27b4515978af2b313c4e322e4c145e83e
+--- /dev/null
++++ b/app/src/main/res/values-en/receipt_temporary_copy_strings.xml
+@@ -0,0 +1,5 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="receipt_temporary_copy_lost">The temporary copy is missing or damaged.</string>
++    <string name="receipt_temporary_copy_hint">Return to the portal and look for the document in your case file.</string>
++</resources>
+diff --git a/app/src/main/res/values-eu/receipt_temporary_copy_strings.xml b/app/src/main/res/values-eu/receipt_temporary_copy_strings.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..23d9e98dec1ecc85832ee49788ccc5ab30bbdc8c
+--- /dev/null
++++ b/app/src/main/res/values-eu/receipt_temporary_copy_strings.xml
+@@ -0,0 +1,5 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="receipt_temporary_copy_lost">Aldi baterako kopia ez dago erabilgarri edo hondatuta dago.</string>
++    <string name="receipt_temporary_copy_hint">Itzuli atarira eta bilatu dokumentua zure espedientean.</string>
++</resources>
+diff --git a/app/src/main/res/values-gl/receipt_temporary_copy_strings.xml b/app/src/main/res/values-gl/receipt_temporary_copy_strings.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..2fd11b600d6bfb3b4c120b4f26ab9f92a5c7e47c
+--- /dev/null
++++ b/app/src/main/res/values-gl/receipt_temporary_copy_strings.xml
+@@ -0,0 +1,5 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="receipt_temporary_copy_lost">A copia temporal xa non está dispoñible ou está danada.</string>
++    <string name="receipt_temporary_copy_hint">Volve ao portal e busca o documento no teu expediente.</string>
++</resources>
+diff --git a/app/src/main/res/values/receipt_temporary_copy_strings.xml b/app/src/main/res/values/receipt_temporary_copy_strings.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..16c23db34d89361fcb2d64c8d3119abd7892915f
+--- /dev/null
++++ b/app/src/main/res/values/receipt_temporary_copy_strings.xml
+@@ -0,0 +1,5 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="receipt_temporary_copy_lost">La copia temporal ya no está disponible o está dañada.</string>
++    <string name="receipt_temporary_copy_hint">Vuelve al portal y busca el documento en tu expediente.</string>
++</resources>
+diff --git a/app/src/test/java/dev/junta/firmamobile/browser/download/DocumentDownloadSaveTest.kt b/app/src/test/java/dev/junta/firmamobile/browser/download/DocumentDownloadSaveTest.kt
+index c3b52f9f53e395f607ddb28f77c814557e8f4609..5cb701dff43f68232ec99f99cb897298a73eb392 100644
+--- a/app/src/test/java/dev/junta/firmamobile/browser/download/DocumentDownloadSaveTest.kt
++++ b/app/src/test/java/dev/junta/firmamobile/browser/download/DocumentDownloadSaveTest.kt
+@@ -57,6 +57,39 @@ class DocumentDownloadSaveTest {
+         assertTrue(f.model.beginPicker()); f.model.save(f.uri, f.context.contentResolver)
+         f.waitState(DocumentDownloadState.SAVED); assertEquals(1, f.fetches)
+     }
++    @Test fun missingStageWhileChoosingFolderDoesNotOfferAnImpossibleRetry() = fixture { f ->
++        f.model.start(); f.waitState(DocumentDownloadState.READY)
++        assertTrue(f.model.beginPicker())
++        assertTrue(f.source.delete())
++        f.model.save(f.uri, f.context.contentResolver)
++        f.waitState(DocumentDownloadState.FAILED)
++        assertEquals(DocumentDownloadProblem.STAGED_COPY_LOST, f.model.problem)
++        assertFalse(f.model.beginPicker())
++        assertNull(f.provider.lastOpenMode)
++        assertNull(f.model.saved)
++        f.model.start()
++        assertEquals(1, f.fetches)
++    }
++
++    @Test fun sameSizeCorruptionCannotOverwriteAnExistingDocument() = fixture { f ->
++        f.model.start(); f.waitState(DocumentDownloadState.READY)
++        assertTrue(f.model.beginPicker())
++        f.target.writeText("original")
++        f.provider.declaredSize = f.target.length()
++        f.source.writeBytes(ByteArray(f.bytes.size) { 0x61 })
++        f.model.save(f.uri, f.context.contentResolver)
++        f.waitState(DocumentDownloadState.FAILED)
++        assertEquals(DocumentDownloadProblem.STAGED_COPY_LOST, f.model.problem)
++        assertNull(f.provider.lastOpenMode)
++        assertEquals(0, f.provider.deleteDocumentCalls)
++        assertEquals("original", f.target.readText())
++        assertFalse(f.source.exists())
++        assertNull(f.model.saved)
++        assertFalse(f.model.beginPicker())
++        f.model.start()
++        assertEquals(1, f.fetches)
++    }
++
+     @Test fun failedDestinationCanBeChangedWithoutRedownloading() = fixture { f ->
+         f.model.start(); f.waitState(DocumentDownloadState.READY)
+         f.provider.rejectWrite = true
+diff --git a/app/src/test/java/dev/junta/firmamobile/browser/download/VerifiedReceiptInputTest.kt b/app/src/test/java/dev/junta/firmamobile/browser/download/VerifiedReceiptInputTest.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..1586dd6ae17f61739da5a6aad7e2fe25a28da398
+--- /dev/null
++++ b/app/src/test/java/dev/junta/firmamobile/browser/download/VerifiedReceiptInputTest.kt
+@@ -0,0 +1,58 @@
++package dev.junta.firmamobile.browser.download
++
++import java.io.IOException
++import java.nio.file.Files
++import java.security.MessageDigest
++import kotlin.random.Random
++import kotlinx.coroutines.CancellationException
++import org.junit.Assert.*
++import org.junit.Test
++
++class VerifiedReceiptInputTest {
++    @Test fun onlyTheOriginalBoundedBytesCanReachTheProviderSeed49811() {
++        val random = Random(49811)
++        val file = Files.createTempFile("receipt-check", ".part").toFile()
++        try {
++            repeat(128) { index ->
++                val bytes = random.nextBytes(random.nextInt(1, 65_536))
++                val hash = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
++                val stage = StagedDocument(file, bytes.size.toLong(), hash)
++                try {
++                    file.writeBytes(bytes)
++                    stage.withVerifiedInput({ true }) { assertArrayEquals(bytes, it.readBytes()) }
++                    when (index % 4) {
++                        0 -> assertTrue(file.delete())
++                        1 -> file.writeBytes(bytes.copyOf(bytes.size - 1))
++                        2 -> file.appendBytes(byteArrayOf(0))
++                        else -> {
++                            val offset = random.nextInt(bytes.size)
++                            bytes[offset] = bytes[offset].inc()
++                            file.writeBytes(bytes)
++                        }
++                    }
++                    assertThrows(ReceiptSourceLost::class.java) {
++                        stage.withVerifiedInput({ true }) { fail("Unverified source reached destination") }
++                    }
++                } finally { stage.close() }
++            }
++        } finally { file.delete() }
++    }
++
++    @Test fun cancellationAndDestinationFailuresStaySeparateFromSuccessfulVerification() {
++        val file = Files.createTempFile("receipt-check", ".part").toFile()
++        val body = ByteArray(64 * 1024) { 42 }
++        val hash = MessageDigest.getInstance("SHA-256").digest(body).joinToString("") { "%02x".format(it) }
++        val stage = StagedDocument(file, body.size.toLong(), hash)
++        try {
++            file.writeBytes(body)
++            var polls = 0
++            assertThrows(CancellationException::class.java) {
++                stage.withVerifiedInput({ ++polls < 3 }) { fail("Cancelled scan reached destination") }
++            }
++            val unavailable = IOException("Destination offline")
++            assertSame(unavailable, assertThrows(IOException::class.java) {
++                stage.withVerifiedInput({ true }) { throw unavailable }
++            })
++        } finally { stage.close() }
++    }
++}
+diff --git a/app/src/test/java/dev/junta/firmamobile/browser/download/Wave17DownloadRecoveryTest.kt b/app/src/test/java/dev/junta/firmamobile/browser/download/Wave17DownloadRecoveryTest.kt
+index 9dfe1860816cc720403f488a39d2820e95f43046..72d5dbef3018c9b0a0d72ea91f985910316c8123 100644
+--- a/app/src/test/java/dev/junta/firmamobile/browser/download/Wave17DownloadRecoveryTest.kt
++++ b/app/src/test/java/dev/junta/firmamobile/browser/download/Wave17DownloadRecoveryTest.kt
+@@ -32,6 +32,8 @@ class Wave17DownloadRecoveryTest {
+         DocumentDownloadProblem.NETWORK to (R.string.wave17_download_network to R.string.wave17_download_hint_network),
+         DocumentDownloadProblem.SERVER to (R.string.wave17_download_server to R.string.wave17_download_hint_server),
+         DocumentDownloadProblem.STORAGE to (R.string.wave17_download_storage to R.string.wave17_download_hint_storage),
++        DocumentDownloadProblem.STAGED_COPY_LOST to
++            (R.string.receipt_temporary_copy_lost to R.string.receipt_temporary_copy_hint),
+         DocumentDownloadProblem.CANCELLED to (R.string.wave17_download_cancelled to R.string.wave17_download_hint_server),
+         DocumentDownloadProblem.AUTHENTICATION to (R.string.wave17_download_auth to R.string.wave17_download_hint_auth),
+         DocumentDownloadProblem.NOT_DOCUMENT to

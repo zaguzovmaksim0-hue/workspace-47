@@ -1,0 +1,277 @@
+diff --git a/app/src/main/java/dev/junta/firmamobile/browser/download/DocumentDownloadScreen.kt b/app/src/main/java/dev/junta/firmamobile/browser/download/DocumentDownloadScreen.kt
+index a5e9e732b992a8de137df347d16349d45ab1bc5c..345e32d199a6452022095afd29465e355c1380ad 100644
+--- a/app/src/main/java/dev/junta/firmamobile/browser/download/DocumentDownloadScreen.kt
++++ b/app/src/main/java/dev/junta/firmamobile/browser/download/DocumentDownloadScreen.kt
+@@ -240,10 +240,17 @@ internal fun downloadCloseLabel(state: DocumentDownloadState): Int? = when (stat
+ private fun DownloadStatus(state: DocumentDownloadState, replaysForm: Boolean, problem: DocumentDownloadProblem?) {
+     Text(stringResource(statusMessage(state, replaysForm, problem)),
+         modifier = Modifier.testTag("download-status").semantics { liveRegion = LiveRegionMode.Polite })
++    val failedForm = state == DocumentDownloadState.FAILED && replaysForm
++    if (failedForm) {
++        Text(stringResource(R.string.wave17_download_no_replay), Modifier.testTag("download-form-check-status"))
++    }
++    if (replaysForm && state == DocumentDownloadState.FETCHING) {
++        Text(stringResource(R.string.receipt_form_transfer_note), Modifier.testTag("download-form-stop-note"))
++    }
+     recoveryHint(state, problem)?.let { hint ->
+         Text(stringResource(hint), modifier = Modifier.testTag("download-recovery-hint"))
+     }
+-    if (state == DocumentDownloadState.FAILED || state == DocumentDownloadState.EXPIRED) {
++    if ((state == DocumentDownloadState.FAILED && !failedForm) || state == DocumentDownloadState.EXPIRED) {
+         Text(stringResource(R.string.wave17_download_no_replay))
+     }
+ }
+@@ -253,16 +260,15 @@ private fun DownloadActions(
+     plan: DocumentDownloadPlan?, state: DocumentDownloadState,
+     onStart: () -> Unit, onSave: () -> Unit, onClose: () -> Unit,
+ ) {
+-    if (canStartDownload(state, plan != null) && plan != null) Button(
+-        onClick = onStart, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("download-start"),
+-        contentPadding = PaddingValues(horizontal = 24.dp),
+-    ) {
+-        DownloadPresentationUi.ActionLabel(
+-            stringResource(
+-                if (plan.replaysForm) R.string.document_download_start_form
+-                else R.string.document_download_start,
+-            ),
+-        )
++    if (canStartDownload(state, plan != null)) {
++        if (plan?.replaysForm == true) {
++            ReceiptFormChoice(onClose, onStart)
++            return
++        }
++        Button(
++            onClick = onStart, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("download-start"),
++            contentPadding = PaddingValues(horizontal = 24.dp),
++        ) { DownloadPresentationUi.ActionLabel(stringResource(R.string.document_download_start)) }
+     }
+     if (canSaveDownload(state)) Button(
+         onClick = onSave, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("download-save"),
+diff --git a/app/src/main/java/dev/junta/firmamobile/browser/download/ReceiptFormChoice.kt b/app/src/main/java/dev/junta/firmamobile/browser/download/ReceiptFormChoice.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..b08ff980c604b51e10f586f27876977b255a2057
+--- /dev/null
++++ b/app/src/main/java/dev/junta/firmamobile/browser/download/ReceiptFormChoice.kt
+@@ -0,0 +1,39 @@
++package dev.junta.firmamobile.browser.download
++
++import androidx.compose.foundation.layout.PaddingValues
++import androidx.compose.foundation.layout.fillMaxWidth
++import androidx.compose.foundation.layout.heightIn
++import androidx.compose.material3.Button
++import androidx.compose.material3.MaterialTheme
++import androidx.compose.material3.OutlinedButton
++import androidx.compose.material3.Text
++import androidx.compose.runtime.Composable
++import androidx.compose.ui.Modifier
++import androidx.compose.ui.platform.testTag
++import androidx.compose.ui.res.stringResource
++import androidx.compose.ui.semantics.semantics
++import androidx.compose.ui.semantics.stateDescription
++import androidx.compose.ui.unit.dp
++import dev.junta.firmamobile.R
++
++/** Existing, explicitly captured POST only. Keep the safe way back first, and the consequence
++ * beside the replay action even when a long offer has scrolled out of sight.
++ */
++@Composable
++internal fun ReceiptFormChoice(onReturn: () -> Unit, onResubmit: () -> Unit) {
++    Button(
++        onClick = onReturn, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("download-close"),
++        contentPadding = PaddingValues(horizontal = 24.dp),
++    ) { DownloadPresentationUi.ActionLabel(stringResource(R.string.receipt_form_return)) }
++    val warning = stringResource(R.string.receipt_form_warning)
++    Text(
++        warning, style = MaterialTheme.typography.bodyMedium,
++        modifier = Modifier.testTag("download-form-warning"),
++    )
++    OutlinedButton(
++        onClick = onResubmit,
++        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("download-start")
++            .semantics { stateDescription = warning },
++        contentPadding = PaddingValues(horizontal = 24.dp),
++    ) { DownloadPresentationUi.ActionLabel(stringResource(R.string.document_download_start_form)) }
++}
+diff --git a/app/src/main/res/values-ca/receipt_form_choice_strings.xml b/app/src/main/res/values-ca/receipt_form_choice_strings.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..65126fe9bf7fa6cffb0785fe1eab233b9c328c2a
+--- /dev/null
++++ b/app/src/main/res/values-ca/receipt_form_choice_strings.xml
+@@ -0,0 +1,6 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="receipt_form_return">Torna i comprova el tràmit</string>
++    <string name="receipt_form_warning">Tornar a enviar el formulari pot duplicar una sol·licitud o un pagament.</string>
++    <string name="receipt_form_transfer_note">Aturar la baixada no anul·la cap sol·licitud ni pagament.</string>
++</resources>
+diff --git a/app/src/main/res/values-en/receipt_form_choice_strings.xml b/app/src/main/res/values-en/receipt_form_choice_strings.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..5251987820514a68d65f841ef0fba5c63e3f701d
+--- /dev/null
++++ b/app/src/main/res/values-en/receipt_form_choice_strings.xml
+@@ -0,0 +1,6 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="receipt_form_return">Go back and check the submission</string>
++    <string name="receipt_form_warning">Resubmitting could duplicate a request or payment.</string>
++    <string name="receipt_form_transfer_note">Stopping the download does not cancel a request or payment.</string>
++</resources>
+diff --git a/app/src/main/res/values-eu/receipt_form_choice_strings.xml b/app/src/main/res/values-eu/receipt_form_choice_strings.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..96e415caa67edf0ef86ae9e1905e08e616cf556e
+--- /dev/null
++++ b/app/src/main/res/values-eu/receipt_form_choice_strings.xml
+@@ -0,0 +1,6 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="receipt_form_return">Itzuli eta egiaztatu izapidea</string>
++    <string name="receipt_form_warning">Berriro bidaliz gero, eskaera edo ordainketa bikoiztu daiteke.</string>
++    <string name="receipt_form_transfer_note">Deskarga gelditzeak ez du eskaera edo ordainketa bertan behera uzten.</string>
++</resources>
+diff --git a/app/src/main/res/values-gl/receipt_form_choice_strings.xml b/app/src/main/res/values-gl/receipt_form_choice_strings.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..d0a3acfa8c8dc174a16c78e1d8d1f3be262b7ad8
+--- /dev/null
++++ b/app/src/main/res/values-gl/receipt_form_choice_strings.xml
+@@ -0,0 +1,6 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="receipt_form_return">Volver e comprobar o trámite</string>
++    <string name="receipt_form_warning">Reenviar o formulario pode duplicar unha solicitude ou un pagamento.</string>
++    <string name="receipt_form_transfer_note">Deter a descarga non anula unha solicitude nin un pagamento.</string>
++</resources>
+diff --git a/app/src/main/res/values/receipt_form_choice_strings.xml b/app/src/main/res/values/receipt_form_choice_strings.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..25466e4b980ddf89eeaa8a758aaafa358f46486c
+--- /dev/null
++++ b/app/src/main/res/values/receipt_form_choice_strings.xml
+@@ -0,0 +1,6 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="receipt_form_return">Volver y comprobar el trámite</string>
++    <string name="receipt_form_warning">Reenviar puede duplicar una solicitud o un pago.</string>
++    <string name="receipt_form_transfer_note">Detener la descarga no anula una solicitud ni un pago.</string>
++</resources>
+diff --git a/app/src/test/java/dev/junta/firmamobile/browser/download/ReceiptFormChoiceTest.kt b/app/src/test/java/dev/junta/firmamobile/browser/download/ReceiptFormChoiceTest.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..95b52e9b51b277a371df3440870c2c0fee0933e1
+--- /dev/null
++++ b/app/src/test/java/dev/junta/firmamobile/browser/download/ReceiptFormChoiceTest.kt
+@@ -0,0 +1,117 @@
++package dev.junta.firmamobile.browser.download
++
++import androidx.compose.foundation.layout.Box
++import androidx.compose.foundation.layout.size
++import androidx.compose.material3.MaterialTheme
++import androidx.compose.runtime.CompositionLocalProvider
++import androidx.compose.runtime.mutableStateOf
++import androidx.compose.ui.Modifier
++import androidx.compose.ui.platform.LocalDensity
++import androidx.compose.ui.semantics.SemanticsProperties
++import androidx.compose.ui.test.SemanticsMatcher
++import androidx.compose.ui.test.assert
++import androidx.compose.ui.test.assertHeightIsAtLeast
++import androidx.compose.ui.test.assertIsDisplayed
++import androidx.compose.ui.test.assertTextEquals
++import androidx.compose.ui.test.getUnclippedBoundsInRoot
++import androidx.compose.ui.test.onNodeWithTag
++import androidx.compose.ui.test.onNodeWithText
++import androidx.compose.ui.test.performClick
++import androidx.compose.ui.test.performScrollTo
++import androidx.compose.ui.unit.Density
++import androidx.compose.ui.unit.dp
++import dev.junta.firmamobile.R
++import dev.junta.firmamobile.testing.createComposeRule
++import org.junit.Assert.assertEquals
++import org.junit.Assert.assertTrue
++import org.junit.Rule
++import org.junit.Test
++import org.junit.runner.RunWith
++import org.robolectric.RobolectricTestRunner
++import org.robolectric.RuntimeEnvironment
++import org.robolectric.annotation.Config
++import org.robolectric.annotation.ConscryptMode
++import org.robolectric.annotation.GraphicsMode
++import org.robolectric.annotation.SQLiteMode
++
++@RunWith(RobolectricTestRunner::class)
++@ConscryptMode(ConscryptMode.Mode.OFF)
++@GraphicsMode(GraphicsMode.Mode.NATIVE)
++@SQLiteMode(SQLiteMode.Mode.LEGACY)
++@Config(qualifiers = "es-rES-w360dp-h640dp")
++class ReceiptFormChoiceTest {
++    @get:Rule val rule = createComposeRule()
++    private val presentation = mutableStateOf(DownloadPresentation(DocumentDownloadState.OFFER, 0))
++    private val context = RuntimeEnvironment.getApplication()
++    private var requests = 0
++    private var closes = 0
++
++    @Test fun theFirstActionReturnsToThePortalWithoutRepeatingTheForm() = offer(form = true) {
++        val back = rule.onNodeWithTag("download-close")
++        val submit = rule.onNodeWithTag("download-start")
++        assertTrue(back.getUnclippedBoundsInRoot().top < submit.getUnclippedBoundsInRoot().top)
++        back.assertIsDisplayed().assertHeightIsAtLeast(48.dp)
++            .assertTextEquals(context.getString(R.string.receipt_form_return)).performClick()
++        rule.runOnIdle { assertEquals(1, closes); assertEquals(0, requests) }
++    }
++
++    @Test fun onlyExplicitReplayCanSubmitAndItIsNotOfferedAgainOnFailure() = offer(form = true) {
++        rule.onNodeWithText("private-fixture", substring = true).assertDoesNotExist()
++        rule.onNodeWithTag("download-form-warning").performScrollTo().assertIsDisplayed()
++            .assertTextEquals(context.getString(R.string.receipt_form_warning))
++        rule.onNodeWithTag("download-start").performScrollTo().assertIsDisplayed()
++            .assert(SemanticsMatcher.expectValue(
++                SemanticsProperties.StateDescription, context.getString(R.string.receipt_form_warning),
++            )).assertTextEquals(context.getString(R.string.document_download_start_form)).performClick()
++        rule.onNodeWithTag("download-form-stop-note").performScrollTo().assertIsDisplayed()
++            .assertTextEquals(context.getString(R.string.receipt_form_transfer_note))
++        rule.onNodeWithTag("download-start").assertDoesNotExist()
++        rule.runOnIdle {
++            assertEquals(1, requests)
++            presentation.value = DownloadPresentation(DocumentDownloadState.FAILED, 0, DocumentDownloadProblem.NETWORK)
++        }
++        rule.onNodeWithTag("download-start").assertDoesNotExist()
++        rule.onNodeWithTag("download-form-check-status").performScrollTo().assertIsDisplayed()
++            .assertTextEquals(context.getString(R.string.wave17_download_no_replay))
++        rule.onNodeWithTag("download-close").performScrollTo().performClick()
++        rule.runOnIdle { assertEquals(1, requests); assertEquals(1, closes) }
++    }
++
++    @Test fun ordinaryDownloadStaysOneTapWithoutFormWarnings() = offer(form = false) {
++        rule.onNodeWithTag("download-form-warning").assertDoesNotExist()
++        rule.onNodeWithTag("download-start").assertIsDisplayed()
++            .assertTextEquals(context.getString(R.string.document_download_start)).performClick()
++        rule.onNodeWithTag("download-form-stop-note").assertDoesNotExist()
++        rule.runOnIdle { assertEquals(1, requests); assertEquals(0, closes) }
++    }
++
++    private fun offer(form: Boolean, check: () -> Unit) {
++        val body = if (form) checkNotNull(
++            FormSubmission.encode(null, "UTF-8", listOf(FormEntry.Text("record", "private-fixture"))),
++        ) else null
++        val plan = checkNotNull(DocumentDownloadPlan.create(
++            "https://portal.example/page", "https://portal.example/download?q=private-fixture",
++            "Resguardo de la solicitud.pdf", "application/pdf", -1, "fixture", form = body,
++        ))
++        try {
++            rule.setContent {
++                val density = LocalDensity.current
++                CompositionLocalProvider(LocalDensity provides Density(density.density, 2f)) {
++                    MaterialTheme {
++                        Box(Modifier.size(300.dp, 480.dp)) {
++                            DocumentDownloadScreen(
++                                plan, presentation.value,
++                                onStart = {
++                                    requests++
++                                    presentation.value = DownloadPresentation(DocumentDownloadState.FETCHING, 0)
++                                },
++                                onSave = { error("No document staged") }, onClose = { closes++ },
++                            )
++                        }
++                    }
++                }
++            }
++            check()
++        } finally { plan.discard() }
++    }
++}

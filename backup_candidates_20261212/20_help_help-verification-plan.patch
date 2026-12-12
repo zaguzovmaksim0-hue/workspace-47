@@ -1,0 +1,428 @@
+diff --git a/app/src/main/java/dev/junta/firmamobile/ui/Wave17PracticalHelpDialog.kt b/app/src/main/java/dev/junta/firmamobile/ui/Wave17PracticalHelpDialog.kt
+index c1e0044fc9c543610983e562c752771e15f0771b..6ba081c7189aa921347158cd5603eeb859a52cac 100644
+--- a/app/src/main/java/dev/junta/firmamobile/ui/Wave17PracticalHelpDialog.kt
++++ b/app/src/main/java/dev/junta/firmamobile/ui/Wave17PracticalHelpDialog.kt
+@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.dp
+ import androidx.compose.ui.window.Dialog
+ import androidx.compose.ui.window.DialogProperties
+ import dev.junta.firmamobile.R
++import dev.junta.firmamobile.ui.practicalhelp.VerificationPlanHelp
+ import dev.junta.firmamobile.ui.theme.JuntaHairline
+ import dev.junta.firmamobile.ui.theme.JuntaInk
+ import dev.junta.firmamobile.ui.theme.JuntaMutedInk
+@@ -194,5 +195,6 @@ private fun PracticalHelpTopic(topic: HelpTopic, modifier: Modifier) {
+             style = MaterialTheme.typography.bodyLarge,
+             modifier = Modifier.testTag("wave17-help-${topic.id}-body"),
+         )
++        if (topic.id == "offline") VerificationPlanHelp()
+     }
+ }
+diff --git a/app/src/main/java/dev/junta/firmamobile/ui/practicalhelp/VerificationPlanHelp.kt b/app/src/main/java/dev/junta/firmamobile/ui/practicalhelp/VerificationPlanHelp.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..3f63654d62a06b7b067f8872640ad9da27dcfa23
+--- /dev/null
++++ b/app/src/main/java/dev/junta/firmamobile/ui/practicalhelp/VerificationPlanHelp.kt
+@@ -0,0 +1,147 @@
++package dev.junta.firmamobile.ui.practicalhelp
++
++import androidx.annotation.StringRes
++import androidx.compose.foundation.layout.fillMaxWidth
++import androidx.compose.foundation.layout.heightIn
++import androidx.compose.material3.HorizontalDivider
++import androidx.compose.material3.MaterialTheme
++import androidx.compose.material3.Text
++import androidx.compose.material3.TextButton
++import androidx.compose.runtime.Composable
++import androidx.compose.runtime.getValue
++import androidx.compose.runtime.key
++import androidx.compose.runtime.mutableStateOf
++import androidx.compose.runtime.saveable.rememberSaveable
++import androidx.compose.runtime.setValue
++import androidx.compose.ui.Modifier
++import androidx.compose.ui.platform.testTag
++import androidx.compose.ui.res.stringResource
++import androidx.compose.ui.unit.dp
++import dev.junta.firmamobile.R
++import dev.junta.firmamobile.ui.AccessibleConsentDialog
++import dev.junta.firmamobile.ui.theme.JuntaHairline
++import dev.junta.firmamobile.ui.theme.JuntaTeal
++
++private enum class FileExample(val id: String, @StringRes val title: Int) {
++    PDF("pdf", R.string.verification_plan_pdf),
++    EMBEDDED("embedded", R.string.verification_plan_embedded),
++    DETACHED("detached", R.string.verification_plan_detached),
++    XML("xml", R.string.verification_plan_xml),
++    UNKNOWN("unknown", R.string.verification_plan_unknown),
++}
++
++/** A reference, not another verification entry point. No file URI, result or journal is needed here. */
++@Composable
++internal fun VerificationPlanHelp() {
++    var open by rememberSaveable { mutableStateOf(false) }
++    PlanAction("help-verification-plan", R.string.verification_plan_open) { open = true }
++    if (open) VerificationPlanSheet { open = false }
++}
++
++@Composable
++private fun VerificationPlanSheet(onClose: () -> Unit) {
++    var selected by rememberSaveable { mutableStateOf<String?>(null) }
++    var details by rememberSaveable { mutableStateOf(false) }
++    val example = FileExample.entries.firstOrNull { it.id == selected }
++    val title = if (details) R.string.verification_plan_details else example?.title ?: R.string.verification_plan_open
++    val back: () -> Unit = {
++        when {
++            details -> details = false
++            example != null -> selected = null
++            else -> onClose()
++        }
++    }
++    key(example?.id, details) {
++        AccessibleConsentDialog(
++            onDismissRequest = back,
++            title = { Text(stringResource(title)) },
++            modifier = Modifier.testTag("verify-plan-sheet"),
++            text = {
++                if (details) {
++                    VerificationLimits()
++                } else {
++                    if (example == null) VerificationExamples { selected = it } else VerificationSteps(example)
++                    HorizontalDivider(color = JuntaHairline)
++                    PlanText("local", stringResource(R.string.wave11_verdict_offline_note))
++                    PlanAction("verify-plan-more", R.string.verification_plan_details) { details = true }
++                }
++            },
++            confirmButton = {
++                TextButton(
++                    onClick = back,
++                    modifier = Modifier.heightIn(min = 48.dp).testTag("verify-plan-back"),
++                ) { Text(stringResource(R.string.legal_back)) }
++            },
++            dismissButton = {},
++        )
++    }
++}
++
++@Composable
++private fun VerificationExamples(onChoose: (String) -> Unit) {
++    PlanText(
++        "start",
++        stringResource(
++            R.string.verification_plan_start,
++            stringResource(R.string.offline_verification_entry),
++            stringResource(R.string.signature_verification_pick),
++        ),
++    )
++    FileExample.entries.forEach { example ->
++        HorizontalDivider(color = JuntaHairline)
++        PlanAction("verify-plan-${example.id}", example.title) { onChoose(example.id) }
++    }
++}
++
++@Composable
++private fun VerificationSteps(example: FileExample) {
++    val selection = when (example) {
++        FileExample.PDF -> stringResource(R.string.offline_verification_pdf_only)
++        FileExample.EMBEDDED -> stringResource(R.string.verification_plan_embedded_step)
++        FileExample.DETACHED -> stringResource(
++            R.string.verification_plan_detached_step,
++            stringResource(R.string.offline_verification_pick_original),
++        )
++        FileExample.XML -> stringResource(R.string.verification_plan_xml_step)
++        FileExample.UNKNOWN -> stringResource(R.string.verification_plan_unknown_step)
++    }
++    // The optional picker and the corrective action have different labels in the verifier.
++    val recovery = when (example) {
++        FileExample.PDF, FileExample.EMBEDDED -> stringResource(
++            R.string.verification_plan_remove,
++            stringResource(R.string.offline_verification_clear_original),
++            stringResource(R.string.offline_verification_verify),
++        )
++        FileExample.DETACHED, FileExample.XML -> stringResource(
++            R.string.verification_plan_choose,
++            stringResource(R.string.wave11_verdict_choose_original),
++            stringResource(R.string.offline_verification_verify),
++        )
++        FileExample.UNKNOWN -> stringResource(
++            R.string.verification_plan_unsupported,
++            stringResource(R.string.astra10_verify_format_hint),
++        )
++    }
++    PlanText("selection", selection)
++    PlanText("recovery", recovery)
++}
++
++@Composable
++private fun VerificationLimits() {
++    PlanText("limits", stringResource(R.string.signature_verification_limits))
++    PlanText("original", stringResource(R.string.offline_verification_original_hint))
++    PlanText("scope", stringResource(R.string.signature_verification_scope))
++}
++
++@Composable
++private fun PlanText(tag: String, text: String) {
++    Text(text, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.testTag("verify-plan-$tag"))
++}
++
++@Composable
++private fun PlanAction(tag: String, @StringRes label: Int, onClick: () -> Unit) {
++    TextButton(
++        onClick = onClick,
++        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag(tag),
++    ) { Text(stringResource(label), color = JuntaTeal, modifier = Modifier.fillMaxWidth()) }
++}
+diff --git a/app/src/main/res/values-ca/verification_plan.xml b/app/src/main/res/values-ca/verification_plan.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..04f267433c13e422a0974c654916dff2485f98dd
+--- /dev/null
++++ b/app/src/main/res/values-ca/verification_plan.xml
+@@ -0,0 +1,18 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="verification_plan_open">Quins fitxers necessito?</string>
++    <string name="verification_plan_start">A l’inici, busca «%1$s» i després «%2$s». Aquí pots preparar la selecció sense obrir fitxers.</string>
++    <string name="verification_plan_pdf">PDF signat</string>
++    <string name="verification_plan_embedded">CMS amb contingut</string>
++    <string name="verification_plan_detached">Signatura separada</string>
++    <string name="verification_plan_xml">XML o XAdES</string>
++    <string name="verification_plan_unknown">No sé el format</string>
++    <string name="verification_plan_embedded_step">Si la signatura CMS o CAdES inclou el contingut, selecciona només aquest fitxer. No hi afegeixis una altra còpia del document.</string>
++    <string name="verification_plan_detached_step">Tria primer el fitxer de signatura i després «%1$s». Fes servir exactament el fitxer que es va signar, sense convertir-lo ni tornar-lo a desar.</string>
++    <string name="verification_plan_xml_step">Tria l’XML signat. No tots els perfils són compatibles. Afegeix el fitxer extern només si la comprovació t’ho demana.</string>
++    <string name="verification_plan_unknown_step">Busca el document signat o el fitxer de signatura, no el teu certificat. L’extensió no basta per saber si conté una signatura compatible. No li canviïs el nom per forçar el format.</string>
++    <string name="verification_plan_remove">Si hi ha un original addicional, toca «%1$s» i després «%2$s». Treure la selecció no esborra el fitxer.</string>
++    <string name="verification_plan_choose">Si un avís indica que falta l’original, toca «%1$s», tria el fitxer corresponent i toca «%2$s».</string>
++    <string name="verification_plan_unsupported">Si el resultat indica un format no compatible: %1$s</string>
++    <string name="verification_plan_details">Límits i abast</string>
++</resources>
+diff --git a/app/src/main/res/values-en/verification_plan.xml b/app/src/main/res/values-en/verification_plan.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..702a75c51cfbcde8d056a7f51c3cda9cc63a0e4f
+--- /dev/null
++++ b/app/src/main/res/values-en/verification_plan.xml
+@@ -0,0 +1,18 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="verification_plan_open">Which files do I need?</string>
++    <string name="verification_plan_start">On the home screen, find “%1$s”, then “%2$s”. Use this guide to plan your selection without opening files.</string>
++    <string name="verification_plan_pdf">Signed PDF</string>
++    <string name="verification_plan_embedded">CMS with content</string>
++    <string name="verification_plan_detached">Detached signature</string>
++    <string name="verification_plan_xml">XML or XAdES</string>
++    <string name="verification_plan_unknown">Unknown format</string>
++    <string name="verification_plan_embedded_step">If the CMS or CAdES signature includes the content, select only that file. Do not add another copy of the document.</string>
++    <string name="verification_plan_detached_step">Select the signature file first, then “%1$s”. Use the exact file that was signed, without converting or saving it again.</string>
++    <string name="verification_plan_xml_step">Select the signed XML. Not all profiles are supported. Add the external file only if the check asks for it.</string>
++    <string name="verification_plan_unknown_step">Look for the signed document or signature file, not your certificate. The extension alone cannot tell you whether it contains a supported signature. Do not rename the file to force a format.</string>
++    <string name="verification_plan_remove">If an extra original is selected, tap “%1$s” and then “%2$s”. Clearing the selection does not delete the file.</string>
++    <string name="verification_plan_choose">If the app says the original is missing, tap “%1$s”, choose the matching file and tap “%2$s”.</string>
++    <string name="verification_plan_unsupported">If the result says the format is not supported: %1$s</string>
++    <string name="verification_plan_details">Limits and scope</string>
++</resources>
+diff --git a/app/src/main/res/values-eu/verification_plan.xml b/app/src/main/res/values-eu/verification_plan.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..3d66165c08a881ebd67a90c2cc1de038425965c5
+--- /dev/null
++++ b/app/src/main/res/values-eu/verification_plan.xml
+@@ -0,0 +1,18 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="verification_plan_open">Zer fitxategi behar ditut?</string>
++    <string name="verification_plan_start">Hasieran, bilatu «%1$s» eta gero «%2$s». Hemen hautaketa presta dezakezu fitxategirik ireki gabe.</string>
++    <string name="verification_plan_pdf">Sinatutako PDFa</string>
++    <string name="verification_plan_embedded">CMS edukiarekin</string>
++    <string name="verification_plan_detached">Sinadura bereizia</string>
++    <string name="verification_plan_xml">XML edo XAdES</string>
++    <string name="verification_plan_unknown">Ez dakit formatua</string>
++    <string name="verification_plan_embedded_step">CMS edo CAdES sinadurak edukia barne badu, hautatu fitxategi hori bakarrik. Ez gehitu dokumentuaren beste kopiarik.</string>
++    <string name="verification_plan_detached_step">Aukeratu lehenik sinadura-fitxategia eta gero «%1$s». Erabili sinatu zen fitxategi bera, bihurtu edo berriz gorde gabe.</string>
++    <string name="verification_plan_xml_step">Hautatu sinatutako XMLa. Profil guztiak ez dira bateragarriak. Gehitu kanpoko fitxategia egiaztapenak eskatzen badu bakarrik.</string>
++    <string name="verification_plan_unknown_step">Bilatu sinatutako dokumentua edo sinadura-fitxategia, ez zure ziurtagiria. Luzapena ez da nahikoa sinadura bateragarririk duen jakiteko. Ez aldatu izena formatua behartzeko.</string>
++    <string name="verification_plan_remove">Beste jatorrizko fitxategi bat hautatuta badago, sakatu «%1$s» eta gero «%2$s». Hautaketa kentzeak ez du fitxategia ezabatzen.</string>
++    <string name="verification_plan_choose">Abisu batek jatorrizkoa falta dela badio, sakatu «%1$s», hautatu dagokion fitxategia eta sakatu «%2$s».</string>
++    <string name="verification_plan_unsupported">Emaitzak formatua ez dela bateragarria badio: %1$s</string>
++    <string name="verification_plan_details">Mugak eta irismena</string>
++</resources>
+diff --git a/app/src/main/res/values-gl/verification_plan.xml b/app/src/main/res/values-gl/verification_plan.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..d3866d6ca6a310aa4c13fd6303da517218e6a639
+--- /dev/null
++++ b/app/src/main/res/values-gl/verification_plan.xml
+@@ -0,0 +1,18 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="verification_plan_open">Que ficheiros preciso?</string>
++    <string name="verification_plan_start">No inicio, busca «%1$s» e despois «%2$s». Aquí podes preparar a selección sen abrir ficheiros.</string>
++    <string name="verification_plan_pdf">PDF asinado</string>
++    <string name="verification_plan_embedded">CMS con contido</string>
++    <string name="verification_plan_detached">Sinatura separada</string>
++    <string name="verification_plan_xml">XML ou XAdES</string>
++    <string name="verification_plan_unknown">Non sei o formato</string>
++    <string name="verification_plan_embedded_step">Se a sinatura CMS ou CAdES inclúe o contido, selecciona só ese ficheiro. Non engadas outra copia do documento.</string>
++    <string name="verification_plan_detached_step">Escolle primeiro o ficheiro de sinatura e despois «%1$s». Usa exactamente o ficheiro que se asinou, sen convertelo nin volver gardalo.</string>
++    <string name="verification_plan_xml_step">Escolle o XML asinado. Non todos os perfís son compatibles. Engade o ficheiro externo só se a comprobación o solicita.</string>
++    <string name="verification_plan_unknown_step">Busca o documento asinado ou o ficheiro de sinatura, non o teu certificado. A extensión non abonda para saber se contén unha sinatura compatible. Non lle cambies o nome para forzar o formato.</string>
++    <string name="verification_plan_remove">Se hai un orixinal adicional, preme «%1$s» e despois «%2$s». Quitar a selección non borra o ficheiro.</string>
++    <string name="verification_plan_choose">Se un aviso indica que falta o orixinal, preme «%1$s», escolle o ficheiro correspondente e preme «%2$s».</string>
++    <string name="verification_plan_unsupported">Se o resultado indica un formato non compatible: %1$s</string>
++    <string name="verification_plan_details">Límites e alcance</string>
++</resources>
+diff --git a/app/src/main/res/values/verification_plan.xml b/app/src/main/res/values/verification_plan.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..bcda25a8ac2186d724dfc02c0d19543713fc25e3
+--- /dev/null
++++ b/app/src/main/res/values/verification_plan.xml
+@@ -0,0 +1,18 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="verification_plan_open">¿Qué archivos necesito?</string>
++    <string name="verification_plan_start">En Inicio, busca «%1$s» y después «%2$s». Aquí puedes preparar la selección sin abrir archivos.</string>
++    <string name="verification_plan_pdf">PDF firmado</string>
++    <string name="verification_plan_embedded">CMS con contenido</string>
++    <string name="verification_plan_detached">Firma separada</string>
++    <string name="verification_plan_xml">XML o XAdES</string>
++    <string name="verification_plan_unknown">No sé el formato</string>
++    <string name="verification_plan_embedded_step">Si la firma CMS o CAdES incluye el contenido, selecciona solo ese archivo. No añadas otra copia del documento.</string>
++    <string name="verification_plan_detached_step">Elige primero el archivo de firma y luego «%1$s». Usa exactamente el archivo que se firmó, sin convertirlo ni volver a guardarlo.</string>
++    <string name="verification_plan_xml_step">Elige el XML firmado. No todos los perfiles son compatibles. Añade el archivo externo solo si la comprobación lo solicita.</string>
++    <string name="verification_plan_unknown_step">Busca el documento firmado o el archivo de firma, no tu certificado. La extensión no basta para saber si contiene una firma compatible. No cambies el nombre para forzar el formato.</string>
++    <string name="verification_plan_remove">Si hay un original adicional, pulsa «%1$s» y luego «%2$s». Quitar la selección no borra el archivo.</string>
++    <string name="verification_plan_choose">Si aparece un aviso de que falta el original, pulsa «%1$s», selecciona el archivo correspondiente y pulsa «%2$s».</string>
++    <string name="verification_plan_unsupported">Si el resultado indica un formato no compatible: %1$s</string>
++    <string name="verification_plan_details">Límites y alcance</string>
++</resources>
+diff --git a/app/src/test/java/dev/junta/firmamobile/ui/PracticalVerificationPlanTest.kt b/app/src/test/java/dev/junta/firmamobile/ui/PracticalVerificationPlanTest.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..abed8d1e6f3f85726c35d96908a9f273209d6740
+--- /dev/null
++++ b/app/src/test/java/dev/junta/firmamobile/ui/PracticalVerificationPlanTest.kt
+@@ -0,0 +1,130 @@
++package dev.junta.firmamobile.ui
++
++import android.content.ComponentName
++import android.content.Context
++import android.content.Intent
++import androidx.activity.ComponentActivity
++import androidx.activity.compose.setContent
++import androidx.compose.ui.test.assertIsDisplayed
++import androidx.compose.ui.test.assertTextContains
++import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
++import androidx.compose.ui.test.onNodeWithTag
++import androidx.compose.ui.test.performClick
++import androidx.compose.ui.test.performScrollTo
++import androidx.test.core.app.ActivityScenario
++import androidx.test.core.app.ApplicationProvider
++import dev.junta.firmamobile.R
++import dev.junta.firmamobile.ui.theme.JuntaFirmaTheme
++import kotlin.random.Random
++import org.junit.Assert.assertEquals
++import org.junit.Assert.assertNull
++import org.junit.Rule
++import org.junit.Test
++import org.junit.runner.RunWith
++import org.robolectric.RobolectricTestRunner
++import org.robolectric.RuntimeEnvironment
++import org.robolectric.Shadows.shadowOf
++import org.robolectric.annotation.Config
++import org.robolectric.annotation.ConscryptMode
++import org.robolectric.annotation.GraphicsMode
++import org.robolectric.annotation.SQLiteMode
++
++@RunWith(RobolectricTestRunner::class)
++@Config(sdk = [35], qualifiers = "es-rES-w320dp-h720dp-mdpi")
++@ConscryptMode(ConscryptMode.Mode.OFF)
++@GraphicsMode(GraphicsMode.Mode.NATIVE)
++@SQLiteMode(SQLiteMode.Mode.LEGACY)
++class PracticalVerificationPlanTest {
++    @get:Rule val rule = createEmptyComposeRule()
++
++    @Test
++    fun eachFormatExplainsItsOwnFilesNotAnUnconditionalPromptForTheOriginal() {
++        launchHost().use { scenario ->
++            openPlan(scenario)
++            rule.onNodeWithTag("verify-plan-start").assertIsDisplayed()
++                .assertTextContains(resource(R.string.offline_verification_entry), substring = true)
++                .assertTextContains(resource(R.string.signature_verification_pick), substring = true)
++            val actions = mapOf(
++                "pdf" to R.string.offline_verification_clear_original,
++                "embedded" to R.string.offline_verification_clear_original,
++                "detached" to R.string.wave11_verdict_choose_original,
++                "xml" to R.string.wave11_verdict_choose_original,
++                "unknown" to R.string.astra10_verify_format_hint,
++            )
++            for (id in actions.keys.shuffled(Random(47837)) + "pdf") {
++                rule.onNodeWithTag("verify-plan-$id").performScrollTo().assertIsDisplayed().performClick()
++                rule.onNodeWithTag("verify-plan-selection").assertIsDisplayed()
++                rule.onNodeWithTag("verify-plan-recovery").performScrollTo().assertIsDisplayed()
++                    .assertTextContains(resource(actions.getValue(id)), substring = true)
++                rule.onNodeWithTag("verify-plan-local").performScrollTo()
++                    .assertTextContains(resource(R.string.wave11_verdict_offline_note))
++                rule.onNodeWithTag("offline-verification-pick-cms").assertDoesNotExist()
++                back()
++                rule.onNodeWithTag("verify-plan-selection").assertDoesNotExist()
++            }
++            back()
++            rule.onNodeWithTag("wave17-help-close").assertIsDisplayed().performClick()
++            rule.onNodeWithTag("home-practical-help-button").assertIsDisplayed()
++            scenario.onActivity { assertNull(shadowOf(it).nextStartedActivity) }
++        }
++    }
++
++    @Test
++    @Config(sdk = [35], qualifiers = "en-w568dp-h320dp-land-mdpi")
++    fun liveLimitsAndScopeReturnToTheChosenFilesAfterActivityRecreation() {
++        launchHost().use { scenario ->
++            openPlan(scenario)
++            rule.onNodeWithTag("verify-plan-detached").performScrollTo().performClick()
++            rule.onNodeWithTag("verify-plan-selection").performScrollTo()
++                .assertTextContains(resource(R.string.offline_verification_pick_original), substring = true)
++            rule.onNodeWithTag("verify-plan-more").performScrollTo().performClick()
++            rule.onNodeWithTag("verify-plan-limits").performScrollTo().assertIsDisplayed()
++                .assertTextContains(resource(R.string.signature_verification_limits))
++            scenario.recreate()
++            scenario.showGuide()
++            rule.onNodeWithTag("verify-plan-scope").performScrollTo().assertIsDisplayed()
++                .assertTextContains(resource(R.string.signature_verification_scope))
++            rule.onNodeWithTag("verify-plan-original").performScrollTo()
++                .assertTextContains(resource(R.string.offline_verification_original_hint))
++            back()
++            rule.onNodeWithTag("verify-plan-selection").performScrollTo()
++                .assertTextContains(resource(R.string.offline_verification_pick_original), substring = true)
++            back()
++            back()
++            rule.onNodeWithTag("help-verification-plan").performScrollTo().performClick()
++            rule.onNodeWithTag("verify-plan-selection").assertDoesNotExist()
++            rule.onNodeWithTag("verify-plan-scope").assertDoesNotExist()
++            scenario.onActivity { assertNull(shadowOf(it).nextStartedActivity) }
++        }
++    }
++
++    private fun resource(id: Int) = ApplicationProvider.getApplicationContext<Context>().getString(id)
++
++    private fun back() {
++        rule.onNodeWithTag("verify-plan-back").assertIsDisplayed().performClick()
++    }
++
++    private fun openPlan(scenario: ActivityScenario<ComponentActivity>) {
++        scenario.showGuide()
++        rule.onNodeWithTag("home-practical-help-button").performClick()
++        rule.onNodeWithTag("wave22-help-jump-offline").performScrollTo().performClick()
++        rule.onNodeWithTag("wave17-help-offline-title").assertIsDisplayed()
++        rule.onNodeWithTag("help-verification-plan").performScrollTo().assertIsDisplayed().performClick()
++        val dialog = rule.onNodeWithTag("verify-plan-sheet").fetchSemanticsNode()
++        rule.runOnIdle { assertEquals(2f, dialog.layoutInfo.density.fontScale, 0.01f) }
++    }
++
++    private fun launchHost(): ActivityScenario<ComponentActivity> {
++        RuntimeEnvironment.setFontScale(2f)
++        val context = ApplicationProvider.getApplicationContext<Context>()
++        val host = ComponentName(context, ComponentActivity::class.java)
++        shadowOf(context.packageManager).addActivityIfNotPresent(host)
++        return ActivityScenario.launch(Intent().setComponent(host))
++    }
++
++    private fun ActivityScenario<ComponentActivity>.showGuide() = onActivity { activity ->
++        activity.setContent {
++            JuntaFirmaTheme { Wave17PracticalHelpLink() }
++        }
++    }
++}

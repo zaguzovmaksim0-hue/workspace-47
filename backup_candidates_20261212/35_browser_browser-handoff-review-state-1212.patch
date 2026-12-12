@@ -1,0 +1,174 @@
+diff --git a/app/src/main/java/dev/junta/firmamobile/ui/ExternalAppConsentDialog.kt b/app/src/main/java/dev/junta/firmamobile/ui/ExternalAppConsentDialog.kt
+index 96ea6614616af01beb1cb0b0c4da4d24288d3e9b..0d23abaf42e67c7fc423dceeaa30b5005b679bbf 100644
+--- a/app/src/main/java/dev/junta/firmamobile/ui/ExternalAppConsentDialog.kt
++++ b/app/src/main/java/dev/junta/firmamobile/ui/ExternalAppConsentDialog.kt
+@@ -15,6 +15,7 @@ import androidx.compose.material3.Surface
+ import androidx.compose.material3.Text
+ import androidx.compose.material3.TextButton
+ import androidx.compose.runtime.Composable
++import androidx.compose.runtime.key
+ import androidx.compose.ui.Alignment
+ import androidx.compose.ui.Modifier
+ import androidx.compose.ui.platform.testTag
+@@ -51,20 +52,32 @@ internal fun ExternalAppConsentDialog(
+             contentColor = AlertDialogDefaults.textContentColor,
+             tonalElevation = AlertDialogDefaults.TonalElevation,
+         ) {
+-            Column(
+-                modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(24.dp),
+-                verticalArrangement = Arrangement.spacedBy(12.dp),
++            // The Activity rebuilds details on ordinary recomposition. Match the displayed review,
++            // not object identity or just the (often identical) technical disclosure text.
++            key(
++                details.sourceHost,
++                details.scheme,
++                details.requestedPackage,
++                details.fallbackHost,
++                details.contactDestination,
++                details.contactSubject,
++                details.canOpenApp,
+             ) {
+-                Text(
+-                    stringResource(R.string.external_app_title),
+-                    modifier = Modifier.fillMaxWidth().semantics { heading() },
+-                    style = MaterialTheme.typography.headlineSmall,
+-                    color = AlertDialogDefaults.titleContentColor,
+-                )
+-                ProvideTextStyle(MaterialTheme.typography.bodyMedium) {
+-                    ExternalHandoffBody(details)
++                Column(
++                    modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(24.dp),
++                    verticalArrangement = Arrangement.spacedBy(12.dp),
++                ) {
++                    Text(
++                        stringResource(R.string.external_app_title),
++                        modifier = Modifier.fillMaxWidth().semantics { heading() },
++                        style = MaterialTheme.typography.headlineSmall,
++                        color = AlertDialogDefaults.titleContentColor,
++                    )
++                    ProvideTextStyle(MaterialTheme.typography.bodyMedium) {
++                        ExternalHandoffBody(details)
++                    }
++                    ExternalHandoffActions(details, onOpenApp, onOpenWeb, onCancel)
+                 }
+-                ExternalHandoffActions(details, onOpenApp, onOpenWeb, onCancel)
+             }
+         }
+     }
+diff --git a/app/src/test/java/dev/junta/firmamobile/ui/BrowserHandoffReviewStateTest.kt b/app/src/test/java/dev/junta/firmamobile/ui/BrowserHandoffReviewStateTest.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..d7c2a57fbff186a31b7a99795eba10ae21e82ceb
+--- /dev/null
++++ b/app/src/test/java/dev/junta/firmamobile/ui/BrowserHandoffReviewStateTest.kt
+@@ -0,0 +1,111 @@
++package dev.junta.firmamobile.ui
++
++import androidx.compose.runtime.mutableStateOf
++import androidx.compose.ui.semantics.SemanticsProperties
++import androidx.compose.ui.test.assertIsDisplayed
++import androidx.compose.ui.test.hasScrollAction
++import androidx.compose.ui.test.onNodeWithTag
++import androidx.compose.ui.test.onNodeWithText
++import androidx.compose.ui.test.performClick
++import androidx.compose.ui.test.performScrollTo
++import dev.junta.firmamobile.R
++import dev.junta.firmamobile.testing.createComposeRule
++import dev.junta.firmamobile.ui.theme.JuntaFirmaTheme
++import kotlin.random.Random
++import org.junit.Assert.assertEquals
++import org.junit.Assert.assertTrue
++import org.junit.Rule
++import org.junit.Test
++import org.junit.runner.RunWith
++import org.robolectric.RobolectricTestRunner
++import org.robolectric.RuntimeEnvironment
++import org.robolectric.annotation.Config
++import org.robolectric.annotation.ConscryptMode
++import org.robolectric.annotation.GraphicsMode
++
++@RunWith(RobolectricTestRunner::class)
++@Config(sdk = [36], qualifiers = "es-rES-w640dp-h320dp-land-mdpi")
++@ConscryptMode(ConscryptMode.Mode.OFF)
++@GraphicsMode(GraphicsMode.Mode.LEGACY)
++class BrowserHandoffReviewStateTest {
++    @get:Rule val rule = createComposeRule()
++    private val actions = mutableListOf<String>()
++    private val shown = mutableStateOf(mail())
++
++    @Test fun aDifferentRecipientOrSubjectRestartsReviewEvenWhenTechnicalDetailsAreIdentical() {
++        render()
++        checkChanges(
++            listOf(mail("archivo@example.es"), mail(subject = "Otra consulta")).shuffled(Random(470512))
++                .flatMap { listOf(it, mail()) },
++        )
++    }
++
++    @Test fun eachAppOrFallbackChangeReturnsToTheHeadingWithoutLaunchingAnything() {
++        shown.value = appRequest()
++        render()
++        checkChanges(
++            listOf(
++                appRequest(source = "other.example.es"),
++                appRequest(scheme = "portal"),
++                appRequest(requested = "es.example.otra"),
++                appRequest(web = "alternativa.example.es"),
++                appRequest(web = null),
++                appRequest(requested = "invalid\npackage"),
++            ).shuffled(Random(470513)).flatMap { listOf(it, appRequest()) },
++        )
++    }
++
++    @Test fun rebuildingTheSameReviewDoesNotInterruptReading() {
++        render()
++        expandAndScroll()
++        val offset = scroll()
++        rule.runOnIdle { shown.value = mail() }
++        rule.onNodeWithTag("handoff-details-body").assertExists()
++        assertEquals(offset, scroll(), 1f)
++        rule.runOnIdle { assertTrue(actions.isEmpty()) }
++        rule.onNodeWithTag("external-app-cancel").performScrollTo().performClick()
++        rule.runOnIdle { assertEquals(listOf("cancel"), actions) }
++    }
++
++    private fun checkChanges(requests: List<ExternalAppConsentDetails>) {
++        val title = RuntimeEnvironment.getApplication().getString(R.string.external_app_title)
++        for ((index, request) in requests.withIndex()) {
++            expandAndScroll()
++            rule.runOnIdle { shown.value = request }
++            rule.onNodeWithTag("handoff-details-body").assertDoesNotExist()
++            assertEquals("replacement $index", 0f, scroll(), 1f)
++            rule.onNodeWithText(title).assertIsDisplayed()
++            rule.runOnIdle { assertTrue(actions.isEmpty()) }
++        }
++    }
++
++    private fun render() {
++        rule.setContent {
++            JuntaFirmaTheme {
++                ExternalAppConsentDialog(
++                    shown.value, { actions += "app" }, { actions += "web" }, { actions += "cancel" },
++                )
++            }
++        }
++    }
++
++    private fun expandAndScroll() {
++        rule.onNodeWithTag("handoff-details-toggle").performScrollTo().performClick()
++        rule.onNodeWithTag("external-app-cancel").performScrollTo().assertIsDisplayed()
++        rule.onNodeWithTag("handoff-details-body").assertExists()
++        assertTrue(scroll() > 0f)
++    }
++
++    private fun scroll() = rule.onNode(hasScrollAction(), useUnmergedTree = true)
++        .fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange].value()
++
++    private fun mail(to: String = "ayuda@example.es", subject: String = "Consulta") =
++        ExternalAppConsentDetails("sede.example.es", "mailto", null, null, to, subject)
++
++    private fun appRequest(
++        source: String = "sede.example.es",
++        scheme: String = "clave",
++        requested: String = "es.example.app",
++        web: String? = "web.example.es",
++    ) = ExternalAppConsentDetails(source, scheme, requested, web)
++}

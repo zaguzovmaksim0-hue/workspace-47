@@ -1,0 +1,687 @@
+diff --git a/app/src/main/java/dev/junta/firmamobile/ui/ConsentReviewBatchCoverage.kt b/app/src/main/java/dev/junta/firmamobile/ui/ConsentReviewBatchCoverage.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..65d50439b10781f3db283c64e2217ae89453ca07
+--- /dev/null
++++ b/app/src/main/java/dev/junta/firmamobile/ui/ConsentReviewBatchCoverage.kt
+@@ -0,0 +1,34 @@
++package dev.junta.firmamobile.ui
++
++import androidx.compose.foundation.layout.fillMaxWidth
++import androidx.compose.material3.MaterialTheme
++import androidx.compose.material3.Text
++import androidx.compose.runtime.Composable
++import androidx.compose.ui.Modifier
++import androidx.compose.ui.platform.testTag
++import androidx.compose.ui.res.stringResource
++import androidx.compose.ui.text.AnnotatedString
++import dev.junta.firmamobile.R
++import dev.junta.firmamobile.afirma.servlet.NativeBatchConsentReview
++
++@Composable
++internal fun BatchReviewCoverage(review: NativeBatchConsentReview) {
++    // Count only evidence already present on the immutable review, never the
++    // descriptor hash, a service reference or the currently visible subset.
++    val total = review.documents.size
++    val missing = review.documents.count { it.evidence == null }
++    if (missing > 0) {
++        Text(
++            AnnotatedString(stringResource(R.string.native_batch_review_missing_evidence, missing, total)),
++            Modifier.fillMaxWidth().testTag("native-batch-evidence-coverage"),
++            style = MaterialTheme.typography.bodyMedium,
++        )
++    }
++    if (total > 1) {
++        Text(
++            AnnotatedString(stringResource(R.string.native_batch_review_scope)),
++            Modifier.fillMaxWidth().testTag("native-batch-scope"),
++            style = MaterialTheme.typography.bodyMedium,
++        )
++    }
++}
+diff --git a/app/src/main/java/dev/junta/firmamobile/ui/ConsentReviewRepeatedOriginals.kt b/app/src/main/java/dev/junta/firmamobile/ui/ConsentReviewRepeatedOriginals.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..b72984188bf6a970088ebb3fb66661dc9b6551a8
+--- /dev/null
++++ b/app/src/main/java/dev/junta/firmamobile/ui/ConsentReviewRepeatedOriginals.kt
+@@ -0,0 +1,88 @@
++package dev.junta.firmamobile.ui
++
++import androidx.compose.foundation.layout.fillMaxWidth
++import androidx.compose.material3.MaterialTheme
++import androidx.compose.material3.Text
++import androidx.compose.material3.TextButton
++import androidx.compose.runtime.Composable
++import androidx.compose.runtime.getValue
++import androidx.compose.runtime.mutableStateOf
++import androidx.compose.runtime.remember
++import androidx.compose.runtime.setValue
++import androidx.compose.ui.Modifier
++import androidx.compose.ui.platform.testTag
++import androidx.compose.ui.res.stringResource
++import androidx.compose.ui.semantics.heading
++import androidx.compose.ui.semantics.semantics
++import androidx.compose.ui.semantics.stateDescription
++import androidx.compose.ui.text.AnnotatedString
++import dev.junta.firmamobile.R
++import dev.junta.firmamobile.afirma.servlet.NativeBatchConsentReview
++import java.util.UUID
++
++/**
++ * Only local original signing bytes have evidence on the prepared snapshot.
++ * Keep positions, not hashes or identifiers, in the UI result. A match says
++ * nothing about whether the portal needs several signatures on that content.
++ */
++internal fun repeatedOriginalGroups(documents: List<NativeBatchConsentReview.Document>): List<List<Int>> {
++    val groups = linkedMapOf<Pair<Int, String>, MutableList<Int>>()
++    documents.forEachIndexed { index, document ->
++        val evidence = document.evidence
++        if (document.operation == "sign" && evidence != null) {
++            groups.getOrPut(evidence.bytes to evidence.sha256) { mutableListOf() }.add(index)
++        }
++    }
++    return groups.values.filter { it.size > 1 }
++}
++
++@Composable
++internal fun RepeatedOriginals(review: NativeBatchConsentReview, token: UUID) {
++    val groups = remember(review) { repeatedOriginalGroups(review.documents) }
++    if (groups.isEmpty()) return
++    var expanded by remember(token, review) { mutableStateOf(false) }
++    Text(
++        AnnotatedString(stringResource(R.string.consent_repeated_originals)),
++        Modifier.fillMaxWidth().testTag("consent-repeated-originals"),
++        style = MaterialTheme.typography.bodyMedium,
++    )
++    val state = stringResource(
++        if (expanded) R.string.native_consent_expanded else R.string.native_consent_collapsed,
++    )
++    TextButton(
++        onClick = { expanded = !expanded },
++        modifier = consentActionModifier(Modifier.fillMaxWidth().testTag("consent-repeated-toggle"))
++            .semantics { stateDescription = state },
++    ) {
++        ConsentActionLabel(stringResource(
++            if (expanded) R.string.consent_repeated_hide else R.string.consent_repeated_show,
++        ))
++    }
++    if (expanded) MatchingEntries(groups, review)
++}
++
++@Composable
++private fun MatchingEntries(groups: List<List<Int>>, review: NativeBatchConsentReview) {
++    groups.forEachIndexed { group, indices ->
++        if (groups.size > 1) {
++            Text(
++                stringResource(R.string.consent_repeated_group, group + 1),
++                Modifier.fillMaxWidth().semantics { heading() },
++                style = MaterialTheme.typography.titleSmall,
++            )
++        }
++        indices.forEach { index ->
++            val label = review.documents[index].identifier
++            val line = if (label.isEmpty()) {
++                stringResource(R.string.signing_batch_document_number, index + 1)
++            } else {
++                stringResource(R.string.signing_batch_document_identifier, index + 1, label)
++            }
++            Text(
++                AnnotatedString(line),
++                Modifier.fillMaxWidth().testTag("consent-repeated-document-$index"),
++                style = MaterialTheme.typography.bodyMedium,
++            )
++        }
++    }
++}
+diff --git a/app/src/main/java/dev/junta/firmamobile/ui/NativeConsentContent.kt b/app/src/main/java/dev/junta/firmamobile/ui/NativeConsentContent.kt
+index 44e2ca4e854b3b999f9c18056bee32f2bc4bbf9e..c3b590c7fce5cc277d74574120afa3e41b0b27c0 100644
+--- a/app/src/main/java/dev/junta/firmamobile/ui/NativeConsentContent.kt
++++ b/app/src/main/java/dev/junta/firmamobile/ui/NativeConsentContent.kt
+@@ -1,25 +1,27 @@
+ package dev.junta.firmamobile.ui
+ 
++import androidx.compose.foundation.layout.Arrangement
++import androidx.compose.foundation.layout.Column
+ import androidx.compose.foundation.layout.fillMaxWidth
+ import androidx.compose.foundation.layout.heightIn
+ import androidx.compose.foundation.layout.padding
+ import androidx.compose.material3.MaterialTheme
+ import androidx.compose.material3.Surface
+-import androidx.compose.runtime.getValue
+-import androidx.compose.runtime.setValue
+-import androidx.compose.runtime.mutableStateOf
+-import androidx.compose.runtime.remember
+-import androidx.compose.ui.semantics.semantics
+-import androidx.compose.ui.semantics.stateDescription
+-import androidx.compose.foundation.layout.Arrangement
+-import androidx.compose.foundation.layout.Column
+ import androidx.compose.material3.Text
+ import androidx.compose.material3.TextButton
+ import androidx.compose.runtime.Composable
++import androidx.compose.runtime.getValue
++import androidx.compose.runtime.mutableStateOf
++import androidx.compose.runtime.remember
++import androidx.compose.runtime.setValue
+ import androidx.compose.ui.Modifier
+ import androidx.compose.ui.platform.testTag
+ import androidx.compose.ui.res.stringResource
+-import androidx.compose.ui.text.style.TextOverflow
++import androidx.compose.ui.semantics.LiveRegionMode
++import androidx.compose.ui.semantics.liveRegion
++import androidx.compose.ui.semantics.semantics
++import androidx.compose.ui.semantics.stateDescription
++import androidx.compose.ui.text.AnnotatedString
+ import androidx.compose.ui.unit.dp
+ import dev.junta.firmamobile.R
+ import dev.junta.firmamobile.afirma.servlet.AfirmaConsentPrompt
+@@ -121,11 +123,13 @@ internal fun nativeBatchDocuments(review: NativeBatchConsentReview, token: java.
+     }
+     Text(labels.joinToString(" · "), Modifier.testTag("native-batch-operation-summary"),
+         style = MaterialTheme.typography.bodyMedium)
++    BatchReviewCoverage(review)
+     // Preserve the distinction between local and delegated countersigning.
+     if ("countersign" in counts) {
+         Text(stringResource(if (delegated) R.string.native_multiphase_countersign
+             else R.string.native_local_countersign), style = MaterialTheme.typography.bodySmall)
+     }
++    if (!delegated) RepeatedOriginals(review, token)
+     var expanded by remember(token) { mutableStateOf(false) }
+     var visibleCount by remember(token) { mutableStateOf(BATCH_REVIEW_PAGE_SIZE) }
+     val state = stringResource(
+@@ -159,7 +163,8 @@ private fun BatchReviewPage(review: NativeBatchConsentReview, visibleCount: Int,
+             style = MaterialTheme.typography.bodySmall)
+         Text(stringResource(R.string.native_batch_evidence_notice), style = MaterialTheme.typography.bodySmall)
+         Text(stringResource(R.string.wave22_batch_visible_count, shown, review.documents.size),
+-            Modifier.testTag("native-batch-visible-count"), style = MaterialTheme.typography.labelMedium)
++            Modifier.fillMaxWidth().testTag("native-batch-visible-count")
++                .semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.labelMedium)
+         review.documents.take(shown).forEachIndexed { index, document ->
+             BatchReviewRow(index, document)
+         }
+@@ -174,11 +179,18 @@ private fun BatchReviewPage(review: NativeBatchConsentReview, visibleCount: Int,
+ 
+ @Composable
+ private fun BatchReviewRow(index: Int, document: NativeBatchConsentReview.Document) {
+-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+-        Text(stringResource(if (document.identifier.isEmpty()) R.string.signing_batch_document_number
+-            else R.string.signing_batch_document_identifier, index + 1, document.identifier),
+-            Modifier.testTag("native-batch-document-$index"),
+-            style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
++    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
++        // The model already bounds and sanitizes each label. A second ellipsis
++        // can hide the file extension and the suffix distinguishing duplicates.
++        val label = if (document.identifier.isEmpty()) {
++            stringResource(R.string.signing_batch_document_number, index + 1)
++        } else {
++            stringResource(R.string.signing_batch_document_identifier, index + 1, document.identifier)
++        }
++        Text(
++            AnnotatedString(label), Modifier.fillMaxWidth().testTag("native-batch-document-$index"),
++            style = MaterialTheme.typography.bodyMedium,
++        )
+         val operation = stringResource(batchOperationLabels[document.operation] ?: R.string.wave22_batch_sign)
+         val unavailable = document.evidence == null
+         Text(
+diff --git a/app/src/main/res/values-ca/consent_review_native_batch_strings.xml b/app/src/main/res/values-ca/consent_review_native_batch_strings.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..78a79c0168122cce89cd84418a91119810d2f2bb
+--- /dev/null
++++ b/app/src/main/res/values-ca/consent_review_native_batch_strings.xml
+@@ -0,0 +1,5 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="native_batch_review_missing_evidence">Sense mida ni SHA-256 locals: %1$d de %2$d.</string>
++    <string name="native_batch_review_scope">En confirmar, autoritzes tot el lot, inclosos els documents que encara no es mostren.</string>
++</resources>
+diff --git a/app/src/main/res/values-ca/consent_review_repeated_originals_strings.xml b/app/src/main/res/values-ca/consent_review_repeated_originals_strings.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..442f713ebe4222b458a6de4552934a4e0f5f352a
+--- /dev/null
++++ b/app/src/main/res/values-ca/consent_review_repeated_originals_strings.xml
+@@ -0,0 +1,7 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="consent_repeated_originals">Hi ha diverses entrades amb el mateix contingut. Comprova si volies signar-les totes.</string>
++    <string name="consent_repeated_show">Mostra les coincidències</string>
++    <string name="consent_repeated_hide">Amaga les coincidències</string>
++    <string name="consent_repeated_group">Mateix contingut · grup %1$d</string>
++</resources>
+diff --git a/app/src/main/res/values-en/consent_review_native_batch_strings.xml b/app/src/main/res/values-en/consent_review_native_batch_strings.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..4ad8ec6e11a3797d09c81d220801099089a59f8b
+--- /dev/null
++++ b/app/src/main/res/values-en/consent_review_native_batch_strings.xml
+@@ -0,0 +1,5 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="native_batch_review_missing_evidence">No local size or SHA-256 available: %1$d of %2$d.</string>
++    <string name="native_batch_review_scope">Confirmation covers the entire batch, including documents not yet shown.</string>
++</resources>
+diff --git a/app/src/main/res/values-en/consent_review_repeated_originals_strings.xml b/app/src/main/res/values-en/consent_review_repeated_originals_strings.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..96d009c3ee8d27162649c3b2c04d0d0dc9cba1d8
+--- /dev/null
++++ b/app/src/main/res/values-en/consent_review_repeated_originals_strings.xml
+@@ -0,0 +1,7 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="consent_repeated_originals">Some entries have the same content. Check that you intended to sign each one.</string>
++    <string name="consent_repeated_show">Show matches</string>
++    <string name="consent_repeated_hide">Hide matches</string>
++    <string name="consent_repeated_group">Same content · group %1$d</string>
++</resources>
+diff --git a/app/src/main/res/values-eu/consent_review_native_batch_strings.xml b/app/src/main/res/values-eu/consent_review_native_batch_strings.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..77c2bfabbf57e47e76ea1a2a55e9227c1c881b32
+--- /dev/null
++++ b/app/src/main/res/values-eu/consent_review_native_batch_strings.xml
+@@ -0,0 +1,5 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="native_batch_review_missing_evidence">Tamaina eta SHA-256 lokalik gabe: %2$d dokumentutik %1$d.</string>
++    <string name="native_batch_review_scope">Berrestean, sorta osoa baimentzen duzu, oraindik erakutsi ez diren dokumentuak barne.</string>
++</resources>
+diff --git a/app/src/main/res/values-eu/consent_review_repeated_originals_strings.xml b/app/src/main/res/values-eu/consent_review_repeated_originals_strings.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..470038105652e7bd320b95108b4ed9ea1b1bc67d
+--- /dev/null
++++ b/app/src/main/res/values-eu/consent_review_repeated_originals_strings.xml
+@@ -0,0 +1,7 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="consent_repeated_originals">Hainbat sarrerak eduki bera dute. Egiaztatu guztiak sinatu nahi dituzun.</string>
++    <string name="consent_repeated_show">Erakutsi bat datozenak</string>
++    <string name="consent_repeated_hide">Ezkutatu bat datozenak</string>
++    <string name="consent_repeated_group">Eduki bera · %1$d. taldea</string>
++</resources>
+diff --git a/app/src/main/res/values-gl/consent_review_native_batch_strings.xml b/app/src/main/res/values-gl/consent_review_native_batch_strings.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..a252aa9e56e8ff9de39b93e5883d2dd7a9768f74
+--- /dev/null
++++ b/app/src/main/res/values-gl/consent_review_native_batch_strings.xml
+@@ -0,0 +1,5 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="native_batch_review_missing_evidence">Sen tamaño nin SHA-256 locais: %1$d de %2$d.</string>
++    <string name="native_batch_review_scope">Ao confirmar, autorizas todo o lote, incluídos os documentos que aínda non se amosan.</string>
++</resources>
+diff --git a/app/src/main/res/values-gl/consent_review_repeated_originals_strings.xml b/app/src/main/res/values-gl/consent_review_repeated_originals_strings.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..027735bf32f892dcbf7fee5d24e1b397aebf9804
+--- /dev/null
++++ b/app/src/main/res/values-gl/consent_review_repeated_originals_strings.xml
+@@ -0,0 +1,7 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="consent_repeated_originals">Hai varias entradas co mesmo contido. Comproba se querías asinalas todas.</string>
++    <string name="consent_repeated_show">Ver coincidencias</string>
++    <string name="consent_repeated_hide">Agochar coincidencias</string>
++    <string name="consent_repeated_group">Mesmo contido · grupo %1$d</string>
++</resources>
+diff --git a/app/src/main/res/values/consent_review_native_batch_strings.xml b/app/src/main/res/values/consent_review_native_batch_strings.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..67a88271d0df3849cc92f040e334738527092383
+--- /dev/null
++++ b/app/src/main/res/values/consent_review_native_batch_strings.xml
+@@ -0,0 +1,5 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="native_batch_review_missing_evidence">Sin tamaño ni SHA-256 locales: %1$d de %2$d.</string>
++    <string name="native_batch_review_scope">Al confirmar, autorizas todo el lote, incluidos los documentos que aún no se muestran.</string>
++</resources>
+diff --git a/app/src/main/res/values/consent_review_repeated_originals_strings.xml b/app/src/main/res/values/consent_review_repeated_originals_strings.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..e55dfdfb4f223e8f79a7c271c95972a2cb6f1696
+--- /dev/null
++++ b/app/src/main/res/values/consent_review_repeated_originals_strings.xml
+@@ -0,0 +1,7 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="consent_repeated_originals">Hay varias entradas con el mismo contenido. Comprueba si esperabas firmarlas todas.</string>
++    <string name="consent_repeated_show">Ver coincidencias</string>
++    <string name="consent_repeated_hide">Ocultar coincidencias</string>
++    <string name="consent_repeated_group">Mismo contenido · grupo %1$d</string>
++</resources>
+diff --git a/app/src/test/java/dev/junta/firmamobile/ui/NativeBatchEvidenceCoverageTest.kt b/app/src/test/java/dev/junta/firmamobile/ui/NativeBatchEvidenceCoverageTest.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..193e59c3440c8c85c32476aea4f5afa2684f0646
+--- /dev/null
++++ b/app/src/test/java/dev/junta/firmamobile/ui/NativeBatchEvidenceCoverageTest.kt
+@@ -0,0 +1,144 @@
++package dev.junta.firmamobile.ui
++
++import android.app.Application
++import androidx.compose.runtime.State
++import androidx.compose.runtime.mutableStateOf
++import androidx.compose.ui.semantics.LiveRegionMode
++import androidx.compose.ui.semantics.SemanticsProperties
++import androidx.compose.ui.test.SemanticsMatcher
++import androidx.compose.ui.test.assert
++import androidx.compose.ui.test.assertIsDisplayed
++import androidx.compose.ui.test.assertIsEnabled
++import androidx.compose.ui.test.assertTextEquals
++import androidx.compose.ui.test.onNodeWithTag
++import androidx.compose.ui.test.onNodeWithText
++import androidx.compose.ui.test.performClick
++import androidx.compose.ui.test.performScrollTo
++import dev.junta.firmamobile.afirma.servlet.AfirmaConsentDetails
++import dev.junta.firmamobile.afirma.servlet.AfirmaConsentPhase
++import dev.junta.firmamobile.afirma.servlet.AfirmaConsentPrompt
++import dev.junta.firmamobile.afirma.servlet.NativeBatchConsentReview
++import dev.junta.firmamobile.afirma.servlet.NativeBatchDescriptor
++import dev.junta.firmamobile.afirma.servlet.NativeBatchItem
++import dev.junta.firmamobile.signing.SigningAlgorithm
++import dev.junta.firmamobile.testing.createComposeRule
++import dev.junta.firmamobile.ui.theme.JuntaFirmaTheme
++import java.util.UUID
++import kotlin.random.Random
++import org.junit.Assert.assertEquals
++import org.junit.Assert.assertTrue
++import org.junit.Rule
++import org.junit.Test
++import org.junit.runner.RunWith
++import org.robolectric.RobolectricTestRunner
++import org.robolectric.annotation.Config
++import org.robolectric.annotation.ConscryptMode
++import org.robolectric.annotation.GraphicsMode
++import org.robolectric.annotation.SQLiteMode
++
++@RunWith(RobolectricTestRunner::class)
++@Config(application = Application::class, sdk = [36], qualifiers = "es-rES-w320dp-h640dp-mdpi")
++@ConscryptMode(ConscryptMode.Mode.OFF)
++@GraphicsMode(GraphicsMode.Mode.NATIVE)
++@SQLiteMode(SQLiteMode.Mode.LEGACY)
++class NativeBatchEvidenceCoverageTest {
++    @get:Rule val rule = createComposeRule()
++    private val events = mutableListOf<String>()
++
++    @Test
++    fun missingEvidenceCountsTheEntireRequestNotVisibleRowsOrDescriptorBytes() = withTestFontScale(2f) {
++        val random = Random(4724)
++        val current = mutableStateOf(prompt(0, listOf(true), false))
++        show(current)
++        val cases = listOf(List(1) { false }, List(32) { true }, List(32) { it < 8 }) +
++            List(16) { List(random.nextInt(1, 33)) { random.nextBoolean() } }
++        cases.forEachIndexed { index, content ->
++            val delegated = index > 2 && index % 3 == 0
++            val missing = if (delegated) content.size else content.count { !it }
++            rule.runOnIdle { current.value = prompt(index + 1, content, delegated) }
++            rule.onNodeWithTag("native-batch-documents").assertDoesNotExist()
++            rule.onNodeWithTag("native-afirma-details").assertDoesNotExist()
++            val summary = rule.onNodeWithTag("native-batch-evidence-coverage")
++            if (missing > 0) {
++                val copy = "Sin tamaño ni SHA-256 locales: $missing de ${content.size}."
++                summary.performScrollTo().assertIsDisplayed().assertTextEquals(copy)
++                assertNodeTextReadable(summary, copy, requireBoundedWidth = true, expectedFontScale = 2f)
++            } else {
++                summary.assertDoesNotExist()
++            }
++            rule.onNodeWithText("private-fixture", substring = true).assertDoesNotExist()
++            rule.onNodeWithTag("native-afirma-cancel").assertIsDisplayed().assertIsEnabled()
++        }
++        rule.runOnIdle { assertTrue(events.isEmpty()) }
++    }
++
++    @Test
++    fun distinguishDuplicateSuffixesAndReachLaterRowsWithoutSelectingAnything() = withTestFontScale(2f) {
++        val request = prompt(1, List(17) { it == 0 }, false)
++        val current = mutableStateOf(request)
++        show(current)
++        click("native-batch-documents-toggle")
++        val labels = checkNotNull(request.details.batchReview).documents
++        for (index in listOf(0, 1)) {
++            val label = labels[index].identifier
++            assertTrue(label.endsWith(".pdf [#${index + 1}]"))
++            val row = rule.onNodeWithTag("native-batch-document-$index").performScrollTo().assertIsDisplayed()
++            assertNodeTextReadable(row, "Documento ${index + 1} · ID: $label", true, 2f)
++        }
++        val count = rule.onNodeWithTag("native-batch-visible-count")
++        val polite = SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite)
++        val counter = count.assert(polite).fetchSemanticsNode().id
++        for (shown in listOf(16, 17)) {
++            click("native-batch-documents-more")
++            count.assertTextEquals("$shown de 17 documentos").assert(polite)
++            assertEquals(counter, count.fetchSemanticsNode().id)
++        }
++        rule.onNodeWithTag("native-batch-document-16").performScrollTo().assertIsDisplayed()
++        rule.onNodeWithTag("native-batch-document-unavailable-16").performScrollTo().assertIsDisplayed()
++        rule.onNodeWithText("private-fixture", substring = true).assertDoesNotExist()
++        rule.onNodeWithTag("native-batch-evidence-coverage").assertTextEquals("Sin tamaño ni SHA-256 locales: 16 de 17.")
++        rule.onNodeWithTag("native-batch-scope").performScrollTo().assertIsDisplayed()
++        rule.runOnIdle {
++            assertTrue(events.isEmpty())
++            current.value = prompt(2, listOf(true), false)
++        }
++        rule.onNodeWithTag("native-batch-documents").assertDoesNotExist()
++        rule.onNodeWithTag("native-batch-evidence-coverage").assertDoesNotExist()
++        rule.onNodeWithTag("native-batch-scope").assertDoesNotExist()
++        rule.onNodeWithTag("native-afirma-cancel").assertIsDisplayed().performClick()
++        rule.runOnIdle { assertEquals(listOf("cancel"), events) }
++    }
++
++    private fun show(current: State<AfirmaConsentPrompt>) {
++        rule.setContent {
++            JuntaFirmaTheme {
++                NativeAfirmaConsentDialog(
++                    current.value, { events += "sign" }, { events += "unlock" },
++                    { events += "cancel" }, { events += "dismiss" },
++                )
++            }
++        }
++    }
++
++    private fun click(tag: String) = rule.onNodeWithTag(tag).performScrollTo().assertIsDisplayed().performClick()
++
++    private fun prompt(id: Int, localContent: List<Boolean>, delegated: Boolean): AfirmaConsentPrompt {
++        val items = localContent.mapIndexed { i, local ->
++            val label = if (i < 2) "anexo-de-documentación-".repeat(7) + ".pdf?private-fixture=$i" else "doc-$i"
++            val reference = if (local) "YWJj" else "https://example.invalid/attachment?private-fixture=$i"
++            NativeBatchItem(label, "CAdES", if (local) "sign" else "cosign", reference, emptyMap())
++        }
++        val review = NativeBatchConsentReview.from(
++            NativeBatchDescriptor(true, SigningAlgorithm.SHA256_WITH_RSA, false, items), localBatch = !delegated,
++        )
++        return AfirmaConsentPrompt(
++            UUID(47, id.toLong()),
++            AfirmaConsentDetails(
++                "https://portal.example.invalid", "https://service.example.invalid",
++                "batch", "CAdES", "SHA256withRSA", 500, "c".repeat(64), batchItems = items.size,
++                batchReview = review, delegatedSigning = delegated,
++            ),
++            AfirmaConsentPhase.REVIEW, "Fixture", null,
++        )
++    }
++}
+diff --git a/app/src/test/java/dev/junta/firmamobile/ui/NativeRepeatedOriginalsTest.kt b/app/src/test/java/dev/junta/firmamobile/ui/NativeRepeatedOriginalsTest.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..4a34905d07bb07ac7e47cecc422a93ab84410b25
+--- /dev/null
++++ b/app/src/test/java/dev/junta/firmamobile/ui/NativeRepeatedOriginalsTest.kt
+@@ -0,0 +1,188 @@
++package dev.junta.firmamobile.ui
++
++import android.app.Application
++import android.content.res.Configuration
++import androidx.compose.runtime.CompositionLocalProvider
++import androidx.compose.runtime.mutableStateOf
++import androidx.compose.ui.platform.LocalResources
++import androidx.compose.ui.test.assertHeightIsAtLeast
++import androidx.compose.ui.test.assertIsDisplayed
++import androidx.compose.ui.test.assertIsEnabled
++import androidx.compose.ui.test.assertTextContains
++import androidx.compose.ui.test.onNodeWithTag
++import androidx.compose.ui.test.onNodeWithText
++import androidx.compose.ui.test.performClick
++import androidx.compose.ui.test.performScrollTo
++import androidx.compose.ui.unit.dp
++import dev.junta.firmamobile.afirma.servlet.AfirmaConsentDetails
++import dev.junta.firmamobile.afirma.servlet.AfirmaConsentPhase
++import dev.junta.firmamobile.afirma.servlet.AfirmaConsentPrompt
++import dev.junta.firmamobile.afirma.servlet.NativeBatchConsentReview
++import dev.junta.firmamobile.afirma.servlet.NativeBatchDescriptor
++import dev.junta.firmamobile.afirma.servlet.NativeBatchItem
++import dev.junta.firmamobile.afirma.servlet.NativePrecalculatedHash
++import dev.junta.firmamobile.signing.SigningAlgorithm
++import dev.junta.firmamobile.testing.createComposeRule
++import dev.junta.firmamobile.ui.theme.JuntaFirmaTheme
++import java.util.Base64
++import java.util.Locale
++import java.util.UUID
++import kotlin.random.Random
++import org.junit.Assert.assertEquals
++import org.junit.Assert.assertTrue
++import org.junit.Rule
++import org.junit.Test
++import org.junit.runner.RunWith
++import org.robolectric.RobolectricTestRunner
++import org.robolectric.RuntimeEnvironment
++import org.robolectric.annotation.Config
++import org.robolectric.annotation.ConscryptMode
++import org.robolectric.annotation.GraphicsMode
++import org.robolectric.annotation.SQLiteMode
++
++@RunWith(RobolectricTestRunner::class)
++@Config(application = Application::class, sdk = [36], qualifiers = "es-rES-w320dp-h640dp-mdpi")
++@ConscryptMode(ConscryptMode.Mode.OFF)
++@GraphicsMode(GraphicsMode.Mode.NATIVE)
++@SQLiteMode(SQLiteMode.Mode.LEGACY)
++class NativeRepeatedOriginalsTest {
++    @get:Rule val rule = createComposeRule()
++    private val events = mutableListOf<String>()
++    private val current = mutableStateOf(request(0, List(32) { if (it == 31) 0 else it }))
++    private val language = mutableStateOf("es")
++    private val warning get() = rule.onNodeWithTag("consent-repeated-originals")
++    private val toggle get() = rule.onNodeWithTag("consent-repeated-toggle")
++    private fun row(index: Int) = rule.onNodeWithTag("consent-repeated-document-$index")
++
++    @Test
++    fun differentLabelsWithMatchingOriginalsAreOneTapApartInAllFiveLanguages() = withTestFontScale(2f) {
++        show()
++        val tokens = List(32) { if (it == 31) 0 else it }
++        for ((i, locale) in listOf("es", "en", "ca", "eu", "gl").withIndex()) {
++            rule.runOnIdle {
++                language.value = locale
++                current.value = request(i + 1, tokens)
++            }
++            val docs = checkNotNull(current.value.details.batchReview).documents
++            warning.performScrollTo().assertIsDisplayed()
++            assertNodeTextReadable(warning, requireBoundedWidth = true, expectedFontScale = 2f)
++            row(0).assertDoesNotExist()
++            toggle.performScrollTo().assertHeightIsAtLeast(48.dp).performClick()
++            for (index in listOf(0, 31)) {
++                val label = docs[index].identifier
++                val line = row(index).performScrollTo().assertIsDisplayed()
++                line.assertTextContains(label, substring = true)
++                line.assertTextContains((index + 1).toString(), substring = true)
++                assertNodeTextReadable(line, requireBoundedWidth = true, expectedFontScale = 2f)
++            }
++            row(1).assertDoesNotExist()
++            rule.onNodeWithTag("native-batch-documents").assertDoesNotExist()
++            rule.onNodeWithText("private-fixture", substring = true).assertDoesNotExist()
++            rule.onNodeWithText(checkNotNull(docs.first().evidence).sha256, substring = true).assertDoesNotExist()
++            rule.onNodeWithTag("native-afirma-cancel").assertIsDisplayed().assertIsEnabled()
++            rule.runOnIdle { assertTrue(events.isEmpty()) }
++        }
++        toggle.performScrollTo().performClick()
++        row(31).assertDoesNotExist()
++        rule.mainClock.advanceTimeBy(CONSENT_ARM_DELAY_MS + 200)
++        rule.onNodeWithTag("native-afirma-confirm").assertIsDisplayed().assertIsEnabled().performClick()
++        rule.runOnIdle { assertEquals(listOf("confirm"), events) }
++    }
++
++    @Test
++    fun equalSizesMissingReferencesAndDelegatedRowsAreNotMatchesAndReplacementClearsDisclosure() {
++        show()
++        toggle.performScrollTo().performClick()
++        row(31).assertExists()
++        val noMatches = listOf(
++            request(1, List(32) { it }),
++            request(2, listOf(1, 1, 1), delegated = true),
++            request(3, listOf(-1, -1, -2, -2, -3, -3, 0)),
++        )
++        for (replacement in noMatches) {
++            rule.runOnIdle { current.value = replacement }
++            warning.assertDoesNotExist()
++            toggle.assertDoesNotExist()
++            row(31).assertDoesNotExist()
++        }
++        rule.runOnIdle { current.value = request(4, listOf(2, 3, 2, 3, 3)) }
++        row(0).assertDoesNotExist()
++        toggle.performScrollTo().performClick()
++        for (index in 0..4) row(index).assertExists()
++        rule.runOnIdle {
++            assertTrue(events.isEmpty())
++            current.value = current.value.copy(phase = AfirmaConsentPhase.WORKING)
++        }
++        warning.assertDoesNotExist()
++        row(0).assertDoesNotExist()
++        rule.onNodeWithTag("native-afirma-cancel").assertIsEnabled().performClick()
++        rule.runOnIdle { assertEquals(listOf("cancel"), events) }
++    }
++
++    @Test
++    fun seededGroupsMatchOriginalBytesInRequestOrderWithoutUsingLabelsOrMissingEvidence() {
++        val random = Random(47262)
++        repeat(128) { attempt ->
++            val tokens = List(random.nextInt(1, 33)) { random.nextInt(-3, 10) }
++            val review = checkNotNull(request(attempt, tokens).details.batchReview)
++            val expected = tokens.distinct().filter { it >= 0 }
++                .map { token -> tokens.indices.filter { tokens[it] == token } }
++                .filter { it.size > 1 }
++            val before = review.documents.toList()
++            assertEquals(expected, repeatedOriginalGroups(review.documents))
++            assertEquals(before, review.documents)
++        }
++    }
++
++    @Test
++    fun matchingDigestsAloneCannotGroupDifferentSizesOrDifferentOperations() {
++        val digest = "b".repeat(64)
++        fun item(size: Int, operation: String = "sign") = NativeBatchConsentReview.Document(
++            "Same name", NativeBatchConsentReview.Evidence(size, digest), operation,
++        )
++        val documents = listOf(item(3), item(2), item(3, "cosign"), item(3), item(2, "countersign"))
++        assertEquals(listOf(listOf(0, 3)), repeatedOriginalGroups(documents))
++    }
++
++    private fun show() {
++        rule.setContent {
++            val app = RuntimeEnvironment.getApplication()
++            val config = Configuration(app.resources.configuration).apply {
++                setLocale(Locale.forLanguageTag(language.value))
++            }
++            CompositionLocalProvider(LocalResources provides app.createConfigurationContext(config).resources) {
++                JuntaFirmaTheme {
++                    NativeAfirmaConsentDialog(current.value, { events += "confirm" }, { events += "unlock" },
++                        { events += "cancel" }, { events += "close" })
++                }
++            }
++        }
++    }
++
++    private fun request(id: Int, tokens: List<Int>, delegated: Boolean = false): AfirmaConsentPrompt {
++        val items = tokens.mapIndexed { i, token ->
++            val name = "fixture-" + ('A' + (i % 26)) + "-anexo-".repeat(5) + ".pdf?private-fixture=$i"
++            val bytes = ByteArray(32) { token.coerceAtLeast(0).toByte() }
++            val content = Base64.getEncoder().encodeToString(bytes)
++            when (token) {
++                -1 -> NativeBatchItem(name, "CAdES", "cosign", content, emptyMap())
++                -2 -> NativeBatchItem(name, "CAdES", "sign", content,
++                    mapOf(NativePrecalculatedHash.PROPERTY to "SHA-256"))
++                -3 -> NativeBatchItem(name, "CAdES", "sign", "https://example.invalid/private-fixture", emptyMap())
++                else -> NativeBatchItem(name, "CAdES", "sign", content, emptyMap())
++            }
++        }
++        val review = NativeBatchConsentReview.from(
++            NativeBatchDescriptor(true, SigningAlgorithm.SHA256_WITH_RSA, false, items), localBatch = !delegated,
++        )
++        return AfirmaConsentPrompt(
++            UUID(47, id.toLong()),
++            AfirmaConsentDetails(
++                "https://portal.example.invalid", "https://service.example.invalid",
++                "batch", "CAdES", "SHA256withRSA", 500, "c".repeat(64), batchItems = items.size,
++                batchReview = review, delegatedSigning = delegated,
++            ),
++            AfirmaConsentPhase.REVIEW, "Test signer", null,
++        )
++    }
++}

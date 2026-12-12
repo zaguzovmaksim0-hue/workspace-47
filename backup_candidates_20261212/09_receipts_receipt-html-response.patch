@@ -1,0 +1,268 @@
+diff --git a/app/src/main/java/dev/junta/firmamobile/browser/download/DocumentDownloadScreen.kt b/app/src/main/java/dev/junta/firmamobile/browser/download/DocumentDownloadScreen.kt
+index a5e9e732b992a8de137df347d16349d45ab1bc5c..7c6f3a41635f8bb9691a53d01bc2790d0e6fbfb1 100644
+--- a/app/src/main/java/dev/junta/firmamobile/browser/download/DocumentDownloadScreen.kt
++++ b/app/src/main/java/dev/junta/firmamobile/browser/download/DocumentDownloadScreen.kt
+@@ -211,8 +211,8 @@ private fun failureMessage(problem: DocumentDownloadProblem?): Int = when (probl
+ internal fun recoveryHint(state: DocumentDownloadState, problem: DocumentDownloadProblem?): Int? = when (state) {
+     DocumentDownloadState.FAILED -> when (problem) {
+         DocumentDownloadProblem.NETWORK -> R.string.wave17_download_hint_network
+-        DocumentDownloadProblem.AUTHENTICATION, DocumentDownloadProblem.NOT_DOCUMENT ->
+-            R.string.wave17_download_hint_auth
++        DocumentDownloadProblem.AUTHENTICATION -> R.string.wave17_download_hint_auth
++        DocumentDownloadProblem.NOT_DOCUMENT -> R.string.receipt_web_page_hint
+         DocumentDownloadProblem.STORAGE -> R.string.wave17_download_hint_storage
+         DocumentDownloadProblem.TOO_LARGE -> R.string.wave17_download_hint_large
+         DocumentDownloadProblem.REDIRECT -> R.string.wave17_download_hint_redirect
+diff --git a/app/src/main/java/dev/junta/firmamobile/browser/download/DocumentDownloadTransport.kt b/app/src/main/java/dev/junta/firmamobile/browser/download/DocumentDownloadTransport.kt
+index 17f1cdda9dd2c9f0c01b9a4ed128e0e61c474acb..dce21bd452609cd3875103fdc671384e594f6009 100644
+--- a/app/src/main/java/dev/junta/firmamobile/browser/download/DocumentDownloadTransport.kt
++++ b/app/src/main/java/dev/junta/firmamobile/browser/download/DocumentDownloadTransport.kt
+@@ -255,10 +255,13 @@ internal class DocumentDownloadTransport(
+                                 if (length > DocumentDownloadPlan.MAX_BYTES) {
+                                     throw DocumentDownloadException(DocumentDownloadProblem.TOO_LARGE)
+                                 }
+-                                // A login/error HTML page is not silently saved as the PDF
+-                                // that the browser said was being downloaded.
+-                                val type = body.contentType()?.let { t -> t.type + "/" + t.subtype }
+-                                if (type == "text/html" && plan.mimeType != "text/html") {
++                                if (!continuation.isActive || call.isCanceled()) {
++                                    throw DocumentDownloadException(DocumentDownloadProblem.CANCELLED)
++                                }
++                                val name = DownloadFileName.fromContentDisposition(
++                                    it.headers("Content-Disposition").singleOrNull(),
++                                )
++                                if (ReceiptWebPage.insteadOfReceipt(it, plan, name)) {
+                                     throw DocumentDownloadException(DocumentDownloadProblem.NOT_DOCUMENT)
+                                 }
+                                 if (!continuation.isActive) {
+@@ -274,9 +277,6 @@ internal class DocumentDownloadTransport(
+                                 if (!continuation.isActive) {
+                                     throw DocumentDownloadException(DocumentDownloadProblem.CANCELLED)
+                                 }
+-                                val name = DownloadFileName.fromContentDisposition(
+-                                    it.headers("Content-Disposition").singleOrNull(),
+-                                )
+                                 outcome = Outcome.Done(StagedDocument(file, receipt.bytes, receipt.sha256, name))
+                             }
+                         } catch (failure: DocumentDownloadException) { problem = failure.problem }
+diff --git a/app/src/main/java/dev/junta/firmamobile/browser/download/ReceiptWebPage.kt b/app/src/main/java/dev/junta/firmamobile/browser/download/ReceiptWebPage.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..f654ce8e7a8d1be470f46436f6ba9428e851fd3c
+--- /dev/null
++++ b/app/src/main/java/dev/junta/firmamobile/browser/download/ReceiptWebPage.kt
+@@ -0,0 +1,40 @@
++package dev.junta.firmamobile.browser.download
++
++import okhttp3.Response
++
++/** A portal can redirect an expired session to a login page with a successful HTTP status.
++ * Only look for the root marker of a web page, never for words inside a signature or a PDF.
++ */
++internal object ReceiptWebPage {
++    private const val PREFIX_BYTES = 256
++    private val root = Regex(
++        """^\uFEFF?[\t\n\f\r ]*<(?:html|!doctype[\t\n\f\r ]+html)(?=[\t\n\f\r >])""",
++        RegexOption.IGNORE_CASE,
++    )
++
++    private val declaration = Regex("""^\uFEFF?[\t\n\f\r ]*<\?xml[\t\n\f\r ][^?<>]*\?>""")
++
++    fun insteadOfReceipt(response: Response, plan: DocumentDownloadPlan, finalName: String?): Boolean {
++        val type = response.body.contentType()?.let { it.type + "/" + it.subtype }
++        if (type == "text/html") return true
++        val checkRoot = when (type) {
++            "application/pdf", "application/xhtml+xml" -> true
++            null, DownloadMimePolicy.FALLBACK ->
++                plan.mimeType == "application/pdf" || (finalName ?: plan.fileName).endsWith(".pdf", ignoreCase = true)
++            else -> false
++        }
++        return checkRoot && peekWebRoot(response, xhtml = type == "application/xhtml+xml")
++    }
++
++    private fun peekWebRoot(response: Response, xhtml: Boolean): Boolean {
++        // Peek leaves the original stream intact for the bounded copy and its digest.
++        val head = response.peekBody(PREFIX_BYTES.toLong()).use { it.bytes() }
++        return try { hasWebRoot(head, xhtml) } finally { head.fill(0) }
++    }
++
++    fun hasWebRoot(bytes: ByteArray, xhtml: Boolean = false): Boolean {
++        val sample = String(bytes, 0, minOf(bytes.size, PREFIX_BYTES), Charsets.UTF_8)
++        // Do not reject a signed XML document merely because a server labelled it XHTML.
++        return root.containsMatchIn(if (xhtml) declaration.replaceFirst(sample, "") else sample)
++    }
++}
+diff --git a/app/src/main/res/values-ca/receipt_web_page_strings.xml b/app/src/main/res/values-ca/receipt_web_page_strings.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..b1344008dc8f4d8a59cdcfde2ac14b876e82c59a
+--- /dev/null
++++ b/app/src/main/res/values-ca/receipt_web_page_strings.xml
+@@ -0,0 +1,4 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="receipt_web_page_hint">Torna al portal i busca el document al teu expedient. Si et demana que t’identifiquis, torna a iniciar la sessió.</string>
++</resources>
+diff --git a/app/src/main/res/values-en/receipt_web_page_strings.xml b/app/src/main/res/values-en/receipt_web_page_strings.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..018b9c4c220f8c10e8e65c39c1d2939def5862d9
+--- /dev/null
++++ b/app/src/main/res/values-en/receipt_web_page_strings.xml
+@@ -0,0 +1,4 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="receipt_web_page_hint">Return to the portal and look for the document in your case file. Sign in again if prompted.</string>
++</resources>
+diff --git a/app/src/main/res/values-eu/receipt_web_page_strings.xml b/app/src/main/res/values-eu/receipt_web_page_strings.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..ed2a5987c017691e5447c7767abe45d92eaac772
+--- /dev/null
++++ b/app/src/main/res/values-eu/receipt_web_page_strings.xml
+@@ -0,0 +1,4 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="receipt_web_page_hint">Itzuli atarira eta bilatu dokumentua zure espedientean. Eskatzen badizu, hasi saioa berriro.</string>
++</resources>
+diff --git a/app/src/main/res/values-gl/receipt_web_page_strings.xml b/app/src/main/res/values-gl/receipt_web_page_strings.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..3fa231d4df1e26ae27f7ff6ea39d8ea7d4cd23c6
+--- /dev/null
++++ b/app/src/main/res/values-gl/receipt_web_page_strings.xml
+@@ -0,0 +1,4 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="receipt_web_page_hint">Volve ao portal e busca o documento no teu expediente. Se che pide que te identifiques, inicia sesión de novo.</string>
++</resources>
+diff --git a/app/src/main/res/values/receipt_web_page_strings.xml b/app/src/main/res/values/receipt_web_page_strings.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..61c9f1ac880a984f2f968ed9c1f5553294aee5da
+--- /dev/null
++++ b/app/src/main/res/values/receipt_web_page_strings.xml
+@@ -0,0 +1,4 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="receipt_web_page_hint">Vuelve al portal y busca el documento en tu expediente. Si te pide que te identifiques, inicia sesión de nuevo.</string>
++</resources>
+diff --git a/app/src/test/java/dev/junta/firmamobile/browser/download/DocumentDownloadTransportTest.kt b/app/src/test/java/dev/junta/firmamobile/browser/download/DocumentDownloadTransportTest.kt
+index 24af6cf042d002174f22f4b07f757b53775ca71e..62c76083b36204538be54ff22d6f5cbc7db16b4a 100644
+--- a/app/src/test/java/dev/junta/firmamobile/browser/download/DocumentDownloadTransportTest.kt
++++ b/app/src/test/java/dev/junta/firmamobile/browser/download/DocumentDownloadTransportTest.kt
+@@ -421,6 +421,59 @@ class DocumentDownloadTransportTest {
+         assertEquals(DocumentDownloadProblem.NOT_DOCUMENT, e.problem)
+         assertTrue(f.directory.listFiles().orEmpty().isEmpty())
+     }
++    @Test fun aSuccessfulResponseCannotSubstituteAWebLoginForTheExpectedReceipt() = fixture { f ->
++        val cases = listOf(
++            "application/pdf" to "\uFEFF  <html lang=\"es\"><body>Iniciar sesión</body></html>",
++            "application/octet-stream" to "\r\n<!DoCtYpE html><html><form>Acceso</form></html>",
++            "application/xhtml+xml; charset=UTF-8" to "<?xml version=\"1.0\"?><html><body>Entry</body></html>",
++        )
++        for ((index, entry) in cases.withIndex()) {
++            val (mime, payload) = entry
++            f.server.enqueue(MockResponse.Builder().code(200).addHeader("Content-Type", mime)
++                .addHeader("Content-Disposition", "attachment; filename=justificante.pdf").body(payload).build())
++            val error = assertThrows(DocumentDownloadException::class.java) {
++                runBlocking { f.transport.fetch(f.plan(), f.directory) }.close()
++            }
++            assertEquals(DocumentDownloadProblem.NOT_DOCUMENT, error.problem)
++            assertEquals(index + 1, f.server.requestCount)
++            assertTrue(f.directory.listFiles().orEmpty().isEmpty())
++        }
++    }
++
++    @Test fun returningALoginAfterAConfirmedFormNeverRetriesThatForm() = fixture { f ->
++        val form = checkNotNull(FormSubmission.encode(null, "UTF-8", listOf(FormEntry.Text("fixture", "1"))))
++        val plan = f.plan(form = form)
++        try {
++            f.server.enqueue(MockResponse.Builder().code(200).addHeader("Content-Type", "application/pdf")
++                .body("<html><body>Iniciar sesión</body></html>").build())
++            val error = assertThrows(DocumentDownloadException::class.java) {
++                runBlocking { f.transport.fetch(plan, f.directory) }.close()
++            }
++            assertEquals(DocumentDownloadProblem.NOT_DOCUMENT, error.problem)
++            assertEquals("POST", checkNotNull(f.server.takeRequest(1, TimeUnit.SECONDS)).method)
++            assertEquals(1, f.server.requestCount)
++            assertTrue(f.directory.listFiles().orEmpty().isEmpty())
++        } finally { plan.discard() }
++    }
++
++    @Test fun embeddedWebTextDoesNotReclassifyRealDocumentsOrSignatures() = fixture { f ->
++        val cases = listOf(
++            "application/pdf" to "%PDF-1.5\n<html>visible example</html>",
++            "application/xml" to "<?xml version=\"1.0\"?><Signature><html>signed note</html></Signature>",
++            "application/octet-stream" to "PK\u0003\u0004<html>archive entry</html>",
++            "application/octet-stream" to "<Facturae><html>factura</html></Facturae>",
++            "application/xhtml+xml" to "<?xml version=\"1.0\"?><ds:Signature><html>nota</html></ds:Signature>",
++        )
++        for ((index, entry) in cases.withIndex()) {
++            val (mime, payload) = entry
++            f.server.enqueue(MockResponse.Builder().code(200).addHeader("Content-Type", mime).body(payload).build())
++            runBlocking { f.transport.fetch(f.plan(), f.directory) }.use {
++                assertArrayEquals(payload.toByteArray(), it.file.readBytes())
++            }
++            assertEquals(index + 1, f.server.requestCount)
++        }
++    }
++
+     @Test fun authenticationFailureDoesNotNegotiateOrSaveTheResponse() = fixture { f ->
+         f.server.enqueue(MockResponse.Builder().code(401).addHeader("WWW-Authenticate", "Basic realm=synthetic").body("login").build())
+         val e = assertThrows(DocumentDownloadException::class.java) { runBlocking { f.transport.fetch(f.plan(), f.directory) } }
+diff --git a/app/src/test/java/dev/junta/firmamobile/browser/download/ReceiptWebPageTest.kt b/app/src/test/java/dev/junta/firmamobile/browser/download/ReceiptWebPageTest.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..796b8f78f64c65b5a070d5cfbf4a4b5646ea594b
+--- /dev/null
++++ b/app/src/test/java/dev/junta/firmamobile/browser/download/ReceiptWebPageTest.kt
+@@ -0,0 +1,42 @@
++package dev.junta.firmamobile.browser.download
++
++import kotlin.random.Random
++import org.junit.Assert.assertFalse
++import org.junit.Assert.assertTrue
++import org.junit.Test
++
++class ReceiptWebPageTest {
++    @Test fun onlyAnHtmlRootAtTheBeginningCountsSeed98211() {
++        val random = Random(98211)
++        val fields = listOf("<html>", "<html lang=\"es\">", "<!DOCTYPE html>", "<!doctype\nhtml PUBLIC")
++        val originals = listOf(
++            "%PDF-1.7\n", "PK\u0003\u0004", "<ds:Signature>", "<Facturae>", "<?xml version=\"1.0\"?>",
++            "<htmlToken>", "<html:signature>", "<!doctype htmlReceipt>", "<!-- Example: ", "Signed text: ",
++        )
++        repeat(2048) {
++            val bom = if (random.nextBoolean()) "\uFEFF" else ""
++            val spaces = List(random.nextInt(32)) { " \r\t\n".random(random) }.joinToString("")
++            val marker = fields.random(random).map {
++                if (random.nextBoolean()) it.uppercaseChar() else it.lowercaseChar()
++            }.joinToString("")
++            assertTrue(ReceiptWebPage.hasWebRoot((bom + spaces + marker).toByteArray()))
++            val content = bom + spaces + originals.random(random) + marker
++            assertFalse(ReceiptWebPage.hasWebRoot(content.toByteArray()))
++        }
++    }
++
++    @Test fun xhtmlStillRequiresAWebRootAfterTheOptionalXmlDeclaration() {
++        val prolog = "\uFEFF<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
++        assertTrue(ReceiptWebPage.hasWebRoot((prolog + "<html lang=\"es\">").toByteArray(), xhtml = true))
++        for (root in listOf("<ds:Signature>", "<Facturae>", "<html:signature>", "<?not-xml?>")) {
++            val sample = (prolog + root + "<html>in a signed document</html>").toByteArray()
++            assertFalse(ReceiptWebPage.hasWebRoot(sample, xhtml = true))
++        }
++    }
++
++    @Test fun partialMarkersAndDataBeyondThePrefixDoNotTriggerReclassification() {
++        for (text in listOf("", "<html", "<!DOCTYPE html", " ".repeat(256) + "<html>", "<html-signed>")) {
++            assertFalse(ReceiptWebPage.hasWebRoot(text.toByteArray()))
++        }
++    }
++}
+diff --git a/app/src/test/java/dev/junta/firmamobile/browser/download/Wave17DownloadRecoveryTest.kt b/app/src/test/java/dev/junta/firmamobile/browser/download/Wave17DownloadRecoveryTest.kt
+index 9dfe1860816cc720403f488a39d2820e95f43046..9d609d8d19a468cc20518b47527ba77c60c67e80 100644
+--- a/app/src/test/java/dev/junta/firmamobile/browser/download/Wave17DownloadRecoveryTest.kt
++++ b/app/src/test/java/dev/junta/firmamobile/browser/download/Wave17DownloadRecoveryTest.kt
+@@ -35,7 +35,7 @@ class Wave17DownloadRecoveryTest {
+         DocumentDownloadProblem.CANCELLED to (R.string.wave17_download_cancelled to R.string.wave17_download_hint_server),
+         DocumentDownloadProblem.AUTHENTICATION to (R.string.wave17_download_auth to R.string.wave17_download_hint_auth),
+         DocumentDownloadProblem.NOT_DOCUMENT to
+-            (R.string.document_download_failed_not_document to R.string.wave17_download_hint_auth),
++            (R.string.document_download_failed_not_document to R.string.receipt_web_page_hint),
+         DocumentDownloadProblem.TOO_LARGE to
+             (R.string.document_download_failed_too_large to R.string.wave17_download_hint_large),
+         DocumentDownloadProblem.REDIRECT to

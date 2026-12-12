@@ -1,0 +1,375 @@
+diff --git a/app/src/main/java/dev/junta/firmamobile/browser/download/DocumentDownloadActivity.kt b/app/src/main/java/dev/junta/firmamobile/browser/download/DocumentDownloadActivity.kt
+index 8fc2bc71f26e217edf2507fa93216f60894408a7..79009b4385a1fcde7ed80f92bf995cd16778722b 100644
+--- a/app/src/main/java/dev/junta/firmamobile/browser/download/DocumentDownloadActivity.kt
++++ b/app/src/main/java/dev/junta/firmamobile/browser/download/DocumentDownloadActivity.kt
+@@ -31,6 +31,7 @@ import kotlinx.coroutines.withContext
+  * Intent; URLs, cookies and response bytes never enter saved-instance extras. */
+ class DocumentDownloadActivity : ComponentActivity() {
+     private lateinit var model: DocumentDownloadModel
++    private var interruptedSave: ReceiptSaveInterruption? = null
+     private val destination = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+         val uri = result.data?.data
+         if (result.resultCode == RESULT_OK && uri?.scheme == "content") {
+@@ -50,10 +51,15 @@ class DocumentDownloadActivity : ComponentActivity() {
+                 applicationContext,
+             ) as T
+         })[DocumentDownloadModel::class.java]
++        // A retained model still owns the copy and its picker. A process restart does not.
++        val interrupted = ReceiptSaveInterruption.read(savedInstanceState)?.takeIf { model.plan == null }
++        interruptedSave = interrupted
+         setContent {
+             dev.junta.firmamobile.ui.theme.JuntaFirmaTheme {
+                 dev.junta.firmamobile.ui.FilterObscuredTouches()
+-                DocumentDownloadScreen(
++                if (interrupted != null) {
++                    ReceiptInterruptionScreen(interrupted) { finish() }
++                } else DocumentDownloadScreen(
+                     model.plan,
+                     DownloadPresentation(model.state, model.received, model.problem, model.fileName, model.saved),
+                     onStart = model::start,
+@@ -71,6 +77,11 @@ class DocumentDownloadActivity : ComponentActivity() {
+             }
+         }
+     }
++    override fun onSaveInstanceState(outState: Bundle) {
++        super.onSaveInstanceState(outState)
++        (interruptedSave ?: ReceiptSaveInterruption.forState(model.state))?.write(outState)
++    }
++
+     companion object {
+         private const val TICKET = "download-ticket"
+         internal fun prepare(context: Context, plan: DocumentDownloadPlan): Intent? {
+diff --git a/app/src/main/java/dev/junta/firmamobile/browser/download/ReceiptSaveInterruption.kt b/app/src/main/java/dev/junta/firmamobile/browser/download/ReceiptSaveInterruption.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..e806567dfdfb326c3fc4f1f9576bcac51231c83a
+--- /dev/null
++++ b/app/src/main/java/dev/junta/firmamobile/browser/download/ReceiptSaveInterruption.kt
+@@ -0,0 +1,82 @@
++package dev.junta.firmamobile.browser.download
++
++import android.os.Bundle
++import androidx.annotation.StringRes
++import androidx.compose.foundation.layout.PaddingValues
++import androidx.compose.foundation.layout.fillMaxSize
++import androidx.compose.foundation.layout.fillMaxWidth
++import androidx.compose.foundation.layout.heightIn
++import androidx.compose.material3.Button
++import androidx.compose.material3.MaterialTheme
++import androidx.compose.material3.Surface
++import androidx.compose.material3.Text
++import androidx.compose.runtime.Composable
++import androidx.compose.ui.Modifier
++import androidx.compose.ui.platform.testTag
++import androidx.compose.ui.res.stringResource
++import androidx.compose.ui.semantics.LiveRegionMode
++import androidx.compose.ui.semantics.heading
++import androidx.compose.ui.semantics.liveRegion
++import androidx.compose.ui.semantics.semantics
++import androidx.compose.ui.unit.dp
++import dev.junta.firmamobile.R
++
++private const val SELECTING_CODE = 1
++private const val WRITING_CODE = 2
++private const val DELIVERED_CODE = 3
++
++/** Only an integer is saved. It explains the last known phase; it cannot recover a file,
++ * authorize a request, re-enter a provider, or assert that a pending save succeeded.
++ */
++internal enum class ReceiptSaveInterruption(
++    private val code: Int, @StringRes val status: Int, @StringRes val hint: Int,
++) {
++    SELECTING(SELECTING_CODE, R.string.receipt_selection_interrupted, R.string.receipt_check_folder),
++    WRITING(WRITING_CODE, R.string.receipt_write_interrupted, R.string.receipt_check_contents),
++    DELIVERED(DELIVERED_CODE, R.string.receipt_delivered_earlier, R.string.receipt_find_in_folder);
++
++    fun write(outState: Bundle) = outState.putInt(KEY, code)
++
++    companion object {
++        private const val KEY = "receipt-last-local-phase"
++
++        fun read(savedState: Bundle?): ReceiptSaveInterruption? {
++            val phase = savedState?.getInt(KEY)
++            return entries.firstOrNull { it.code == phase }
++        }
++
++        fun forState(state: DocumentDownloadState): ReceiptSaveInterruption? = when (state) {
++            DocumentDownloadState.PICKING -> SELECTING
++            DocumentDownloadState.COPYING, DocumentDownloadState.SAVE_FAILED -> WRITING
++            DocumentDownloadState.SAVED -> DELIVERED
++            else -> null
++        }
++    }
++}
++
++@Composable
++internal fun ReceiptInterruptionScreen(interruption: ReceiptSaveInterruption, onReturn: () -> Unit) {
++    Surface(Modifier.fillMaxSize().testTag("download-interrupted-save")) {
++        DownloadPresentationUi.Layout(
++            details = {
++                Text(
++                    stringResource(R.string.document_download_title), style = MaterialTheme.typography.headlineSmall,
++                    modifier = Modifier.semantics { heading() },
++                )
++                Text(
++                    stringResource(interruption.status),
++                    modifier = Modifier.testTag("download-status").semantics { liveRegion = LiveRegionMode.Polite },
++                )
++                Text(stringResource(interruption.hint), modifier = Modifier.testTag("download-recovery-hint"))
++                Text(stringResource(R.string.wave17_download_no_replay))
++            },
++            actions = {
++                Button(
++                    onClick = onReturn,
++                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("download-close"),
++                    contentPadding = PaddingValues(horizontal = 24.dp),
++                ) { DownloadPresentationUi.ActionLabel(stringResource(R.string.wave17_download_return_portal)) }
++            },
++        )
++    }
++}
+diff --git a/app/src/main/res/values-ca/receipt_save_interruption_strings.xml b/app/src/main/res/values-ca/receipt_save_interruption_strings.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..f96223e633b19fd964df996cc78f7e9237ff5175
+--- /dev/null
++++ b/app/src/main/res/values-ca/receipt_save_interruption_strings.xml
+@@ -0,0 +1,9 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="receipt_selection_interrupted">No es pot reprendre el desament des del selector de fitxers.</string>
++    <string name="receipt_check_folder">Si vas triar una carpeta, comprova si hi ha el document abans de descarregar-ne una altra còpia.</string>
++    <string name="receipt_write_interrupted">No s’ha pogut confirmar si el document es va desar sencer.</string>
++    <string name="receipt_check_contents">Obre el fitxer a la carpeta que vas triar i comprova’n el contingut. Si hi falta res, busca el justificant a la seu.</string>
++    <string name="receipt_delivered_earlier">El document es va desar abans que es tanqués l’aplicació.</string>
++    <string name="receipt_find_in_folder">A Fitxers, obre la carpeta que vas triar. Si no hi trobes el document, busca el justificant a la seu.</string>
++</resources>
+diff --git a/app/src/main/res/values-en/receipt_save_interruption_strings.xml b/app/src/main/res/values-en/receipt_save_interruption_strings.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..55d11daeb764e89c4c75539a24765b336936e642
+--- /dev/null
++++ b/app/src/main/res/values-en/receipt_save_interruption_strings.xml
+@@ -0,0 +1,9 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="receipt_selection_interrupted">Saving cannot resume from the file picker.</string>
++    <string name="receipt_check_folder">If you chose a folder, check it for the document before downloading another copy.</string>
++    <string name="receipt_write_interrupted">The app could not confirm whether the whole document was saved.</string>
++    <string name="receipt_check_contents">Open the file in the folder you chose and check its contents. If anything is missing, look for the receipt on the portal.</string>
++    <string name="receipt_delivered_earlier">The document was saved before the app closed.</string>
++    <string name="receipt_find_in_folder">In Files, open the folder you chose. If you cannot find the document, look for the receipt on the portal.</string>
++</resources>
+diff --git a/app/src/main/res/values-eu/receipt_save_interruption_strings.xml b/app/src/main/res/values-eu/receipt_save_interruption_strings.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..65a2cec0de39ceaa84c6013d46e3f6e2604f7331
+--- /dev/null
++++ b/app/src/main/res/values-eu/receipt_save_interruption_strings.xml
+@@ -0,0 +1,9 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="receipt_selection_interrupted">Ezin da gordetzen jarraitu fitxategi-hautatzailetik.</string>
++    <string name="receipt_check_folder">Karpeta bat hautatu baduzu, begiratu dokumentua bertan dagoen beste kopia bat deskargatu aurretik.</string>
++    <string name="receipt_write_interrupted">Ezin izan da baieztatu dokumentu osoa gorde den.</string>
++    <string name="receipt_check_contents">Ireki fitxategia hautatutako karpetan eta egiaztatu edukia. Zerbait falta bada, bilatu egiaztagiria egoitzan.</string>
++    <string name="receipt_delivered_earlier">Aplikazioa itxi aurretik gorde zen dokumentua.</string>
++    <string name="receipt_find_in_folder">Ireki hautatu zenuen karpeta Fitxategiak aplikazioan. Dokumentua aurkitzen ez baduzu, bilatu egiaztagiria egoitzan.</string>
++</resources>
+diff --git a/app/src/main/res/values-gl/receipt_save_interruption_strings.xml b/app/src/main/res/values-gl/receipt_save_interruption_strings.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..5523116b30563ff465435900981c7747dee34560
+--- /dev/null
++++ b/app/src/main/res/values-gl/receipt_save_interruption_strings.xml
+@@ -0,0 +1,9 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="receipt_selection_interrupted">Non se pode retomar a gardada desde o selector de ficheiros.</string>
++    <string name="receipt_check_folder">Se escolliches un cartafol, comproba se o documento está nel antes de descargar outra copia.</string>
++    <string name="receipt_write_interrupted">Non se puido confirmar se se gardou o documento completo.</string>
++    <string name="receipt_check_contents">Abre o ficheiro no cartafol escollido e comproba o seu contido. Se falta algo, busca o xustificante na sede.</string>
++    <string name="receipt_delivered_earlier">O documento gardouse antes de que se pechase a aplicación.</string>
++    <string name="receipt_find_in_folder">En Ficheiros, abre o cartafol que escolliches. Se non atopas o documento, busca o xustificante na sede.</string>
++</resources>
+diff --git a/app/src/main/res/values/receipt_save_interruption_strings.xml b/app/src/main/res/values/receipt_save_interruption_strings.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..66c3692e6b1f390f47bca8ae2b482e6482361ef7
+--- /dev/null
++++ b/app/src/main/res/values/receipt_save_interruption_strings.xml
+@@ -0,0 +1,9 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="receipt_selection_interrupted">No se puede reanudar el guardado desde el selector de archivos.</string>
++    <string name="receipt_check_folder">Si elegiste una carpeta, comprueba si el documento está allí antes de descargar otra copia.</string>
++    <string name="receipt_write_interrupted">No se pudo confirmar si el documento se guardó por completo.</string>
++    <string name="receipt_check_contents">Abre el archivo en la carpeta elegida y comprueba su contenido. Si falta algo, busca el justificante en la sede.</string>
++    <string name="receipt_delivered_earlier">El documento se guardó antes de que se cerrara la app.</string>
++    <string name="receipt_find_in_folder">En Archivos, abre la carpeta que elegiste. Si no encuentras el documento, busca el justificante en la sede.</string>
++</resources>
+diff --git a/app/src/test/java/dev/junta/firmamobile/browser/download/ReceiptProcessRecoveryTest.kt b/app/src/test/java/dev/junta/firmamobile/browser/download/ReceiptProcessRecoveryTest.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..093d6e53b5b13acbc815b81333e1c93b6bf6fa10
+--- /dev/null
++++ b/app/src/test/java/dev/junta/firmamobile/browser/download/ReceiptProcessRecoveryTest.kt
+@@ -0,0 +1,165 @@
++package dev.junta.firmamobile.browser.download
++
++import android.Manifest
++import android.app.Activity
++import android.content.Intent
++import android.net.Uri
++import android.os.Bundle
++import android.os.Parcel
++import androidx.compose.ui.test.assertIsDisplayed
++import androidx.compose.ui.test.assertTextEquals
++import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
++import androidx.compose.ui.test.onAllNodesWithTag
++import androidx.compose.ui.test.onNodeWithTag
++import androidx.compose.ui.test.performClick
++import androidx.compose.ui.test.performScrollTo
++import androidx.test.core.app.ActivityScenario
++import dev.junta.firmamobile.R
++import java.nio.file.Files
++import java.security.MessageDigest
++import org.junit.Assert.*
++import org.junit.Before
++import org.junit.Rule
++import org.junit.Test
++import org.junit.runner.RunWith
++import org.robolectric.Robolectric
++import org.robolectric.RobolectricTestRunner
++import org.robolectric.RuntimeEnvironment
++import org.robolectric.Shadows.shadowOf
++import org.robolectric.annotation.Config
++import org.robolectric.annotation.GraphicsMode
++
++@RunWith(RobolectricTestRunner::class)
++@Config(qualifiers = "es-rES-w360dp-h640dp")
++@GraphicsMode(GraphicsMode.Mode.NATIVE)
++class ReceiptProcessRecoveryTest {
++    @get:Rule val rule = createEmptyComposeRule()
++    private val context = RuntimeEnvironment.getApplication()
++
++    @Before fun allowSecureActivityInRobolectric() {
++        shadowOf(context).grantPermissions(Manifest.permission.HIDE_OVERLAY_WINDOWS)
++    }
++
++    @Test fun aFreshOwnerGetsFolderGuidanceNotAnExpiredLinkAndNeverConsumesALateResult() = inlineOffer { intent ->
++        val first = Robolectric.buildActivity(DocumentDownloadActivity::class.java, intent).setup()
++        val state = Bundle()
++        val requestCode = try {
++            tapSave()
++            val picker = checkNotNull(shadowOf(first.get()).nextStartedActivityForResult)
++            assertEquals(Intent.ACTION_CREATE_DOCUMENT, picker.intent.action)
++            picker.requestCode
++        } finally { first.pause().saveInstanceState(state).stop().destroy() }
++        assertNoPrivateData(state)
++
++        // Rebuild with the saved Bundle but no retained ViewModel or live ticket.
++        val restored = Robolectric.buildActivity(DocumentDownloadActivity::class.java, intent)
++            .create(state).start().restoreInstanceState(state).resume().visible()
++        try {
++            val activity = restored.get()
++            val lateResult = Intent().setData(Uri.parse("content://synthetic.example/document/private-fixture"))
++            assertTrue(activity.activityResultRegistry.dispatchResult(requestCode, Activity.RESULT_OK, lateResult))
++            rule.onNodeWithTag("download-interrupted-save").assertIsDisplayed()
++            rule.onNodeWithTag("download-status").assertTextEquals(context.getString(R.string.receipt_selection_interrupted))
++            rule.onNodeWithTag("download-recovery-hint").performScrollTo().assertIsDisplayed()
++                .assertTextEquals(context.getString(R.string.receipt_check_folder))
++            rule.onNodeWithTag("download-start").assertDoesNotExist()
++            rule.onNodeWithTag("download-save").assertDoesNotExist()
++            rule.onNodeWithTag("download-open").assertDoesNotExist()
++            rule.onNodeWithTag("download-share").assertDoesNotExist()
++            assertNull(shadowOf(activity).nextStartedActivityForResult)
++            rule.onNodeWithTag("download-close").performScrollTo().performClick()
++            rule.runOnIdle { assertTrue(activity.isFinishing) }
++        } finally { restored.pause().stop().destroy() }
++    }
++
++    @Test fun aRotationRetainsTheLiveOwnerAndCanStillSaveLocally() = inlineOffer { intent ->
++        ActivityScenario.launch<DocumentDownloadActivity>(intent).use { scenario ->
++            tapSave()
++            var code = -1
++            scenario.onActivity { code = checkNotNull(shadowOf(it).nextStartedActivityForResult).requestCode }
++            scenario.recreate()
++            rule.onNodeWithTag("download-interrupted-save").assertDoesNotExist()
++            rule.onNodeWithTag("download-status").assertTextEquals(context.getString(R.string.document_download_picking))
++            scenario.onActivity { assertTrue(it.activityResultRegistry.dispatchResult(code, Activity.RESULT_CANCELED, null)) }
++            rule.onNodeWithTag("download-save").performScrollTo().assertIsDisplayed()
++            rule.onNodeWithTag("download-start").assertDoesNotExist()
++        }
++    }
++
++    @Test fun anotherRecreationKeepsOnlyTheGuidanceWithoutRestoringAccess() {
++        for (phase in listOf(ReceiptSaveInterruption.WRITING, ReceiptSaveInterruption.DELIVERED)) {
++            val state = Bundle().also { phase.write(it) }
++            val host = Robolectric.buildActivity(DocumentDownloadActivity::class.java)
++                .create(state).start().restoreInstanceState(state).resume().visible()
++            val next = Bundle()
++            try {
++                rule.onNodeWithTag("download-status").assertTextEquals(context.getString(phase.status))
++                rule.onNodeWithTag("download-recovery-hint").assertTextEquals(context.getString(phase.hint))
++                for (tag in listOf("download-start", "download-save", "download-open", "download-share")) {
++                    rule.onNodeWithTag(tag).assertDoesNotExist()
++                }
++            } finally { host.pause().saveInstanceState(next).stop().destroy() }
++            assertEquals(phase, ReceiptSaveInterruption.read(next))
++            assertNoPrivateData(next)
++        }
++    }
++
++    @Test fun onlyLocalSavePhasesRoundTripAndOnlyCompletedCopiesClaimDelivery() {
++        val phases = mapOf(
++            DocumentDownloadState.PICKING to ReceiptSaveInterruption.SELECTING,
++            DocumentDownloadState.COPYING to ReceiptSaveInterruption.WRITING,
++            DocumentDownloadState.SAVE_FAILED to ReceiptSaveInterruption.WRITING,
++            DocumentDownloadState.SAVED to ReceiptSaveInterruption.DELIVERED,
++        )
++        for (state in DocumentDownloadState.entries) {
++            val phase = ReceiptSaveInterruption.forState(state)
++            assertEquals(phases[state], phase)
++            val bundle = Bundle()
++            phase?.write(bundle)
++            assertEquals(phase, ReceiptSaveInterruption.read(bundle))
++            assertEquals(if (phase == null) 0 else 1, bundle.size())
++            if (phase != null) {
++                val key = bundle.keySet().single()
++                assertTrue(bundle.getInt(key) in 1..3)
++                assertEquals(state == DocumentDownloadState.SAVED, phase.status == R.string.receipt_delivered_earlier)
++                val random = kotlin.random.Random(52823)
++                repeat(2048) {
++                    bundle.putInt(key, random.nextInt(Int.MIN_VALUE, 0))
++                    assertNull(ReceiptSaveInterruption.read(bundle))
++                }
++            }
++        }
++    }
++
++    private fun tapSave() {
++        rule.waitUntil(5000) { rule.onAllNodesWithTag("download-save").fetchSemanticsNodes().size == 1 }
++        rule.onNodeWithTag("download-save").performScrollTo().performClick()
++    }
++
++    private fun inlineOffer(test: (Intent) -> Unit) {
++        val file = Files.createTempFile("receipt-lifecycle", ".part").toFile()
++        val bytes = "private-fixture-receipt-body".toByteArray()
++        file.writeBytes(bytes)
++        val sha = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
++        val plan = checkNotNull(DocumentDownloadPlan.inline(
++            "https://private-fixture.example/docs?name=private-fixture", StagedDocument(file, bytes.size.toLong(), sha),
++            "private-fixture.pdf", "application/pdf", "synthetic",
++        ))
++        val intent = checkNotNull(DocumentDownloadActivity.prepare(context, plan))
++        try { test(intent) } finally {
++            DocumentDownloadActivity.revoke(intent)
++            plan.discard()
++            file.delete()
++        }
++    }
++
++    private fun assertNoPrivateData(state: Bundle) {
++        val parcel = Parcel.obtain()
++        try {
++            parcel.writeBundle(state)
++            val data = parcel.marshall()
++            assertFalse(String(data, Charsets.UTF_8).contains("private-fixture"))
++            assertFalse(String(data, Charsets.UTF_16LE).contains("private-fixture"))
++        } finally { parcel.recycle() }
++    }
++}

@@ -1,0 +1,293 @@
+diff --git a/app/src/main/java/dev/junta/firmamobile/ui/SigningConfirmationDialog.kt b/app/src/main/java/dev/junta/firmamobile/ui/SigningConfirmationDialog.kt
+index 1ae2c0636ab640b323a46905bd42432e51b69c37..24f70e3c4317fec5893fe165f531e2f0cf18e968 100644
+--- a/app/src/main/java/dev/junta/firmamobile/ui/SigningConfirmationDialog.kt
++++ b/app/src/main/java/dev/junta/firmamobile/ui/SigningConfirmationDialog.kt
+@@ -22,8 +22,11 @@ import androidx.compose.ui.Modifier
+ import androidx.compose.ui.platform.testTag
+ import androidx.compose.ui.res.pluralStringResource
+ import androidx.compose.ui.res.stringResource
++import androidx.compose.ui.semantics.LiveRegionMode
++import androidx.compose.ui.semantics.liveRegion
+ import androidx.compose.ui.semantics.semantics
+ import androidx.compose.ui.semantics.stateDescription
++import androidx.compose.ui.text.AnnotatedString
+ import androidx.compose.ui.text.style.TextAlign
+ import androidx.compose.ui.unit.dp
+ import androidx.compose.ui.window.DialogProperties
+@@ -141,6 +144,12 @@ private fun BatchSigningDocuments(state: SigningUiState.AwaitingConfirmation) {
+         ),
+         modifier = Modifier.fillMaxWidth().testTag("signing-batch-documents-count"),
+     )
++    if (review.documentLabels.size > 1) {
++        Text(
++            AnnotatedString(stringResource(R.string.portal_batch_consent_scope, review.documentLabels.size)),
++            modifier = Modifier.fillMaxWidth().testTag("signing-batch-scope"),
++        )
++    }
+     val expansionState = stringResource(
+         if (expanded) R.string.native_consent_expanded else R.string.native_consent_collapsed,
+     )
+@@ -185,16 +194,27 @@ private fun BatchDocumentPage(labels: List<String>, requestedPage: Int, onPageCh
+         if (labels.size > SIGNING_PAGE_SIZE) {
+             Text(
+                 stringResource(R.string.astra10_signing_page_range, indices.first + 1, indices.last + 1, labels.size),
+-                modifier = Modifier.fillMaxWidth().testTag("signing-batch-page-range"),
++                modifier = Modifier.fillMaxWidth().testTag("signing-batch-page-range")
++                    .semantics { liveRegion = LiveRegionMode.Polite },
+             )
+             val page = indices.first / SIGNING_PAGE_SIZE
++            val lastPage = labels.lastIndex / SIGNING_PAGE_SIZE
++            // On a two-page batch the existing arrows already reach both ends.
+             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
++                if (lastPage > 1) {
++                    SigningPageButton("first", R.string.portal_batch_first_page, page > 0) { onPageChange(0) }
++                }
+                 SigningPageButton("previous", R.string.astra10_signing_page_previous, indices.first > 0) {
+                     onPageChange(page - 1)
+                 }
+                 SigningPageButton("next", R.string.astra10_signing_page_next, indices.last < labels.lastIndex) {
+                     onPageChange(page + 1)
+                 }
++                if (lastPage > 1) {
++                    SigningPageButton("last", R.string.portal_batch_last_page, page < lastPage) {
++                        onPageChange(lastPage)
++                    }
++                }
+             }
+         }
+         for (index in indices) {
+diff --git a/app/src/main/res/values-ca/consent_review_portal_batch_strings.xml b/app/src/main/res/values-ca/consent_review_portal_batch_strings.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..761d38717a766a557ae6a4f480c5cfadd38bb762
+--- /dev/null
++++ b/app/src/main/res/values-ca/consent_review_portal_batch_strings.xml
+@@ -0,0 +1,6 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="portal_batch_consent_scope">En confirmar, autoritzes la signatura dels %1$d documents, no només dels que veus.</string>
++    <string name="portal_batch_first_page">Primera pàgina</string>
++    <string name="portal_batch_last_page">Última pàgina</string>
++</resources>
+diff --git a/app/src/main/res/values-en/consent_review_portal_batch_strings.xml b/app/src/main/res/values-en/consent_review_portal_batch_strings.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..5ef5e2bdb02c538cd91a6ccacd329f455004a744
+--- /dev/null
++++ b/app/src/main/res/values-en/consent_review_portal_batch_strings.xml
+@@ -0,0 +1,6 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="portal_batch_consent_scope">Confirmation authorizes signing all %1$d documents, not just the ones you see.</string>
++    <string name="portal_batch_first_page">First page</string>
++    <string name="portal_batch_last_page">Last page</string>
++</resources>
+diff --git a/app/src/main/res/values-eu/consent_review_portal_batch_strings.xml b/app/src/main/res/values-eu/consent_review_portal_batch_strings.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..45287b4453496cc9c6ce190c26d179b20ece75e4
+--- /dev/null
++++ b/app/src/main/res/values-eu/consent_review_portal_batch_strings.xml
+@@ -0,0 +1,6 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="portal_batch_consent_scope">Berrestean, %1$d dokumentuak sinatzea baimentzen duzu, ez soilik ikusten dituzunak.</string>
++    <string name="portal_batch_first_page">Lehen orria</string>
++    <string name="portal_batch_last_page">Azken orria</string>
++</resources>
+diff --git a/app/src/main/res/values-gl/consent_review_portal_batch_strings.xml b/app/src/main/res/values-gl/consent_review_portal_batch_strings.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..9adf3f7006732d11b6f61012c0cdc28ac2e7b7c4
+--- /dev/null
++++ b/app/src/main/res/values-gl/consent_review_portal_batch_strings.xml
+@@ -0,0 +1,6 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="portal_batch_consent_scope">Ao confirmar, autorizas a sinatura dos %1$d documentos, non só dos que ves.</string>
++    <string name="portal_batch_first_page">Primeira páxina</string>
++    <string name="portal_batch_last_page">Última páxina</string>
++</resources>
+diff --git a/app/src/main/res/values/consent_review_portal_batch_strings.xml b/app/src/main/res/values/consent_review_portal_batch_strings.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..8c18709f43de92fc629d3f7869a283094d24f491
+--- /dev/null
++++ b/app/src/main/res/values/consent_review_portal_batch_strings.xml
+@@ -0,0 +1,6 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="portal_batch_consent_scope">Al confirmar, autorizas la firma de los %1$d documentos, no solo los que ves.</string>
++    <string name="portal_batch_first_page">Primera página</string>
++    <string name="portal_batch_last_page">Última página</string>
++</resources>
+diff --git a/app/src/test/java/dev/junta/firmamobile/ui/PortalBatchScopeNavigationTest.kt b/app/src/test/java/dev/junta/firmamobile/ui/PortalBatchScopeNavigationTest.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..c250987ff26b4f2eb383972de2aa1a24cf141467
+--- /dev/null
++++ b/app/src/test/java/dev/junta/firmamobile/ui/PortalBatchScopeNavigationTest.kt
+@@ -0,0 +1,169 @@
++package dev.junta.firmamobile.ui
++
++import android.app.Application
++import android.content.res.Configuration
++import androidx.compose.runtime.CompositionLocalProvider
++import androidx.compose.runtime.mutableStateOf
++import androidx.compose.ui.platform.LocalResources
++import androidx.compose.ui.semantics.LiveRegionMode
++import androidx.compose.ui.semantics.SemanticsProperties
++import androidx.compose.ui.test.SemanticsMatcher
++import androidx.compose.ui.test.assert
++import androidx.compose.ui.test.assertHeightIsAtLeast
++import androidx.compose.ui.test.assertIsDisplayed
++import androidx.compose.ui.test.assertIsEnabled
++import androidx.compose.ui.test.assertIsNotEnabled
++import androidx.compose.ui.test.assertTextEquals
++import androidx.compose.ui.test.onNodeWithTag
++import androidx.compose.ui.test.onNodeWithText
++import androidx.compose.ui.test.performClick
++import androidx.compose.ui.test.performScrollTo
++import androidx.compose.ui.unit.dp
++import dev.junta.firmamobile.R
++import dev.junta.firmamobile.profile.CompatibilityStatus
++import dev.junta.firmamobile.signing.BatchSigningDocumentReview
++import dev.junta.firmamobile.signing.BatchSigningFormat
++import dev.junta.firmamobile.signing.NormalizedBatchSigningDocument
++import dev.junta.firmamobile.signing.SigningUiState
++import dev.junta.firmamobile.testing.createComposeRule
++import dev.junta.firmamobile.ui.theme.JuntaFirmaTheme
++import java.util.Locale
++import java.util.UUID
++import kotlin.random.Random
++import org.junit.Assert.assertEquals
++import org.junit.Assert.assertTrue
++import org.junit.Rule
++import org.junit.Test
++import org.junit.runner.RunWith
++import org.robolectric.RobolectricTestRunner
++import org.robolectric.RuntimeEnvironment
++import org.robolectric.annotation.Config
++import org.robolectric.annotation.ConscryptMode
++import org.robolectric.annotation.GraphicsMode
++import org.robolectric.annotation.SQLiteMode
++
++@RunWith(RobolectricTestRunner::class)
++@Config(application = Application::class, sdk = [36], qualifiers = "es-rES-w320dp-h640dp-mdpi")
++@ConscryptMode(ConscryptMode.Mode.OFF)
++@GraphicsMode(GraphicsMode.Mode.NATIVE)
++@SQLiteMode(SQLiteMode.Mode.LEGACY)
++class PortalBatchScopeNavigationTest {
++    @get:Rule val rule = createComposeRule()
++    private val current = mutableStateOf(batch(0, 128))
++    private val language = mutableStateOf("es")
++    private val events = mutableListOf<String>()
++    private val range get() = rule.onNodeWithTag("signing-batch-page-range")
++    private val scope get() = rule.onNodeWithTag("signing-batch-scope")
++    private val cancel get() = rule.onNodeWithTag("signing-confirmation-cancel")
++    private val toggle get() = rule.onNodeWithTag("signing-batch-documents-toggle")
++
++    @Test
++    fun oneTapReachesEitherEndAndTheScopeStillCoversAllDocumentsInEveryLanguage() = withTestFontScale(2f) {
++        show()
++        val random = Random(4725)
++        val locales = listOf("es", "en", "ca", "gl", "eu").shuffled(random)
++        val counts = listOf(17, 24, 33, 127, 128).shuffled(random)
++        for ((index, locale) in locales.withIndex()) {
++            val size = counts[index]
++            rule.runOnIdle {
++                language.value = locale
++                current.value = batch(index + 1, size)
++            }
++            toggle.assertExists()
++            range.assertDoesNotExist()
++            scope.performScrollTo().assertIsDisplayed()
++            assertNodeTextReadable(scope, requireBoundedWidth = true, expectedFontScale = 2f)
++            val scopeText = scope.fetchSemanticsNode().config[SemanticsProperties.Text].single().text
++            assertTrue(scopeText.contains(size.toString()))
++            toggle.performScrollTo().performClick()
++            val announcement = assertRange(1, 8, size)
++            page("first").assertIsNotEnabled()
++            clickPage("last")
++            val firstOfLast = (size - 1) / 8 * 8 + 1
++            assertEquals(announcement, assertRange(firstOfLast, size, size))
++            page("last").assertIsNotEnabled()
++            page("next").assertIsNotEnabled()
++            rule.onNodeWithTag("signing-batch-document-${size - 1}").performScrollTo().assertIsDisplayed()
++            rule.onNodeWithTag("signing-batch-document-0").assertDoesNotExist()
++            scope.assertTextEquals(scopeText)
++            clickPage("previous")
++            assertRange(firstOfLast - 8, firstOfLast - 1, size)
++            clickPage("next")
++            assertRange(firstOfLast, size, size)
++            toggle.performScrollTo().performClick()
++            range.assertDoesNotExist()
++            toggle.performScrollTo().performClick()
++            assertRange(firstOfLast, size, size)
++            clickPage("first")
++            assertRange(1, 8, size)
++            page("previous").assertIsNotEnabled()
++            rule.onNodeWithText("private-reference", substring = true).assertDoesNotExist()
++            cancel.assertIsDisplayed().assertIsEnabled()
++            rule.runOnIdle { assertTrue(events.isEmpty()) }
++        }
++        rule.mainClock.advanceTimeBy(CONSENT_ARM_DELAY_MS + 200)
++        rule.onNodeWithTag("signing-confirmation-confirm").assertIsEnabled().performClick()
++        rule.runOnIdle { assertEquals(listOf("confirm:5"), events) }
++    }
++
++    @Test
++    fun noDuplicateEndControlsForOneOrTwoPagesAndNoScopeForSingleDocument() {
++        show()
++        for (size in listOf(1, 8, 9, 16)) {
++            rule.runOnIdle { current.value = batch(size, size) }
++            toggle.performScrollTo().performClick()
++            if (size == 1) scope.assertDoesNotExist() else scope.assertExists()
++            page("first").assertDoesNotExist()
++            page("last").assertDoesNotExist()
++            if (size > 8) {
++                clickPage("next")
++                assertRange(9, size, size)
++            } else {
++                range.assertDoesNotExist()
++            }
++        }
++        cancel.assertIsDisplayed().performClick()
++        rule.runOnIdle { assertEquals(listOf("cancel"), events) }
++    }
++
++    private fun show() {
++        rule.setContent {
++            val batch = current.value
++            CompositionLocalProvider(LocalResources provides resources(language.value)) {
++                JuntaFirmaTheme {
++                    SigningConfirmationDialog(
++                        batch, { events += "confirm:${batch.requestId.leastSignificantBits}" }, { events += "cancel" },
++                    )
++                }
++            }
++        }
++    }
++
++    private fun assertRange(first: Int, last: Int, size: Int): Int {
++        val label = resources(language.value).getString(R.string.astra10_signing_page_range, first, last, size)
++        range.assertTextEquals(label).assert(
++            SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite),
++        )
++        return range.fetchSemanticsNode().id
++    }
++
++    private fun page(action: String) = rule.onNodeWithTag("signing-batch-page-$action")
++
++    private fun clickPage(action: String) {
++        page(action).performScrollTo().assertIsDisplayed().assertHeightIsAtLeast(48.dp).assertIsEnabled().performClick()
++    }
++
++    private fun resources(language: String) = RuntimeEnvironment.getApplication().let { app ->
++        app.createConfigurationContext(
++            Configuration(app.resources.configuration).apply { setLocale(Locale.forLanguageTag(language)) },
++        ).resources
++    }
++
++    private fun batch(id: Int, count: Int) = SigningUiState.AwaitingConfirmation(
++        UUID(47, id.toLong()), "portal.example.invalid", "Fixture", CompatibilityStatus.VERIFIED_E2E,
++        "Firma por lotes", "CAdES", "SHA256withRSA", "Fixture", false,
++        batchDocumentReview = BatchSigningDocumentReview((1..count).map {
++            NormalizedBatchSigningDocument("doc-$it", "private-reference", BatchSigningFormat.CADES)
++        }),
++    )
++}

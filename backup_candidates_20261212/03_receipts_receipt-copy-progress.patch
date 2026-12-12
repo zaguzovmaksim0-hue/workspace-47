@@ -1,0 +1,425 @@
+diff --git a/app/src/main/java/dev/junta/firmamobile/browser/download/DocumentDownloadActivity.kt b/app/src/main/java/dev/junta/firmamobile/browser/download/DocumentDownloadActivity.kt
+index 8fc2bc71f26e217edf2507fa93216f60894408a7..daef3c666396a0b2e4ca821cefbbf584f5422b56 100644
+--- a/app/src/main/java/dev/junta/firmamobile/browser/download/DocumentDownloadActivity.kt
++++ b/app/src/main/java/dev/junta/firmamobile/browser/download/DocumentDownloadActivity.kt
+@@ -55,7 +55,10 @@ class DocumentDownloadActivity : ComponentActivity() {
+                 dev.junta.firmamobile.ui.FilterObscuredTouches()
+                 DocumentDownloadScreen(
+                     model.plan,
+-                    DownloadPresentation(model.state, model.received, model.problem, model.fileName, model.saved),
++                    DownloadPresentation(
++                        model.state, model.received, model.problem, model.fileName, model.saved,
++                        copyPercent = model.copyPercent,
++                    ),
+                     onStart = model::start,
+                     onSave = {
+                         if (model.beginPicker()) try {
+@@ -117,6 +120,8 @@ internal class DocumentDownloadModel private constructor(
+         else -> DocumentDownloadState.OFFER
+     })
+         private set
++    var copyPercent by mutableStateOf<Int?>(null)
++        private set
+     var received by mutableStateOf(plan?.inline?.bytes ?: 0L)
+         private set
+     var problem by mutableStateOf<DocumentDownloadProblem?>(null)
+@@ -202,9 +207,15 @@ internal class DocumentDownloadModel private constructor(
+         val source = staged
+         if (source == null || state != DocumentDownloadState.PICKING) return
+         if (!SavedDownloadActions.isDocumentUri(uri)) { state = DocumentDownloadState.SAVE_FAILED; return }
++        copyPercent = null
+         state = DocumentDownloadState.COPYING
+-        job = viewModelScope.launch {
+-            val exportingJob = coroutineContext[Job]!!
++        val copying = viewModelScope.launch(start = CoroutineStart.LAZY) {
++            val exportingJob = checkNotNull(coroutineContext[Job])
++            val meter = viewModelScope.receiptCopyReporter(
++                source.bytes,
++                current = { isCurrentReceiptCopy(state, job, exportingJob) },
++                publish = { copyPercent = it },
++            )
+             var committed = false
+             var wasEmptyBeforeWrite = false
+             var recoverableFailure = false
+@@ -216,7 +227,7 @@ internal class DocumentDownloadModel private constructor(
+                             ?: throw java.io.IOException("Destination unavailable")
+                         destination.use { output ->
+                             BoundedDocumentCopy.copy(input, output, DocumentDownloadPlan.MAX_BYTES, source.bytes,
+-                                active = { exportingJob.isActive })
++                                active = { exportingJob.isActive }, progress = meter::report)
+                         }
+                     }
+                     check(receipt.bytes == source.bytes && receipt.sha256 == source.sha256)
+@@ -240,6 +251,8 @@ internal class DocumentDownloadModel private constructor(
+                 }
+             }
+         }
++        job = copying
++        copying.start()
+     }
+     private suspend fun finishSave(finished: SavedDownloadActions) {
+         // Detach once before crossing dispatchers; close and cancellation cannot own the same file.
+diff --git a/app/src/main/java/dev/junta/firmamobile/browser/download/DocumentDownloadScreen.kt b/app/src/main/java/dev/junta/firmamobile/browser/download/DocumentDownloadScreen.kt
+index a5e9e732b992a8de137df347d16349d45ab1bc5c..2e636d017edc3c2fdb812cc5d4477a1f2d570e18 100644
+--- a/app/src/main/java/dev/junta/firmamobile/browser/download/DocumentDownloadScreen.kt
++++ b/app/src/main/java/dev/junta/firmamobile/browser/download/DocumentDownloadScreen.kt
+@@ -101,6 +101,7 @@ internal object DownloadPresentationUi {
+             modifier = Modifier.semantics { heading() },
+         )
+         DownloadStatus(state, plan?.replaysForm == true, presentation.problem)
++        if (state == DocumentDownloadState.COPYING) ReceiptCopyIndicator(presentation.copyPercent)
+         if (plan != null) {
+             Text(presentation.fileName ?: plan.fileName, style = MaterialTheme.typography.titleMedium,
+                 modifier = Modifier.testTag("download-file-name"))
+@@ -115,7 +116,7 @@ internal object DownloadPresentationUi {
+         if (state == DocumentDownloadState.OFFER && plan?.clientIdentity != null) {
+             Text(stringResource(R.string.document_download_certificate))
+         }
+-        if (state in setOf(DocumentDownloadState.FETCHING, DocumentDownloadState.COPYING)) {
++        if (state == DocumentDownloadState.FETCHING) {
+             CircularProgressIndicator(Modifier.testTag("download-progress"))
+         }
+         downloadSizeLabel(state, presentation.received)?.let { label ->
+diff --git a/app/src/main/java/dev/junta/firmamobile/browser/download/DownloadPresentation.kt b/app/src/main/java/dev/junta/firmamobile/browser/download/DownloadPresentation.kt
+index a14f57b4b63cd3cfef6bb706e6018767e6812816..80656cf2a35f27b1b092dfab336184b5eaf412dc 100644
+--- a/app/src/main/java/dev/junta/firmamobile/browser/download/DownloadPresentation.kt
++++ b/app/src/main/java/dev/junta/firmamobile/browser/download/DownloadPresentation.kt
+@@ -6,6 +6,10 @@ internal class DownloadPresentation(
+     val problem: DocumentDownloadProblem? = null,
+     val fileName: String? = null,
+     saved: SavedDownloadActions? = null,
++    copyPercent: Int? = null,
+ ) {
++    val copyPercent = copyPercent?.takeIf {
++        state == DocumentDownloadState.COPYING && it in 0..ReceiptCopyReporter.FULL_PERCENT
++    }
+     val saved = saved.takeIf { state == DocumentDownloadState.SAVED }
+ }
+diff --git a/app/src/main/java/dev/junta/firmamobile/browser/download/ReceiptCopyIndicator.kt b/app/src/main/java/dev/junta/firmamobile/browser/download/ReceiptCopyIndicator.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..da59c8ef2c4979f964583bf90f84e178efbadd4d
+--- /dev/null
++++ b/app/src/main/java/dev/junta/firmamobile/browser/download/ReceiptCopyIndicator.kt
+@@ -0,0 +1,31 @@
++package dev.junta.firmamobile.browser.download
++
++import androidx.compose.foundation.layout.fillMaxWidth
++import androidx.compose.material3.CircularProgressIndicator
++import androidx.compose.material3.LinearProgressIndicator
++import androidx.compose.material3.Text
++import androidx.compose.runtime.Composable
++import androidx.compose.ui.Modifier
++import androidx.compose.ui.platform.testTag
++import androidx.compose.ui.res.stringResource
++import dev.junta.firmamobile.R
++
++@Composable
++internal fun ReceiptCopyIndicator(percent: Int?) {
++    val indicator = Modifier.testTag("download-progress")
++    val label = Modifier.testTag("download-copy-progress-label")
++    when (percent) {
++        null -> CircularProgressIndicator(indicator)
++        ReceiptCopyReporter.FULL_PERCENT -> {
++            CircularProgressIndicator(indicator)
++            Text(stringResource(R.string.receipt_copy_finishing), modifier = label)
++        }
++        else -> {
++            LinearProgressIndicator(
++                progress = { percent.toFloat() / ReceiptCopyReporter.FULL_PERCENT },
++                modifier = indicator.fillMaxWidth(),
++            )
++            Text(stringResource(R.string.receipt_copy_percent, percent), modifier = label)
++        }
++    }
++}
+diff --git a/app/src/main/java/dev/junta/firmamobile/browser/download/ReceiptCopyReporter.kt b/app/src/main/java/dev/junta/firmamobile/browser/download/ReceiptCopyReporter.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..30ed8f55a44e48e5d5585cf86cfb4608fbc4dd22
+--- /dev/null
++++ b/app/src/main/java/dev/junta/firmamobile/browser/download/ReceiptCopyReporter.kt
+@@ -0,0 +1,45 @@
++package dev.junta.firmamobile.browser.download
++
++import kotlinx.coroutines.CoroutineScope
++import kotlinx.coroutines.Job
++import kotlinx.coroutines.launch
++
++/** Only count successful writes from this run. The last byte is not a committed SAF document. */
++internal class ReceiptCopyReporter(
++    private val total: Long,
++    private val nowNanos: () -> Long = System::nanoTime,
++    private val publish: (Int) -> Unit,
++) {
++    private var seen = 0L
++    private var lastPercent = -1
++    private var lastPublished = 0L
++
++    fun report(written: Long) {
++        if (total !in 1..DocumentDownloadPlan.MAX_BYTES || written <= seen || written > total) return
++        seen = written
++        // Integer division also keeps MAX_BYTES - 1 below 100%, unlike a rounded float ratio.
++        val percent = (written * FULL_PERCENT / total).toInt()
++        val now = nowNanos()
++        val due = lastPercent < 0 || written == total || now - lastPublished >= UPDATE_NANOS
++        if (due && percent > lastPercent) {
++            lastPublished = now
++            lastPercent = percent
++            publish(percent)
++        }
++    }
++
++    companion object {
++        const val FULL_PERCENT = 100
++        private const val UPDATE_NANOS = 100_000_000L
++    }
++}
++
++internal fun isCurrentReceiptCopy(state: DocumentDownloadState, current: Job?, candidate: Job): Boolean =
++    state == DocumentDownloadState.COPYING && current === candidate && candidate.isActive
++
++/** The owner can change while an IO callback waits in the main queue. Check it after dispatch. */
++internal fun CoroutineScope.receiptCopyReporter(
++    total: Long, current: () -> Boolean, publish: (Int) -> Unit,
++): ReceiptCopyReporter = ReceiptCopyReporter(total) { percent ->
++    launch { if (current()) publish(percent) }
++}
+diff --git a/app/src/main/res/values-ca/receipt_copy_progress_strings.xml b/app/src/main/res/values-ca/receipt_copy_progress_strings.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..af9afb96747cd3179526c4f8503a12965dd0baea
+--- /dev/null
++++ b/app/src/main/res/values-ca/receipt_copy_progress_strings.xml
+@@ -0,0 +1,5 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="receipt_copy_percent">Copiant: %1$d %%</string>
++    <string name="receipt_copy_finishing">S’està acabant de desar…</string>
++</resources>
+diff --git a/app/src/main/res/values-en/receipt_copy_progress_strings.xml b/app/src/main/res/values-en/receipt_copy_progress_strings.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..24179722ef953512561959292dc3c96facfaac5a
+--- /dev/null
++++ b/app/src/main/res/values-en/receipt_copy_progress_strings.xml
+@@ -0,0 +1,5 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="receipt_copy_percent">Copying: %1$d%%</string>
++    <string name="receipt_copy_finishing">Finishing the save…</string>
++</resources>
+diff --git a/app/src/main/res/values-eu/receipt_copy_progress_strings.xml b/app/src/main/res/values-eu/receipt_copy_progress_strings.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..0c1a7dca518d0983c7c984e1533c761cd859bfda
+--- /dev/null
++++ b/app/src/main/res/values-eu/receipt_copy_progress_strings.xml
+@@ -0,0 +1,5 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="receipt_copy_percent">Kopiatzen: %% %1$d</string>
++    <string name="receipt_copy_finishing">Gordetzen amaitzen…</string>
++</resources>
+diff --git a/app/src/main/res/values-gl/receipt_copy_progress_strings.xml b/app/src/main/res/values-gl/receipt_copy_progress_strings.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..1f853ca96667b51eb044d9772bc6dbb2a2c2a279
+--- /dev/null
++++ b/app/src/main/res/values-gl/receipt_copy_progress_strings.xml
+@@ -0,0 +1,5 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="receipt_copy_percent">Copiando: %1$d %%</string>
++    <string name="receipt_copy_finishing">Rematando de gardar…</string>
++</resources>
+diff --git a/app/src/main/res/values/receipt_copy_progress_strings.xml b/app/src/main/res/values/receipt_copy_progress_strings.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..1c74e17cea64be3975d42ce85b0314478cb5493f
+--- /dev/null
++++ b/app/src/main/res/values/receipt_copy_progress_strings.xml
+@@ -0,0 +1,5 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="receipt_copy_percent">Copiando: %1$d %%</string>
++    <string name="receipt_copy_finishing">Finalizando el guardado…</string>
++</resources>
+diff --git a/app/src/test/java/dev/junta/firmamobile/browser/download/DocumentDownloadSaveTest.kt b/app/src/test/java/dev/junta/firmamobile/browser/download/DocumentDownloadSaveTest.kt
+index c3b52f9f53e395f607ddb28f77c814557e8f4609..87ec7a2d64f249e2ee424fd164a55fe7393b0ea8 100644
+--- a/app/src/test/java/dev/junta/firmamobile/browser/download/DocumentDownloadSaveTest.kt
++++ b/app/src/test/java/dev/junta/firmamobile/browser/download/DocumentDownloadSaveTest.kt
+@@ -107,6 +107,23 @@ class DocumentDownloadSaveTest {
+         assertEquals("existing user file", f.target.readText())
+     }
+ 
++    @Test fun lastByteDoesNotExposeASavedDocumentUntilTheProviderReturns() = fixture { f ->
++        f.provider.holdMetadata = true
++        f.model.start(); f.waitState(DocumentDownloadState.READY)
++        assertTrue(f.model.beginPicker())
++        f.model.save(f.uri, f.context.contentResolver)
++        try {
++            assertTrue(f.provider.metadataStarted.await(5, java.util.concurrent.TimeUnit.SECONDS))
++            assertEquals(100, f.model.copyPercent)
++            assertEquals(DocumentDownloadState.COPYING, f.model.state)
++            assertNull(f.model.saved)
++            assertFalse(f.model.beginPicker())
++        } finally { f.provider.allowMetadata.countDown() }
++        f.waitState(DocumentDownloadState.SAVED)
++        assertEquals(1, f.fetches)
++        assertArrayEquals(f.bytes, f.target.readBytes())
++    }
++
+     @Test fun expiredOfferNeverDownloadsAndCancellationDeletesStagedBytes() = fixture { f ->
+         val expired = DocumentDownloadModel(null, f.directory) { _, _, _ -> error("No expired download") }
+         expired.start(); assertEquals(DocumentDownloadState.EXPIRED, expired.state)
+@@ -163,7 +180,14 @@ class DocumentDownloadSaveTest {
+         val cleanupStarted = java.util.concurrent.CountDownLatch(1)
+         val allowCleanup = java.util.concurrent.CountDownLatch(1)
+         override fun onCreate() = true
+-        override fun getType(uri: Uri) = "application/pdf"
++        var holdMetadata = false
++        val metadataStarted = java.util.concurrent.CountDownLatch(1)
++        val allowMetadata = java.util.concurrent.CountDownLatch(1)
++        override fun getType(uri: Uri): String {
++            metadataStarted.countDown()
++            if (holdMetadata) check(allowMetadata.await(5, java.util.concurrent.TimeUnit.SECONDS))
++            return "application/pdf"
++        }
+         override fun query(
+             uri: Uri,
+             projection: Array<out String>?,
+diff --git a/app/src/test/java/dev/junta/firmamobile/browser/download/ReceiptCopyProgressTest.kt b/app/src/test/java/dev/junta/firmamobile/browser/download/ReceiptCopyProgressTest.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..c28c74a75fafb987cfdb5d9bb4084996d2b2fdab
+--- /dev/null
++++ b/app/src/test/java/dev/junta/firmamobile/browser/download/ReceiptCopyProgressTest.kt
+@@ -0,0 +1,135 @@
++package dev.junta.firmamobile.browser.download
++
++import androidx.compose.material3.MaterialTheme
++import androidx.compose.runtime.mutableStateOf
++import androidx.compose.ui.semantics.ProgressBarRangeInfo
++import androidx.compose.ui.semantics.SemanticsProperties
++import androidx.compose.ui.test.SemanticsMatcher
++import androidx.compose.ui.test.assert
++import androidx.compose.ui.test.assertTextEquals
++import androidx.compose.ui.test.onNodeWithTag
++import androidx.compose.ui.test.performScrollTo
++import dev.junta.firmamobile.R
++import dev.junta.firmamobile.testing.createComposeRule
++import kotlin.random.Random
++import kotlinx.coroutines.Job
++import kotlinx.coroutines.test.runTest
++import org.junit.Assert.*
++import org.junit.Rule
++import org.junit.Test
++import org.junit.runner.RunWith
++import org.robolectric.RobolectricTestRunner
++import org.robolectric.RuntimeEnvironment
++import org.robolectric.annotation.Config
++import org.robolectric.annotation.ConscryptMode
++import org.robolectric.annotation.GraphicsMode
++import org.robolectric.annotation.SQLiteMode
++
++class ReceiptCopyProgressTest {
++    @Test fun monotonicBoundedProgressNeverRoundsUpOrSpillsAcrossJobsSeed33579() {
++        val random = Random(33579)
++        repeat(1024) {
++            val size = random.nextLong(2, DocumentDownloadPlan.MAX_BYTES + 1)
++            val published = mutableListOf<Int>()
++            var nanos = random.nextLong()
++            val meter = ReceiptCopyReporter(size, { nanos }) { published.add(it) }
++            var highWater = 0L
++            repeat(96) {
++                nanos += random.nextLong(200_000_000L)
++                val written = when (random.nextInt(6)) {
++                    0 -> Long.MAX_VALUE
++                    1 -> Long.MIN_VALUE
++                    else -> random.nextLong(size)
++                }
++                if (written in 1 until size) highWater = maxOf(highWater, written)
++                meter.report(written)
++                published.lastOrNull()?.let { percent ->
++                    assertTrue(percent in 0..99)
++                    assertTrue(percent * size <= highWater * 100)
++                }
++            }
++            meter.report(size)
++            meter.report(size)
++            meter.report(1L)
++            assertEquals(100, published.last())
++            assertTrue(published.zipWithNext().all { (a, b) -> a < b })
++            assertTrue(published.size <= 101)
++        }
++        val job = Job()
++        val other = Job()
++        for (state in DocumentDownloadState.entries) {
++            assertEquals(state == DocumentDownloadState.COPYING, isCurrentReceiptCopy(state, job, job))
++            assertFalse(isCurrentReceiptCopy(state, job, other))
++            assertFalse(isCurrentReceiptCopy(state, null, job))
++        }
++        job.cancel(); other.cancel()
++        assertFalse(isCurrentReceiptCopy(DocumentDownloadState.COPYING, job, job))
++    }
++
++    @Test fun delayedProgressBelongsOnlyToTheOwningCopy() = runTest {
++        val published = mutableListOf<Int>()
++        var current = true
++        val callbacks = receiptCopyReporter(20L, { current }) { published.add(it) }
++        callbacks.report(3L)
++        current = false
++        testScheduler.runCurrent()
++        assertTrue(published.isEmpty())
++        current = true
++        callbacks.report(20L)
++        testScheduler.runCurrent()
++        assertEquals(listOf(100), published)
++    }
++
++    @Test fun aFastCopyCoalescesUpdatesButClosingTheStreamIsAlwaysPending() {
++        val published = mutableListOf<Int>()
++        val meter = ReceiptCopyReporter(1000, { 0L }) { published.add(it) }
++        for (bytes in 1L..1000L) meter.report(bytes)
++        assertEquals(listOf(0, 100), published)
++        for (total in listOf(-1L, 0L, Long.MAX_VALUE, DocumentDownloadPlan.MAX_BYTES + 1)) {
++            val invalid = ReceiptCopyReporter(total, { 0L }) { fail("Invalid total") }
++            invalid.report(1L); invalid.report(total)
++        }
++        val maximum = DocumentDownloadPlan.MAX_BYTES
++        val nearEnd = ReceiptCopyReporter(maximum, { 0L }) { assertEquals(99, it) }
++        nearEnd.report(maximum - 1)
++    }
++}
++
++@RunWith(RobolectricTestRunner::class)
++@ConscryptMode(ConscryptMode.Mode.OFF)
++@GraphicsMode(GraphicsMode.Mode.LEGACY)
++@SQLiteMode(SQLiteMode.Mode.LEGACY)
++@Config(qualifiers = "es-rES-w320dp-h480dp")
++class ReceiptCopyLayoutTest {
++    @get:Rule val rule = createComposeRule()
++
++    @Test fun byteCountsNeverAnnounceSaveOrOfferReplayWhileProviderFinishes() {
++        val context = RuntimeEnvironment.getApplication()
++        val screen = mutableStateOf(DownloadPresentation(DocumentDownloadState.COPYING, 4096, copyPercent = 52))
++        rule.setContent {
++            MaterialTheme {
++                DocumentDownloadScreen(null, screen.value, onStart = { error("No replay") },
++                    onSave = { error("No concurrent save") }, onClose = {})
++            }
++        }
++        val indicator = rule.onNodeWithTag("download-progress")
++        val label = rule.onNodeWithTag("download-copy-progress-label")
++        val quiet = SemanticsMatcher.keyNotDefined(SemanticsProperties.LiveRegion)
++        indicator.performScrollTo().assert(SemanticsMatcher.expectValue(
++            SemanticsProperties.ProgressBarRangeInfo, ProgressBarRangeInfo(0.52f, 0f..1f),
++        ))
++        label.assert(quiet).assertTextEquals(context.getString(R.string.receipt_copy_percent, 52))
++        rule.runOnIdle { screen.value = DownloadPresentation(DocumentDownloadState.COPYING, 4096, copyPercent = 100) }
++        indicator.assert(SemanticsMatcher.expectValue(SemanticsProperties.ProgressBarRangeInfo,
++            ProgressBarRangeInfo.Indeterminate))
++        label.assert(quiet).assertTextEquals(context.getString(R.string.receipt_copy_finishing))
++        rule.onNodeWithTag("download-status").assertTextEquals(context.getString(R.string.document_download_copying))
++        for (tag in listOf("download-start", "download-save", "download-open", "download-share")) {
++            rule.onNodeWithTag(tag).assertDoesNotExist()
++        }
++        rule.runOnIdle { screen.value = DownloadPresentation(DocumentDownloadState.SAVE_FAILED, 4096, copyPercent = 100) }
++        indicator.assertDoesNotExist()
++        label.assertDoesNotExist()
++        rule.onNodeWithTag("download-save").assertExists()
++    }
++}

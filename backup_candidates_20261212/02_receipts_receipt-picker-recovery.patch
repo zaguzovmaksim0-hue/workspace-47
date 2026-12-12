@@ -1,0 +1,367 @@
+diff --git a/app/src/main/java/dev/junta/firmamobile/browser/download/DocumentDownloadActivity.kt b/app/src/main/java/dev/junta/firmamobile/browser/download/DocumentDownloadActivity.kt
+index 8fc2bc71f26e217edf2507fa93216f60894408a7..63e5b782ce66ec8cfd9801a87f4c9afcf7970860 100644
+--- a/app/src/main/java/dev/junta/firmamobile/browser/download/DocumentDownloadActivity.kt
++++ b/app/src/main/java/dev/junta/firmamobile/browser/download/DocumentDownloadActivity.kt
+@@ -32,10 +32,7 @@ import kotlinx.coroutines.withContext
+ class DocumentDownloadActivity : ComponentActivity() {
+     private lateinit var model: DocumentDownloadModel
+     private val destination = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+-        val uri = result.data?.data
+-        if (result.resultCode == RESULT_OK && uri?.scheme == "content") {
+-            model.save(uri, contentResolver)
+-        } else model.pickerCancelled()
++        model.pickerResult(result.resultCode, result.data?.data, contentResolver)
+     }
+     override fun onCreate(savedInstanceState: Bundle?) {
+         super.onCreate(savedInstanceState)
+@@ -55,7 +52,10 @@ class DocumentDownloadActivity : ComponentActivity() {
+                 dev.junta.firmamobile.ui.FilterObscuredTouches()
+                 DocumentDownloadScreen(
+                     model.plan,
+-                    DownloadPresentation(model.state, model.received, model.problem, model.fileName, model.saved),
++                    DownloadPresentation(
++                        model.state, model.received, model.problem, model.fileName, model.saved,
++                        pickerIssue = model.pickerIssue,
++                    ),
+                     onStart = model::start,
+                     onSave = {
+                         if (model.beginPicker()) try {
+@@ -64,7 +64,7 @@ class DocumentDownloadActivity : ComponentActivity() {
+                                 type = DownloadMimePolicy.safe(model.plan?.mimeType)
+                                 putExtra(Intent.EXTRA_TITLE, model.fileName ?: "documento.bin")
+                             })
+-                        } catch (_: Exception) { model.pickerCancelled() }
++                        } catch (_: Exception) { model.pickerDismissed(ReceiptPickerIssue.UNAVAILABLE) }
+                     },
+                     onClose = { model.cancel(); finish() },
+                 )
+@@ -123,6 +123,8 @@ internal class DocumentDownloadModel private constructor(
+         private set
+     var fileName by mutableStateOf(plan?.fileName)
+         private set
++    var pickerIssue by mutableStateOf<ReceiptPickerIssue?>(null)
++        private set
+     var saved by mutableStateOf<SavedDownloadActions?>(null)
+         private set
+     private var staged: StagedDocument? = plan?.inline
+@@ -194,14 +196,20 @@ internal class DocumentDownloadModel private constructor(
+     fun beginPicker(): Boolean {
+         val canPick = state in setOf(DocumentDownloadState.READY, DocumentDownloadState.SAVE_FAILED)
+         if (!canPick || staged == null) return false
++        pickerIssue = null
+         state = DocumentDownloadState.PICKING
+         return true
+     }
+-    fun pickerCancelled() { if (state == DocumentDownloadState.PICKING) state = DocumentDownloadState.READY }
++    fun pickerDismissed(issue: ReceiptPickerIssue? = null) {
++        if (state == DocumentDownloadState.PICKING) {
++            pickerIssue = issue
++            state = if (issue == null) DocumentDownloadState.READY else DocumentDownloadState.SAVE_FAILED
++        }
++    }
+     fun save(uri: Uri, resolver: ContentResolver) {
+         val source = staged
+         if (source == null || state != DocumentDownloadState.PICKING) return
+-        if (!SavedDownloadActions.isDocumentUri(uri)) { state = DocumentDownloadState.SAVE_FAILED; return }
++        if (!SavedDownloadActions.isDocumentUri(uri)) return pickerDismissed(ReceiptPickerIssue.INVALID_RESULT)
+         state = DocumentDownloadState.COPYING
+         job = viewModelScope.launch {
+             val exportingJob = coroutineContext[Job]!!
+diff --git a/app/src/main/java/dev/junta/firmamobile/browser/download/DocumentDownloadScreen.kt b/app/src/main/java/dev/junta/firmamobile/browser/download/DocumentDownloadScreen.kt
+index a5e9e732b992a8de137df347d16349d45ab1bc5c..2999ffd07342375b3f8079058257ded8a3c62dd1 100644
+--- a/app/src/main/java/dev/junta/firmamobile/browser/download/DocumentDownloadScreen.kt
++++ b/app/src/main/java/dev/junta/firmamobile/browser/download/DocumentDownloadScreen.kt
+@@ -100,7 +100,7 @@ internal object DownloadPresentationUi {
+             style = MaterialTheme.typography.headlineSmall,
+             modifier = Modifier.semantics { heading() },
+         )
+-        DownloadStatus(state, plan?.replaysForm == true, presentation.problem)
++        DownloadStatus(presentation, plan?.replaysForm == true)
+         if (plan != null) {
+             Text(presentation.fileName ?: plan.fileName, style = MaterialTheme.typography.titleMedium,
+                 modifier = Modifier.testTag("download-file-name"))
+@@ -237,10 +237,14 @@ internal fun downloadCloseLabel(state: DocumentDownloadState): Int? = when (stat
+ }
+ 
+ @Composable
+-private fun DownloadStatus(state: DocumentDownloadState, replaysForm: Boolean, problem: DocumentDownloadProblem?) {
+-    Text(stringResource(statusMessage(state, replaysForm, problem)),
++private fun DownloadStatus(presentation: DownloadPresentation, replaysForm: Boolean) {
++    val state = presentation.state
++    val issue = presentation.pickerIssue
++    val status = issue?.message ?: statusMessage(state, replaysForm, presentation.problem)
++    val recovery = if (issue != null) R.string.receipt_picker_retry else recoveryHint(state, presentation.problem)
++    Text(stringResource(status),
+         modifier = Modifier.testTag("download-status").semantics { liveRegion = LiveRegionMode.Polite })
+-    recoveryHint(state, problem)?.let { hint ->
++    recovery?.let { hint ->
+         Text(stringResource(hint), modifier = Modifier.testTag("download-recovery-hint"))
+     }
+     if (state == DocumentDownloadState.FAILED || state == DocumentDownloadState.EXPIRED) {
+diff --git a/app/src/main/java/dev/junta/firmamobile/browser/download/DownloadPresentation.kt b/app/src/main/java/dev/junta/firmamobile/browser/download/DownloadPresentation.kt
+index a14f57b4b63cd3cfef6bb706e6018767e6812816..258680f5bdc1a408a4d8627b01b1f996e4d9a1b2 100644
+--- a/app/src/main/java/dev/junta/firmamobile/browser/download/DownloadPresentation.kt
++++ b/app/src/main/java/dev/junta/firmamobile/browser/download/DownloadPresentation.kt
+@@ -6,6 +6,8 @@ internal class DownloadPresentation(
+     val problem: DocumentDownloadProblem? = null,
+     val fileName: String? = null,
+     saved: SavedDownloadActions? = null,
++    pickerIssue: ReceiptPickerIssue? = null,
+ ) {
++    val pickerIssue = pickerIssue.takeIf { state == DocumentDownloadState.SAVE_FAILED }
+     val saved = saved.takeIf { state == DocumentDownloadState.SAVED }
+ }
+diff --git a/app/src/main/java/dev/junta/firmamobile/browser/download/ReceiptPickerIssue.kt b/app/src/main/java/dev/junta/firmamobile/browser/download/ReceiptPickerIssue.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..3d6541a07aa46150e9bcf9f6286b5119f7871b6f
+--- /dev/null
++++ b/app/src/main/java/dev/junta/firmamobile/browser/download/ReceiptPickerIssue.kt
+@@ -0,0 +1,20 @@
++package dev.junta.firmamobile.browser.download
++
++import android.content.ContentResolver
++import android.net.Uri
++import androidx.annotation.StringRes
++import dev.junta.firmamobile.R
++
++internal enum class ReceiptPickerIssue(@StringRes val message: Int) {
++    UNAVAILABLE(R.string.receipt_picker_unavailable),
++    INVALID_RESULT(R.string.receipt_picker_invalid),
++}
++
++/** A cancelled selection is not a provider failure, even when it returns stale data. */
++internal fun DocumentDownloadModel.pickerResult(resultCode: Int, uri: Uri?, resolver: ContentResolver) {
++    when {
++        resultCode == android.app.Activity.RESULT_CANCELED -> pickerDismissed()
++        resultCode == android.app.Activity.RESULT_OK && uri != null -> save(uri, resolver)
++        else -> pickerDismissed(ReceiptPickerIssue.INVALID_RESULT)
++    }
++}
+diff --git a/app/src/main/res/values-ca/receipt_picker_strings.xml b/app/src/main/res/values-ca/receipt_picker_strings.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..ea3ce7a52ccce17b8b8da2ddec954da87daa8a3a
+--- /dev/null
++++ b/app/src/main/res/values-ca/receipt_picker_strings.xml
+@@ -0,0 +1,6 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="receipt_picker_unavailable">No s’ha pogut obrir el selector de fitxers d’Android.</string>
++    <string name="receipt_picker_invalid">El selector no ha retornat cap ubicació vàlida.</string>
++    <string name="receipt_picker_retry">La còpia encara és aquí. Toca «Anomena i desa…» per triar una altra ubicació sense tornar a descarregar el document.</string>
++</resources>
+diff --git a/app/src/main/res/values-en/receipt_picker_strings.xml b/app/src/main/res/values-en/receipt_picker_strings.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..dd29ed9ce03dd5f9fdb793fb7e4a2070d8248e4a
+--- /dev/null
++++ b/app/src/main/res/values-en/receipt_picker_strings.xml
+@@ -0,0 +1,6 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="receipt_picker_unavailable">The Android file picker could not open.</string>
++    <string name="receipt_picker_invalid">The file picker did not return a valid location.</string>
++    <string name="receipt_picker_retry">Your copy is still here. Use “Save as…” to choose a location without another download.</string>
++</resources>
+diff --git a/app/src/main/res/values-eu/receipt_picker_strings.xml b/app/src/main/res/values-eu/receipt_picker_strings.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..2d230cabc0697d2155f59740ce0e8d99fd567081
+--- /dev/null
++++ b/app/src/main/res/values-eu/receipt_picker_strings.xml
+@@ -0,0 +1,6 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="receipt_picker_unavailable">Ezin izan da Androiden fitxategi-hautatzailea ireki.</string>
++    <string name="receipt_picker_invalid">Hautatzaileak ez du baliozko kokalekurik itzuli.</string>
++    <string name="receipt_picker_retry">Kopia hemen dago oraindik. Sakatu «Gorde honela…» berriro non gorde aukeratzeko, berriz deskargatu gabe.</string>
++</resources>
+diff --git a/app/src/main/res/values-gl/receipt_picker_strings.xml b/app/src/main/res/values-gl/receipt_picker_strings.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..a3e8b7f7dd8703e0a605a36808a808c57a994c81
+--- /dev/null
++++ b/app/src/main/res/values-gl/receipt_picker_strings.xml
+@@ -0,0 +1,6 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="receipt_picker_unavailable">Non se puido abrir o selector de ficheiros de Android.</string>
++    <string name="receipt_picker_invalid">O selector non devolveu unha localización válida.</string>
++    <string name="receipt_picker_retry">A copia segue aquí. Preme «Gardar como…» para volver escoller onde gardala sen descargala de novo.</string>
++</resources>
+diff --git a/app/src/main/res/values/receipt_picker_strings.xml b/app/src/main/res/values/receipt_picker_strings.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..ed78b9b7ab1b9a76c74ba2e92a90b16235fd1efc
+--- /dev/null
++++ b/app/src/main/res/values/receipt_picker_strings.xml
+@@ -0,0 +1,6 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="receipt_picker_unavailable">No se pudo abrir el selector de archivos de Android.</string>
++    <string name="receipt_picker_invalid">El selector no devolvió una ubicación válida.</string>
++    <string name="receipt_picker_retry">La copia sigue aquí. Pulsa «Guardar como…» para volver a elegir dónde guardarla sin descargarla de nuevo.</string>
++</resources>
+diff --git a/app/src/test/java/dev/junta/firmamobile/browser/download/DocumentDownloadSaveTest.kt b/app/src/test/java/dev/junta/firmamobile/browser/download/DocumentDownloadSaveTest.kt
+index c3b52f9f53e395f607ddb28f77c814557e8f4609..49f6198df31d17064562f02687daf5e4198471d0 100644
+--- a/app/src/test/java/dev/junta/firmamobile/browser/download/DocumentDownloadSaveTest.kt
++++ b/app/src/test/java/dev/junta/firmamobile/browser/download/DocumentDownloadSaveTest.kt
+@@ -1,5 +1,6 @@
+ package dev.junta.firmamobile.browser.download
+ 
++import android.app.Activity
+ import android.content.ContentProvider
+ import android.content.ContentValues
+ import android.content.Context
+@@ -52,7 +53,7 @@ class DocumentDownloadSaveTest {
+     }
+     @Test fun pickerCancellationCanResumeSavingWithoutAnotherGet() = fixture { f ->
+         f.model.start(); f.waitState(DocumentDownloadState.READY)
+-        assertTrue(f.model.beginPicker()); f.model.pickerCancelled()
++        assertTrue(f.model.beginPicker()); f.model.pickerDismissed()
+         assertEquals(DocumentDownloadState.READY, f.model.state); assertTrue(f.source.exists())
+         assertTrue(f.model.beginPicker()); f.model.save(f.uri, f.context.contentResolver)
+         f.waitState(DocumentDownloadState.SAVED); assertEquals(1, f.fetches)
+@@ -83,6 +84,57 @@ class DocumentDownloadSaveTest {
+         assertArrayEquals(f.bytes, f.target.readBytes()); assertEquals(1, f.fetches)
+     }
+ 
++    @Test fun pickerFailuresAreNotSilentCancellationsAndCanRecoverWithoutRefetch() = fixture { f ->
++        val resolver = f.context.contentResolver
++        f.model.start(); f.waitState(DocumentDownloadState.READY)
++        assertTrue(f.model.beginPicker())
++        f.model.pickerDismissed(ReceiptPickerIssue.UNAVAILABLE)
++        assertEquals(DocumentDownloadState.SAVE_FAILED, f.model.state)
++        assertEquals(ReceiptPickerIssue.UNAVAILABLE, f.model.pickerIssue)
++        f.model.pickerResult(Activity.RESULT_OK, f.uri, resolver)
++        assertNull(f.provider.lastOpenMode)
++        assertTrue(f.model.beginPicker())
++        assertNull(f.model.pickerIssue)
++        f.model.pickerResult(Activity.RESULT_CANCELED, f.uri, resolver)
++        assertEquals(DocumentDownloadState.READY, f.model.state)
++        assertNull(f.model.pickerIssue)
++        f.model.pickerDismissed(ReceiptPickerIssue.UNAVAILABLE)
++        assertEquals(DocumentDownloadState.READY, f.model.state)
++        for ((code, uri) in listOf(
++            Activity.RESULT_OK to null,
++            Activity.RESULT_OK to Uri.parse("file:///local/file"),
++            Activity.RESULT_OK to Uri.parse("content:///document"),
++            Activity.RESULT_FIRST_USER to f.uri,
++        )) {
++            assertTrue(f.model.beginPicker())
++            f.model.pickerResult(code, uri, resolver)
++            assertEquals(DocumentDownloadState.SAVE_FAILED, f.model.state)
++            assertEquals(ReceiptPickerIssue.INVALID_RESULT, f.model.pickerIssue)
++            assertTrue(f.source.exists())
++            assertNull(f.provider.lastOpenMode)
++            assertNull(f.model.saved)
++            f.model.start()
++        }
++        assertTrue(f.model.beginPicker())
++        f.model.pickerResult(Activity.RESULT_OK, f.uri, resolver)
++        f.waitState(DocumentDownloadState.SAVED)
++        assertNull(f.model.pickerIssue)
++        assertArrayEquals(f.bytes, f.target.readBytes())
++        assertEquals(1, f.fetches)
++    }
++
++    @Test fun closingTheDownloadCannotBeUndoneByPickerCallbackOrError() = fixture { f ->
++        f.model.start(); f.waitState(DocumentDownloadState.READY)
++        assertTrue(f.model.beginPicker())
++        f.model.cancel()
++        f.model.pickerDismissed(ReceiptPickerIssue.UNAVAILABLE)
++        f.model.pickerResult(Activity.RESULT_OK, f.uri, f.context.contentResolver)
++        assertEquals(DocumentDownloadState.EXPIRED, f.model.state)
++        assertNull(f.model.pickerIssue)
++        assertNull(f.provider.lastOpenMode)
++        assertFalse(f.model.beginPicker())
++    }
++
+     @Test fun saveOpensDestinationWithTruncateModeWt() = fixture { f ->
+         f.model.start(); f.waitState(DocumentDownloadState.READY)
+         assertTrue(f.model.beginPicker()); f.model.save(f.uri, f.context.contentResolver)
+diff --git a/app/src/test/java/dev/junta/firmamobile/browser/download/ReceiptPickerRecoveryTest.kt b/app/src/test/java/dev/junta/firmamobile/browser/download/ReceiptPickerRecoveryTest.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..999088c51ac82879df222b61d3247896fd12f15c
+--- /dev/null
++++ b/app/src/test/java/dev/junta/firmamobile/browser/download/ReceiptPickerRecoveryTest.kt
+@@ -0,0 +1,71 @@
++package dev.junta.firmamobile.browser.download
++
++import androidx.compose.material3.MaterialTheme
++import androidx.compose.runtime.mutableStateOf
++import androidx.compose.ui.semantics.LiveRegionMode
++import androidx.compose.ui.semantics.SemanticsProperties
++import androidx.compose.ui.test.SemanticsMatcher
++import androidx.compose.ui.test.assert
++import androidx.compose.ui.test.assertTextEquals
++import androidx.compose.ui.test.onNodeWithTag
++import androidx.compose.ui.test.performClick
++import androidx.compose.ui.test.performScrollTo
++import dev.junta.firmamobile.R
++import dev.junta.firmamobile.testing.createComposeRule
++import kotlin.random.Random
++import org.junit.Assert.*
++import org.junit.Rule
++import org.junit.Test
++import org.junit.runner.RunWith
++import org.robolectric.RobolectricTestRunner
++import org.robolectric.RuntimeEnvironment
++import org.robolectric.annotation.Config
++import org.robolectric.annotation.ConscryptMode
++import org.robolectric.annotation.GraphicsMode
++import org.robolectric.annotation.SQLiteMode
++
++@RunWith(RobolectricTestRunner::class)
++@ConscryptMode(ConscryptMode.Mode.OFF)
++@GraphicsMode(GraphicsMode.Mode.LEGACY)
++@SQLiteMode(SQLiteMode.Mode.LEGACY)
++@Config(qualifiers = "es-rES-w320dp-h480dp")
++class ReceiptPickerRecoveryTest {
++    @get:Rule val rule = createComposeRule()
++
++    @Test fun stalePickerFeedbackIsIgnoredOutsideDestinationFailureSeed6618() {
++        val random = Random(6618)
++        repeat(1024) {
++            val state = DocumentDownloadState.entries.random(random)
++            val issue = ReceiptPickerIssue.entries.random(random)
++            val presentation = DownloadPresentation(state, random.nextLong(), pickerIssue = issue)
++            assertEquals(issue.takeIf { state == DocumentDownloadState.SAVE_FAILED }, presentation.pickerIssue)
++        }
++    }
++
++    @Test fun failureIsAnnouncedAndOnlyOffersTheLocalCopyAgain() {
++        val context = RuntimeEnvironment.getApplication()
++        val issue = mutableStateOf(ReceiptPickerIssue.UNAVAILABLE)
++        var retries = 0
++        rule.setContent {
++            MaterialTheme {
++                DocumentDownloadScreen(
++                    null, DownloadPresentation(DocumentDownloadState.SAVE_FAILED, 23L, pickerIssue = issue.value),
++                    onStart = { error("No resubmission") }, onSave = { retries++ }, onClose = {},
++                )
++            }
++        }
++        for ((problem, message) in mapOf(
++            ReceiptPickerIssue.UNAVAILABLE to R.string.receipt_picker_unavailable,
++            ReceiptPickerIssue.INVALID_RESULT to R.string.receipt_picker_invalid,
++        )) {
++            rule.runOnIdle { issue.value = problem }
++            rule.onNodeWithTag("download-status").performScrollTo().assertTextEquals(context.getString(message))
++                .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
++            rule.onNodeWithTag("download-recovery-hint").performScrollTo()
++                .assertTextEquals(context.getString(R.string.receipt_picker_retry))
++            rule.onNodeWithTag("download-start").assertDoesNotExist()
++            rule.onNodeWithTag("download-save").performScrollTo().performClick()
++        }
++        rule.runOnIdle { assertEquals(2, retries) }
++    }
++}
+diff --git a/app/src/test/java/dev/junta/firmamobile/browser/download/SavedDownloadActionsTest.kt b/app/src/test/java/dev/junta/firmamobile/browser/download/SavedDownloadActionsTest.kt
+index d369e0ac13be8d4c9b5b2574a50c6b9f3d5a2ed3..6f6f6bf2294146c94d0ff85da5db58bd073311a1 100644
+--- a/app/src/test/java/dev/junta/firmamobile/browser/download/SavedDownloadActionsTest.kt
++++ b/app/src/test/java/dev/junta/firmamobile/browser/download/SavedDownloadActionsTest.kt
+@@ -166,7 +166,7 @@ class SavedDownloadActionsTest {
+         }
+         try {
+             model.start(); awaitState(model, DocumentDownloadState.READY)
+-            assertTrue(model.beginPicker()); model.pickerCancelled()
++            assertTrue(model.beginPicker()); model.pickerDismissed()
+             assertEquals(DocumentDownloadState.READY, model.state); assertNull(model.saved)
+             model.save(uri, context.contentResolver) // Late picker result after cancellation has no authority.
+             assertNull(model.saved); assertFalse(provider.output.exists())

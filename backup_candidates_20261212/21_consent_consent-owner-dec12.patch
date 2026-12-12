@@ -1,0 +1,312 @@
+diff --git a/app/src/main/java/dev/junta/firmamobile/ui/NativeAfirmaConsentDialog.kt b/app/src/main/java/dev/junta/firmamobile/ui/NativeAfirmaConsentDialog.kt
+index 5b4370f41888c3e9e2dff9569639a2e81a22c8e4..4d6b86618ccb27600823259816430b9f55574575 100644
+--- a/app/src/main/java/dev/junta/firmamobile/ui/NativeAfirmaConsentDialog.kt
++++ b/app/src/main/java/dev/junta/firmamobile/ui/NativeAfirmaConsentDialog.kt
+@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Column
+ import androidx.compose.material3.Text
+ import androidx.compose.material3.TextButton
+ import androidx.compose.runtime.Composable
++import androidx.compose.runtime.remember
+ import androidx.compose.ui.Modifier
+ import androidx.compose.ui.platform.testTag
+ import androidx.compose.ui.res.stringResource
+@@ -37,7 +38,7 @@ internal fun NativeAfirmaConsentDialog(
+     actions: NativeConsentActions,
+     owner: ExternalOwnerBinding? = null,
+ ) {
+-    val confirmArmed = rememberConsentArmed(prompt.token to prompt.canConfirm)
++    val confirmArmed = nativeConfirmationArmed(prompt, owner)
+     val finished = prompt.phase == AfirmaConsentPhase.FINISHED
+     val review = prompt.phase == AfirmaConsentPhase.REVIEW
+     val external = prompt.details.externalContext != null
+@@ -55,6 +56,12 @@ internal fun NativeAfirmaConsentDialog(
+             FilterObscuredTouches()
+             Column(Modifier.fillMaxWidth(),
+                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
++                if (review && !reviewOwnerAvailable(prompt, owner)) {
++                    Text(
++                        stringResource(R.string.native_consent_owner_unavailable),
++                        Modifier.fillMaxWidth().testTag("native-afirma-owner-unavailable"),
++                    )
++                }
+                 ConsentExternalWarning(prompt, external)
+                 ConsentIdentity(prompt, external)
+                 Text(stringResource(R.string.signing_clean_compatibility_notice))
+@@ -81,6 +88,22 @@ private fun ConsentTitle(prompt: AfirmaConsentPrompt, finished: Boolean, review:
+     }), style = MaterialTheme.typography.headlineSmall, color = JuntaTeal)
+ }
+ 
++/** A generation is necessary for the external window, but not sufficient:
++ * externalOwnerClick still checks ownership and focus at the actual click. */
++private fun reviewOwnerAvailable(prompt: AfirmaConsentPrompt, owner: ExternalOwnerBinding?): Boolean =
++    if (owner == null) prompt.details.externalContext == null else owner.generation != null
++
++@Composable
++private fun nativeConfirmationArmed(prompt: AfirmaConsentPrompt, owner: ExternalOwnerBinding?): Boolean {
++    if (!prompt.canConfirm || !reviewOwnerAvailable(prompt, owner)) return false
++    // Only an unchanged review may retain the elapsed delay. Do not key on callbacks,
++    // temporary preview objects, or the binding instance rebuilt on recomposition.
++    val reviewKey = remember(
++        prompt.token, prompt.details, prompt.certificateOwner, prompt.certificateEvidence, owner?.generation,
++    ) { Any() }
++    return rememberConsentArmed(reviewKey)
++}
++
+ @Composable
+ private fun ConsentConfirm(
+     prompt: AfirmaConsentPrompt,
+@@ -108,6 +131,7 @@ private fun ConsentConfirm(
+             text = stringResource(R.string.interactive_tls_unlock),
+             onClick = externalOwnerClick(owner?.generation, owner?.canConfirm, actions.onUnlock),
+             modifier = Modifier.testTag("native-afirma-unlock"),
++            enabled = reviewOwnerAvailable(prompt, owner),
+         )
+     }
+ }
+@@ -139,7 +163,8 @@ private fun ConsentPrimaryButton(
+     modifier: Modifier = Modifier,
+     enabled: Boolean = true,
+ ) {
+-    Button(onClick = onClick, enabled = enabled, modifier = modifier.fillMaxWidth().heightIn(min = 50.dp),
++    Button(onClick = { if (enabled) onClick() }, enabled = enabled,
++        modifier = modifier.fillMaxWidth().heightIn(min = 50.dp),
+         shape = JuntaPanelShape) {
+         Text(text, style = MaterialTheme.typography.labelLarge)
+     }
+diff --git a/app/src/main/res/values-ca/consent_review_window_strings.xml b/app/src/main/res/values-ca/consent_review_window_strings.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..0384bdaf0c6e8f235529cdf925a7705334d70b00
+--- /dev/null
++++ b/app/src/main/res/values-ca/consent_review_window_strings.xml
+@@ -0,0 +1,4 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="native_consent_owner_unavailable">Només pots continuar a la finestra activa d’aquesta sol·licitud.</string>
++</resources>
+diff --git a/app/src/main/res/values-en/consent_review_window_strings.xml b/app/src/main/res/values-en/consent_review_window_strings.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..67c323ec10bb519a00a3945881faf79e78769c2a
+--- /dev/null
++++ b/app/src/main/res/values-en/consent_review_window_strings.xml
+@@ -0,0 +1,4 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="native_consent_owner_unavailable">You can only continue in the active window for this request.</string>
++</resources>
+diff --git a/app/src/main/res/values-eu/consent_review_window_strings.xml b/app/src/main/res/values-eu/consent_review_window_strings.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..e5b1d96126579763c18dd8ea8cc992345ffcef54
+--- /dev/null
++++ b/app/src/main/res/values-eu/consent_review_window_strings.xml
+@@ -0,0 +1,4 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="native_consent_owner_unavailable">Eskaera honen leiho aktiboan bakarrik jarrai dezakezu.</string>
++</resources>
+diff --git a/app/src/main/res/values-gl/consent_review_window_strings.xml b/app/src/main/res/values-gl/consent_review_window_strings.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..a7af3b30d783d091ce95c1bf103b5af1d793bc0a
+--- /dev/null
++++ b/app/src/main/res/values-gl/consent_review_window_strings.xml
+@@ -0,0 +1,4 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="native_consent_owner_unavailable">Só podes continuar na xanela activa desta solicitude.</string>
++</resources>
+diff --git a/app/src/main/res/values/consent_review_window_strings.xml b/app/src/main/res/values/consent_review_window_strings.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..c160f752d04f81a09b37766bba204eb17eaa4d4a
+--- /dev/null
++++ b/app/src/main/res/values/consent_review_window_strings.xml
+@@ -0,0 +1,4 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="native_consent_owner_unavailable">Solo puedes continuar en la ventana activa de esta solicitud.</string>
++</resources>
+diff --git a/app/src/test/java/dev/junta/firmamobile/ui/NativeConsentReviewBindingTest.kt b/app/src/test/java/dev/junta/firmamobile/ui/NativeConsentReviewBindingTest.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..dadbffae5e57dd570e41a13288b463df474f3dea
+--- /dev/null
++++ b/app/src/test/java/dev/junta/firmamobile/ui/NativeConsentReviewBindingTest.kt
+@@ -0,0 +1,181 @@
++package dev.junta.firmamobile.ui
++
++import android.app.Application
++import android.view.WindowManager.LayoutParams.FLAG_SECURE
++import androidx.compose.runtime.mutableStateOf
++import androidx.compose.ui.test.assertHeightIsAtLeast
++import androidx.compose.ui.test.assertIsDisplayed
++import androidx.compose.ui.test.assertIsEnabled
++import androidx.compose.ui.test.assertIsNotEnabled
++import androidx.compose.ui.test.onNodeWithTag
++import androidx.compose.ui.test.performClick
++import androidx.compose.ui.test.performScrollTo
++import androidx.compose.ui.unit.dp
++import dev.junta.firmamobile.afirma.servlet.AfirmaCertificateEvidence
++import dev.junta.firmamobile.afirma.servlet.AfirmaConsentDetails
++import dev.junta.firmamobile.afirma.servlet.AfirmaConsentPhase
++import dev.junta.firmamobile.afirma.servlet.AfirmaConsentProblem
++import dev.junta.firmamobile.afirma.servlet.AfirmaConsentPrompt
++import dev.junta.firmamobile.afirma.servlet.ExternalAfirmaContext
++import dev.junta.firmamobile.testing.createComposeRule
++import dev.junta.firmamobile.ui.theme.JuntaFirmaTheme
++import java.util.UUID
++import kotlin.random.Random
++import org.junit.Assert.assertEquals
++import org.junit.Assert.assertTrue
++import org.junit.Rule
++import org.junit.Test
++import org.junit.runner.RunWith
++import org.robolectric.RobolectricTestRunner
++import org.robolectric.annotation.Config
++import org.robolectric.annotation.ConscryptMode
++import org.robolectric.annotation.GraphicsMode
++import org.robolectric.annotation.SQLiteMode
++import org.robolectric.shadows.ShadowDialog
++
++@RunWith(RobolectricTestRunner::class)
++@Config(application = Application::class, sdk = [36], qualifiers = "es-rES-w320dp-h640dp-mdpi")
++@ConscryptMode(ConscryptMode.Mode.OFF)
++@GraphicsMode(GraphicsMode.Mode.NATIVE)
++@SQLiteMode(SQLiteMode.Mode.LEGACY)
++class NativeConsentReviewBindingTest {
++    @get:Rule val rule = createComposeRule()
++    private val confirm get() = rule.onNodeWithTag("native-afirma-confirm")
++    private val cancel get() = rule.onNodeWithTag("native-afirma-cancel")
++
++    @Test
++    fun everyMaterialChangeStartsANewReviewButEqualCopiesKeepTheClock() = withTestFontScale(2f) {
++        val changes = listOf<(AfirmaConsentPrompt) -> AfirmaConsentPrompt>(
++            { it.copy(certificateOwner = "Second fixture") },
++            { it.copy(certificateEvidence = AfirmaCertificateEvidence(100, "b".repeat(64))) },
++            { it.copy(details = it.details.copy(operation = "selectcert")) },
++            { it.copy(details = it.details.copy(destination = "https://second.example.invalid")) },
++            { it.copy(details = it.details.copy(payloadSha256 = "c".repeat(64))) },
++            { it.copy(details = it.details.copy(requiresExactCertificate = true)) },
++            { it.copy(token = UUID(47, 2)) },
++        )
++        val current = mutableStateOf(prompt())
++        val redraw = mutableStateOf(0)
++        val events = mutableListOf<Int>()
++        rule.mainClock.autoAdvance = false
++        rule.setContent {
++            val generation = redraw.value
++            JuntaFirmaTheme {
++                NativeAfirmaConsentDialog(current.value, { events += generation }, {}, {}, {})
++            }
++        }
++        assertNewDelay()
++        for (change in changes.shuffled(Random(4712))) {
++            rule.runOnIdle { current.value = change(current.value) }
++            assertNewDelay()
++            rule.runOnIdle {
++                current.value = current.value.copy(details = current.value.details.copy())
++                redraw.value++
++            }
++            advanceFrames()
++            confirm.assertIsEnabled()
++        }
++        rule.runOnIdle { assertTrue(events.isEmpty()) }
++        confirm.performClick()
++        rule.runOnIdle { assertEquals(listOf(changes.size), events) }
++    }
++
++    @Test
++    fun missingAndReplacedOwnersCannotInheritAnActiveButtonOrSkipWindowValidation() {
++        rule.mainClock.autoAdvance = false
++        val ownerId = mutableStateOf<Long?>(null)
++        val allow = mutableStateOf(false)
++        val external = prompt().let { it.copy(details = it.details.copy(
++            sourceOrigin = null,
++            externalContext = ExternalAfirmaContext.from("afirma://sign?fileid=fixture"),
++        )) }
++        val current = mutableStateOf(external)
++        val events = mutableListOf<String>()
++        val probes = mutableListOf<Long>()
++        rule.setContent {
++            val owner = ExternalOwnerBinding(ownerId.value, { _, _, _ -> }) { id, _ ->
++                probes += id
++                allow.value
++            }
++            JuntaFirmaTheme {
++                NativeAfirmaConsentDialog(current.value, NativeConsentActions(
++                    { events += "confirm" }, { events += "unlock" }, { events += "cancel" }, {},
++                ), owner)
++            }
++        }
++        rule.mainClock.advanceTimeBy(CONSENT_ARM_DELAY_MS + 200)
++        confirm.assertIsNotEnabled()
++        rule.runOnIdle { ownerId.value = 1 }
++        assertNewDelay()
++        confirm.performClick()
++        rule.runOnIdle {
++            assertTrue(events.isEmpty())
++            assertEquals(listOf(1L), probes)
++            allow.value = true
++            ownerId.value = 2
++        }
++        assertNewDelay()
++        confirm.performClick()
++        rule.runOnIdle {
++            assertEquals(listOf(1L, 2L), probes)
++            assertEquals(listOf("confirm"), events)
++            current.value = external.copy(certificateOwner = null, problem = AfirmaConsentProblem.LOCKED)
++            ownerId.value = null
++        }
++        advanceFrames()
++        confirm.assertDoesNotExist()
++        rule.onNodeWithTag("native-afirma-unlock").assertIsNotEnabled()
++        cancel.assertIsEnabled().performClick()
++        rule.runOnIdle { assertEquals(listOf("confirm", "cancel"), events) }
++    }
++
++    @Test
++    fun anExternalRequestWithoutABindingCannotFallBackToBrowserConsent() = withTestFontScale(2f) {
++        val base = prompt()
++        val external = base.copy(details = base.details.copy(
++            sourceOrigin = null, externalContext = ExternalAfirmaContext.from("afirma://sign?fileid=fixture"),
++        ))
++        val events = mutableListOf<String>()
++        rule.setContent {
++            JuntaFirmaTheme {
++                NativeAfirmaConsentDialog(external, { events += "confirm" }, {}, { events += "cancel" }, {})
++            }
++        }
++        rule.mainClock.advanceTimeBy(CONSENT_ARM_DELAY_MS + 200)
++        confirm.assertIsNotEnabled()
++        val notice = rule.onNodeWithTag("native-afirma-owner-unavailable").performScrollTo().assertIsDisplayed()
++        assertNodeTextReadable(notice, requireBoundedWidth = true, expectedFontScale = 2f)
++        cancel.assertIsDisplayed().assertIsEnabled().performClick()
++        rule.runOnIdle { assertEquals(listOf("cancel"), events) }
++    }
++
++    private fun assertNewDelay() {
++        advanceFrames()
++        confirm.assertIsDisplayed().assertIsNotEnabled().assertHeightIsAtLeast(48.dp)
++        cancel.assertIsDisplayed().assertIsEnabled()
++        rule.runOnIdle {
++            val window = checkNotNull(ShadowDialog.getLatestDialog().window)
++            assertTrue(window.attributes.flags and FLAG_SECURE != 0)
++        }
++        rule.mainClock.advanceTimeBy(CONSENT_ARM_DELAY_MS - 100)
++        confirm.assertIsNotEnabled()
++        rule.mainClock.advanceTimeBy(200)
++        confirm.assertIsEnabled()
++    }
++
++    private fun advanceFrames() {
++        rule.waitForIdle()
++        repeat(2) {
++            rule.mainClock.advanceTimeByFrame()
++            rule.waitForIdle()
++        }
++    }
++
++    private fun prompt() = AfirmaConsentPrompt(
++        UUID(47, 1),
++        AfirmaConsentDetails("https://portal.example.invalid", "https://first.example.invalid",
++            "sign", "CAdES", "SHA256withRSA", 8, "a".repeat(64)),
++        AfirmaConsentPhase.REVIEW, "First fixture", null,
++        certificateEvidence = AfirmaCertificateEvidence(100, "a".repeat(64)),
++    )
++}

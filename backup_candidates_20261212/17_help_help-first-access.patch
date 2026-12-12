@@ -1,0 +1,433 @@
+diff --git a/app/src/main/java/dev/junta/firmamobile/ui/Wave17PracticalHelpDialog.kt b/app/src/main/java/dev/junta/firmamobile/ui/Wave17PracticalHelpDialog.kt
+index c1e0044fc9c543610983e562c752771e15f0771b..6c8f0ef5f07da6a47b9a8195704ab326fc10b3d6 100644
+--- a/app/src/main/java/dev/junta/firmamobile/ui/Wave17PracticalHelpDialog.kt
++++ b/app/src/main/java/dev/junta/firmamobile/ui/Wave17PracticalHelpDialog.kt
+@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.dp
+ import androidx.compose.ui.window.Dialog
+ import androidx.compose.ui.window.DialogProperties
+ import dev.junta.firmamobile.R
++import dev.junta.firmamobile.ui.practicalhelp.FirstAccessHelp
+ import dev.junta.firmamobile.ui.theme.JuntaHairline
+ import dev.junta.firmamobile.ui.theme.JuntaInk
+ import dev.junta.firmamobile.ui.theme.JuntaMutedInk
+@@ -194,5 +195,6 @@ private fun PracticalHelpTopic(topic: HelpTopic, modifier: Modifier) {
+             style = MaterialTheme.typography.bodyLarge,
+             modifier = Modifier.testTag("wave17-help-${topic.id}-body"),
+         )
++        if (topic.id == "identify") FirstAccessHelp()
+     }
+ }
+diff --git a/app/src/main/java/dev/junta/firmamobile/ui/practicalhelp/FirstAccessHelp.kt b/app/src/main/java/dev/junta/firmamobile/ui/practicalhelp/FirstAccessHelp.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..45dc489c97c051de049f33879e5bc557df535d03
+--- /dev/null
++++ b/app/src/main/java/dev/junta/firmamobile/ui/practicalhelp/FirstAccessHelp.kt
+@@ -0,0 +1,172 @@
++package dev.junta.firmamobile.ui.practicalhelp
++
++import androidx.activity.compose.BackHandler
++import androidx.annotation.StringRes
++import androidx.compose.foundation.layout.Arrangement
++import androidx.compose.foundation.layout.Column
++import androidx.compose.foundation.layout.Row
++import androidx.compose.foundation.layout.fillMaxSize
++import androidx.compose.foundation.layout.fillMaxWidth
++import androidx.compose.foundation.layout.heightIn
++import androidx.compose.foundation.layout.padding
++import androidx.compose.foundation.layout.safeDrawingPadding
++import androidx.compose.foundation.layout.widthIn
++import androidx.compose.foundation.rememberScrollState
++import androidx.compose.foundation.selection.toggleable
++import androidx.compose.foundation.verticalScroll
++import androidx.compose.material3.Checkbox
++import androidx.compose.material3.HorizontalDivider
++import androidx.compose.material3.MaterialTheme
++import androidx.compose.material3.Surface
++import androidx.compose.material3.Text
++import androidx.compose.material3.TextButton
++import androidx.compose.runtime.Composable
++import androidx.compose.runtime.getValue
++import androidx.compose.runtime.key
++import androidx.compose.runtime.mutableIntStateOf
++import androidx.compose.runtime.mutableStateOf
++import androidx.compose.runtime.saveable.rememberSaveable
++import androidx.compose.runtime.setValue
++import androidx.compose.ui.Alignment
++import androidx.compose.ui.Modifier
++import androidx.compose.ui.platform.testTag
++import androidx.compose.ui.res.stringResource
++import androidx.compose.ui.semantics.LiveRegionMode
++import androidx.compose.ui.semantics.Role
++import androidx.compose.ui.semantics.heading
++import androidx.compose.ui.semantics.liveRegion
++import androidx.compose.ui.semantics.semantics
++import androidx.compose.ui.unit.dp
++import androidx.compose.ui.window.Dialog
++import androidx.compose.ui.window.DialogProperties
++import dev.junta.firmamobile.R
++import dev.junta.firmamobile.ui.certificateHelpList
++import dev.junta.firmamobile.ui.theme.JuntaHairline
++import dev.junta.firmamobile.ui.theme.JuntaInk
++import dev.junta.firmamobile.ui.theme.JuntaPaper
++import dev.junta.firmamobile.ui.theme.JuntaTeal
++
++private data class StartingPoint(val id: String, @StringRes val title: Int, val steps: List<Int>)
++
++private val startingPoints = listOf(
++    StartingPoint(
++        "clave", R.string.first_access_clave,
++        listOf(R.string.home_onboarding_browse, R.string.first_access_check_sign),
++    ),
++    StartingPoint(
++        "public", R.string.first_access_public,
++        listOf(R.string.first_access_public_copy, R.string.home_recovery_export, R.string.home_onboarding_export),
++    ),
++    StartingPoint(
++        "backup", R.string.first_access_backup,
++        listOf(R.string.first_access_backup_copy, R.string.home_recovery_password, R.string.first_access_next),
++    ),
++    StartingPoint(
++        "unsure", R.string.first_access_unsure,
++        listOf(R.string.first_access_extension, R.string.home_recovery_encryption),
++    ),
++)
++
++@Composable
++internal fun FirstAccessHelp() {
++    var open by rememberSaveable { mutableStateOf(false) }
++    AccessAction("help-first-access", R.string.first_access_open) { open = true }
++    if (open) FirstAccessSheet { open = false }
++}
++
++@Composable
++private fun FirstAccessSheet(onClose: () -> Unit) {
++    var selected by rememberSaveable { mutableStateOf<String?>(null) }
++    var troubleshooting by rememberSaveable { mutableStateOf(false) }
++    val path = startingPoints.firstOrNull { it.id == selected }
++    val back: () -> Unit = {
++        when {
++            troubleshooting -> troubleshooting = false
++            path != null -> selected = null
++            else -> onClose()
++        }
++    }
++    Dialog(onDismissRequest = back, properties = DialogProperties(usePlatformDefaultWidth = false)) {
++        BackHandler(onBack = back)
++        Surface(Modifier.fillMaxSize().testTag("first-access-sheet"), color = JuntaPaper) {
++            Column(Modifier.safeDrawingPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
++                key(path?.id) {
++                    // Keep the checklist and viewport during troubleshooting, never across paths.
++                    var checked by rememberSaveable { mutableIntStateOf(0) }
++                    val scroll = rememberScrollState()
++                    if (troubleshooting) {
++                        certificateHelpList()
++                    } else {
++                        Column(
++                            Modifier.weight(1f).widthIn(max = 640.dp).fillMaxWidth()
++                                .verticalScroll(scroll).padding(20.dp),
++                            verticalArrangement = Arrangement.spacedBy(12.dp),
++                        ) {
++                            AccessHeading(path?.title ?: R.string.first_access_open)
++                            if (path == null) StartingPoints { selected = it }
++                            else AccessChecklist(path, checked) { checked = checked xor (1 shl it) }
++                            AccessAction("first-access-troubleshoot", R.string.wave13_dialogs_help_title) {
++                                troubleshooting = true
++                            }
++                        }
++                    }
++                }
++                HorizontalDivider(color = JuntaHairline)
++                AccessAction("first-access-back", R.string.legal_back, back)
++            }
++        }
++    }
++}
++
++@Composable
++private fun AccessHeading(@StringRes title: Int) {
++    Text(
++        stringResource(title),
++        color = JuntaInk,
++        style = MaterialTheme.typography.titleLarge,
++        modifier = Modifier.semantics { heading() },
++    )
++}
++
++@Composable
++private fun StartingPoints(onSelect: (String) -> Unit) {
++    Text(stringResource(R.string.first_access_intro), color = JuntaInk, style = MaterialTheme.typography.bodyLarge)
++    startingPoints.forEach { point ->
++        AccessAction("first-access-${point.id}", point.title) { onSelect(point.id) }
++    }
++}
++
++@Composable
++private fun AccessAction(tag: String, @StringRes label: Int, onClick: () -> Unit) {
++    TextButton(
++        onClick = onClick,
++        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag(tag),
++    ) { Text(stringResource(label), color = JuntaTeal) }
++}
++
++@Composable
++private fun AccessChecklist(point: StartingPoint, checked: Int, onToggle: (Int) -> Unit) {
++    Text(
++        stringResource(R.string.first_access_progress, checked.countOneBits(), point.steps.size),
++        color = JuntaInk,
++        modifier = Modifier.testTag("first-access-progress").semantics { liveRegion = LiveRegionMode.Polite },
++    )
++    point.steps.forEachIndexed { index, step ->
++        val selected = checked and (1 shl index) != 0
++        val instruction = if (step == R.string.first_access_next) {
++            stringResource(step, stringResource(R.string.select_certificate))
++        } else {
++            stringResource(step)
++        }
++        HorizontalDivider(color = JuntaHairline)
++        Row(
++            Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("first-access-${point.id}-step-$index")
++                .toggleable(selected, role = Role.Checkbox) { onToggle(index) }.padding(vertical = 8.dp),
++            horizontalArrangement = Arrangement.spacedBy(12.dp),
++            verticalAlignment = Alignment.Top,
++        ) {
++            Checkbox(checked = selected, onCheckedChange = null)
++            Text(instruction, color = JuntaInk, style = MaterialTheme.typography.bodyLarge)
++        }
++    }
++}
+diff --git a/app/src/main/res/values-ca/first_access.xml b/app/src/main/res/values-ca/first_access.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..1ca6274e78d103f747d238cebeb802f4ce7c99fb
+--- /dev/null
++++ b/app/src/main/res/values-ca/first_access.xml
+@@ -0,0 +1,15 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="first_access_open">Preparar el primer accés</string>
++    <string name="first_access_intro">Tria què tens a mà. Les marques només et serveixen de recordatori. No comparteixis el fitxer ni la contrasenya.</string>
++    <string name="first_access_clave">Cl@ve o cap fitxer</string>
++    <string name="first_access_public">Un fitxer .cer o .crt</string>
++    <string name="first_access_backup">Una còpia .p12 o .pfx</string>
++    <string name="first_access_unsure">No sé quin fitxer tinc</string>
++    <string name="first_access_check_sign">Comprova també quina signatura demana la seu. Poder accedir-hi no vol dir que puguis signar de la mateixa manera.</string>
++    <string name="first_access_public_copy">Una còpia pública .cer o .crt no és suficient per signar. Canviar el nom del fitxer no hi afegeix la clau privada.</string>
++    <string name="first_access_backup_copy">Localitza la còpia .p12 o .pfx amb clau privada. L’extensió per si sola no garanteix que serveixi.</string>
++    <string name="first_access_next">Si no has afegit cap certificat, torna a l’inici i toca «%1$s». Tria la còpia al selector d’Android.</string>
++    <string name="first_access_extension">A Fitxers, consulta els detalls de la còpia sense enviar-la. Busca l’extensió completa. No en canviïs el nom per provar-ho.</string>
++    <string name="first_access_progress">Passos revisats: %1$d / %2$d</string>
++</resources>
+diff --git a/app/src/main/res/values-en/first_access.xml b/app/src/main/res/values-en/first_access.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..00293dab24dfd6db8af3ab0a2bed74cd0854df56
+--- /dev/null
++++ b/app/src/main/res/values-en/first_access.xml
+@@ -0,0 +1,15 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="first_access_open">Prepare for my first sign-in</string>
++    <string name="first_access_intro">Choose what you have. The ticks are reminders only. Do not share the file or password.</string>
++    <string name="first_access_clave">Cl@ve or no file</string>
++    <string name="first_access_public">A .cer or .crt file</string>
++    <string name="first_access_backup">A .p12 or .pfx backup</string>
++    <string name="first_access_unsure">I am not sure which file I have</string>
++    <string name="first_access_check_sign">Also check how the portal asks you to sign. You may not be able to sign in and sign a document the same way.</string>
++    <string name="first_access_public_copy">A public .cer or .crt copy is not enough to sign. Renaming it does not add a private key.</string>
++    <string name="first_access_backup_copy">Find your .p12 or .pfx backup with its private key. The extension alone does not guarantee it will work.</string>
++    <string name="first_access_next">If you have not added a certificate, go to the home screen and tap “%1$s”. Choose your backup in the Android picker.</string>
++    <string name="first_access_extension">In Files, look at the details without sharing the file. Check its full extension. Do not rename it to try another format.</string>
++    <string name="first_access_progress">Steps reviewed: %1$d / %2$d</string>
++</resources>
+diff --git a/app/src/main/res/values-eu/first_access.xml b/app/src/main/res/values-eu/first_access.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..cb03e542da182dd69028337b2e8907a115ceb378
+--- /dev/null
++++ b/app/src/main/res/values-eu/first_access.xml
+@@ -0,0 +1,15 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="first_access_open">Prestatu lehen sarbidea</string>
++    <string name="first_access_intro">Aukeratu eskura duzuna. Markak oroigarriak baino ez dira. Ez partekatu fitxategia edo pasahitza.</string>
++    <string name="first_access_clave">Cl@ve edo fitxategirik ez</string>
++    <string name="first_access_public">.cer edo .crt fitxategia</string>
++    <string name="first_access_backup">.p12 edo .pfx kopia</string>
++    <string name="first_access_unsure">Ez dakit zer fitxategi dudan</string>
++    <string name="first_access_check_sign">Egiaztatu egoitzak zer sinadura eskatzen duen ere. Sartzeak ez du esan nahi modu berean sina dezakezunik.</string>
++    <string name="first_access_public_copy">.cer edo .crt kopia publikoa ez da nahikoa sinatzeko. Fitxategiari izena aldatzeak ez du gako pribatua gehitzen.</string>
++    <string name="first_access_backup_copy">Bilatu gako pribatua duen zure .p12 edo .pfx kopia. Luzapenak bakarrik ez du bermatzen balioko duenik.</string>
++    <string name="first_access_next">Ziurtagiririk gehitu ez baduzu, itzuli hasierara eta sakatu «%1$s». Aukeratu kopia Androiden hautatzailean.</string>
++    <string name="first_access_extension">Fitxategiak aplikazioan, ikusi kopiaren xehetasunak bidali gabe. Bilatu luzapen osoa. Ez aldatu izena proba egiteko.</string>
++    <string name="first_access_progress">Berrikusitako urratsak: %1$d / %2$d</string>
++</resources>
+diff --git a/app/src/main/res/values-gl/first_access.xml b/app/src/main/res/values-gl/first_access.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..df3c7fbdca4f7019a56a5807dd886b491df4f66c
+--- /dev/null
++++ b/app/src/main/res/values-gl/first_access.xml
+@@ -0,0 +1,15 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="first_access_open">Preparar o primeiro acceso</string>
++    <string name="first_access_intro">Escolle o que tes á man. As marcas só serven de recordatorio. Non compartas o ficheiro nin o contrasinal.</string>
++    <string name="first_access_clave">Cl@ve ou ningún ficheiro</string>
++    <string name="first_access_public">Un ficheiro .cer ou .crt</string>
++    <string name="first_access_backup">Unha copia .p12 ou .pfx</string>
++    <string name="first_access_unsure">Non sei que ficheiro teño</string>
++    <string name="first_access_check_sign">Comproba tamén que sinatura pide a sede. Poder entrar non significa que poidas asinar do mesmo xeito.</string>
++    <string name="first_access_public_copy">Unha copia pública .cer ou .crt non abonda para asinar. Cambiarlle o nome ao ficheiro non engade a clave privada.</string>
++    <string name="first_access_backup_copy">Localiza a túa copia .p12 ou .pfx coa clave privada. A extensión por si soa non garante que sirva.</string>
++    <string name="first_access_next">Se non engadiches ningún certificado, volve ao inicio e preme «%1$s». Escolle a copia no selector de Android.</string>
++    <string name="first_access_extension">En Ficheiros, consulta os detalles da copia sen enviala. Busca a extensión completa. Non lle cambies o nome para probar.</string>
++    <string name="first_access_progress">Pasos revisados: %1$d / %2$d</string>
++</resources>
+diff --git a/app/src/main/res/values/first_access.xml b/app/src/main/res/values/first_access.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..9a1b90b4bcf5170c6d397cf16056c6b727573169
+--- /dev/null
++++ b/app/src/main/res/values/first_access.xml
+@@ -0,0 +1,15 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="first_access_open">Preparar mi primer acceso</string>
++    <string name="first_access_intro">Elige lo que tienes a mano. Estas marcas solo sirven de recordatorio. No compartas el archivo ni la contraseña.</string>
++    <string name="first_access_clave">Cl@ve o ningún archivo</string>
++    <string name="first_access_public">Un archivo .cer o .crt</string>
++    <string name="first_access_backup">Una copia .p12 o .pfx</string>
++    <string name="first_access_unsure">No sé qué archivo tengo</string>
++    <string name="first_access_check_sign">Comprueba también qué firma pide la sede. Poder entrar no significa que puedas firmar de la misma forma.</string>
++    <string name="first_access_public_copy">Una copia pública .cer o .crt no basta para firmar. Cambiar el nombre del archivo no añade la clave privada.</string>
++    <string name="first_access_backup_copy">Localiza tu copia .p12 o .pfx con clave privada. La extensión por sí sola no garantiza que sirva.</string>
++    <string name="first_access_next">Si no has añadido un certificado, vuelve al inicio y pulsa «%1$s». Elige tu copia en el selector de Android.</string>
++    <string name="first_access_extension">En Archivos, consulta los detalles de la copia sin enviarla. Busca la extensión completa. No cambies su nombre para probar.</string>
++    <string name="first_access_progress">Pasos revisados: %1$d / %2$d</string>
++</resources>
+diff --git a/app/src/test/java/dev/junta/firmamobile/ui/PracticalFirstAccessTest.kt b/app/src/test/java/dev/junta/firmamobile/ui/PracticalFirstAccessTest.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..09ae4db186f73f2aee2d6c1cd301e01f1944e077
+--- /dev/null
++++ b/app/src/test/java/dev/junta/firmamobile/ui/PracticalFirstAccessTest.kt
+@@ -0,0 +1,125 @@
++package dev.junta.firmamobile.ui
++
++import android.content.ComponentName
++import android.content.Context
++import android.content.Intent
++import androidx.activity.ComponentActivity
++import androidx.activity.compose.setContent
++import androidx.compose.ui.test.assertIsDisplayed
++import androidx.compose.ui.test.assertIsOff
++import androidx.compose.ui.test.assertIsOn
++import androidx.compose.ui.test.assertTextContains
++import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
++import androidx.compose.ui.test.onNodeWithTag
++import androidx.compose.ui.test.performClick
++import androidx.compose.ui.test.performScrollTo
++import androidx.compose.ui.test.performScrollToIndex
++import androidx.compose.ui.test.performTextReplacement
++import androidx.test.core.app.ActivityScenario
++import androidx.test.core.app.ApplicationProvider
++import dev.junta.firmamobile.ui.theme.JuntaFirmaTheme
++import kotlin.random.Random
++import org.junit.Assert.assertEquals
++import org.junit.Assert.assertNull
++import org.junit.Rule
++import org.junit.Test
++import org.junit.runner.RunWith
++import org.robolectric.RobolectricTestRunner
++import org.robolectric.RuntimeEnvironment
++import org.robolectric.Shadows.shadowOf
++import org.robolectric.annotation.Config
++import org.robolectric.annotation.ConscryptMode
++import org.robolectric.annotation.GraphicsMode
++import org.robolectric.annotation.SQLiteMode
++
++@RunWith(RobolectricTestRunner::class)
++@Config(sdk = [35], qualifiers = "es-rES-w320dp-h720dp-mdpi")
++@ConscryptMode(ConscryptMode.Mode.OFF)
++@GraphicsMode(GraphicsMode.Mode.NATIVE)
++@SQLiteMode(SQLiteMode.Mode.LEGACY)
++class PracticalFirstAccessTest {
++    @get:Rule val rule = createEmptyComposeRule()
++
++    @Test
++    fun differentStartingPointsGetIndependentReversibleStepsWithoutOpeningAFilePicker() {
++        launchHost().use { scenario ->
++            openPreparation(scenario)
++            val variants = mapOf("clave" to 2, "public" to 3, "backup" to 3, "unsure" to 2)
++            val random = Random(471402)
++            for (path in variants.keys.shuffled(random) + "backup") {
++                rule.onNodeWithTag("first-access-$path").performScrollTo().assertIsDisplayed().performClick()
++                val size = variants.getValue(path)
++                val order = (0 until size).shuffled(random)
++                for (index in order) {
++                    step(path, index).performScrollTo().assertIsDisplayed().assertIsOff().performClick().assertIsOn()
++                }
++                step(path, size).assertDoesNotExist()
++                rule.onNodeWithTag("first-access-progress").assertTextContains("$size / $size", substring = true)
++                step(path, order.first()).performScrollTo().performClick().assertIsOff()
++                back()
++            }
++            back()
++            rule.onNodeWithTag("first-access-sheet").assertDoesNotExist()
++            rule.onNodeWithTag("wave17-help-close").assertIsDisplayed().performClick()
++            rule.onNodeWithTag("home-practical-help-button").assertIsDisplayed()
++            scenario.onActivity { assertNull(shadowOf(it).nextStartedActivity) }
++        }
++    }
++
++    @Test
++    @Config(sdk = [35], qualifiers = "es-rES-w568dp-h320dp-land-mdpi")
++    fun firstAccessAndActualErrorHelpRoundTripSurvivesRotationButNotAnExplicitClose() {
++        launchHost().use { scenario ->
++            openPreparation(scenario)
++            rule.onNodeWithTag("first-access-backup").performScrollTo().performClick()
++            step("backup", 0).performScrollTo().performClick()
++            step("backup", 2).performScrollTo().assertTextContains("Seleccionar certificado", substring = true)
++            rule.onNodeWithTag("first-access-troubleshoot").performScrollTo().performClick()
++            rule.onNodeWithTag("certificate-help-search").performTextReplacement("caducado")
++            scenario.recreate()
++            scenario.showGuide()
++            rule.onNodeWithTag("certificate-help-list").performScrollToIndex(1)
++            rule.onNodeWithTag("certificate-help-CERTIFICATE_EXPIRED").assertIsDisplayed()
++            back()
++            step("backup", 0).performScrollTo().assertIsOn()
++            step("backup", 1).performScrollTo().assertIsOff()
++            back()
++            back()
++            rule.onNodeWithTag("help-first-access").performScrollTo().performClick()
++            rule.onNodeWithTag("first-access-backup").performScrollTo().performClick()
++            step("backup", 0).performScrollTo().assertIsOff()
++            rule.onNodeWithTag("first-access-troubleshoot").performScrollTo().performClick()
++            rule.onNodeWithTag("certificate-help-clear").assertDoesNotExist()
++        }
++    }
++
++    private fun step(path: String, index: Int) = rule.onNodeWithTag("first-access-$path-step-$index")
++
++    private fun back() {
++        rule.onNodeWithTag("first-access-back").assertIsDisplayed().performClick()
++    }
++
++    private fun openPreparation(scenario: ActivityScenario<ComponentActivity>) {
++        scenario.showGuide()
++        rule.onNodeWithTag("home-practical-help-button").performClick()
++        rule.onNodeWithTag("wave22-help-jump-identify").performScrollTo().performClick()
++        rule.onNodeWithTag("wave17-help-identify-title").assertIsDisplayed()
++        rule.onNodeWithTag("help-first-access").performScrollTo().assertIsDisplayed().performClick()
++        val dialog = rule.onNodeWithTag("first-access-sheet").fetchSemanticsNode()
++        rule.runOnIdle { assertEquals(2f, dialog.layoutInfo.density.fontScale, 0.01f) }
++    }
++
++    private fun launchHost(): ActivityScenario<ComponentActivity> {
++        RuntimeEnvironment.setFontScale(2f)
++        val context = ApplicationProvider.getApplicationContext<Context>()
++        val host = ComponentName(context, ComponentActivity::class.java)
++        shadowOf(context.packageManager).addActivityIfNotPresent(host)
++        return ActivityScenario.launch(Intent().setComponent(host))
++    }
++
++    private fun ActivityScenario<ComponentActivity>.showGuide() = onActivity { activity ->
++        activity.setContent {
++            JuntaFirmaTheme { Wave17PracticalHelpLink() }
++        }
++    }
++}

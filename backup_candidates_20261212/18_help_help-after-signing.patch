@@ -1,0 +1,390 @@
+diff --git a/app/src/main/java/dev/junta/firmamobile/ui/Wave17PracticalHelpDialog.kt b/app/src/main/java/dev/junta/firmamobile/ui/Wave17PracticalHelpDialog.kt
+index c1e0044fc9c543610983e562c752771e15f0771b..dabd5fdf4630a124d5dadf13354444ee5501c2d1 100644
+--- a/app/src/main/java/dev/junta/firmamobile/ui/Wave17PracticalHelpDialog.kt
++++ b/app/src/main/java/dev/junta/firmamobile/ui/Wave17PracticalHelpDialog.kt
+@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.dp
+ import androidx.compose.ui.window.Dialog
+ import androidx.compose.ui.window.DialogProperties
+ import dev.junta.firmamobile.R
++import dev.junta.firmamobile.ui.practicalhelp.AfterSigningHelp
+ import dev.junta.firmamobile.ui.theme.JuntaHairline
+ import dev.junta.firmamobile.ui.theme.JuntaInk
+ import dev.junta.firmamobile.ui.theme.JuntaMutedInk
+@@ -145,6 +146,12 @@ private fun PracticalHelpContent(modifier: Modifier, selectedTopic: String?, onS
+                     topic,
+                     Modifier.onGloballyPositioned { offsets[topic.id] = it.positionInParent().y.roundToInt() },
+                 )
++                if (topic.id == "autofirma") {
++                    AfterSigningHelp {
++                        onSelect("receipts")
++                        jumpRequest++
++                    }
++                }
+             }
+             HorizontalDivider(color = JuntaHairline)
+             Text(
+diff --git a/app/src/main/java/dev/junta/firmamobile/ui/practicalhelp/AfterSigningHelp.kt b/app/src/main/java/dev/junta/firmamobile/ui/practicalhelp/AfterSigningHelp.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..74d77324badb9426a4579864d0b48160c5e8b35f
+--- /dev/null
++++ b/app/src/main/java/dev/junta/firmamobile/ui/practicalhelp/AfterSigningHelp.kt
+@@ -0,0 +1,135 @@
++package dev.junta.firmamobile.ui.practicalhelp
++
++import androidx.annotation.StringRes
++import androidx.compose.foundation.clickable
++import androidx.compose.foundation.layout.Row
++import androidx.compose.foundation.layout.fillMaxWidth
++import androidx.compose.foundation.layout.heightIn
++import androidx.compose.foundation.layout.padding
++import androidx.compose.foundation.relocation.BringIntoViewRequester
++import androidx.compose.foundation.relocation.bringIntoViewRequester
++import androidx.compose.material3.HorizontalDivider
++import androidx.compose.material3.Icon
++import androidx.compose.material3.MaterialTheme
++import androidx.compose.material3.Text
++import androidx.compose.material3.TextButton
++import androidx.compose.runtime.Composable
++import androidx.compose.runtime.LaunchedEffect
++import androidx.compose.runtime.getValue
++import androidx.compose.runtime.key
++import androidx.compose.runtime.mutableStateOf
++import androidx.compose.runtime.remember
++import androidx.compose.runtime.saveable.rememberSaveable
++import androidx.compose.runtime.setValue
++import androidx.compose.runtime.withFrameNanos
++import androidx.compose.ui.Alignment
++import androidx.compose.ui.Modifier
++import androidx.compose.ui.geometry.Rect
++import androidx.compose.ui.platform.LocalDensity
++import androidx.compose.ui.platform.testTag
++import androidx.compose.ui.res.painterResource
++import androidx.compose.ui.res.stringResource
++import androidx.compose.ui.semantics.Role
++import androidx.compose.ui.semantics.semantics
++import androidx.compose.ui.semantics.stateDescription
++import androidx.compose.ui.unit.dp
++import dev.junta.firmamobile.R
++import dev.junta.firmamobile.ui.AccessibleConsentDialog
++import dev.junta.firmamobile.ui.theme.JuntaHairline
++import dev.junta.firmamobile.ui.theme.JuntaInk
++import dev.junta.firmamobile.ui.theme.JuntaTeal
++
++private data class Signal(val id: String, @StringRes val title: Int, @StringRes val note: Int)
++
++private val examples = listOf(
++    Signal("copy", R.string.after_signing_copy, R.string.after_signing_copy_note),
++    Signal("handoff", R.string.after_signing_handoff, R.string.after_signing_handoff_note),
++    Signal("partial", R.string.after_signing_partial, R.string.after_signing_partial_note),
++    Signal("missing", R.string.after_signing_missing, R.string.after_signing_missing_note),
++    Signal("receipt", R.string.after_signing_receipt, R.string.after_signing_receipt_note),
++)
++
++/** Examples are not mutually exclusive. Never infer a filing outcome from the local signature state. */
++@Composable
++internal fun AfterSigningHelp(onReceipts: () -> Unit) {
++    var open by rememberSaveable { mutableStateOf(false) }
++    TextButton(
++        onClick = { open = true },
++        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("help-after-signing"),
++    ) { Text(stringResource(R.string.after_signing_open), color = JuntaTeal) }
++    if (open) {
++        AccessibleConsentDialog(
++            onDismissRequest = { open = false },
++            modifier = Modifier.testTag("after-signing-sheet"),
++            title = { Text(stringResource(R.string.after_signing_open)) },
++            text = {
++                Text(
++                    stringResource(R.string.wave13_recovery_check_receipt),
++                    modifier = Modifier.testTag("after-signing-before-repeat"),
++                    style = MaterialTheme.typography.bodyLarge,
++                )
++                Text(stringResource(R.string.after_signing_scope))
++                examples.forEach { item ->
++                    HorizontalDivider(color = JuntaHairline)
++                    key(item.id) { SignalDetails(item) }
++                }
++                TextButton(
++                    onClick = { open = false; onReceipts() },
++                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("after-signing-to-receipts"),
++                ) { Text(stringResource(R.string.wave22_help_receipts_action), color = JuntaTeal) }
++            },
++            confirmButton = {
++                TextButton(
++                    onClick = { open = false },
++                    modifier = Modifier.heightIn(min = 48.dp).testTag("after-signing-back"),
++                ) { Text(stringResource(R.string.legal_back)) }
++            },
++            dismissButton = {},
++        )
++    }
++}
++
++@Composable
++private fun SignalDetails(signal: Signal) {
++    var expanded by rememberSaveable { mutableStateOf(false) }
++    var reveal by remember { mutableStateOf(false) }
++    val disclosure = stringResource(
++        if (expanded) R.string.native_consent_expanded else R.string.native_consent_collapsed,
++    )
++    val label = stringResource(
++        if (expanded) R.string.native_consent_hide_details else R.string.native_consent_show_details,
++    )
++    Row(
++        Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("after-signing-${signal.id}")
++            .clickable(role = Role.Button, onClickLabel = label) { expanded = !expanded; reveal = expanded }
++            .semantics { stateDescription = disclosure },
++        verticalAlignment = Alignment.CenterVertically,
++    ) {
++        Text(
++            stringResource(signal.title), color = JuntaInk,
++            style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f).padding(vertical = 6.dp),
++        )
++        Icon(
++            painterResource(if (expanded) R.drawable.ic_ui_expand_more else R.drawable.ic_ui_chevron_right),
++            contentDescription = null,
++            tint = JuntaTeal,
++        )
++    }
++    if (expanded) {
++        val note = remember { BringIntoViewRequester() }
++        Text(
++            stringResource(signal.note),
++            style = MaterialTheme.typography.bodyLarge,
++            modifier = Modifier.testTag("after-signing-note-${signal.id}").bringIntoViewRequester(note),
++        )
++        // Reveal the start, not the end, of a multi-screen answer. Do not jump on recreation.
++        val start = with(LocalDensity.current) { 48.dp.toPx() }
++        LaunchedEffect(reveal) {
++            if (reveal) {
++                withFrameNanos { }
++                note.bringIntoView(Rect(0f, 0f, 1f, start))
++                reveal = false
++            }
++        }
++    }
++}
+diff --git a/app/src/main/res/values-ca/after_signing.xml b/app/src/main/res/values-ca/after_signing.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..ab716437ba8ac40e44e22f88cd88076a630e41c5
+--- /dev/null
++++ b/app/src/main/res/values-ca/after_signing.xml
+@@ -0,0 +1,15 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="after_signing_open">S’ha presentat el tràmit?</string>
++    <string name="after_signing_scope">Exemples per comparar. Aquesta ajuda no consulta el teu expedient.</string>
++    <string name="after_signing_copy">Tinc un PDF signat</string>
++    <string name="after_signing_copy_note">Una còpia signada o baixada no demostra per si sola que s’hagi registrat la sol·licitud. Comprova si la seu encara et demana que la presentis.</string>
++    <string name="after_signing_handoff">S’ha tallat la connexió o he cancel·lat</string>
++    <string name="after_signing_handoff_note">Un error o una cancel·lació a l’aplicació no anul·la una presentació ja feta. Encara que la signatura hagi arribat a la pàgina, busca la resposta de la seu.</string>
++    <string name="after_signing_partial">Només s’ha completat part del lot</string>
++    <string name="after_signing_partial_note">Revisa el resultat de cada document i el seu estat a la seu. Pot haver-hi resultats desats. No repeteixis tot el lot per una errada parcial.</string>
++    <string name="after_signing_missing">No veig el justificant</string>
++    <string name="after_signing_missing_note">Que no tinguis una còpia al mòbil no vol dir que l’enviament hagi fallat. Consulta l’expedient o els registres de la seu. Si l’estat no és clar, consulta l’entitat abans de repetir.</string>
++    <string name="after_signing_receipt">Tinc un justificant de la seu</string>
++    <string name="after_signing_receipt_note">Comprova que correspon al tràmit i als annexos que esperaves. Conserva l’original amb la data i el número d’entrada, si hi consten. No el confonguis amb una resolució favorable.</string>
++</resources>
+diff --git a/app/src/main/res/values-en/after_signing.xml b/app/src/main/res/values-en/after_signing.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..fe389f1f0a28bc843be2c15fbd417ea5d52b4da2
+--- /dev/null
++++ b/app/src/main/res/values-en/after_signing.xml
+@@ -0,0 +1,15 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="after_signing_open">Was my application submitted?</string>
++    <string name="after_signing_scope">Compare these examples. This help does not check your case.</string>
++    <string name="after_signing_copy">I have a signed PDF</string>
++    <string name="after_signing_copy_note">A signed or downloaded copy alone does not show that the application was filed. Check whether the portal still asks you to submit it.</string>
++    <string name="after_signing_handoff">I lost the connection or cancelled</string>
++    <string name="after_signing_handoff_note">An error or cancellation in the app does not undo an existing submission. Even if the signature reached the page, check the portal for its response.</string>
++    <string name="after_signing_partial">Only part of the batch finished</string>
++    <string name="after_signing_partial_note">Check the result of each document and its status on the portal. Some results may already be saved. Do not repeat the entire batch because of a partial failure.</string>
++    <string name="after_signing_missing">I cannot see a receipt</string>
++    <string name="after_signing_missing_note">No copy on your phone does not mean the submission failed. Check your case or the portal’s records. If the status is unclear, ask the agency before repeating.</string>
++    <string name="after_signing_receipt">I have a receipt from the portal</string>
++    <string name="after_signing_receipt_note">Check that it matches the procedure and expected attachments. Keep the original with its date and entry number, if shown. A receipt is not an approval.</string>
++</resources>
+diff --git a/app/src/main/res/values-eu/after_signing.xml b/app/src/main/res/values-eu/after_signing.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..2597f191a04176bf2f29c8defa68013692bdda29
+--- /dev/null
++++ b/app/src/main/res/values-eu/after_signing.xml
+@@ -0,0 +1,15 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="after_signing_open">Izapidea aurkeztu da?</string>
++    <string name="after_signing_scope">Konparatzeko adibideak. Laguntza honek ez du zure espedientea kontsultatzen.</string>
++    <string name="after_signing_copy">Sinatutako PDF bat dut</string>
++    <string name="after_signing_copy_note">Sinatutako edo deskargatutako kopiak, berez, ez du frogatzen eskaera erregistratu denik. Egiaztatu egoitzak oraindik aurkezteko eskatzen duen.</string>
++    <string name="after_signing_handoff">Konexioa eten da edo bertan behera utzi dut</string>
++    <string name="after_signing_handoff_note">Aplikazioan errore bat gertatzeak edo eragiketa bertan behera uzteak ez du lehendik egindako aurkezpena baliogabetzen. Sinadura orrira iritsi arren, bilatu egoitzaren erantzuna.</string>
++    <string name="after_signing_partial">Sortaren zati bat bakarrik amaitu da</string>
++    <string name="after_signing_partial_note">Berrikusi dokumentu bakoitzaren emaitza eta haren egoera egoitzan. Baliteke zenbait emaitza gordeta egotea. Ez errepikatu sorta osoa zati batek huts egin duelako.</string>
++    <string name="after_signing_missing">Ez dut egiaztagiririk ikusten</string>
++    <string name="after_signing_missing_note">Mugikorrean kopiarik ez izateak ez du esan nahi bidalketak huts egin duenik. Kontsultatu espedientea edo egoitzaren erregistroak. Egoera argi ez badago, galdetu erakundeari errepikatu aurretik.</string>
++    <string name="after_signing_receipt">Egoitzaren egiaztagiria dut</string>
++    <string name="after_signing_receipt_note">Egiaztatu espero zenituen izapideari eta eranskinei dagokiela. Gorde jatorrizkoa datarekin eta sarrera-zenbakiarekin, agertzen badira. Ez nahasi aldeko ebazpenarekin.</string>
++</resources>
+diff --git a/app/src/main/res/values-gl/after_signing.xml b/app/src/main/res/values-gl/after_signing.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..fba1e78bada7fe53d32350699da7114f1798a995
+--- /dev/null
++++ b/app/src/main/res/values-gl/after_signing.xml
+@@ -0,0 +1,15 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="after_signing_open">Presentouse o trámite?</string>
++    <string name="after_signing_scope">Exemplos para comparar. Esta axuda non consulta o teu expediente.</string>
++    <string name="after_signing_copy">Teño un PDF asinado</string>
++    <string name="after_signing_copy_note">Unha copia asinada ou descargada non demostra por si soa que se rexistrase a solicitude. Comproba se a sede aínda pide presentala.</string>
++    <string name="after_signing_handoff">Cortouse a conexión ou cancelei</string>
++    <string name="after_signing_handoff_note">Un erro ou unha cancelación na aplicación non anula unha presentación xa realizada. Aínda que a sinatura chegase á páxina, busca a resposta da sede.</string>
++    <string name="after_signing_partial">Só se completou parte do lote</string>
++    <string name="after_signing_partial_note">Revisa o resultado de cada documento e o seu estado na sede. Pode haber resultados gardados. Non repitas todo o lote por un fallo parcial.</string>
++    <string name="after_signing_missing">Non vexo o xustificante</string>
++    <string name="after_signing_missing_note">Que falte unha copia no móbil non significa que o envío fallase. Consulta o expediente ou os rexistros da sede. Se o estado non está claro, consulta coa entidade antes de repetir.</string>
++    <string name="after_signing_receipt">Teño un xustificante da sede</string>
++    <string name="after_signing_receipt_note">Comproba que corresponde ao trámite e aos anexos que agardabas. Conserva o orixinal coa data e o número de entrada, se constan. Non o confundas cunha resolución favorable.</string>
++</resources>
+diff --git a/app/src/main/res/values/after_signing.xml b/app/src/main/res/values/after_signing.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..c0d0a73f12ed19e4dab89b57072481e4431c3ce3
+--- /dev/null
++++ b/app/src/main/res/values/after_signing.xml
+@@ -0,0 +1,15 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="after_signing_open">¿Se presentó el trámite?</string>
++    <string name="after_signing_scope">Ejemplos para comparar. Esta ayuda no consulta tu expediente.</string>
++    <string name="after_signing_copy">Tengo un PDF firmado</string>
++    <string name="after_signing_copy_note">Una copia firmada o descargada no demuestra por sí sola que se haya registrado la solicitud. Comprueba si la sede aún pide presentarla.</string>
++    <string name="after_signing_handoff">Se cortó la conexión o cancelé</string>
++    <string name="after_signing_handoff_note">Un error o una cancelación en la app no anula una presentación ya realizada. Aunque la firma se entregara a la página, busca la respuesta de la sede.</string>
++    <string name="after_signing_partial">Solo parte del lote terminó</string>
++    <string name="after_signing_partial_note">Revisa el resultado de cada documento y su estado en la sede. Puede haber resultados guardados. No repitas el lote entero por un fallo parcial.</string>
++    <string name="after_signing_missing">No veo el justificante</string>
++    <string name="after_signing_missing_note">Que falte una copia en el móvil no significa que el envío haya fallado. Consulta el expediente o los registros de la sede. Si el estado sigue sin estar claro, consulta con la entidad antes de repetir.</string>
++    <string name="after_signing_receipt">Tengo un justificante de la sede</string>
++    <string name="after_signing_receipt_note">Comprueba que corresponde al trámite y a los anexos que esperabas. Conserva el original con la fecha y el número de entrada, si constan. No lo confundas con una resolución favorable.</string>
++</resources>
+diff --git a/app/src/test/java/dev/junta/firmamobile/ui/PracticalAfterSigningTest.kt b/app/src/test/java/dev/junta/firmamobile/ui/PracticalAfterSigningTest.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..b58415cc9f0271cf0489eaae178f2b1d8af48226
+--- /dev/null
++++ b/app/src/test/java/dev/junta/firmamobile/ui/PracticalAfterSigningTest.kt
+@@ -0,0 +1,113 @@
++package dev.junta.firmamobile.ui
++
++import android.content.ComponentName
++import android.content.Context
++import android.content.Intent
++import androidx.activity.ComponentActivity
++import androidx.activity.compose.setContent
++import androidx.compose.ui.test.assertIsDisplayed
++import androidx.compose.ui.test.assertTextContains
++import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
++import androidx.compose.ui.test.onNodeWithTag
++import androidx.compose.ui.test.performClick
++import androidx.compose.ui.test.performScrollTo
++import androidx.test.core.app.ActivityScenario
++import androidx.test.core.app.ApplicationProvider
++import dev.junta.firmamobile.ui.theme.JuntaFirmaTheme
++import kotlin.random.Random
++import org.junit.Assert.assertEquals
++import org.junit.Assert.assertNull
++import org.junit.Rule
++import org.junit.Test
++import org.junit.runner.RunWith
++import org.robolectric.RobolectricTestRunner
++import org.robolectric.RuntimeEnvironment
++import org.robolectric.Shadows.shadowOf
++import org.robolectric.annotation.Config
++import org.robolectric.annotation.ConscryptMode
++import org.robolectric.annotation.GraphicsMode
++import org.robolectric.annotation.SQLiteMode
++
++@RunWith(RobolectricTestRunner::class)
++@Config(sdk = [35], qualifiers = "es-rES-w320dp-h720dp-mdpi")
++@ConscryptMode(ConscryptMode.Mode.OFF)
++@GraphicsMode(GraphicsMode.Mode.NATIVE)
++@SQLiteMode(SQLiteMode.Mode.LEGACY)
++class PracticalAfterSigningTest {
++    @get:Rule val rule = createEmptyComposeRule()
++
++    @Test
++    fun compareSignalsWithoutTreatingAnyOneOfThemAsTheStatusOfMyProcedure() {
++        launchHost().use { scenario ->
++            openExamples(scenario)
++            rule.onNodeWithTag("after-signing-before-repeat").assertIsDisplayed()
++                .assertTextContains("antes de volver a enviarlo", substring = true)
++            val examples = mapOf(
++                "copy" to "no demuestra",
++                "handoff" to "no anula",
++                "partial" to "cada documento",
++                "missing" to "no significa",
++                "receipt" to "fecha",
++            )
++            for (id in examples.keys.shuffled(Random(471405))) {
++                val notes = rule.onNodeWithTag("after-signing-note-$id")
++                notes.assertDoesNotExist()
++                rule.onNodeWithTag("after-signing-$id").performScrollTo().assertIsDisplayed().performClick()
++                notes.assertIsDisplayed().assertTextContains(examples.getValue(id), substring = true)
++            }
++            // More than one example may apply. Recreation must not discard the comparison.
++            scenario.recreate()
++            scenario.showGuide()
++            for (id in examples.keys) rule.onNodeWithTag("after-signing-note-$id").assertExists()
++            rule.onNodeWithTag("after-signing-copy").performScrollTo().performClick()
++            rule.onNodeWithTag("after-signing-note-copy").assertDoesNotExist()
++            rule.onNodeWithTag("after-signing-note-partial").assertExists()
++            rule.onNodeWithTag("after-signing-back").assertIsDisplayed().performClick()
++            rule.onNodeWithTag("wave17-practical-help-dialog").assertIsDisplayed()
++            rule.onNodeWithTag("help-after-signing").performScrollTo().performClick()
++            for (id in examples.keys) rule.onNodeWithTag("after-signing-note-$id").assertDoesNotExist()
++            scenario.onActivity { assertNull(shadowOf(it).nextStartedActivity) }
++        }
++    }
++
++    @Test
++    @Config(sdk = [35], qualifiers = "en-w568dp-h320dp-land-mdpi")
++    fun receiptShortcutRevealsTheLiveLocalTopicWithoutAnExtraQuestionOrExternalAction() {
++        launchHost().use { scenario ->
++            openExamples(scenario)
++            repeat(2) { index ->
++                rule.onNodeWithTag("after-signing-to-receipts").performScrollTo().assertIsDisplayed().performClick()
++                rule.onNodeWithTag("after-signing-sheet").assertDoesNotExist()
++                rule.onNodeWithTag("wave17-help-receipts-title").assertIsDisplayed()
++                if (index == 0) rule.onNodeWithTag("help-after-signing").performScrollTo().performClick()
++            }
++            rule.onNodeWithTag("wave17-help-close").assertIsDisplayed().performClick()
++            rule.onNodeWithTag("home-practical-help-button").assertIsDisplayed()
++            scenario.onActivity { assertNull(shadowOf(it).nextStartedActivity) }
++        }
++    }
++
++    private fun openExamples(scenario: ActivityScenario<ComponentActivity>) {
++        scenario.showGuide()
++        rule.onNodeWithTag("home-practical-help-button").performClick()
++        rule.onNodeWithTag("wave22-help-jump-autofirma").performScrollTo().performClick()
++        rule.onNodeWithTag("wave17-help-autofirma-title").assertIsDisplayed()
++        rule.onNodeWithTag("help-after-signing").performScrollTo().assertIsDisplayed().performClick()
++        val dialog = rule.onNodeWithTag("after-signing-sheet").fetchSemanticsNode()
++        rule.runOnIdle { assertEquals(2f, dialog.layoutInfo.density.fontScale, 0.01f) }
++    }
++
++    private fun launchHost(): ActivityScenario<ComponentActivity> {
++        RuntimeEnvironment.setFontScale(2f)
++        val context = ApplicationProvider.getApplicationContext<Context>()
++        val host = ComponentName(context, ComponentActivity::class.java)
++        shadowOf(context.packageManager).addActivityIfNotPresent(host)
++        return ActivityScenario.launch(Intent().setComponent(host))
++    }
++
++    private fun ActivityScenario<ComponentActivity>.showGuide() = onActivity { activity ->
++        activity.setContent {
++            JuntaFirmaTheme { Wave17PracticalHelpLink() }
++        }
++    }
++}

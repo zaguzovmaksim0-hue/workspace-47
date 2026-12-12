@@ -1,0 +1,258 @@
+diff --git a/app/src/main/java/dev/junta/firmamobile/ui/BrowserPopupHeader.kt b/app/src/main/java/dev/junta/firmamobile/ui/BrowserPopupHeader.kt
+index 0fb319d5c8a63ee5e6ff4fa6e4623d267bbd629a..1d69280cd8a5be3e570484fb879cc78fae6ed1ad 100644
+--- a/app/src/main/java/dev/junta/firmamobile/ui/BrowserPopupHeader.kt
++++ b/app/src/main/java/dev/junta/firmamobile/ui/BrowserPopupHeader.kt
+@@ -10,9 +10,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
+ import androidx.compose.foundation.layout.heightIn
+ import androidx.compose.foundation.layout.only
+ import androidx.compose.foundation.layout.padding
++import androidx.compose.foundation.layout.size
+ import androidx.compose.foundation.layout.width
+ import androidx.compose.foundation.layout.widthIn
+ import androidx.compose.foundation.layout.windowInsetsPadding
++import androidx.compose.material3.Icon
++import androidx.compose.material3.IconButton
+ import androidx.compose.material3.MaterialTheme
+ import androidx.compose.material3.Surface
+ import androidx.compose.material3.Text
+@@ -22,8 +25,11 @@ import androidx.compose.ui.Alignment
+ import androidx.compose.ui.Modifier
+ import androidx.compose.ui.platform.LocalDensity
+ import androidx.compose.ui.platform.testTag
++import androidx.compose.ui.res.painterResource
+ import androidx.compose.ui.res.stringResource
++import androidx.compose.ui.semantics.dismiss
+ import androidx.compose.ui.semantics.heading
++import androidx.compose.ui.semantics.paneTitle
+ import androidx.compose.ui.semantics.semantics
+ import androidx.compose.ui.text.AnnotatedString
+ import androidx.compose.ui.text.style.TextAlign
+@@ -31,6 +37,7 @@ import androidx.compose.ui.unit.dp
+ import dev.junta.firmamobile.R
+ 
+ private val CompactPopupWidth = 400.dp
++private val ShortPopupHeight = 320.dp
+ private val PopupHeaderHorizontalPadding = 8.dp
+ private const val COMPACT_POPUP_FONT_SCALE = 1.5f
+ private const val WIDE_CLOSE_WIDTH_FRACTION = 0.55f
+@@ -38,13 +45,35 @@ private const val WIDE_CLOSE_WIDTH_FRACTION = 0.55f
+ /** Only show a host supplied by the popup owner; a parent or guessed destination is not its identity. */
+ @Composable
+ internal fun BrowserPopupHeader(host: String? = null, onClose: () -> Unit) {
+-    Surface(modifier = Modifier.fillMaxWidth().testTag("browser-popup-header")) {
++    val title = stringResource(R.string.browser_popup_title)
++    val closeLabel = stringResource(R.string.browser_popup_close_and_return)
++    val header = Modifier.fillMaxWidth().testTag("browser-popup-header").semantics {
++        paneTitle = title
++        dismiss(label = closeLabel) {
++            onClose()
++            true
++        }
++    }
++    Surface(modifier = header) {
+         BoxWithConstraints(Modifier.fillMaxWidth()) {
+             val outerWidth = maxWidth
+             val availableWidth = (outerWidth - PopupHeaderHorizontalPadding * 2).coerceAtLeast(0.dp)
+             val contentModifier = Modifier.fillMaxWidth().padding(horizontal = PopupHeaderHorizontalPadding)
+             val displayHost = ConsentDisplayText.host(host)
+-            if (outerWidth < CompactPopupWidth || LocalDensity.current.fontScale >= COMPACT_POPUP_FONT_SCALE) {
++            val stacked = outerWidth < CompactPopupWidth || LocalDensity.current.fontScale >= COMPACT_POPUP_FONT_SCALE
++            // A short split window still needs room for the browser controls and the page.
++            // Never discard a supplied host just to save space.
++            if (displayHost == null && maxHeight <= ShortPopupHeight) {
++                Row(contentModifier, verticalAlignment = Alignment.CenterVertically) {
++                    PopupIdentity(null, Modifier.weight(1f))
++                    IconButton(
++                        onClick = onClose,
++                        modifier = Modifier.size(48.dp).testTag("browser-popup-close"),
++                    ) {
++                        Icon(painterResource(R.drawable.ic_ui_close), contentDescription = closeLabel)
++                    }
++                }
++            } else if (stacked) {
+                 Column(contentModifier) {
+                     PopupIdentity(displayHost, Modifier.fillMaxWidth())
+                     PopupCloseButton(onClose, Modifier.fillMaxWidth())
+diff --git a/app/src/main/res/values-ca/browser_popup_accessibility_strings.xml b/app/src/main/res/values-ca/browser_popup_accessibility_strings.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..787f8c550e7f0662508bc2e6e41427529af25711
+--- /dev/null
++++ b/app/src/main/res/values-ca/browser_popup_accessibility_strings.xml
+@@ -0,0 +1,4 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="browser_popup_close_and_return">Tanca aquesta finestra i torna a la pàgina anterior</string>
++</resources>
+diff --git a/app/src/main/res/values-en/browser_popup_accessibility_strings.xml b/app/src/main/res/values-en/browser_popup_accessibility_strings.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..84a8cdf5c6b58f62c1aaec1ba4b68fbefd62f847
+--- /dev/null
++++ b/app/src/main/res/values-en/browser_popup_accessibility_strings.xml
+@@ -0,0 +1,4 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="browser_popup_close_and_return">Close this window and return to the previous page</string>
++</resources>
+diff --git a/app/src/main/res/values-eu/browser_popup_accessibility_strings.xml b/app/src/main/res/values-eu/browser_popup_accessibility_strings.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..2ff030a9a96eff7706250aab75e247e5893a2cdc
+--- /dev/null
++++ b/app/src/main/res/values-eu/browser_popup_accessibility_strings.xml
+@@ -0,0 +1,4 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="browser_popup_close_and_return">Itxi leiho hau eta itzuli aurreko orrira</string>
++</resources>
+diff --git a/app/src/main/res/values-gl/browser_popup_accessibility_strings.xml b/app/src/main/res/values-gl/browser_popup_accessibility_strings.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..4ea909c86b7d7f15ce247e7ed3c3eb9c23cb3407
+--- /dev/null
++++ b/app/src/main/res/values-gl/browser_popup_accessibility_strings.xml
+@@ -0,0 +1,4 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="browser_popup_close_and_return">Pechar esta xanela e volver á páxina anterior</string>
++</resources>
+diff --git a/app/src/main/res/values/browser_popup_accessibility_strings.xml b/app/src/main/res/values/browser_popup_accessibility_strings.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..7bf58ca3b5f19f2158d56e3bae933e724e72c648
+--- /dev/null
++++ b/app/src/main/res/values/browser_popup_accessibility_strings.xml
+@@ -0,0 +1,4 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="browser_popup_close_and_return">Cerrar esta ventana y volver a la página anterior</string>
++</resources>
+diff --git a/app/src/test/java/dev/junta/firmamobile/ui/BrowserPopupShortWindowTest.kt b/app/src/test/java/dev/junta/firmamobile/ui/BrowserPopupShortWindowTest.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..037412c4dcd969d0ac597cec4a06083ad441364e
+--- /dev/null
++++ b/app/src/test/java/dev/junta/firmamobile/ui/BrowserPopupShortWindowTest.kt
+@@ -0,0 +1,127 @@
++package dev.junta.firmamobile.ui
++
++import android.content.res.Configuration
++import androidx.compose.foundation.layout.Box
++import androidx.compose.foundation.layout.Column
++import androidx.compose.foundation.layout.fillMaxWidth
++import androidx.compose.foundation.layout.size
++import androidx.compose.runtime.CompositionLocalProvider
++import androidx.compose.runtime.getValue
++import androidx.compose.runtime.mutableStateOf
++import androidx.compose.runtime.setValue
++import androidx.compose.ui.Modifier
++import androidx.compose.ui.platform.LocalResources
++import androidx.compose.ui.platform.testTag
++import androidx.compose.ui.semantics.SemanticsActions
++import androidx.compose.ui.semantics.SemanticsProperties
++import androidx.compose.ui.test.SemanticsMatcher
++import androidx.compose.ui.test.assert
++import androidx.compose.ui.test.assertHasClickAction
++import androidx.compose.ui.test.assertHeightIsAtLeast
++import androidx.compose.ui.test.assertIsDisplayed
++import androidx.compose.ui.test.assertWidthIsAtLeast
++import androidx.compose.ui.test.getUnclippedBoundsInRoot
++import androidx.compose.ui.test.onNodeWithTag
++import androidx.compose.ui.test.onNodeWithText
++import androidx.compose.ui.test.performClick
++import androidx.compose.ui.test.performSemanticsAction
++import androidx.compose.ui.text.TextLayoutResult
++import androidx.compose.ui.unit.dp
++import androidx.compose.ui.unit.height
++import dev.junta.firmamobile.R
++import dev.junta.firmamobile.testing.createComposeRule
++import dev.junta.firmamobile.ui.theme.JuntaFirmaTheme
++import java.util.Locale
++import kotlin.random.Random
++import org.junit.Assert.assertEquals
++import org.junit.Assert.assertFalse
++import org.junit.Assert.assertTrue
++import org.junit.Rule
++import org.junit.Test
++import org.junit.runner.RunWith
++import org.robolectric.RobolectricTestRunner
++import org.robolectric.RuntimeEnvironment
++import org.robolectric.annotation.Config
++import org.robolectric.annotation.ConscryptMode
++import org.robolectric.annotation.GraphicsMode
++
++@RunWith(RobolectricTestRunner::class)
++@Config(sdk = [36], qualifiers = "es-rES-w360dp-h640dp-mdpi")
++@ConscryptMode(ConscryptMode.Mode.OFF)
++@GraphicsMode(GraphicsMode.Mode.NATIVE)
++class BrowserPopupShortWindowTest {
++    @get:Rule val rule = createComposeRule()
++
++    @Test fun shortSplitWindowLeavesRoomForThePageAndExposesOneExplicitCloseAtDoubleFont() {
++        val app = RuntimeEnvironment.getApplication()
++        val previous = app.resources.configuration.fontScale
++        RuntimeEnvironment.setFontScale(2f)
++        try {
++            val languages = listOf("es", "ca", "eu", "gl", "en").shuffled(Random(470312))
++            var language by mutableStateOf(languages.first())
++            var tall by mutableStateOf(false)
++            var calls = 0
++            fun localized() = app.createConfigurationContext(
++                Configuration(app.resources.configuration).apply { setLocale(Locale.forLanguageTag(language)) },
++            ).resources
++            rule.setContent {
++                CompositionLocalProvider(LocalResources provides localized()) {
++                    JuntaFirmaTheme {
++                        Column(Modifier.size(320.dp, if (tall) 480.dp else 240.dp)) {
++                            BrowserPopupHeader { calls++ }
++                            Box(Modifier.fillMaxWidth().weight(1f).testTag("popup-body"))
++                        }
++                    }
++                }
++            }
++            for ((index, lang) in languages.withIndex()) {
++                rule.runOnIdle { language = lang }
++                val title = localized().getString(R.string.browser_popup_title)
++                val action = localized().getString(R.string.browser_popup_close_and_return)
++                val header = rule.onNodeWithTag("browser-popup-header").assertIsDisplayed()
++                val close = rule.onNodeWithTag("browser-popup-close").assertIsDisplayed().assertHasClickAction()
++                close.assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp)
++                val body = rule.onNodeWithTag("popup-body").getUnclippedBoundsInRoot()
++                assertTrue("$lang: remaining page height ${body.height}", body.height >= 152.dp)
++                assertTrue(close.getUnclippedBoundsInRoot().bottom <= body.top)
++                val titleNode = rule.onNodeWithText(title).assertIsDisplayed()
++                    .assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
++                val layouts = mutableListOf<TextLayoutResult>()
++                titleNode.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { assertTrue(it(layouts)) }
++                assertFalse(title, layouts.single().hasVisualOverflow)
++                header.assert(SemanticsMatcher.expectValue(SemanticsProperties.PaneTitle, title))
++                close.assert(SemanticsMatcher.expectValue(SemanticsProperties.ContentDescription, listOf(action)))
++                rule.runOnIdle { assertEquals(index, calls) }
++                if (index % 2 == 0) close.performClick()
++                else header.performSemanticsAction(SemanticsActions.Dismiss) { assertTrue(it()) }
++                rule.runOnIdle { assertEquals(index + 1, calls) }
++            }
++            rule.runOnIdle { tall = true }
++            rule.onNodeWithText(localized().getString(R.string.browser_popup_close)).assertIsDisplayed()
++            rule.runOnIdle { assertEquals(languages.size, calls) }
++        } finally {
++            RuntimeEnvironment.setFontScale(previous)
++        }
++    }
++
++    @Test fun aSuppliedOwnerIsNeverReplacedByTheShortHeaderAndDismissUsesTheLiveCallback() {
++        var host by mutableStateOf("first.example.es")
++        val calls = mutableListOf<String>()
++        rule.setContent {
++            JuntaFirmaTheme {
++                Column(Modifier.size(320.dp, 240.dp)) {
++                    val owner = host
++                    BrowserPopupHeader(owner) { calls += owner }
++                }
++            }
++        }
++        rule.onNodeWithText("first.example.es").assertIsDisplayed()
++        rule.runOnIdle { host = "second.example.es" }
++        rule.onNodeWithText("first.example.es").assertDoesNotExist()
++        rule.onNodeWithText("second.example.es").assertIsDisplayed()
++        rule.onNodeWithTag("browser-popup-header").performSemanticsAction(SemanticsActions.Dismiss) {
++            assertTrue(it())
++        }
++        rule.runOnIdle { assertEquals(listOf("second.example.es"), calls) }
++    }
++}

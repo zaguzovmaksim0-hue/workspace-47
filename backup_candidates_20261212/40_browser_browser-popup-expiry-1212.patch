@@ -1,0 +1,247 @@
+diff --git a/app/src/main/java/dev/junta/firmamobile/ui/BrowserPopupExpiry.kt b/app/src/main/java/dev/junta/firmamobile/ui/BrowserPopupExpiry.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..e037b11531cc38eeaf6283ca25cbb0f5f6e46734
+--- /dev/null
++++ b/app/src/main/java/dev/junta/firmamobile/ui/BrowserPopupExpiry.kt
+@@ -0,0 +1,27 @@
++package dev.junta.firmamobile.ui
++
++import androidx.annotation.StringRes
++import dev.junta.firmamobile.R
++import java.util.UUID
++import kotlinx.coroutines.delay
++
++private const val POPUP_ATTACHMENT_TIMEOUT_MS = 15_000L
++
++internal class BrowserPopupExpiry(val token: UUID, val requiresConfirmation: Boolean, val attached: Boolean)
++
++/** Confirmation changes the phase, not the original attachment deadline.
++ * Retiring a window can synchronously navigate or replace its parent; check after cleanup. */
++@StringRes
++internal suspend fun expireBrowserPopup(
++    token: UUID,
++    current: () -> BrowserPopupExpiry?,
++    closeAndCheckOwner: (UUID) -> Boolean,
++): Int? {
++    delay(POPUP_ATTACHMENT_TIMEOUT_MS)
++    val expired = current()?.takeIf { it.token == token && !it.attached } ?: return null
++    return when {
++        !closeAndCheckOwner(expired.token) -> null
++        expired.requiresConfirmation -> R.string.browser_popup_approval_expired
++        else -> R.string.browser_popup_open_timed_out
++    }
++}
+diff --git a/app/src/main/java/dev/junta/firmamobile/ui/BrowserScreen.kt b/app/src/main/java/dev/junta/firmamobile/ui/BrowserScreen.kt
+index 50d2d7faf40b79025bf0326295e36f1ae58b9e96..e80998e797eeff9e854c59b90158e955f9106f90 100644
+--- a/app/src/main/java/dev/junta/firmamobile/ui/BrowserScreen.kt
++++ b/app/src/main/java/dev/junta/firmamobile/ui/BrowserScreen.kt
+@@ -356,11 +356,6 @@ fun BrowserScreen(
+         popupFrame?.hasVisibleChild = childVisible
+         setBrowserPopupOwnerVisibility(webViewRef.get(), popupOpen = childVisible)
+     }
+-    LaunchedEffect(activePopup?.token) {
+-        val token = activePopup?.token ?: return@LaunchedEffect
+-        delay(15_000)
+-        activePopup?.takeIf { it.token == token && !it.transport.attached }?.let { closePopup(it.token) }
+-    }
+     DisposableEffect(popupLease) {
+         onDispose { closePopup(restoreOwner = false); popupLease.invalidate() }
+     }
+@@ -410,6 +405,19 @@ fun BrowserScreen(
+     var clearReloadState by remember { mutableStateOf(ClearReloadRetentionState.IDLE) }
+     var loadFeedback by remember { mutableStateOf(BrowserLoadFeedbackState()) }
+     var interactionNotice by remember { mutableStateOf<String?>(null) }
++    LaunchedEffect(activePopup?.token) {
++        val token = activePopup?.token ?: return@LaunchedEffect
++        val owner = webViewRef.get()
++        val epoch = navigationEpoch.longValue
++        val message = expireBrowserPopup(token, current = {
++            activePopup?.let { BrowserPopupExpiry(it.token, it.requiresConfirmation, it.transport.attached) }
++        }) { expired ->
++            closePopup(expired)
++            isTopOwner(owner) && navigationEpoch.longValue == epoch && activePopup == null &&
++                lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) && interactionNotice == null
++        }
++        if (message != null) interactionNotice = resources.getString(message)
++    }
+     val displayedNotice = interactionNotice
+     LaunchedEffect(displayedNotice) {
+         if (displayedNotice != null) {
+diff --git a/app/src/main/res/values-ca/browser_popup_expiry_strings.xml b/app/src/main/res/values-ca/browser_popup_expiry_strings.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..6349c2684e429974574414f815b044b269d927c7
+--- /dev/null
++++ b/app/src/main/res/values-ca/browser_popup_expiry_strings.xml
+@@ -0,0 +1,5 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="browser_popup_approval_expired">S’ha esgotat el temps per confirmar l’obertura de la finestra. Revisa l’estat del tràmit al portal abans de repetir el pas.</string>
++    <string name="browser_popup_open_timed_out">La finestra no s’ha obert a temps. Revisa l’estat del tràmit al portal abans de repetir el pas.</string>
++</resources>
+diff --git a/app/src/main/res/values-en/browser_popup_expiry_strings.xml b/app/src/main/res/values-en/browser_popup_expiry_strings.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..6ab62db1d598c5b7a8fd089bdce8cd93f4eff335
+--- /dev/null
++++ b/app/src/main/res/values-en/browser_popup_expiry_strings.xml
+@@ -0,0 +1,5 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="browser_popup_approval_expired">The request to open a window expired before confirmation. Check the status on the portal before repeating this step.</string>
++    <string name="browser_popup_open_timed_out">The window did not open in time. Check the status on the portal before repeating this step.</string>
++</resources>
+diff --git a/app/src/main/res/values-eu/browser_popup_expiry_strings.xml b/app/src/main/res/values-eu/browser_popup_expiry_strings.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..24758abebcb4dbc8f730dd6676ac8c494ba8e4e8
+--- /dev/null
++++ b/app/src/main/res/values-eu/browser_popup_expiry_strings.xml
+@@ -0,0 +1,5 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="browser_popup_approval_expired">Leihoa irekitzea baieztatzeko denbora agortu da. Urratsa errepikatu aurretik, begiratu izapidearen egoera atarian.</string>
++    <string name="browser_popup_open_timed_out">Leihoa ez da garaiz ireki. Urratsa errepikatu aurretik, begiratu izapidearen egoera atarian.</string>
++</resources>
+diff --git a/app/src/main/res/values-gl/browser_popup_expiry_strings.xml b/app/src/main/res/values-gl/browser_popup_expiry_strings.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..585d2448b4eef5c9961884323bea79c080b53647
+--- /dev/null
++++ b/app/src/main/res/values-gl/browser_popup_expiry_strings.xml
+@@ -0,0 +1,5 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="browser_popup_approval_expired">Rematou o tempo para confirmar a apertura da xanela. Revisa o estado do trámite no portal antes de repetir o paso.</string>
++    <string name="browser_popup_open_timed_out">A xanela non se abriu a tempo. Revisa o estado do trámite no portal antes de repetir o paso.</string>
++</resources>
+diff --git a/app/src/main/res/values/browser_popup_expiry_strings.xml b/app/src/main/res/values/browser_popup_expiry_strings.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..11bb5b9ce4fe41e381a3d92834dc95207bbed21f
+--- /dev/null
++++ b/app/src/main/res/values/browser_popup_expiry_strings.xml
+@@ -0,0 +1,5 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="browser_popup_approval_expired">Se acabó el tiempo para confirmar la apertura de la ventana. Revisa el estado del trámite en el portal antes de repetir el paso.</string>
++    <string name="browser_popup_open_timed_out">La ventana no se abrió a tiempo. Revisa el estado del trámite en el portal antes de repetir el paso.</string>
++</resources>
+diff --git a/app/src/test/java/dev/junta/firmamobile/ui/BrowserPopupExpiryTest.kt b/app/src/test/java/dev/junta/firmamobile/ui/BrowserPopupExpiryTest.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..ad3fe489f6441fe8e2549bebe7d1f5454172e092
+--- /dev/null
++++ b/app/src/test/java/dev/junta/firmamobile/ui/BrowserPopupExpiryTest.kt
+@@ -0,0 +1,117 @@
++package dev.junta.firmamobile.ui
++
++import dev.junta.firmamobile.R
++import dev.junta.firmamobile.browser.BrowserPopupStack
++import dev.junta.firmamobile.browser.PopupOwnerLease
++import java.util.UUID
++import kotlin.random.Random
++import kotlinx.coroutines.ExperimentalCoroutinesApi
++import kotlinx.coroutines.async
++import kotlinx.coroutines.test.advanceTimeBy
++import kotlinx.coroutines.test.currentTime
++import kotlinx.coroutines.test.runCurrent
++import kotlinx.coroutines.test.runTest
++import org.junit.Assert.assertEquals
++import org.junit.Assert.assertFalse
++import org.junit.Assert.assertNull
++import org.junit.Assert.assertTrue
++import org.junit.Test
++
++@OptIn(ExperimentalCoroutinesApi::class)
++class BrowserPopupExpiryTest {
++    @Test fun anUnansweredRequestReturnsToItsOwnPageWithAdviceAndNoAutomaticRetry() = runTest {
++        val popup = Window { currentTime }
++        val timer = async { popup.awaitExpiry() }
++        advanceTimeBy(14_999)
++        assertTrue(popup.lease.hasWindow)
++        assertEquals(0, popup.retired)
++        assertFalse(timer.isCompleted)
++        advanceTimeBy(1)
++        runCurrent()
++        assertTrue(timer.isCompleted)
++        assertEquals(R.string.browser_popup_approval_expired, timer.await())
++        assertTrue(popup.stack.isTop(null))
++        assertFalse(popup.lease.hasWindow)
++        assertEquals(1, popup.retired)
++    }
++
++    @Test fun lateConfirmationDoesNotRenewTheDeadlineOrShowTheWrongExplanation() = runTest {
++        val popup = Window { currentTime }
++        val timer = async { popup.awaitExpiry() }
++        advanceTimeBy(14_999)
++        popup.approve()
++        assertTrue(popup.lease.canAttach(popup.token))
++        advanceTimeBy(1)
++        runCurrent()
++        assertTrue(timer.isCompleted)
++        assertEquals(R.string.browser_popup_open_timed_out, timer.await())
++        assertTrue(popup.stack.isTop(null))
++        assertEquals(1, popup.retired)
++    }
++
++    @Test fun attachmentCancellationReplacementAndOwnerLossNeverProduceALateNotice() = runTest {
++        val random = Random(470515)
++        repeat(96) {
++            val popup = Window { currentTime }
++            val timer = async { popup.awaitExpiry() }
++            advanceTimeBy(random.nextLong(1, 15_000))
++            val event = random.nextInt(6)
++            when (event) {
++                0 -> popup.approveAndAttach()
++                1 -> popup.close()
++                2 -> { popup.close(); popup.active = BrowserPopupExpiry(UUID.randomUUID(), true, false) }
++                3 -> popup.epoch++
++                4 -> popup.foreground = false
++                5 -> popup.onRetire = { popup.epoch++ }
++            }
++            advanceTimeBy(15_001)
++            assertNull(timer.await())
++            assertEquals(if (event == 0) 0 else 1, popup.retired)
++            if (event == 0) assertTrue(popup.lease.hasWindow)
++            if (event == 2) assertTrue(popup.active?.token != popup.token)
++        }
++    }
++
++    private class Window(clock: () -> Long) {
++        private val owner = Any()
++        var epoch = 1L
++        var foreground = true
++        var onRetire: () -> Unit = {}
++        var retired = 0
++        val stack = BrowserPopupStack()
++        val lease = PopupOwnerLease<Any>({ view, page -> view === owner && page == epoch }, { clock() * 1_000_000L })
++        val token = checkNotNull(lease.reserve(owner, epoch, requiresConfirmation = true))
++        var active: BrowserPopupExpiry? = BrowserPopupExpiry(token, true, false)
++
++        init {
++            check(stack.push(null, token) {
++                active = null
++                check(lease.release(token))
++                retired++
++                onRetire()
++            })
++        }
++
++        suspend fun awaitExpiry(): Int? {
++            val page = epoch
++            return expireBrowserPopup(token, { active }) { expired ->
++                check(expired == token)
++                close()
++                foreground && epoch == page && stack.isTop(null) && active == null
++            }
++        }
++
++        fun close() { check(stack.remove(token)) }
++
++        fun approve() {
++            check(lease.confirm(token))
++            active = BrowserPopupExpiry(token, false, false)
++        }
++
++        fun approveAndAttach() {
++            approve()
++            check(lease.markAttached(token))
++            active = BrowserPopupExpiry(token, false, true)
++        }
++    }
++}

@@ -1,0 +1,609 @@
+diff --git a/app/src/main/java/dev/junta/firmamobile/ui/BrowserContactCopy.kt b/app/src/main/java/dev/junta/firmamobile/ui/BrowserContactCopy.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..f5be380ff3d3c37eb0b06b9467a65848a2c4fc3f
+--- /dev/null
++++ b/app/src/main/java/dev/junta/firmamobile/ui/BrowserContactCopy.kt
+@@ -0,0 +1,77 @@
++package dev.junta.firmamobile.ui
++
++import android.content.ClipData
++import android.content.ClipDescription
++import android.content.ClipboardManager
++import android.content.Context
++import android.os.PersistableBundle
++import androidx.compose.foundation.layout.fillMaxWidth
++import androidx.compose.material3.MaterialTheme
++import androidx.compose.material3.Text
++import androidx.compose.material3.TextButton
++import androidx.compose.runtime.Composable
++import androidx.compose.runtime.getValue
++import androidx.compose.runtime.mutableStateOf
++import androidx.compose.runtime.remember
++import androidx.compose.runtime.setValue
++import androidx.compose.ui.Modifier
++import androidx.compose.ui.platform.LocalContext
++import androidx.compose.ui.platform.testTag
++import androidx.compose.ui.res.stringResource
++import androidx.compose.ui.semantics.LiveRegionMode
++import androidx.compose.ui.semantics.liveRegion
++import androidx.compose.ui.semantics.semantics
++import dev.junta.firmamobile.R
++import dev.junta.firmamobile.browser.ContactLinkPolicy
++
++/** Manual alternative to launching another app. Never copy a link, a subject or a package label. */
++@Composable
++internal fun BrowserContactCopy(details: ExternalAppConsentDetails) {
++    val destination = reviewedContact(details) ?: return
++    val context = LocalContext.current
++    val phone = details.kind == HandoffAppKind.PHONE
++    val label = stringResource(if (phone) R.string.browser_contact_copy_phone else R.string.browser_contact_copy_email)
++    var copied by remember(details.sourceHost, details.scheme, destination, details.contactSubject) {
++        mutableStateOf<Boolean?>(null)
++    }
++    TextButton(
++        onClick = { copied = copyContact(context, label, destination) },
++        modifier = consentActionModifier(Modifier.testTag("browser-contact-copy")),
++    ) { ConsentActionLabel(label) }
++    copied?.let { success ->
++        val message = when {
++            !success -> R.string.browser_contact_copy_failed
++            phone -> R.string.browser_contact_copied_phone
++            else -> R.string.browser_contact_copied_email
++        }
++        Text(
++            text = stringResource(message),
++            modifier = Modifier.fillMaxWidth().testTag("browser-contact-copy-status")
++                .semantics { liveRegion = LiveRegionMode.Polite },
++            style = MaterialTheme.typography.bodyMedium,
++            color = if (success) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.error,
++        )
++    }
++}
++
++private fun reviewedContact(details: ExternalAppConsentDetails): String? {
++    val destination = details.contactDestination?.takeIf {
++        details.canOpenApp && details.requestedPackage == null && details.fallbackHost == null
++    } ?: return null
++    val contact = ContactLinkPolicy.parse("${details.scheme}:$destination")
++    return contact?.destination?.takeIf { it == destination }
++}
++
++private fun copyContact(context: Context, label: String, destination: String): Boolean = try {
++    context.getSystemService(ClipboardManager::class.java)?.let { clipboard ->
++        val clip = ClipData.newPlainText(label, destination)
++        clip.description.extras = PersistableBundle().apply {
++            putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true)
++        }
++        clipboard.setPrimaryClip(clip)
++        true
++    } ?: false
++} catch (_: RuntimeException) {
++    // A denied or unavailable clipboard must leave the review and its original actions intact.
++    false
++}
+diff --git a/app/src/main/java/dev/junta/firmamobile/ui/ExternalAppConsentDetails.kt b/app/src/main/java/dev/junta/firmamobile/ui/ExternalAppConsentDetails.kt
+index d09d1911b55fc2a0eed8d5834b2d825ce3c9944b..9945c6e4355b003a7c08bdb93ec50bfbfdd00eed 100644
+--- a/app/src/main/java/dev/junta/firmamobile/ui/ExternalAppConsentDetails.kt
++++ b/app/src/main/java/dev/junta/firmamobile/ui/ExternalAppConsentDetails.kt
+@@ -50,13 +50,14 @@ internal class ExternalAppConsentDetails(
+     val fallbackHost = ConsentDisplayText.host(fallbackHost)?.takeIf { this.sourceHost != null }
+     val canOpenApp = this.sourceHost != null && readableTarget
+ 
++    val kind = when (this.scheme) {
++        "tel" -> HandoffAppKind.PHONE
++        "mailto" -> HandoffAppKind.EMAIL
++        else -> HandoffAppKind.OTHER
++    }
++
+     /** A label comes from the installed explicit package, never from a URI or its query. */
+     fun summary(installedLabel: String?): HandoffAppSummary {
+-        val kind = when (scheme) {
+-            "tel" -> HandoffAppKind.PHONE
+-            "mailto" -> HandoffAppKind.EMAIL
+-            else -> HandoffAppKind.OTHER
+-        }
+         val name = ConsentDisplayText.label(installedLabel)?.trim()?.takeIf {
+             canOpenApp && kind == HandoffAppKind.OTHER && requestedPackage != null &&
+                 it.length <= MAX_APP_NAME && it != requestedPackage && it.none { c -> c in ":/?#\\" }
+diff --git a/app/src/main/java/dev/junta/firmamobile/ui/ExternalAppConsentDialog.kt b/app/src/main/java/dev/junta/firmamobile/ui/ExternalAppConsentDialog.kt
+index 96ea6614616af01beb1cb0b0c4da4d24288d3e9b..7fe56bc95b3addc68760e211a98d78fb7c3afbc6 100644
+--- a/app/src/main/java/dev/junta/firmamobile/ui/ExternalAppConsentDialog.kt
++++ b/app/src/main/java/dev/junta/firmamobile/ui/ExternalAppConsentDialog.kt
+@@ -1,5 +1,6 @@
+ package dev.junta.firmamobile.ui
+ 
++import androidx.annotation.StringRes
+ import androidx.compose.foundation.layout.Arrangement
+ import androidx.compose.foundation.layout.Column
+ import androidx.compose.foundation.layout.fillMaxWidth
+@@ -89,7 +90,7 @@ private fun ExternalHandoffActions(
+             details.canOpenApp -> Button(
+                 onClick = onOpenApp,
+                 modifier = consentActionModifier(Modifier.testTag("external-app-open")),
+-            ) { ConsentActionLabel(stringResource(R.string.external_app_open)) }
++            ) { ConsentActionLabel(stringResource(openActionLabel(details.kind))) }
+             host != null -> Button(
+                 onClick = onOpenWeb,
+                 modifier = consentActionModifier(Modifier.testTag("external-app-web")),
+@@ -112,6 +113,7 @@ private fun ExternalHandoffActions(
+                 modifier = consentActionModifier(Modifier.testTag("external-app-web")),
+             ) { ConsentActionLabel(stringResource(R.string.wave12_handoff_web_alternative, host)) }
+         }
++        BrowserContactCopy(details)
+         if (!closeOnly) {
+             TextButton(
+                 onClick = onCancel,
+@@ -121,18 +123,23 @@ private fun ExternalHandoffActions(
+     }
+ }
+ 
++@StringRes
++private fun openActionLabel(kind: HandoffAppKind): Int = when (kind) {
++    HandoffAppKind.PHONE -> R.string.browser_contact_open_dialer
++    HandoffAppKind.EMAIL -> R.string.browser_contact_open_draft
++    HandoffAppKind.OTHER -> R.string.external_app_open
++}
++
+ @Composable
+ private fun ExternalHandoffBody(details: ExternalAppConsentDetails) {
+     val label = requestedAppLabel(details.requestedPackage?.takeIf { details.canOpenApp })
+     val summary = details.summary(label)
+     val nextStep = externalHandoffNextStep(summary.kind, details.canOpenApp, details.fallbackHost != null)
+     val source = details.sourceHost ?: stringResource(R.string.browser_address_unavailable)
+-    if (summary.kind == HandoffAppKind.OTHER) {
+-        Text(
+-            stringResource(R.string.external_app_source, source),
+-            Modifier.fillMaxWidth().testTag("external-app-source"),
+-        )
+-    }
++    Text(
++        stringResource(R.string.external_app_source, source),
++        Modifier.fillMaxWidth().testTag("external-app-source"),
++    )
+     if (details.canOpenApp) ExternalHandoffSummary(summary)
+     if (!details.canOpenApp && details.fallbackHost == null) {
+         Text(
+@@ -151,7 +158,6 @@ private fun ExternalHandoffBody(details: ExternalAppConsentDetails) {
+     if (details.canOpenApp) ExternalHandoffGuidance(nextStep)
+     HandoffTechnicalDetails(
+         listOfNotNull(
+-            if (summary.kind != HandoffAppKind.OTHER) stringResource(R.string.external_app_source, source) else null,
+             details.scheme?.let { stringResource(R.string.external_app_scheme, it) },
+             details.requestedPackage?.let { stringResource(R.string.external_app_package, it) },
+             stringResource(R.string.external_app_copy),
+diff --git a/app/src/main/res/values-ca/browser_contact_action_strings.xml b/app/src/main/res/values-ca/browser_contact_action_strings.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..edd52f616580daee2e5c38ef34a9c3ee7f1f6836
+--- /dev/null
++++ b/app/src/main/res/values-ca/browser_contact_action_strings.xml
+@@ -0,0 +1,5 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="browser_contact_open_dialer">Obre el marcador</string>
++    <string name="browser_contact_open_draft">Obre un esborrany de correu</string>
++</resources>
+diff --git a/app/src/main/res/values-ca/browser_contact_copy_strings.xml b/app/src/main/res/values-ca/browser_contact_copy_strings.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..1b62ec86710d4e88db054b31f0143d7dab717df1
+--- /dev/null
++++ b/app/src/main/res/values-ca/browser_contact_copy_strings.xml
+@@ -0,0 +1,8 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="browser_contact_copy_phone">Copia el número de telèfon</string>
++    <string name="browser_contact_copy_email">Copia l’adreça electrònica</string>
++    <string name="browser_contact_copied_phone">Número copiat. No s’ha fet cap trucada.</string>
++    <string name="browser_contact_copied_email">Només s’ha copiat l’adreça. No s’ha enviat cap correu.</string>
++    <string name="browser_contact_copy_failed">No s’ha pogut copiar. Pots consultar la destinació en aquesta finestra.</string>
++</resources>
+diff --git a/app/src/main/res/values-en/browser_contact_action_strings.xml b/app/src/main/res/values-en/browser_contact_action_strings.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..7f2a1af8c4f309a400aee2d612b51a92fb56477d
+--- /dev/null
++++ b/app/src/main/res/values-en/browser_contact_action_strings.xml
+@@ -0,0 +1,5 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="browser_contact_open_dialer">Open dialer</string>
++    <string name="browser_contact_open_draft">Open email draft</string>
++</resources>
+diff --git a/app/src/main/res/values-en/browser_contact_copy_strings.xml b/app/src/main/res/values-en/browser_contact_copy_strings.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..7628e60ccd823734ff5b85d023e78faba8f9379b
+--- /dev/null
++++ b/app/src/main/res/values-en/browser_contact_copy_strings.xml
+@@ -0,0 +1,8 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="browser_contact_copy_phone">Copy phone number</string>
++    <string name="browser_contact_copy_email">Copy email address</string>
++    <string name="browser_contact_copied_phone">Number copied. No call was made.</string>
++    <string name="browser_contact_copied_email">Only the address was copied. No email was sent.</string>
++    <string name="browser_contact_copy_failed">Could not copy. You can still read the destination in this window.</string>
++</resources>
+diff --git a/app/src/main/res/values-eu/browser_contact_action_strings.xml b/app/src/main/res/values-eu/browser_contact_action_strings.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..2a14aa59733e6647281960e982e9eba429005547
+--- /dev/null
++++ b/app/src/main/res/values-eu/browser_contact_action_strings.xml
+@@ -0,0 +1,5 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="browser_contact_open_dialer">Ireki markagailua</string>
++    <string name="browser_contact_open_draft">Ireki mezuaren zirriborroa</string>
++</resources>
+diff --git a/app/src/main/res/values-eu/browser_contact_copy_strings.xml b/app/src/main/res/values-eu/browser_contact_copy_strings.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..d8ff4d12a130eae090811ef792df11154412ad5e
+--- /dev/null
++++ b/app/src/main/res/values-eu/browser_contact_copy_strings.xml
+@@ -0,0 +1,8 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="browser_contact_copy_phone">Kopiatu telefono-zenbakia</string>
++    <string name="browser_contact_copy_email">Kopiatu helbide elektronikoa</string>
++    <string name="browser_contact_copied_phone">Zenbakia kopiatu da. Ez da deirik egin.</string>
++    <string name="browser_contact_copied_email">Helbidea bakarrik kopiatu da. Ez da mezurik bidali.</string>
++    <string name="browser_contact_copy_failed">Ezin izan da kopiatu. Helmuga leiho honetan ikus dezakezu.</string>
++</resources>
+diff --git a/app/src/main/res/values-gl/browser_contact_action_strings.xml b/app/src/main/res/values-gl/browser_contact_action_strings.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..a9811afdb0abd0bd70b6f045957cc07c5763e28e
+--- /dev/null
++++ b/app/src/main/res/values-gl/browser_contact_action_strings.xml
+@@ -0,0 +1,5 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="browser_contact_open_dialer">Abrir o marcador</string>
++    <string name="browser_contact_open_draft">Abrir borrador de correo</string>
++</resources>
+diff --git a/app/src/main/res/values-gl/browser_contact_copy_strings.xml b/app/src/main/res/values-gl/browser_contact_copy_strings.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..32aae8c004c9ca4588e3d9425b294dfea6e86064
+--- /dev/null
++++ b/app/src/main/res/values-gl/browser_contact_copy_strings.xml
+@@ -0,0 +1,8 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="browser_contact_copy_phone">Copiar número de teléfono</string>
++    <string name="browser_contact_copy_email">Copiar enderezo de correo</string>
++    <string name="browser_contact_copied_phone">Número copiado. Non se fixo ningunha chamada.</string>
++    <string name="browser_contact_copied_email">Só se copiou o enderezo. Non se enviou ningunha mensaxe.</string>
++    <string name="browser_contact_copy_failed">Non se puido copiar. Podes consultar o destino nesta xanela.</string>
++</resources>
+diff --git a/app/src/main/res/values/browser_contact_action_strings.xml b/app/src/main/res/values/browser_contact_action_strings.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..5dbc3c0809ede6179bf8493c67e1a8d7b23e88eb
+--- /dev/null
++++ b/app/src/main/res/values/browser_contact_action_strings.xml
+@@ -0,0 +1,5 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="browser_contact_open_dialer">Abrir marcador</string>
++    <string name="browser_contact_open_draft">Abrir borrador de correo</string>
++</resources>
+diff --git a/app/src/main/res/values/browser_contact_copy_strings.xml b/app/src/main/res/values/browser_contact_copy_strings.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..e48892b86fd36c14fb2708c1a21966ff145826fa
+--- /dev/null
++++ b/app/src/main/res/values/browser_contact_copy_strings.xml
+@@ -0,0 +1,8 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="browser_contact_copy_phone">Copiar número de teléfono</string>
++    <string name="browser_contact_copy_email">Copiar dirección de correo</string>
++    <string name="browser_contact_copied_phone">Número copiado. No se ha realizado ninguna llamada.</string>
++    <string name="browser_contact_copied_email">Solo se copió la dirección. No se ha enviado ningún correo.</string>
++    <string name="browser_contact_copy_failed">No se pudo copiar. Puedes consultar el destino en esta ventana.</string>
++</resources>
+diff --git a/app/src/test/java/dev/junta/firmamobile/ui/BrowserContactCopyTest.kt b/app/src/test/java/dev/junta/firmamobile/ui/BrowserContactCopyTest.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..16560a8fb8890c36a44415f5eb881e2464af79c3
+--- /dev/null
++++ b/app/src/test/java/dev/junta/firmamobile/ui/BrowserContactCopyTest.kt
+@@ -0,0 +1,191 @@
++package dev.junta.firmamobile.ui
++
++import android.content.ClipData
++import android.content.ClipDescription
++import android.content.ClipboardManager
++import android.content.Context
++import android.content.ContextWrapper
++import android.content.res.Configuration
++import androidx.compose.runtime.CompositionLocalProvider
++import androidx.compose.runtime.getValue
++import androidx.compose.runtime.mutableStateOf
++import androidx.compose.runtime.setValue
++import androidx.compose.ui.platform.LocalContext
++import androidx.compose.ui.platform.LocalDensity
++import androidx.compose.ui.platform.LocalResources
++import androidx.compose.ui.test.assertHeightIsAtLeast
++import androidx.compose.ui.test.assertIsDisplayed
++import androidx.compose.ui.test.assertTextEquals
++import androidx.compose.ui.test.onNodeWithTag
++import androidx.compose.ui.test.performClick
++import androidx.compose.ui.test.performScrollTo
++import androidx.compose.ui.unit.Density
++import androidx.compose.ui.unit.dp
++import dev.junta.firmamobile.R
++import dev.junta.firmamobile.browser.ContactLinkPolicy
++import dev.junta.firmamobile.testing.createComposeRule
++import dev.junta.firmamobile.ui.theme.JuntaFirmaTheme
++import java.util.Locale
++import kotlin.random.Random
++import org.junit.Assert.assertEquals
++import org.junit.Assert.assertNull
++import org.junit.Assert.assertTrue
++import org.junit.Rule
++import org.junit.Test
++import org.junit.runner.RunWith
++import org.robolectric.RobolectricTestRunner
++import org.robolectric.RuntimeEnvironment
++import org.robolectric.annotation.Config
++import org.robolectric.annotation.ConscryptMode
++import org.robolectric.annotation.GraphicsMode
++
++@RunWith(RobolectricTestRunner::class)
++@Config(sdk = [36], qualifiers = "es-rES-w320dp-h480dp-mdpi")
++@ConscryptMode(ConscryptMode.Mode.OFF)
++@GraphicsMode(GraphicsMode.Mode.LEGACY)
++class BrowserContactCopyTest {
++    @get:Rule val rule = createComposeRule()
++    private val app = RuntimeEnvironment.getApplication()
++    private val clipboard = checkNotNull(app.getSystemService(ClipboardManager::class.java))
++    private val host = "portal.example.es"
++    private val copy = "browser-contact-copy"
++    private val status = "browser-contact-copy-status"
++
++    @Test fun onlyAnExplicitTapCopiesTheReviewedDestinationInAllLanguagesAtDoubleFontSize() {
++        val cases = listOf("es", "en", "ca", "eu", "gl").flatMapIndexed { index, language ->
++            listOf(
++                language to "tel:+34-000-000-00$index",
++                language to "mailto:oficina+0$index@contact.example.es?subject=Cita%20privada",
++            )
++        }.shuffled(Random(470414))
++        var current by mutableStateOf(cases.first())
++        val actions = mutableListOf<String>()
++        fun resources() = app.createConfigurationContext(
++            Configuration(app.resources.configuration).apply { setLocale(Locale.forLanguageTag(current.first)) },
++        ).resources
++        fun contact() = checkNotNull(ContactLinkPolicy.parse(current.second))
++        clipboard.setPrimaryClip(ClipData.newPlainText("fixture", "untouched"))
++        rule.setContent {
++            val destination = contact()
++            CompositionLocalProvider(
++                LocalDensity provides Density(LocalDensity.current.density, fontScale = 2f),
++                LocalResources provides resources(),
++            ) {
++                JuntaFirmaTheme {
++                    ExternalAppConsentDialog(
++                        ExternalAppConsentDetails(
++                            host, destination.uri.substringBefore(':'), null, null,
++                            destination.destination, destination.subject,
++                        ),
++                        { actions += "app" }, { actions += "web" }, { actions += "cancel" },
++                    )
++                }
++            }
++        }
++        cases.forEachIndexed { index, case ->
++            rule.runOnIdle {
++                if (index != 0) clipboard.setPrimaryClip(ClipData.newPlainText("fixture", "untouched"))
++                current = case
++            }
++            val phone = case.second.startsWith("tel:")
++            val label = resources().getString(
++                if (phone) R.string.browser_contact_copy_phone else R.string.browser_contact_copy_email,
++            )
++            val success = resources().getString(
++                if (phone) R.string.browser_contact_copied_phone else R.string.browser_contact_copied_email,
++            )
++            rule.onNodeWithTag(status).assertDoesNotExist()
++            val button = rule.onNodeWithTag(copy).performScrollTo().assertIsDisplayed()
++                .assertTextEquals(label).assertHeightIsAtLeast(48.dp)
++            assertEquals("untouched", clipboard.primaryClip?.getItemAt(0)?.text?.toString())
++            button.performClick()
++            rule.onNodeWithTag(status).performScrollTo().assertIsDisplayed().assertTextEquals(success)
++            val clip = checkNotNull(clipboard.primaryClip)
++            assertEquals(label, clip.description.label.toString())
++            assertEquals(1, clip.itemCount)
++            assertTrue(clip.description.hasMimeType(ClipDescription.MIMETYPE_TEXT_PLAIN))
++            assertTrue(clip.description.extras?.getBoolean(ClipDescription.EXTRA_IS_SENSITIVE) == true)
++            val item = clip.getItemAt(0)
++            assertEquals(contact().destination, item.text.toString())
++            assertNull(item.htmlText)
++            assertNull(item.intent)
++            assertNull(item.uri)
++            assertTrue(actions.isEmpty())
++        }
++        rule.onNodeWithTag("external-app-cancel").performScrollTo().performClick()
++        rule.runOnIdle { assertEquals(listOf("cancel"), actions) }
++    }
++
++    @Test fun aDifferentSubjectForTheSameRecipientNeverRestoresOrReplaysCopy() {
++        var subject by mutableStateOf("Primera cita")
++        rule.setContent {
++            JuntaFirmaTheme {
++                ExternalAppConsentDialog(
++                    ExternalAppConsentDetails(host, "mailto", null, null, "oficina@example.es", subject),
++                    {}, {}, {},
++                )
++            }
++        }
++        rule.onNodeWithTag(copy).performScrollTo().performClick()
++        rule.onNodeWithTag(status).assertExists()
++        rule.runOnIdle {
++            clipboard.setPrimaryClip(ClipData.newPlainText("fixture", "new clipboard"))
++            subject = "Otra cita"
++        }
++        rule.onNodeWithTag(status).assertDoesNotExist()
++        rule.onNodeWithTag(copy).performScrollTo().assertIsDisplayed()
++        assertEquals("new clipboard", clipboard.primaryClip?.getItemAt(0)?.text?.toString())
++    }
++
++    @Test fun clipboardDenialIsVisibleWithoutReplacingTheReviewOrReportingSuccess() {
++        val unavailable = object : ContextWrapper(app) {
++            override fun getSystemService(name: String): Any? {
++                if (name == Context.CLIPBOARD_SERVICE) throw SecurityException("test policy")
++                return super.getSystemService(name)
++            }
++        }
++        var blocked by mutableStateOf(true)
++        val details = ExternalAppConsentDetails(host, "tel", null, null, "060")
++        clipboard.setPrimaryClip(ClipData.newPlainText("fixture", "untouched"))
++        rule.setContent {
++            CompositionLocalProvider(LocalContext provides if (blocked) unavailable else app) {
++                JuntaFirmaTheme { BrowserContactCopy(details) }
++            }
++        }
++        rule.onNodeWithTag(copy).performClick()
++        rule.onNodeWithTag(status).assertTextEquals(app.getString(R.string.browser_contact_copy_failed))
++        assertEquals("untouched", clipboard.primaryClip?.getItemAt(0)?.text?.toString())
++        rule.runOnIdle { blocked = false }
++        rule.onNodeWithTag(copy).performClick()
++        rule.onNodeWithTag(status).assertTextEquals(app.getString(R.string.browser_contact_copied_phone))
++        assertEquals("060", clipboard.primaryClip?.getItemAt(0)?.text?.toString())
++    }
++
++    @Test fun genericAppsAlternativesAndUnreviewableTargetsNeverOfferCopy() {
++        val address = "oficina@example.es"
++        val cases = listOf(
++            ExternalAppConsentDetails(host, "clave", null, null, address),
++            ExternalAppConsentDetails(host, "mailto", "app.example", null, address),
++            ExternalAppConsentDetails(host, "mailto", null, "web.example", address),
++            ExternalAppConsentDetails("portal.example/path", "mailto", null, null, address),
++            ExternalAppConsentDetails(host, "mailto", null, null, address, "bad\nsubject"),
++            ExternalAppConsentDetails(host, "mailto", null, null, "$address?subject=Private"),
++            ExternalAppConsentDetails(host, "mailto", null, null, "oficina%40example.es"),
++            ExternalAppConsentDetails(host, "mailto", null, null, "$address,$address"),
++            ExternalAppConsentDetails(host, "tel", null, null, "+34 000 000 000"),
++            ExternalAppConsentDetails(host, "tel", null, null, address),
++            ExternalAppConsentDetails(host, "tel", null, null),
++        )
++        var current by mutableStateOf(cases.first())
++        clipboard.setPrimaryClip(ClipData.newPlainText("fixture", "untouched"))
++        rule.setContent {
++            JuntaFirmaTheme { ExternalAppConsentDialog(current, {}, {}, {}) }
++        }
++        for (case in cases) {
++            rule.runOnIdle { current = case }
++            rule.onNodeWithTag(copy).assertDoesNotExist()
++            rule.onNodeWithTag(status).assertDoesNotExist()
++            assertEquals("untouched", clipboard.primaryClip?.getItemAt(0)?.text?.toString())
++        }
++    }
++}
+diff --git a/app/src/test/java/dev/junta/firmamobile/ui/BrowserContactHandoffTest.kt b/app/src/test/java/dev/junta/firmamobile/ui/BrowserContactHandoffTest.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..43d43e8a5bbd2f83583b41fda42ddbb765cca921
+--- /dev/null
++++ b/app/src/test/java/dev/junta/firmamobile/ui/BrowserContactHandoffTest.kt
+@@ -0,0 +1,92 @@
++package dev.junta.firmamobile.ui
++
++import android.content.res.Configuration
++import androidx.compose.runtime.CompositionLocalProvider
++import androidx.compose.runtime.getValue
++import androidx.compose.runtime.mutableStateOf
++import androidx.compose.runtime.setValue
++import androidx.compose.ui.platform.LocalResources
++import androidx.compose.ui.test.assertCountEquals
++import androidx.compose.ui.test.assertHeightIsAtLeast
++import androidx.compose.ui.test.assertIsDisplayed
++import androidx.compose.ui.test.assertTextEquals
++import androidx.compose.ui.test.onAllNodesWithText
++import androidx.compose.ui.test.onNodeWithTag
++import androidx.compose.ui.test.onNodeWithText
++import androidx.compose.ui.test.performClick
++import androidx.compose.ui.test.performScrollTo
++import androidx.compose.ui.unit.dp
++import dev.junta.firmamobile.R
++import dev.junta.firmamobile.browser.ContactLinkPolicy
++import dev.junta.firmamobile.testing.createComposeRule
++import dev.junta.firmamobile.ui.theme.JuntaFirmaTheme
++import java.util.Locale
++import kotlin.random.Random
++import org.junit.Assert.assertEquals
++import org.junit.Rule
++import org.junit.Test
++import org.junit.runner.RunWith
++import org.robolectric.RobolectricTestRunner
++import org.robolectric.RuntimeEnvironment
++import org.robolectric.annotation.Config
++import org.robolectric.annotation.ConscryptMode
++import org.robolectric.annotation.GraphicsMode
++
++@RunWith(RobolectricTestRunner::class)
++@Config(sdk = [36], qualifiers = "es-rES-w320dp-h568dp-mdpi")
++@ConscryptMode(ConscryptMode.Mode.OFF)
++@GraphicsMode(GraphicsMode.Mode.LEGACY)
++class BrowserContactHandoffTest {
++    @get:Rule val rule = createComposeRule()
++
++    @Test fun directContactShowsSourceOnceBeforeDetailsAndNamesTheActionInEveryLocale() {
++        val app = RuntimeEnvironment.getApplication()
++        val samples = listOf(
++            "tel:+34-600-000-000" to R.string.browser_contact_open_dialer,
++            "mailto:oficina+01@example.es?subject=Cita%20previa" to R.string.browser_contact_open_draft,
++        )
++        val cases = listOf("es", "en", "ca", "eu", "gl")
++            .flatMap { language -> samples.map { language to it } }.shuffled(Random(470412))
++        var current by mutableStateOf(cases.first())
++        val actions = mutableListOf<String>()
++        val host = "portal.example.es"
++        fun resources() = app.createConfigurationContext(
++            Configuration(app.resources.configuration).apply { setLocale(Locale.forLanguageTag(current.first)) },
++        ).resources
++        rule.setContent {
++            val contact = checkNotNull(ContactLinkPolicy.parse(current.second.first))
++            val scheme = contact.uri.substringBefore(':')
++            CompositionLocalProvider(LocalResources provides resources()) {
++                JuntaFirmaTheme {
++                    ExternalAppConsentDialog(
++                        ExternalAppConsentDetails(host, scheme, null, null, contact.destination, contact.subject),
++                        { actions += scheme }, { actions += "web" }, { actions += "cancel" },
++                    )
++                }
++            }
++        }
++        for ((index, case) in cases.withIndex()) {
++            rule.runOnIdle { current = case }
++            val (link, label) = case.second
++            val contact = checkNotNull(ContactLinkPolicy.parse(link))
++            val source = resources().getString(R.string.external_app_source, host)
++            rule.onNodeWithText(source).performScrollTo().assertIsDisplayed()
++            rule.onNodeWithText(contact.destination, substring = true).performScrollTo().assertIsDisplayed()
++            contact.subject?.let { rule.onNodeWithText(it, substring = true).performScrollTo().assertIsDisplayed() }
++            rule.onNodeWithTag("handoff-details-body").assertDoesNotExist()
++            val disclosure = rule.onNodeWithTag("handoff-details-toggle")
++            disclosure.performScrollTo().performClick()
++            rule.onAllNodesWithText(host, substring = true).assertCountEquals(1)
++            disclosure.performScrollTo().performClick()
++            rule.onNodeWithTag("external-app-web").assertDoesNotExist()
++            val open = rule.onNodeWithTag("external-app-open").performScrollTo().assertIsDisplayed()
++                .assertTextEquals(resources().getString(label)).assertHeightIsAtLeast(48.dp)
++            rule.runOnIdle { assertEquals(index, actions.size) }
++            open.performClick()
++            rule.runOnIdle {
++                assertEquals(index + 1, actions.size)
++                assertEquals(link.substringBefore(':'), actions.last())
++            }
++        }
++    }
++}
+diff --git a/app/src/test/java/dev/junta/firmamobile/ui/ExternalHandoffNextStepTest.kt b/app/src/test/java/dev/junta/firmamobile/ui/ExternalHandoffNextStepTest.kt
+index 51202df06a299fd30f20e38fbc51b462f58b04ab..9208fd4ad2467b84d8b8b7f30c82ff903816fbf7 100644
+--- a/app/src/test/java/dev/junta/firmamobile/ui/ExternalHandoffNextStepTest.kt
++++ b/app/src/test/java/dev/junta/firmamobile/ui/ExternalHandoffNextStepTest.kt
+@@ -110,10 +110,8 @@ class ExternalHandoffNextStepTest {
+                 if (case.canOpen) open.assertIsEnabled() else open.assertIsNotEnabled()
+             }
+             rule.onNodeWithTag("external-app-cancel").performScrollTo().assertIsDisplayed().assertIsEnabled()
+-            val source = rule.onNodeWithTag("external-app-source")
+-            if (case.kind == HandoffAppKind.OTHER) source.performScrollTo().assertIsDisplayed()
++            rule.onNodeWithTag("external-app-source").performScrollTo().assertIsDisplayed()
+                 .assertTextContains("sede.example.es", substring = true)
+-            else source.assertDoesNotExist()
+             val next = rule.onNodeWithTag("external-app-next-step")
+             val message = if (closeOnly) R.string.wave25_handoff_no_alternative else expected(case).message
+             if (message == null) next.assertDoesNotExist()

@@ -1,0 +1,557 @@
+diff --git a/app/src/main/java/dev/junta/firmamobile/ui/ConsentReviewCounterSigns.kt b/app/src/main/java/dev/junta/firmamobile/ui/ConsentReviewCounterSigns.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..d7f9c4afb6634e629a57ccb251cdd8b92b1965b5
+--- /dev/null
++++ b/app/src/main/java/dev/junta/firmamobile/ui/ConsentReviewCounterSigns.kt
+@@ -0,0 +1,99 @@
++package dev.junta.firmamobile.ui
++
++import androidx.annotation.StringRes
++import androidx.compose.foundation.layout.fillMaxWidth
++import androidx.compose.foundation.relocation.BringIntoViewRequester
++import androidx.compose.foundation.relocation.bringIntoViewRequester
++import androidx.compose.material3.Text
++import androidx.compose.material3.TextButton
++import androidx.compose.runtime.Composable
++import androidx.compose.runtime.key
++import androidx.compose.runtime.remember
++import androidx.compose.runtime.rememberCoroutineScope
++import androidx.compose.ui.Modifier
++import androidx.compose.ui.platform.testTag
++import androidx.compose.ui.res.stringResource
++import androidx.compose.ui.semantics.heading
++import androidx.compose.ui.semantics.semantics
++import androidx.compose.ui.text.AnnotatedString
++import dev.junta.firmamobile.R
++import dev.junta.firmamobile.afirma.servlet.NativeBatchConsentReview
++import dev.junta.firmamobile.afirma.servlet.NativeCounterSignScope
++import dev.junta.firmamobile.afirma.servlet.NativeCounterSignTarget
++import java.util.UUID
++import kotlinx.coroutines.launch
++
++/** Indices always refer to the original batch. An unknown count from a signing
++ * service is not evidence that a local preflight failed. */
++internal class ConsentReviewCounterSigns(documents: List<NativeBatchConsentReview.Document>, delegated: Boolean) {
++    private val scopes = documents.map { it.counterSignScope }
++    val positions = scopes.indices.filter { scopes[it] != null }
++    val invalid = if (delegated) emptyList() else positions.filter { scopes[it]?.targetCount == null }
++    val knownTargets = scopes.sumOf { it?.targetCount?.toLong() ?: 0L }
++    val tree = positions.filter { it !in invalid && scopes[it]?.target == NativeCounterSignTarget.TREE }
++    val leafs = positions.filter { it !in invalid && scopes[it]?.target == NativeCounterSignTarget.LEAFS }
++}
++
++@Composable
++internal fun CounterSignReviewNavigation(
++    review: NativeBatchConsentReview,
++    token: UUID,
++    delegated: Boolean,
++    describe: @Composable (NativeCounterSignScope) -> Unit,
++) = key(token, review, delegated) {
++    val index = remember { ConsentReviewCounterSigns(review.documents, delegated) }
++    val anchors = remember { index.positions.associateWith { BringIntoViewRequester() } }
++    val scope = rememberCoroutineScope()
++    if (index.positions.size > 1) {
++        CounterSignShortcuts(index) { position ->
++            scope.launch { anchors.getValue(position).bringIntoView() }
++        }
++    }
++    index.positions.forEach { position ->
++        val document = review.documents[position]
++        val label = if (document.identifier.isEmpty()) {
++            stringResource(R.string.signing_batch_document_number, position + 1)
++        } else {
++            stringResource(R.string.signing_batch_document_identifier, position + 1, document.identifier)
++        }
++        Text(
++            AnnotatedString(label),
++            Modifier.fillMaxWidth().testTag("consent-countersign-row-$position")
++                .bringIntoViewRequester(anchors.getValue(position)).semantics { heading() },
++        )
++        describe(checkNotNull(document.counterSignScope))
++    }
++}
++
++@Composable
++private fun CounterSignShortcuts(index: ConsentReviewCounterSigns, onJump: (Int) -> Unit) {
++    Text(
++        AnnotatedString(stringResource(R.string.consent_counter_summary, index.positions.size)),
++        Modifier.fillMaxWidth().testTag("consent-countersign-summary"),
++    )
++    if (index.knownTargets > 0) {
++        Text(
++            AnnotatedString(stringResource(R.string.consent_counter_known, index.knownTargets)),
++            Modifier.fillMaxWidth().testTag("consent-countersign-known"),
++        )
++    }
++    CounterSignJump("invalid", R.string.consent_counter_invalid, index.invalid, onJump)
++    CounterSignJump("tree", R.string.consent_counter_tree, index.tree, onJump)
++    CounterSignJump("leafs", R.string.consent_counter_leafs, index.leafs, onJump)
++    val last = index.positions.last()
++    if (last != index.invalid.firstOrNull() && last != index.tree.firstOrNull() && last != index.leafs.firstOrNull()) {
++        TextButton(
++            onClick = { onJump(last) },
++            modifier = consentActionModifier(Modifier.fillMaxWidth().testTag("consent-countersign-last")),
++        ) { ConsentActionLabel(stringResource(R.string.consent_counter_last)) }
++    }
++}
++
++@Composable
++private fun CounterSignJump(tag: String, @StringRes label: Int, positions: List<Int>, onJump: (Int) -> Unit) {
++    val first = positions.firstOrNull() ?: return
++    TextButton(
++        onClick = { onJump(first) },
++        modifier = consentActionModifier(Modifier.fillMaxWidth().testTag("consent-countersign-$tag")),
++    ) { ConsentActionLabel(stringResource(label, positions.size)) }
++}
+diff --git a/app/src/main/java/dev/junta/firmamobile/ui/NativeConsentDetails.kt b/app/src/main/java/dev/junta/firmamobile/ui/NativeConsentDetails.kt
+index 35e4b4e6fed794d1c3bb23bbd351e9d5616765d2..1e24a0be8db7a16eb72b0184dde64c9d95f648dc 100644
+--- a/app/src/main/java/dev/junta/firmamobile/ui/NativeConsentDetails.kt
++++ b/app/src/main/java/dev/junta/firmamobile/ui/NativeConsentDetails.kt
+@@ -84,11 +84,18 @@ internal fun ConsentProgress(prompt: AfirmaConsentPrompt, review: Boolean, finis
+         AfirmaConsentPhase.CANCELLING -> stringResource(R.string.native_afirma_cancel_progress)
+         else -> null
+     }
+-    if (statusText != null) {
+-        Column(modifier = Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }) {
+-            Text(statusText)
+-            if (prompt.phase == AfirmaConsentPhase.CANCELLING) {
+-                Text(stringResource(R.string.native_afirma_cancel_stop_warning))
++    // Reuse the progress announcement for the actual delivery outcome. Do not
++    // merge the origin, certificate, technical details or any receipt into it.
++    val outcome = prompt.problem?.takeIf { finished }
++    if (statusText != null || outcome != null) {
++        Column(Modifier.fillMaxWidth().semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }) {
++            if (outcome != null) {
++                ConsentProblemMessage(outcome)
++            } else if (statusText != null) {
++                Text(statusText, Modifier.fillMaxWidth())
++                if (prompt.phase == AfirmaConsentPhase.CANCELLING) {
++                    Text(stringResource(R.string.native_afirma_cancel_stop_warning), Modifier.fillMaxWidth())
++                }
+             }
+         }
+     }
+@@ -192,6 +199,8 @@ private object ConsentPdfPicker {
+ 
+ @Composable
+ internal fun ConsentProblem(prompt: AfirmaConsentPrompt) {
++    // FINISHED belongs to the existing progress live region, never a second copy here.
++    if (prompt.phase == AfirmaConsentPhase.FINISHED) return
+     if (prompt.problem == null && prompt.phase == AfirmaConsentPhase.REVIEW) {
+         Text(stringResource(R.string.native_afirma_review_notice))
+     }
+@@ -276,10 +285,8 @@ private fun ConsentPolicyTechnicalDetails(prompt: AfirmaConsentPrompt) {
+ @Composable
+ internal fun NativeCounterSignScopes(prompt: AfirmaConsentPrompt) {
+     prompt.details.counterSignScope?.let { NativeCounterSignScopeText(it, prompt.details.delegatedSigning) }
+-    prompt.details.batchReview?.documents?.forEachIndexed { index, document ->
+-        document.counterSignScope?.let { scope ->
+-            Text(stringResource(if (document.identifier.isEmpty()) R.string.signing_batch_document_number
+-                else R.string.signing_batch_document_identifier, index + 1, document.identifier))
++    prompt.details.batchReview?.let { review ->
++        CounterSignReviewNavigation(review, prompt.token, prompt.details.delegatedSigning) { scope ->
+             NativeCounterSignScopeText(scope, prompt.details.delegatedSigning)
+         }
+     }
+diff --git a/app/src/main/res/values-ca/consent_review_counter_scope_strings.xml b/app/src/main/res/values-ca/consent_review_counter_scope_strings.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..23be793e86af5003559cc151e0781b46466bcf8b
+--- /dev/null
++++ b/app/src/main/res/values-ca/consent_review_counter_scope_strings.xml
+@@ -0,0 +1,9 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="consent_counter_summary">Documents per contrasignar: %1$d</string>
++    <string name="consent_counter_known">Signatures per confirmar (només xifres conegudes): %1$d</string>
++    <string name="consent_counter_invalid">No es poden comprovar: %1$d. Ves al primer</string>
++    <string name="consent_counter_tree">Totes les signatures · documents: %1$d. Ves al primer</string>
++    <string name="consent_counter_leafs">Només les finals · documents: %1$d. Ves al primer</string>
++    <string name="consent_counter_last">Ves a la darrera contrasignatura</string>
++</resources>
+diff --git a/app/src/main/res/values-en/consent_review_counter_scope_strings.xml b/app/src/main/res/values-en/consent_review_counter_scope_strings.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..7bbff9df2ece5b0534cf9378fed276dfb7c04205
+--- /dev/null
++++ b/app/src/main/res/values-en/consent_review_counter_scope_strings.xml
+@@ -0,0 +1,9 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="consent_counter_summary">Documents to countersign: %1$d</string>
++    <string name="consent_counter_known">Signatures to confirm (known counts only): %1$d</string>
++    <string name="consent_counter_invalid">Cannot be checked: %1$d. Go to first</string>
++    <string name="consent_counter_tree">All signatures · documents: %1$d. Go to first</string>
++    <string name="consent_counter_leafs">Final signatures only · documents: %1$d. Go to first</string>
++    <string name="consent_counter_last">Go to the last countersignature</string>
++</resources>
+diff --git a/app/src/main/res/values-eu/consent_review_counter_scope_strings.xml b/app/src/main/res/values-eu/consent_review_counter_scope_strings.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..77bae438c7c7beb0e58d13d21e9e0f0503a75f76
+--- /dev/null
++++ b/app/src/main/res/values-eu/consent_review_counter_scope_strings.xml
+@@ -0,0 +1,9 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="consent_counter_summary">Kontrasinatzeko dokumentuak: %1$d</string>
++    <string name="consent_counter_known">Berretsi beharreko sinadurak (kopuru ezagunak soilik): %1$d</string>
++    <string name="consent_counter_invalid">Ezin dira egiaztatu: %1$d. Joan lehenengora</string>
++    <string name="consent_counter_tree">Sinadura guztiak: %1$d dokumentu. Joan lehenengora</string>
++    <string name="consent_counter_leafs">Azken sinadurak soilik: %1$d dokumentu. Joan lehenengora</string>
++    <string name="consent_counter_last">Joan azken kontrasinadurara</string>
++</resources>
+diff --git a/app/src/main/res/values-gl/consent_review_counter_scope_strings.xml b/app/src/main/res/values-gl/consent_review_counter_scope_strings.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..b10ca0f13f171dfa0dba8c9e201e3ff8fc6dfec3
+--- /dev/null
++++ b/app/src/main/res/values-gl/consent_review_counter_scope_strings.xml
+@@ -0,0 +1,9 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="consent_counter_summary">Documentos para contrasinar: %1$d</string>
++    <string name="consent_counter_known">Sinaturas para confirmar (só cifras coñecidas): %1$d</string>
++    <string name="consent_counter_invalid">Non se poden comprobar: %1$d. Ir ao primeiro</string>
++    <string name="consent_counter_tree">Todas as sinaturas · documentos: %1$d. Ir ao primeiro</string>
++    <string name="consent_counter_leafs">Só as finais · documentos: %1$d. Ir ao primeiro</string>
++    <string name="consent_counter_last">Ir á última contrasinatura</string>
++</resources>
+diff --git a/app/src/main/res/values/consent_review_counter_scope_strings.xml b/app/src/main/res/values/consent_review_counter_scope_strings.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..c8b83702b4e621175b1c89e9a3fc5a0b5a3e4cb3
+--- /dev/null
++++ b/app/src/main/res/values/consent_review_counter_scope_strings.xml
+@@ -0,0 +1,9 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="consent_counter_summary">Documentos para contrafirmar: %1$d</string>
++    <string name="consent_counter_known">Firmas que se pide confirmar (solo cifras conocidas): %1$d</string>
++    <string name="consent_counter_invalid">No se pueden comprobar: %1$d. Ir al primero</string>
++    <string name="consent_counter_tree">Todas las firmas · documentos: %1$d. Ir al primero</string>
++    <string name="consent_counter_leafs">Solo las finales · documentos: %1$d. Ir al primero</string>
++    <string name="consent_counter_last">Ir a la última contrafirma</string>
++</resources>
+diff --git a/app/src/test/java/dev/junta/firmamobile/ui/NativeConsentOutcomeAnnouncementTest.kt b/app/src/test/java/dev/junta/firmamobile/ui/NativeConsentOutcomeAnnouncementTest.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..ab196561e187f5269d3a5248c3548853c643a67c
+--- /dev/null
++++ b/app/src/test/java/dev/junta/firmamobile/ui/NativeConsentOutcomeAnnouncementTest.kt
+@@ -0,0 +1,129 @@
++package dev.junta.firmamobile.ui
++
++import android.app.Application
++import androidx.compose.runtime.mutableStateOf
++import androidx.compose.ui.semantics.LiveRegionMode
++import androidx.compose.ui.semantics.SemanticsProperties
++import androidx.compose.ui.test.SemanticsMatcher
++import androidx.compose.ui.test.assert
++import androidx.compose.ui.test.assertCountEquals
++import androidx.compose.ui.test.assertIsDisplayed
++import androidx.compose.ui.test.assertIsEnabled
++import androidx.compose.ui.test.assertTextEquals
++import androidx.compose.ui.test.onNodeWithTag
++import androidx.compose.ui.test.onNodeWithText
++import androidx.compose.ui.test.performClick
++import androidx.compose.ui.test.performScrollTo
++import dev.junta.firmamobile.R
++import dev.junta.firmamobile.afirma.servlet.AfirmaConsentDetails
++import dev.junta.firmamobile.afirma.servlet.AfirmaConsentPhase
++import dev.junta.firmamobile.afirma.servlet.AfirmaConsentProblem
++import dev.junta.firmamobile.afirma.servlet.AfirmaConsentPrompt
++import dev.junta.firmamobile.testing.createComposeRule
++import dev.junta.firmamobile.ui.theme.JuntaFirmaTheme
++import java.util.UUID
++import kotlin.random.Random
++import org.junit.Assert.assertEquals
++import org.junit.Rule
++import org.junit.Test
++import org.junit.runner.RunWith
++import org.robolectric.RobolectricTestRunner
++import org.robolectric.RuntimeEnvironment
++import org.robolectric.annotation.Config
++import org.robolectric.annotation.ConscryptMode
++import org.robolectric.annotation.GraphicsMode
++import org.robolectric.annotation.SQLiteMode
++
++@RunWith(RobolectricTestRunner::class)
++@Config(application = Application::class, sdk = [36], qualifiers = "es-rES-w320dp-h640dp-mdpi")
++@ConscryptMode(ConscryptMode.Mode.OFF)
++@GraphicsMode(GraphicsMode.Mode.NATIVE)
++@SQLiteMode(SQLiteMode.Mode.LEGACY)
++class NativeConsentOutcomeAnnouncementTest {
++    @get:Rule val rule = createComposeRule()
++    private val live = SemanticsMatcher.keyIsDefined(SemanticsProperties.LiveRegion)
++    private val polite = SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite)
++    private val base = AfirmaConsentPrompt(
++        UUID(47, 3),
++        AfirmaConsentDetails(
++            "https://portal.example.invalid", "https://service.example.invalid",
++            "sign", "CAdES", "SHA256withRSA", 4, "b".repeat(64),
++        ),
++        AfirmaConsentPhase.WORKING, "Synthetic review identity", null,
++    )
++
++    @Test
++    fun oneAnnouncementContinuesThroughDeliveryAndCancellationWithoutReadingIdentityOrTechnicalData() =
++        withTestFontScale(2f) {
++            val state = mutableStateOf(base)
++            val events = mutableListOf<String>()
++            rule.setContent {
++                JuntaFirmaTheme {
++                    NativeAfirmaConsentDialog(
++                        state.value, { events += "sign" }, { events += "unlock" },
++                        { events += "cancel" }, { events += "close" },
++                    )
++                }
++            }
++            val nodeId = rule.onNode(live).fetchSemanticsNode().id
++            val app = RuntimeEnvironment.getApplication()
++            val expected = mapOf(
++                AfirmaConsentProblem.EXPIRED to R.string.native_afirma_expired,
++                AfirmaConsentProblem.CANCELLED to R.string.native_afirma_cancelled,
++                AfirmaConsentProblem.FAILED to R.string.native_afirma_failed,
++                AfirmaConsentProblem.ACKNOWLEDGED to R.string.native_afirma_stored,
++                AfirmaConsentProblem.HANDED_TO_PAGE to R.string.native_afirma_handed_to_page,
++                AfirmaConsentProblem.REJECTED to R.string.native_afirma_rejected,
++                AfirmaConsentProblem.UNCERTAIN to R.string.native_afirma_uncertain,
++                AfirmaConsentProblem.NOT_SENT to R.string.native_afirma_not_sent,
++                AfirmaConsentProblem.CANCEL_ACKNOWLEDGED to R.string.native_afirma_cancel_acknowledged,
++                AfirmaConsentProblem.CANCEL_HANDED_TO_PAGE to R.string.native_afirma_cancel_handed_to_page,
++                AfirmaConsentProblem.CANCEL_NOT_SENT to R.string.native_afirma_cancel_not_sent,
++                AfirmaConsentProblem.CANCEL_REJECTED to R.string.native_afirma_cancel_rejected,
++                AfirmaConsentProblem.CANCEL_UNCERTAIN to R.string.native_afirma_cancel_uncertain,
++            )
++            val reviewProblems = setOf(AfirmaConsentProblem.LOCKED, AfirmaConsentProblem.INCOMPATIBLE)
++            assertEquals(AfirmaConsentProblem.entries.toSet() - reviewProblems, expected.keys)
++            for ((outcome, label) in expected.entries.shuffled(Random(4723))) {
++                val sending = if (outcome.name.startsWith("CANCEL_")) AfirmaConsentPhase.CANCELLING
++                    else AfirmaConsentPhase.SENDING
++                rule.runOnIdle { state.value = base.copy(phase = sending) }
++                assertEquals(nodeId, rule.onNode(live).fetchSemanticsNode().id)
++                rule.onNodeWithTag("native-afirma-progress").assertExists()
++                rule.runOnIdle { state.value = base.copy(phase = AfirmaConsentPhase.FINISHED, problem = outcome) }
++                val message = app.getString(label)
++                rule.onAllNodes(live, useUnmergedTree = true).assertCountEquals(1)
++                val announcement = rule.onNode(live).assert(polite).assertTextEquals(message)
++                assertEquals(nodeId, announcement.fetchSemanticsNode().id)
++                val exact = rule.onNodeWithText(message, useUnmergedTree = true).performScrollTo().assertIsDisplayed()
++                assertNodeTextReadable(exact, message, requireBoundedWidth = true, expectedFontScale = 2f)
++                rule.onNodeWithTag("native-afirma-progress").assertDoesNotExist()
++                rule.onNodeWithTag("native-afirma-confirm").assertDoesNotExist()
++                rule.onNodeWithTag("native-afirma-close").assertIsDisplayed().assertIsEnabled()
++            }
++            rule.onNodeWithTag("native-afirma-details-toggle").performScrollTo().performClick()
++            rule.onAllNodes(live).assertCountEquals(1)
++            rule.onNode(live).assertTextEquals(app.getString(expected.getValue(checkNotNull(state.value.problem))))
++            rule.runOnIdle { assertEquals(emptyList<String>(), events) }
++            rule.onNodeWithTag("native-afirma-close").performClick()
++            rule.runOnIdle { assertEquals(listOf("close"), events) }
++        }
++
++    @Test
++    fun noAnnouncementIsInventedForMissingOutcomeAndReviewIsNotCompletion() {
++        val state = mutableStateOf(base.copy(phase = AfirmaConsentPhase.FINISHED))
++        rule.setContent { JuntaFirmaTheme { NativeAfirmaConsentDialog(state.value, {}, {}, {}, {}) } }
++        rule.onAllNodes(live).assertCountEquals(0)
++        rule.onNodeWithTag("native-afirma-progress").assertDoesNotExist()
++        rule.runOnIdle {
++            state.value = base.copy(
++                phase = AfirmaConsentPhase.REVIEW, certificateOwner = null, problem = AfirmaConsentProblem.LOCKED,
++            )
++        }
++        rule.onAllNodes(live).assertCountEquals(0)
++        rule.onNodeWithText(RuntimeEnvironment.getApplication().getString(R.string.native_afirma_locked))
++            .performScrollTo().assertIsDisplayed()
++        rule.onNodeWithTag("native-afirma-unlock").assertIsEnabled()
++        rule.onNodeWithTag("native-afirma-close").assertDoesNotExist()
++    }
++}
+diff --git a/app/src/test/java/dev/junta/firmamobile/ui/NativeCounterSignNavigationTest.kt b/app/src/test/java/dev/junta/firmamobile/ui/NativeCounterSignNavigationTest.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..20be83875a5e188d901249fc3641e6a1f47d63ed
+--- /dev/null
++++ b/app/src/test/java/dev/junta/firmamobile/ui/NativeCounterSignNavigationTest.kt
+@@ -0,0 +1,186 @@
++package dev.junta.firmamobile.ui
++
++import android.app.Application
++import android.content.res.Configuration
++import androidx.compose.runtime.CompositionLocalProvider
++import androidx.compose.runtime.mutableStateOf
++import androidx.compose.ui.platform.LocalResources
++import androidx.compose.ui.test.assertHeightIsAtLeast
++import androidx.compose.ui.test.assertIsDisplayed
++import androidx.compose.ui.test.assertIsEnabled
++import androidx.compose.ui.test.assertTextContains
++import androidx.compose.ui.test.onNodeWithTag
++import androidx.compose.ui.test.performClick
++import androidx.compose.ui.test.performScrollTo
++import androidx.compose.ui.unit.dp
++import dev.junta.firmamobile.afirma.servlet.AfirmaConsentDetails
++import dev.junta.firmamobile.afirma.servlet.AfirmaConsentPhase
++import dev.junta.firmamobile.afirma.servlet.AfirmaConsentPrompt
++import dev.junta.firmamobile.afirma.servlet.NativeBatchConsentReview
++import dev.junta.firmamobile.afirma.servlet.NativeBatchDescriptor
++import dev.junta.firmamobile.afirma.servlet.NativeBatchItem
++import dev.junta.firmamobile.afirma.servlet.NativeCounterSignScope
++import dev.junta.firmamobile.afirma.servlet.NativeCounterSignTarget
++import dev.junta.firmamobile.signing.SigningAlgorithm
++import dev.junta.firmamobile.testing.createComposeRule
++import dev.junta.firmamobile.ui.theme.JuntaFirmaTheme
++import java.util.Locale
++import java.util.UUID
++import kotlin.random.Random
++import org.junit.Assert.assertEquals
++import org.junit.Assert.assertTrue
++import org.junit.Rule
++import org.junit.Test
++import org.junit.runner.RunWith
++import org.robolectric.RobolectricTestRunner
++import org.robolectric.RuntimeEnvironment
++import org.robolectric.annotation.Config
++import org.robolectric.annotation.ConscryptMode
++import org.robolectric.annotation.GraphicsMode
++import org.robolectric.annotation.SQLiteMode
++
++@RunWith(RobolectricTestRunner::class)
++@Config(application = Application::class, sdk = [36], qualifiers = "es-rES-w320dp-h640dp-mdpi")
++@ConscryptMode(ConscryptMode.Mode.OFF)
++@GraphicsMode(GraphicsMode.Mode.NATIVE)
++@SQLiteMode(SQLiteMode.Mode.LEGACY)
++class NativeCounterSignNavigationTest {
++    @get:Rule val rule = createComposeRule()
++    private val events = mutableListOf<String>()
++    private val language = mutableStateOf("es")
++    private val current = mutableStateOf(prompt(0, true))
++    private fun node(id: String) = rule.onNodeWithTag("consent-countersign-$id")
++
++    @Test
++    fun jumpsReachActualRequestPositionsWithoutHidingRowsOrCallingSign() = withTestFontScale(2f) {
++        show()
++        val summary = node("summary").performScrollTo().assertIsDisplayed()
++        assertNodeTextReadable(summary, requireBoundedWidth = true, expectedFontScale = 2f)
++        summary.assertTextContains("31", substring = true)
++        node("invalid").assertDoesNotExist()
++        node("known").assertDoesNotExist()
++        jump("tree", 18)
++        jump("leafs", 1)
++        jump("last", 31)
++        for (i in 1..31) {
++            node("row-$i").assertExists().assertTextContains("scope-$i.pdf", substring = true)
++        }
++        node("row-0").assertDoesNotExist()
++        rule.onNodeWithTag("native-afirma-cancel").assertIsDisplayed().assertIsEnabled()
++        rule.runOnIdle {
++            assertTrue(events.isEmpty())
++            current.value = prompt(1, true, size = 2)
++        }
++        node("last").assertDoesNotExist()
++        node("row-31").assertDoesNotExist()
++        node("row-1").performScrollTo().assertIsDisplayed()
++        rule.mainClock.advanceTimeBy(CONSENT_ARM_DELAY_MS + 200)
++        rule.onNodeWithTag("native-afirma-confirm").assertIsEnabled().performClick()
++        rule.runOnIdle { assertEquals(listOf("confirm"), events) }
++    }
++
++    @Test
++    fun locallyUncheckableEntriesAreReviewableButUnknownDelegatedCountsAreNotFailures() {
++        current.value = prompt(1, false, size = 4)
++        show()
++        node("invalid").assertTextContains("3", substring = true)
++        jump("invalid", 1)
++        node("known").assertDoesNotExist()
++        rule.runOnIdle { current.value = prompt(2, true, size = 4) }
++        node("invalid").assertDoesNotExist()
++        node("leafs").assertExists()
++        rule.runOnIdle {
++            assertTrue(events.isEmpty())
++            current.value = current.value.copy(phase = AfirmaConsentPhase.SENDING)
++        }
++        node("summary").assertDoesNotExist()
++        node("row-1").assertDoesNotExist()
++        rule.onNodeWithTag("native-afirma-cancel").assertIsEnabled().performClick()
++        rule.runOnIdle { assertEquals(listOf("cancel"), events) }
++    }
++
++    @Test
++    fun seededIndexPreservesRequestPositionsAndSumsOnlyKnownTargetsWithoutOverflow() {
++        val random = Random(47264)
++        repeat(256) { attempt ->
++            val delegated = attempt % 2 == 0
++            val documents = List(random.nextInt(1, 33)) { n ->
++                val target = if (random.nextBoolean()) NativeCounterSignTarget.TREE else NativeCounterSignTarget.LEAFS
++                val count = if (delegated || random.nextBoolean()) null else Int.MAX_VALUE
++                val scope = if (random.nextInt(5) == 0) null else NativeCounterSignScope(target, count)
++                NativeBatchConsentReview.Document(
++                    "Doc-$n", null, if (scope == null) "sign" else "countersign", scope,
++                )
++            }
++            val map = ConsentReviewCounterSigns(documents, delegated)
++            val expected = documents.indices.filter { documents[it].counterSignScope != null }
++            val unknown = expected.filter { documents[it].counterSignScope?.targetCount == null }
++            val invalid = if (delegated) emptyList() else unknown
++            assertEquals(expected, map.positions)
++            assertEquals(invalid, map.invalid)
++            assertEquals((expected.size - unknown.size).toLong() * Int.MAX_VALUE, map.knownTargets)
++            assertEquals(expected.filterNot { it in invalid }, (map.tree + map.leafs).sorted())
++            assertTrue(map.tree.all { documents[it].counterSignScope?.target == NativeCounterSignTarget.TREE })
++            assertTrue(map.leafs.all { documents[it].counterSignScope?.target == NativeCounterSignTarget.LEAFS })
++        }
++    }
++
++    @Test
++    fun everyJumpLabelFitsAtDoubleFontScaleWithoutMovingTheActions() = withTestFontScale(2f) {
++        show()
++        for (locale in listOf("es", "en", "ca", "gl", "eu")) {
++            rule.runOnIdle { language.value = locale }
++            for (tag in listOf("summary", "tree", "leafs", "last")) {
++                val label = node(tag).performScrollTo().assertIsDisplayed()
++                assertNodeTextReadable(label, requireBoundedWidth = true, expectedFontScale = 2f)
++                rule.onNodeWithTag("native-afirma-cancel").assertIsDisplayed().assertIsEnabled()
++            }
++        }
++        rule.runOnIdle { assertTrue(events.isEmpty()) }
++    }
++
++    private fun jump(target: String, index: Int) {
++        node(target).performScrollTo().assertIsDisplayed().assertHeightIsAtLeast(48.dp).performClick()
++        rule.waitForIdle()
++        node("row-$index").assertIsDisplayed()
++        rule.runOnIdle { assertTrue(events.isEmpty()) }
++    }
++
++    private fun show() {
++        rule.setContent {
++            val app = RuntimeEnvironment.getApplication()
++            val config = Configuration(app.resources.configuration).apply {
++                setLocale(Locale.forLanguageTag(language.value))
++            }
++            CompositionLocalProvider(LocalResources provides app.createConfigurationContext(config).resources) {
++                JuntaFirmaTheme {
++                    NativeAfirmaConsentDialog(current.value, { events += "confirm" }, { events += "unlock" },
++                        { events += "cancel" }, { events += "close" })
++                }
++            }
++        }
++    }
++
++    private fun prompt(id: Int, delegated: Boolean, size: Int = 32): AfirmaConsentPrompt {
++        val items = List(size) { index ->
++            if (index == 0) {
++                NativeBatchItem("ordinary.pdf", "CAdES", "sign", "YWJj", emptyMap())
++            } else {
++                NativeBatchItem("scope-$index.pdf", "CAdES", "countersign", "YWJj",
++                    mapOf(NativeCounterSignTarget.PROPERTY to if (index == 18) "tree" else "leafs"))
++            }
++        }
++        val review = NativeBatchConsentReview.from(
++            NativeBatchDescriptor(true, SigningAlgorithm.SHA256_WITH_RSA, false, items), localBatch = !delegated,
++        )
++        return AfirmaConsentPrompt(
++            UUID(47, id.toLong()),
++            AfirmaConsentDetails(
++                "https://portal.example.invalid", "https://service.example.invalid",
++                "batch", "CAdES", "SHA256withRSA", 500, "c".repeat(64), batchItems = items.size,
++                batchReview = review, delegatedSigning = delegated,
++            ),
++            AfirmaConsentPhase.REVIEW, "Test signer", null,
++        )
++    }
++}

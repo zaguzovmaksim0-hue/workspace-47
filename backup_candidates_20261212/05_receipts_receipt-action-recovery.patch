@@ -1,0 +1,322 @@
+diff --git a/app/src/main/java/dev/junta/firmamobile/browser/download/DocumentDownloadScreen.kt b/app/src/main/java/dev/junta/firmamobile/browser/download/DocumentDownloadScreen.kt
+index a5e9e732b992a8de137df347d16349d45ab1bc5c..a33a103d224602c497df1d3bb2084ddf0bf1a7f9 100644
+--- a/app/src/main/java/dev/junta/firmamobile/browser/download/DocumentDownloadScreen.kt
++++ b/app/src/main/java/dev/junta/firmamobile/browser/download/DocumentDownloadScreen.kt
+@@ -280,7 +280,7 @@ private fun DownloadActions(
+ @Composable
+ private fun SavedReceiptContent(saved: SavedDownloadActions, suggestedName: String?, onClose: () -> Unit) {
+     val context = LocalContext.current
+-    var failure by remember(saved) { mutableStateOf<SavedDownloadAction?>(null) }
++    var handoff by remember(saved) { mutableStateOf<ReceiptHandoff?>(null) }
+     val name = saved.displayName ?: suggestedName?.let { stringResource(R.string.saved_receipt_suggested_name, it) }
+     Text(
+         stringResource(R.string.saved_receipt_title),
+@@ -290,12 +290,13 @@ private fun SavedReceiptContent(saved: SavedDownloadActions, suggestedName: Stri
+             liveRegion = LiveRegionMode.Polite
+         },
+     )
++    ReceiptHandoffFeedback(handoff)
+     if (name != null) Text(name, style = MaterialTheme.typography.titleMedium,
+         modifier = Modifier.testTag("download-file-name"))
+     val size = android.text.format.Formatter.formatShortFileSize(context, saved.bytes)
+     Text(stringResource(R.string.saved_receipt_size, size))
+     val action: (SavedDownloadAction) -> Unit = { kind ->
+-        failure = kind.takeUnless { saved.launch(it, context::startActivity) }
++        handoff = saved.launch(kind, context::startActivity)
+     }
+     Button(onClick = { action(SavedDownloadAction.OPEN) },
+         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("download-open"),
+@@ -309,11 +310,6 @@ private fun SavedReceiptContent(saved: SavedDownloadActions, suggestedName: Stri
+     ) {
+         DownloadPresentationUi.ActionLabel(stringResource(R.string.saved_receipt_share))
+     }
+-    failure?.let {
+-        val message = if (it == SavedDownloadAction.OPEN) R.string.saved_receipt_open_failed
+-            else R.string.saved_receipt_share_failed
+-        Text(stringResource(message), modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+-    }
+     OutlinedButton(
+         onClick = onClose,
+         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("download-close"),
+diff --git a/app/src/main/java/dev/junta/firmamobile/browser/download/ReceiptHandoff.kt b/app/src/main/java/dev/junta/firmamobile/browser/download/ReceiptHandoff.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..acdcdd6c33423ae680dfbc7e91d4e9c9ba3cb58d
+--- /dev/null
++++ b/app/src/main/java/dev/junta/firmamobile/browser/download/ReceiptHandoff.kt
+@@ -0,0 +1,38 @@
++package dev.junta.firmamobile.browser.download
++
++import androidx.annotation.StringRes
++import androidx.compose.foundation.relocation.BringIntoViewRequester
++import androidx.compose.foundation.relocation.bringIntoViewRequester
++import androidx.compose.material3.Text
++import androidx.compose.runtime.Composable
++import androidx.compose.runtime.LaunchedEffect
++import androidx.compose.runtime.remember
++import androidx.compose.ui.Modifier
++import androidx.compose.ui.platform.testTag
++import androidx.compose.ui.res.stringResource
++import androidx.compose.ui.semantics.LiveRegionMode
++import androidx.compose.ui.semantics.liveRegion
++import androidx.compose.ui.semantics.semantics
++import dev.junta.firmamobile.R
++
++/** STARTED means that Android accepted the intent, not that someone received the file. */
++internal enum class ReceiptHandoff(@StringRes val message: Int?) {
++    STARTED(null),
++    NO_VIEWER(R.string.receipt_handoff_no_viewer),
++    NO_SHARE_MENU(R.string.receipt_handoff_no_share_menu),
++    ACCESS_DENIED(R.string.receipt_handoff_access_denied),
++    UNAVAILABLE(R.string.receipt_handoff_unavailable),
++}
++
++@Composable
++internal fun ReceiptHandoffFeedback(result: ReceiptHandoff?) {
++    val message = result?.message ?: return
++    val feedback = remember { BringIntoViewRequester() }
++    Text(
++        stringResource(message),
++        modifier = Modifier.testTag("download-action-error").bringIntoViewRequester(feedback).semantics {
++            liveRegion = LiveRegionMode.Polite
++        },
++    )
++    LaunchedEffect(message) { feedback.bringIntoView() }
++}
+diff --git a/app/src/main/java/dev/junta/firmamobile/browser/download/SavedDownloadActions.kt b/app/src/main/java/dev/junta/firmamobile/browser/download/SavedDownloadActions.kt
+index 928f33cc3100195695541537b5594f12106af503..2c5122af464064c4075197c8d3efa18394e2a82f 100644
+--- a/app/src/main/java/dev/junta/firmamobile/browser/download/SavedDownloadActions.kt
++++ b/app/src/main/java/dev/junta/firmamobile/browser/download/SavedDownloadActions.kt
+@@ -15,7 +15,7 @@ internal class SavedDownloadActions private constructor(
+     val bytes: Long,
+     private val mime: String,
+ ) {
+-    fun launch(action: SavedDownloadAction, start: (Intent) -> Unit): Boolean = try {
++    fun launch(action: SavedDownloadAction, start: (Intent) -> Unit): ReceiptHandoff = try {
+         val safeMime = DownloadMimePolicy.safe(mime)
+         val target = when (action) {
+             SavedDownloadAction.OPEN -> Intent(Intent.ACTION_VIEW).setDataAndType(uri, safeMime)
+@@ -24,13 +24,15 @@ internal class SavedDownloadActions private constructor(
+         target.clipData = ClipData.newRawUri(null, uri)
+         target.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+         start(if (action == SavedDownloadAction.SHARE) Intent.createChooser(target, null) else target)
+-        true
++        ReceiptHandoff.STARTED
+     } catch (_: android.content.ActivityNotFoundException) {
+-        false
++        if (action == SavedDownloadAction.OPEN) ReceiptHandoff.NO_VIEWER else ReceiptHandoff.NO_SHARE_MENU
+     } catch (_: SecurityException) {
+-        false
++        ReceiptHandoff.ACCESS_DENIED
+     } catch (_: IllegalArgumentException) {
+-        false
++        ReceiptHandoff.UNAVAILABLE
++    } catch (_: IllegalStateException) {
++        ReceiptHandoff.UNAVAILABLE
+     }
+ 
+     companion object {
+diff --git a/app/src/main/res/values-ca/receipt_handoff_strings.xml b/app/src/main/res/values-ca/receipt_handoff_strings.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..b45a7baf821858f0771cebc2fd4eef82f4440515
+--- /dev/null
++++ b/app/src/main/res/values-ca/receipt_handoff_strings.xml
+@@ -0,0 +1,7 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="receipt_handoff_no_viewer">No s’ha trobat cap aplicació per obrir aquest fitxer. Busca’l a la carpeta triada i obre’l amb un visor compatible.</string>
++    <string name="receipt_handoff_no_share_menu">No s’ha pogut obrir el menú per compartir. Busca el fitxer a la carpeta triada i comparteix-lo des d’allà.</string>
++    <string name="receipt_handoff_access_denied">Android ha blocat l’accés. Obre la carpeta on has desat el document i selecciona’l allà.</string>
++    <string name="receipt_handoff_unavailable">No s’ha pogut fer l’acció. Comprova si el fitxer encara és a la carpeta triada.</string>
++</resources>
+diff --git a/app/src/main/res/values-en/receipt_handoff_strings.xml b/app/src/main/res/values-en/receipt_handoff_strings.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..2bdea885b106292770bca7b827e04de256a2d8e2
+--- /dev/null
++++ b/app/src/main/res/values-en/receipt_handoff_strings.xml
+@@ -0,0 +1,7 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="receipt_handoff_no_viewer">No app was found to open this file. Find it in the folder you chose and open it with a compatible viewer.</string>
++    <string name="receipt_handoff_no_share_menu">The share menu could not open. Find the file in the folder you chose and share it from there.</string>
++    <string name="receipt_handoff_access_denied">Android blocked access. Open the folder where you saved the document and select it there.</string>
++    <string name="receipt_handoff_unavailable">The requested action was unavailable. Check whether the file is still in the folder you chose.</string>
++</resources>
+diff --git a/app/src/main/res/values-eu/receipt_handoff_strings.xml b/app/src/main/res/values-eu/receipt_handoff_strings.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..219f2a12fe4749a4f12457637b281b0e84a00a05
+--- /dev/null
++++ b/app/src/main/res/values-eu/receipt_handoff_strings.xml
+@@ -0,0 +1,7 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="receipt_handoff_no_viewer">Ez da fitxategia irekitzeko aplikaziorik aurkitu. Bilatu aukeratutako karpetan eta ireki bisore bateragarri batekin.</string>
++    <string name="receipt_handoff_no_share_menu">Ezin izan da partekatzeko menua ireki. Bilatu fitxategia aukeratutako karpetan eta partekatu handik.</string>
++    <string name="receipt_handoff_access_denied">Androidek sarbidea blokeatu du. Ireki dokumentua gorde duzun karpeta eta hautatu bertan.</string>
++    <string name="receipt_handoff_unavailable">Ezin izan da ekintza egin. Egiaztatu fitxategia aukeratutako karpetan dagoen oraindik.</string>
++</resources>
+diff --git a/app/src/main/res/values-gl/receipt_handoff_strings.xml b/app/src/main/res/values-gl/receipt_handoff_strings.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..7c004e7b14362e666e4d331201668bb135ca6a96
+--- /dev/null
++++ b/app/src/main/res/values-gl/receipt_handoff_strings.xml
+@@ -0,0 +1,7 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="receipt_handoff_no_viewer">Non se atopou ningunha aplicación para abrir este ficheiro. Búscao no cartafol escollido e ábreo cun visor compatible.</string>
++    <string name="receipt_handoff_no_share_menu">Non se puido abrir o menú para compartir. Busca o ficheiro no cartafol escollido e compárteo desde alí.</string>
++    <string name="receipt_handoff_access_denied">Android bloqueou o acceso. Abre o cartafol onde gardaches o documento e selecciónao alí.</string>
++    <string name="receipt_handoff_unavailable">Non se puido realizar a acción. Comproba se o ficheiro segue no cartafol escollido.</string>
++</resources>
+diff --git a/app/src/main/res/values/receipt_handoff_strings.xml b/app/src/main/res/values/receipt_handoff_strings.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..1c89632ad623117603c0f39ba1ba5908d7df2345
+--- /dev/null
++++ b/app/src/main/res/values/receipt_handoff_strings.xml
+@@ -0,0 +1,7 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="receipt_handoff_no_viewer">No se encontró una app para abrir este archivo. Busca el archivo en la carpeta elegida y ábrelo con un visor compatible.</string>
++    <string name="receipt_handoff_no_share_menu">No se pudo abrir el menú para compartir. Busca el archivo en la carpeta elegida y compártelo desde allí.</string>
++    <string name="receipt_handoff_access_denied">Android ha bloqueado el acceso. Abre la carpeta donde guardaste el documento y selecciónalo allí.</string>
++    <string name="receipt_handoff_unavailable">No se pudo realizar la acción. Comprueba si el archivo sigue en la carpeta elegida.</string>
++</resources>
+diff --git a/app/src/test/java/dev/junta/firmamobile/browser/download/SavedDownloadActionsTest.kt b/app/src/test/java/dev/junta/firmamobile/browser/download/SavedDownloadActionsTest.kt
+index d369e0ac13be8d4c9b5b2574a50c6b9f3d5a2ed3..4bf57c00ab7336bdf13fe3f08705e56bbf7e5d75 100644
+--- a/app/src/test/java/dev/junta/firmamobile/browser/download/SavedDownloadActionsTest.kt
++++ b/app/src/test/java/dev/junta/firmamobile/browser/download/SavedDownloadActionsTest.kt
+@@ -176,8 +176,10 @@ class SavedDownloadActionsTest {
+             assertEquals("Resolución: final.pdf", saved.displayName); assertEquals(body.size.toLong(), saved.bytes)
+             assertArrayEquals(body, provider.output.readBytes())
+             for (action in SavedDownloadAction.entries) {
+-                assertFalse(saved.launch(action) { throw ActivityNotFoundException("no synthetic handler") })
+-                assertFalse(saved.launch(action) { throw SecurityException("no synthetic handler") })
++                val absent = if (action == SavedDownloadAction.OPEN) ReceiptHandoff.NO_VIEWER
++                    else ReceiptHandoff.NO_SHARE_MENU
++                assertEquals(absent, saved.launch(action) { throw ActivityNotFoundException("no handler") })
++                assertEquals(ReceiptHandoff.ACCESS_DENIED, saved.launch(action) { throw SecurityException() })
+                 assertEquals(DocumentDownloadState.SAVED, model.state)
+             }
+             assertIntents(saved, uri, "application/pdf")
+@@ -192,7 +194,7 @@ class SavedDownloadActionsTest {
+     private fun assertIntents(saved: SavedDownloadActions, uri: Uri, mime: String) {
+         for (action in SavedDownloadAction.entries) {
+             var captured: Intent? = null
+-            assertTrue(saved.launch(action) { captured = it })
++            assertEquals(ReceiptHandoff.STARTED, saved.launch(action) { captured = it })
+             val outer = requireNotNull(captured)
+             val inner = if (action == SavedDownloadAction.OPEN) {
+                 assertEquals(Intent.ACTION_VIEW, outer.action); assertEquals(uri, outer.data); outer
+diff --git a/app/src/test/java/dev/junta/firmamobile/browser/download/SavedReceiptRecoveryTest.kt b/app/src/test/java/dev/junta/firmamobile/browser/download/SavedReceiptRecoveryTest.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..3217675166858b83b22a9c34fef4efcfd8a6af10
+--- /dev/null
++++ b/app/src/test/java/dev/junta/firmamobile/browser/download/SavedReceiptRecoveryTest.kt
+@@ -0,0 +1,108 @@
++package dev.junta.firmamobile.browser.download
++
++import android.content.ActivityNotFoundException
++import android.content.ContextWrapper
++import android.content.Intent
++import android.net.Uri
++import androidx.compose.material3.MaterialTheme
++import androidx.compose.runtime.CompositionLocalProvider
++import androidx.compose.ui.platform.LocalContext
++import androidx.compose.ui.semantics.LiveRegionMode
++import androidx.compose.ui.semantics.SemanticsProperties
++import androidx.compose.ui.test.SemanticsMatcher
++import androidx.compose.ui.test.assert
++import androidx.compose.ui.test.assertIsDisplayed
++import androidx.compose.ui.test.assertTextEquals
++import androidx.compose.ui.test.onNodeWithTag
++import androidx.compose.ui.test.performClick
++import androidx.compose.ui.test.performScrollTo
++import dev.junta.firmamobile.R
++import dev.junta.firmamobile.testing.createComposeRule
++import org.junit.Assert.*
++import org.junit.Rule
++import org.junit.Test
++import org.junit.runner.RunWith
++import org.robolectric.RobolectricTestRunner
++import org.robolectric.RuntimeEnvironment
++import org.robolectric.annotation.Config
++import org.robolectric.annotation.ConscryptMode
++import org.robolectric.annotation.GraphicsMode
++import org.robolectric.annotation.SQLiteMode
++
++@RunWith(RobolectricTestRunner::class)
++@ConscryptMode(ConscryptMode.Mode.OFF)
++@GraphicsMode(GraphicsMode.Mode.NATIVE)
++@SQLiteMode(SQLiteMode.Mode.LEGACY)
++@Config(qualifiers = "es-rES-w320dp-h480dp")
++class SavedReceiptRecoveryTest {
++    @get:Rule val rule = createComposeRule()
++    private val uri = Uri.parse("content://receipt.example/document/synthetic-private-id")
++
++    @Test fun unavailableActivityStateDoesNotTakeTheSavedReceiptScreenDown() {
++        val saved = checkNotNull(SavedDownloadActions.confirmed(uri, "Resguardo.pdf", "application/pdf", 115))
++        for (action in SavedDownloadAction.entries) {
++            var attempts = 0
++            val outcome = saved.launch(action) {
++                attempts++
++                throw IllegalStateException("Synthetic inactive caller")
++            }
++            assertEquals(ReceiptHandoff.UNAVAILABLE, outcome)
++            assertEquals(1, attempts)
++        }
++    }
++
++    @Test fun explicitFallbackReusesTheSameReceiptAndClearsEarlierErrors() {
++        val calls = mutableListOf<Intent>()
++        val launcher = object : ContextWrapper(RuntimeEnvironment.getApplication()) {
++            var failure: RuntimeException? = null
++            override fun startActivity(intent: Intent) {
++                calls.add(intent)
++                failure?.let { throw it }
++            }
++        }
++        val saved = checkNotNull(SavedDownloadActions.confirmed(uri, "Resguardo.pdf", "application/pdf", 115))
++        var closes = 0
++        rule.setContent {
++            CompositionLocalProvider(LocalContext provides launcher) {
++                MaterialTheme {
++                    DocumentDownloadScreen(
++                        null, DownloadPresentation(DocumentDownloadState.SAVED, 115, saved = saved),
++                        onStart = { error("No replay") }, onSave = { error("No fresh save") },
++                        onClose = { closes++ },
++                    )
++                }
++            }
++        }
++
++        fun expectFailure(tag: String, error: RuntimeException, label: Int) {
++            val before = calls.size
++            launcher.failure = error
++            rule.onNodeWithTag(tag).performScrollTo().performClick()
++            rule.onNodeWithTag("download-action-error").assertIsDisplayed()
++                .assertTextEquals(launcher.getString(label))
++                .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
++            rule.onNodeWithTag("download-start").assertDoesNotExist()
++            rule.onNodeWithTag("download-save").assertDoesNotExist()
++            rule.onNodeWithTag("download-file-name").assertTextEquals("Resguardo.pdf")
++            rule.runOnIdle { assertEquals(before + 1, calls.size) }
++        }
++
++        expectFailure("download-open", ActivityNotFoundException(uri.toString()), R.string.receipt_handoff_no_viewer)
++        expectFailure("download-share", ActivityNotFoundException(uri.toString()), R.string.receipt_handoff_no_share_menu)
++        expectFailure("download-open", SecurityException(uri.toString()), R.string.receipt_handoff_access_denied)
++        expectFailure("download-share", IllegalArgumentException(uri.toString()), R.string.receipt_handoff_unavailable)
++
++        launcher.failure = null
++        rule.onNodeWithTag("download-open").performScrollTo().performClick()
++        rule.onNodeWithTag("download-action-error").assertDoesNotExist()
++        rule.onNodeWithTag("download-status").assertTextEquals(launcher.getString(R.string.saved_receipt_title))
++        rule.onNodeWithTag("download-close").performScrollTo().performClick()
++        rule.runOnIdle {
++            assertEquals(1, closes)
++            assertEquals(5, calls.size)
++            assertEquals(Intent.ACTION_VIEW, calls.last().action)
++            assertEquals(uri, calls.last().data)
++            assertEquals(Intent.FLAG_GRANT_READ_URI_PERMISSION, calls.last().flags)
++        }
++    }
++}

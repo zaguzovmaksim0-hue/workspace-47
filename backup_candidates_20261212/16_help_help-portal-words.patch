@@ -1,0 +1,311 @@
+diff --git a/app/src/main/java/dev/junta/firmamobile/ui/Wave17PracticalHelpDialog.kt b/app/src/main/java/dev/junta/firmamobile/ui/Wave17PracticalHelpDialog.kt
+index c1e0044fc9c543610983e562c752771e15f0771b..6c30101e052cebf7f27d3f7d7b16813262d47c9f 100644
+--- a/app/src/main/java/dev/junta/firmamobile/ui/Wave17PracticalHelpDialog.kt
++++ b/app/src/main/java/dev/junta/firmamobile/ui/Wave17PracticalHelpDialog.kt
+@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.dp
+ import androidx.compose.ui.window.Dialog
+ import androidx.compose.ui.window.DialogProperties
+ import dev.junta.firmamobile.R
++import dev.junta.firmamobile.ui.practicalhelp.PortalWords
+ import dev.junta.firmamobile.ui.theme.JuntaHairline
+ import dev.junta.firmamobile.ui.theme.JuntaInk
+ import dev.junta.firmamobile.ui.theme.JuntaMutedInk
+@@ -175,6 +176,7 @@ private fun HelpContents(onSelect: (HelpTopic) -> Unit) {
+                 Text(stringResource(topic.action), color = JuntaInk, modifier = Modifier.fillMaxWidth())
+             }
+         }
++        PortalWords { action -> onSelect(practicalHelpTopics.single { it.action == action }) }
+         HorizontalDivider(color = JuntaHairline)
+     }
+ }
+diff --git a/app/src/main/java/dev/junta/firmamobile/ui/practicalhelp/PortalWords.kt b/app/src/main/java/dev/junta/firmamobile/ui/practicalhelp/PortalWords.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..83b88d0515521cfa27e664b8dff622b62768a140
+--- /dev/null
++++ b/app/src/main/java/dev/junta/firmamobile/ui/practicalhelp/PortalWords.kt
+@@ -0,0 +1,103 @@
++package dev.junta.firmamobile.ui.practicalhelp
++
++import androidx.annotation.StringRes
++import androidx.compose.foundation.clickable
++import androidx.compose.foundation.layout.Arrangement
++import androidx.compose.foundation.layout.Column
++import androidx.compose.foundation.layout.fillMaxWidth
++import androidx.compose.foundation.layout.heightIn
++import androidx.compose.foundation.layout.padding
++import androidx.compose.material3.HorizontalDivider
++import androidx.compose.material3.MaterialTheme
++import androidx.compose.material3.Text
++import androidx.compose.material3.TextButton
++import androidx.compose.runtime.Composable
++import androidx.compose.runtime.getValue
++import androidx.compose.runtime.mutableStateOf
++import androidx.compose.runtime.saveable.rememberSaveable
++import androidx.compose.runtime.setValue
++import androidx.compose.ui.Modifier
++import androidx.compose.ui.platform.testTag
++import androidx.compose.ui.res.stringResource
++import androidx.compose.ui.semantics.Role
++import androidx.compose.ui.unit.dp
++import dev.junta.firmamobile.R
++import dev.junta.firmamobile.ui.AccessibleConsentDialog
++import dev.junta.firmamobile.ui.theme.JuntaHairline
++import dev.junta.firmamobile.ui.theme.JuntaInk
++import dev.junta.firmamobile.ui.theme.JuntaTeal
++
++/** Keep the actual Spanish labels visible when the rest of the app is in another language. */
++private data class PortalWord(
++    val id: String,
++    @StringRes val label: Int,
++    @StringRes val meaning: Int,
++    @StringRes val action: Int,
++)
++
++private val portalWords = listOf(
++    PortalWord("access", R.string.portal_words_access_label, R.string.portal_words_access,
++        R.string.wave22_help_identify_action),
++    PortalWord("draft", R.string.portal_words_draft_label, R.string.portal_words_draft,
++        R.string.wave22_help_identify_action),
++    PortalWord("sign", R.string.portal_words_sign_label, R.string.portal_words_sign,
++        R.string.wave22_help_autofirma_action),
++    PortalWord("submit", R.string.portal_words_submit_label, R.string.portal_words_submit,
++        R.string.wave22_help_autofirma_action),
++    PortalWord("case", R.string.portal_words_case_label, R.string.portal_words_case,
++        R.string.wave22_help_receipts_action),
++    PortalWord("receipt", R.string.portal_words_receipt_label, R.string.portal_words_receipt,
++        R.string.wave22_help_receipts_action),
++    PortalWord("verify", R.string.portal_words_verify_label, R.string.portal_words_verify,
++        R.string.wave22_help_offline_action),
++)
++
++@Composable
++internal fun PortalWords(onTopic: (Int) -> Unit) {
++    var open by rememberSaveable { mutableStateOf(false) }
++    TextButton(
++        onClick = { open = true },
++        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("help-portal-words"),
++    ) {
++        Text(stringResource(R.string.portal_words_open), color = JuntaTeal, modifier = Modifier.fillMaxWidth())
++    }
++    if (open) {
++        AccessibleConsentDialog(
++            onDismissRequest = { open = false },
++            title = { Text(stringResource(R.string.portal_words_open)) },
++            text = {
++                Text(stringResource(R.string.portal_words_hint))
++                portalWords.forEach { term ->
++                    HorizontalDivider(color = JuntaHairline)
++                    PortalWordRow(term) {
++                        open = false
++                        onTopic(term.action)
++                    }
++                }
++            },
++            modifier = Modifier.testTag("portal-words-panel"),
++            confirmButton = {
++                TextButton(
++                    onClick = { open = false },
++                    modifier = Modifier.heightIn(min = 48.dp).testTag("portal-words-back"),
++                ) { Text(stringResource(R.string.legal_back)) }
++            },
++            dismissButton = {},
++        )
++    }
++}
++
++@Composable
++private fun PortalWordRow(term: PortalWord, onSelect: () -> Unit) {
++    val destination = stringResource(term.action)
++    Column(
++        Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("portal-word-${term.id}")
++            .clickable(role = Role.Button, onClickLabel = destination, onClick = onSelect)
++            .padding(vertical = 4.dp),
++        verticalArrangement = Arrangement.spacedBy(4.dp),
++    ) {
++        Text(stringResource(term.label), color = JuntaInk, style = MaterialTheme.typography.titleMedium)
++        Text(stringResource(term.meaning), color = JuntaInk, style = MaterialTheme.typography.bodyLarge)
++        Text(destination, color = JuntaTeal, style = MaterialTheme.typography.labelLarge)
++    }
++}
+diff --git a/app/src/main/res/values-ca/portal_words.xml b/app/src/main/res/values-ca/portal_words.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..03b8206336d965fb6847c1b0b9c7311b22b0f43a
+--- /dev/null
++++ b/app/src/main/res/values-ca/portal_words.xml
+@@ -0,0 +1,12 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="portal_words_open">Què diu la seu?</string>
++    <string name="portal_words_hint">Tria el text en castellà que veus a la seu per obrir l’ajuda relacionada. Aquí no s’inicia cap tràmit.</string>
++    <string name="portal_words_access">Entra per consultar dades o continuar. Accedir no presenta la sol·licitud.</string>
++    <string name="portal_words_draft">Desa la feina per continuar més tard. Un esborrany no és un justificant de registre.</string>
++    <string name="portal_words_sign">Revisa què signaràs. En tornar a la seu, pot quedar un pas de presentació.</string>
++    <string name="portal_words_submit">Pot enviar la sol·licitud. Revisa les dades i els annexos abans de continuar. Després, busca el justificant.</string>
++    <string name="portal_words_case">Consulta l’estat d’una sol·licitud. Si tens dubtes, fes-ho abans de tornar-la a enviar.</string>
++    <string name="portal_words_receipt">Desa la còpia que emet la seu i recorda la carpeta que has triat.</string>
++    <string name="portal_words_verify">Comprovar una signatura no presenta el document. La comprovació local només cobreix la integritat.</string>
++</resources>
+diff --git a/app/src/main/res/values-en/portal_words.xml b/app/src/main/res/values-en/portal_words.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..1bd0e6b40bcc995ac00e1503eaa72e8ee8701453
+--- /dev/null
++++ b/app/src/main/res/values-en/portal_words.xml
+@@ -0,0 +1,12 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="portal_words_open">What does the portal say?</string>
++    <string name="portal_words_hint">Choose the Spanish wording you see to open the related help. This does not start a procedure.</string>
++    <string name="portal_words_access">Sign in to see information or continue. Signing in does not submit an application.</string>
++    <string name="portal_words_draft">Save your work to continue later. A draft is not proof of submission.</string>
++    <string name="portal_words_sign">Check what you are signing. You may still need to submit it when you return to the portal.</string>
++    <string name="portal_words_submit">This may send the application. Check the details and attachments first, then look for a receipt.</string>
++    <string name="portal_words_case">Check the status of an application. If unsure, do this before sending it again.</string>
++    <string name="portal_words_receipt">Save the copy issued by the portal and remember the folder you chose.</string>
++    <string name="portal_words_verify">Checking a signature does not submit the document. A local check covers integrity only.</string>
++</resources>
+diff --git a/app/src/main/res/values-eu/portal_words.xml b/app/src/main/res/values-eu/portal_words.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..b3f6241420dcb0a1c9dbaef2efc58b3071f1868b
+--- /dev/null
++++ b/app/src/main/res/values-eu/portal_words.xml
+@@ -0,0 +1,12 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="portal_words_open">Zer dio egoitzak?</string>
++    <string name="portal_words_hint">Aukeratu egoitzan gaztelaniaz ikusten duzun testua dagokion laguntza irekitzeko. Hemen ez da izapiderik hasten.</string>
++    <string name="portal_words_access">Sartu datuak kontsultatzeko edo aurrera egiteko. Sartzeak ez du eskaera aurkezten.</string>
++    <string name="portal_words_draft">Gorde lana gero jarraitzeko. Zirriborroa ez da erregistroaren egiaztagiria.</string>
++    <string name="portal_words_sign">Egiaztatu zer sinatuko duzun. Egoitzara itzultzean, baliteke oraindik eskaera aurkeztu behar izatea.</string>
++    <string name="portal_words_submit">Eskaera bidal dezake. Berrikusi datuak eta eranskinak jarraitu aurretik. Ondoren, bilatu egiaztagiria.</string>
++    <string name="portal_words_case">Kontsultatu eskaeraren egoera. Zalantzarik baduzu, egin hori berriro bidali aurretik.</string>
++    <string name="portal_words_receipt">Gorde egoitzak emandako kopia eta gogoratu aukeratutako karpeta.</string>
++    <string name="portal_words_verify">Sinadura egiaztatzeak ez du dokumentua aurkezten. Tokiko egiaztapenak osotasuna bakarrik aztertzen du.</string>
++</resources>
+diff --git a/app/src/main/res/values-gl/portal_words.xml b/app/src/main/res/values-gl/portal_words.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..db09e4907b7d876fd766b219f253932069542506
+--- /dev/null
++++ b/app/src/main/res/values-gl/portal_words.xml
+@@ -0,0 +1,12 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="portal_words_open">Que di a sede?</string>
++    <string name="portal_words_hint">Escolle o texto en castelán que ves na sede para abrir a axuda relacionada. Aquí non se inicia ningún trámite.</string>
++    <string name="portal_words_access">Entra para consultar datos ou continuar. Acceder non presenta a solicitude.</string>
++    <string name="portal_words_draft">Garda o traballo para continuar despois. Un borrador non é un xustificante de rexistro.</string>
++    <string name="portal_words_sign">Revisa o que vas asinar. Ao volver á sede pode quedar un paso de presentación.</string>
++    <string name="portal_words_submit">Pode enviar a solicitude. Revisa os datos e os anexos antes de continuar. Despois, busca o xustificante.</string>
++    <string name="portal_words_case">Consulta o estado dunha solicitude. Se tes dúbidas, faino antes de repetir o envío.</string>
++    <string name="portal_words_receipt">Garda a copia que emite a sede e lembra o cartafol que escolliches.</string>
++    <string name="portal_words_verify">Comprobar unha sinatura non presenta o documento. A comprobación local só abrangue a integridade.</string>
++</resources>
+diff --git a/app/src/main/res/values/portal_words.xml b/app/src/main/res/values/portal_words.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..350d876170d6ed12649e5866d69ef23d2946c123
+--- /dev/null
++++ b/app/src/main/res/values/portal_words.xml
+@@ -0,0 +1,19 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="portal_words_access_label" translatable="false">Acceder / Identificarse</string>
++    <string name="portal_words_draft_label" translatable="false">Guardar borrador</string>
++    <string name="portal_words_sign_label" translatable="false">Firmar</string>
++    <string name="portal_words_submit_label" translatable="false">Registrar / Presentar</string>
++    <string name="portal_words_case_label" translatable="false">Consultar expediente</string>
++    <string name="portal_words_receipt_label" translatable="false">Descargar justificante</string>
++    <string name="portal_words_verify_label" translatable="false">Validar firma</string>
++    <string name="portal_words_open">¿Qué dice la sede?</string>
++    <string name="portal_words_hint">Elige el texto que ves en la sede para ir a la ayuda relacionada. Aquí no se inicia ningún trámite.</string>
++    <string name="portal_words_access">Entrar para consultar datos o continuar. Acceder no presenta la solicitud.</string>
++    <string name="portal_words_draft">Guardar el trabajo para seguir después. Un borrador no es un justificante de registro.</string>
++    <string name="portal_words_sign">Revisa qué vas a firmar. Al volver a la sede puede quedar un paso de presentación.</string>
++    <string name="portal_words_submit">Puede enviar la solicitud. Revisa los datos y anexos antes de continuar. Después, busca el justificante.</string>
++    <string name="portal_words_case">Consulta el estado de una solicitud. Si dudas, hazlo antes de repetir el envío.</string>
++    <string name="portal_words_receipt">Guarda la copia que emite la sede y recuerda la carpeta elegida.</string>
++    <string name="portal_words_verify">Comprobar una firma no presenta el documento. La comprobación local solo cubre la integridad.</string>
++</resources>
+diff --git a/app/src/test/java/dev/junta/firmamobile/ui/PracticalPortalWordsTest.kt b/app/src/test/java/dev/junta/firmamobile/ui/PracticalPortalWordsTest.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..bd044eb39ed3b2a4f3b2d7cf25837b18b65e9e03
+--- /dev/null
++++ b/app/src/test/java/dev/junta/firmamobile/ui/PracticalPortalWordsTest.kt
+@@ -0,0 +1,79 @@
++package dev.junta.firmamobile.ui
++
++import androidx.compose.ui.semantics.SemanticsProperties
++import androidx.compose.ui.test.SemanticsMatcher
++import androidx.compose.ui.test.assert
++import androidx.compose.ui.test.assertHasClickAction
++import androidx.compose.ui.test.assertIsDisplayed
++import androidx.compose.ui.test.assertTextContains
++import androidx.compose.ui.test.onNodeWithTag
++import androidx.compose.ui.test.performClick
++import androidx.compose.ui.test.performScrollTo
++import dev.junta.firmamobile.testing.createComposeRule
++import dev.junta.firmamobile.ui.theme.JuntaFirmaTheme
++import kotlin.random.Random
++import org.junit.Assert.assertEquals
++import org.junit.Rule
++import org.junit.Test
++import org.junit.runner.RunWith
++import org.robolectric.RobolectricTestRunner
++import org.robolectric.RuntimeEnvironment
++import org.robolectric.annotation.Config
++import org.robolectric.annotation.ConscryptMode
++import org.robolectric.annotation.GraphicsMode
++import org.robolectric.annotation.SQLiteMode
++
++@RunWith(RobolectricTestRunner::class)
++@Config(sdk = [35], qualifiers = "es-rES-w320dp-h720dp-mdpi")
++@ConscryptMode(ConscryptMode.Mode.OFF)
++@GraphicsMode(GraphicsMode.Mode.NATIVE)
++@SQLiteMode(SQLiteMode.Mode.LEGACY)
++class PracticalPortalWordsTest {
++    @get:Rule val rule = createComposeRule()
++
++    @Test
++    fun spanishActionsNavigateToTheRelevantLocalHeadingIncludingRepeatedDestinations() {
++        openGuide()
++        // The existing first topic must remain discoverable on the 320 dp launch viewport.
++        rule.onNodeWithTag("wave17-help-identify-title").assertIsDisplayed()
++        val entries = listOf(
++            "access" to "identify", "draft" to "identify", "sign" to "autofirma",
++            "submit" to "autofirma", "case" to "receipts", "receipt" to "receipts", "verify" to "offline",
++        )
++        for ((term, target) in entries.shuffled(Random(473112)) + entries.takeLast(1)) {
++            rule.onNodeWithTag("help-portal-words").performScrollTo().assertHasClickAction().performClick()
++            rule.onNodeWithTag("portal-word-$term").performScrollTo().assertIsDisplayed().performClick()
++            // Do not scroll the target in the test: the user's one tap must reveal the heading.
++            rule.onNodeWithTag("wave17-help-$target-title").assertIsDisplayed()
++                .assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
++            rule.onNodeWithTag("portal-words-panel").assertDoesNotExist()
++        }
++        rule.onNodeWithTag("wave17-help-close").assertIsDisplayed().performClick()
++        rule.onNodeWithTag("wave17-practical-help-dialog").assertDoesNotExist()
++    }
++
++    @Test
++    @Config(sdk = [35], qualifiers = "en-w568dp-h320dp-land-mdpi")
++    fun backingOutOfTheGlossaryDoesNotCloseHelpOrLaunchAnotherScreen() {
++        openGuide()
++        rule.onNodeWithTag("help-portal-words").performScrollTo().performClick()
++        rule.onNodeWithTag("portal-word-receipt").performScrollTo().assertIsDisplayed()
++            .assertTextContains("Descargar justificante")
++            .assertTextContains("Save the copy issued by the portal and remember the folder you chose.")
++        rule.onNodeWithTag("portal-words-back").assertIsDisplayed().performClick()
++        rule.onNodeWithTag("portal-words-panel").assertDoesNotExist()
++        rule.onNodeWithTag("wave17-practical-help-dialog").assertIsDisplayed()
++        rule.onNodeWithTag("wave17-help-close").assertIsDisplayed().performClick()
++        rule.onNodeWithTag("home-practical-help-button").assertIsDisplayed()
++    }
++
++    private fun openGuide() {
++        RuntimeEnvironment.setFontScale(2f)
++        rule.setContent {
++            JuntaFirmaTheme { Wave17PracticalHelpLink() }
++        }
++        rule.onNodeWithTag("home-practical-help-button").performClick()
++        val dialog = rule.onNodeWithTag("wave17-practical-help-dialog").fetchSemanticsNode()
++        rule.runOnIdle { assertEquals(2f, dialog.layoutInfo.density.fontScale, 0.01f) }
++    }
++}

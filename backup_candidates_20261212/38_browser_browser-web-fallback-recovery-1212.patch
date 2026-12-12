@@ -1,0 +1,278 @@
+diff --git a/app/src/main/java/dev/junta/firmamobile/MainActivity.kt b/app/src/main/java/dev/junta/firmamobile/MainActivity.kt
+index 32628cc8b28dc0d20c61b0dc2b4dfb2e5fb15250..0bf58cc18193dafb6bb9b6759c94cd4957c9bcc1 100644
+--- a/app/src/main/java/dev/junta/firmamobile/MainActivity.kt
++++ b/app/src/main/java/dev/junta/firmamobile/MainActivity.kt
+@@ -100,6 +100,7 @@ class MainActivity : ComponentActivity() {
+         val token: UUID,
+         val sourceHost: String,
+         val target: dev.junta.firmamobile.browser.ExternalAppLink,
++        val webOnly: Boolean = false,
+     )
+     private var pendingExternalApp by mutableStateOf<PendingExternalApp?>(null)
+     private val externalAppConsent by lazy {
+@@ -770,14 +771,15 @@ class MainActivity : ComponentActivity() {
+                         kotlinx.coroutines.delay(120_000)
+                         if (pendingExternalApp === request) clearExternalApp()
+                     }
++                    val requestedApp = request.target.takeUnless { request.webOnly }
+                     dev.junta.firmamobile.ui.ExternalAppConsentDialog(
+                         details = dev.junta.firmamobile.ui.ExternalAppConsentDetails(
+                             sourceHost = request.sourceHost,
+-                            scheme = request.target.scheme,
+-                            requestedPackage = request.target.packageName,
++                            scheme = requestedApp?.scheme,
++                            requestedPackage = requestedApp?.packageName,
+                             fallbackHost = request.target.webFallback?.host,
+-                            contactDestination = request.target.contactDestination,
+-                            contactSubject = request.target.contactSubject,
++                            contactDestination = requestedApp?.contactDestination,
++                            contactSubject = requestedApp?.contactSubject,
+                         ),
+                         onOpenApp = { launchExternalApp(request, fallback = false) },
+                         onOpenWeb = { launchExternalApp(request, fallback = true) },
+@@ -1120,18 +1122,27 @@ class MainActivity : ComponentActivity() {
+     }
+ 
+     private fun launchExternalApp(request: PendingExternalApp, fallback: Boolean) {
+-        if (pendingExternalApp !== request) return
++        if (pendingExternalApp !== request || (request.webOnly && !fallback)) return
+         // Consume the exact owner/epoch ticket before the external side effect.
+         if (!externalAppConsent.consume(request.token)) { clearExternalApp(); return }
+         pendingExternalApp = null
+         val intent = if (fallback) request.target.fallbackIntent() else request.target.minimalIntent()
+         if (intent == null) return
++        val owner = currentWebView
++        val epoch = currentNavigationEpoch
+         cancelSigning(SigningCancelReason.NAVIGATION)
+-        try {
+-            withBrowserExternalReturn { startActivity(intent) }
+-        } catch (_: android.content.ActivityNotFoundException) {
+-            externalHandoffFailed = true
+-        } catch (_: SecurityException) {
++        val dispatch = dev.junta.firmamobile.browser.dispatchBrowserApp(
++            attemptedWeb = fallback,
++            webFallback = request.target.webFallback,
++            reserveWeb = {
++                owner?.takeIf { pendingExternalApp == null && pendingExternalHandoff == null && !externalHandoffFailed }
++                    ?.let { externalAppConsent.reserve(it, epoch) }
++            },
++            launch = { withBrowserExternalReturn { startActivity(intent) } },
++        )
++        if (dispatch is dev.junta.firmamobile.browser.BrowserAppDispatch.WebReview) {
++            pendingExternalApp = PendingExternalApp(dispatch.token, request.sourceHost, request.target, webOnly = true)
++        } else if (dispatch == dev.junta.firmamobile.browser.BrowserAppDispatch.Unavailable) {
+             externalHandoffFailed = true
+         }
+     }
+diff --git a/app/src/main/java/dev/junta/firmamobile/browser/BrowserAppDispatch.kt b/app/src/main/java/dev/junta/firmamobile/browser/BrowserAppDispatch.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..c2bd346b7618a33f342cd55644c4b3b25ef2a806
+--- /dev/null
++++ b/app/src/main/java/dev/junta/firmamobile/browser/BrowserAppDispatch.kt
+@@ -0,0 +1,33 @@
++package dev.junta.firmamobile.browser
++
++import android.content.ActivityNotFoundException
++import android.net.Uri
++import java.util.UUID
++
++internal sealed interface BrowserAppDispatch {
++    data object Opened : BrowserAppDispatch
++    data object Unavailable : BrowserAppDispatch
++    data object Retired : BrowserAppDispatch
++    class WebReview(val token: UUID) : BrowserAppDispatch
++}
++
++/** The app launch has already consumed its consent. Never launch the fallback here or
++ * transform a signed/query-bearing URL into a different destination. */
++internal fun dispatchBrowserApp(
++    attemptedWeb: Boolean,
++    webFallback: Uri?,
++    reserveWeb: () -> UUID?,
++    launch: () -> Unit,
++): BrowserAppDispatch = try {
++    launch()
++    BrowserAppDispatch.Opened
++} catch (_: ActivityNotFoundException) {
++    val address = webFallback?.takeUnless { attemptedWeb }?.let { PublicBrowserAddress.parse(it.toString()) }
++    if (address == null || address.rawQuery != null || address.rawFragment != null) {
++        BrowserAppDispatch.Unavailable
++    } else {
++        reserveWeb()?.let { BrowserAppDispatch.WebReview(it) } ?: BrowserAppDispatch.Retired
++    }
++} catch (_: SecurityException) {
++    BrowserAppDispatch.Unavailable
++}
+diff --git a/app/src/main/java/dev/junta/firmamobile/ui/ExternalAppConsentDetails.kt b/app/src/main/java/dev/junta/firmamobile/ui/ExternalAppConsentDetails.kt
+index d09d1911b55fc2a0eed8d5834b2d825ce3c9944b..f95c10b664940b1c3336634facb38152267eef24 100644
+--- a/app/src/main/java/dev/junta/firmamobile/ui/ExternalAppConsentDetails.kt
++++ b/app/src/main/java/dev/junta/firmamobile/ui/ExternalAppConsentDetails.kt
+@@ -34,13 +34,14 @@ internal object ConsentDisplayText {
+ 
+ internal class ExternalAppConsentDetails(
+     sourceHost: String,
+-    scheme: String,
++    scheme: String?,
+     requestedPackage: String?,
+     fallbackHost: String?,
+     contactDestination: String? = null,
+     contactSubject: String? = null,
+ ) {
+-    private val readableTarget = listOfNotNull(scheme, requestedPackage, contactDestination)
++    // A web-only recovery has no app target to authorize.
++    private val readableTarget = scheme != null && listOfNotNull(scheme, requestedPackage, contactDestination)
+         .all { ConsentDisplayText.label(it) != null } && ConsentDisplayText.optionalSubjectReadable(contactSubject)
+     val sourceHost = ConsentDisplayText.host(sourceHost)
+     val scheme = ConsentDisplayText.label(scheme)
+diff --git a/app/src/test/java/dev/junta/firmamobile/ui/BrowserWebFallbackRecoveryTest.kt b/app/src/test/java/dev/junta/firmamobile/ui/BrowserWebFallbackRecoveryTest.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..4cfab830f29be1659624786caccf2456fb916726
+--- /dev/null
++++ b/app/src/test/java/dev/junta/firmamobile/ui/BrowserWebFallbackRecoveryTest.kt
+@@ -0,0 +1,146 @@
++package dev.junta.firmamobile.ui
++
++import android.content.ActivityNotFoundException
++import android.net.Uri
++import androidx.compose.ui.test.assertIsDisplayed
++import androidx.compose.ui.test.assertIsNotEnabled
++import androidx.compose.ui.test.assertTextEquals
++import androidx.compose.ui.test.onNodeWithTag
++import androidx.compose.ui.test.performClick
++import androidx.compose.ui.test.performScrollTo
++import dev.junta.firmamobile.R
++import dev.junta.firmamobile.browser.BrowserAppDispatch
++import dev.junta.firmamobile.browser.ExternalAppConsentLease
++import dev.junta.firmamobile.browser.dispatchBrowserApp
++import dev.junta.firmamobile.testing.createComposeRule
++import dev.junta.firmamobile.ui.theme.JuntaFirmaTheme
++import java.util.UUID
++import kotlin.random.Random
++import org.junit.Assert.assertEquals
++import org.junit.Assert.assertFalse
++import org.junit.Assert.assertNotEquals
++import org.junit.Assert.assertSame
++import org.junit.Assert.assertTrue
++import org.junit.Rule
++import org.junit.Test
++import org.junit.runner.RunWith
++import org.robolectric.RobolectricTestRunner
++import org.robolectric.RuntimeEnvironment
++import org.robolectric.annotation.Config
++import org.robolectric.annotation.ConscryptMode
++import org.robolectric.annotation.GraphicsMode
++
++@RunWith(RobolectricTestRunner::class)
++@Config(sdk = [36], qualifiers = "es-rES-w320dp-h480dp-mdpi")
++@ConscryptMode(ConscryptMode.Mode.OFF)
++@GraphicsMode(GraphicsMode.Mode.LEGACY)
++class BrowserWebFallbackRecoveryTest {
++    @get:Rule val rule = createComposeRule()
++    private val site = "web.example.es"
++    private val fallback = Uri.parse("https://$site/servicios/citas")
++    private val owner = Any()
++    private var current = owner
++    private var epoch = 2L
++    private var now = 0L
++    private var foreground = true
++    private val lease = ExternalAppConsentLease<Any>(
++        { view, page -> view === current && page == epoch }, { foreground }, { now },
++    )
++
++    @Test fun missingAppProducesANewReviewAndOnlyAnExplicitWebTapCanConsumeItOnce() {
++        val original = checkNotNull(lease.reserve(owner, epoch))
++        val calls = mutableListOf<String>()
++        assertTrue(lease.consume(original))
++        val result = dispatchBrowserApp(false, fallback, { lease.reserve(owner, epoch) }) {
++            calls += "app"
++            throw ActivityNotFoundException()
++        }
++        assertTrue(result is BrowserAppDispatch.WebReview)
++        val token = (result as BrowserAppDispatch.WebReview).token
++        assertNotEquals(original, token)
++        assertFalse(lease.consume(original))
++        val details = ExternalAppConsentDetails(
++            "portal.example.es", null, null, site,
++        )
++        rule.setContent {
++            JuntaFirmaTheme {
++                ExternalAppConsentDialog(
++                    details = details,
++                    onOpenApp = { error("app retry must remain disabled") },
++                    onOpenWeb = { if (lease.consume(token)) calls += "web" },
++                    onCancel = { lease.invalidate() },
++                )
++            }
++        }
++        val app = RuntimeEnvironment.getApplication()
++        rule.onNodeWithTag("external-app-next-step").performScrollTo().assertIsDisplayed()
++            .assertTextEquals(app.getString(R.string.wave18_handoff_unavailable_web))
++        rule.onNodeWithTag("external-app-open").performScrollTo().assertIsNotEnabled()
++        val web = rule.onNodeWithTag("external-app-web").performScrollTo().assertIsDisplayed()
++            .assertTextEquals(app.getString(R.string.wave25_handoff_open_web, site))
++        assertEquals(listOf("app"), calls)
++        web.performClick()
++        web.performClick()
++        rule.runOnIdle { assertEquals(listOf("app", "web"), calls) }
++        assertFalse(lease.hasPending)
++    }
++
++    @Test fun noFallbackForDeniedAppBrowserFailureOrLinksRequiringTransformation() {
++        var reservations = 0
++        val reserve = { reservations++; UUID.randomUUID() }
++        val missing = { throw ActivityNotFoundException() }
++        for (target in listOf(
++            null, "http://$site/citas", "https://localhost/citas", "https://$site:8443/registro",
++            "https://$site/login?state=one-use", "https://$site/receipt#section",
++            "https://$site/path?", "https://$site/path#",
++        )) {
++            assertSame(
++                BrowserAppDispatch.Unavailable,
++                dispatchBrowserApp(false, target?.let(Uri::parse), reserve, missing),
++            )
++        }
++        assertSame(BrowserAppDispatch.Unavailable, dispatchBrowserApp(true, fallback, reserve, missing))
++        assertSame(BrowserAppDispatch.Unavailable, dispatchBrowserApp(false, fallback, reserve) {
++            throw SecurityException("denied")
++        })
++        assertSame(BrowserAppDispatch.Opened, dispatchBrowserApp(false, fallback, reserve) {})
++        assertSame(BrowserAppDispatch.Opened, dispatchBrowserApp(true, fallback, reserve) {})
++        assertEquals(0, reservations)
++    }
++
++    @Test fun handoffLosingItsOwnerDuringLaunchCannotOfferTheNewDocumentAnOldFallback() {
++        val document = epoch
++        val initial = checkNotNull(lease.reserve(owner, document))
++        assertTrue(lease.consume(initial))
++        val dispatch = dispatchBrowserApp(false, fallback, { lease.reserve(owner, document) }) {
++            epoch++
++            throw ActivityNotFoundException()
++        }
++        assertSame(BrowserAppDispatch.Retired, dispatch)
++        assertFalse(lease.hasPending)
++    }
++
++    @Test fun staleInactiveExpiredAndCancelledWebReviewsNeverLaunch() {
++        val random = Random(470312)
++        repeat(80) {
++            foreground = true
++            current = owner
++            now = random.nextLong(1_000, 10_000)
++            val original = checkNotNull(lease.reserve(owner, epoch))
++            assertTrue(lease.consume(original))
++            val dispatch = dispatchBrowserApp(false, fallback, { lease.reserve(owner, epoch) }) {
++                throw ActivityNotFoundException()
++            }
++            val token = (dispatch as BrowserAppDispatch.WebReview).token
++            when (random.nextInt(5)) {
++                0 -> current = Any()
++                1 -> epoch++
++                2 -> foreground = false
++                3 -> now += 120_000_000_000L
++                4 -> lease.invalidate()
++            }
++            assertFalse(lease.consume(token))
++            assertFalse(lease.hasPending)
++        }
++    }
++}

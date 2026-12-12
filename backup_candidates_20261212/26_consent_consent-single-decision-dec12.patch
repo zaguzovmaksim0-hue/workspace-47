@@ -1,0 +1,591 @@
+diff --git a/app/src/androidTest/java/dev/junta/firmamobile/SigningDialogDetailsInstrumentedTest.kt b/app/src/androidTest/java/dev/junta/firmamobile/SigningDialogDetailsInstrumentedTest.kt
+index ef9364a68898aafa8f2a14e692224894ddb6a036..6b48b4b32afc6739c41aa4a7e418dc73c7498794 100644
+--- a/app/src/androidTest/java/dev/junta/firmamobile/SigningDialogDetailsInstrumentedTest.kt
++++ b/app/src/androidTest/java/dev/junta/firmamobile/SigningDialogDetailsInstrumentedTest.kt
+@@ -5,6 +5,7 @@ import androidx.activity.compose.setContent
+ import androidx.compose.runtime.mutableStateOf
+ import androidx.compose.ui.test.assertIsDisplayed
+ import androidx.compose.ui.test.assertIsEnabled
++import androidx.compose.ui.test.assertIsNotEnabled
+ import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
+ import androidx.compose.ui.test.onNodeWithTag
+ import androidx.compose.ui.test.onNodeWithText
+@@ -69,7 +70,10 @@ class SigningDialogDetailsInstrumentedTest {
+                 rule.runOnIdle { assertEquals(emptyList<String>(), events) }
+                 clickConfirm("signing-confirmation-confirm")
+                 rule.runOnIdle { assertEquals(listOf("confirm"), events) }
+-                rule.onNodeWithTag("signing-confirmation-cancel").performClick()
++                rule.onNodeWithTag("signing-confirmation-confirm").assertIsNotEnabled()
++                rule.onNodeWithTag("signing-confirmation-cancel").assertIsNotEnabled()
++                rule.runOnIdle { state.value = state.value.copy(requestId = UUID(0, 3)) }
++                rule.onNodeWithTag("signing-confirmation-cancel").assertIsDisplayed().assertIsEnabled().performClick()
+                 rule.runOnIdle { assertEquals(listOf("confirm", "cancel"), events) }
+             }
+         } finally { evidence.close() }
+diff --git a/app/src/main/java/dev/junta/firmamobile/ui/SigningConfirmationDialog.kt b/app/src/main/java/dev/junta/firmamobile/ui/SigningConfirmationDialog.kt
+index 1ae2c0636ab640b323a46905bd42432e51b69c37..68bd955354bb3780fe2b0b6d2fac0d17d29408a2 100644
+--- a/app/src/main/java/dev/junta/firmamobile/ui/SigningConfirmationDialog.kt
++++ b/app/src/main/java/dev/junta/firmamobile/ui/SigningConfirmationDialog.kt
+@@ -14,6 +14,7 @@ import androidx.compose.material3.TextButton
+ import androidx.compose.runtime.Composable
+ import androidx.compose.runtime.SideEffect
+ import androidx.compose.runtime.getValue
++import androidx.compose.runtime.key
+ import androidx.compose.runtime.mutableIntStateOf
+ import androidx.compose.runtime.mutableStateOf
+ import androidx.compose.runtime.remember
+@@ -22,8 +23,11 @@ import androidx.compose.ui.Modifier
+ import androidx.compose.ui.platform.testTag
+ import androidx.compose.ui.res.pluralStringResource
+ import androidx.compose.ui.res.stringResource
++import androidx.compose.ui.semantics.LiveRegionMode
++import androidx.compose.ui.semantics.liveRegion
+ import androidx.compose.ui.semantics.semantics
+ import androidx.compose.ui.semantics.stateDescription
++import androidx.compose.ui.text.AnnotatedString
+ import androidx.compose.ui.text.style.TextAlign
+ import androidx.compose.ui.unit.dp
+ import androidx.compose.ui.window.DialogProperties
+@@ -37,11 +41,15 @@ internal fun SigningConfirmationDialog(
+     state: SigningUiState.AwaitingConfirmation,
+     onConfirm: () -> Unit,
+     onCancel: () -> Unit,
+-) {
++) = key(state.requestId) {
++    // Retire the previous window and its callbacks together. Consume the first
++    // terminal decision synchronously, before a slow parent replaces the dialog.
++    val decision = rememberDialogDecision()
++    val cancel = { decision.deliver(onCancel) }
+     val confirmArmed = rememberConsentArmed(state.requestId)
+     AccessibleConsentDialog(
+         modifier = Modifier.testTag("signing-confirmation"),
+-        onDismissRequest = onCancel,
++        onDismissRequest = cancel,
+         properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
+         title = { Text(stringResource(R.string.signing_confirmation_title), Modifier.fillMaxWidth()) },
+         text = {
+@@ -50,8 +58,8 @@ internal fun SigningConfirmationDialog(
+         },
+         confirmButton = {
+             Button(
+-                onClick = onConfirm,
+-                enabled = confirmArmed,
++                onClick = { if (confirmArmed) decision.deliver(onConfirm) },
++                enabled = confirmArmed && decision.open,
+                 modifier = consentActionModifier(Modifier.testTag("signing-confirmation-confirm"))
+                     .width(IntrinsicSize.Max),
+             ) {
+@@ -60,7 +68,8 @@ internal fun SigningConfirmationDialog(
+         },
+         dismissButton = {
+             TextButton(
+-                onClick = onCancel,
++                onClick = cancel,
++                enabled = decision.open,
+                 modifier = consentActionModifier(Modifier.testTag("signing-confirmation-cancel"))
+                     .width(IntrinsicSize.Max),
+             ) {
+@@ -141,6 +150,12 @@ private fun BatchSigningDocuments(state: SigningUiState.AwaitingConfirmation) {
+         ),
+         modifier = Modifier.fillMaxWidth().testTag("signing-batch-documents-count"),
+     )
++    if (review.documentLabels.size > 1) {
++        Text(
++            AnnotatedString(stringResource(R.string.portal_batch_consent_scope, review.documentLabels.size)),
++            modifier = Modifier.fillMaxWidth().testTag("signing-batch-scope"),
++        )
++    }
+     val expansionState = stringResource(
+         if (expanded) R.string.native_consent_expanded else R.string.native_consent_collapsed,
+     )
+@@ -185,16 +200,27 @@ private fun BatchDocumentPage(labels: List<String>, requestedPage: Int, onPageCh
+         if (labels.size > SIGNING_PAGE_SIZE) {
+             Text(
+                 stringResource(R.string.astra10_signing_page_range, indices.first + 1, indices.last + 1, labels.size),
+-                modifier = Modifier.fillMaxWidth().testTag("signing-batch-page-range"),
++                modifier = Modifier.fillMaxWidth().testTag("signing-batch-page-range")
++                    .semantics { liveRegion = LiveRegionMode.Polite },
+             )
+             val page = indices.first / SIGNING_PAGE_SIZE
++            val lastPage = labels.lastIndex / SIGNING_PAGE_SIZE
++            // On a two-page batch the existing arrows already reach both ends.
+             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
++                if (lastPage > 1) {
++                    SigningPageButton("first", R.string.portal_batch_first_page, page > 0) { onPageChange(0) }
++                }
+                 SigningPageButton("previous", R.string.astra10_signing_page_previous, indices.first > 0) {
+                     onPageChange(page - 1)
+                 }
+                 SigningPageButton("next", R.string.astra10_signing_page_next, indices.last < labels.lastIndex) {
+                     onPageChange(page + 1)
+                 }
++                if (lastPage > 1) {
++                    SigningPageButton("last", R.string.portal_batch_last_page, page < lastPage) {
++                        onPageChange(lastPage)
++                    }
++                }
+             }
+         }
+         for (index in indices) {
+diff --git a/app/src/main/res/values-ca/consent_review_portal_batch_strings.xml b/app/src/main/res/values-ca/consent_review_portal_batch_strings.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..761d38717a766a557ae6a4f480c5cfadd38bb762
+--- /dev/null
++++ b/app/src/main/res/values-ca/consent_review_portal_batch_strings.xml
+@@ -0,0 +1,6 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="portal_batch_consent_scope">En confirmar, autoritzes la signatura dels %1$d documents, no només dels que veus.</string>
++    <string name="portal_batch_first_page">Primera pàgina</string>
++    <string name="portal_batch_last_page">Última pàgina</string>
++</resources>
+diff --git a/app/src/main/res/values-en/consent_review_portal_batch_strings.xml b/app/src/main/res/values-en/consent_review_portal_batch_strings.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..5ef5e2bdb02c538cd91a6ccacd329f455004a744
+--- /dev/null
++++ b/app/src/main/res/values-en/consent_review_portal_batch_strings.xml
+@@ -0,0 +1,6 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="portal_batch_consent_scope">Confirmation authorizes signing all %1$d documents, not just the ones you see.</string>
++    <string name="portal_batch_first_page">First page</string>
++    <string name="portal_batch_last_page">Last page</string>
++</resources>
+diff --git a/app/src/main/res/values-eu/consent_review_portal_batch_strings.xml b/app/src/main/res/values-eu/consent_review_portal_batch_strings.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..45287b4453496cc9c6ce190c26d179b20ece75e4
+--- /dev/null
++++ b/app/src/main/res/values-eu/consent_review_portal_batch_strings.xml
+@@ -0,0 +1,6 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="portal_batch_consent_scope">Berrestean, %1$d dokumentuak sinatzea baimentzen duzu, ez soilik ikusten dituzunak.</string>
++    <string name="portal_batch_first_page">Lehen orria</string>
++    <string name="portal_batch_last_page">Azken orria</string>
++</resources>
+diff --git a/app/src/main/res/values-gl/consent_review_portal_batch_strings.xml b/app/src/main/res/values-gl/consent_review_portal_batch_strings.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..9adf3f7006732d11b6f61012c0cdc28ac2e7b7c4
+--- /dev/null
++++ b/app/src/main/res/values-gl/consent_review_portal_batch_strings.xml
+@@ -0,0 +1,6 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="portal_batch_consent_scope">Ao confirmar, autorizas a sinatura dos %1$d documentos, non só dos que ves.</string>
++    <string name="portal_batch_first_page">Primeira páxina</string>
++    <string name="portal_batch_last_page">Última páxina</string>
++</resources>
+diff --git a/app/src/main/res/values/consent_review_portal_batch_strings.xml b/app/src/main/res/values/consent_review_portal_batch_strings.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..8c18709f43de92fc629d3f7869a283094d24f491
+--- /dev/null
++++ b/app/src/main/res/values/consent_review_portal_batch_strings.xml
+@@ -0,0 +1,6 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="portal_batch_consent_scope">Al confirmar, autorizas la firma de los %1$d documentos, no solo los que ves.</string>
++    <string name="portal_batch_first_page">Primera página</string>
++    <string name="portal_batch_last_page">Última página</string>
++</resources>
+diff --git a/app/src/test/java/dev/junta/firmamobile/ui/ConsentFontScaleTest.kt b/app/src/test/java/dev/junta/firmamobile/ui/ConsentFontScaleTest.kt
+index f9ebf314df02cf67ecff65204128275e183d88f7..c7475cb0850fcc314e8dfec59acedd5a198c8cef 100644
+--- a/app/src/test/java/dev/junta/firmamobile/ui/ConsentFontScaleTest.kt
++++ b/app/src/test/java/dev/junta/firmamobile/ui/ConsentFontScaleTest.kt
+@@ -2,10 +2,12 @@ package dev.junta.firmamobile.ui
+ 
+ import androidx.compose.runtime.Composable
+ import androidx.compose.runtime.CompositionLocalProvider
++import androidx.compose.runtime.mutableStateOf
+ import androidx.compose.ui.platform.LocalDensity
+ import androidx.compose.ui.test.assertHasClickAction
+ import androidx.compose.ui.test.assertIsDisplayed
+ import androidx.compose.ui.test.assertIsEnabled
++import androidx.compose.ui.test.assertIsNotEnabled
+ import androidx.compose.ui.test.getUnclippedBoundsInRoot
+ import androidx.compose.ui.test.onNodeWithTag
+ import androidx.compose.ui.test.onNodeWithText
+@@ -60,8 +62,9 @@ class ConsentFontScaleTest {
+             certificateOwner = OWNER,
+             requiresLegacySha1Warning = false,
+         )
++        val request = mutableStateOf(state)
+         show {
+-            SigningConfirmationDialog(state, { events += "sign" }, { events += "cancel" })
++            SigningConfirmationDialog(request.value, { events += "sign" }, { events += "cancel" })
+         }
+         checkReview("signing-confirmation-confirm", "signing-confirmation-cancel", listOf(
+             text(R.string.signing_confirmation_title),
+@@ -69,7 +72,16 @@ class ConsentFontScaleTest {
+             text(R.string.signing_operation, state.safeDescription),
+             text(R.string.signing_certificate, OWNER),
+         ), events, detailsToggle = "signing-technical-details-toggle",
+-            detailTexts = listOf(text(R.string.signing_service, state.profileName)))
++            detailTexts = listOf(text(R.string.signing_service, state.profileName)),
++            beforeCancel = {
++                rule.onNodeWithTag("signing-confirmation-confirm").assertIsNotEnabled()
++                rule.onNodeWithTag("signing-confirmation-cancel").assertIsNotEnabled()
++                rule.runOnIdle {
++                    assertEquals(listOf("sign"), events)
++                    request.value = state.copy(requestId = UUID.randomUUID())
++                }
++                rule.onNodeWithTag("signing-confirmation-cancel").assertIsDisplayed().assertIsEnabled()
++            })
+     }
+ 
+     @Test fun nativeSigningKeepsOriginAndBatchSummaryReachable() {
+@@ -168,6 +180,7 @@ class ConsentFontScaleTest {
+         substring: Boolean = false,
+         detailsToggle: String? = null,
+         detailTexts: List<String> = emptyList(),
++        beforeCancel: () -> Unit = {},
+     ) {
+         val confirm = rule.onNodeWithTag(confirmTag).assertIsDisplayed().assertIsEnabled().assertHasClickAction()
+         val cancel = rule.onNodeWithTag(cancelTag).assertIsDisplayed().assertIsEnabled().assertHasClickAction()
+@@ -199,6 +212,7 @@ class ConsentFontScaleTest {
+         }
+         rule.runOnIdle { assertTrue(events.isEmpty()) }
+         confirm.performClick()
++        beforeCancel()
+         cancel.performClick()
+         rule.runOnIdle { assertEquals(listOf("sign", "cancel"), events) }
+     }
+diff --git a/app/src/test/java/dev/junta/firmamobile/ui/PortalBatchScopeNavigationTest.kt b/app/src/test/java/dev/junta/firmamobile/ui/PortalBatchScopeNavigationTest.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..c250987ff26b4f2eb383972de2aa1a24cf141467
+--- /dev/null
++++ b/app/src/test/java/dev/junta/firmamobile/ui/PortalBatchScopeNavigationTest.kt
+@@ -0,0 +1,169 @@
++package dev.junta.firmamobile.ui
++
++import android.app.Application
++import android.content.res.Configuration
++import androidx.compose.runtime.CompositionLocalProvider
++import androidx.compose.runtime.mutableStateOf
++import androidx.compose.ui.platform.LocalResources
++import androidx.compose.ui.semantics.LiveRegionMode
++import androidx.compose.ui.semantics.SemanticsProperties
++import androidx.compose.ui.test.SemanticsMatcher
++import androidx.compose.ui.test.assert
++import androidx.compose.ui.test.assertHeightIsAtLeast
++import androidx.compose.ui.test.assertIsDisplayed
++import androidx.compose.ui.test.assertIsEnabled
++import androidx.compose.ui.test.assertIsNotEnabled
++import androidx.compose.ui.test.assertTextEquals
++import androidx.compose.ui.test.onNodeWithTag
++import androidx.compose.ui.test.onNodeWithText
++import androidx.compose.ui.test.performClick
++import androidx.compose.ui.test.performScrollTo
++import androidx.compose.ui.unit.dp
++import dev.junta.firmamobile.R
++import dev.junta.firmamobile.profile.CompatibilityStatus
++import dev.junta.firmamobile.signing.BatchSigningDocumentReview
++import dev.junta.firmamobile.signing.BatchSigningFormat
++import dev.junta.firmamobile.signing.NormalizedBatchSigningDocument
++import dev.junta.firmamobile.signing.SigningUiState
++import dev.junta.firmamobile.testing.createComposeRule
++import dev.junta.firmamobile.ui.theme.JuntaFirmaTheme
++import java.util.Locale
++import java.util.UUID
++import kotlin.random.Random
++import org.junit.Assert.assertEquals
++import org.junit.Assert.assertTrue
++import org.junit.Rule
++import org.junit.Test
++import org.junit.runner.RunWith
++import org.robolectric.RobolectricTestRunner
++import org.robolectric.RuntimeEnvironment
++import org.robolectric.annotation.Config
++import org.robolectric.annotation.ConscryptMode
++import org.robolectric.annotation.GraphicsMode
++import org.robolectric.annotation.SQLiteMode
++
++@RunWith(RobolectricTestRunner::class)
++@Config(application = Application::class, sdk = [36], qualifiers = "es-rES-w320dp-h640dp-mdpi")
++@ConscryptMode(ConscryptMode.Mode.OFF)
++@GraphicsMode(GraphicsMode.Mode.NATIVE)
++@SQLiteMode(SQLiteMode.Mode.LEGACY)
++class PortalBatchScopeNavigationTest {
++    @get:Rule val rule = createComposeRule()
++    private val current = mutableStateOf(batch(0, 128))
++    private val language = mutableStateOf("es")
++    private val events = mutableListOf<String>()
++    private val range get() = rule.onNodeWithTag("signing-batch-page-range")
++    private val scope get() = rule.onNodeWithTag("signing-batch-scope")
++    private val cancel get() = rule.onNodeWithTag("signing-confirmation-cancel")
++    private val toggle get() = rule.onNodeWithTag("signing-batch-documents-toggle")
++
++    @Test
++    fun oneTapReachesEitherEndAndTheScopeStillCoversAllDocumentsInEveryLanguage() = withTestFontScale(2f) {
++        show()
++        val random = Random(4725)
++        val locales = listOf("es", "en", "ca", "gl", "eu").shuffled(random)
++        val counts = listOf(17, 24, 33, 127, 128).shuffled(random)
++        for ((index, locale) in locales.withIndex()) {
++            val size = counts[index]
++            rule.runOnIdle {
++                language.value = locale
++                current.value = batch(index + 1, size)
++            }
++            toggle.assertExists()
++            range.assertDoesNotExist()
++            scope.performScrollTo().assertIsDisplayed()
++            assertNodeTextReadable(scope, requireBoundedWidth = true, expectedFontScale = 2f)
++            val scopeText = scope.fetchSemanticsNode().config[SemanticsProperties.Text].single().text
++            assertTrue(scopeText.contains(size.toString()))
++            toggle.performScrollTo().performClick()
++            val announcement = assertRange(1, 8, size)
++            page("first").assertIsNotEnabled()
++            clickPage("last")
++            val firstOfLast = (size - 1) / 8 * 8 + 1
++            assertEquals(announcement, assertRange(firstOfLast, size, size))
++            page("last").assertIsNotEnabled()
++            page("next").assertIsNotEnabled()
++            rule.onNodeWithTag("signing-batch-document-${size - 1}").performScrollTo().assertIsDisplayed()
++            rule.onNodeWithTag("signing-batch-document-0").assertDoesNotExist()
++            scope.assertTextEquals(scopeText)
++            clickPage("previous")
++            assertRange(firstOfLast - 8, firstOfLast - 1, size)
++            clickPage("next")
++            assertRange(firstOfLast, size, size)
++            toggle.performScrollTo().performClick()
++            range.assertDoesNotExist()
++            toggle.performScrollTo().performClick()
++            assertRange(firstOfLast, size, size)
++            clickPage("first")
++            assertRange(1, 8, size)
++            page("previous").assertIsNotEnabled()
++            rule.onNodeWithText("private-reference", substring = true).assertDoesNotExist()
++            cancel.assertIsDisplayed().assertIsEnabled()
++            rule.runOnIdle { assertTrue(events.isEmpty()) }
++        }
++        rule.mainClock.advanceTimeBy(CONSENT_ARM_DELAY_MS + 200)
++        rule.onNodeWithTag("signing-confirmation-confirm").assertIsEnabled().performClick()
++        rule.runOnIdle { assertEquals(listOf("confirm:5"), events) }
++    }
++
++    @Test
++    fun noDuplicateEndControlsForOneOrTwoPagesAndNoScopeForSingleDocument() {
++        show()
++        for (size in listOf(1, 8, 9, 16)) {
++            rule.runOnIdle { current.value = batch(size, size) }
++            toggle.performScrollTo().performClick()
++            if (size == 1) scope.assertDoesNotExist() else scope.assertExists()
++            page("first").assertDoesNotExist()
++            page("last").assertDoesNotExist()
++            if (size > 8) {
++                clickPage("next")
++                assertRange(9, size, size)
++            } else {
++                range.assertDoesNotExist()
++            }
++        }
++        cancel.assertIsDisplayed().performClick()
++        rule.runOnIdle { assertEquals(listOf("cancel"), events) }
++    }
++
++    private fun show() {
++        rule.setContent {
++            val batch = current.value
++            CompositionLocalProvider(LocalResources provides resources(language.value)) {
++                JuntaFirmaTheme {
++                    SigningConfirmationDialog(
++                        batch, { events += "confirm:${batch.requestId.leastSignificantBits}" }, { events += "cancel" },
++                    )
++                }
++            }
++        }
++    }
++
++    private fun assertRange(first: Int, last: Int, size: Int): Int {
++        val label = resources(language.value).getString(R.string.astra10_signing_page_range, first, last, size)
++        range.assertTextEquals(label).assert(
++            SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite),
++        )
++        return range.fetchSemanticsNode().id
++    }
++
++    private fun page(action: String) = rule.onNodeWithTag("signing-batch-page-$action")
++
++    private fun clickPage(action: String) {
++        page(action).performScrollTo().assertIsDisplayed().assertHeightIsAtLeast(48.dp).assertIsEnabled().performClick()
++    }
++
++    private fun resources(language: String) = RuntimeEnvironment.getApplication().let { app ->
++        app.createConfigurationContext(
++            Configuration(app.resources.configuration).apply { setLocale(Locale.forLanguageTag(language)) },
++        ).resources
++    }
++
++    private fun batch(id: Int, count: Int) = SigningUiState.AwaitingConfirmation(
++        UUID(47, id.toLong()), "portal.example.invalid", "Fixture", CompatibilityStatus.VERIFIED_E2E,
++        "Firma por lotes", "CAdES", "SHA256withRSA", "Fixture", false,
++        batchDocumentReview = BatchSigningDocumentReview((1..count).map {
++            NormalizedBatchSigningDocument("doc-$it", "private-reference", BatchSigningFormat.CADES)
++        }),
++    )
++}
+diff --git a/app/src/test/java/dev/junta/firmamobile/ui/PortalSigningSingleDecisionTest.kt b/app/src/test/java/dev/junta/firmamobile/ui/PortalSigningSingleDecisionTest.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..e868ecc30a88e2c4fe72f0ab777448dc221e16fc
+--- /dev/null
++++ b/app/src/test/java/dev/junta/firmamobile/ui/PortalSigningSingleDecisionTest.kt
+@@ -0,0 +1,159 @@
++package dev.junta.firmamobile.ui
++
++import android.app.Application
++import androidx.activity.ComponentDialog
++import androidx.compose.runtime.mutableStateOf
++import androidx.compose.ui.semantics.SemanticsActions
++import androidx.compose.ui.test.assertIsDisplayed
++import androidx.compose.ui.test.assertIsEnabled
++import androidx.compose.ui.test.assertIsNotEnabled
++import androidx.compose.ui.test.onNodeWithTag
++import androidx.compose.ui.test.performClick
++import dev.junta.firmamobile.profile.CompatibilityStatus
++import dev.junta.firmamobile.signing.SigningUiState
++import dev.junta.firmamobile.testing.createComposeRule
++import dev.junta.firmamobile.ui.theme.JuntaFirmaTheme
++import java.util.UUID
++import kotlin.random.Random
++import org.junit.Assert.assertEquals
++import org.junit.Assert.assertFalse
++import org.junit.Assert.assertNotSame
++import org.junit.Assert.assertTrue
++import org.junit.Rule
++import org.junit.Test
++import org.junit.runner.RunWith
++import org.robolectric.RobolectricTestRunner
++import org.robolectric.annotation.Config
++import org.robolectric.annotation.ConscryptMode
++import org.robolectric.annotation.GraphicsMode
++import org.robolectric.annotation.SQLiteMode
++import org.robolectric.shadows.ShadowDialog
++
++@RunWith(RobolectricTestRunner::class)
++@Config(application = Application::class, sdk = [36], qualifiers = "es-rES-w320dp-h640dp-mdpi")
++@ConscryptMode(ConscryptMode.Mode.OFF)
++@GraphicsMode(GraphicsMode.Mode.NATIVE)
++@SQLiteMode(SQLiteMode.Mode.LEGACY)
++class PortalSigningSingleDecisionTest {
++    @get:Rule val rule = createComposeRule()
++    private val current = mutableStateOf<SigningUiState.AwaitingConfirmation?>(request(0))
++    private val events = mutableListOf<String>()
++    private val sign get() = rule.onNodeWithTag("signing-confirmation-confirm")
++    private val cancel get() = rule.onNodeWithTag("signing-confirmation-cancel")
++    private var duringConfirm: () -> Unit = {}
++
++    @Test
++    fun firstTerminalActionWinsBeforeReentrantAndQueuedActionsEvenWithASlowParent() = withTestFontScale(2f) {
++        show()
++        val random = Random(47261)
++        val expected = mutableListOf<String>()
++        repeat(9) { index ->
++            rule.runOnIdle { current.value = request(index) }
++            arm()
++            val confirmClick = checkNotNull(sign.fetchSemanticsNode().config[SemanticsActions.OnClick].action)
++            val cancelClick = checkNotNull(cancel.fetchSemanticsNode().config[SemanticsActions.OnClick].action)
++            rule.runOnIdle {
++                val dialog = ShadowDialog.getLatestDialog() as ComponentDialog
++                val back = { dialog.onBackPressedDispatcher.onBackPressed() }
++                duringConfirm = { cancelClick() }
++                val choices = listOf<() -> Unit>({ confirmClick() }, { cancelClick() }, back)
++                val first = index % choices.size
++                expected += if (first == 0) "sign:$index" else "cancel:$index"
++                choices[first]()
++                repeat(24) { choices.random(random)() }
++                assertEquals(expected, events)
++            }
++            settle()
++            sign.assertIsNotEnabled()
++            cancel.assertIsNotEnabled()
++        }
++    }
++
++    @Test
++    fun delayedActionsFromAnOldWindowCannotDecideForEitherRequest() {
++        show()
++        arm()
++        val previousWindow = rule.runOnIdle { ShadowDialog.getLatestDialog() as ComponentDialog }
++        val previousButton = sign.fetchSemanticsNode().id
++        rule.runOnIdle { current.value = request(1) }
++        settle()
++        sign.assertIsNotEnabled()
++        cancel.assertIsEnabled()
++        arm()
++        rule.runOnIdle {
++            assertNotSame(previousWindow, ShadowDialog.getLatestDialog())
++            assertFalse(previousWindow.isShowing)
++            // A queued back event belongs to the old window. Do not call a detached
++            // Compose click node: it needs an attached view even to play its sound.
++            previousWindow.onBackPressedDispatcher.onBackPressed()
++            assertTrue(events.isEmpty())
++        }
++        assertTrue(previousButton != sign.fetchSemanticsNode().id)
++        sign.assertIsEnabled().performClick()
++        rule.runOnIdle {
++            assertEquals(listOf("sign:1"), events)
++            current.value = request(2)
++        }
++        settle()
++        val detachedWindow = rule.runOnIdle { ShadowDialog.getLatestDialog() as ComponentDialog }
++        rule.runOnIdle { current.value = null }
++        settle()
++        sign.assertDoesNotExist()
++        rule.runOnIdle {
++            assertFalse(detachedWindow.isShowing)
++            detachedWindow.onBackPressedDispatcher.onBackPressed()
++            assertEquals(listOf("sign:1"), events)
++        }
++    }
++
++    @Test
++    fun anEarlyActionDoesNotSpendTheDecisionAndCancelDoesNotNeedToWait() {
++        show()
++        settle()
++        sign.assertIsNotEnabled()
++        val click = checkNotNull(sign.fetchSemanticsNode().config[SemanticsActions.OnClick].action)
++        rule.runOnIdle {
++            click()
++            assertTrue(events.isEmpty())
++        }
++        cancel.assertIsDisplayed().assertIsEnabled().performClick()
++        rule.mainClock.advanceTimeBy(CONSENT_ARM_DELAY_MS + 200)
++        sign.assertIsNotEnabled()
++        rule.runOnIdle { assertEquals(listOf("cancel:0"), events) }
++    }
++
++    private fun show() {
++        rule.mainClock.autoAdvance = false
++        rule.setContent {
++            JuntaFirmaTheme {
++                current.value?.let { state ->
++                    val id = state.requestId.leastSignificantBits
++                    SigningConfirmationDialog(state, {
++                        events += "sign:$id"
++                        duringConfirm()
++                    }, { events += "cancel:$id" })
++                }
++            }
++        }
++    }
++
++    private fun arm() {
++        settle()
++        rule.mainClock.advanceTimeBy(CONSENT_ARM_DELAY_MS + 200)
++        sign.assertIsEnabled().assertIsDisplayed()
++        cancel.assertIsEnabled().assertIsDisplayed()
++    }
++
++    private fun settle() {
++        rule.waitForIdle()
++        repeat(2) {
++            rule.mainClock.advanceTimeByFrame()
++            rule.waitForIdle()
++        }
++    }
++
++    private fun request(id: Int) = SigningUiState.AwaitingConfirmation(
++        UUID(47, id.toLong()), "portal.example.invalid", "Fixture", CompatibilityStatus.VERIFIED_E2E,
++        "Verify fixture", "CAdES", "SHA256withRSA", "Synthetic signer", false,
++    )
++}

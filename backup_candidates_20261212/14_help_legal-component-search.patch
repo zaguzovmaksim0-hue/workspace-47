@@ -1,0 +1,593 @@
+diff --git a/app/src/main/java/dev/junta/firmamobile/ui/LegalInformationDialog.kt b/app/src/main/java/dev/junta/firmamobile/ui/LegalInformationDialog.kt
+index 5c7b56f55bcac5a9ccff41cd991f9decd3cf11ec..d0c9fe3977fa861c4059739c4ce30bf953f42f34 100644
+--- a/app/src/main/java/dev/junta/firmamobile/ui/LegalInformationDialog.kt
++++ b/app/src/main/java/dev/junta/firmamobile/ui/LegalInformationDialog.kt
+@@ -64,6 +64,7 @@ internal fun LegalInformationDialog(
+     onDismiss: () -> Unit,
+ ) {
+     val context = LocalContext.current
++    val search = rememberLegalLicenseSearch()
+     val loadError = stringResource(R.string.legal_load_error)
+     val privacyTitle = stringResource(R.string.legal_privacy)
+     val aboutTitle = stringResource(R.string.legal_about)
+@@ -73,16 +74,12 @@ internal fun LegalInformationDialog(
+     val back: () -> Unit = {
+         when {
+             document != null -> document = null
++            section == "licenses" && search.open -> search.edit(null)
+             section != "menu" -> section = "menu"
+             else -> onDismiss()
+         }
+     }
+-    val titleRes = when (section) {
+-        "licenses" -> R.string.legal_licenses
+-        "help" -> R.string.wave13_dialogs_help_title
+-        else -> R.string.legal_information
+-    }
+-    val title = if (document == null) stringResource(titleRes) else null
++    val title = if (document == null) stringResource(legalSectionTitle(section)) else null
+     Dialog(onDismissRequest = { back() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+         BackHandler { back() }
+         Surface(modifier = modifier.testTag("legal-information-dialog"), color = JuntaPaper) {
+@@ -90,6 +87,7 @@ internal fun LegalInformationDialog(
+                 legalDialogHeader(
+                     title = title,
+                     atMenu = document == null && section == "menu",
++                    search = search.takeIf { document == null && section == "licenses" },
+                     onBack = { back() },
+                     onDismiss = onDismiss,
+                 )
+@@ -97,7 +95,7 @@ internal fun LegalInformationDialog(
+                 when {
+                     selected != null -> legalDocumentReader(selected, context, loadError, documentSource)
+                     section == "help" -> certificateHelpList()
+-                    section == "licenses" -> legalLicenseReader(context, licenseListState) { document = it }
++                    section == "licenses" -> legalLicenseReader(context, licenseListState, search) { document = it }
+                     else -> {
+                         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp)) {
+                             legalMenuItems(
+@@ -114,9 +112,21 @@ internal fun LegalInformationDialog(
+     }
+ }
+ 
++private fun legalSectionTitle(section: String) = when (section) {
++    "licenses" -> R.string.legal_licenses
++    "help" -> R.string.wave13_dialogs_help_title
++    else -> R.string.legal_information
++}
++
+ /** The first level closes the dialog; deeper levels go back one step, like the system back gesture. */
+ @Composable
+-private fun legalDialogHeader(title: String?, atMenu: Boolean, onBack: () -> Unit, onDismiss: () -> Unit) {
++private fun legalDialogHeader(
++    title: String?,
++    atMenu: Boolean,
++    search: LegalLicenseSearch?,
++    onBack: () -> Unit,
++    onDismiss: () -> Unit,
++) {
+     Row(
+         modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(start = 4.dp, end = 16.dp),
+         verticalAlignment = Alignment.CenterVertically,
+@@ -131,13 +141,16 @@ private fun legalDialogHeader(title: String?, atMenu: Boolean, onBack: () -> Uni
+                 tint = JuntaInk,
+             )
+         }
+-        if (title != null) {
++        if (search != null && search.open) {
++            LegalSearchField(search)
++        } else if (title != null) {
+             Text(
+                 title,
+                 color = JuntaInk,
+                 style = MaterialTheme.typography.titleLarge,
+                 modifier = Modifier.weight(1f).padding(start = 4.dp).semantics { heading() },
+             )
++            if (search != null) OpenLegalSearch(search)
+         }
+     }
+     HorizontalDivider(color = JuntaHairline)
+diff --git a/app/src/main/java/dev/junta/firmamobile/ui/LegalLicenseIndex.kt b/app/src/main/java/dev/junta/firmamobile/ui/LegalLicenseIndex.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..21eeba3e3cbc34a488654225543fa66234efb64d
+--- /dev/null
++++ b/app/src/main/java/dev/junta/firmamobile/ui/LegalLicenseIndex.kt
+@@ -0,0 +1,58 @@
++package dev.junta.firmamobile.ui
++
++import android.content.Context
++import java.io.IOException
++import java.text.Normalizer
++import java.util.Locale
++import org.json.JSONException
++import org.json.JSONObject
++
++private val licenseMarks = Regex("\\p{M}+")
++private val licenseSeparators = Regex("[^\\p{L}\\p{N}]+")
++
++private fun normalizeLicense(value: String): String =
++    Normalizer.normalize(value.lowercase(Locale.ROOT), Normalizer.Form.NFD).replace(licenseMarks, "")
++
++/** An alias explains why an otherwise unrelated-looking grouped notice matched. */
++internal data class LicenseHit(val document: LegalDocument, val component: String? = null)
++
++internal fun matchingLicenses(
++    documents: List<LegalDocument>,
++    index: Map<String, List<String>>,
++    query: String,
++): List<LicenseHit> {
++    val tokens = normalizeLicense(query).split(licenseSeparators).filter(String::isNotEmpty).distinct()
++    fun matches(label: String): Boolean {
++        val normalized = normalizeLicense(label)
++        return tokens.all { normalized.contains(it) }
++    }
++    // Preserve the document order. Terms must describe a single coordinate, not several
++    // unrelated libraries that happen to share the same Apache license, for example.
++    return documents.mapNotNull { document ->
++        if (matches(document.title)) LicenseHit(document)
++        else index[document.asset]?.firstOrNull(::matches)?.let { LicenseHit(document, it) }
++    }
++}
++
++/** Optional lookup only: this index cannot introduce documents or destinations to open. */
++internal fun licenseComponents(context: Context): Map<String, List<String>> = try {
++    val source = context.assets.open("legal/component-licenses.json").bufferedReader().use { JSONObject(it.readText()) }
++    source.labelsByAsset()
++} catch (_: IOException) {
++    emptyMap()
++} catch (_: JSONException) {
++    emptyMap()
++}
++
++private fun JSONObject.labelsByAsset(): Map<String, List<String>> {
++    val byAsset = mutableMapOf<String, MutableList<String>>()
++    for (coordinate in keys().asSequence().sorted()) {
++        val label = readableLegalTitle(coordinate) ?: continue
++        val assets = getJSONArray(coordinate)
++        for (i in 0 until assets.length()) {
++            val asset = assets.getString(i)
++            if (validLegalAsset(asset)) byAsset.getOrPut(asset) { mutableListOf() }.add(label)
++        }
++    }
++    return byAsset
++}
+diff --git a/app/src/main/java/dev/junta/firmamobile/ui/LegalLicenseSearch.kt b/app/src/main/java/dev/junta/firmamobile/ui/LegalLicenseSearch.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..ce4be6972b1dfdcaae8b081768636af4cb81f653
+--- /dev/null
++++ b/app/src/main/java/dev/junta/firmamobile/ui/LegalLicenseSearch.kt
+@@ -0,0 +1,145 @@
++package dev.junta.firmamobile.ui
++
++import android.content.Context
++import androidx.compose.foundation.layout.ColumnScope
++import androidx.compose.foundation.layout.RowScope
++import androidx.compose.foundation.layout.fillMaxWidth
++import androidx.compose.foundation.layout.padding
++import androidx.compose.foundation.layout.sizeIn
++import androidx.compose.foundation.lazy.LazyListState
++import androidx.compose.foundation.lazy.rememberLazyListState
++import androidx.compose.foundation.rememberScrollState
++import androidx.compose.foundation.text.KeyboardActions
++import androidx.compose.foundation.text.KeyboardOptions
++import androidx.compose.foundation.verticalScroll
++import androidx.compose.material3.Icon
++import androidx.compose.material3.IconButton
++import androidx.compose.material3.OutlinedTextField
++import androidx.compose.material3.Text
++import androidx.compose.runtime.Composable
++import androidx.compose.runtime.LaunchedEffect
++import androidx.compose.runtime.MutableState
++import androidx.compose.runtime.getValue
++import androidx.compose.runtime.mutableStateOf
++import androidx.compose.runtime.produceState
++import androidx.compose.runtime.remember
++import androidx.compose.runtime.saveable.rememberSaveable
++import androidx.compose.ui.Modifier
++import androidx.compose.ui.focus.FocusRequester
++import androidx.compose.ui.focus.focusRequester
++import androidx.compose.ui.platform.LocalFocusManager
++import androidx.compose.ui.platform.testTag
++import androidx.compose.ui.res.painterResource
++import androidx.compose.ui.res.stringResource
++import androidx.compose.ui.semantics.LiveRegionMode
++import androidx.compose.ui.semantics.liveRegion
++import androidx.compose.ui.semantics.semantics
++import androidx.compose.ui.text.input.ImeAction
++import androidx.compose.ui.unit.dp
++import dev.junta.firmamobile.R
++import dev.junta.firmamobile.ui.theme.JuntaInk
++import kotlinx.coroutines.Dispatchers
++import kotlinx.coroutines.withContext
++
++private const val MAX_LICENSE_QUERY = 128
++
++/** Null closes search. An overlong paste leaves neither a secret prefix nor partial results. */
++internal class LegalLicenseSearch(
++    private val draft: MutableState<String?>,
++    private val rejected: MutableState<Boolean>,
++    val results: LazyListState,
++) {
++    val open get() = draft.value != null
++    val query get() = draft.value.orEmpty()
++    val tooLong get() = rejected.value
++
++    fun edit(raw: String?) {
++        rejected.value = raw != null && raw.length > MAX_LICENSE_QUERY
++        draft.value = if (rejected.value) "" else raw
++        results.requestScrollToItem(0)
++    }
++}
++
++@Composable
++internal fun rememberLegalLicenseSearch(): LegalLicenseSearch {
++    val draft = rememberSaveable { mutableStateOf<String?>(null) }
++    val rejected = rememberSaveable { mutableStateOf(false) }
++    val results = rememberLazyListState()
++    return remember(draft, rejected, results) { LegalLicenseSearch(draft, rejected, results) }
++}
++
++@Composable
++internal fun OpenLegalSearch(search: LegalLicenseSearch) {
++    IconButton(
++        onClick = { search.edit("") },
++        modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp).testTag("legal-search-open"),
++    ) {
++        Icon(painterResource(R.drawable.ic_ui_search), stringResource(R.string.legal_search_open), tint = JuntaInk)
++    }
++}
++
++@Composable
++internal fun RowScope.LegalSearchField(search: LegalLicenseSearch) {
++    val focus = remember { FocusRequester() }
++    val manager = LocalFocusManager.current
++    OutlinedTextField(
++        value = search.query,
++        onValueChange = { if (it != search.query) search.edit(it) },
++        modifier = Modifier.weight(1f).padding(vertical = 4.dp).focusRequester(focus).testTag("legal-search-input"),
++        label = { Text(stringResource(R.string.legal_search_label)) },
++        singleLine = true,
++        isError = search.tooLong,
++        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
++        keyboardActions = KeyboardActions(onDone = { manager.clearFocus() }),
++        trailingIcon = {
++            if (search.query.isNotEmpty() || search.tooLong) {
++                IconButton(onClick = { search.edit("") }, modifier = Modifier.testTag("legal-search-clear")) {
++                    Icon(painterResource(R.drawable.ic_ui_close), stringResource(R.string.legal_search_clear))
++                }
++            }
++        },
++    )
++    LaunchedEffect(Unit) {
++        if (search.query.isEmpty() && !search.tooLong) focus.requestFocus()
++    }
++}
++
++@Composable
++internal fun ColumnScope.LegalSearchMatches(
++    context: Context,
++    documents: List<LegalDocument>,
++    search: LegalLicenseSearch,
++    onSelect: (LegalDocument) -> Unit,
++) {
++    val aliases by produceState<Map<String, List<String>>?>(null, context) {
++        value = withContext(Dispatchers.IO) { licenseComponents(context) }
++    }
++    val index = aliases
++    if (index == null) {
++        legalLicenseList(null, search.results, onSelect)
++        return
++    }
++    val localized = documents.map { it.copy(title = it.localizedTitle()) }
++    val matches = remember(localized, index, search.query, search.tooLong) {
++        if (search.tooLong) emptyList() else matchingLicenses(localized, index, search.query)
++    }
++    if (matches.isEmpty()) {
++        val message = when {
++            search.tooLong -> R.string.legal_search_too_long
++            index.isEmpty() -> R.string.legal_search_limited
++            else -> R.string.legal_search_empty
++        }
++        Text(
++            stringResource(message),
++            modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(20.dp)
++                .testTag(if (search.tooLong) "legal-search-invalid" else "legal-search-empty")
++                .semantics { liveRegion = LiveRegionMode.Polite },
++            color = JuntaInk,
++        )
++    } else {
++        legalLicenseList(
++            matches.map { it.document }, search.results, onSelect,
++            components = matches.associate { it.document.asset to it.component },
++        )
++    }
++}
+diff --git a/app/src/main/java/dev/junta/firmamobile/ui/LegalReaderContent.kt b/app/src/main/java/dev/junta/firmamobile/ui/LegalReaderContent.kt
+index f378de439d30be75646fe6ae4255995e7546ad59..f156538211fcab7f58d9c3cdb3c65efe87b2d779 100644
+--- a/app/src/main/java/dev/junta/firmamobile/ui/LegalReaderContent.kt
++++ b/app/src/main/java/dev/junta/firmamobile/ui/LegalReaderContent.kt
+@@ -4,6 +4,7 @@ import android.content.Context
+ import androidx.compose.foundation.clickable
+ import androidx.compose.foundation.layout.Arrangement
+ import androidx.compose.foundation.layout.Box
++import androidx.compose.foundation.layout.Column
+ import androidx.compose.foundation.layout.ColumnScope
+ import androidx.compose.foundation.layout.PaddingValues
+ import androidx.compose.foundation.layout.Row
+@@ -65,6 +66,7 @@ internal fun ColumnScope.legalDocumentReader(
+ internal fun ColumnScope.legalLicenseReader(
+     context: Context,
+     state: LazyListState,
++    search: LegalLicenseSearch,
+     onSelect: (LegalDocument) -> Unit,
+ ) {
+     val documents by produceState<List<LegalDocument>?>(null) {
+@@ -72,7 +74,12 @@ internal fun ColumnScope.legalLicenseReader(
+             readLegalDocuments(context)
+         }
+     }
+-    legalLicenseList(documents, state, onSelect)
++    val catalog = documents
++    if (search.open && !catalog.isNullOrEmpty()) {
++        LegalSearchMatches(context, catalog, search, onSelect)
++    } else {
++        legalLicenseList(catalog, state, onSelect)
++    }
+ }
+ 
+ private fun readLegalDocuments(context: Context): List<LegalDocument> =
+@@ -132,10 +139,11 @@ private fun ColumnScope.legalDocumentContent(title: String, content: String?, ch
+ }
+ 
+ @Composable
+-private fun ColumnScope.legalLicenseList(
++internal fun ColumnScope.legalLicenseList(
+     list: List<LegalDocument>?,
+     state: LazyListState,
+     onSelect: (LegalDocument) -> Unit,
++    components: Map<String, String?> = emptyMap(),
+ ) {
+     if (list == null) legalLoading()
+     else if (list.isEmpty()) {
+@@ -151,10 +159,12 @@ private fun ColumnScope.legalLicenseList(
+                     .padding(horizontal = 20.dp, vertical = 12.dp),
+                 verticalAlignment = Alignment.CenterVertically,
+             ) {
+-                Text(
+-                    item.localizedTitle(), modifier = Modifier.weight(1f).padding(end = 12.dp),
+-                    color = JuntaInk, style = MaterialTheme.typography.bodyLarge,
+-                )
++                Column(Modifier.weight(1f).padding(end = 12.dp)) {
++                    Text(item.localizedTitle(), color = JuntaInk, style = MaterialTheme.typography.bodyLarge)
++                    components[item.asset]?.let {
++                        Text(it, color = JuntaMutedInk, style = MaterialTheme.typography.bodyMedium)
++                    }
++                }
+                 Icon(painterResource(R.drawable.ic_ui_chevron_right), contentDescription = null,
+                     tint = JuntaMutedInk, modifier = Modifier.size(20.dp))
+             }
+diff --git a/app/src/main/res/values-ca/legal_component_search.xml b/app/src/main/res/values-ca/legal_component_search.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..28189ed9c869df5cbb31613410e16dbab66633c5
+--- /dev/null
++++ b/app/src/main/res/values-ca/legal_component_search.xml
+@@ -0,0 +1,9 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="legal_search_open">Cerca llicències o components</string>
++    <string name="legal_search_label">Cerca</string>
++    <string name="legal_search_clear">Esborra la cerca</string>
++    <string name="legal_search_empty">Cap resultat. Prova un altre nom o esborra la cerca.</string>
++    <string name="legal_search_too_long">El text és massa llarg. Escriu només el nom del component.</string>
++    <string name="legal_search_limited">Cap títol coincideix. No s’ha pogut consultar l’índex de components.</string>
++</resources>
+diff --git a/app/src/main/res/values-en/legal_component_search.xml b/app/src/main/res/values-en/legal_component_search.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..49db5b40d49954b8bd388bf9e35209c3d60f5ff8
+--- /dev/null
++++ b/app/src/main/res/values-en/legal_component_search.xml
+@@ -0,0 +1,9 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="legal_search_open">Search licenses or components</string>
++    <string name="legal_search_label">Search</string>
++    <string name="legal_search_clear">Clear search</string>
++    <string name="legal_search_empty">No matches. Try another name or clear the search.</string>
++    <string name="legal_search_too_long">The text is too long. Enter just the component name.</string>
++    <string name="legal_search_limited">No title matches. The component index could not be loaded.</string>
++</resources>
+diff --git a/app/src/main/res/values-eu/legal_component_search.xml b/app/src/main/res/values-eu/legal_component_search.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..3de3e71e403d84f7c605dc8361e010fcd3a5e8d8
+--- /dev/null
++++ b/app/src/main/res/values-eu/legal_component_search.xml
+@@ -0,0 +1,9 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="legal_search_open">Bilatu lizentziak edo osagaiak</string>
++    <string name="legal_search_label">Bilatu</string>
++    <string name="legal_search_clear">Garbitu bilaketa</string>
++    <string name="legal_search_empty">Ez dago emaitzarik. Saiatu beste izen batekin edo garbitu bilaketa.</string>
++    <string name="legal_search_too_long">Testua luzeegia da. Idatzi osagaiaren izena bakarrik.</string>
++    <string name="legal_search_limited">Ez dago bat datorren izenbururik. Ezin izan da osagaien aurkibidea kargatu.</string>
++</resources>
+diff --git a/app/src/main/res/values-gl/legal_component_search.xml b/app/src/main/res/values-gl/legal_component_search.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..5c2149e43ce7ddfcb9c6d2d2b5fe6233d2aad220
+--- /dev/null
++++ b/app/src/main/res/values-gl/legal_component_search.xml
+@@ -0,0 +1,9 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="legal_search_open">Buscar licenzas ou compoñentes</string>
++    <string name="legal_search_label">Buscar</string>
++    <string name="legal_search_clear">Borrar busca</string>
++    <string name="legal_search_empty">Non hai resultados. Proba outro nome ou borra a busca.</string>
++    <string name="legal_search_too_long">O texto é demasiado longo. Escribe só o nome do compoñente.</string>
++    <string name="legal_search_limited">Ningún título coincide. Non se puido consultar o índice de compoñentes.</string>
++</resources>
+diff --git a/app/src/main/res/values/legal_component_search.xml b/app/src/main/res/values/legal_component_search.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..5d9fcab9f84f55037c6e42c0b697c4c63881f6ca
+--- /dev/null
++++ b/app/src/main/res/values/legal_component_search.xml
+@@ -0,0 +1,9 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="legal_search_open">Buscar licencia o componente</string>
++    <string name="legal_search_label">Buscar</string>
++    <string name="legal_search_clear">Borrar búsqueda</string>
++    <string name="legal_search_empty">No hay resultados. Prueba otro nombre o borra la búsqueda.</string>
++    <string name="legal_search_too_long">El texto es demasiado largo. Escribe solo el nombre del componente.</string>
++    <string name="legal_search_limited">No hay títulos coincidentes. No se pudo consultar el índice de componentes.</string>
++</resources>
+diff --git a/app/src/test/java/dev/junta/firmamobile/ui/LegalComponentSearchTest.kt b/app/src/test/java/dev/junta/firmamobile/ui/LegalComponentSearchTest.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..3b1d90c275ca14645cd6a55d33d181d384f5acfc
+--- /dev/null
++++ b/app/src/test/java/dev/junta/firmamobile/ui/LegalComponentSearchTest.kt
+@@ -0,0 +1,144 @@
++package dev.junta.firmamobile.ui
++
++import android.content.Context
++import androidx.compose.ui.semantics.SemanticsProperties
++import androidx.compose.ui.test.assertIsDisplayed
++import androidx.compose.ui.test.onAllNodesWithTag
++import androidx.compose.ui.test.onAllNodesWithText
++import androidx.compose.ui.test.onNodeWithContentDescription
++import androidx.compose.ui.test.onNodeWithTag
++import androidx.compose.ui.test.onNodeWithText
++import androidx.compose.ui.test.performClick
++import androidx.compose.ui.test.performImeAction
++import androidx.compose.ui.test.performScrollTo
++import androidx.compose.ui.test.performScrollToIndex
++import androidx.compose.ui.test.performTextReplacement
++import androidx.test.core.app.ApplicationProvider
++import dev.junta.firmamobile.R
++import dev.junta.firmamobile.testing.createComposeRule
++import dev.junta.firmamobile.ui.theme.JuntaFirmaTheme
++import kotlin.random.Random
++import org.json.JSONArray
++import org.json.JSONObject
++import org.junit.Assert.assertEquals
++import org.junit.Assert.assertTrue
++import org.junit.Rule
++import org.junit.Test
++import org.junit.runner.RunWith
++import org.robolectric.RobolectricTestRunner
++import org.robolectric.RuntimeEnvironment
++import org.robolectric.annotation.Config
++import org.robolectric.annotation.ConscryptMode
++import org.robolectric.annotation.GraphicsMode
++import org.robolectric.annotation.SQLiteMode
++
++@RunWith(RobolectricTestRunner::class)
++@Config(sdk = [35], qualifiers = "en-w320dp-h560dp-mdpi")
++@ConscryptMode(ConscryptMode.Mode.OFF)
++@GraphicsMode(GraphicsMode.Mode.NATIVE)
++@SQLiteMode(SQLiteMode.Mode.LEGACY)
++class LegalComponentSearchTest {
++    @get:Rule val rule = createComposeRule()
++    private val context: Context get() = ApplicationProvider.getApplicationContext()
++    private val input get() = rule.onNodeWithTag("legal-search-input")
++    private val back get() = rule.onNodeWithContentDescription(context.getString(R.string.legal_back))
++
++    @Test
++    fun findAComponentHiddenBehindAGroupedNoticeThenReturnToResultsAndOriginalList() {
++        val index = JSONObject(asset("legal/component-licenses.json"))
++        val component = index.keys().asSequence().single { it.startsWith("org.bouncycastle:bcprov-") }
++        val path = index.getJSONArray(component).getString(0)
++        val docs = JSONArray(asset("legal/documents.json"))
++        val entries = List(docs.length()) { docs.getJSONObject(it) }
++        val expectedTitle = entries.single { it.getString("asset") == path }.getString("title")
++        val originalRow = entries[16].getString("title")
++
++        show()
++        rule.onNodeWithTag("legal-license-list").performScrollToIndex(16)
++        rule.onNodeWithText(originalRow).assertIsDisplayed()
++        rule.onNodeWithTag("legal-search-open").performClick()
++        val query = "JDK18on  bcprov"
++        input.performTextReplacement(query)
++        input.performImeAction()
++        awaitText(component)
++        rule.onNodeWithText(component).performClick()
++        await("legal-document-title")
++        rule.onNodeWithText(expectedTitle).assertIsDisplayed()
++        back.performClick()
++        awaitText(component)
++        assertEquals(query, input.fetchSemanticsNode().config[SemanticsProperties.EditableText].text)
++        back.performClick()
++        input.assertDoesNotExist()
++        rule.onNodeWithText(originalRow).assertIsDisplayed()
++    }
++
++    @Test
++    fun localizedTitlesInvalidPastesAndEmptyResultsAreRecoverableOnAShortScreen() {
++        show(2f)
++        rule.onNodeWithTag("legal-search-open").performClick()
++        input.performTextReplacement("noSuchLicense234")
++        await("legal-search-empty")
++        input.performTextReplacement("PDFBox".padEnd(10_000, 'x'))
++        input.performImeAction()
++        await("legal-search-invalid")
++        assertEquals("", input.fetchSemanticsNode().config[SemanticsProperties.EditableText].text)
++        rule.onNodeWithTag("legal-search-clear").assertIsDisplayed().performClick()
++        await("legal-license-list")
++        input.performTextReplacement("NOTICES, attribution")
++        input.performImeAction()
++        awaitText(context.getString(R.string.legal_title_pdfbox_notice))
++        rule.onNodeWithText(context.getString(R.string.legal_title_pdfbox_license)).assertDoesNotExist()
++        back.performClick()
++        back.performClick()
++        rule.onNodeWithText(context.getString(R.string.legal_privacy)).performScrollTo().assertIsDisplayed()
++    }
++
++    @Test
++    fun allBundledCoordinatesLeadToTheirOwnNoticesAndNeverInventNewRoutes() {
++        val manifest = JSONArray(asset("legal/documents.json"))
++        val documents = List(manifest.length()) { i ->
++            val entry = manifest.getJSONObject(i)
++            LegalDocument(entry.getString("title"), entry.getString("asset"))
++        }
++        val source = JSONObject(asset("legal/component-licenses.json"))
++        val aliases = licenseComponents(context)
++        val seed = Random(473044)
++        for (coordinate in source.keys().asSequence().toList().shuffled(seed)) {
++            val paths = source.getJSONArray(coordinate)
++            val expected = List(paths.length()) { paths.getString(it) }
++            val hits = matchingLicenses(documents, aliases, coordinate)
++            val found = hits.map { it.document.asset }
++            assertTrue(coordinate, found.containsAll(expected))
++            assertEquals(found.distinct(), found)
++            assertEquals(documents.filter { it.asset in found }, hits.map { it.document })
++        }
++        assertEquals(documents, matchingLicenses(documents, aliases, "  # ... ").map { it.document })
++        val sample = LegalDocument("Índice de componentes", "legal/components.txt")
++        val groups = mapOf(sample.asset to listOf("Alpha beta", "Gamma delta"), "legal/unused.txt" to listOf("beta delta"))
++        assertTrue(matchingLicenses(listOf(sample), groups, "delta beta").isEmpty())
++        assertEquals(sample, matchingLicenses(listOf(sample), groups, "COMPONENTES indice").single().document)
++    }
++
++    private fun show(fontScale: Float = 1f) {
++        RuntimeEnvironment.setFontScale(fontScale)
++        rule.setContent {
++            JuntaFirmaTheme { LegalInformationDialog(onDismiss = {}) }
++        }
++        val dialog = rule.onNodeWithTag("legal-information-dialog").fetchSemanticsNode()
++        rule.runOnIdle { assertEquals(fontScale, dialog.layoutInfo.density.fontScale, 0.01f) }
++        rule.onNodeWithText(context.getString(R.string.legal_licenses)).performScrollTo().performClick()
++        await("legal-license-list")
++    }
++
++    private fun asset(path: String) = context.assets.open(path).bufferedReader().use { it.readText() }
++
++    private fun await(tag: String) {
++        rule.waitUntil(10_000) { rule.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() }
++        rule.onNodeWithTag(tag).assertIsDisplayed()
++    }
++
++    private fun awaitText(text: String) {
++        rule.waitUntil(10_000) { rule.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }
++        rule.onNodeWithText(text).assertIsDisplayed()
++    }
++}

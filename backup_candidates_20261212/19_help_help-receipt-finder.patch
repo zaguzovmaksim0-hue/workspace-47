@@ -1,0 +1,402 @@
+diff --git a/app/src/main/java/dev/junta/firmamobile/ui/Wave17PracticalHelpDialog.kt b/app/src/main/java/dev/junta/firmamobile/ui/Wave17PracticalHelpDialog.kt
+index c1e0044fc9c543610983e562c752771e15f0771b..64c9e9f267e9e9b025c874389201565dbe985904 100644
+--- a/app/src/main/java/dev/junta/firmamobile/ui/Wave17PracticalHelpDialog.kt
++++ b/app/src/main/java/dev/junta/firmamobile/ui/Wave17PracticalHelpDialog.kt
+@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.dp
+ import androidx.compose.ui.window.Dialog
+ import androidx.compose.ui.window.DialogProperties
+ import dev.junta.firmamobile.R
++import dev.junta.firmamobile.ui.practicalhelp.ReceiptFinderHelp
+ import dev.junta.firmamobile.ui.theme.JuntaHairline
+ import dev.junta.firmamobile.ui.theme.JuntaInk
+ import dev.junta.firmamobile.ui.theme.JuntaMutedInk
+@@ -194,5 +195,6 @@ private fun PracticalHelpTopic(topic: HelpTopic, modifier: Modifier) {
+             style = MaterialTheme.typography.bodyLarge,
+             modifier = Modifier.testTag("wave17-help-${topic.id}-body"),
+         )
++        if (topic.id == "receipts") ReceiptFinderHelp()
+     }
+ }
+diff --git a/app/src/main/java/dev/junta/firmamobile/ui/practicalhelp/ReceiptFinderHelp.kt b/app/src/main/java/dev/junta/firmamobile/ui/practicalhelp/ReceiptFinderHelp.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..4a31992d1331ce6899dcff5ecf0fb64e5df02c4d
+--- /dev/null
++++ b/app/src/main/java/dev/junta/firmamobile/ui/practicalhelp/ReceiptFinderHelp.kt
+@@ -0,0 +1,128 @@
++package dev.junta.firmamobile.ui.practicalhelp
++
++import androidx.annotation.StringRes
++import androidx.compose.foundation.layout.fillMaxWidth
++import androidx.compose.foundation.layout.heightIn
++import androidx.compose.material3.HorizontalDivider
++import androidx.compose.material3.MaterialTheme
++import androidx.compose.material3.Text
++import androidx.compose.material3.TextButton
++import androidx.compose.runtime.Composable
++import androidx.compose.runtime.getValue
++import androidx.compose.runtime.key
++import androidx.compose.runtime.mutableStateOf
++import androidx.compose.runtime.saveable.rememberSaveable
++import androidx.compose.runtime.setValue
++import androidx.compose.ui.Modifier
++import androidx.compose.ui.platform.testTag
++import androidx.compose.ui.res.stringResource
++import androidx.compose.ui.unit.dp
++import dev.junta.firmamobile.R
++import dev.junta.firmamobile.ui.AccessibleConsentDialog
++import dev.junta.firmamobile.ui.theme.JuntaHairline
++import dev.junta.firmamobile.ui.theme.JuntaTeal
++
++private data class ReceiptStop(
++    val id: String,
++    @StringRes val title: Int,
++    @StringRes val first: Int,
++    @StringRes val next: Int,
++    @StringRes val promptLabel: Int? = null,
++    @StringRes val nextLabel: Int? = null,
++)
++
++// Quote the buttons in the actual download dialog, without ever invoking their actions.
++private val receiptStops = listOf(
++    ReceiptStop(
++        "saved", R.string.receipt_finder_saved,
++        R.string.receipt_finder_saved_first, R.string.receipt_finder_saved_next,
++    ),
++    ReceiptStop(
++        "temporary", R.string.receipt_finder_temporary,
++        R.string.receipt_finder_temporary_first, R.string.receipt_finder_temporary_next,
++        R.string.document_download_save, R.string.document_download_save,
++    ),
++    ReceiptStop(
++        "interrupted", R.string.receipt_finder_interrupted,
++        R.string.receipt_finder_interrupted_first, R.string.receipt_finder_interrupted_next,
++    ),
++    ReceiptStop(
++        "replay", R.string.receipt_finder_replay,
++        R.string.receipt_finder_replay_first, R.string.receipt_finder_replay_next,
++        R.string.document_download_start_form, R.string.document_download_cancel,
++    ),
++)
++
++@Composable
++internal fun ReceiptFinderHelp() {
++    var open by rememberSaveable { mutableStateOf(false) }
++    TextButton(
++        onClick = { open = true },
++        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("help-receipt-finder"),
++    ) { Text(stringResource(R.string.receipt_finder_open), color = JuntaTeal) }
++    if (open) ReceiptFinderSheet { open = false }
++}
++
++@Composable
++private fun ReceiptFinderSheet(onClose: () -> Unit) {
++    var selected by rememberSaveable { mutableStateOf<String?>(null) }
++    val stop = receiptStops.firstOrNull { it.id == selected }
++    val back: () -> Unit = { if (stop == null) onClose() else selected = null }
++    // An answer starts at its first line, not at the vertical offset of a lower menu item.
++    key(stop?.id) {
++        AccessibleConsentDialog(
++            modifier = Modifier.testTag("receipt-finder-sheet"),
++            onDismissRequest = back,
++            title = { Text(stringResource(stop?.title ?: R.string.receipt_finder_open)) },
++            text = {
++                if (stop == null) ReceiptFinderMenu { selected = it } else ReceiptSteps(stop)
++                HorizontalDivider(color = JuntaHairline)
++                Text(
++                    stringResource(R.string.wave17_download_no_replay),
++                    style = MaterialTheme.typography.bodyLarge,
++                    modifier = Modifier.testTag("receipt-finder-before-retry"),
++                )
++            },
++            confirmButton = {
++                TextButton(
++                    onClick = back,
++                    modifier = Modifier.heightIn(min = 48.dp).testTag("receipt-finder-back"),
++                ) { Text(stringResource(R.string.legal_back)) }
++            },
++            dismissButton = {},
++        )
++    }
++}
++
++@Composable
++private fun ReceiptFinderMenu(onSelect: (String) -> Unit) {
++    Text(
++        stringResource(R.string.receipt_finder_search),
++        style = MaterialTheme.typography.bodyLarge,
++        modifier = Modifier.testTag("receipt-finder-search"),
++    )
++    receiptStops.forEach { item ->
++        val prompt = item.promptLabel?.let { stringResource(R.string.receipt_finder_prompt, stringResource(it)) }
++            ?: stringResource(item.title)
++        HorizontalDivider(color = JuntaHairline)
++        TextButton(
++            onClick = { onSelect(item.id) },
++            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("receipt-finder-${item.id}"),
++        ) { Text(prompt, color = JuntaTeal, modifier = Modifier.fillMaxWidth()) }
++    }
++}
++
++@Composable
++private fun ReceiptSteps(stop: ReceiptStop) {
++    val next = stop.nextLabel?.let { stringResource(stop.next, stringResource(it)) } ?: stringResource(stop.next)
++    Text(
++        stringResource(stop.first),
++        style = MaterialTheme.typography.bodyLarge,
++        modifier = Modifier.testTag("receipt-finder-first"),
++    )
++    Text(
++        next,
++        style = MaterialTheme.typography.bodyLarge,
++        modifier = Modifier.testTag("receipt-finder-next"),
++    )
++}
+diff --git a/app/src/main/res/values-ca/receipt_finder.xml b/app/src/main/res/values-ca/receipt_finder.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..b79529a2e38205d3bad3a4d53a2e29e45bde25e8
+--- /dev/null
++++ b/app/src/main/res/values-ca/receipt_finder.xml
+@@ -0,0 +1,18 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="receipt_finder_open">No veig la còpia</string>
++    <string name="receipt_finder_search">A Fitxers, cerca el nom que vas triar o revisa els fitxers recents per data. Aquesta guia no obre ni envia documents.</string>
++    <string name="receipt_finder_saved">He triat una carpeta</string>
++    <string name="receipt_finder_saved_first">Obre la carpeta i el compte d’emmagatzematge que vas triar al selector d’Android. Cerca a Baixades només si vas triar aquesta carpeta.</string>
++    <string name="receipt_finder_saved_next">Si veus diverses còpies, compara’n el nom i la data. Comprova que la que conserves s’obre sencera i correspon al tràmit.</string>
++    <string name="receipt_finder_temporary">Còpia temporal</string>
++    <string name="receipt_finder_temporary_first">Una còpia temporal preparada encara no és a la carpeta on la vols desar.</string>
++    <string name="receipt_finder_temporary_next">Si la baixada encara és oberta, toca «%1$s», tria la carpeta i el nom i confirma al selector d’Android. Si ha caducat, cerca la còpia a la seu.</string>
++    <string name="receipt_finder_interrupted">Desament interromput</string>
++    <string name="receipt_finder_interrupted_first">Si has cancel·lat el desament o ha fallat, pot faltar la còpia o quedar un fitxer buit o incomplet. Revisa la carpeta triada.</string>
++    <string name="receipt_finder_interrupted_next">Interrompre la còpia no anul·la una presentació ja feta. Si encara tens la còpia temporal, pots triar una altra carpeta. Si no, cerca el justificant a l’expedient.</string>
++    <string name="receipt_finder_replay">Reenviament de dades</string>
++    <string name="receipt_finder_replay_first">Aquesta opció pot enviar el mateix formulari dos cops, encara que només volguessis el PDF.</string>
++    <string name="receipt_finder_replay_next">Si el formulari presenta una sol·licitud o un pagament, tria «%1$s». Consulta l’expedient i baixa’n el justificant sense repetir l’enviament.</string>
++    <string name="receipt_finder_prompt">L’aplicació mostra «%1$s»</string>
++</resources>
+diff --git a/app/src/main/res/values-en/receipt_finder.xml b/app/src/main/res/values-en/receipt_finder.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..19d5d02065bde1ebb18372857df95c8ec342eb21
+--- /dev/null
++++ b/app/src/main/res/values-en/receipt_finder.xml
+@@ -0,0 +1,18 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="receipt_finder_open">I cannot find my copy</string>
++    <string name="receipt_finder_search">In Files, search for the name you chose or check recent files by date. This guide does not open or send documents.</string>
++    <string name="receipt_finder_saved">I chose a folder</string>
++    <string name="receipt_finder_saved_first">Open the folder and storage account you chose in the Android picker. Look in Downloads only if you chose it.</string>
++    <string name="receipt_finder_saved_next">If you see several copies, compare the name and date. Check that the copy you keep opens in full and matches the procedure.</string>
++    <string name="receipt_finder_temporary">Temporary copy</string>
++    <string name="receipt_finder_temporary_first">A prepared temporary copy is not yet in the folder where you want to keep it.</string>
++    <string name="receipt_finder_temporary_next">If the download is still open, tap “%1$s”, choose a folder and name, then confirm in the Android picker. If it expired, look for the copy on the portal.</string>
++    <string name="receipt_finder_interrupted">Saving was interrupted</string>
++    <string name="receipt_finder_interrupted_first">If you cancelled or saving failed, the copy may be missing, empty or incomplete. Check the folder you chose.</string>
++    <string name="receipt_finder_interrupted_next">Interrupting the copy does not undo an existing submission. If the temporary copy is still available, you can choose another folder. Otherwise look for the receipt in your case.</string>
++    <string name="receipt_finder_replay">Sending data again</string>
++    <string name="receipt_finder_replay_first">This option may send the same form twice, even if you only wanted the PDF.</string>
++    <string name="receipt_finder_replay_next">If the form submits an application or payment, choose “%1$s”. Check your case and download the receipt there without resubmitting.</string>
++    <string name="receipt_finder_prompt">The app shows “%1$s”</string>
++</resources>
+diff --git a/app/src/main/res/values-eu/receipt_finder.xml b/app/src/main/res/values-eu/receipt_finder.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..e05c221660c7eb1551c35b4e042df2e1af0c47f1
+--- /dev/null
++++ b/app/src/main/res/values-eu/receipt_finder.xml
+@@ -0,0 +1,18 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="receipt_finder_open">Ez dut nire kopia ikusten</string>
++    <string name="receipt_finder_search">Fitxategiak aplikazioan, bilatu aukeratu zenuen izena edo begiratu azken fitxategiak dataren arabera. Gida honek ez du dokumenturik irekitzen edo bidaltzen.</string>
++    <string name="receipt_finder_saved">Karpeta bat aukeratu nuen</string>
++    <string name="receipt_finder_saved_first">Ireki Androiden hautatzailean aukeratu zenituen karpeta eta biltegiratze-kontua. Begiratu Deskargak karpetan soilik hori aukeratu bazenuen.</string>
++    <string name="receipt_finder_saved_next">Hainbat kopia ikusten badituzu, konparatu izena eta data. Egiaztatu gordetzen duzuna osorik irekitzen dela eta izapideari dagokiola.</string>
++    <string name="receipt_finder_temporary">Aldi baterako kopia</string>
++    <string name="receipt_finder_temporary_first">Prestatutako aldi baterako kopia ez dago oraindik gorde nahi duzun karpetan.</string>
++    <string name="receipt_finder_temporary_next">Deskargak irekita jarraitzen badu, sakatu «%1$s», aukeratu karpeta eta izena eta berretsi Androiden hautatzailean. Iraungi bada, bilatu kopia egoitzan.</string>
++    <string name="receipt_finder_interrupted">Gordetzea eten da</string>
++    <string name="receipt_finder_interrupted_first">Gordetzea bertan behera utzi baduzu edo huts egin badu, baliteke kopiarik ez egotea edo fitxategia hutsik edo osatu gabe egotea. Begiratu hautatutako karpetan.</string>
++    <string name="receipt_finder_interrupted_next">Kopia eteteak ez du egindako aurkezpena baliogabetzen. Aldi baterako kopia oraindik baduzu, beste karpeta bat hauta dezakezu. Bestela, bilatu egiaztagiria espedientean.</string>
++    <string name="receipt_finder_replay">Datuak berriz bidaltzea</string>
++    <string name="receipt_finder_replay_first">Aukera honek inprimaki bera bitan bidal dezake, PDFa bakarrik nahi bazenuen ere.</string>
++    <string name="receipt_finder_replay_next">Inprimakiak eskaera bat edo ordainketa bat bidaltzen badu, aukeratu «%1$s». Kontsultatu espedientea eta deskargatu egiaztagiria bertan bidalketa errepikatu gabe.</string>
++    <string name="receipt_finder_prompt">Aplikazioak «%1$s» erakusten du</string>
++</resources>
+diff --git a/app/src/main/res/values-gl/receipt_finder.xml b/app/src/main/res/values-gl/receipt_finder.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..a2be588b5240002e0e784d2ecbf5ce543e689f37
+--- /dev/null
++++ b/app/src/main/res/values-gl/receipt_finder.xml
+@@ -0,0 +1,18 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="receipt_finder_open">Non vexo a miña copia</string>
++    <string name="receipt_finder_search">En Ficheiros, busca o nome que escolliches ou revisa os ficheiros recentes por data. Esta guía non abre nin envía documentos.</string>
++    <string name="receipt_finder_saved">Escollín un cartafol</string>
++    <string name="receipt_finder_saved_first">Abre o cartafol e a conta de almacenamento que escolliches no selector de Android. Busca en Descargas só se escolliches ese cartafol.</string>
++    <string name="receipt_finder_saved_next">Se ves varias copias, compara o nome e a data. Comproba que a que conservas se abre completa e corresponde ao trámite.</string>
++    <string name="receipt_finder_temporary">Copia temporal</string>
++    <string name="receipt_finder_temporary_first">Unha copia temporal preparada aínda non está no cartafol onde a queres gardar.</string>
++    <string name="receipt_finder_temporary_next">Se a descarga segue aberta, preme «%1$s», escolle o cartafol e o nome e confirma no selector de Android. Se caducou, busca a copia na sede.</string>
++    <string name="receipt_finder_interrupted">Gardado interrompido</string>
++    <string name="receipt_finder_interrupted_first">Se cancelaches ou fallou o gardado, pode faltar a copia ou quedar un ficheiro baleiro ou incompleto. Revisa o cartafol escollido.</string>
++    <string name="receipt_finder_interrupted_next">Interromper a copia non anula unha presentación xa realizada. Se aínda tes a copia temporal, podes escoller outro cartafol. Se non, busca o xustificante no expediente.</string>
++    <string name="receipt_finder_replay">Reenvío de datos</string>
++    <string name="receipt_finder_replay_first">Esta opción pode enviar o mesmo formulario dúas veces, aínda que só quixeses o PDF.</string>
++    <string name="receipt_finder_replay_next">Se o formulario presenta unha solicitude ou un pagamento, escolle «%1$s». Consulta o expediente e descarga alí o xustificante sen repetir o envío.</string>
++    <string name="receipt_finder_prompt">A aplicación amosa «%1$s»</string>
++</resources>
+diff --git a/app/src/main/res/values/receipt_finder.xml b/app/src/main/res/values/receipt_finder.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..acbae5279b657828716474d7e6ce295b0ec9ca60
+--- /dev/null
++++ b/app/src/main/res/values/receipt_finder.xml
+@@ -0,0 +1,18 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="receipt_finder_open">No veo mi copia</string>
++    <string name="receipt_finder_search">En Archivos, busca el nombre que elegiste o revisa los archivos recientes por fecha. Esta guía no abre ni envía documentos.</string>
++    <string name="receipt_finder_saved">Elegí una carpeta</string>
++    <string name="receipt_finder_saved_first">Abre la carpeta y la cuenta de almacenamiento que elegiste en el selector de Android. Busca en Descargas solo si elegiste esa carpeta.</string>
++    <string name="receipt_finder_saved_next">Si ves varias copias, compara el nombre y la fecha. Comprueba que la que conservas se abre completa y corresponde al trámite.</string>
++    <string name="receipt_finder_temporary">Copia temporal</string>
++    <string name="receipt_finder_temporary_first">Una copia temporal preparada no está aún en la carpeta que quieres usar.</string>
++    <string name="receipt_finder_temporary_next">Si la descarga sigue abierta, toca «%1$s», elige carpeta y nombre y confirma en el selector de Android. Si ha caducado, busca la copia en la sede.</string>
++    <string name="receipt_finder_interrupted">Guardado interrumpido</string>
++    <string name="receipt_finder_interrupted_first">Si cancelaste o falló el guardado, puede faltar la copia o quedar un archivo vacío o incompleto. Revisa la carpeta elegida.</string>
++    <string name="receipt_finder_interrupted_next">Interrumpir la copia no anula una presentación ya realizada. Si aún tienes la copia temporal, puedes elegir otra carpeta. Si no, busca el justificante en el expediente.</string>
++    <string name="receipt_finder_replay">Reenvío de datos</string>
++    <string name="receipt_finder_replay_first">Esta opción puede enviar el mismo formulario dos veces, incluso si solo querías el PDF.</string>
++    <string name="receipt_finder_replay_next">Si el formulario presenta una solicitud o un pago, elige «%1$s». Consulta el expediente y descarga allí el justificante sin repetir el envío.</string>
++    <string name="receipt_finder_prompt">La app muestra «%1$s»</string>
++</resources>
+diff --git a/app/src/test/java/dev/junta/firmamobile/ui/PracticalReceiptFinderTest.kt b/app/src/test/java/dev/junta/firmamobile/ui/PracticalReceiptFinderTest.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..c52b7eb05a633f585423b6e4d732d4b0d021223e
+--- /dev/null
++++ b/app/src/test/java/dev/junta/firmamobile/ui/PracticalReceiptFinderTest.kt
+@@ -0,0 +1,123 @@
++package dev.junta.firmamobile.ui
++
++import android.content.ComponentName
++import android.content.Context
++import android.content.Intent
++import androidx.activity.ComponentActivity
++import androidx.activity.compose.setContent
++import androidx.compose.ui.test.assertIsDisplayed
++import androidx.compose.ui.test.assertTextContains
++import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
++import androidx.compose.ui.test.onNodeWithTag
++import androidx.compose.ui.test.performClick
++import androidx.compose.ui.test.performScrollTo
++import androidx.test.core.app.ActivityScenario
++import androidx.test.core.app.ApplicationProvider
++import dev.junta.firmamobile.R
++import dev.junta.firmamobile.ui.theme.JuntaFirmaTheme
++import kotlin.random.Random
++import org.junit.Assert.assertEquals
++import org.junit.Assert.assertNull
++import org.junit.Rule
++import org.junit.Test
++import org.junit.runner.RunWith
++import org.robolectric.RobolectricTestRunner
++import org.robolectric.RuntimeEnvironment
++import org.robolectric.Shadows.shadowOf
++import org.robolectric.annotation.Config
++import org.robolectric.annotation.ConscryptMode
++import org.robolectric.annotation.GraphicsMode
++import org.robolectric.annotation.SQLiteMode
++
++@RunWith(RobolectricTestRunner::class)
++@Config(sdk = [35], qualifiers = "es-rES-w320dp-h720dp-mdpi")
++@ConscryptMode(ConscryptMode.Mode.OFF)
++@GraphicsMode(GraphicsMode.Mode.NATIVE)
++@SQLiteMode(SQLiteMode.Mode.LEGACY)
++class PracticalReceiptFinderTest {
++    @get:Rule val rule = createEmptyComposeRule()
++
++    @Test
++    fun pathSpecificAdviceDistinguishesASelectedFolderFromATemporaryOrIncompleteCopy() {
++        launchHost().use { scenario ->
++            openFinder(scenario)
++            rule.onNodeWithTag("receipt-finder-search").assertIsDisplayed()
++                .assertTextContains("Archivos", substring = true)
++            val expected = mapOf(
++                "saved" to ("Descargas" to "fecha"),
++                "temporary" to ("temporal" to resource(R.string.document_download_save)),
++                "interrupted" to ("incompleto" to "no anula"),
++                "replay" to ("dos veces" to resource(R.string.document_download_cancel)),
++            )
++            for (id in expected.keys.shuffled(Random(47317)) + "saved") {
++                val (first, next) = expected.getValue(id)
++                val option = rule.onNodeWithTag("receipt-finder-$id")
++                option.performScrollTo().assertIsDisplayed().performClick()
++                rule.onNodeWithTag("receipt-finder-first").assertIsDisplayed().assertTextContains(first, substring = true)
++                rule.onNodeWithTag("receipt-finder-next").performScrollTo().assertIsDisplayed()
++                    .assertTextContains(next, substring = true)
++                rule.onNodeWithTag("receipt-finder-before-retry").performScrollTo()
++                    .assertTextContains(resource(R.string.wave17_download_no_replay))
++                back()
++                rule.onNodeWithTag("receipt-finder-next").assertDoesNotExist()
++            }
++            back()
++            rule.onNodeWithTag("wave17-help-close").assertIsDisplayed().performClick()
++            rule.onNodeWithTag("home-practical-help-button").assertIsDisplayed()
++            scenario.onActivity { assertNull(shadowOf(it).nextStartedActivity) }
++        }
++    }
++
++    @Test
++    @Config(sdk = [35], qualifiers = "en-w568dp-h320dp-land-mdpi")
++    fun formReplayExplanationQuotesLiveLabelsAndRestoresWithoutOpeningOrResubmittingAnything() {
++        launchHost().use { scenario ->
++            openFinder(scenario)
++            val action = resource(R.string.document_download_start_form)
++            rule.onNodeWithTag("receipt-finder-replay").performScrollTo()
++                .assertTextContains(action, substring = true).performClick()
++            scenario.recreate()
++            scenario.showGuide()
++            rule.onNodeWithTag("receipt-finder-first").performScrollTo().assertIsDisplayed()
++            rule.onNodeWithTag("receipt-finder-next").performScrollTo()
++                .assertTextContains(resource(R.string.document_download_cancel), substring = true)
++            back()
++            back()
++            rule.onNodeWithTag("help-receipt-finder").performScrollTo().performClick()
++            rule.onNodeWithTag("receipt-finder-next").assertDoesNotExist()
++            rule.onNodeWithTag("receipt-finder-temporary").performScrollTo()
++                .assertTextContains(resource(R.string.document_download_save), substring = true)
++            scenario.onActivity { assertNull(shadowOf(it).nextStartedActivity) }
++        }
++    }
++
++    private fun resource(id: Int) = ApplicationProvider.getApplicationContext<Context>().getString(id)
++
++    private fun back() {
++        rule.onNodeWithTag("receipt-finder-back").assertIsDisplayed().performClick()
++    }
++
++    private fun openFinder(scenario: ActivityScenario<ComponentActivity>) {
++        scenario.showGuide()
++        rule.onNodeWithTag("home-practical-help-button").performClick()
++        rule.onNodeWithTag("wave22-help-jump-receipts").performScrollTo().performClick()
++        rule.onNodeWithTag("wave17-help-receipts-title").assertIsDisplayed()
++        rule.onNodeWithTag("help-receipt-finder").performScrollTo().assertIsDisplayed().performClick()
++        val dialog = rule.onNodeWithTag("receipt-finder-sheet").fetchSemanticsNode()
++        rule.runOnIdle { assertEquals(2f, dialog.layoutInfo.density.fontScale, 0.01f) }
++    }
++
++    private fun launchHost(): ActivityScenario<ComponentActivity> {
++        RuntimeEnvironment.setFontScale(2f)
++        val context = ApplicationProvider.getApplicationContext<Context>()
++        val host = ComponentName(context, ComponentActivity::class.java)
++        shadowOf(context.packageManager).addActivityIfNotPresent(host)
++        return ActivityScenario.launch(Intent().setComponent(host))
++    }
++
++    private fun ActivityScenario<ComponentActivity>.showGuide() = onActivity { activity ->
++        activity.setContent {
++            JuntaFirmaTheme { Wave17PracticalHelpLink() }
++        }
++    }
++}

@@ -1,0 +1,597 @@
+diff --git a/app/src/main/java/dev/junta/firmamobile/browser/download/DocumentDownloadActivity.kt b/app/src/main/java/dev/junta/firmamobile/browser/download/DocumentDownloadActivity.kt
+index 8fc2bc71f26e217edf2507fa93216f60894408a7..8b524d70284dae849e5eac75dd77f8bd9fffdfc4 100644
+--- a/app/src/main/java/dev/junta/firmamobile/browser/download/DocumentDownloadActivity.kt
++++ b/app/src/main/java/dev/junta/firmamobile/browser/download/DocumentDownloadActivity.kt
+@@ -24,6 +24,7 @@ import kotlinx.coroutines.CoroutineStart
+ import kotlinx.coroutines.Dispatchers
+ import kotlinx.coroutines.Job
+ import kotlinx.coroutines.NonCancellable
++import kotlinx.coroutines.ensureActive
+ import kotlinx.coroutines.launch
+ import kotlinx.coroutines.withContext
+ 
+@@ -55,7 +56,9 @@ class DocumentDownloadActivity : ComponentActivity() {
+                 dev.junta.firmamobile.ui.FilterObscuredTouches()
+                 DocumentDownloadScreen(
+                     model.plan,
+-                    DownloadPresentation(model.state, model.received, model.problem, model.fileName, model.saved),
++                    DownloadPresentation(
++                        model.state, model.received, model.problem, model.fileName, model.saved, model.copyControl,
++                    ),
+                     onStart = model::start,
+                     onSave = {
+                         if (model.beginPicker()) try {
+@@ -125,6 +128,8 @@ internal class DocumentDownloadModel private constructor(
+         private set
+     var saved by mutableStateOf<SavedDownloadActions?>(null)
+         private set
++    var copyControl by mutableStateOf<ReceiptCopyControl?>(null)
++        private set
+     private var staged: StagedDocument? = plan?.inline
+     private var job: Job? = null
+     private var fetchOwnsPlan = false
+@@ -194,6 +199,7 @@ internal class DocumentDownloadModel private constructor(
+     fun beginPicker(): Boolean {
+         val canPick = state in setOf(DocumentDownloadState.READY, DocumentDownloadState.SAVE_FAILED)
+         if (!canPick || staged == null) return false
++        copyControl = null
+         state = DocumentDownloadState.PICKING
+         return true
+     }
+@@ -202,6 +208,8 @@ internal class DocumentDownloadModel private constructor(
+         val source = staged
+         if (source == null || state != DocumentDownloadState.PICKING) return
+         if (!SavedDownloadActions.isDocumentUri(uri)) { state = DocumentDownloadState.SAVE_FAILED; return }
++        val attempt = ReceiptCopyControl()
++        copyControl = attempt
+         state = DocumentDownloadState.COPYING
+         job = viewModelScope.launch {
+             val exportingJob = coroutineContext[Job]!!
+@@ -212,14 +220,12 @@ internal class DocumentDownloadModel private constructor(
+                 val finished = withContext(Dispatchers.IO) {
+                     wasEmptyBeforeWrite = isConfirmedEmptyDocument(resolver, uri)
+                     val receipt = source.file.inputStream().use { input ->
++                        exportingJob.ensureActive()
++                        attempt.requireWritable()
+                         val destination = resolver.openOutputStream(uri, "wt")
+                             ?: throw java.io.IOException("Destination unavailable")
+-                        destination.use { output ->
+-                            BoundedDocumentCopy.copy(input, output, DocumentDownloadPlan.MAX_BYTES, source.bytes,
+-                                active = { exportingJob.isActive })
+-                        }
++                        destination.use { output -> attempt.write(source, input, output, exportingJob) }
+                     }
+-                    check(receipt.bytes == source.bytes && receipt.sha256 == source.sha256)
+                     // The file is complete. A cancellation during optional provider metadata lookup
+                     // must not delete a verified document the user already saved.
+                     committed = true
+@@ -229,6 +235,7 @@ internal class DocumentDownloadModel private constructor(
+             } catch (cancelled: CancellationException) { throw cancelled }
+             catch (_: Exception) { recoverableFailure = true }
+             finally {
++                attempt.finishIfWriting()
+                 if (!committed && wasEmptyBeforeWrite) withContext(NonCancellable + Dispatchers.IO) {
+                     // Only remove a newly created empty document; never delete pre-existing user files.
+                     runCatching { DocumentsContract.deleteDocument(resolver, uri) }
+@@ -236,7 +243,7 @@ internal class DocumentDownloadModel private constructor(
+                 // Do not expose retry while deletion of the earlier destination
+                 // is still running: a provider may reuse a just-created URI.
+                 if (recoverableFailure && state == DocumentDownloadState.COPYING) {
+-                    state = DocumentDownloadState.SAVE_FAILED
++                    state = attempt.afterFailure()
+                 }
+             }
+         }
+@@ -247,6 +254,7 @@ internal class DocumentDownloadModel private constructor(
+         staged = null
+         if (completed != null) withContext(NonCancellable + Dispatchers.IO) { releaseOwned(completed) }
+         if (state == DocumentDownloadState.COPYING) {
++            copyControl = null
+             saved = finished
+             state = DocumentDownloadState.SAVED
+         }
+@@ -255,6 +263,7 @@ internal class DocumentDownloadModel private constructor(
+     fun cancel() {
+         state = DocumentDownloadState.EXPIRED
+         saved = null
++        copyControl = null
+         job?.cancel(); releaseCurrent()
+         // Revoke authorization now, but do not wipe the form while the IO worker
+         // can still be copying its mutable body. The fetch completion owns disposal.
+diff --git a/app/src/main/java/dev/junta/firmamobile/browser/download/DocumentDownloadScreen.kt b/app/src/main/java/dev/junta/firmamobile/browser/download/DocumentDownloadScreen.kt
+index a5e9e732b992a8de137df347d16349d45ab1bc5c..a19e0c7b64f1573b8834042d8ff98cf564fd1fc1 100644
+--- a/app/src/main/java/dev/junta/firmamobile/browser/download/DocumentDownloadScreen.kt
++++ b/app/src/main/java/dev/junta/firmamobile/browser/download/DocumentDownloadScreen.kt
+@@ -53,7 +53,10 @@ internal fun DocumentDownloadScreen(
+             DownloadPresentationUi.Layout(
+                 details = { DownloadPresentationUi.Details(plan, presentation) },
+                 actions = {
+-                    DownloadActions(plan, presentation.state, onStart, onSave, onClose)
++                    val attempt = presentation.copyControl
++                    if (presentation.state == DocumentDownloadState.COPYING && attempt != null) {
++                        ReceiptCopyActions(attempt, onClose)
++                    } else DownloadActions(plan, presentation.state, onStart, onSave, onClose)
+                 },
+             )
+         }
+@@ -101,6 +104,12 @@ internal object DownloadPresentationUi {
+             modifier = Modifier.semantics { heading() },
+         )
+         DownloadStatus(state, plan?.replaysForm == true, presentation.problem)
++        if (state == DocumentDownloadState.READY && presentation.copyControl?.stopped == true) {
++            Text(
++                stringResource(R.string.receipt_copy_stopped),
++                Modifier.testTag("download-copy-stopped").semantics { liveRegion = LiveRegionMode.Polite },
++            )
++        }
+         if (plan != null) {
+             Text(presentation.fileName ?: plan.fileName, style = MaterialTheme.typography.titleMedium,
+                 modifier = Modifier.testTag("download-file-name"))
+diff --git a/app/src/main/java/dev/junta/firmamobile/browser/download/DownloadPresentation.kt b/app/src/main/java/dev/junta/firmamobile/browser/download/DownloadPresentation.kt
+index a14f57b4b63cd3cfef6bb706e6018767e6812816..c7dbd9828812ea7f7c0201cccd2da598e57d5ade 100644
+--- a/app/src/main/java/dev/junta/firmamobile/browser/download/DownloadPresentation.kt
++++ b/app/src/main/java/dev/junta/firmamobile/browser/download/DownloadPresentation.kt
+@@ -6,6 +6,7 @@ internal class DownloadPresentation(
+     val problem: DocumentDownloadProblem? = null,
+     val fileName: String? = null,
+     saved: SavedDownloadActions? = null,
++    val copyControl: ReceiptCopyControl? = null,
+ ) {
+     val saved = saved.takeIf { state == DocumentDownloadState.SAVED }
+ }
+diff --git a/app/src/main/java/dev/junta/firmamobile/browser/download/ReceiptCopyControl.kt b/app/src/main/java/dev/junta/firmamobile/browser/download/ReceiptCopyControl.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..29171915ba5fceef927458382e0cc919a66236f0
+--- /dev/null
++++ b/app/src/main/java/dev/junta/firmamobile/browser/download/ReceiptCopyControl.kt
+@@ -0,0 +1,92 @@
++package dev.junta.firmamobile.browser.download
++
++import androidx.compose.foundation.layout.PaddingValues
++import androidx.compose.foundation.layout.fillMaxWidth
++import androidx.compose.foundation.layout.heightIn
++import androidx.compose.material3.Button
++import androidx.compose.material3.OutlinedButton
++import androidx.compose.material3.Text
++import androidx.compose.runtime.Composable
++import androidx.compose.runtime.getValue
++import androidx.compose.runtime.mutableStateOf
++import androidx.compose.runtime.setValue
++import androidx.compose.ui.Modifier
++import androidx.compose.ui.platform.testTag
++import androidx.compose.ui.res.stringResource
++import androidx.compose.ui.semantics.LiveRegionMode
++import androidx.compose.ui.semantics.liveRegion
++import androidx.compose.ui.semantics.semantics
++import androidx.compose.ui.unit.dp
++import dev.junta.firmamobile.R
++import java.io.IOException
++import java.io.InputStream
++import java.io.OutputStream
++import java.util.concurrent.atomic.AtomicReference
++import kotlinx.coroutines.Job
++
++/** A stop belongs to one local write, never the download or its staged bytes. Only one
++ * transition can win. A blocked provider must finish its current call before cleanup.
++ */
++internal class ReceiptCopyControl {
++    enum class Phase { WRITING, STOPPING, FINISHING }
++    private val decision = AtomicReference(Phase.WRITING)
++    var phase by mutableStateOf(Phase.WRITING)
++        private set
++    val isWriting: Boolean get() = decision.get() == Phase.WRITING
++    val stopped: Boolean get() = decision.get() == Phase.STOPPING
++
++    fun requestStop(): Boolean = transition(Phase.STOPPING)
++    fun finishIfWriting(): Boolean = transition(Phase.FINISHING)
++
++    fun requireWritable() {
++        if (!isWriting) throw IOException("Local save stopped")
++    }
++
++    fun write(
++        source: StagedDocument, input: InputStream, output: OutputStream, job: Job,
++    ): BoundedDocumentCopy.Receipt {
++        val written = BoundedDocumentCopy.copy(
++            input, output, DocumentDownloadPlan.MAX_BYTES, source.bytes,
++            active = { job.isActive && isWriting },
++        )
++        check(written.bytes == source.bytes && written.sha256 == source.sha256)
++        seal()
++        return written
++    }
++
++    // Take the stop action away before closing a verified stream or looking up optional metadata.
++    fun seal() {
++        if (!finishIfWriting()) throw IOException("Local save stopped")
++    }
++
++    fun afterFailure(): DocumentDownloadState =
++        if (stopped) DocumentDownloadState.READY else DocumentDownloadState.SAVE_FAILED
++
++    private fun transition(next: Phase): Boolean {
++        val won = decision.compareAndSet(Phase.WRITING, next)
++        if (won) phase = next
++        return won
++    }
++}
++
++@Composable
++internal fun ReceiptCopyActions(attempt: ReceiptCopyControl, onClose: () -> Unit) {
++    when (attempt.phase) {
++        ReceiptCopyControl.Phase.WRITING -> Button(
++            onClick = { attempt.requestStop() },
++            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("download-stop-copy"),
++            contentPadding = PaddingValues(horizontal = 24.dp),
++        ) { DownloadPresentationUi.ActionLabel(stringResource(R.string.receipt_copy_stop)) }
++        ReceiptCopyControl.Phase.STOPPING -> Text(
++            stringResource(R.string.receipt_copy_stopping),
++            Modifier.testTag("download-copy-stopping").semantics { liveRegion = LiveRegionMode.Polite },
++        )
++        ReceiptCopyControl.Phase.FINISHING -> Unit
++    }
++    val label = if (attempt.phase == ReceiptCopyControl.Phase.FINISHING) R.string.receipt_exit_without_waiting
++        else R.string.receipt_discard_local_copy
++    OutlinedButton(
++        onClick = onClose, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("download-close"),
++        contentPadding = PaddingValues(horizontal = 24.dp),
++    ) { DownloadPresentationUi.ActionLabel(stringResource(label)) }
++}
+diff --git a/app/src/main/res/values-ca/receipt_local_stop_strings.xml b/app/src/main/res/values-ca/receipt_local_stop_strings.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..124c25b781d16a14c3341cb4b2e0ef0538823b3e
+--- /dev/null
++++ b/app/src/main/res/values-ca/receipt_local_stop_strings.xml
+@@ -0,0 +1,8 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="receipt_copy_stop">Atura i conserva la còpia temporal</string>
++    <string name="receipt_copy_stopping">S’espera la resposta de la carpeta per aturar el desament…</string>
++    <string name="receipt_copy_stopped">S’ha aturat el desament. Pot quedar-hi un fitxer incomplet. Fes servir Anomena i desa per triar una altra carpeta sense tornar a baixar el document.</string>
++    <string name="receipt_discard_local_copy">Surt i descarta la còpia temporal</string>
++    <string name="receipt_exit_without_waiting">Surt sense esperar</string>
++</resources>
+diff --git a/app/src/main/res/values-en/receipt_local_stop_strings.xml b/app/src/main/res/values-en/receipt_local_stop_strings.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..ff29cad1dc213a554a5463e07fd01fde773a4e03
+--- /dev/null
++++ b/app/src/main/res/values-en/receipt_local_stop_strings.xml
+@@ -0,0 +1,8 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="receipt_copy_stop">Stop and keep the temporary copy</string>
++    <string name="receipt_copy_stopping">Waiting for the folder to respond before stopping the save…</string>
++    <string name="receipt_copy_stopped">Saving stopped. A partial file may remain. Use Save as to choose another folder without downloading the document again.</string>
++    <string name="receipt_discard_local_copy">Exit and discard the temporary copy</string>
++    <string name="receipt_exit_without_waiting">Exit without waiting</string>
++</resources>
+diff --git a/app/src/main/res/values-eu/receipt_local_stop_strings.xml b/app/src/main/res/values-eu/receipt_local_stop_strings.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..e19064812a29dac76b770e8fe9584bb9d5d6b394
+--- /dev/null
++++ b/app/src/main/res/values-eu/receipt_local_stop_strings.xml
+@@ -0,0 +1,8 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="receipt_copy_stop">Gelditu eta gorde aldi baterako kopia</string>
++    <string name="receipt_copy_stopping">Karpetak erantzun arte itxaroten, gordetzea gelditzeko…</string>
++    <string name="receipt_copy_stopped">Gordetzea gelditu da. Baliteke fitxategi osatugabe bat geratzea. Erabili Gorde honela beste karpeta bat aukeratzeko dokumentua berriro deskargatu gabe.</string>
++    <string name="receipt_discard_local_copy">Irten eta baztertu aldi baterako kopia</string>
++    <string name="receipt_exit_without_waiting">Irten itxaron gabe</string>
++</resources>
+diff --git a/app/src/main/res/values-gl/receipt_local_stop_strings.xml b/app/src/main/res/values-gl/receipt_local_stop_strings.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..1904d5c261acc5757e7b9a5a219988756a5c9cbf
+--- /dev/null
++++ b/app/src/main/res/values-gl/receipt_local_stop_strings.xml
+@@ -0,0 +1,8 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="receipt_copy_stop">Deter e conservar a copia temporal</string>
++    <string name="receipt_copy_stopping">Agardando a resposta do cartafol para deixar de gardar…</string>
++    <string name="receipt_copy_stopped">Deixouse de gardar. Pode quedar un ficheiro incompleto. Usa Gardar como para escoller outro cartafol sen descargar de novo o documento.</string>
++    <string name="receipt_discard_local_copy">Saír e descartar a copia temporal</string>
++    <string name="receipt_exit_without_waiting">Saír sen agardar</string>
++</resources>
+diff --git a/app/src/main/res/values/receipt_local_stop_strings.xml b/app/src/main/res/values/receipt_local_stop_strings.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..763d73d2b0e5373cfc941b56e6c7737382d2075e
+--- /dev/null
++++ b/app/src/main/res/values/receipt_local_stop_strings.xml
+@@ -0,0 +1,8 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="receipt_copy_stop">Detener y conservar la copia temporal</string>
++    <string name="receipt_copy_stopping">Esperando a que responda la carpeta para detener el guardado…</string>
++    <string name="receipt_copy_stopped">Guardado detenido. Puede quedar un archivo incompleto. Usa Guardar como para elegir otra carpeta sin volver a descargar el documento.</string>
++    <string name="receipt_discard_local_copy">Salir y descartar la copia temporal</string>
++    <string name="receipt_exit_without_waiting">Salir sin esperar</string>
++</resources>
+diff --git a/app/src/test/java/dev/junta/firmamobile/browser/download/DocumentDownloadSaveTest.kt b/app/src/test/java/dev/junta/firmamobile/browser/download/DocumentDownloadSaveTest.kt
+index c3b52f9f53e395f607ddb28f77c814557e8f4609..6809df6673989fc73bdcadb2fa215537adefd62e 100644
+--- a/app/src/test/java/dev/junta/firmamobile/browser/download/DocumentDownloadSaveTest.kt
++++ b/app/src/test/java/dev/junta/firmamobile/browser/download/DocumentDownloadSaveTest.kt
+@@ -107,6 +107,44 @@ class DocumentDownloadSaveTest {
+         assertEquals("existing user file", f.target.readText())
+     }
+ 
++    @Test fun aStoppedWriteCannotTruncateAnExistingFileOrInterruptTheNextVerifiedSave() = fixture { f ->
++        f.target.writeText("previous receipt")
++        f.provider.declaredSize = f.target.length()
++        f.provider.holdInspection = true
++        f.model.start(); f.waitState(DocumentDownloadState.READY)
++        assertTrue(f.model.beginPicker())
++        f.model.save(f.uri, f.context.contentResolver)
++        val prior = checkNotNull(f.model.copyControl)
++        try {
++            assertTrue(f.provider.inspectionStarted.await(5, java.util.concurrent.TimeUnit.SECONDS))
++            assertTrue(prior.requestStop())
++            assertFalse(prior.requestStop())
++            assertFalse(f.model.beginPicker())
++        } finally { f.provider.allowInspection.countDown() }
++        f.waitState(DocumentDownloadState.READY)
++        assertTrue(f.source.exists())
++        assertNull(f.provider.lastOpenMode)
++        assertEquals("previous receipt", f.target.readText())
++        assertEquals(0, f.provider.deleteDocumentCalls)
++
++        f.provider.holdMetadata = true
++        assertTrue(f.model.beginPicker())
++        assertNull(f.model.copyControl)
++        f.model.save(f.uri, f.context.contentResolver)
++        try {
++            assertTrue(f.provider.metadataStarted.await(5, java.util.concurrent.TimeUnit.SECONDS))
++            val active = checkNotNull(f.model.copyControl)
++            assertNotSame(prior, active)
++            assertFalse(prior.requestStop())
++            assertFalse(active.requestStop())
++            assertFalse(f.model.beginPicker())
++        } finally { f.provider.allowMetadata.countDown() }
++        f.waitState(DocumentDownloadState.SAVED)
++        assertEquals(1, f.fetches)
++        assertEquals(0, f.provider.deleteDocumentCalls)
++        assertArrayEquals(f.bytes, f.target.readBytes())
++    }
++
+     @Test fun expiredOfferNeverDownloadsAndCancellationDeletesStagedBytes() = fixture { f ->
+         val expired = DocumentDownloadModel(null, f.directory) { _, _, _ -> error("No expired download") }
+         expired.start(); assertEquals(DocumentDownloadState.EXPIRED, expired.state)
+@@ -163,7 +201,17 @@ class DocumentDownloadSaveTest {
+         val cleanupStarted = java.util.concurrent.CountDownLatch(1)
+         val allowCleanup = java.util.concurrent.CountDownLatch(1)
+         override fun onCreate() = true
+-        override fun getType(uri: Uri) = "application/pdf"
++        var holdInspection = false
++        val inspectionStarted = java.util.concurrent.CountDownLatch(1)
++        val allowInspection = java.util.concurrent.CountDownLatch(1)
++        var holdMetadata = false
++        val metadataStarted = java.util.concurrent.CountDownLatch(1)
++        val allowMetadata = java.util.concurrent.CountDownLatch(1)
++        override fun getType(uri: Uri): String {
++            metadataStarted.countDown()
++            if (holdMetadata) check(allowMetadata.await(5, java.util.concurrent.TimeUnit.SECONDS))
++            return "application/pdf"
++        }
+         override fun query(
+             uri: Uri,
+             projection: Array<out String>?,
+@@ -171,6 +219,8 @@ class DocumentDownloadSaveTest {
+             selectionArgs: Array<out String>?,
+             sortOrder: String?,
+         ): Cursor? = declaredSize?.let { size ->
++            inspectionStarted.countDown()
++            if (holdInspection) check(allowInspection.await(5, java.util.concurrent.TimeUnit.SECONDS))
+             MatrixCursor(arrayOf(OpenableColumns.SIZE)).apply { addRow(arrayOf(size)) }
+         }
+         override fun insert(uri: Uri, values: ContentValues?): Uri? = null
+diff --git a/app/src/test/java/dev/junta/firmamobile/browser/download/ReceiptCopyDecisionTest.kt b/app/src/test/java/dev/junta/firmamobile/browser/download/ReceiptCopyDecisionTest.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..c8c457cd104fd6cc7b872616d4c63bed9e7ac61f
+--- /dev/null
++++ b/app/src/test/java/dev/junta/firmamobile/browser/download/ReceiptCopyDecisionTest.kt
+@@ -0,0 +1,46 @@
++package dev.junta.firmamobile.browser.download
++
++import java.io.ByteArrayOutputStream
++import java.io.IOException
++import kotlin.random.Random
++import org.junit.Assert.*
++import org.junit.Test
++
++class ReceiptCopyDecisionTest {
++    @Test fun stoppingBetweenWritesEmitsNoFurtherBytes() {
++        val control = ReceiptCopyControl()
++        val bytes = ByteArray(64 * 1024) { (it % 127).toByte() }
++        val output = ByteArrayOutputStream()
++        var written = 0L
++        assertThrows(IOException::class.java) {
++            BoundedDocumentCopy.copy(
++                bytes.inputStream(), output, DocumentDownloadPlan.MAX_BYTES, bytes.size.toLong(),
++                active = { control.isWriting },
++                progress = { written = it; assertTrue(control.requestStop()) },
++            )
++        }
++        assertTrue(written in 1 until bytes.size.toLong())
++        assertEquals(written.toInt(), output.size())
++        assertArrayEquals(bytes.copyOf(output.size()), output.toByteArray())
++        assertThrows(IOException::class.java) { control.seal() }
++        assertEquals(DocumentDownloadState.READY, control.afterFailure())
++    }
++
++    @Test fun onlyOneStopOrFinishWinsSeed24682() {
++        val random = Random(24682)
++        repeat(4096) {
++            val control = ReceiptCopyControl()
++            val stop = random.nextBoolean()
++            assertTrue(control.isWriting)
++            if (stop) assertTrue(control.requestStop()) else control.seal()
++            repeat(16) {
++                assertFalse(if (random.nextBoolean()) control.requestStop() else control.finishIfWriting())
++            }
++            assertFalse(control.isWriting)
++            assertEquals(stop, control.stopped)
++            assertEquals(
++                if (stop) ReceiptCopyControl.Phase.STOPPING else ReceiptCopyControl.Phase.FINISHING, control.phase,
++            )
++        }
++    }
++}
+diff --git a/app/src/test/java/dev/junta/firmamobile/browser/download/ReceiptCopyStopTest.kt b/app/src/test/java/dev/junta/firmamobile/browser/download/ReceiptCopyStopTest.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..8867d61da9e7a83a4386aeb9857b51fa59d056fa
+--- /dev/null
++++ b/app/src/test/java/dev/junta/firmamobile/browser/download/ReceiptCopyStopTest.kt
+@@ -0,0 +1,153 @@
++package dev.junta.firmamobile.browser.download
++
++import android.Manifest
++import android.app.Activity
++import android.content.ContentProvider
++import android.content.ContentValues
++import android.content.Intent
++import android.content.pm.ProviderInfo
++import android.database.Cursor
++import android.database.MatrixCursor
++import android.net.Uri
++import android.os.Bundle
++import android.os.ParcelFileDescriptor
++import android.provider.OpenableColumns
++import androidx.compose.ui.test.assertIsDisplayed
++import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
++import androidx.compose.ui.test.onAllNodesWithTag
++import androidx.compose.ui.test.onNodeWithTag
++import androidx.compose.ui.test.performClick
++import androidx.compose.ui.test.performScrollTo
++import androidx.test.core.app.ActivityScenario
++import java.io.File
++import java.nio.file.Files
++import java.security.MessageDigest
++import java.util.concurrent.CountDownLatch
++import java.util.concurrent.TimeUnit
++import java.util.concurrent.atomic.AtomicInteger
++import org.junit.Assert.*
++import org.junit.Rule
++import org.junit.Test
++import org.junit.runner.RunWith
++import org.robolectric.RobolectricTestRunner
++import org.robolectric.RuntimeEnvironment
++import org.robolectric.Shadows.shadowOf
++import org.robolectric.annotation.Config
++import org.robolectric.annotation.GraphicsMode
++import org.robolectric.shadows.ShadowContentResolver
++
++@RunWith(RobolectricTestRunner::class)
++@Config(qualifiers = "es-rES-w360dp-h640dp")
++@GraphicsMode(GraphicsMode.Mode.NATIVE)
++class ReceiptCopyStopTest {
++    @get:Rule val rule = createEmptyComposeRule()
++    private val context = RuntimeEnvironment.getApplication()
++    private val authority = "stop-local-copy.example"
++
++    @Test fun stopWaitsForCleanupThenAnotherFolderUsesTheSameReceipt() {
++        shadowOf(context).grantPermissions(Manifest.permission.HIDE_OVERLAY_WINDOWS)
++        val root = Files.createTempDirectory("receipt-copy-stop").toFile()
++        val provider = SlowFolder(File(root, "saved.pdf"))
++        provider.attachInfo(context, ProviderInfo().also { it.authority = authority })
++        ShadowContentResolver.registerProviderInternal(authority, provider)
++        val file = File(root, "temporary.part")
++        val bytes = "%PDF-1.7\nsynthetic local document".toByteArray()
++        file.writeBytes(bytes)
++        val sha = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
++        val plan = checkNotNull(DocumentDownloadPlan.inline(
++            "https://portal.example/docs", StagedDocument(file, bytes.size.toLong(), sha),
++            "Receipt.pdf", "application/pdf", "synthetic",
++        ))
++        val intent = checkNotNull(DocumentDownloadActivity.prepare(context, plan))
++        try {
++            ActivityScenario.launch<DocumentDownloadActivity>(intent).use { scenario ->
++                try {
++                    choose(scenario, "first")
++                    rule.waitUntil(5000) { provider.queryStarted.count == 0L }
++                    rule.onNodeWithTag("download-stop-copy").performScrollTo().performClick()
++                    rule.onNodeWithTag("download-copy-stopping").performScrollTo().assertIsDisplayed()
++                    provider.finishQuery.countDown()
++                    // Pump the paused activity looper while the worker returns to Main for cleanup.
++                    rule.waitUntil(5000) {
++                        rule.onNodeWithTag("download-save").assertDoesNotExist()
++                        provider.cleanupStarted.count == 0L
++                    }
++                    rule.onNodeWithTag("download-start").assertDoesNotExist()
++                    rule.onNodeWithTag("download-save").assertDoesNotExist()
++                    assertTrue(file.exists())
++                    assertEquals(0, provider.opens.get())
++                } finally {
++                    provider.finishQuery.countDown()
++                    provider.finishCleanup.countDown()
++                }
++                awaitTag("download-save")
++                rule.onNodeWithTag("download-copy-stopped").performScrollTo().assertIsDisplayed()
++                rule.onNodeWithTag("download-start").assertDoesNotExist()
++                choose(scenario, "second")
++                awaitTag("download-open")
++                assertEquals(1, provider.opens.get())
++                assertEquals(1, provider.deletions.get())
++                assertArrayEquals(bytes, provider.target.readBytes())
++            }
++        } finally {
++            DocumentDownloadActivity.revoke(intent)
++            plan.discard()
++            root.deleteRecursively()
++        }
++    }
++
++    private fun choose(scenario: ActivityScenario<DocumentDownloadActivity>, folder: String) {
++        awaitTag("download-save")
++        rule.onNodeWithTag("download-save").performScrollTo().performClick()
++        scenario.onActivity { activity ->
++            val picker = checkNotNull(shadowOf(activity).nextStartedActivityForResult)
++            assertEquals(Intent.ACTION_CREATE_DOCUMENT, picker.intent.action)
++            val uri = Uri.parse("content://$authority/document/$folder")
++            assertTrue(activity.activityResultRegistry.dispatchResult(
++                picker.requestCode, Activity.RESULT_OK, Intent().setData(uri),
++            ))
++        }
++    }
++
++    private fun awaitTag(tag: String) {
++        rule.waitUntil(5000) { rule.onAllNodesWithTag(tag).fetchSemanticsNodes().size == 1 }
++    }
++
++    private class SlowFolder(val target: File) : ContentProvider() {
++        val queryStarted = CountDownLatch(1)
++        val finishQuery = CountDownLatch(1)
++        val cleanupStarted = CountDownLatch(1)
++        val finishCleanup = CountDownLatch(1)
++        val opens = AtomicInteger()
++        val deletions = AtomicInteger()
++        override fun onCreate() = true
++        override fun getType(uri: Uri) = "application/pdf"
++        override fun query(
++            uri: Uri, projection: Array<out String>?, selection: String?, selectionArgs: Array<out String>?, sortOrder: String?,
++        ): Cursor {
++            if (uri.lastPathSegment == "first") {
++                queryStarted.countDown()
++                check(finishQuery.await(10, TimeUnit.SECONDS))
++            }
++            return MatrixCursor(arrayOf(OpenableColumns.SIZE, OpenableColumns.DISPLAY_NAME)).apply {
++                addRow(arrayOf<Any>(0L, "Receipt.pdf"))
++            }
++        }
++        override fun insert(uri: Uri, values: ContentValues?): Uri? = null
++        override fun delete(uri: Uri, selection: String?, selectionArgs: Array<out String>?) = 0
++        override fun update(uri: Uri, values: ContentValues?, selection: String?, selectionArgs: Array<out String>?) = 0
++        override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor {
++            opens.incrementAndGet()
++            check(uri.lastPathSegment == "second")
++            return ParcelFileDescriptor.open(target, ParcelFileDescriptor.MODE_CREATE or ParcelFileDescriptor.MODE_WRITE_ONLY)
++        }
++        override fun call(method: String, arg: String?, extras: Bundle?): Bundle {
++            if (method == "android:deleteDocument") {
++                deletions.incrementAndGet()
++                cleanupStarted.countDown()
++                check(finishCleanup.await(10, TimeUnit.SECONDS))
++            }
++            return Bundle()
++        }
++    }
++}

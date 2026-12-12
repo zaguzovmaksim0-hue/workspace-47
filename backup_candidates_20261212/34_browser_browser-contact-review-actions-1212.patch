@@ -1,0 +1,251 @@
+diff --git a/app/src/main/java/dev/junta/firmamobile/ui/ExternalAppConsentDetails.kt b/app/src/main/java/dev/junta/firmamobile/ui/ExternalAppConsentDetails.kt
+index d09d1911b55fc2a0eed8d5834b2d825ce3c9944b..9945c6e4355b003a7c08bdb93ec50bfbfdd00eed 100644
+--- a/app/src/main/java/dev/junta/firmamobile/ui/ExternalAppConsentDetails.kt
++++ b/app/src/main/java/dev/junta/firmamobile/ui/ExternalAppConsentDetails.kt
+@@ -50,13 +50,14 @@ internal class ExternalAppConsentDetails(
+     val fallbackHost = ConsentDisplayText.host(fallbackHost)?.takeIf { this.sourceHost != null }
+     val canOpenApp = this.sourceHost != null && readableTarget
+ 
++    val kind = when (this.scheme) {
++        "tel" -> HandoffAppKind.PHONE
++        "mailto" -> HandoffAppKind.EMAIL
++        else -> HandoffAppKind.OTHER
++    }
++
+     /** A label comes from the installed explicit package, never from a URI or its query. */
+     fun summary(installedLabel: String?): HandoffAppSummary {
+-        val kind = when (scheme) {
+-            "tel" -> HandoffAppKind.PHONE
+-            "mailto" -> HandoffAppKind.EMAIL
+-            else -> HandoffAppKind.OTHER
+-        }
+         val name = ConsentDisplayText.label(installedLabel)?.trim()?.takeIf {
+             canOpenApp && kind == HandoffAppKind.OTHER && requestedPackage != null &&
+                 it.length <= MAX_APP_NAME && it != requestedPackage && it.none { c -> c in ":/?#\\" }
+diff --git a/app/src/main/java/dev/junta/firmamobile/ui/ExternalAppConsentDialog.kt b/app/src/main/java/dev/junta/firmamobile/ui/ExternalAppConsentDialog.kt
+index 96ea6614616af01beb1cb0b0c4da4d24288d3e9b..5e5c3f30bd97db67bb31b52c941329c362dbf3f4 100644
+--- a/app/src/main/java/dev/junta/firmamobile/ui/ExternalAppConsentDialog.kt
++++ b/app/src/main/java/dev/junta/firmamobile/ui/ExternalAppConsentDialog.kt
+@@ -1,5 +1,6 @@
+ package dev.junta.firmamobile.ui
+ 
++import androidx.annotation.StringRes
+ import androidx.compose.foundation.layout.Arrangement
+ import androidx.compose.foundation.layout.Column
+ import androidx.compose.foundation.layout.fillMaxWidth
+@@ -89,7 +90,7 @@ private fun ExternalHandoffActions(
+             details.canOpenApp -> Button(
+                 onClick = onOpenApp,
+                 modifier = consentActionModifier(Modifier.testTag("external-app-open")),
+-            ) { ConsentActionLabel(stringResource(R.string.external_app_open)) }
++            ) { ConsentActionLabel(stringResource(openActionLabel(details.kind))) }
+             host != null -> Button(
+                 onClick = onOpenWeb,
+                 modifier = consentActionModifier(Modifier.testTag("external-app-web")),
+@@ -121,18 +122,23 @@ private fun ExternalHandoffActions(
+     }
+ }
+ 
++@StringRes
++private fun openActionLabel(kind: HandoffAppKind): Int = when (kind) {
++    HandoffAppKind.PHONE -> R.string.browser_contact_open_dialer
++    HandoffAppKind.EMAIL -> R.string.browser_contact_open_draft
++    HandoffAppKind.OTHER -> R.string.external_app_open
++}
++
+ @Composable
+ private fun ExternalHandoffBody(details: ExternalAppConsentDetails) {
+     val label = requestedAppLabel(details.requestedPackage?.takeIf { details.canOpenApp })
+     val summary = details.summary(label)
+     val nextStep = externalHandoffNextStep(summary.kind, details.canOpenApp, details.fallbackHost != null)
+     val source = details.sourceHost ?: stringResource(R.string.browser_address_unavailable)
+-    if (summary.kind == HandoffAppKind.OTHER) {
+-        Text(
+-            stringResource(R.string.external_app_source, source),
+-            Modifier.fillMaxWidth().testTag("external-app-source"),
+-        )
+-    }
++    Text(
++        stringResource(R.string.external_app_source, source),
++        Modifier.fillMaxWidth().testTag("external-app-source"),
++    )
+     if (details.canOpenApp) ExternalHandoffSummary(summary)
+     if (!details.canOpenApp && details.fallbackHost == null) {
+         Text(
+@@ -151,7 +157,6 @@ private fun ExternalHandoffBody(details: ExternalAppConsentDetails) {
+     if (details.canOpenApp) ExternalHandoffGuidance(nextStep)
+     HandoffTechnicalDetails(
+         listOfNotNull(
+-            if (summary.kind != HandoffAppKind.OTHER) stringResource(R.string.external_app_source, source) else null,
+             details.scheme?.let { stringResource(R.string.external_app_scheme, it) },
+             details.requestedPackage?.let { stringResource(R.string.external_app_package, it) },
+             stringResource(R.string.external_app_copy),
+diff --git a/app/src/main/res/values-ca/browser_contact_action_strings.xml b/app/src/main/res/values-ca/browser_contact_action_strings.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..edd52f616580daee2e5c38ef34a9c3ee7f1f6836
+--- /dev/null
++++ b/app/src/main/res/values-ca/browser_contact_action_strings.xml
+@@ -0,0 +1,5 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="browser_contact_open_dialer">Obre el marcador</string>
++    <string name="browser_contact_open_draft">Obre un esborrany de correu</string>
++</resources>
+diff --git a/app/src/main/res/values-en/browser_contact_action_strings.xml b/app/src/main/res/values-en/browser_contact_action_strings.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..7f2a1af8c4f309a400aee2d612b51a92fb56477d
+--- /dev/null
++++ b/app/src/main/res/values-en/browser_contact_action_strings.xml
+@@ -0,0 +1,5 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="browser_contact_open_dialer">Open dialer</string>
++    <string name="browser_contact_open_draft">Open email draft</string>
++</resources>
+diff --git a/app/src/main/res/values-eu/browser_contact_action_strings.xml b/app/src/main/res/values-eu/browser_contact_action_strings.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..2a14aa59733e6647281960e982e9eba429005547
+--- /dev/null
++++ b/app/src/main/res/values-eu/browser_contact_action_strings.xml
+@@ -0,0 +1,5 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="browser_contact_open_dialer">Ireki markagailua</string>
++    <string name="browser_contact_open_draft">Ireki mezuaren zirriborroa</string>
++</resources>
+diff --git a/app/src/main/res/values-gl/browser_contact_action_strings.xml b/app/src/main/res/values-gl/browser_contact_action_strings.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..a9811afdb0abd0bd70b6f045957cc07c5763e28e
+--- /dev/null
++++ b/app/src/main/res/values-gl/browser_contact_action_strings.xml
+@@ -0,0 +1,5 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="browser_contact_open_dialer">Abrir o marcador</string>
++    <string name="browser_contact_open_draft">Abrir borrador de correo</string>
++</resources>
+diff --git a/app/src/main/res/values/browser_contact_action_strings.xml b/app/src/main/res/values/browser_contact_action_strings.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..5dbc3c0809ede6179bf8493c67e1a8d7b23e88eb
+--- /dev/null
++++ b/app/src/main/res/values/browser_contact_action_strings.xml
+@@ -0,0 +1,5 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="browser_contact_open_dialer">Abrir marcador</string>
++    <string name="browser_contact_open_draft">Abrir borrador de correo</string>
++</resources>
+diff --git a/app/src/test/java/dev/junta/firmamobile/ui/BrowserContactHandoffTest.kt b/app/src/test/java/dev/junta/firmamobile/ui/BrowserContactHandoffTest.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..43d43e8a5bbd2f83583b41fda42ddbb765cca921
+--- /dev/null
++++ b/app/src/test/java/dev/junta/firmamobile/ui/BrowserContactHandoffTest.kt
+@@ -0,0 +1,92 @@
++package dev.junta.firmamobile.ui
++
++import android.content.res.Configuration
++import androidx.compose.runtime.CompositionLocalProvider
++import androidx.compose.runtime.getValue
++import androidx.compose.runtime.mutableStateOf
++import androidx.compose.runtime.setValue
++import androidx.compose.ui.platform.LocalResources
++import androidx.compose.ui.test.assertCountEquals
++import androidx.compose.ui.test.assertHeightIsAtLeast
++import androidx.compose.ui.test.assertIsDisplayed
++import androidx.compose.ui.test.assertTextEquals
++import androidx.compose.ui.test.onAllNodesWithText
++import androidx.compose.ui.test.onNodeWithTag
++import androidx.compose.ui.test.onNodeWithText
++import androidx.compose.ui.test.performClick
++import androidx.compose.ui.test.performScrollTo
++import androidx.compose.ui.unit.dp
++import dev.junta.firmamobile.R
++import dev.junta.firmamobile.browser.ContactLinkPolicy
++import dev.junta.firmamobile.testing.createComposeRule
++import dev.junta.firmamobile.ui.theme.JuntaFirmaTheme
++import java.util.Locale
++import kotlin.random.Random
++import org.junit.Assert.assertEquals
++import org.junit.Rule
++import org.junit.Test
++import org.junit.runner.RunWith
++import org.robolectric.RobolectricTestRunner
++import org.robolectric.RuntimeEnvironment
++import org.robolectric.annotation.Config
++import org.robolectric.annotation.ConscryptMode
++import org.robolectric.annotation.GraphicsMode
++
++@RunWith(RobolectricTestRunner::class)
++@Config(sdk = [36], qualifiers = "es-rES-w320dp-h568dp-mdpi")
++@ConscryptMode(ConscryptMode.Mode.OFF)
++@GraphicsMode(GraphicsMode.Mode.LEGACY)
++class BrowserContactHandoffTest {
++    @get:Rule val rule = createComposeRule()
++
++    @Test fun directContactShowsSourceOnceBeforeDetailsAndNamesTheActionInEveryLocale() {
++        val app = RuntimeEnvironment.getApplication()
++        val samples = listOf(
++            "tel:+34-600-000-000" to R.string.browser_contact_open_dialer,
++            "mailto:oficina+01@example.es?subject=Cita%20previa" to R.string.browser_contact_open_draft,
++        )
++        val cases = listOf("es", "en", "ca", "eu", "gl")
++            .flatMap { language -> samples.map { language to it } }.shuffled(Random(470412))
++        var current by mutableStateOf(cases.first())
++        val actions = mutableListOf<String>()
++        val host = "portal.example.es"
++        fun resources() = app.createConfigurationContext(
++            Configuration(app.resources.configuration).apply { setLocale(Locale.forLanguageTag(current.first)) },
++        ).resources
++        rule.setContent {
++            val contact = checkNotNull(ContactLinkPolicy.parse(current.second.first))
++            val scheme = contact.uri.substringBefore(':')
++            CompositionLocalProvider(LocalResources provides resources()) {
++                JuntaFirmaTheme {
++                    ExternalAppConsentDialog(
++                        ExternalAppConsentDetails(host, scheme, null, null, contact.destination, contact.subject),
++                        { actions += scheme }, { actions += "web" }, { actions += "cancel" },
++                    )
++                }
++            }
++        }
++        for ((index, case) in cases.withIndex()) {
++            rule.runOnIdle { current = case }
++            val (link, label) = case.second
++            val contact = checkNotNull(ContactLinkPolicy.parse(link))
++            val source = resources().getString(R.string.external_app_source, host)
++            rule.onNodeWithText(source).performScrollTo().assertIsDisplayed()
++            rule.onNodeWithText(contact.destination, substring = true).performScrollTo().assertIsDisplayed()
++            contact.subject?.let { rule.onNodeWithText(it, substring = true).performScrollTo().assertIsDisplayed() }
++            rule.onNodeWithTag("handoff-details-body").assertDoesNotExist()
++            val disclosure = rule.onNodeWithTag("handoff-details-toggle")
++            disclosure.performScrollTo().performClick()
++            rule.onAllNodesWithText(host, substring = true).assertCountEquals(1)
++            disclosure.performScrollTo().performClick()
++            rule.onNodeWithTag("external-app-web").assertDoesNotExist()
++            val open = rule.onNodeWithTag("external-app-open").performScrollTo().assertIsDisplayed()
++                .assertTextEquals(resources().getString(label)).assertHeightIsAtLeast(48.dp)
++            rule.runOnIdle { assertEquals(index, actions.size) }
++            open.performClick()
++            rule.runOnIdle {
++                assertEquals(index + 1, actions.size)
++                assertEquals(link.substringBefore(':'), actions.last())
++            }
++        }
++    }
++}
+diff --git a/app/src/test/java/dev/junta/firmamobile/ui/ExternalHandoffNextStepTest.kt b/app/src/test/java/dev/junta/firmamobile/ui/ExternalHandoffNextStepTest.kt
+index 51202df06a299fd30f20e38fbc51b462f58b04ab..9208fd4ad2467b84d8b8b7f30c82ff903816fbf7 100644
+--- a/app/src/test/java/dev/junta/firmamobile/ui/ExternalHandoffNextStepTest.kt
++++ b/app/src/test/java/dev/junta/firmamobile/ui/ExternalHandoffNextStepTest.kt
+@@ -110,10 +110,8 @@ class ExternalHandoffNextStepTest {
+                 if (case.canOpen) open.assertIsEnabled() else open.assertIsNotEnabled()
+             }
+             rule.onNodeWithTag("external-app-cancel").performScrollTo().assertIsDisplayed().assertIsEnabled()
+-            val source = rule.onNodeWithTag("external-app-source")
+-            if (case.kind == HandoffAppKind.OTHER) source.performScrollTo().assertIsDisplayed()
++            rule.onNodeWithTag("external-app-source").performScrollTo().assertIsDisplayed()
+                 .assertTextContains("sede.example.es", substring = true)
+-            else source.assertDoesNotExist()
+             val next = rule.onNodeWithTag("external-app-next-step")
+             val message = if (closeOnly) R.string.wave25_handoff_no_alternative else expected(case).message
+             if (message == null) next.assertDoesNotExist()

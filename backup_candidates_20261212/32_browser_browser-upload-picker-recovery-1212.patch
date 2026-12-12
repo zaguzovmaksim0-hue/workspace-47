@@ -1,0 +1,233 @@
+diff --git a/app/src/main/java/dev/junta/firmamobile/browser/BrowserFileChooser.kt b/app/src/main/java/dev/junta/firmamobile/browser/BrowserFileChooser.kt
+index 51fc94ae405da404f73f4703a04ee7a3333829a4..f9e96962da4898ac907f71cd5929fa82227dcf7d 100644
+--- a/app/src/main/java/dev/junta/firmamobile/browser/BrowserFileChooser.kt
++++ b/app/src/main/java/dev/junta/firmamobile/browser/BrowserFileChooser.kt
+@@ -137,8 +137,11 @@ class BrowserFileChooser(
+             ensureActive()
+             false
+         }
+-        val selection = if (readable) Selection(uris = uris)
+-            else Selection(outcome = UploadChooserOutcome.UnreadableProviderFile)
++        val selection = when {
++            readable -> Selection(uris = uris)
++            uris.size > 1 -> Selection(outcome = UploadChooserOutcome.UnreadableBatch)
++            else -> Selection(outcome = UploadChooserOutcome.UnreadableProviderFile)
++        }
+         pending?.takeIf { it.id == requestId }?.let { finish(it, selection) }
+     }
+ 
+@@ -194,8 +197,9 @@ private fun snapshotSelection(data: Intent?, multiple: Boolean): Selection {
+     val limit = if (multiple) MAX_FILES else 1
+     return when {
+         exceedsLimit || uris.size > limit -> Selection(outcome = UploadChooserOutcome.TooManyFiles(limit))
+-        invalidSelection || uris.isEmpty() ->
+-            Selection(outcome = UploadChooserOutcome.UnreadableProviderFile)
++        uris.isEmpty() -> Selection(outcome = UploadChooserOutcome.EmptySelection)
++        invalidSelection && multiple -> Selection(outcome = UploadChooserOutcome.UnreadableBatch)
++        invalidSelection -> Selection(outcome = UploadChooserOutcome.UnreadableProviderFile)
+         else -> Selection(uris = uris)
+     }
+ }
+diff --git a/app/src/main/java/dev/junta/firmamobile/browser/UploadChooserFeedback.kt b/app/src/main/java/dev/junta/firmamobile/browser/UploadChooserFeedback.kt
+index 84a34e33396662489daffcf962a6f636a7f1c587..be9ecaa1a074958793d0225bf586a3a973d7ae12 100644
+--- a/app/src/main/java/dev/junta/firmamobile/browser/UploadChooserFeedback.kt
++++ b/app/src/main/java/dev/junta/firmamobile/browser/UploadChooserFeedback.kt
+@@ -10,6 +10,8 @@ internal sealed interface UploadChooserOutcome {
+             require(max > 0)
+         }
+     }
++    data object EmptySelection : UploadChooserOutcome
++    data object UnreadableBatch : UploadChooserOutcome
+     data object UnreadableProviderFile : UploadChooserOutcome
+     data object UnsupportedMode : UploadChooserOutcome
+     data object PickerUnavailable : UploadChooserOutcome
+@@ -24,6 +26,8 @@ internal class UploadChooserFeedback private constructor(val messageRes: Int, va
+         fun from(outcome: UploadChooserOutcome): UploadChooserFeedback? = when (outcome) {
+             UploadChooserOutcome.Cancelled -> null
+             is UploadChooserOutcome.TooManyFiles -> UploadChooserFeedback(R.string.wave13_upload_too_many, outcome.max)
++            UploadChooserOutcome.EmptySelection -> UploadChooserFeedback(R.string.browser_upload_empty_selection)
++            UploadChooserOutcome.UnreadableBatch -> UploadChooserFeedback(R.string.browser_upload_unreadable_batch)
+             UploadChooserOutcome.UnreadableProviderFile -> UploadChooserFeedback(R.string.wave13_upload_unreadable)
+             UploadChooserOutcome.UnsupportedMode -> UploadChooserFeedback(R.string.wave13_upload_unsupported)
+             UploadChooserOutcome.PickerUnavailable -> UploadChooserFeedback(R.string.wave13_upload_picker_unavailable)
+diff --git a/app/src/main/res/values-ca/browser_upload_recovery_strings.xml b/app/src/main/res/values-ca/browser_upload_recovery_strings.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..8ab72543edfce3d6dc91adfbd056975fa5305437
+--- /dev/null
++++ b/app/src/main/res/values-ca/browser_upload_recovery_strings.xml
+@@ -0,0 +1,5 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="browser_upload_empty_selection">El selector no ha retornat cap fitxer. Torneu a obrir-lo i seleccioneu el fitxer.</string>
++    <string name="browser_upload_unreadable_batch">No s’han pogut llegir tots els fitxers. No se n’ha adjuntat cap d’aquesta selecció. Deseu-ne còpies al dispositiu i torneu a seleccionar-les.</string>
++</resources>
+diff --git a/app/src/main/res/values-en/browser_upload_recovery_strings.xml b/app/src/main/res/values-en/browser_upload_recovery_strings.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..b4a0b7e86b1600974427bb8df67b3dee643c1ea9
+--- /dev/null
++++ b/app/src/main/res/values-en/browser_upload_recovery_strings.xml
+@@ -0,0 +1,5 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="browser_upload_empty_selection">The picker returned no file. Open it again and select the file.</string>
++    <string name="browser_upload_unreadable_batch">Some files could not be read. No files from this selection were attached. Save copies on this device and select them again.</string>
++</resources>
+diff --git a/app/src/main/res/values-eu/browser_upload_recovery_strings.xml b/app/src/main/res/values-eu/browser_upload_recovery_strings.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..edcb54de7c32a9e4cb1977f2bf158f1f366b3667
+--- /dev/null
++++ b/app/src/main/res/values-eu/browser_upload_recovery_strings.xml
+@@ -0,0 +1,5 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="browser_upload_empty_selection">Hautatzaileak ez du fitxategirik itzuli. Ireki berriro eta hautatu fitxategia.</string>
++    <string name="browser_upload_unreadable_batch">Ezin izan dira fitxategi guztiak irakurri. Ez da hautatutako fitxategirik erantsi. Gorde kopiak gailuan eta hautatu berriro.</string>
++</resources>
+diff --git a/app/src/main/res/values-gl/browser_upload_recovery_strings.xml b/app/src/main/res/values-gl/browser_upload_recovery_strings.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..047ab6ba459f84b4486c30fac0b418b29f560f51
+--- /dev/null
++++ b/app/src/main/res/values-gl/browser_upload_recovery_strings.xml
+@@ -0,0 +1,5 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="browser_upload_empty_selection">O selector non devolveu ningún ficheiro. Ábrao de novo e seleccione o ficheiro.</string>
++    <string name="browser_upload_unreadable_batch">Non se puideron ler todos os ficheiros. Non se anexou ningún desta selección. Garde copias no dispositivo e volva seleccionalas.</string>
++</resources>
+diff --git a/app/src/main/res/values/browser_upload_recovery_strings.xml b/app/src/main/res/values/browser_upload_recovery_strings.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..dc1cbb56326d8a89083c400a1e44968c8ef4ef6c
+--- /dev/null
++++ b/app/src/main/res/values/browser_upload_recovery_strings.xml
+@@ -0,0 +1,5 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="browser_upload_empty_selection">El selector no devolvió ningún archivo. Ábralo de nuevo y seleccione el archivo.</string>
++    <string name="browser_upload_unreadable_batch">No se pudieron leer todos los archivos. No se adjuntó ninguno de esta selección. Guarde copias en el dispositivo y vuelva a seleccionarlas.</string>
++</resources>
+diff --git a/app/src/test/java/dev/junta/firmamobile/browser/PortalUploadRecoveryTest.kt b/app/src/test/java/dev/junta/firmamobile/browser/PortalUploadRecoveryTest.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..fc7931c9d83fff23facdcb61a79ae9736023ccad
+--- /dev/null
++++ b/app/src/test/java/dev/junta/firmamobile/browser/PortalUploadRecoveryTest.kt
+@@ -0,0 +1,120 @@
++package dev.junta.firmamobile.browser
++
++import android.app.Activity
++import android.content.ClipData
++import android.content.Intent
++import android.net.Uri
++import android.webkit.WebChromeClient.FileChooserParams
++import android.webkit.WebView
++import dev.junta.firmamobile.R
++import kotlin.random.Random
++import org.junit.After
++import org.junit.Assert.assertEquals
++import org.junit.Assert.assertFalse
++import org.junit.Assert.assertNull
++import org.junit.Assert.assertSame
++import org.junit.Test
++import org.junit.runner.RunWith
++import org.robolectric.RobolectricTestRunner
++import org.robolectric.RuntimeEnvironment
++import org.robolectric.annotation.ConscryptMode
++import org.robolectric.annotation.GraphicsMode
++import org.robolectric.annotation.LooperMode
++import org.robolectric.annotation.SQLiteMode
++
++@RunWith(RobolectricTestRunner::class)
++@ConscryptMode(ConscryptMode.Mode.OFF)
++@GraphicsMode(GraphicsMode.Mode.LEGACY)
++@SQLiteMode(SQLiteMode.Mode.LEGACY)
++@LooperMode(LooperMode.Mode.PAUSED)
++class PortalUploadRecoveryTest {
++    private val picker = object : FileChooserParams() {
++        override fun getMode() = MODE_OPEN_MULTIPLE
++        override fun getAcceptTypes() = arrayOf(".pdf")
++        override fun isCaptureEnabled() = false
++        override fun getTitle(): CharSequence? = null
++        override fun getFilenameHint(): String? = null
++        override fun createIntent() = Intent(Intent.ACTION_OPEN_DOCUMENT)
++    }
++
++    @Test fun aSuccessfulButEmptyResultIsNotCancellationOrAReadFailure() {
++        val results = listOf(null, Intent(), Intent().apply { clipData = ClipData.newPlainText("", "not a file") })
++        for (result in results) {
++            verifyFailure(result, null, code = Activity.RESULT_CANCELED)
++            verifyFailure(result, null, navigate = true)
++            verifyFailure(result, R.string.browser_upload_empty_selection)
++        }
++    }
++
++    @Test fun noFileEscapesAFailedBatchAndADuplicateUriIsStillOneDocument() {
++        val random = Random(4721212)
++        repeat(64) {
++            val count = random.nextInt(2, 8)
++            val bad = random.nextInt(count)
++            val badItem = when (random.nextInt(3)) {
++                0 -> ClipData.Item("not a file")
++                1 -> ClipData.Item(Uri.parse("content://provider.example/exception"))
++                else -> ClipData.Item(Uri.parse("content://provider.example/denied"))
++            }
++            val items = List(count) { i ->
++                if (i == bad) badItem else ClipData.Item(Uri.parse("content://provider.example/ok/$i"))
++            }
++            val clip = ClipData("", arrayOf("application/pdf"), items.first())
++            items.drop(1).forEach { clip.addItem(it) }
++            val result = Intent().apply { clipData = clip }
++            verifyFailure(result, R.string.browser_upload_unreadable_batch)
++        }
++        val duplicate = Uri.parse("content://provider.example/denied")
++        val single = Intent().setData(duplicate).apply { clipData = ClipData.newRawUri("", duplicate) }
++        verifyFailure(single, R.string.wave13_upload_unreadable)
++    }
++
++    @Test fun retryStartsFreshAfterAnEmptySelection() {
++        verifyFailure(Intent(), R.string.browser_upload_empty_selection)
++        val valid = Uri.parse("content://provider.example/ok/retry")
++        val replies = mutableListOf<List<Uri>?>()
++        chooser.onOutcome = { _, outcome -> error("Unexpected notice: $outcome") }
++        chooser.open(view, { replies.add(it?.toList()) }, picker)
++        chooser.deliver(Activity.RESULT_OK, Intent().setData(valid))
++        worker.drain()
++        assertEquals(listOf(listOf(valid)), replies)
++        assertFalse(chooser.pickerBusy)
++    }
++
++    private val view = WebView(RuntimeEnvironment.getApplication())
++    private var epoch = 1L
++    private val worker = UploadPermissionGate()
++    private val chooser = BrowserFileChooser({ epoch }, { it === view }, {
++        check(it.path != "/exception")
++        it.path?.startsWith("/ok/") == true
++    }, {}, worker)
++
++    @After fun close() {
++        chooser.close()
++        view.destroy()
++    }
++
++    private fun verifyFailure(
++        result: Intent?,
++        message: Int?,
++        code: Int = Activity.RESULT_OK,
++        navigate: Boolean = false,
++    ) {
++        val feedback = mutableListOf<Int>()
++        chooser.onOutcome = { owner, outcome ->
++            assertSame(view, owner)
++            val notice = checkNotNull(UploadChooserFeedback.from(outcome))
++            assertNull(notice.maxFiles)
++            feedback.add(notice.messageRes)
++        }
++        var replies = 0
++        chooser.open(view, { replies++; assertNull(it) }, picker)
++        if (navigate) epoch++
++        chooser.deliver(code, result)
++        chooser.deliver(Activity.RESULT_OK, result)
++        worker.drain()
++        assertFalse(chooser.pickerBusy)
++        assertEquals(1, replies)
++        assertEquals(listOfNotNull(message), feedback)
++    }
++}

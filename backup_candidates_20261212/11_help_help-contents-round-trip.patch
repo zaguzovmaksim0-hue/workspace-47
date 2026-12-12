@@ -1,0 +1,302 @@
+diff --git a/app/src/main/java/dev/junta/firmamobile/ui/Wave17PracticalHelpDialog.kt b/app/src/main/java/dev/junta/firmamobile/ui/Wave17PracticalHelpDialog.kt
+index c1e0044fc9c543610983e562c752771e15f0771b..239204e75b840b185770fdeccc7ef9606816e103 100644
+--- a/app/src/main/java/dev/junta/firmamobile/ui/Wave17PracticalHelpDialog.kt
++++ b/app/src/main/java/dev/junta/firmamobile/ui/Wave17PracticalHelpDialog.kt
+@@ -1,9 +1,12 @@
+ package dev.junta.firmamobile.ui
+ 
+ import androidx.compose.foundation.ScrollState
++import androidx.compose.foundation.focusable
+ import androidx.compose.foundation.layout.Arrangement
+ import androidx.compose.foundation.layout.Column
++import androidx.compose.foundation.layout.ColumnScope
+ import androidx.compose.foundation.layout.PaddingValues
++import androidx.compose.foundation.layout.Row
+ import androidx.compose.foundation.layout.fillMaxSize
+ import androidx.compose.foundation.layout.fillMaxWidth
+ import androidx.compose.foundation.layout.heightIn
+@@ -27,6 +30,8 @@ import androidx.compose.runtime.setValue
+ import androidx.compose.runtime.saveable.rememberSaveable
+ import androidx.compose.ui.Alignment
+ import androidx.compose.ui.Modifier
++import androidx.compose.ui.focus.FocusRequester
++import androidx.compose.ui.focus.focusRequester
+ import androidx.compose.ui.layout.onGloballyPositioned
+ import androidx.compose.ui.layout.positionInParent
+ import androidx.compose.ui.platform.testTag
+@@ -87,46 +92,45 @@ internal fun Wave17PracticalHelpLink() {
+     }
+ }
+ 
+-/** Purely local help: topic selection only changes the scroll position. */
++/** Purely local help: the selected anchor and keyboard focus stay inside this dialog. */
+ @Composable
+ internal fun Wave17PracticalHelpDialog(
+     selectedTopic: String?,
+-    onSelect: (String) -> Unit,
++    onSelect: (String?) -> Unit,
+     onDismiss: () -> Unit,
+ ) {
+     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+         Surface(modifier = Modifier.fillMaxSize().testTag("wave17-practical-help-dialog"), color = JuntaPaper) {
+             Column(Modifier.safeDrawingPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
+-                PracticalHelpContent(
+-                    Modifier.weight(1f).widthIn(max = 640.dp).fillMaxWidth(),
+-                    selectedTopic,
+-                    onSelect,
+-                )
+-                HorizontalDivider(color = JuntaHairline)
+-                TextButton(
+-                    onClick = onDismiss,
+-                    modifier = Modifier.align(Alignment.End).padding(horizontal = 12.dp)
+-                        .heightIn(min = 48.dp).widthIn(min = 48.dp).testTag("wave17-help-close"),
+-                ) {
+-                    Text(stringResource(R.string.wave17_help_close), color = JuntaInk)
+-                }
++                PracticalHelpContent(selectedTopic, onSelect, onDismiss)
+             }
+         }
+     }
+ }
+ 
+ @Composable
+-private fun PracticalHelpContent(modifier: Modifier, selectedTopic: String?, onSelect: (String) -> Unit) {
+-    // Pixels belong to the current layout, not the saved Activity state.
++private fun ColumnScope.PracticalHelpContent(
++    selectedTopic: String?,
++    onSelect: (String?) -> Unit,
++    onDismiss: () -> Unit,
++) {
++    // Save the selected topic, not geometry or focus from a previous layout.
+     val scroll = remember { ScrollState(0) }
+     val offsets = remember { mutableStateMapOf<String, Int>() }
++    val indexFocus = remember { FocusRequester() }
++    val topicFocus = remember { practicalHelpTopics.associate { it.id to FocusRequester() } }
+     var jumpRequest by remember { mutableIntStateOf(0) }
+-    val anchor = selectedTopic?.let { offsets[it] }
++    val anchor = if (selectedTopic == null) 0 else offsets[selectedTopic]
+     LaunchedEffect(selectedTopic, anchor, jumpRequest) {
+-        if (anchor != null) scroll.scrollTo(anchor)
++        if (anchor != null) {
++            scroll.scrollTo(anchor)
++            // Only a deliberate jump moves focus; recreation just restores the reading position.
++            if (jumpRequest > 0) (selectedTopic?.let { topicFocus[it] } ?: indexFocus).requestFocus()
++        }
+     }
+     Column(
+-        modifier = modifier.verticalScroll(scroll).padding(20.dp).testTag("wave17-help-scroll"),
++        modifier = Modifier.weight(1f).widthIn(max = 640.dp).fillMaxWidth()
++            .verticalScroll(scroll).padding(20.dp).testTag("wave17-help-scroll"),
+     ) {
+         // All anchors share this unscrolled content coordinate space, even with large text.
+         Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
+@@ -136,13 +140,14 @@ private fun PracticalHelpContent(modifier: Modifier, selectedTopic: String?, onS
+                 style = MaterialTheme.typography.headlineSmall,
+                 modifier = Modifier.semantics { heading() },
+             )
+-            HelpContents { topic ->
++            HelpContents(indexFocus) { topic ->
+                 onSelect(topic.id)
+                 jumpRequest++
+             }
+             practicalHelpTopics.forEach { topic ->
+                 PracticalHelpTopic(
+                     topic,
++                    topicFocus.getValue(topic.id),
+                     Modifier.onGloballyPositioned { offsets[topic.id] = it.positionInParent().y.roundToInt() },
+                 )
+             }
+@@ -155,16 +160,40 @@ private fun PracticalHelpContent(modifier: Modifier, selectedTopic: String?, onS
+             )
+         }
+     }
++    HelpFooter(onIndex = { onSelect(null); jumpRequest++ }, onDismiss = onDismiss)
++}
++
++@Composable
++private fun HelpFooter(onIndex: () -> Unit, onDismiss: () -> Unit) {
++    HorizontalDivider(color = JuntaHairline)
++    Row(
++        Modifier.widthIn(max = 640.dp).fillMaxWidth().padding(horizontal = 12.dp),
++        verticalAlignment = Alignment.CenterVertically,
++    ) {
++        TextButton(
++            onClick = onIndex,
++            modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("practical-help-contents"),
++        ) {
++            Text(stringResource(R.string.practical_help_contents), color = JuntaInk)
++        }
++        TextButton(
++            onClick = onDismiss,
++            modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("wave17-help-close"),
++        ) {
++            Text(stringResource(R.string.wave17_help_close), color = JuntaInk)
++        }
++    }
+ }
+ 
+ @Composable
+-private fun HelpContents(onSelect: (HelpTopic) -> Unit) {
++private fun HelpContents(indexFocus: FocusRequester, onSelect: (HelpTopic) -> Unit) {
+     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+         Text(
+             stringResource(R.string.wave22_help_contents),
+             color = JuntaMutedInk,
+             style = MaterialTheme.typography.titleMedium,
+-            modifier = Modifier.semantics { heading() },
++            modifier = Modifier.focusRequester(indexFocus).focusable()
++                .semantics { heading() }.testTag("practical-help-index-heading"),
+         )
+         practicalHelpTopics.forEach { topic ->
+             TextButton(
+@@ -180,13 +209,14 @@ private fun HelpContents(onSelect: (HelpTopic) -> Unit) {
+ }
+ 
+ @Composable
+-private fun PracticalHelpTopic(topic: HelpTopic, modifier: Modifier) {
++private fun PracticalHelpTopic(topic: HelpTopic, focus: FocusRequester, modifier: Modifier) {
+     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+         Text(
+             stringResource(topic.title),
+             color = JuntaInk,
+             style = MaterialTheme.typography.titleMedium,
+-            modifier = Modifier.semantics { heading() }.testTag("wave17-help-${topic.id}-title"),
++            modifier = Modifier.focusRequester(focus).focusable()
++                .semantics { heading() }.testTag("wave17-help-${topic.id}-title"),
+         )
+         Text(
+             stringResource(topic.body),
+diff --git a/app/src/main/res/values-ca/practical_help_navigation.xml b/app/src/main/res/values-ca/practical_help_navigation.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..53a622dbce948335fbb1f72312bd972f64ba77aa
+--- /dev/null
++++ b/app/src/main/res/values-ca/practical_help_navigation.xml
+@@ -0,0 +1,4 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="practical_help_contents">Índex</string>
++</resources>
+diff --git a/app/src/main/res/values-en/practical_help_navigation.xml b/app/src/main/res/values-en/practical_help_navigation.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..be39f2dbcdbc3d694391979a1e7fd15974cdf7d6
+--- /dev/null
++++ b/app/src/main/res/values-en/practical_help_navigation.xml
+@@ -0,0 +1,4 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="practical_help_contents">Topics</string>
++</resources>
+diff --git a/app/src/main/res/values-eu/practical_help_navigation.xml b/app/src/main/res/values-eu/practical_help_navigation.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..f037f6a65273c884ca78a6f49c8335ee210a7305
+--- /dev/null
++++ b/app/src/main/res/values-eu/practical_help_navigation.xml
+@@ -0,0 +1,4 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="practical_help_contents">Gaiak</string>
++</resources>
+diff --git a/app/src/main/res/values-gl/practical_help_navigation.xml b/app/src/main/res/values-gl/practical_help_navigation.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..c9d86040f72494bf01c2a04c56e0c1a4ce6132ca
+--- /dev/null
++++ b/app/src/main/res/values-gl/practical_help_navigation.xml
+@@ -0,0 +1,4 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="practical_help_contents">Índice</string>
++</resources>
+diff --git a/app/src/main/res/values/practical_help_navigation.xml b/app/src/main/res/values/practical_help_navigation.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..c9d86040f72494bf01c2a04c56e0c1a4ce6132ca
+--- /dev/null
++++ b/app/src/main/res/values/practical_help_navigation.xml
+@@ -0,0 +1,4 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="practical_help_contents">Índice</string>
++</resources>
+diff --git a/app/src/test/java/dev/junta/firmamobile/ui/PracticalHelpNavigationTest.kt b/app/src/test/java/dev/junta/firmamobile/ui/PracticalHelpNavigationTest.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..91da499b0b87d28fa3556f8f1c901ea0a60fea80
+--- /dev/null
++++ b/app/src/test/java/dev/junta/firmamobile/ui/PracticalHelpNavigationTest.kt
+@@ -0,0 +1,78 @@
++package dev.junta.firmamobile.ui
++
++import androidx.compose.runtime.mutableStateOf
++import androidx.compose.ui.semantics.SemanticsProperties
++import androidx.compose.ui.test.SemanticsMatcher
++import androidx.compose.ui.test.assert
++import androidx.compose.ui.test.assertHasClickAction
++import androidx.compose.ui.test.assertIsDisplayed
++import androidx.compose.ui.test.assertIsFocused
++import androidx.compose.ui.test.getUnclippedBoundsInRoot
++import androidx.compose.ui.test.onNodeWithTag
++import androidx.compose.ui.test.performClick
++import androidx.compose.ui.test.performScrollTo
++import androidx.compose.ui.unit.dp
++import androidx.compose.ui.unit.height
++import androidx.compose.ui.unit.width
++import dev.junta.firmamobile.testing.createComposeRule
++import dev.junta.firmamobile.ui.theme.JuntaFirmaTheme
++import kotlin.random.Random
++import org.junit.Assert.assertEquals
++import org.junit.Assert.assertNull
++import org.junit.Assert.assertTrue
++import org.junit.Rule
++import org.junit.Test
++import org.junit.runner.RunWith
++import org.robolectric.RobolectricTestRunner
++import org.robolectric.RuntimeEnvironment
++import org.robolectric.annotation.Config
++import org.robolectric.annotation.ConscryptMode
++import org.robolectric.annotation.GraphicsMode
++import org.robolectric.annotation.SQLiteMode
++
++@RunWith(RobolectricTestRunner::class)
++@Config(sdk = [35], qualifiers = "es-rES-w320dp-h480dp-mdpi")
++@ConscryptMode(ConscryptMode.Mode.OFF)
++@GraphicsMode(GraphicsMode.Mode.NATIVE)
++@SQLiteMode(SQLiteMode.Mode.LEGACY)
++class PracticalHelpNavigationTest {
++    @get:Rule val rule = createComposeRule()
++
++    @Test
++    fun contentsAndEachDestinationCanBeReachedWithoutSwipingBackOrClosingAtDoubleFont() {
++        val selected = mutableStateOf<String?>(null)
++        var dismissals = 0
++        RuntimeEnvironment.setFontScale(2f)
++        rule.setContent {
++            JuntaFirmaTheme {
++                Wave17PracticalHelpDialog(selected.value, { selected.value = it }, { dismissals++ })
++            }
++        }
++        val dialog = rule.onNodeWithTag("wave17-practical-help-dialog").fetchSemanticsNode()
++        rule.runOnIdle { assertEquals(2f, dialog.layoutInfo.density.fontScale, 0.01f) }
++        val index = rule.onNodeWithTag("practical-help-contents")
++        val close = rule.onNodeWithTag("wave17-help-close")
++        val closeBounds = close.getUnclippedBoundsInRoot()
++        val indexBounds = index.assertIsDisplayed().assertHasClickAction().getUnclippedBoundsInRoot()
++        assertTrue(indexBounds.width >= 48.dp && indexBounds.height >= 48.dp)
++        assertTrue(indexBounds.right <= closeBounds.left)
++        val heading = SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading)
++        val topics = listOf("identify", "autofirma", "receipts", "offline").shuffled(Random(372013))
++        for (topic in topics + listOf(null, null)) {
++            if (topic != null) {
++                rule.onNodeWithTag("wave22-help-jump-$topic").performScrollTo().performClick()
++                rule.onNodeWithTag("wave17-help-$topic-title").assertIsDisplayed().assert(heading).assertIsFocused()
++                rule.runOnIdle { assertEquals(topic, selected.value) }
++            } else {
++                // No topic change: repeat jumps must still work after manual scrolling.
++                rule.onNodeWithTag("wave17-help-disclaimer").performScrollTo().assertIsDisplayed()
++            }
++            index.assertIsDisplayed().performClick()
++            rule.onNodeWithTag("practical-help-index-heading").assertIsDisplayed().assert(heading).assertIsFocused()
++            assertEquals(closeBounds, close.assertIsDisplayed().getUnclippedBoundsInRoot())
++            rule.runOnIdle { assertNull(selected.value); assertEquals(0, dismissals) }
++        }
++        close.performClick()
++        rule.runOnIdle { assertEquals(1, dismissals) }
++    }
++}
