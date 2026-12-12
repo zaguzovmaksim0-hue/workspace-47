@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="dnie_nfc_title">Dates del DNIe</string>
+    <string name="dnie_nfc_purpose">Consulta per NFC quan caduquen els dos certificats. No es desa res. No signes ni inicies sessió.</string>
+    <string name="dnie_nfc_can_help">Introdueix les 6 xifres del CAN imprès al DNIe. No facis servir el PIN.</string>
+    <string name="dnie_nfc_count">%1$d de 6 xifres</string>
+    <string name="dnie_nfc_erase">Esborra la xifra</string>
+    <string name="dnie_nfc_read">Llegeix les dates</string>
+    <string name="dnie_nfc_cancel">Cancel·la</string>
+    <string name="dnie_nfc_close">Tanca</string>
+    <string name="dnie_nfc_waiting">Acosta el DNIe a la part del darrere del mòbil i mantén-lo quiet.</string>
+    <string name="dnie_nfc_reading">S’estan llegint els certificats. No moguis el DNIe.</string>
+    <string name="dnie_nfc_auth">Autenticació</string>
+    <string name="dnie_nfc_sign">Signatura</string>
+    <string name="dnie_nfc_expires">Caduca el %1$s</string>
+    <string name="dnie_nfc_expired">Va caducar el %1$s</string>
+    <string name="dnie_nfc_future">Comença el %1$s</string>
+    <string name="dnie_nfc_unverified">Són les dates que indica la targeta. No se n’ha comprovat l’autenticitat ni si els certificats estan revocats.</string>
+    <string name="dnie_nfc_unavailable">Aquesta aplicació no pot llegir el DNIe per NFC en aquest mòbil.</string>
+    <string name="dnie_nfc_disabled">Activa l’NFC als ajustos del mòbil i torna a obrir la consulta.</string>
+    <string name="dnie_nfc_unsupported">Aquesta targeta no admet el tipus de lectura NFC de l’aplicació.</string>
+    <string name="dnie_nfc_access">No s’ha pogut obrir la connexió segura. Comprova el CAN abans de tornar-ho a provar.</string>
+    <string name="dnie_nfc_lost">S’ha perdut la connexió. Per tornar-ho a provar, obre la consulta i no moguis el DNIe.</string>
+    <string name="dnie_nfc_invalid">No s’han pogut llegir els dos certificats de manera segura. No es mostren dates parcials.</string>
+    <string name="dnie_nfc_timeout">S’ha esgotat el temps de lectura. Si vols repetir-la, torna a obrir la consulta.</string>
+</resources>

@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="dnie_nfc_title">NANe-aren datak</string>
+    <string name="dnie_nfc_purpose">Begiratu NFC bidez noiz iraungiko diren bi ziurtagiriak. Ez da ezer gordeko. Ez duzu sinatuko edo saioa hasiko.</string>
+    <string name="dnie_nfc_can_help">Sartu NANe-an inprimatutako CAN kodearen 6 digituak. Ez erabili PINa.</string>
+    <string name="dnie_nfc_count">6 digitutik %1$d</string>
+    <string name="dnie_nfc_erase">Ezabatu digitua</string>
+    <string name="dnie_nfc_read">Irakurri datak</string>
+    <string name="dnie_nfc_cancel">Utzi</string>
+    <string name="dnie_nfc_close">Itxi</string>
+    <string name="dnie_nfc_waiting">Hurbildu NANe-a telefonoaren atzealdera eta eutsi geldirik.</string>
+    <string name="dnie_nfc_reading">Ziurtagiriak irakurtzen. Ez mugitu NANe-a.</string>
+    <string name="dnie_nfc_auth">Autentifikazioa</string>
+    <string name="dnie_nfc_sign">Sinadura</string>
+    <string name="dnie_nfc_expires">Iraungitze-data: %1$s</string>
+    <string name="dnie_nfc_expired">Iraungita: %1$s</string>
+    <string name="dnie_nfc_future">Hasiera-data: %1$s</string>
+    <string name="dnie_nfc_unverified">Txartelak adierazitako datak dira. Ez da egiaztatu ziurtagiriak benetakoak diren edo baliogabetuta dauden.</string>
+    <string name="dnie_nfc_unavailable">Aplikazio honek ezin du NANe-a NFC bidez irakurri telefono honetan.</string>
+    <string name="dnie_nfc_disabled">Aktibatu NFC telefonoaren ezarpenetan eta ireki berriro kontsulta.</string>
+    <string name="dnie_nfc_unsupported">Txartel honek ez du onartzen aplikazioaren NFC irakurketa mota.</string>
+    <string name="dnie_nfc_access">Ezin izan da konexio segurua ireki. Egiaztatu CAN kodea berriro saiatu aurretik.</string>
+    <string name="dnie_nfc_lost">Konexioa eten da. Berriro saiatzeko, ireki kontsulta eta eutsi NANe-ari geldirik.</string>
+    <string name="dnie_nfc_invalid">Ezin izan dira bi ziurtagiriak modu seguruan irakurri. Ez da datarik erakutsiko.</string>
+    <string name="dnie_nfc_timeout">Irakurtzeko denbora amaitu da. Berriro saiatzeko, ireki berriro kontsulta.</string>
+</resources>

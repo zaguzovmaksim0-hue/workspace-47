@@ -33,11 +33,7 @@ import org.junit.Test
 
 class DnieCertificateReaderTest {
     @Test fun fullSyntheticCardChecksBothRolesAcrossAuthenticatedBinaryChunks() {
-        val files = mapOf(
-            DnieFile.DIRECTORY to certificateDirectory(),
-            DnieFile.AUTHENTICATION to compressed(auth),
-            DnieFile.SIGNATURE to sign,
-        )
+        val files = syntheticFiles()
         val link = SyntheticCertificateLink(files)
         val report = DniePace(VectorEntropy()).read(link, syntheticCan(), DnieCertificateReader::inspect)
         assertEquals(end, report.authentication.until)
@@ -233,6 +229,12 @@ class DnieCertificateReaderTest {
             )
             return DERSequence(fields).encoded
         }
+
+        internal fun syntheticFiles(): Map<DnieFile, ByteArray> = mapOf(
+            DnieFile.DIRECTORY to certificateDirectory(),
+            DnieFile.AUTHENTICATION to compressed(auth),
+            DnieFile.SIGNATURE to sign.copyOf(),
+        )
 
         private fun certificateDirectory(): ByteArray = entry("CertFirmaDigital", "60617002") +
             entry("CertCAIntermediaDGP", "60617003") + entry("CertAutenticacion", "60617001")
