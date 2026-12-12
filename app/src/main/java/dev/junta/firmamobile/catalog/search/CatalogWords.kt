@@ -9,7 +9,8 @@ import kotlin.math.min
 internal object CatalogWords {
     private val separators = Regex("[^\\p{L}\\p{Nd}]+")
     private val filler = setOf(
-        "a", "al", "de", "del", "el", "la", "las", "los", "en", "para", "por", "mi", "mis", "como", "quiero", "pedir",
+        "a", "al", "de", "del", "el", "la", "las", "los", "en", "para", "por", "mi", "mis", "como", "quiero",
+        "pedir", "puedo",
         "d", "l", "els", "les", "dels", "meva", "meves", "com", "per",
         "nola", "nire", "eta", "bat",
         "da", "do", "dos", "das", "os", "as", "o", "mina", "minas", "meus",
