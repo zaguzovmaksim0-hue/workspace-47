@@ -139,6 +139,7 @@ internal fun IndustrialBrowserTopBar(
                     },
                 )
             }
+            dev.junta.firmamobile.ui.expat.PortalToolButton(onChangeCertificate)
         }
     }
 }
