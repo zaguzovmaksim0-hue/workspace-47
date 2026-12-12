@@ -61,7 +61,6 @@ internal fun OfflineVerificationContent(
     onPickOriginal: () -> Unit,
 ) {
     val presentation = OfflineVerificationPresentation.from(state)
-    val liveState by controller.state.collectAsState()
     val scroll = rememberScrollState()
     LaunchedEffect(presentation?.let { state.verdictGeneration }) {
         if (presentation != null) scroll.scrollTo(0)
@@ -83,7 +82,7 @@ internal fun OfflineVerificationContent(
             OfflineVerificationResult(
                 presentation, onPickOriginal, controller::clearOriginal, state.picking == null && !state.busy,
             )
-            if (presentation.isPdf && liveState === state) {
+            if (presentation.isPdf && controller.state.collectAsState().value === state) {
                 DocumentIntelligenceSheet(remember(controller, state) { controller.currentPdfSource })
             }
         }
