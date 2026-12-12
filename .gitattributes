@@ -4,3 +4,5 @@ gradlew.bat text eol=crlf
 # Preserve vendored legal texts byte-for-byte, including upstream whitespace.
 app/src/main/assets/legal/dependencies/*.txt -whitespace
 app/src/main/assets/legal/upstream/*.txt -whitespace
+# Keep the checksum-pinned upstream POM byte-identical on all checkouts.
+gradle/plugin-markers/**/*.pom text eol=lf

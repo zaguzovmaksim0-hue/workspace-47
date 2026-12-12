@@ -141,6 +141,27 @@ BLOCK_START_RE = re.compile(
     r"Plugin \[id:)"
 )
 
+MAVEN_DISABLED = "> Repository MavenRepo is disabled due to earlier error below:"
+
+
+def has_maven_throttle_summary(block):
+    # Gradle 9.8.2 may collapse repeated classpath failures after the first
+    # Maven Central 429. The summary is not an independent cause, but it is
+    # not proof of a retryable failure either. Require the concrete response.
+    return (
+        len(block) >= 6
+        and re.fullmatch(r"A problem occurred configuring root project '[\w.-]+'\.", block[0].strip())
+        and block[1].strip() == "> Could not resolve all artifacts for configuration 'classpath'."
+        and any(line.strip() == MAVEN_DISABLED for line in block)
+        and re.fullmatch(
+            r"> Could not (?:GET|HEAD) 'https://repo\.maven\.apache\.org/maven2/[\w./+-]+'\.",
+            block[-3].strip(),
+        )
+        and block[-2].strip() == "> Received status code 429 from server: Too Many Requests"
+        and re.fullmatch(r"> There are [1-9][0-9]{0,5} more failures with identical causes\.", block[-1])
+    )
+
+
 if PERMANENT_VETO_RE.search(text):
     sys.exit(1)
 
@@ -247,6 +268,9 @@ for block in blocks:
     ):
         header_count = 2
 
+    summarized = has_maven_throttle_summary(block)
+    if summarized:
+        block = block[:-1]  # Still validate every actual branch and terminal cause below.
     cause_nodes = []
     meta_mode = None  # None | "required_by" | "searched"
     for idx, line in enumerate(block):
@@ -268,6 +292,8 @@ for block in blocks:
             if SEARCHED_HEADER_RE.match(line):
                 meta_mode = "searched"
                 continue
+            if summarized and meta_mode == "required_by":
+                line = line.strip().removeprefix("buildscript of ")
             if meta_mode == "required_by" and REQUIRED_BY_ENTRY_RE.match(line):
                 continue
             if meta_mode == "searched" and SEARCHED_URL_ENTRY_RE.match(line):
@@ -293,6 +319,8 @@ for block in blocks:
             continue
         has_child = (i + 1 < len(cause_nodes)) and (cause_nodes[i + 1][0] > indent)
         if has_child:
+            if summarized and indent > 0 and line.strip() == MAVEN_DISABLED:
+                continue
             if not (WRAPPER_CAUSE_RE.match(line) or TRANSIENT_ERROR_RE.search(line)):
                 sys.exit(1)
         else:
