@@ -49,6 +49,18 @@ of identical failures. This specific format uses the existing bounded backoff (b
 A missing plugin alone is not evidence of rate limiting. Mixed failures, dependency verification errors,
 compiler failures and test failures still fail the job.
 
+## Gradle dependency cache retention
+
+Debug, QA and optimized builds keep their Gradle cache between pushes to main. On consecutive
+pushes with unchanged dependencies, automatic pruning alternated between two cache contents,
+dropping more than 700 inactive entries on some builds. Reusing the retained cache can avoid
+unnecessary downloads when the next build needs those entries again.
+
+Pull requests still only read caches. A successful scheduled or manually dispatched build still
+prunes unused items; release, R8 and instrumentation settings are unchanged. Keep the periodic
+cleanup if changing the schedule. Never disable dependency verification or refresh dependencies
+on every build to work around a network failure.
+
 ## Required automated checks
 
 The current CI/security workflows provide the broad candidate gate:

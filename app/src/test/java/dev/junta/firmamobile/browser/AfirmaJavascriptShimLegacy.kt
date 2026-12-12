@@ -60,8 +60,16 @@ internal object AfirmaJavascriptShimLegacy {
         return configured
     }
 
-    private fun String.countOccurrences(needle: String): Int =
-        windowed(needle.length).count { it == needle }
+    // Same overlapping, case-sensitive windows as the original reference. Avoid
+    // retaining a list of substrings for each of the 25 tokens per configuration.
+    internal fun String.countOccurrences(needle: String): Int {
+        require(needle.isNotEmpty())
+        var hits = 0
+        for (offset in 0..(length - needle.length)) {
+            if (this[offset] == needle[0] && regionMatches(offset, needle, 0, needle.length)) hits++
+        }
+        return hits
+    }
 
     private const val MODE_PLACEHOLDER = "__JFM_FUNCTIONAL_SIGNING_ENABLED__"
     private const val QA_DIAGNOSTICS_PLACEHOLDER = "__JFM_QA_DIAGNOSTICS_ENABLED__"
