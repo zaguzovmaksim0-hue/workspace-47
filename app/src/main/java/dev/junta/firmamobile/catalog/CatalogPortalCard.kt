@@ -43,7 +43,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.junta.firmamobile.R
@@ -136,11 +135,11 @@ private fun CatalogPortalOpenSurface(
     }
 }
 
-/** Name, organisation, domain and the verification line of one site. */
+/** The card shares its width with the star and LED. Even a regular viewport can
+ * leave too little room for a full authority name and the identifying territory. */
 @Suppress("FunctionNaming")
 @Composable
 private fun CatalogPortalTexts(portal: PortalCatalogItem, ink: Color, modifier: Modifier = Modifier) {
-    val expandedText = catalogUsesWrappedLayout()
     Column(modifier = modifier) {
         Text(
             text = portal.displayName,
@@ -148,8 +147,6 @@ private fun CatalogPortalTexts(portal: PortalCatalogItem, ink: Color, modifier: 
             style = MaterialTheme.typography.titleMedium,
             fontSize = 15.sp,
             lineHeight = 20.sp,
-            maxLines = if (expandedText) Int.MAX_VALUE else 3,
-            overflow = if (expandedText) TextOverflow.Clip else TextOverflow.Ellipsis,
         )
         Spacer(modifier = Modifier.height(2.dp))
         Text(
@@ -158,8 +155,6 @@ private fun CatalogPortalTexts(portal: PortalCatalogItem, ink: Color, modifier: 
             style = MaterialTheme.typography.bodyMedium,
             fontSize = 13.5.sp,
             lineHeight = 18.sp,
-            maxLines = if (expandedText) Int.MAX_VALUE else 2,
-            overflow = if (expandedText) TextOverflow.Clip else TextOverflow.Ellipsis,
         )
         portal.destinationUrl.host?.let { host ->
             Spacer(modifier = Modifier.height(4.dp))
@@ -317,8 +312,6 @@ private fun CatalogPortalVerifiedLine(portal: PortalCatalogItem) {
             color = JuntaMutedInk,
             style = MaterialTheme.typography.bodySmall,
             fontSize = 12.5.sp,
-            maxLines = if (catalogUsesWrappedLayout()) Int.MAX_VALUE else 1,
-            overflow = TextOverflow.Ellipsis,
             modifier = Modifier.testTag("catalog-verified-on-${portal.portalId.value}"),
         )
     }

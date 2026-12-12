@@ -82,7 +82,6 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.VisualTransformation
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.flow.collect
 import dev.junta.firmamobile.R
@@ -1064,11 +1063,8 @@ private object CatalogSearchDecoration {
     @Composable
     private fun Placeholder() {
         Column {
-            Text(
-                stringResource(R.string.catalog_search_or_address),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            // Keep the search-or-address distinction visible next to the Paste key.
+            Text(stringResource(R.string.catalog_search_or_address))
             Text(
                 stringResource(R.string.wave12_catalog_address_example, CatalogAddressInput.EXAMPLE_HOST),
                 style = MaterialTheme.typography.bodySmall,

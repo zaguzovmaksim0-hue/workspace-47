@@ -61,7 +61,11 @@ internal class CatalogSearchIndex<T>(
 
     private fun matchingText(key: String, ordered: List<Indexed<T>>, accepts: (T) -> Boolean): List<T> {
         val tokens = key.split(' ').filter(String::isNotEmpty)
-        val intents = CatalogTaskAliases.candidates(tokens)
+        // Only the reviewed task vocabulary tolerates surrounding punctuation and
+        // typographic hyphens. Host matching, raw metadata and launch targets stay exact.
+        val taskKey = key.trim { it in TASK_WRAPPERS }.replace('‐', '-').replace('‑', '-')
+        val taskTokens = if (taskKey == key) tokens else taskKey.split(' ').filter(String::isNotEmpty)
+        val intents = CatalogTaskAliases.candidates(taskTokens)
         val exact = mutableListOf<T>()
         val tasks = mutableListOf<T>()
         val other = mutableListOf<T>()
@@ -70,7 +74,7 @@ internal class CatalogSearchIndex<T>(
             when {
                 key.isNotEmpty() && (key == row.exactName || key == row.exactId) -> exact.add(row.value)
                 intents.isNotEmpty() && key in row.fields -> exact.add(row.value)
-                intents.any { it.matches(row.id, tokens, row.fields) } -> tasks.add(row.value)
+                intents.any { it.matches(row.id, taskTokens, row.fields) } -> tasks.add(row.value)
                 row.matches(tokens) -> other.add(row.value)
             }
         }
@@ -87,6 +91,8 @@ internal class CatalogSearchIndex<T>(
     }
 
     companion object {
+        private const val TASK_WRAPPERS = " ¿?¡!«»“”\""
+
         private fun spanishNameComparator(): Comparator<String> {
             val collator = Collator.getInstance(Locale.forLanguageTag("es-ES")).apply { strength = Collator.PRIMARY }
             // Used only during construction; never shared by concurrent lookups.

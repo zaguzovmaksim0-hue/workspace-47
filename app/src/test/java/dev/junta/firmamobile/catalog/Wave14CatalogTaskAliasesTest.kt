@@ -55,6 +55,10 @@ class Wave14CatalogTaskAliasesTest {
         assertEquals(expected.size, actual.size)
         assertEquals(expected.size, CatalogTaskAliases.taskIntents.size)
 
+        val clave = entries.getValue("age-clave-portal")
+        assertEquals("https://clave.gob.es/", clave.entryUrl.toString())
+        assertTrue(clave.purpose.contains("Información y registro"))
+        assertEquals(null, clave.profileId)
         val sepe = entries.getValue("age-sepe-sede-directa")
         assertEquals("https://sede.sepe.gob.es/", sepe.entryUrl.toString())
         assertTrue(sepe.purpose.contains("prestación o subsidio por desempleo"))
@@ -161,6 +165,35 @@ class Wave14CatalogTaskAliasesTest {
         }
     }
 
+    @Test fun wholeBenefitQuestionsAndWorkHistoryQueriesKeepTheExistingCardAndFilter() {
+        val sepe = "age-sepe-sede-directa"
+        val importass = "tgss-importass"
+        val cards = repository.portals().associateBy { it.portalId.value }
+        for ((destination, queries) in mapOf(
+            "age-clave-portal" to listOf(
+                "¿Registro en Cl@ve?", "Register for Cl@ve", "Registre a Cl@ve",
+                "Cl@ve sisteman erregistratu", "Rexistro en Cl@ve",
+            ),
+            sepe to listOf(
+                "¿Cómo pedir el paro?", "How to apply for unemployment benefits?", "Com demanar l’atur?",
+                "Nola eskatu langabezia prestazioa?", "Como solicitar o paro?",
+            ),
+            importass to listOf(
+                "«Mi vida laboral»", "My work history", "La meva vida laboral", "Nire lan‑bizitza", "A miña vida laboral",
+            ),
+        )) {
+            for (query in queries) {
+                assertSame(query, cards.getValue(destination), search(query).single { it.portalId.value == destination })
+                assertTrue(query, search("$query zzunknown").none { it.portalId.value == destination })
+                val restricted = PortalCatalogQuery(
+                    searchText = query, filter = PortalCatalogFilter.FAVORITES,
+                    favoritePortalIds = setOf(PortalId("dgt-sede")),
+                )
+                assertTrue(repository.portals(restricted).isEmpty())
+            }
+        }
+    }
+
     @Test fun aeatCensusQueriesRankReadOnlyCardWithoutInventingCertificateProcedures() {
         val aeat = "aeat-sede"
         for (term in examples.getValue(aeat)) {
@@ -222,6 +255,7 @@ class Wave14CatalogTaskAliasesTest {
 
     private companion object {
         val wave14Examples = mapOf(
+            "age-clave-portal" to listOf("cl@ve"),
             "age-sepe-sede-directa" to listOf(
                 "paro", "prestación", "prestaciones", "desempleo", "subsidio", "inem",
                 "atur", "prestació d'atur", "langabezia", "langabezia-prestazioa", "desemprego",
@@ -241,32 +275,52 @@ class Wave14CatalogTaskAliasesTest {
 
         val localeExamples = mapOf(
             "es" to mapOf(
-                "age-sepe-sede-directa" to listOf("prestación por desempleo", "solicitar el paro"),
-                "tgss-importass" to listOf("informe de vida laboral", "bases de cotización"),
+                "age-clave-portal" to listOf("registro en clave", "registro en cl@ve"),
+                "age-sepe-sede-directa" to listOf(
+                    "prestación por desempleo", "solicitar el paro",
+                    "pedir el paro", "cómo pedir el paro",
+                ),
+                "tgss-importass" to listOf("informe de vida laboral", "bases de cotización", "mi vida laboral"),
                 "aeat-sede" to listOf("datos censales", "mis datos censales"),
                 "age-mi-carpeta-ciudadana" to listOf("notificaciones oficiales", "mis expedientes"),
             ),
             "en" to mapOf(
-                "age-sepe-sede-directa" to listOf("unemployment benefit", "unemployment benefits"),
-                "tgss-importass" to listOf("employment history", "contribution record"),
+                "age-clave-portal" to listOf("register for clave", "register for cl@ve"),
+                "age-sepe-sede-directa" to listOf(
+                    "unemployment benefit", "unemployment benefits",
+                    "apply for unemployment benefits", "how to apply for unemployment benefits",
+                ),
+                "tgss-importass" to listOf("employment history", "contribution record", "my work history"),
                 "aeat-sede" to listOf("census data", "tax census"),
                 "age-mi-carpeta-ciudadana" to listOf("official notifications", "my administrative files"),
             ),
             "ca" to mapOf(
-                "age-sepe-sede-directa" to listOf("prestació per desocupació", "subsidi d'atur"),
-                "tgss-importass" to listOf("cotitzacions", "bases de cotització"),
+                "age-clave-portal" to listOf("registre a clave", "registre a cl@ve"),
+                "age-sepe-sede-directa" to listOf(
+                    "prestació per desocupació", "subsidi d'atur",
+                    "demanar l'atur", "com demanar l'atur",
+                ),
+                "tgss-importass" to listOf("cotitzacions", "bases de cotització", "la meva vida laboral"),
                 "aeat-sede" to listOf("les meves dades censals", "cens tributari"),
                 "age-mi-carpeta-ciudadana" to listOf("notificacions oficials", "els meus expedients"),
             ),
             "eu" to mapOf(
-                "age-sepe-sede-directa" to listOf("langabezia prestazioa", "langabezia-sorospena"),
-                "tgss-importass" to listOf("lan-bizitza", "kotizazio-oinarriak"),
+                "age-clave-portal" to listOf("clave sisteman erregistratu", "cl@ve sisteman erregistratu"),
+                "age-sepe-sede-directa" to listOf(
+                    "langabezia prestazioa", "langabezia-sorospena",
+                    "langabezia prestazioa eskatu", "nola eskatu langabezia prestazioa",
+                ),
+                "tgss-importass" to listOf("lan-bizitza", "kotizazio-oinarriak", "nire lan-bizitza"),
                 "aeat-sede" to listOf("errolda datuak", "zerga errolda"),
                 "age-mi-carpeta-ciudadana" to listOf("jakinarazpen ofizialak", "nire espedienteak"),
             ),
             "gl" to mapOf(
-                "age-sepe-sede-directa" to listOf("prestación por desemprego", "subsidio por desemprego"),
-                "tgss-importass" to listOf("informe da vida laboral", "cotizacións"),
+                "age-clave-portal" to listOf("rexistro en clave", "rexistro en cl@ve"),
+                "age-sepe-sede-directa" to listOf(
+                    "prestación por desemprego", "subsidio por desemprego",
+                    "solicitar o paro", "como solicitar o paro",
+                ),
+                "tgss-importass" to listOf("informe da vida laboral", "cotizacións", "a miña vida laboral"),
                 "aeat-sede" to listOf("os meus datos censuais", "censo tributario"),
                 "age-mi-carpeta-ciudadana" to listOf("notificacións oficiais", "os meus expedientes"),
             ),

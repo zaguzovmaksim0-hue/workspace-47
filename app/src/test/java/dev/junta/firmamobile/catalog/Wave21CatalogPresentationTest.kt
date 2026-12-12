@@ -34,6 +34,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.ConscryptMode
 import org.robolectric.annotation.GraphicsMode
@@ -103,6 +104,75 @@ class Wave21CatalogPresentationTest {
 @SQLiteMode(SQLiteMode.Mode.LEGACY)
 class Wave21CatalogNativePresentationTest {
     @get:Rule val rule = createComposeRule()
+
+    @Test
+    @Config(qualifiers = "es-rES-w380dp-h720dp")
+    fun longPortalIdentityStillWrapsJustAboveTheCompactBreakpoint() {
+        val portal = longPortal().copy(
+            organization = "Centro de Investigaciones Energéticas, Medioambientales y Tecnológicas (CIEMAT)",
+            territory = "España",
+        )
+        var opened = 0
+        var toggled = 0
+        rule.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1.2f)) {
+                JuntaFirmaTheme {
+                    // The catalog list has 20dp inset on both sides of the viewport.
+                    Column(Modifier.width(340.dp).verticalScroll(rememberScrollState())) {
+                        CatalogPortalCard(portal, false, { opened++ }, { toggled++ })
+                    }
+                }
+            }
+        }
+        assertFullText(portal.displayName, 1)
+        assertFullText("${portal.organization} · España", 2)
+        assertFullText(portal.destinationUrl.host, 0)
+        rule.onNodeWithTag("catalog-favorite-${portal.portalId.value}").performScrollTo().performClick()
+        rule.runOnIdle { assertEquals(1, toggled); assertEquals(0, opened) }
+        rule.onNodeWithTag("catalog-open-${portal.portalId.value}").performScrollTo().performClick()
+        rule.runOnIdle { assertEquals(1, toggled); assertEquals(1, opened) }
+    }
+
+    @Test
+    @Config(qualifiers = "eu-rES-w368dp-h1200dp")
+    fun combinedFieldKeepsTheWholeHintNextToPasteAtIntermediateScale() {
+        rule.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1.4f)) {
+                JuntaFirmaTheme {
+                    PortalCatalogScreen(
+                        state = PortalCatalogUiState(), onSearchTextChange = {}, onSelectRegion = {},
+                        onUseLocation = {}, onOpenLocationSettings = {}, onOpenAppSettings = {},
+                        onDismissLocationMessage = {}, onToggleFavorite = {}, onOpenPortal = {},
+                        onBackToCertificate = {}, onUserMessageShown = {}, onOpenPublicWeb = {},
+                    )
+                }
+            }
+        }
+        rule.onNodeWithTag("catalog-address-hint").assertDoesNotExist()
+        rule.onNodeWithTag("catalog-address-paste").assertIsDisplayed()
+        val hint = RuntimeEnvironment.getApplication().getString(R.string.catalog_search_or_address)
+        assertFullText(hint, 1)
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w320dp-h640dp")
+    fun collapsibleTerritoryKeepsItsFullNameAndSingleTapAtDoubleScale() {
+        val title = RuntimeEnvironment.getApplication().getString(R.string.region_navarre)
+        val section = PortalCatalogSection(PortalCatalogSectionKind.REGION, listOf(longPortal()), PortalRegionCode.NAVARRE)
+        var toggled = 0
+        rule.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 2f)) {
+                JuntaFirmaTheme {
+                    Column(Modifier.width(280.dp).verticalScroll(rememberScrollState())) {
+                        CatalogSectionHeader(section, title, expanded = false, onToggle = { toggled++ })
+                    }
+                }
+            }
+        }
+        assertFullText(title, 2)
+        rule.onNodeWithText(title).performClick()
+        rule.runOnIdle { assertEquals(1, toggled) }
+    }
 
     @Test
     fun wrappedChoicesAndFullTextAtDoubleScale() {
