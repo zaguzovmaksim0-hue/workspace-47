@@ -2,6 +2,7 @@ package dev.junta.firmamobile.browser.upload
 
 import android.app.Application
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -113,6 +114,22 @@ class SmartUploadPdfTest {
         }
     }
 
+    @Test fun aMissingOrTruncatedPageCannotBecomeABlankAttachment() {
+        val original = photo(1)
+        val first = original.inputStream().use { importUploadPhoto(it, temp.root) }
+        val output = temp.newFolder()
+        for (retained in listOf(0, 40)) {
+            val second = original.inputStream().use { importUploadPhoto(it, temp.root) }
+            second.jpeg.writeBytes(second.jpeg.readBytes().copyOf(retained))
+            val failure = assertThrows(UploadFailure::class.java) {
+                renderUploadPdf(listOf(first, second), UploadLimit.Small, output)
+            }
+            assertEquals(UploadProblem.Unreadable, failure.problem)
+            assertTrue(output.listFiles().orEmpty().isEmpty())
+            assertTrue(first.jpeg.length() > 0)
+        }
+    }
+
     @Test fun denseTwelvePageScanFailsAtomicallyAndCanBeRetriedAtAHigherBudget() {
         val seed = Random(75261)
         val pixels = IntArray(1120 * 1120) { seed.nextInt() or Color.BLACK }
@@ -133,6 +150,67 @@ class SmartUploadPdfTest {
         assertTrue(UploadLimit.Large.fits(recovered.length()))
         PDDocument.load(recovered).use { assertEquals(UPLOAD_PAGE_LIMIT, it.numberOfPages) }
         assertEquals(listOf(recovered), output.listFiles().orEmpty().toList())
+    }
+
+    @Test fun aPhoneSizedJpegIsSubsampledBeforeBuildingASmallBudgetPdf() {
+        val original = temp.newFile()
+        val bitmap = Bitmap.createBitmap(3000, 2400, Bitmap.Config.ARGB_8888)
+        val row = IntArray(bitmap.width)
+        val seed = Random(9519)
+        repeat(bitmap.height) { y ->
+            for (x in row.indices) row[x] = seed.nextInt() or Color.BLACK
+            bitmap.setPixels(row, 0, row.size, 0, y, row.size, 1)
+        }
+        original.outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.JPEG, 85, it)) }
+        bitmap.recycle()
+        val originalSize = original.length()
+        assertTrue("expected a phone-sized JPEG, got $originalSize", originalSize in 4_000_000L..8_000_000L)
+        val page = original.inputStream().use { importUploadPhoto(it, temp.root) }
+        assertEquals(1500, page.width)
+        assertEquals(1200, page.height)
+        val pdf = renderUploadPdf(listOf(page), UploadLimit.Small, temp.root)
+        assertTrue(UploadLimit.Small.fits(pdf.length()))
+        assertEquals(originalSize, original.length())
+        PDDocument.load(pdf).use { assertEquals(1, it.numberOfPages) }
+    }
+
+    @Test fun aSyntheticHeicIsAcceptedOnlyWhenThePlatformCanDecodeIt() {
+        // One 640x480 solid green HEVC frame in a HEIF container. No names, EXIF or real photos.
+        val bytes = java.util.Base64.getDecoder().decode(
+            "AAAAGGZ0eXBoZWljAAAAAG1pZjFoZWljAAABQG1ldGEAAAAAAAAAIWhkbHIAAAAAAAAAAHBpY3QAAAAAAAAAAAAAAAAAAAAADnBp" +
+            "dG0AAAAAAAEAAAAeaWxvYwAAAABEAAABAAEAAAABAAABYAAAAFwAAAAnaWluZgAAAAAAAQAAABlpbmZlAgAAAAABAABodmMxcGFn" +
+            "ZQAAAADAaXBycAAAAKJpcGNvAAAAdmh2Y0MBAWAAAACQAAAAAABa8AD8/fj4AAAPA6AAAQAYQAEMAf//AWAAAAMAkAAAAwAAAwBa" +
+            "lZQJoQABACpCAQEBYAAAAwCQAAADAAADAFqgBQIB4WWVlSkwvAWgIAAAAwAgAAADAyGiAAEABkQBwHPAiQAAABRpc3BlAAAAAAAA" +
+            "AoAAAAHgAAAAEHBpeGkAAAAAAwgICAAAABZpcG1hAAAAAAAAAAEAAQOBAgMAAABkbWRhdAAAAFgoAax2JCv/ggn4aZ8Zad/ymfE0" +
+            "AAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAADAAtY",
+        )
+        val decoder = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+        if (decoder == null) {
+            val failure = assertThrows(UploadFailure::class.java) {
+                importUploadPhoto(ByteArrayInputStream(bytes), temp.root)
+            }
+            assertEquals(UploadProblem.Unreadable, failure.problem)
+            assertTrue(temp.root.listFiles().orEmpty().isEmpty())
+        } else {
+            decoder.recycle()
+            val page = importUploadPhoto(ByteArrayInputStream(bytes), temp.root)
+            assertEquals(640, page.width)
+            assertEquals(480, page.height)
+            assertTrue(Color.green(page.preview.getPixel(20, 20)) > 100)
+            val pdf = renderUploadPdf(listOf(page), UploadLimit.Small, temp.root)
+            assertTrue(UploadLimit.Small.fits(pdf.length()))
+        }
+    }
+
+    @Test fun transparentPngEdgesBecomeWhitePaperNotBlackBoxes() {
+        val source = Bitmap.createBitmap(640, 480, Bitmap.Config.ARGB_8888)
+        val data = java.io.ByteArrayOutputStream()
+        Canvas(source).drawRect(180f, 100f, 460f, 380f, Paint().apply { color = Color.BLACK })
+        check(source.compress(Bitmap.CompressFormat.PNG, 100, data))
+        source.recycle()
+        val page = importUploadPhoto(ByteArrayInputStream(data.toByteArray()), temp.root)
+        assertTrue(Color.red(page.preview.getPixel(5, 5)) > 240)
+        assertTrue(Color.red(page.preview.getPixel(page.preview.width / 2, page.preview.height / 2)) < 10)
     }
 
     private fun photo(orientation: Int, width: Int = 720, height: Int = 480): File {

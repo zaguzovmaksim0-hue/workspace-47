@@ -20,7 +20,7 @@
     <string name="browser_upload_smart_large">An image is too large to process here. Choose a smaller copy.</string>
     <string name="browser_upload_smart_pages">The PDF can have up to %1$d pages. Choose fewer photos or attach an existing file.</string>
     <string name="browser_upload_smart_picker">Couldn’t open the photo picker. Try choosing a file.</string>
-    <string name="browser_upload_smart_size">The pages won’t fit without losing readability. None were removed. Choose a higher limit only if the form allows it, or use an existing file.</string>
+    <string name="browser_upload_smart_size">The pages won’t fit without losing readability. None were removed. Trim blank edges or try black and white. Raise the limit only if the form allows it.</string>
     <string name="browser_upload_smart_failed">Couldn’t prepare the document. Check available space and try again, or choose a file.</string>
     <string name="browser_upload_smart_timeout">Preparation took too long. Try again with photos stored on this device, or choose a file.</string>
     <string name="browser_upload_smart_quota">This page has reached its temporary PDF limit. You can still choose an existing file.</string>

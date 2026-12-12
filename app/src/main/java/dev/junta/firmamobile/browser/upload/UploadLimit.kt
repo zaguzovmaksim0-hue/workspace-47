@@ -91,6 +91,13 @@ private class PdfAttempt(
     }
 
     private fun appendPhoto(document: PDDocument, page: UploadPhoto, encoding: Encoding, used: Long): Long {
+        page.requireComplete()
+        // The normalized original already has no EXIF. Do not decode and recompress it unnecessarily.
+        if (encoding.edge == ORIGINAL_EDGE && page.edits == PhotoEdits()) {
+            val size = used + page.storedBytes
+            if (limit.fits(size)) document.addPhoto(page.jpeg, page.width, page.height)
+            return size
+        }
         val image = File.createTempFile("raster-", ".jpg", directory)
         return try {
             val (width, height) = encodePage(page, image, encoding)
@@ -107,9 +114,13 @@ private fun encodePage(photo: UploadPhoto, file: File, encoding: Encoding): Pair
     val source = photo.jpeg.inputStream().buffered().use { BitmapFactory.decodeStream(it) }
         ?: throw UploadFailure(UploadProblem.Unreadable)
     val scaled = try {
-        source.fitWithin(encoding.edge)
+        val area = photo.edits.bounds(source.width, source.height)
+        val short = minOf(area.width(), area.height())
+        val long = maxOf(area.width(), area.height())
+        val readableEdge = (MIN_SHORT_SIDE * long + short - 1) / short
+        photo.edits.render(source, maxOf(encoding.edge, readableEdge))
     } finally {
-        if (maxOf(source.width, source.height) > encoding.edge) source.recycle()
+        source.recycle()
     }
     return try {
         scaled.saveJpeg(file, encoding.quality)

@@ -26,7 +26,9 @@ internal class UploadEditor(
     var state by mutableStateOf(UploadState(problem = if (canCreate) null else UploadProblem.DocumentLimit))
     val camera = UploadCamera(this, files) { intent -> owner?.launch?.invoke(intent) == true }
     private var operation: UploadOperation<*>? = null
-    val ready get() = !state.busy && owner?.current?.invoke() == true
+    val review = UploadPageReview(this, files)
+    val live get() = !state.busy && owner?.current?.invoke() == true
+    val ready get() = live && review.current == null
 
     fun useFile() {
         if (ready) release()?.useFile?.invoke()
@@ -123,6 +125,7 @@ internal class UploadEditor(
         val request = owner ?: return null
         owner = null
         camera.close()
+        review.close()
         operation?.cancel()
         operation = null
         state = UploadState()

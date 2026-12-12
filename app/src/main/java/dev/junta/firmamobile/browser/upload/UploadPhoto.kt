@@ -16,14 +16,26 @@ internal const val UPLOAD_PAGE_LIMIT = 12
 private const val MAX_INPUT_BYTES = 32_000_000
 private const val MAX_SIDE = 20_000
 private const val MAX_DECODED_PIXELS = 5_000_000L
-private const val MIN_SHORT_SIDE = 320
-private const val MIN_LONG_SIDE = 480
+internal const val MIN_SHORT_SIDE = 320
+internal const val MIN_LONG_SIDE = 480
 private const val MAX_PAGE_SIDE = 2200
-private const val PREVIEW_SIDE = 192
+internal const val PREVIEW_SIDE = 192
 private const val PAGE_QUALITY = 94
 
 /** Only the metadata-free copy lives until the user approves this particular selection. */
-internal class UploadPhoto(val jpeg: File, val preview: Bitmap)
+internal class UploadPhoto(
+    val jpeg: File,
+    val preview: Bitmap,
+    val width: Int,
+    val height: Int,
+    val edits: PhotoEdits = PhotoEdits(),
+    val storedBytes: Long = jpeg.length(),
+) {
+    // A cache entry can be evicted while the page preview is still visible.
+    fun requireComplete() {
+        if (storedBytes <= 0 || jpeg.length() != storedBytes) throw UploadFailure(UploadProblem.Unreadable)
+    }
+}
 
 internal enum class UploadProblem {
     Unreadable, TooSmall, InputLimit, PageLimit, PickerUnavailable, SizeLimit, Processing, Timeout, DocumentLimit,
@@ -107,7 +119,7 @@ private fun savePhoto(bitmap: Bitmap, directory: File): UploadPhoto {
     return try {
         bitmap.saveJpeg(jpeg, PAGE_QUALITY)
         complete = true
-        UploadPhoto(jpeg, preview)
+        UploadPhoto(jpeg, preview, bitmap.width, bitmap.height)
     } finally {
         if (!complete) jpeg.delete()
     }

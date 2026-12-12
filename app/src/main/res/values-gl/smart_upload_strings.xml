@@ -20,7 +20,7 @@
     <string name="browser_upload_smart_large">Unha imaxe é grande de máis para procesala aquí. Escolle unha copia máis pequena.</string>
     <string name="browser_upload_smart_pages">O PDF admite ata %1$d páxinas. Escolle menos fotos ou anexa un ficheiro preparado.</string>
     <string name="browser_upload_smart_picker">Non se puido abrir o selector de fotos. Proba a escoller un ficheiro.</string>
-    <string name="browser_upload_smart_size">Non caben todas as páxinas sen perder lexibilidade. Non se quitou ningunha. Escolle un límite maior só se o permite o formulario ou usa un ficheiro preparado.</string>
+    <string name="browser_upload_smart_size">Non caben todas as páxinas sen perder lexibilidade. Non se quitou ningunha. Recorta as marxes baleiras ou proba o branco e negro. Sobe o límite só se o permite o formulario.</string>
     <string name="browser_upload_smart_failed">Non se puido preparar o documento. Comproba o espazo dispoñible e téntao de novo ou escolle un ficheiro.</string>
     <string name="browser_upload_smart_timeout">A preparación tardou demasiado. Téntao de novo con fotos gardadas no dispositivo ou escolle un ficheiro.</string>
     <string name="browser_upload_smart_quota">Xa se acadou o límite de PDF temporais desta páxina. Podes escoller un ficheiro existente.</string>

@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="browser_upload_smart_edit">Berrikusi eta editatu %1$d. orria</string>
+    <string name="browser_upload_smart_position">Kokapena PDFan: %1$d / %2$d</string>
+    <string name="browser_upload_smart_earlier">Mugitu aurrera</string>
+    <string name="browser_upload_smart_later">Mugitu atzera</string>
+    <string name="browser_upload_smart_rotate">Biratu 90° eskuinera</string>
+    <string name="browser_upload_smart_contrast">Kontraste handiko zuri-beltza</string>
+    <string name="browser_upload_smart_trim">Moztu hutsik dauden ertzak soilik. Egiaztatu datu eta kode guztiak ondo irakurtzen direla.</string>
+    <string name="browser_upload_smart_left">Ezkerra</string>
+    <string name="browser_upload_smart_top">Goia</string>
+    <string name="browser_upload_smart_right">Eskuina</string>
+    <string name="browser_upload_smart_bottom">Behea</string>
+    <string name="browser_upload_smart_edge">Mozketa · %1$s: %2$d%%</string>
+    <string name="browser_upload_smart_overcrop">Orria txikiegia geratuko litzateke. Moztu gutxiago edo atera argazkia hurbilagotik.</string>
+    <string name="browser_upload_smart_reset">Berrezarri orria</string>
+    <string name="browser_upload_smart_apply">Aplikatu aldaketak</string>
+    <string name="browser_upload_smart_discard">Itzuli orria aldatu gabe</string>
+</resources>

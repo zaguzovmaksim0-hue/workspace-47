@@ -20,7 +20,7 @@
     <string name="browser_upload_smart_large">Irudi bat handiegia da hemen prozesatzeko. Aukeratu kopia txikiago bat.</string>
     <string name="browser_upload_smart_pages">PDFak %1$d orri izan ditzake gehienez. Aukeratu argazki gutxiago edo erantsi prestatutako fitxategi bat.</string>
     <string name="browser_upload_smart_picker">Ezin izan da argazki-hautatzailea ireki. Saiatu fitxategi bat aukeratzen.</string>
-    <string name="browser_upload_smart_size">Orri guztiak ez dira sartzen irakurgarritasuna galdu gabe. Ez da orririk kendu. Aukeratu muga handiagoa inprimakiak baimentzen badu soilik, edo erabili prestatutako fitxategi bat.</string>
+    <string name="browser_upload_smart_size">Orri guztiak ez dira sartzen irakurgarritasuna galdu gabe. Ez da orririk kendu. Moztu ertz hutsak edo probatu zuri-beltza. Handitu muga inprimakiak baimentzen badu soilik.</string>
     <string name="browser_upload_smart_failed">Ezin izan da dokumentua prestatu. Egiaztatu toki librea eta saiatu berriro, edo aukeratu fitxategi bat.</string>
     <string name="browser_upload_smart_timeout">Prestaketak denbora gehiegi behar izan du. Saiatu berriro gailuan gordetako argazkiekin, edo aukeratu fitxategi bat.</string>
     <string name="browser_upload_smart_quota">Orri honek aldi baterako PDFen muga gainditu du. Lehendik dagoen fitxategi bat aukera dezakezu.</string>
