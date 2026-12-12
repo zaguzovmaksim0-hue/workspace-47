@@ -33,6 +33,17 @@ Local focused results are supporting evidence only. They do not replace the requ
 
 Do not invoke `$HOME/bin/w47-cloud`, `tools/w47-cloud`, or `codex cloud` unless the operator explicitly requests Codex Cloud for a specific task.
 
+## Compose plugin marker
+
+Only the metadata-only [Kotlin Compose 2.4.21 marker POM](https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/plugin/compose/org.jetbrains.kotlin.plugin.compose.gradle.plugin/2.4.21/org.jetbrains.kotlin.plugin.compose.gradle.plugin-2.4.21.pom)
+is mirrored under `gradle/plugin-markers/` (Kotlin Team, JetBrains, Apache-2.0). Gradle verifies the same upstream bytes
+against `gradle/verification-metadata.xml`. The local plugin repository accepts this single version and coordinate;
+the compiler itself and runtime dependencies still use the normal verified repositories.
+
+On a compiler upgrade, review the new upstream POM and SHA-256, replace the old marker, and update the
+`includeVersion` filter, catalog, verification metadata and link together. Do not add binaries to this directory.
+The CI policy test checks the path, checksum, marker coordinates and sole implementation dependency.
+
 ## Required automated checks
 
 The current CI/security workflows provide the broad candidate gate:

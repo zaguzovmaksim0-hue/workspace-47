@@ -546,6 +546,40 @@ class CiPolicyTest(unittest.TestCase):
         self.assertIsNotNone(pom, "Missing SHA-256 for the selected Compose compiler marker")
         self.assertRegex(pom.attrib["value"], r"^[0-9a-f]{64}$")
 
+    def test_local_compose_marker_is_byte_identical_and_cannot_supply_the_compiler(self) -> None:
+        catalog = tomllib.loads(self.read(ROOT / "gradle/libs.versions.toml"))
+        plugin = catalog["plugins"]["compose-compiler"]
+        group = plugin["id"]
+        marker = f"{group}.gradle.plugin"
+        version = catalog["versions"][plugin["version"]["ref"]]
+        source = self.read(ROOT / "settings.gradle.kts").split("dependencyResolutionManagement")[0]
+        local = source.split("google {")[0]
+        self.assertIn('settingsDir.resolve("gradle/plugin-markers")', local)
+        self.assertIn(f'includeVersion("{group}", "{marker}", "{version}")', local)
+        self.assertIn("metadataSources { mavenPom() }", local)
+        self.assertIn("gradle/plugin-markers/**/*.pom text eol=lf", self.read(ROOT / ".gitattributes"))
+
+        folder = ROOT / "gradle/plugin-markers"
+        path = folder / group.replace(".", "/") / marker / version / f"{marker}-{version}.pom"
+        self.assertEqual([path], [item for item in folder.rglob("*") if item.is_file()])
+        self.assertFalse(path.is_symlink())
+        metadata = ET.parse(VERIFICATION_METADATA)
+        pinned = metadata.find(
+            f".//{{*}}component[@group='{group}'][@name='{marker}'][@version='{version}']/"
+            f"{{*}}artifact[@name='{path.name}']/{{*}}sha256"
+        )
+        self.assertIsNotNone(pinned)
+        self.assertEqual(pinned.attrib["value"], hashlib.sha256(path.read_bytes()).hexdigest())
+        root = ET.parse(path)
+        self.assertEqual("pom", root.findtext("{*}packaging"))
+        fields = ["groupId", "artifactId", "version"]
+        self.assertEqual([group, marker, version], [root.findtext(f"{{*}}{field}") for field in fields])
+        self.assertEqual(
+            [["org.jetbrains.kotlin", "compose-compiler-gradle-plugin", version]],
+            [[node.findtext(f"{{*}}{field}") for field in fields]
+             for node in root.findall("{*}dependencies/{*}dependency")],
+        )
+
     def test_gradle_wrapper_distribution_is_checksum_pinned(self) -> None:
         source = self.read(GRADLE_WRAPPER_PROPERTIES)
         self.assertRegex(source, r"(?m)^distributionUrl=https\\://services\.gradle\.org/distributions/gradle-9\.8\.2-bin\.zip$")
