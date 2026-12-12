@@ -155,6 +155,64 @@ class GradleWithRetryTest(unittest.TestCase):
                 self.assertIn("BUILD SUCCESSFUL", result.stdout)
                 self.assertIn("retrying", result.stderr)
 
+    # Gradle 9.8.2 reports a single underlying Maven response, then a summary
+    # for all other dependencies that could not use that same repository.
+    rate_limited_classpath = """* What went wrong:
+A problem occurred configuring root project 'JuntaFirmaMobile'.
+> Could not resolve all artifacts for configuration 'classpath'.
+   > Could not resolve org.jetbrains.kotlin:kotlin-stdlib:2.4.10.
+     Required by:
+         buildscript of root project 'JuntaFirmaMobile'
+      > Repository MavenRepo is disabled due to earlier error below:
+         > Could not resolve org.jetbrains.kotlin:compose-compiler-gradle-plugin:2.4.21.
+            > Could not get resource 'https://repo.maven.apache.org/maven2/org/example/plugin/1/plugin-1.pom'.
+               > Could not GET 'https://repo.maven.apache.org/maven2/org/example/plugin/1/plugin-1.pom'.
+                  > Received status code 429 from server: Too Many Requests
+> There are 52 more failures with identical causes.
+
+* Try:"""
+
+    def test_rate_limited_gradle_buildscript_uses_existing_backoff_and_cap(self):
+        message = self.rate_limited_classpath
+        failure = f"cat >&2 <<'LOG'\n{message}\nLOG\nexit 23\n"
+        result, attempts = self.run_wrapper(
+            f"if (( count == 1 )); then\n{failure}fi\necho CLEAN_GRAPH_OUTPUT"
+        )
+        self.assertEqual((0, 2), (result.returncode, attempts), result.stderr)
+        self.assertEqual("CLEAN_GRAPH_OUTPUT\n", result.stdout)
+        self.assertIn("429", result.stderr)
+        result, attempts = self.run_wrapper(failure)
+        self.assertEqual((23, 3), (result.returncode, attempts))
+        self.assertEqual(2, result.stderr.count("retrying"))
+
+    def test_maven_summary_requires_the_transient_leaf_and_no_independent_failure(self):
+        msg = self.rate_limited_classpath
+        final = "> There are 52 more failures with identical causes."
+        refusal = "> Received status code 429 from server: Too Many Requests"
+        for malformed in (
+            msg.replace(refusal, "> Invalid POM"),
+            msg.replace("429", "403"),
+            msg.replace("429", "503"),
+            msg.replace("MavenRepo", "OtherRepo"),
+            msg.replace("repo.maven.apache.org", "example.invalid"),
+            msg.replace("buildscript of root", "unknown root"),
+            msg.replace("classpath", "runtimeClasspath"),
+            msg.replace(final, final + " Unrelated error"),
+            msg.replace(final, final + "\n> Invalid plugin descriptor"),
+            msg.replace(final, "> Unknown sibling cause\n" + final),
+            msg.replace(final, "  " + final),
+            msg.replace(final, final + "\n" + final),
+            msg.replace(final, final.replace("52", "0")),
+            msg + "\n* What went wrong:\nExecution failed for task ':app:testQa'.\n> There were failing tests.",
+            msg + "\nDependency verification failed",
+            msg + "\nCompilation error",
+            msg + "\n> Received status code 404 from server",
+        ):
+            with self.subTest(malformed=malformed):
+                result, attempts = self.run_wrapper(f"cat >&2 <<'LOG'\n{malformed}\nLOG\nexit 23")
+                self.assertEqual((23, 1), (result.returncode, attempts))
+                self.assertNotIn("retrying", result.stderr)
+
     def test_does_not_retry_permanent_or_mixed_failures(self):
         cases = {
             "compile_error": (
