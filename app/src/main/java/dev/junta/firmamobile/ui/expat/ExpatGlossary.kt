@@ -13,6 +13,12 @@ internal enum class PortalLabel(val key: String) {
     BROWSE("browse"), NO_MATCHES("noMatches"), SCAN("scan"), PRIVACY("privacy"), PAGE_TITLE("pageTitle"),
     SCAN_BUSY("scanBusy"), NO_VISIBLE_MATCHES("noVisibleMatches"), SCAN_UNAVAILABLE("scanUnavailable"),
     CLOSE("close"), SENSITIVE("sensitive"),
+    HELP("help"), WHICH_PROBLEM("whichProblem"), ANOTHER_PROBLEM("anotherProblem"), ACCESS("access"),
+    ACCESS_CHECK("accessCheck"), ACCESS_DATA("accessData"), POPUP("popup"), POPUP_CHECK("popupCheck"),
+    POPUP_SAFE("popupSafe"), MOBILE("mobile"), MOBILE_CHECK("mobileCheck"), MOBILE_SAFE("mobileSafe"),
+    SIGNED("signed"), SIGNED_CHECK("signedCheck"), SIGNED_JOURNAL("signedJournal"),
+    CERTIFICATE("certificate"), CERTIFICATE_CHECK("certificateCheck"), CERTIFICATE_SAFE("certificateSafe"),
+    SECURITY_STOP("securityStop"), SECURITY_VERIFY("securityVerify"), PICKER_UNAVAILABLE("pickerUnavailable"),
 }
 
 /** A single trusted APK asset, never a network response or page content. No URL is retained. */

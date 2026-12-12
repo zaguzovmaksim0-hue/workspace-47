@@ -4,6 +4,7 @@ import android.content.ComponentName
 import android.content.Intent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.platform.LocalDensity
@@ -128,8 +129,9 @@ class ExpatGlossaryDialogTest {
                 activity.setContent {
                     JuntaFirmaTheme {
                         PortalToolsHost(
-                            primary.value, epoch.value, 0, source = { sourceRequests++; null },
-                        ) { PortalToolsMenu { dismissals++ } }
+                            PortalToolsWindow(primary.value, epoch.value, 0),
+                            source = { sourceRequests++; null },
+                        ) { Column { PortalToolsMenu { dismissals++ } } }
                     }
                 }
             }

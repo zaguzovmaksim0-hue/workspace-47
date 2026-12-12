@@ -7,6 +7,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -23,40 +24,59 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import dev.junta.firmamobile.R
 import dev.junta.firmamobile.ui.theme.JuntaInk
+import dev.junta.firmamobile.ui.troubleshooter.PortalAdvice
+import dev.junta.firmamobile.ui.troubleshooter.PortalGuideDialog
+import dev.junta.firmamobile.ui.troubleshooter.PortalGuideState
 import kotlinx.coroutines.launch
 
 private class PortalToolState {
     var result by mutableStateOf<PortalReadResult?>(null)
     var reading by mutableStateOf(false)
     var language by mutableStateOf(GlossaryLanguage.EN)
+    val guide = PortalGuideState()
+    val canOpen: Boolean get() = !reading && result == null && guide.step == null
 }
 
-private class PortalMenu(val copy: PortalCopy, val state: PortalToolState, val open: () -> Unit)
+private class PortalMenu(
+    val copy: PortalCopy,
+    val state: PortalToolState,
+    val advice: () -> PortalAdvice,
+    val current: () -> Boolean,
+) {
+    fun openGlossary() {
+        if (current() && state.canOpen) {
+            state.language = GlossaryLanguage.forDevice(copy.language)
+            state.result = PortalReadResult.Manual
+        }
+    }
+
+    fun openHelp(suggest: Boolean = false) {
+        if (!current() || !state.canOpen) return
+        if (suggest) advice().signal.suggestion?.let(state.guide::show) else state.guide.show()
+    }
+}
 
 private val LocalPortalMenu = staticCompositionLocalOf<PortalMenu?> { null }
 
 /** Scoped to one primary browser generation. Nothing is saved across recreation or navigation. */
 @Composable
 internal fun PortalToolsHost(
-    primary: Boolean,
-    epoch: Long,
-    generation: Int,
+    window: PortalToolsWindow,
     source: () -> PortalReadSource?,
+    advice: PortalAdvice = PortalAdvice(),
     content: @Composable () -> Unit,
 ) {
-    val copy = if (primary) rememberPortalCopy() else null
+    val copy = if (window.primary) rememberPortalCopy() else null
     val scope = rememberCoroutineScope()
-    val state = remember(copy, epoch, generation) { PortalToolState() }
+    val state = remember(copy, window) { PortalToolState() }
     val latest by rememberUpdatedState(state)
     val available by rememberUpdatedState(source)
+    val hint by rememberUpdatedState(advice)
     val menu = remember(state) {
         copy?.let {
-            PortalMenu(copy, state) {
-                if (latest === state && !state.reading) {
-                    state.language = GlossaryLanguage.forDevice(copy.language)
-                    state.result = PortalReadResult.Manual
-                }
-            }
+            PortalMenu(copy, state, advice = {
+                if (latest === state && !state.reading) hint else PortalAdvice()
+            }, current = { latest === state })
         }
     }
     CompositionLocalProvider(LocalPortalMenu provides menu, content = content)
@@ -91,19 +111,53 @@ internal fun PortalToolsHost(
 internal fun PortalToolsMenu(onDismiss: () -> Unit) {
     val menu = LocalPortalMenu.current ?: return
     val title = if (menu.state.reading) PortalLabel.SCAN_BUSY else PortalLabel.TITLE
+    PortalMenuAction(
+        menu.copy[title], R.drawable.ic_ui_globe, "expat-menu", menu.state.canOpen,
+    ) {
+        onDismiss()
+        menu.openGlossary()
+    }
+    PortalMenuAction(
+        menu.copy[PortalLabel.HELP], R.drawable.ic_ui_info, "portal-help-menu", menu.state.canOpen,
+    ) {
+        onDismiss()
+        menu.openHelp()
+    }
+}
+
+@Composable
+internal fun PortalHelpShortcut() {
+    val menu = LocalPortalMenu.current ?: return
+    if (menu.advice().signal.suggestion == null) return
+    TextButton(
+        onClick = { menu.openHelp(suggest = true) },
+        enabled = menu.state.canOpen,
+        modifier = Modifier.heightIn(min = 48.dp).testTag("portal-help-shortcut"),
+    ) {
+        Text(menu.copy[PortalLabel.HELP], softWrap = true)
+    }
+}
+
+@Composable
+internal fun PortalHelpSurface(onChangeCertificate: () -> Unit) {
+    val menu = LocalPortalMenu.current ?: return
+    PortalGuideDialog(menu.copy, menu.state.guide, menu.advice, onChangeCertificate)
+}
+
+@Composable
+private fun PortalMenuAction(title: String, icon: Int, tag: String, enabled: Boolean, onClick: () -> Unit) {
     DropdownMenuItem(
         text = {
             Text(
-                AnnotatedString(menu.copy[title]), modifier = Modifier.fillMaxWidth(),
+                AnnotatedString(title), modifier = Modifier.fillMaxWidth(),
                 color = JuntaInk, style = MaterialTheme.typography.bodyMedium,
             )
         },
         leadingIcon = {
-            Icon(painterResource(R.drawable.ic_ui_globe), contentDescription = null,
-                tint = JuntaInk, modifier = Modifier.size(20.dp))
+            Icon(painterResource(icon), contentDescription = null, tint = JuntaInk, modifier = Modifier.size(20.dp))
         },
-        modifier = Modifier.heightIn(min = 48.dp).testTag("expat-menu"),
-        enabled = !menu.state.reading,
-        onClick = { onDismiss(); menu.open() },
+        modifier = Modifier.heightIn(min = 48.dp).testTag(tag),
+        enabled = enabled,
+        onClick = onClick,
     )
 }

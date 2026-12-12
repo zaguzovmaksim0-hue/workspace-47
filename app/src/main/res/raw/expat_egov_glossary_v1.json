@@ -150,6 +150,153 @@
       "ca": "Escriu només termes, sense dades personals.",
       "eu": "Idatzi terminoak bakarrik, datu pertsonalik gabe.",
       "gl": "Escribe só termos, sen datos persoais."
+    },
+    "help": {
+      "es": "Ayuda con el portal",
+      "en": "Portal help",
+      "ca": "Ajuda amb el portal",
+      "eu": "Atariaren laguntza",
+      "gl": "Axuda co portal"
+    },
+    "whichProblem": {
+      "es": "¿Qué ha pasado?",
+      "en": "What happened?",
+      "ca": "Què ha passat?",
+      "eu": "Zer gertatu da?",
+      "gl": "Que pasou?"
+    },
+    "anotherProblem": {
+      "es": "Otro problema",
+      "en": "Another issue",
+      "ca": "Un altre problema",
+      "eu": "Beste arazo bat",
+      "gl": "Outro problema"
+    },
+    "access": {
+      "es": "Acceso denegado (401 o 403)",
+      "en": "Access denied (401 or 403)",
+      "ca": "Accés denegat (401 o 403)",
+      "eu": "Sarbidea ukatuta (401 edo 403)",
+      "gl": "Acceso denegado (401 ou 403)"
+    },
+    "accessCheck": {
+      "es": "Comprueba que estás en el trámite correcto y con la identidad solicitada. Un 403 no significa que tu certificado haya caducado.",
+      "en": "Check the service and the identity it requires. A 403 does not mean your certificate has expired.",
+      "ca": "Comprova el tràmit i la identitat que demana. Un 403 no vol dir que el certificat hagi caducat.",
+      "eu": "Egiaztatu izapidea eta eskatutako identitatea. 403 erroreak ez du esan nahi ziurtagiria iraungi denik.",
+      "gl": "Comproba o trámite e a identidade solicitada. Un 403 non significa que o certificado caducase."
+    },
+    "accessData": {
+      "es": "Si el problema afecta a un solo sitio, no borres todas las sesiones. Borrar datos puede cerrar tu sesión. Consulta al organismo si te falta acceso.",
+      "en": "If only one site is affected, don’t clear all sessions. Clearing data may sign you out. Ask the office if you lack access.",
+      "ca": "Si només falla un lloc, no esborris totes les sessions. Esborrar dades pot tancar la sessió. Consulta l’organisme si et falta accés.",
+      "eu": "Gune bakar batek huts egiten badu, ez ezabatu saio guztiak. Datuak ezabatzeak saioa itxi dezake. Sarbiderik ez baduzu, galdetu erakundeari.",
+      "gl": "Se só falla un sitio, non borres todas as sesións. Borrar datos pode pechar a sesión. Consulta co organismo se non tes acceso."
+    },
+    "popup": {
+      "es": "Ventana emergente bloqueada",
+      "en": "Pop-up blocked",
+      "ca": "Finestra emergent bloquejada",
+      "eu": "Leiho gainerakorra blokeatuta",
+      "gl": "Xanela emerxente bloqueada"
+    },
+    "popupCheck": {
+      "es": "Si esperabas la ventana, revisa el sitio en el aviso original. Solo ese aviso puede pedirte que permitas abrirla.",
+      "en": "If you expected the pop-up, check the site in the original prompt. Only use that prompt to allow it.",
+      "ca": "Si esperaves la finestra, revisa el lloc a l’avís original. Fes servir només aquest avís per permetre obrir-la.",
+      "eu": "Leihoa espero bazenuen, egiaztatu gunea jatorrizko abisuan. Erabili abisu hori bakarrik leihoa irekitzeko baimena emateko.",
+      "gl": "Se esperabas a xanela, revisa o sitio no aviso orixinal. Usa só ese aviso para permitir que se abra."
+    },
+    "popupSafe": {
+      "es": "Si no hay aviso, no des permisos generales ni repitas un pago o un envío. Comprueba primero si ya tienes justificante.",
+      "en": "If there is no prompt, don’t grant general permissions or repeat a payment or filing. First check for a receipt.",
+      "ca": "Si no hi ha cap avís, no donis permisos generals ni repeteixis un pagament o enviament. Comprova abans si tens justificant.",
+      "eu": "Abisurik ez badago, ez eman baimen orokorrik eta ez errepikatu ordainketarik edo bidalketarik. Egiaztatu lehenik ordainagiririk edo frogagiririk baduzun.",
+      "gl": "Se non hai aviso, non deas permisos xerais nin repitas un pagamento ou un envío. Comproba antes se tes xustificante."
+    },
+    "mobile": {
+      "es": "La página no cabe en el móvil",
+      "en": "Page doesn’t fit on my phone",
+      "ca": "La pàgina no cap al mòbil",
+      "eu": "Orria ez da mugikorreko pantailan sartzen",
+      "gl": "A páxina non cabe no móbil"
+    },
+    "mobileCheck": {
+      "es": "Prueba a girar el móvil o ajustar el zoom. Guarda el borrador si el portal lo permite.",
+      "en": "Try rotating the phone or adjusting zoom. Save a draft if the portal allows it.",
+      "ca": "Prova de girar el mòbil o ajustar el zoom. Desa l’esborrany si el portal ho permet.",
+      "eu": "Saiatu mugikorra biratzen edo zooma doitzen. Gorde zirriborroa atariak aukera ematen badu.",
+      "gl": "Proba a xirar o móbil ou axustar o zoom. Garda o borrador se o portal o permite."
+    },
+    "mobileSafe": {
+      "es": "La vista de escritorio del menú vuelve a cargar la página. Úsala al inicio, antes de rellenar datos. No la cambies durante una firma, un pago o un envío.",
+      "en": "The desktop option in the menu reloads the page. Use it at the start, before entering data. Never switch during signing, payment or submission.",
+      "ca": "La vista d’escriptori del menú recarrega la pàgina. Fes-la servir a l’inici, abans d’introduir dades. No canviïs de vista durant una signatura, un pagament o un enviament.",
+      "eu": "Menuko mahaigaineko ikuspegiak orria berriz kargatzen du. Erabili hasieran, datuak sartu aurretik. Ez aldatu sinatzen, ordaintzen edo bidaltzen ari zaren bitartean.",
+      "gl": "A vista de escritorio do menú volve cargar a páxina. Úsaa ao comezo, antes de introducir datos. Non cambies a vista durante unha sinatura, un pagamento ou un envío."
+    },
+    "signed": {
+      "es": "La página no avanza tras firmar",
+      "en": "Page stuck after signing",
+      "ca": "La pàgina no avança després de signar",
+      "eu": "Sinatu ondoren orria ez da aurrera joaten",
+      "gl": "A páxina non avanza tras asinar"
+    },
+    "signedCheck": {
+      "es": "No vuelvas a firmar ni a enviar. Busca el justificante de registro y consulta el expediente en el portal con su referencia.",
+      "en": "Don’t sign or submit again. Look for the registration receipt and check the case on the portal using its reference.",
+      "ca": "No tornis a signar ni a enviar. Cerca el justificant de registre i consulta l’expedient al portal amb la referència.",
+      "eu": "Ez sinatu eta ez bidali berriro. Bilatu erregistroko frogagiria eta begiratu espedientea atarian erreferentzia erabiliz.",
+      "gl": "Non volvas asinar nin enviar. Busca o xustificante de rexistro e consulta o expediente no portal coa súa referencia."
+    },
+    "signedJournal": {
+      "es": "Si hiciste una comprobación, puedes consultar el diario de la sesión en Inicio. No acredita la presentación. Si hay dudas, consulta al organismo antes de repetir nada.",
+      "en": "If you ran a verification, see the session journal on Home. It is not proof of filing. If uncertain, check with the office before repeating anything.",
+      "ca": "Si has fet una comprovació, consulta el diari de la sessió a Inici. No acredita la presentació. Si tens dubtes, consulta l’organisme abans de repetir res.",
+      "eu": "Egiaztapen bat egin baduzu, begiratu saioko egunkaria Hasieran. Ez du aurkezpena frogatzen. Zalantzarik baduzu, galdetu erakundeari ezer errepikatu aurretik.",
+      "gl": "Se fixeches unha comprobación, consulta o diario da sesión en Inicio. Non acredita a presentación. Se tes dúbidas, consulta co organismo antes de repetir nada."
+    },
+    "certificate": {
+      "es": "Problema con el certificado",
+      "en": "Certificate problem",
+      "ca": "Problema amb el certificat",
+      "eu": "Arazoa ziurtagiriarekin",
+      "gl": "Problema co certificado"
+    },
+    "certificateCheck": {
+      "es": "Si es tu certificado personal, comprueba su vigencia y que sea el que pide el trámite. Si el aviso es de seguridad del sitio, no continúes.",
+      "en": "For a personal certificate, check that it is current and accepted for this service. If the warning concerns the site’s security, stop.",
+      "ca": "Si és el teu certificat personal, comprova que sigui vigent i admès per al tràmit. Si l’avís és de seguretat del lloc, no continuïs.",
+      "eu": "Zure ziurtagiri pertsonala bada, begiratu indarrean dagoen eta izapiderako balio duen. Abisua gunearen segurtasunari buruzkoa bada, ez jarraitu.",
+      "gl": "Se é o teu certificado persoal, comproba a súa vixencia e que sexa o que pide o trámite. Se o aviso é de seguridade do sitio, non continúes."
+    },
+    "certificateSafe": {
+      "es": "Espera a que termine cualquier operación antes de elegir otro certificado. Cambiarlo no vuelve a enviar la solicitud.",
+      "en": "Wait for current operations to finish before choosing another certificate. Changing it does not resubmit the application.",
+      "ca": "Espera que acabi qualsevol operació abans de triar un altre certificat. Canviar-lo no torna a enviar la sol·licitud.",
+      "eu": "Itxaron eragiketak amaitu arte beste ziurtagiri bat aukeratu aurretik. Ziurtagiria aldatzeak ez du eskaera berriro bidaltzen.",
+      "gl": "Agarda a que remate calquera operación antes de escoller outro certificado. Cambialo non volve enviar a solicitude."
+    },
+    "securityStop": {
+      "es": "No continúes ni introduzcas datos. El aviso afecta a la conexión segura del sitio, no indica que debas cambiar tu certificado personal.",
+      "en": "Stop and don’t enter any data. This is about the site’s secure connection. It does not mean you need to change your own certificate.",
+      "ca": "No continuïs ni introdueixis dades. L’avís afecta la connexió segura del lloc i no vol dir que hagis de canviar el certificat personal.",
+      "eu": "Ez jarraitu eta ez sartu daturik. Abisuak gunearen konexio seguruari eragiten dio. Ez du esan nahi zure ziurtagiri pertsonala aldatu behar duzunik.",
+      "gl": "Non continúes nin introduzas datos. O aviso afecta a conexión segura do sitio e non indica que debas cambiar o teu certificado persoal."
+    },
+    "securityVerify": {
+      "es": "Comprueba la dirección oficial por separado. Si el aviso persiste, consulta al organismo. No ignores el aviso.",
+      "en": "Check the official address independently. If the warning persists, contact the office. Don’t ignore the warning.",
+      "ca": "Comprova l’adreça oficial per una altra via. Si l’avís persisteix, consulta l’organisme. No ignoris l’avís.",
+      "eu": "Egiaztatu helbide ofiziala beste bide batetik. Abisuak jarraitzen badu, galdetu erakundeari. Ez egin ezikusiarena abisuari.",
+      "gl": "Comproba o enderezo oficial por outra vía. Se o aviso persiste, consulta co organismo. Non ignores o aviso."
+    },
+    "pickerUnavailable": {
+      "es": "Ahora no se puede cambiar el certificado de forma segura. No se ha cambiado nada.",
+      "en": "It isn’t safe to change certificates right now. Nothing was changed.",
+      "ca": "Ara no es pot canviar el certificat amb seguretat. No s’ha canviat res.",
+      "eu": "Orain ezin da ziurtagiria segurtasunez aldatu. Ez da ezer aldatu.",
+      "gl": "Agora non se pode cambiar o certificado de forma segura. Non se cambiou nada."
     }
   },
   "terms": [
