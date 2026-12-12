@@ -414,7 +414,9 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
         with:
-          cache-read-only: ${{ github.event_name == 'pull_request' }}
+          # Feature-branch shards build the same APKs. Only shard 0 publishes to that
+          # temporary cache namespace. All 12 still restore and verify independently.
+          cache-read-only: ${{ github.event_name == 'pull_request' || (github.ref != 'refs/heads/main' && matrix.shard != 0) }}
       - name: Install Android API 36 toolchain
         shell: bash
         run: |
@@ -448,6 +450,8 @@ jobs:
           emulator-boot-timeout: 600
           pre-emulator-launch-script: python3 scripts/ci/capture-android-emulator.py install
           script: bash scripts/run-android-instrumentation-ci.sh
+      - name: Require executed QA tests and summarize shard timings
+        run: python3 scripts/ci/verify-android-instrumentation.py >> "$GITHUB_STEP_SUMMARY"
       - name: Finalize QEMU wait status
         if: always()
         shell: bash
@@ -489,7 +493,7 @@ jobs:
         with:
           name: android-emulator-state-${{ env.VERIFY_REF }}-${{ matrix.shard }}
           path: |
-            app/build/outputs/instrumentation-device-state/
+            app/build/outputs/instrumentation-device-state/${{ job.status == 'success' && '*.txt' || '*' }}
             app/build/outputs/androidTest-results/connected/qa/TEST-*.xml
           if-no-files-found: warn
           retention-days: 1

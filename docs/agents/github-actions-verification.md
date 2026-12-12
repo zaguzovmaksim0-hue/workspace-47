@@ -57,6 +57,8 @@ The current CI/security workflows provide the broad candidate gate:
 - **Android emulator instrumentation (nightly or explicit manual opt-in)**
   - API 36 x86_64 emulator on a standard GitHub-hosted Ubuntu runner
   - `connectedQaAndroidTest` runs the full synthetic selection across twelve AndroidJUnitRunner shards on separate API 36 devices. The aggregate check requires every shard to pass.
+  - Manual feature-branch runs keep all twelve builds and tests independent. Only shard 0 can write the branch-local Gradle cache; the other shards can restore compatible entries from this job or the default branch. The default branch continues to refresh every matrix entry.
+  - A successful shard must also produce a consistent QA XML report with at least one executed test. The step summary shows executed/skipped counts and timings summed from individual cases, not wall-clock runtime. XML and text diagnostics are kept for every shard; non-successful shards also retain the emulator screenshots.
   - Runs nightly at 02:23 UTC on the default branch, or when manually dispatched with `run_instrumentation: true`; skipped on ordinary PRs and pushes. This is not part of the default no-E2E gate. Scheduled and manual runs use separate concurrency groups from push verification so they cannot cancel its exact-SHA evidence. GitHub schedules can be delayed and run only after this configuration reaches the default branch.
   - synthetic/local instrumentation only; no real user certificate or administrative submission
 - **Kotlin static analysis (detekt)**
