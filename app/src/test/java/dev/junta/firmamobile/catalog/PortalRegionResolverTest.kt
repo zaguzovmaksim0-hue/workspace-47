@@ -64,6 +64,9 @@ class PortalRegionResolverTest {
             PortalRegionCode.MELILLA to listOf("Melilla"),
         )
 
+        // The manual picker uses the same 50 provinces and two cities, but never selects for the user.
+        assertEquals(52, provinces.values.sumOf { it.size })
+        val random = kotlin.random.Random(470520)
         provinces.forEach { (expected, names) ->
             names.forEach { province ->
                 assertEquals(
@@ -73,7 +76,30 @@ class PortalRegionResolverTest {
                         RegionAddress("ES", null, "Provincia de $province", null),
                     ),
                 )
+                repeat(4) {
+                    val typed = when (random.nextInt(3)) {
+                        0 -> province
+                        1 -> java.text.Normalizer.normalize(province.uppercase(), java.text.Normalizer.Form.NFD)
+                        else -> normalizeRegionPickerQuery(province)
+                    }
+                    val current = PortalRegionCode.entries.random(random)
+                    val results = filterRegionPickerRegions(current, typed, emptyMap(), emptyMap())
+                    assertEquals(typed, listOf(expected), results)
+                }
             }
+        }
+    }
+
+    @Test
+    fun tooLongDraftCannotMatchEvenWhenTrimmingWouldExposeAValidRegion() {
+        val random = kotlin.random.Random(470180)
+        val madrid = PortalRegionCode.MADRID
+        val names = mapOf(madrid to "Madrid")
+        repeat(256) {
+            val length = random.nextInt(170, 201)
+            val draft = "Madrid".padEnd(length, listOf(' ', '\t', '\u00a0').random(random))
+            val result = filterRegionPickerRegions(PortalRegionCode.entries.random(random), draft, names, names)
+            assertEquals(length.toString(), if (length > 180) emptyList() else listOf(madrid), result)
         }
     }
 

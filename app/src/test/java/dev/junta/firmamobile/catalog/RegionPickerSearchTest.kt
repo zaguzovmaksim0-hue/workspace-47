@@ -1,10 +1,14 @@
 package dev.junta.firmamobile.catalog
 
 import android.content.res.Configuration
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertIsSelected
@@ -17,6 +21,7 @@ import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import dev.junta.firmamobile.R
 import dev.junta.firmamobile.testing.createComposeRule
 import dev.junta.firmamobile.ui.theme.JuntaFirmaTheme
@@ -231,6 +236,107 @@ class RegionPickerSearchTest {
                 assertEquals(all.size, actual.toSet().size)
             }
             assertTrue(filterRegionPickerRegions(selected, "xyz-no-region", local, spanish).isEmpty())
+        }
+    }
+
+    @Test
+    fun provinceAndNationalQueriesWorkInEveryLocaleWithoutWideningPortalSearch() {
+        val spanishNames = namesForLocale("es")
+        val queries = mapOf(
+            "Cádi" to PortalRegionCode.ANDALUSIA,
+            "Malaga" to PortalRegionCode.ANDALUSIA,
+            "A Coruña" to PortalRegionCode.GALICIA,
+            "Araba/Álava" to PortalRegionCode.BASQUE_COUNTRY,
+            "Santa Cruz de Tener" to PortalRegionCode.CANARY_ISLANDS,
+            "Provincia de Huesca" to PortalRegionCode.ARAGON,
+            "València" to PortalRegionCode.VALENCIAN_COMMUNITY,
+            "AGE" to PortalRegionCode.SPAIN,
+            "All of Spain" to PortalRegionCode.SPAIN,
+        )
+        val allNames = listOf("es", "ca", "gl", "en", "eu").associateWith(::namesForLocale)
+        for ((locale, names) in allNames) {
+            fun results(query: String) = filterRegionPickerRegions(
+                PortalRegionCode.MADRID, query, names, spanishNames,
+            )
+            for ((query, expected) in queries) {
+                assertEquals("$locale: $query", listOf(expected), results(query))
+            }
+            for (labels in allNames.values) {
+                for ((expected, label) in labels) {
+                    assertEquals("$locale: $label", listOf(expected), results(label))
+                }
+            }
+            assertTrue(results("Cádiz/Bilbao").isEmpty())
+            assertTrue(results("Cádiz desconocido").isEmpty())
+        }
+        assertTrue("Cádiz" !in PortalRegionResolver.searchNames(PortalRegionCode.ANDALUSIA))
+    }
+
+    @Test
+    @Config(qualifiers = "eu-rES-w320dp-h640dp-mdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun longRegionOrProvinceHintWrapsAtDoubleFontInsteadOfHidingTheProvinceOption() {
+        rule.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(1f, 2f)) {
+                JuntaFirmaTheme {
+                    // The search column gets 240dp on a 600dp-wide landscape layout.
+                    Box(Modifier.width(240.dp)) {
+                        RegionPickerSearchContent(
+                            selectedRegion = PortalRegionCode.MADRID,
+                            nameResources = regionResources,
+                            heading = {},
+                            location = {},
+                            option = { _, _ -> },
+                        )
+                    }
+                }
+            }
+        }
+        // Two text lines are taller than the 48dp field or a single double-scale line.
+        val search = rule.onNodeWithTag("region-picker-search")
+        search.assertIsDisplayed().assertHeightIsAtLeast(64.dp)
+        search.performClick().performTextReplacement("Araba")
+        rule.onNodeWithTag("region-picker-search-clear").assertIsDisplayed().performClick()
+        search.assertIsDisplayed().assertHeightIsAtLeast(64.dp)
+    }
+
+    @Test
+    fun manualProvinceSearchNeedsNeitherLocationNorAutomaticSelection() {
+        val selections = mutableListOf<PortalRegionCode>()
+        var locationCalls = 0
+        openPicker(selections, onLocation = { locationCalls++ })
+        rule.onNodeWithTag("region-picker-search").performClick().performTextReplacement("CADIZ").performImeAction()
+        scrollTo(regionOption("Andalusia"))
+        option("Andalusia").assertIsDisplayed()
+        rule.runOnIdle {
+            assertTrue(selections.isEmpty())
+            assertEquals(0, locationCalls)
+        }
+        option("Andalusia").performClick()
+        rule.runOnIdle {
+            assertEquals(listOf(PortalRegionCode.ANDALUSIA), selections)
+            assertEquals(0, locationCalls)
+        }
+    }
+
+    @Test
+    fun oversizedPasteShowsRecoverableMessageWithoutSavingThePasteOrChangingRegion() {
+        val selections = mutableListOf<PortalRegionCode>()
+        var locationCalls = 0
+        openPicker(selections, onLocation = { locationCalls++ })
+        val search = rule.onNodeWithTag("region-picker-search")
+        search.performClick().performTextReplacement("Madrid".padEnd(8192)).performImeAction()
+        assertEquals("", search.fetchSemanticsNode().config[SemanticsProperties.EditableText].text)
+        scrollTo(hasText("Enter just the region or province name."))
+        rule.onNodeWithText("Enter just the region or province name.").assertIsDisplayed()
+        option("Community of Madrid").assertDoesNotExist()
+        rule.onNodeWithTag("region-picker-empty-clear").performClick()
+        search.performClick().performTextReplacement("Madrid").performImeAction()
+        scrollTo(regionOption("Community of Madrid"))
+        option("Community of Madrid").assertIsSelected()
+        rule.runOnIdle {
+            assertTrue(selections.isEmpty())
+            assertEquals(0, locationCalls)
         }
     }
 

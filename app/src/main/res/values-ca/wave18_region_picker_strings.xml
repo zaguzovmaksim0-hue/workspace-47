@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="wave18_region_picker_search">Filtra les regions</string>
+    <string name="wave18_region_picker_search">Regió o província</string>
     <string name="wave18_region_picker_clear">Esborra la cerca</string>
     <string name="wave18_region_picker_no_matches">No hi ha regions que coincideixin amb la cerca.</string>
+    <string name="wave18_region_picker_too_long">Escriu només el nom de la regió o província.</string>
 </resources>
