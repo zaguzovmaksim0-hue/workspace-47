@@ -120,6 +120,24 @@ class AndroidCiJobsTest(unittest.TestCase):
             self.assertEqual("false", checkout["with"]["persist-credentials"])
             self.assertNotIn("connectedQaAndroidTest", self.commands(job_id))
 
+    def test_manual_feature_shards_reuse_one_gradle_cache_writer_without_serializing_tests(self):
+        shards = self.jobs["android-instrumented-shards"]
+        self.assertNotIn("needs", shards)
+        self.assertEqual([str(i) for i in range(12)], shards["strategy"]["matrix"]["shard"])
+        self.assertEqual("12", shards["strategy"]["max-parallel"])
+        self.assertEqual("false", shards["strategy"]["fail-fast"])
+        setup = [step for step in shards["steps"] if step.get("uses", "").startswith("gradle/actions/setup-gradle@")]
+        self.assertEqual(1, len(setup))
+        self.assertNotIn("if", setup[0])
+        self.assertEqual({
+            "cache-read-only": "${{ github.event_name == 'pull_request' || "
+            "(github.ref != 'refs/heads/main' && matrix.shard != 0) }}",
+        }, setup[0]["with"])
+        self.assertIn("assembleQa assembleQaAndroidTest", self.commands("android-instrumented-shards"))
+        for job in (*PARALLEL_ANDROID_JOBS, "android-release-r8-smoke"):
+            gradle = next(s for s in self.jobs[job]["steps"] if s.get("uses", "").startswith("gradle/actions/setup-gradle@"))
+            self.assertEqual("${{ github.event_name == 'pull_request' }}", gradle["with"]["cache-read-only"])
+
     def test_toolchain_cache_targets_only_user_owned_sdk_packages(self):
         cache_root = "${{ runner.temp }}/firmamobile-android-sdk"
         paths = {

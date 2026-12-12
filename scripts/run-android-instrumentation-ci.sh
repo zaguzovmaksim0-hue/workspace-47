@@ -77,15 +77,23 @@ capture_state ready
 
 # The Google APIs image can leave its own launcher ANR window in front of every
 # subsequent test Activity. Recover only this identified system package.
-clear_launcher_anr() {
+check_emulator_focus() {
   local focus
   focus=$(timeout 5s adb -e shell 'dumpsys window | grep mCurrentFocus') || return 0
+  # An awake device can still have an Android system ANR consuming every gesture.
+  # Never dismiss it or restart System UI. Fail the preflight with evidence instead.
+  local system_anr='^[[:space:]]*mCurrentFocus=Window\{[[:xdigit:]]+ u0 Application Not Responding: (system|com\.android\.systemui)\}[[:space:]]*$'
+  if [[ "$1" == ready && "$focus" =~ $system_anr ]]; then
+    printf '%s\n' "$focus" > "$state_dir/system-anr.txt"
+    echo "The disposable emulator has a focused system ANR before instrumentation." >&2
+    return 67
+  fi
   if [[ "$focus" =~ mCurrentFocus=Window\{[[:xdigit:]]+[[:space:]]u0[[:space:]]Application[[:space:]]Not[[:space:]]Responding:[[:space:]]com\.google\.android\.apps\.nexuslauncher\} ]]; then
     printf '%s %s\n' "$(date -u +%FT%TZ)" "$focus" >> "$state_dir/launcher-anr.txt"
     timeout 5s adb -e shell am force-stop --user 0 com.google.android.apps.nexuslauncher || true
   fi
 }
-clear_launcher_anr
+check_emulator_focus ready
 (
   sleep_pid=
   trap '[[ -n "$sleep_pid" ]] && kill "$sleep_pid" 2>/dev/null || true; exit 0' TERM INT
@@ -93,7 +101,7 @@ clear_launcher_anr
     sleep 3 &
     sleep_pid=$!
     wait "$sleep_pid" || break
-    clear_launcher_anr
+    check_emulator_focus running
   done
 ) > "$state_dir/launcher-monitor.txt" 2>&1 &
 launcher_monitor_pid=$!
