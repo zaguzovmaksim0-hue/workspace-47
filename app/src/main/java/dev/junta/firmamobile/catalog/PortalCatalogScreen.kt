@@ -100,6 +100,7 @@ import dev.junta.firmamobile.ui.theme.JuntaMutedInk
 import dev.junta.firmamobile.ui.theme.JuntaPaper
 import dev.junta.firmamobile.ui.theme.JuntaPaperElevated
 import dev.junta.firmamobile.ui.theme.JuntaTealDark
+import dev.junta.firmamobile.catalog.search.CatalogMatchReason
 
 @Suppress("LongParameterList", "FunctionNaming")
 @Composable
@@ -497,7 +498,8 @@ private fun CatalogScreenContent(
     val snapshot = CatalogListSnapshot.from(state)
     val expandedSections = rememberCatalogViewport(state, snapshot, listState)
     val syncedAddress = rememberSyncedCatalogAddressInput(state, onSearchTextChange)
-    val actions = remember(expandedSections, onToggleFavorite, onOpenPortal) {
+    val reasons = state.intent?.reasons.orEmpty()
+    val actions = remember(expandedSections, onToggleFavorite, onOpenPortal, reasons) {
         CatalogSectionActions(
             onToggleSection = { key ->
                 val expanded = expandedSections.value
@@ -509,6 +511,7 @@ private fun CatalogScreenContent(
             },
             onToggleFavorite = { onToggleFavorite(it.portalId) },
             onOpenPortal = onOpenPortal,
+            reasons = reasons,
         )
     }
     val scopeSelector = state.onSelectRegionScope
@@ -791,6 +794,7 @@ private fun LazyListScope.CatalogSection(
                 isFavorite = portal.portalId in favoritePortalIds,
                 onOpen = actions.onOpenPortal,
                 onToggleFavorite = actions.onToggleFavorite,
+                reason = actions.reasons[portal.portalId],
             )
         }
     }
@@ -800,6 +804,7 @@ internal data class CatalogSectionActions(
     val onToggleSection: (String) -> Unit,
     val onToggleFavorite: (PortalCatalogItem) -> Unit,
     val onOpenPortal: (PortalCatalogItem) -> Unit,
+    val reasons: Map<PortalId, CatalogMatchReason> = emptyMap(),
 )
 
 private val collapsibleSectionKinds = setOf(

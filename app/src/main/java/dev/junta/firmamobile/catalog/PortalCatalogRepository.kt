@@ -29,7 +29,7 @@ class PortalCatalogRepository(
     // Precomputation contains only bundled public metadata, not user queries.
     // Synchronised lazy initialization also permits the view-model worker path.
     private val resolvedItems by lazy { publicCatalog.entries.map(::resolve) }
-    private val searchIndex by lazy {
+    internal val searchIndex by lazy {
         val names = publicCatalog.entries.associate { it.portalId to it.displayName }
         val profileNames = profileCatalog.profiles.associate { it.profileId to it.displayName }
         CitizenCatalogSearch(resolvedItems.map { item ->
@@ -37,13 +37,8 @@ class PortalCatalogRepository(
         })
     }
 
-    fun portals(query: PortalCatalogQuery = PortalCatalogQuery()): List<PortalCatalogItem> {
-        val filtered = searchIndex.find(query.searchText, query.selectedRegion?.ordinal)
-            .filter { it.matchesFilter(query) }
-        if (query.filter != PortalCatalogFilter.RECENT) return filtered
-        val recentOrder = query.recentPortalIds.withIndex().associate { (index, id) -> id to index }
-        return filtered.sortedBy { recentOrder.getValue(it.portalId) }
-    }
+    fun portals(query: PortalCatalogQuery = PortalCatalogQuery()): List<PortalCatalogItem> =
+        searchIndex.find(query.searchText, query.selectedRegion?.ordinal).filteredBy(query)
 
     /**
      * Resolves only an exact bundled profile/start-URL pair that is currently active and openable.
@@ -139,37 +134,6 @@ class PortalCatalogRepository(
             regionCode = metadata.regionCode,
             opensWithoutProfile = !isOpenable && isPubliclyOpenable,
         )
-    }
-
-    private fun PortalCatalogItem.matchesFilter(query: PortalCatalogQuery): Boolean {
-        val matchesFilter = when (query.filter) {
-            PortalCatalogFilter.ALL -> true
-            PortalCatalogFilter.STATE -> governmentLevel == PortalGovernmentLevel.STATE
-            PortalCatalogFilter.AUTONOMOUS_COMMUNITIES ->
-                governmentLevel == PortalGovernmentLevel.AUTONOMOUS_COMMUNITY
-            PortalCatalogFilter.LOCAL_ADMINISTRATION ->
-                governmentLevel == PortalGovernmentLevel.LOCAL_ADMINISTRATION
-            PortalCatalogFilter.UNIVERSITIES -> governmentLevel == PortalGovernmentLevel.UNIVERSITY
-            PortalCatalogFilter.FAVORITES -> portalId in query.favoritePortalIds
-            PortalCatalogFilter.RECENT -> portalId in query.recentPortalIds
-            PortalCatalogFilter.CERTIFICATE_ACCESS ->
-                PortalMechanism.CERTIFICATE_ACCESS in observedMechanisms
-            PortalCatalogFilter.ELECTRONIC_SIGNATURE ->
-                PortalMechanism.ELECTRONIC_SIGNATURE in observedMechanisms
-        }
-        if (!matchesFilter) return false
-
-        if (query.regionScope == PortalCatalogRegionScope.SELECTED_AND_NATIONAL) {
-            val selected = query.selectedRegion ?: return false
-            val allowedRegions = if (selected == PortalRegionCode.SPAIN) {
-                setOf(PortalRegionCode.SPAIN)
-            } else {
-                setOf(PortalRegionCode.SPAIN, selected)
-            }
-            if (regionCode !in allowedRegions) return false
-        }
-
-        return true
     }
 
     private fun SiteProfile.toPublicCapabilities(): Set<PortalServiceCapability> = buildSet {

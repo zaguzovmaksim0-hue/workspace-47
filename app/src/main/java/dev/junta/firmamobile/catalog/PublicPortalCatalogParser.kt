@@ -110,12 +110,12 @@ object PublicPortalCatalogParser {
     private val EVIDENCE_ID = Regex("[A-Za-z0-9][A-Za-z0-9._:-]{0,127}")
 }
 
-private sealed interface PublicJsonValue {
+internal sealed interface PublicJsonValue {
     fun obj(label: String) = this as? PublicJsonObject ?: error("$label must be object")
     fun string() = (this as? PublicJsonString)?.value ?: error("string required")
 }
 
-private data class PublicJsonObject(val values: LinkedHashMap<String, PublicJsonValue>) : PublicJsonValue {
+internal data class PublicJsonObject(val values: LinkedHashMap<String, PublicJsonValue>) : PublicJsonValue {
     fun exact(vararg keys: String) { require(values.keys == keys.toSet()) }
     fun exactWithOptional(optionalKeys: Set<String>, vararg keys: String) {
         require(values.keys == keys.toSet() || values.keys == keys.toSet() + optionalKeys)
@@ -144,7 +144,7 @@ private data class PublicJsonBoolean(val value: Boolean) : PublicJsonValue
 private data object PublicJsonNull : PublicJsonValue
 private fun String.toIntExact(): Int? = toIntOrNull()?.takeIf { it.toString() == this }
 
-private class PublicStrictJson(private val source: String) {
+internal class PublicStrictJson(private val source: String) {
     private var index = 0
 
     fun parse(): PublicJsonValue = value(0).also {

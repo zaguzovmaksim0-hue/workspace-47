@@ -25,6 +25,7 @@ internal class CatalogDocument(val card: PortalCatalogItem, otherNames: List<Str
     private val id = card.portalId.value
     val fields = names + services + card.organization + region
     val exact = names.map(::normalizeCatalogSearch) + id
+    val qualifiers = (region + card.organization).flatMap(CatalogWords::tokens).toSet()
     val weights = buildMap {
         fun addPhrase(phrase: String, weight: Int) {
             for (token in CatalogWords.tokens(phrase)) put(token, maxOf(get(token) ?: 0, weight))
@@ -62,16 +63,27 @@ internal class CitizenCatalogSearch(documents: List<CatalogDocument>) {
             }
         }
     }
-    private val lexicon = CatalogLexicon(documents.flatMap { it.weights.keys }.toSet() + tasks.keys.flatten())
+    val knownWords = documents.flatMap { it.weights.keys }.toSet() + tasks.keys.flatten()
+    private val lexicon = CatalogLexicon(knownWords)
 
-    fun find(text: String, region: Int?): List<PortalCatalogItem> {
+    class Lookup(val cards: List<PortalCatalogItem>, val precise: Boolean = true)
+
+    fun acceptsQualifier(id: PortalId, extra: Set<String>): Boolean =
+        records.getValue(id).qualifiers.containsAll(extra)
+
+    fun isExact(id: PortalId, key: String, words: List<String>): Boolean =
+        key in records.getValue(id).exact || id in tasks[words.toSet()].orEmpty()
+
+    fun find(text: String, region: Int?): List<PortalCatalogItem> = lookup(text, region).cards
+
+    fun lookup(text: String, region: Int?): Lookup {
         val literal = direct.find(text, region)
-        if (text.isBlank() || text.length > CATALOG_SEARCH_CHARS) return literal
+        if (text.isBlank() || text.length > CATALOG_SEARCH_CHARS) return Lookup(literal)
         val key = canonicalCatalogSearch(text)
-        return if (key.startsWith("https://") || !canExpand(key)) literal else expand(key, literal, region)
+        return if (canExpand(key)) expand(key, literal, region) else Lookup(literal)
     }
 
-    private fun expand(key: String, literal: List<PortalCatalogItem>, region: Int?): List<PortalCatalogItem> {
+    private fun expand(key: String, literal: List<PortalCatalogItem>, region: Int?): Lookup {
         val tokens = CatalogWords.tokens(key)
         val codes = tokens.filter(CatalogWords::isCode)
         val authorized = tasks[tokens.toSet()].orEmpty()
@@ -79,8 +91,9 @@ internal class CitizenCatalogSearch(documents: List<CatalogDocument>) {
             val record = records.getValue(card.portalId)
             key in record.exact || codes.all { it in record.weights } || card.portalId in authorized
         }
-        if (precise.isNotEmpty() || tokens.isEmpty() || tokens.size > MAX_WORDS) return precise
-        return lexicon.resolve(tokens, allowEdits = codes.isEmpty())?.let { ranked(it, region) }.orEmpty()
+        if (precise.isNotEmpty() || tokens.isEmpty() || tokens.size > MAX_WORDS) return Lookup(precise)
+        val resolved = lexicon.resolve(tokens, allowEdits = codes.isEmpty())
+        return Lookup(resolved?.let { ranked(it, region) }.orEmpty(), precise = false)
     }
 
     private fun ranked(terms: Set<String>, region: Int?): List<PortalCatalogItem> {
@@ -94,7 +107,7 @@ internal class CitizenCatalogSearch(documents: List<CatalogDocument>) {
         }.sortedByDescending { it.second }.map { it.first }
     }
 
-    private fun canExpand(key: String): Boolean {
+    fun canExpand(key: String): Boolean {
         val withoutBrands = key.replace("cl@ve", "").replace("import@ss", "")
         return withoutBrands.none { it in "@.:#=\\&" }
     }

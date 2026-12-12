@@ -1,0 +1,860 @@
+{
+  "version": 1,
+  "copy": {
+    "es": {
+      "taxes": "Impuestos y autónomos",
+      "work": "Trabajo",
+      "driving": "Tráfico",
+      "residency": "Residencia",
+      "housing": "Vivienda",
+      "general": "Gestiones generales",
+      "remove": "Quitar filtro: {topic}",
+      "service": "Tema: {topic}",
+      "related": "Tema: {topic}. Esta sede no abre el trámite directamente.",
+      "similar": "Nombre o término similar",
+      "across": "Ver en toda España ({count})",
+      "noLocal": "No hay resultados en esta zona",
+      "retained": "Se mantienen la búsqueda y los filtros.",
+      "allTopics": "Ver todos los temas"
+    },
+    "ca": {
+      "taxes": "Impostos i autònoms",
+      "work": "Feina",
+      "driving": "Trànsit",
+      "residency": "Residència",
+      "housing": "Habitatge",
+      "general": "Gestions generals",
+      "remove": "Treu el filtre: {topic}",
+      "service": "Tema: {topic}",
+      "related": "Tema: {topic}. Aquesta seu no obre el tràmit directament.",
+      "similar": "Nom o terme semblant",
+      "across": "Mostra a tot Espanya ({count})",
+      "noLocal": "Cap resultat en aquesta zona",
+      "retained": "Es mantenen la cerca i els filtres.",
+      "allTopics": "Mostra tots els temes"
+    },
+    "eu": {
+      "taxes": "Zergak eta autonomoak",
+      "work": "Lana",
+      "driving": "Trafikoa",
+      "residency": "Egoitza",
+      "housing": "Etxebizitza",
+      "general": "Izapide orokorrak",
+      "remove": "Kendu iragazkia: {topic}",
+      "service": "Gaia: {topic}",
+      "related": "Gaia: {topic}. Egoitza honek ez du izapidea zuzenean irekitzen.",
+      "similar": "Antzeko izena edo hitza",
+      "across": "Ikusi Espainia osoan ({count})",
+      "noLocal": "Ez dago emaitzarik eremu honetan",
+      "retained": "Bilaketa eta iragazkiak mantenduko dira.",
+      "allTopics": "Ikusi gai guztiak"
+    },
+    "gl": {
+      "taxes": "Impostos e autónomos",
+      "work": "Traballo",
+      "driving": "Tráfico",
+      "residency": "Residencia",
+      "housing": "Vivenda",
+      "general": "Xestións xerais",
+      "remove": "Quitar filtro: {topic}",
+      "service": "Tema: {topic}",
+      "related": "Tema: {topic}. Esta sede non abre o trámite directamente.",
+      "similar": "Nome ou termo semellante",
+      "across": "Ver en toda España ({count})",
+      "noLocal": "Non hai resultados nesta zona",
+      "retained": "Mantéñense a busca e os filtros.",
+      "allTopics": "Ver todos os temas"
+    },
+    "en": {
+      "taxes": "Taxes and self-employment",
+      "work": "Work",
+      "driving": "Driving",
+      "residency": "Residency",
+      "housing": "Housing",
+      "general": "General services",
+      "remove": "Remove filter: {topic}",
+      "service": "Topic: {topic}",
+      "related": "Topic: {topic}. This site does not open the procedure directly.",
+      "similar": "Similar name or term",
+      "across": "Show across Spain ({count})",
+      "noLocal": "No results in this area",
+      "retained": "Your search and filters stay in place.",
+      "allTopics": "Show all topics"
+    }
+  },
+  "regions": {
+    "ES": {
+      "general": [
+        "age-pag-reg",
+        "age-reg-redsara",
+        "age-acceda",
+        "justicia-sede-judicial",
+        "mjusticia-sede",
+        "age-administrador-de-infraestructuras-ferroviarias-adif",
+        "age-agencia-espanola-de-cooperacion-internacional-para-el-desarrollo-aecid",
+        "age-agencia-espanola-de-medicamentos-y-productos-sanitarios-aemps",
+        "age-agencia-estatal-de-meteorologia-aemet",
+        "age-agencia-estatal-de-seguridad-aerea-aesa",
+        "age-agencia-estatal-del-boletin-oficial-del-estado-boe",
+        "age-autoridad-independiente-de-responsabilidad-fiscal-airef",
+        "age-biblioteca-nacional-de-espana",
+        "age-centro-de-investigaciones-energeticas-medioambientales-y-tecnologicas-ciemat",
+        "age-centro-para-el-desarrollo-tecnologico-industrial-cdti",
+        "age-comisionado-para-el-mercado-de-tabacos-cmt",
+        "age-comision-nacional-de-los-mercados-y-la-competencia-cnmc",
+        "age-comision-nacional-del-mercado-de-valores-cnmv",
+        "age-consejo-de-seguridad-nuclear-csn",
+        "age-consejo-de-transparencia-y-buen-gobierno-ctbg",
+        "age-consejo-superior-de-deportes",
+        "age-consejo-superior-de-investigaciones-cientificas-csic",
+        "age-cuerpo-nacional-de-policia",
+        "age-direccion-general-de-fondos-europeos",
+        "age-direccion-general-de-la-guardia-civil",
+        "age-direccion-general-de-ordenacion-del-juego",
+        "age-direccion-general-de-seguros-y-fondos-de-pensiones",
+        "age-enaire-entidad-publica-empresarial",
+        "age-fondo-espanol-de-garantia-agraria-o-a-fega",
+        "age-fabrica-nacional-de-moneda-y-timbre-real-casa-de-la-moneda-fnmt-rcm",
+        "age-instituto-cervantes",
+        "age-instituto-de-astrofisica-de-canarias-iac",
+        "age-instituto-de-contabilidad-y-auditoria-de-cuentas-icac",
+        "age-instituto-de-credito-oficial-ico",
+        "age-instituto-de-mayores-y-servicios-sociales-imserso",
+        "age-instituto-de-salud-carlos-iii",
+        "age-instituto-nacional-de-administracion-publica-inap",
+        "age-instituto-nacional-de-estadistica-ine",
+        "age-instituto-para-la-transicion-justa-itj",
+        "age-instituto-social-de-las-fuerzas-armadas-isfas",
+        "age-ministerio-de-agricultura-pesca-y-alimentacion",
+        "age-ministerio-de-ciencia-innovacion-y-universidades",
+        "age-ministerio-de-cultura",
+        "age-ministerio-de-defensa",
+        "age-ministerio-de-derechos-sociales-consumo-y-agenda-2030",
+        "age-ministerio-de-economia-comercio-y-empresa",
+        "age-ministerio-de-igualdad",
+        "age-ministerio-de-inclusion-seguridad-social-y-migraciones",
+        "age-ministerio-de-industria-y-turismo",
+        "age-ministerio-de-juventud-e-infancia",
+        "age-ministerio-de-la-presidencia-justicia-y-relaciones-con-las-cortes",
+        "age-ministerio-de-politica-territorial-y-memoria-democratica",
+        "age-ministerio-de-sanidad",
+        "age-ministerio-de-transportes-y-movilidad-sostenible",
+        "age-ministerio-de-vivienda-y-agenda-urbana",
+        "age-ministerio-del-interior",
+        "age-ministerio-para-la-transformacion-digital-y-de-la-funcion-publica",
+        "age-ministerio-para-la-transicion-ecologica-y-el-reto-demografico",
+        "age-museo-nacional-centro-de-arte-reina-sofia",
+        "age-mutualidad-general-judicial-mugeju",
+        "age-oficina-espanola-de-patentes-y-marcas",
+        "age-portal-de-la-transparencia",
+        "age-portal-funciona",
+        "age-puertos-del-estado",
+        "age-red-es",
+        "age-secretaria-de-estado-de-comercio",
+        "age-sede-electronica-central-del-ministerio",
+        "age-sede-electronica-de-la-s-e-de-digitalizacion-e-inteligencia-artificial-y-s-e-de-telecomunica",
+        "age-universidad-nacional-de-educacion-a-distancia-uned",
+        "educacion-convocatoria-46",
+        "age-mi-carpeta-ciudadana",
+        "age-clave-portal"
+      ],
+      "taxes": ["aeat-sede", "tgss-importass", "age-sede-electronica-central-del-ministerio", "age-sede-electronica-de-los-tribunales-economico-administrativos-tea"],
+      "work": ["seguridad-social-sede", "tgss-importass", "sepe-sede", "age-fondo-de-garantia-salarial-fogasa", "age-ministerio-de-trabajo-y-economia-social", "age-muface-sede", "age-sepe-sede-directa"],
+      "driving": ["dgt-sede"],
+      "residency": ["age-cuerpo-nacional-de-policia", "age-ministerio-de-asuntos-exteriores-union-europea-y-cooperacion", "age-ministerio-de-inclusion-seguridad-social-y-migraciones"],
+      "housing": ["age-direccion-general-del-catastro", "age-entidad-publica-empresarial-de-suelo-sepes", "age-ministerio-de-vivienda-y-agenda-urbana", "age-tesoro-publico"]
+    },
+    "ES-AN": {
+      "general": [
+        "junta-andalucia-ovorion",
+        "sevilla-sede",
+        "ugr-sede",
+        "us-sede",
+        "junta-andalucia-sede",
+        "diputacion-almeria-portal",
+        "diputacion-cadiz-portal",
+        "diputacion-cordoba-portal",
+        "diputacion-granada-portal",
+        "diputacion-huelva-portal",
+        "diputacion-jaen-sede",
+        "diputacion-malaga-sede",
+        "diputacion-sevilla-sede",
+        "junta-andalucia-carne-joven",
+        "junta-andalucia-ofvirtual"
+      ],
+      "residency": ["sevilla-sede"]
+    },
+    "ES-MD": {
+      "general": ["comunidad-madrid-sede", "comunidad-madrid-gestiona2", "madrid-sede", "comunidad-madrid-cuenta-digital-carne-joven"],
+      "residency": ["madrid-sede"]
+    },
+    "ES-AR": {
+      "general": ["aragon-siraw", "unizar-tramitador", "aragon-tramites-sede", "diputacion-huesca-portal", "diputacion-teruel-sede", "diputacion-zaragoza-sede"]
+    },
+    "ES-CL": {
+      "general": ["diputacion-valladolid-sede", "castilla-leon-tramita", "diputacion-avila-portal", "diputacion-burgos-portal", "diputacion-leon-sede", "diputacion-palencia-sede", "diputacion-salamanca-sede", "diputacion-segovia-sede", "diputacion-soria-sede", "diputacion-zamora-sede"]
+    },
+    "ES-AS": {
+      "general": ["asturias-miprincipado-sede", "asturias-sede-tramite-autofirma", "asturias-miprincipado-general"]
+    },
+    "ES-IB": {
+      "general": ["caib-seu-electronica", "caib-registre-electronic", "menorca-portal-institucional", "menorca-sede-electronica", "mallorca-portal-institucional", "mallorca-sede-electronica", "eivissa-portal-institucional", "eivissa-sede-electronica", "formentera-portal-institucional", "formentera-sede-electronica"]
+    },
+    "ES-CN": {
+      "general": [
+        "canarias-sede",
+        "el-hierro-portal-institucional",
+        "el-hierro-sede-electronica",
+        "tenerife-portal-institucional",
+        "tenerife-sede-electronica",
+        "la-palma-portal-institucional",
+        "la-palma-sede-electronica",
+        "la-gomera-portal-institucional",
+        "la-gomera-sede-electronica",
+        "fuerteventura-portal-institucional",
+        "fuerteventura-sede-electronica",
+        "lanzarote-portal-institucional",
+        "lanzarote-sede-electronica",
+        "gran-canaria-portal-institucional",
+        "gran-canaria-sede-electronica"
+      ]
+    },
+    "ES-CB": {
+      "general": ["cantabria-sede", "cantabria-registro-electronico-comun"]
+    },
+    "ES-CM": {
+      "general": ["castilla-la-mancha-sede", "diputacion-albacete-portal", "diputacion-ciudad-real-portal", "diputacion-cuenca-portal", "diputacion-guadalajara-sede", "diputacion-toledo-sede", "castilla-la-mancha-certificate-login-probe"]
+    },
+    "ES-CT": {
+      "general": ["catalunya-seu-electronica", "catalunya-tramits-peticio-generica", "diputacion-barcelona-portal", "diputacion-girona-portal", "diputacion-lleida-sede", "diputacion-tarragona-sede"]
+    },
+    "ES-CE": {
+      "general": ["ceuta-sede", "ceuta-sede-general"]
+    },
+    "ES-ML": {
+      "general": ["melilla-sede", "melilla-sede-general"]
+    },
+    "ES-VC": {
+      "general": ["gva-sede", "diputacion-alicante-portal", "diputacion-castellon-portal", "diputacion-valencia-sede"]
+    },
+    "ES-EX": {
+      "general": ["extremadura-tramites", "extremadura-sede-anterior", "diputacion-badajoz-portal", "diputacion-caceres-portal"],
+      "taxes": ["extremadura-portal-tributario"]
+    },
+    "ES-GA": {
+      "general": ["galicia-sede", "diputacion-a-coruna-portal", "diputacion-lugo-sede", "diputacion-ourense-sede", "diputacion-pontevedra-sede"]
+    },
+    "ES-MC": {
+      "general": ["murcia-sede", "murcia-sede-general"]
+    },
+    "ES-NC": {
+      "general": ["navarra-sede-registro-general", "navarra-sede-general"]
+    },
+    "ES-PV": {
+      "general": ["euskadi-sede-electronica", "diputacion-alava-portal", "diputacion-gipuzkoa-sede", "diputacion-bizkaia-sede"]
+    },
+    "ES-RI": {
+      "general": ["la-rioja-oficina-electronica", "la-rioja-oficina-general"]
+    }
+  },
+  "intents": [
+    {
+      "key": "unemployment",
+      "kind": "service",
+      "targets": ["age-sepe-sede-directa"],
+      "terms": {
+        "es": ["prestación por desempleo", "paro", "prestaciones del SEPE", "subsidio por desempleo", "pedir el paro", "cobrar el paro", "estoy en paro", "solicitar prestación por desempleo", "buscar mi prestación", "consultar mi prestación", "antiguo INEM"],
+        "ca": ["prestació per desocupació", "atur", "subsidi d’atur", "demanar l’atur", "cobrar l’atur", "prestació d’atur", "estic a l’atur"],
+        "eu": ["langabezia prestazioa", "langabezia", "langabezia-sorospena", "langabezia prestazioa eskatu", "langabezian nago"],
+        "gl": ["prestación por desemprego", "desemprego", "subsidio de desemprego", "cobrar o paro", "solicitar o paro", "estou no paro"],
+        "en": ["unemployment benefits", "unemployment", "unemployment insurance", "apply for unemployment benefits", "claim unemployment", "claim unemployment benefits", "out of work", "I lost my job"]
+      },
+      "codes": []
+    },
+    {
+      "key": "history",
+      "kind": "service",
+      "targets": ["tgss-importass"],
+      "terms": {
+        "es": ["vida laboral", "historial laboral", "informe de vida laboral", "descargar mi vida laboral", "mis cotizaciones", "bases de cotización", "días cotizados", "mi historial de empleo"],
+        "ca": ["vida laboral", "informe de vida laboral", "historial laboral", "descarregar la vida laboral", "cotitzacions", "bases de cotització", "dies cotitzats"],
+        "eu": ["lan-bizitza", "lan-bizitzaren txostena", "lan historia", "kotizazioak", "kotizazio oinarriak", "lan-bizitza deskargatu"],
+        "gl": ["vida laboral", "informe da vida laboral", "historial laboral", "descargar a vida laboral", "cotizacións", "bases de cotización", "días cotizados"],
+        "en": ["work history", "employment history", "employment record", "work history report", "contribution record", "social security contributions", "download my work history"]
+      },
+      "codes": []
+    },
+    {
+      "key": "notifications",
+      "kind": "service",
+      "targets": ["age-mi-carpeta-ciudadana"],
+      "terms": {
+        "es": ["expedientes y notificaciones", "carpeta ciudadana", "notificaciones", "expedientes", "avisos oficiales", "consultar expedientes", "notificaciones pendientes", "mis trámites abiertos"],
+        "ca": ["expedients i notificacions", "carpeta ciutadana", "expedients", "notificacions", "avisos oficials", "consultar expedients", "notificacions pendents"],
+        "eu": ["espedienteak eta jakinarazpenak", "herritarren karpeta", "jakinarazpenak", "espedienteak", "jakinarazpen ofizialak", "espedienteak kontsultatu"],
+        "gl": ["expedientes e notificacións", "carpeta cidadá", "expedientes", "notificacións", "avisos oficiais", "consultar expedientes", "notificacións pendentes"],
+        "en": ["files and notifications", "citizen folder", "official notifications", "pending notifications", "administrative files", "check my applications", "application status", "official notices"]
+      },
+      "codes": []
+    },
+    {
+      "key": "identity",
+      "kind": "service",
+      "targets": ["age-clave-portal"],
+      "terms": {
+        "es": ["registro en Cl@ve", "Cl@ve", "clave pin", "clave móvil", "clave permanente", "alta en clave", "registrarme en cl@ve"],
+        "ca": ["registre a Cl@ve", "Cl@ve", "clau mòbil", "clau permanent", "alta a Cl@ve", "registrar-me a Cl@ve"],
+        "eu": ["Cl@ve sisteman erregistratzea", "Cl@ve", "Cl@ve mugikorra", "Cl@ve iraunkorra", "Cl@ve sisteman erregistratu"],
+        "gl": ["rexistro en Cl@ve", "Cl@ve", "clave móbil", "clave permanente", "alta en Cl@ve", "rexistrarme en clave"],
+        "en": ["Cl@ve registration", "Cl@ve", "register for Cl@ve", "Cl@ve mobile", "permanent Cl@ve", "sign up for Cl@ve"]
+      },
+      "codes": []
+    },
+    {
+      "key": "census",
+      "kind": "service",
+      "targets": ["aeat-sede"],
+      "terms": {
+        "es": ["datos censales", "consultar mis datos censales", "mi censo tributario", "censo fiscal"],
+        "ca": ["dades censals", "consultar les dades censals", "cens tributari", "cens fiscal"],
+        "eu": ["zerga errolda", "zentsu-datuak", "errolda datuak", "zerga errolda kontsultatu"],
+        "gl": ["datos censuais", "consultar os datos censuais", "censo tributario", "censo fiscal"],
+        "en": ["tax census", "census data", "check tax census", "view tax census details"]
+      },
+      "codes": []
+    },
+    {
+      "key": "cadastre",
+      "kind": "service",
+      "targets": ["age-direccion-general-del-catastro"],
+      "terms": {
+        "es": ["escritos al Catastro", "catastro", "discrepancias catastrales", "corregir datos catastrales"],
+        "ca": ["escrits al Cadastre", "cadastre", "discrepàncies cadastrals", "corregir dades cadastrals"],
+        "eu": ["katastroko idazkiak", "katastroa", "katastroko desadostasunak", "katastroko datuak zuzendu"],
+        "gl": ["escritos ao Catastro", "catastro", "discrepancias catastrais", "corrixir datos catastrais"],
+        "en": ["cadastral enquiries", "cadastre", "cadastral discrepancies", "cadastral records", "correct cadastral details"]
+      },
+      "codes": []
+    },
+    {
+      "key": "civil-service",
+      "kind": "service",
+      "targets": ["age-muface-sede"],
+      "terms": {
+        "es": ["recetas de MUFACE", "talonario de recetas", "prestaciones sanitarias MUFACE", "mutualidad de funcionarios"],
+        "ca": ["receptes de MUFACE", "talonari de receptes", "prestacions sanitàries MUFACE", "mutualitat de funcionaris"],
+        "eu": ["MUFACE errezetak", "errezeta taloitegia", "MUFACE osasun prestazioak", "funtzionarioen mutualitatea"],
+        "gl": ["receitas de MUFACE", "talonario de receitas", "prestacións sanitarias MUFACE", "mutualidade de funcionarios"],
+        "en": ["MUFACE prescriptions", "prescription booklet", "MUFACE health benefits", "civil servants mutual fund"]
+      },
+      "codes": []
+    },
+    {
+      "key": "certificate",
+      "kind": "service",
+      "targets": ["age-centro-para-el-desarrollo-tecnologico-industrial-cdti"],
+      "terms": {
+        "es": ["validación de certificado", "validar certificado digital", "comprobar mi certificado digital"],
+        "ca": ["validació del certificat", "validar certificat digital", "comprovar el certificat digital"],
+        "eu": ["ziurtagiriaren baliozkotzea", "ziurtagiri digitala egiaztatu", "ziurtagiria baliozkotu"],
+        "gl": ["validación de certificado", "validar certificado dixital", "comprobar certificado dixital"],
+        "en": ["certificate validation", "check digital certificate", "validate digital certificate", "verify my digital certificate"]
+      },
+      "codes": []
+    },
+    {
+      "key": "youth-card",
+      "kind": "service",
+      "targets": ["comunidad-madrid-cuenta-digital-carne-joven", "junta-andalucia-carne-joven"],
+      "terms": {
+        "es": ["carné joven", "carnet joven", "tarjeta joven", "carné joven europeo", "solicitar carné joven"],
+        "ca": ["carnet jove", "targeta jove", "carnet jove europeu", "demanar el carnet jove"],
+        "eu": ["gazte txartela", "gazte-txartela", "Europako gazte txartela", "gazte txartela eskatu"],
+        "gl": ["carné xove", "tarxeta xuvenil", "carné xove europeo", "solicitar o carné xove"],
+        "en": ["youth card", "European youth card", "apply for a youth card", "young person card"]
+      },
+      "codes": []
+    },
+    {
+      "key": "registro",
+      "kind": "service",
+      "targets": ["age-reg-redsara"],
+      "terms": {
+        "es": ["registro electrónico general", "registro general del estado", "registro AGE", "presentar un escrito al estado", "enviar un escrito a la administración"],
+        "ca": ["registre electrònic general", "registre general de l’estat", "presentar un escrit a l’estat"],
+        "eu": ["erregistro elektroniko orokorra", "estatuko erregistroa", "estatuari idazkia aurkeztu"],
+        "gl": ["rexistro electrónico xeral", "rexistro xeral do estado", "presentar un escrito ao estado"],
+        "en": ["general electronic register", "state register", "submit a document to the state", "general online registry"]
+      },
+      "codes": []
+    },
+    {
+      "key": "vat-return",
+      "kind": "related",
+      "targets": ["aeat-sede"],
+      "terms": {
+        "es": ["modelo 303", "IVA trimestral", "modelo de IVA", "autoliquidación del IVA", "declaración trimestral de IVA", "declarar el IVA"],
+        "ca": ["model 303", "IVA trimestral", "autoliquidació de l’IVA"],
+        "eu": ["303 eredua", "hiruhilekoko BEZa", "BEZaren autolikidazioa"],
+        "gl": ["modelo 303", "IVE trimestral", "autoliquidación do IVE"],
+        "en": ["VAT form 303", "quarterly VAT", "VAT return", "VAT declaration"]
+      },
+      "codes": ["303", "modelo303", "modelo 303", "model 303", "form 303", "303 eredua", "IVA 303", "303 IVA", "VAT 303"]
+    },
+    {
+      "key": "government-information",
+      "kind": "related",
+      "targets": ["age-pag-reg"],
+      "terms": {
+        "es": ["información 060", "teléfono 060", "información administrativa"],
+        "ca": ["informació 060", "telèfon 060", "informació administrativa"],
+        "eu": ["060 informazioa", "060 telefonoa", "administrazio informazioa"],
+        "gl": ["información 060", "teléfono 060", "información administrativa"],
+        "en": ["060 information", "060 helpline", "government information"]
+      },
+      "codes": ["060"]
+    },
+    {
+      "key": "self-employed",
+      "kind": "related",
+      "targets": ["tgss-importass"],
+      "terms": {
+        "es": ["trabajo autónomo", "autónomos", "autónomo", "alta de autónomo", "darme de alta como autónomo", "cuota de autónomos", "baja de autónomo", "dar de alta como autónomo"],
+        "ca": ["treball autònom", "autònoms", "alta d’autònom", "quota d’autònoms"],
+        "eu": ["lan autonomoa", "autonomoak", "autonomo gisa alta", "autonomoen kuota"],
+        "gl": ["traballo autónomo", "autónomos", "alta de autónomo", "cota de autónomos"],
+        "en": ["self-employment", "self-employed", "self employed registration", "freelancer contributions", "register as self employed"]
+      },
+      "codes": []
+    },
+    {
+      "key": "driving",
+      "kind": "related",
+      "targets": ["dgt-sede"],
+      "terms": {
+        "es": ["tráfico", "multas de tráfico", "multas DGT", "multa DGT", "puntos del carnet", "permiso de conducir", "carné de conducir", "carnet de conducir", "renovar el carnet de conducir", "pagar una multa", "cita DGT"],
+        "ca": ["trànsit", "multes de trànsit", "multes DGT", "punts del carnet", "permís de conduir", "carnet de conduir"],
+        "eu": ["trafikoa", "trafiko isunak", "DGT isunak", "gidabaimeneko puntuak", "gidabaimena", "gidatzeko baimena"],
+        "gl": ["tráfico", "multas de tráfico", "multas DGT", "puntos do carné", "permiso de conducir", "carné de conducir"],
+        "en": ["driving", "traffic fines", "traffic tickets", "licence points", "driving licence", "driving license", "renew driving licence", "DGT appointment"]
+      },
+      "codes": []
+    },
+    {
+      "key": "immigration",
+      "kind": "related",
+      "targets": ["age-ministerio-de-inclusion-seguridad-social-y-migraciones"],
+      "terms": {
+        "es": ["extranjería", "residencia en España", "permiso de residencia", "autorización de residencia", "renovar residencia", "expediente de extranjería", "cita de extranjería", "arraigo"],
+        "ca": ["estrangeria", "residència a Espanya", "permís de residència", "renovar la residència", "expedient d’estrangeria"],
+        "eu": ["atzerritartasuna", "bizilekua Espainian", "bizileku baimena", "egoitza baimena", "atzerritarren espedientea"],
+        "gl": ["estranxeiría", "residencia en España", "permiso de residencia", "renovar residencia", "expediente de estranxeiría"],
+        "en": ["immigration", "residency in Spain", "residence permit", "residency permit", "renew residence permit", "immigration appointment"]
+      },
+      "codes": []
+    },
+    {
+      "key": "foreigner-card",
+      "kind": "related",
+      "targets": ["age-cuerpo-nacional-de-policia"],
+      "terms": {
+        "es": ["tarjeta de extranjero", "TIE", "NIE", "renovar TIE", "cita para huellas", "toma de huellas", "tarjeta de identidad de extranjero"],
+        "ca": ["targeta d’estranger", "renovar TIE", "cita per a empremtes", "presa d’empremtes"],
+        "eu": ["atzerritarren txartela", "TIE berritu", "hatz markak", "atzerritarren nortasun txartela"],
+        "gl": ["tarxeta de estranxeiro", "renovar TIE", "cita para pegadas", "toma de pegadas"],
+        "en": ["foreigner identity card", "renew TIE", "fingerprinting appointment", "foreigner identification number", "NIE appointment"]
+      },
+      "codes": []
+    },
+    {
+      "key": "town-register",
+      "kind": "municipal",
+      "targets": ["sevilla-sede", "madrid-sede"],
+      "terms": {
+        "es": ["padrón municipal", "empadronamiento", "padrón", "certificado de empadronamiento", "volante de empadronamiento", "empadronarme"],
+        "ca": ["padró municipal", "empadronament", "padró", "certificat d’empadronament", "volant d’empadronament"],
+        "eu": ["udal errolda", "erroldatzea", "errolda agiria", "errolda ziurtagiria"],
+        "gl": ["padrón municipal", "empadroamento", "padrón", "certificado de empadroamento", "volante de empadroamento"],
+        "en": ["municipal register", "proof of address", "municipal registration", "register my address", "residency certificate"]
+      },
+      "codes": []
+    },
+    {
+      "key": "housing",
+      "kind": "related",
+      "targets": ["age-ministerio-de-vivienda-y-agenda-urbana"],
+      "terms": {
+        "es": ["vivienda", "ayuda al alquiler", "bono alquiler joven", "alquiler", "alquiler social", "vivienda pública"],
+        "ca": ["habitatge", "ajuts al lloguer", "bo lloguer jove", "lloguer", "habitatge públic"],
+        "eu": ["etxebizitza", "alokairurako laguntza", "alokairua", "etxebizitza publikoa"],
+        "gl": ["vivenda", "axuda ao alugueiro", "bono alugueiro mozo", "alugueiro", "vivenda pública"],
+        "en": ["housing", "rental assistance", "rent support", "rent subsidy", "public housing", "social housing"]
+      },
+      "codes": []
+    },
+    {
+      "key": "civil-servant-proxy",
+      "kind": "service",
+      "targets": ["seguridad-social-sede"],
+      "terms": {
+        "es": ["apoderamiento por trámites", "apoderamiento seguridad social", "apoderamientos seguridad social"],
+        "ca": ["apoderament per tràmits", "apoderament seguretat social"],
+        "eu": ["izapideetarako ahalordea", "gizarte segurantzako ahalordea"],
+        "gl": ["apoderamento por trámites", "apoderamento seguridade social"],
+        "en": ["power of attorney for procedures", "social security power of attorney"]
+      },
+      "codes": []
+    },
+    {
+      "key": "access-info",
+      "kind": "service",
+      "targets": ["age-portal-de-la-transparencia"],
+      "terms": {
+        "es": ["acceso a información pública", "derecho de acceso a información", "portal de transparencia", "información pública"],
+        "ca": ["accés a la informació pública", "dret a la informació", "portal de transparència"],
+        "eu": ["informazio publikoa eskuratzea", "gardentasun ataria", "informazio publikoa"],
+        "gl": ["acceso á información pública", "dereito á información", "portal de transparencia"],
+        "en": ["access to public information", "request public information", "transparency portal", "freedom of information"]
+      },
+      "codes": []
+    },
+    {
+      "key": "galicia",
+      "kind": "service",
+      "targets": ["galicia-sede"],
+      "terms": {
+        "es": ["solicitud general de Galicia", "solicitud genérica Xunta", "solicitud Xunta de Galicia", "trámite PR004A"],
+        "ca": ["sol·licitud general de Galícia", "sol·licitud genèrica Xunta"],
+        "eu": ["Galiziako eskaera orokorra", "Xuntako eskaera orokorra"],
+        "gl": ["solicitude xeral da Xunta", "solicitude xenérica de Galicia", "solicitude Xunta de Galicia", "trámite PR004A"],
+        "en": ["Galicia general application", "Galicia general request", "Xunta general application"]
+      },
+      "codes": ["PR004A", "PR 004A"]
+    },
+    {
+      "key": "catalunya",
+      "kind": "service",
+      "targets": ["catalunya-tramits-peticio-generica"],
+      "terms": {
+        "es": ["petición genérica de Cataluña", "solicitud Generalitat de Cataluña", "petición genérica gencat"],
+        "ca": ["petició genèrica de Catalunya", "petició genèrica", "sol·licitud general gencat", "tràmits gencat"],
+        "eu": ["Kataluniako eskaera orokorra", "gencat eskaera"],
+        "gl": ["solicitude xeral de Cataluña", "petición xenérica gencat"],
+        "en": ["Catalonia general petition", "general request Catalonia", "gencat general application"]
+      },
+      "codes": []
+    },
+    {
+      "key": "andalucia",
+      "kind": "service",
+      "targets": ["junta-andalucia-sede"],
+      "terms": {
+        "es": ["presentación general en Andalucía", "presentación electrónica general", "registro Junta de Andalucía", "presentar escrito Junta Andalucía", "PEG Andalucía"],
+        "ca": ["presentació general a Andalusia", "registre Junta Andalusia"],
+        "eu": ["Andaluziako aurkezpen orokorra", "Andaluziako erregistroa"],
+        "gl": ["presentación xeral en Andalucía", "rexistro Xunta de Andalucía"],
+        "en": ["Andalusia general submission", "Andalusian government registry", "submit a document in Andalusia"]
+      },
+      "codes": []
+    },
+    {
+      "key": "municipal-office",
+      "kind": "municipal",
+      "targets": ["sevilla-sede", "madrid-sede"],
+      "terms": {
+        "es": ["ayuntamiento", "sede municipal", "casa consistorial"],
+        "ca": ["ajuntament", "seu municipal"],
+        "eu": ["udala", "udal egoitza"],
+        "gl": ["concello", "sede municipal"],
+        "en": ["town hall", "city hall", "municipal office"]
+      },
+      "codes": []
+    },
+    {
+      "key": "salary",
+      "kind": "related",
+      "targets": ["age-fondo-de-garantia-salarial-fogasa"],
+      "terms": {
+        "es": ["garantía salarial", "salarios pendientes", "salarios impagados", "FOGASA salarios"],
+        "ca": ["garantia salarial", "salaris pendents", "salaris impagats"],
+        "eu": ["soldata bermea", "ordaindu gabeko soldatak"],
+        "gl": ["garantía salarial", "salarios pendentes", "salarios impagados"],
+        "en": ["wage guarantee", "unpaid wages", "outstanding wages"]
+      },
+      "codes": []
+    },
+    {
+      "key": "taxes",
+      "kind": "related",
+      "targets": ["aeat-sede"],
+      "terms": {
+        "es": ["impuestos estatales", "impuestos", "agencia tributaria", "tributos estatales"],
+        "ca": ["impostos estatals", "impostos", "agència tributària"],
+        "eu": ["estatuko zergak", "zergak", "zerga agentzia"],
+        "gl": ["impostos estatais", "impostos", "axencia tributaria"],
+        "en": ["national taxes", "taxes", "tax agency", "Spanish tax agency"]
+      },
+      "codes": []
+    },
+    {
+      "key": "region-tax",
+      "kind": "service",
+      "targets": ["extremadura-portal-tributario"],
+      "terms": {
+        "es": ["portal tributario de Extremadura", "impuestos Extremadura", "tributos Extremadura"],
+        "ca": ["portal tributari d’Extremadura", "impostos Extremadura"],
+        "eu": ["Extremadurako zerga ataria", "Extremadurako zergak"],
+        "gl": ["portal tributario de Estremadura", "impostos Estremadura", "impostos Extremadura"],
+        "en": ["Extremadura tax portal", "Extremadura taxes"]
+      },
+      "codes": []
+    },
+    {
+      "key": "judicial",
+      "kind": "service",
+      "targets": ["justicia-sede-judicial"],
+      "terms": {
+        "es": ["sede judicial", "área privada judicial", "sede de justicia"],
+        "ca": ["seu judicial", "àrea privada judicial"],
+        "eu": ["egoitza judiziala", "eremu judizial pribatua"],
+        "gl": ["sede xudicial", "área privada xudicial"],
+        "en": ["judicial portal", "court portal", "private court area"]
+      },
+      "codes": []
+    },
+    {
+      "key": "code-2240787",
+      "kind": "service",
+      "targets": ["age-administrador-de-infraestructuras-ferroviarias-adif"],
+      "terms": {
+        "es": ["Trámite 2240787", "SIA 2240787"],
+        "ca": ["Tràmit 2240787", "SIA 2240787"],
+        "eu": ["Izapidea 2240787", "SIA 2240787"],
+        "gl": ["Trámite 2240787", "SIA 2240787"],
+        "en": ["Procedure 2240787", "SIA 2240787"]
+      },
+      "codes": ["2240787", "SIA 2240787", "SIA2240787"]
+    },
+    {
+      "key": "code-3057517",
+      "kind": "service",
+      "targets": ["age-secretaria-de-estado-de-comercio"],
+      "terms": {
+        "es": ["Trámite 3057517", "SIA 3057517"],
+        "ca": ["Tràmit 3057517", "SIA 3057517"],
+        "eu": ["Izapidea 3057517", "SIA 3057517"],
+        "gl": ["Trámite 3057517", "SIA 3057517"],
+        "en": ["Procedure 3057517", "SIA 3057517"]
+      },
+      "codes": ["3057517", "SIA 3057517", "SIA3057517"]
+    },
+    {
+      "key": "code-15602",
+      "kind": "service",
+      "targets": ["gva-sede"],
+      "terms": {
+        "es": ["Trámite 15602", "GVA 15602"],
+        "ca": ["Tràmit 15602", "GVA 15602"],
+        "eu": ["Izapidea 15602", "GVA 15602"],
+        "gl": ["Trámite 15602", "GVA 15602"],
+        "en": ["Procedure 15602", "GVA 15602"]
+      },
+      "codes": ["15602", "GVA 15602"]
+    },
+    {
+      "key": "code-385",
+      "kind": "service",
+      "targets": ["murcia-sede"],
+      "terms": {
+        "es": ["Trámite 385", "Murcia 385"],
+        "ca": ["Tràmit 385", "Murcia 385"],
+        "eu": ["Izapidea 385", "Murcia 385"],
+        "gl": ["Trámite 385", "Murcia 385"],
+        "en": ["Procedure 385", "Murcia 385"]
+      },
+      "codes": ["385", "Murcia 385"]
+    },
+    {
+      "key": "code-1017701",
+      "kind": "service",
+      "targets": ["euskadi-sede-electronica"],
+      "terms": {
+        "es": ["Trámite 1017701", "Euskadi 1017701"],
+        "ca": ["Tràmit 1017701", "Euskadi 1017701"],
+        "eu": ["Izapidea 1017701", "Euskadi 1017701"],
+        "gl": ["Trámite 1017701", "Euskadi 1017701"],
+        "en": ["Procedure 1017701", "Euskadi 1017701"]
+      },
+      "codes": ["1017701", "Euskadi 1017701"]
+    },
+    {
+      "key": "code-24697",
+      "kind": "service",
+      "targets": ["la-rioja-oficina-electronica"],
+      "terms": {
+        "es": ["Trámite 24697", "La Rioja 24697"],
+        "ca": ["Tràmit 24697", "La Rioja 24697"],
+        "eu": ["Izapidea 24697", "La Rioja 24697"],
+        "gl": ["Trámite 24697", "La Rioja 24697"],
+        "en": ["Procedure 24697", "La Rioja 24697"]
+      },
+      "codes": ["24697", "La Rioja 24697"]
+    },
+    {
+      "key": "code-1786719",
+      "kind": "service",
+      "targets": ["diputacion-avila-portal"],
+      "terms": {
+        "es": ["Trámite 1786719", "SIA 1786719"],
+        "ca": ["Tràmit 1786719", "SIA 1786719"],
+        "eu": ["Izapidea 1786719", "SIA 1786719"],
+        "gl": ["Trámite 1786719", "SIA 1786719"],
+        "en": ["Procedure 1786719", "SIA 1786719"]
+      },
+      "codes": ["1786719", "SIA 1786719", "SIA1786719"]
+    },
+    {
+      "key": "code-2057",
+      "kind": "service",
+      "targets": ["diputacion-barcelona-portal"],
+      "terms": {
+        "es": ["Trámite 2057", "Barcelona 2057"],
+        "ca": ["Tràmit 2057", "Barcelona 2057"],
+        "eu": ["Izapidea 2057", "Barcelona 2057"],
+        "gl": ["Trámite 2057", "Barcelona 2057"],
+        "en": ["Procedure 2057", "Barcelona 2057"]
+      },
+      "codes": ["2057", "Barcelona 2057"]
+    },
+    {
+      "key": "code-341",
+      "kind": "service",
+      "targets": ["diputacion-caceres-portal"],
+      "terms": {
+        "es": ["Trámite 341", "Cáceres 341"],
+        "ca": ["Tràmit 341", "Cáceres 341"],
+        "eu": ["Izapidea 341", "Cáceres 341"],
+        "gl": ["Trámite 341", "Cáceres 341"],
+        "en": ["Procedure 341", "Cáceres 341"]
+      },
+      "codes": ["341", "Cáceres 341"]
+    },
+    {
+      "key": "code-761",
+      "kind": "service",
+      "targets": ["diputacion-cadiz-portal"],
+      "terms": {
+        "es": ["Trámite 761", "Cádiz 761"],
+        "ca": ["Tràmit 761", "Cádiz 761"],
+        "eu": ["Izapidea 761", "Cádiz 761"],
+        "gl": ["Trámite 761", "Cádiz 761"],
+        "en": ["Procedure 761", "Cádiz 761"]
+      },
+      "codes": ["761", "Cádiz 761"]
+    },
+    {
+      "key": "code-1881117",
+      "kind": "service",
+      "targets": ["diputacion-castellon-portal"],
+      "terms": {
+        "es": ["Trámite 1881117", "SIA 1881117"],
+        "ca": ["Tràmit 1881117", "SIA 1881117"],
+        "eu": ["Izapidea 1881117", "SIA 1881117"],
+        "gl": ["Trámite 1881117", "SIA 1881117"],
+        "en": ["Procedure 1881117", "SIA 1881117"]
+      },
+      "codes": ["1881117", "SIA 1881117", "SIA1881117"]
+    },
+    {
+      "key": "code-8876",
+      "kind": "service",
+      "targets": ["diputacion-cordoba-portal"],
+      "terms": {
+        "es": ["Trámite 8876", "Córdoba 8876"],
+        "ca": ["Tràmit 8876", "Córdoba 8876"],
+        "eu": ["Izapidea 8876", "Córdoba 8876"],
+        "gl": ["Trámite 8876", "Córdoba 8876"],
+        "en": ["Procedure 8876", "Córdoba 8876"]
+      },
+      "codes": ["8876", "Córdoba 8876"]
+    },
+    {
+      "key": "code-x004",
+      "kind": "service",
+      "targets": ["diputacion-a-coruna-portal"],
+      "terms": {
+        "es": ["Trámite X004", "A Coruña X004"],
+        "ca": ["Tràmit X004", "A Coruña X004"],
+        "eu": ["Izapidea X004", "A Coruña X004"],
+        "gl": ["Trámite X004", "A Coruña X004"],
+        "en": ["Procedure X004", "A Coruña X004"]
+      },
+      "codes": ["X004", "A Coruña X004"]
+    },
+    {
+      "key": "code-2092234",
+      "kind": "service",
+      "targets": ["diputacion-guadalajara-sede"],
+      "terms": {
+        "es": ["Trámite 2092234", "SIA 2092234"],
+        "ca": ["Tràmit 2092234", "SIA 2092234"],
+        "eu": ["Izapidea 2092234", "SIA 2092234"],
+        "gl": ["Trámite 2092234", "SIA 2092234"],
+        "en": ["Procedure 2092234", "SIA 2092234"]
+      },
+      "codes": ["2092234", "SIA 2092234", "SIA2092234"]
+    },
+    {
+      "key": "code-50709505",
+      "kind": "service",
+      "targets": ["diputacion-pontevedra-sede"],
+      "terms": {
+        "es": ["Trámite 50709505", "Pontevedra 50709505"],
+        "ca": ["Tràmit 50709505", "Pontevedra 50709505"],
+        "eu": ["Izapidea 50709505", "Pontevedra 50709505"],
+        "gl": ["Trámite 50709505", "Pontevedra 50709505"],
+        "en": ["Procedure 50709505", "Pontevedra 50709505"]
+      },
+      "codes": ["50709505", "Pontevedra 50709505"]
+    },
+    {
+      "key": "code-12183",
+      "kind": "service",
+      "targets": ["diputacion-salamanca-sede"],
+      "terms": {
+        "es": ["Trámite 12183", "Salamanca 12183"],
+        "ca": ["Tràmit 12183", "Salamanca 12183"],
+        "eu": ["Izapidea 12183", "Salamanca 12183"],
+        "gl": ["Trámite 12183", "Salamanca 12183"],
+        "en": ["Procedure 12183", "Salamanca 12183"]
+      },
+      "codes": ["12183", "Salamanca 12183"]
+    },
+    {
+      "key": "code-53f1",
+      "kind": "service",
+      "targets": ["comunidad-madrid-cuenta-digital-carne-joven"],
+      "terms": {
+        "es": ["Trámite 53F1", "Madrid 53F1"],
+        "ca": ["Tràmit 53F1", "Madrid 53F1"],
+        "eu": ["Izapidea 53F1", "Madrid 53F1"],
+        "gl": ["Trámite 53F1", "Madrid 53F1"],
+        "en": ["Procedure 53F1", "Madrid 53F1"]
+      },
+      "codes": ["53F1", "Madrid 53F1"]
+    },
+    {
+      "key": "code-46",
+      "kind": "service",
+      "targets": ["educacion-convocatoria-46"],
+      "terms": {
+        "es": ["Convocatoria 46"],
+        "ca": ["Convocatòria 46"],
+        "eu": ["46 deialdia"],
+        "gl": ["Convocatoria 46"],
+        "en": ["Call 46"]
+      },
+      "codes": ["46", "Educación 46"]
+    }
+  ]
+}
