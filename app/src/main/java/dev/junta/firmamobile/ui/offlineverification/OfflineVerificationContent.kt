@@ -24,6 +24,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.key
 import androidx.compose.runtime.getValue
@@ -60,6 +61,7 @@ internal fun OfflineVerificationContent(
     onPickOriginal: () -> Unit,
 ) {
     val presentation = OfflineVerificationPresentation.from(state)
+    val liveState by controller.state.collectAsState()
     val scroll = rememberScrollState()
     LaunchedEffect(presentation?.let { state.verdictGeneration }) {
         if (presentation != null) scroll.scrollTo(0)
@@ -81,7 +83,7 @@ internal fun OfflineVerificationContent(
             OfflineVerificationResult(
                 presentation, onPickOriginal, controller::clearOriginal, state.picking == null && !state.busy,
             )
-            if (presentation.isPdf && controller.state.value === state) {
+            if (presentation.isPdf && liveState === state) {
                 DocumentIntelligenceSheet(remember(controller, state) { controller.currentPdfSource })
             }
         }
