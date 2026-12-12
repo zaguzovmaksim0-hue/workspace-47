@@ -27,6 +27,7 @@ internal class UploadPhoto(val jpeg: File, val preview: Bitmap)
 
 internal enum class UploadProblem {
     Unreadable, TooSmall, InputLimit, PageLimit, PickerUnavailable, SizeLimit, Processing, Timeout, DocumentLimit,
+    CameraUnavailable, CameraEmpty,
 }
 
 internal class UploadFailure(val problem: UploadProblem) : IOException()

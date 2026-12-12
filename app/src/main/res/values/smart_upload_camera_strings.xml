@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="browser_upload_smart_camera">Hacer una foto</string>
+    <string name="browser_upload_smart_camera_more">Fotografiar otra página</string>
+    <string name="browser_upload_smart_retake">Repetir la foto de la página %1$d</string>
+    <string name="browser_upload_smart_camera_unavailable">No se ha podido usar la cámara. Elige fotos del dispositivo o un archivo ya preparado.</string>
+    <string name="browser_upload_smart_camera_empty">La cámara no ha guardado una foto legible. Vuelve a hacerla o elige una foto del dispositivo.</string>
+</resources>

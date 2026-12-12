@@ -24,9 +24,9 @@ internal class UploadEditor(
     private val closed: (Boolean) -> Unit,
 ) {
     var state by mutableStateOf(UploadState(problem = if (canCreate) null else UploadProblem.DocumentLimit))
-        private set
+    val camera = UploadCamera(this, files) { intent -> owner?.launch?.invoke(intent) == true }
     private var operation: UploadOperation<*>? = null
-    private val ready get() = !state.busy && owner?.current?.invoke() == true
+    val ready get() = !state.busy && owner?.current?.invoke() == true
 
     fun useFile() {
         if (ready) release()?.useFile?.invoke()
@@ -52,6 +52,8 @@ internal class UploadEditor(
         state = state.copy(busy = false)
         if (!ready) {
             cancel()
+        } else if (camera.active) {
+            camera.receive(resultCode)
         } else if (resultCode == Activity.RESULT_OK) {
             try {
                 val uris = selectedPhotos(data, UPLOAD_PAGE_LIMIT - state.pages.size)
@@ -98,9 +100,10 @@ internal class UploadEditor(
         }
     }
 
-    private fun <T> run(work: (() -> Unit) -> T, accept: (T) -> Unit) {
+    internal fun <T> run(work: (() -> Unit) -> T, cleanup: () -> Unit = {}, accept: (T) -> Unit) {
         state = state.copy(busy = true, problem = null)
         operation = UploadOperation(io, work) { result ->
+            cleanup()
             operation = null
             state = state.copy(busy = false)
             if (ready) {
@@ -119,6 +122,7 @@ internal class UploadEditor(
     private fun release(success: Boolean = false): UploadOwner? {
         val request = owner ?: return null
         owner = null
+        camera.close()
         operation?.cancel()
         operation = null
         state = UploadState()
@@ -127,7 +131,7 @@ internal class UploadEditor(
     }
 }
 
-private fun UploadState.withPages(updated: List<UploadPhoto>, files: UploadFiles): UploadState {
+internal fun UploadState.withPages(updated: List<UploadPhoto>, files: UploadFiles): UploadState {
     draft?.let { files.discard(it.file) }
     return copy(pages = updated, draft = null, problem = null)
 }

@@ -22,6 +22,33 @@ internal class UploadFiles(
     @Volatile private var discarded = false
     private val privateDir get() = uploadDirectory(app, "work", id)
     private val attachments get() = uploadDirectory(app, "pdf", id)
+    private val captures get() = uploadDirectory(app, "capture", id)
+
+    fun newCapture(replace: UploadPhoto?, checkpoint: () -> Unit): CaptureOutput {
+        checkpoint()
+        val file = File.createTempFile("page-", ".jpg", captures.apply { mkdirs() })
+        var prepared = false
+        return try {
+            val uri = FileProvider.getUriForFile(app, app.uploadAuthority, file)
+            checkpoint()
+            prepared = true
+            CaptureOutput(app, file, uri, replace)
+        } finally {
+            if (!prepared || discarded) file.delete()
+        }
+    }
+
+    fun readCapture(output: CaptureOutput, checkpoint: () -> Unit): UploadPhoto {
+        return try {
+            checkpoint()
+            if (output.file.length() <= 0) throw UploadFailure(UploadProblem.CameraEmpty)
+            output.file.inputStream().use {
+                importUploadPhoto(it, privateDir.apply { mkdirs() }, checkpoint)
+            }
+        } finally {
+            output.file.delete()
+        }
+    }
 
     fun readPhotos(uris: List<Uri>, checkpoint: () -> Unit): List<UploadPhoto> {
         val pages = mutableListOf<UploadPhoto>()
@@ -84,6 +111,7 @@ internal class UploadFiles(
         if (!keepAttachment) discarded = true
         CoroutineScope(io).launch {
             privateDir.deleteRecursively()
+            captures.deleteRecursively()
             if (!keepAttachment) attachments.deleteRecursively()
         }
     }

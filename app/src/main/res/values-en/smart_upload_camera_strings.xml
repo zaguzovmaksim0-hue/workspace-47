@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="browser_upload_smart_camera">Take a photo</string>
+    <string name="browser_upload_smart_camera_more">Photograph another page</string>
+    <string name="browser_upload_smart_retake">Retake page %1$d</string>
+    <string name="browser_upload_smart_camera_unavailable">Couldn’t use the camera. Choose photos from this device or select an existing file.</string>
+    <string name="browser_upload_smart_camera_empty">The camera didn’t save a readable photo. Retake it or choose a photo from this device.</string>
+</resources>

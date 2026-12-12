@@ -20,7 +20,7 @@ class SmartUploadFileProvider : FileProvider() {
         context?.let { app ->
             CoroutineScope(Dispatchers.IO).launch {
                 // A killed renderer/activity must not leave an attachment for the next app process.
-                listOf("pdf", "work").forEach { kind ->
+                listOf("pdf", "work", "capture").forEach { kind ->
                     File(app.cacheDir, "$UPLOAD_ROOT/$kind").listFiles()?.forEach {
                         if (it.name != processFolder) it.deleteRecursively()
                     }
@@ -31,7 +31,9 @@ class SmartUploadFileProvider : FileProvider() {
     }
 
     override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor? {
-        if (mode != "r") throw SecurityException("Read-only attachment")
+        if (mode != "r" && uri.pathSegments.firstOrNull() != "capture") {
+            throw SecurityException("Read-only attachment")
+        }
         return super.openFile(uri, mode)
     }
 }

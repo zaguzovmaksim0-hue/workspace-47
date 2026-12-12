@@ -92,6 +92,11 @@ private fun UploadChoices(editor: UploadEditor) {
         UploadPages(editor)
     }
     if (editor.canCreate && state.pages.size < UPLOAD_PAGE_LIMIT) {
+        OutlinedButton({ editor.camera.take() }, uploadAction, enabled = !state.busy) {
+            val label = if (hasPhotos) R.string.browser_upload_smart_camera_more
+                else R.string.browser_upload_smart_camera
+            Text(stringResource(label))
+        }
         OutlinedButton(editor::photos, uploadAction, enabled = !state.busy) {
             val label = if (hasPhotos) R.string.browser_upload_smart_more else R.string.browser_upload_smart_photos
             Text(stringResource(label))
@@ -114,12 +119,13 @@ private fun UploadPages(editor: UploadEditor) {
                     contentDescription = stringResource(R.string.browser_upload_smart_page, index + 1),
                     modifier = Modifier.size(72.dp),
                 )
-                TextButton(
-                    onClick = { editor.remove(page) },
-                    enabled = !editor.state.busy,
-                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-                ) {
-                    Text(stringResource(R.string.browser_upload_smart_remove, index + 1))
+                Column(Modifier.weight(1f)) {
+                    TextButton({ editor.camera.take(page) }, uploadAction, enabled = !editor.state.busy) {
+                        Text(stringResource(R.string.browser_upload_smart_retake, index + 1))
+                    }
+                    TextButton({ editor.remove(page) }, uploadAction, enabled = !editor.state.busy) {
+                        Text(stringResource(R.string.browser_upload_smart_remove, index + 1))
+                    }
                 }
             }
         }
@@ -187,6 +193,8 @@ private fun UploadFeedback(editor: UploadEditor) {
 
 @Composable
 private fun uploadIssue(problem: UploadProblem): String = when (problem) {
+    UploadProblem.CameraUnavailable -> stringResource(R.string.browser_upload_smart_camera_unavailable)
+    UploadProblem.CameraEmpty -> stringResource(R.string.browser_upload_smart_camera_empty)
     UploadProblem.Unreadable -> stringResource(R.string.browser_upload_smart_unreadable)
     UploadProblem.TooSmall -> stringResource(R.string.browser_upload_smart_small)
     UploadProblem.InputLimit -> stringResource(R.string.browser_upload_smart_large)
