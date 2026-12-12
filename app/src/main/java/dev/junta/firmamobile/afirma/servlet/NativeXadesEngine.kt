@@ -22,7 +22,7 @@ import org.w3c.dom.Document
 import org.w3c.dom.Element
 import org.w3c.dom.Node
 
-/** Generic, profile-independent local XAdES-BES. References are generated and
+/** Local XAdES with separate generic and Facturae EPES policies. References are generated and
  * verified locally; no external URI is dereferenced by signing or validation. */
 internal class NativeXadesEngine(private val clock: Clock = Clock.systemUTC()) {
     private val rawSigner = JcaLocalSignatureEngine(maxInputBytes = MAX_OUTPUT, maxOutputBytes = MAX_SIGNATURE_BYTES)
@@ -65,8 +65,12 @@ internal class NativeXadesEngine(private val clock: Clock = Clock.systemUTC()) {
         algorithm: SigningAlgorithm,
         options: NativeXadesOptions
     ): LocalSignatureResult = raw.use { signature ->
-        value.textContent = signature.withBytes { b64(NativeXmlEcdsaEncoding.toXml(it, algorithm)) }
-        val output = NativeSigningXml.serialize(document, MAX_OUTPUT)
+        value.textContent = signature.withBytes { bytes ->
+            val encoded = NativeXmlEcdsaEncoding.toXml(bytes, algorithm)
+            try { b64(encoded) } finally { if (encoded !== bytes) encoded.fill(0) }
+        }
+        val limit = if (options.facturaeRole == null) MAX_OUTPUT else NativeFacturaePolicy.OUTPUT_LIMIT
+        val output = NativeSigningXml.serialize(document, limit)
         if (!verify(output, payload, certificate, algorithm, options)) {
             output.fill(0); LocalSignatureResult.Failure(LocalSignatureError.SIGNATURE_FAILED)
         } else LocalSignatureResult.Success(LocalSignature(output))
@@ -75,6 +79,9 @@ internal class NativeXadesEngine(private val clock: Clock = Clock.systemUTC()) {
     fun verify(encoded: ByteArray, payload: ByteArray, certificate: X509Certificate,
         algorithm: SigningAlgorithm, options: NativeXadesOptions): Boolean = runCatching {
         require(payload.isNotEmpty() && payload.size <= MAX_INPUT && encoded.size <= MAX_OUTPUT)
+        require(options.facturaeRole == null || (
+            options.packaging == NativeXadesPackaging.ENVELOPED && encoded.size <= NativeFacturaePolicy.OUTPUT_LIMIT
+        ))
         val doc = NativeSigningXml.parse(encoded, MAX_OUTPUT)
         val signatures = doc.getElementsByTagNameNS(DS, "Signature")
         require(signatures.length == 1)
@@ -110,7 +117,7 @@ internal class NativeXadesEngine(private val clock: Clock = Clock.systemUTC()) {
         val issuer = one(certReference, XA, "IssuerSerial")
         require(one(issuer, DS, "X509IssuerName").textContent == certificate.issuerX500Principal.name)
         require(one(issuer, DS, "X509SerialNumber").textContent == certificate.serialNumber.toString())
-        NativeXadesPolicyXml.verify(signedSignature, options.policy)
+        NativeFacturaePolicy.verify(signedSignature, options)
         val format = one(one(properties, XA, "SignedDataObjectProperties"), XA, "DataObjectFormat")
         require(format.getAttribute("ObjectReference") == "#" + references[0].getAttribute("Id"))
         require(one(format, XA, "MimeType").textContent == options.mimeType)
@@ -130,18 +137,21 @@ internal class NativeXadesEngine(private val clock: Clock = Clock.systemUTC()) {
         val dataReference = references[0]
         val dataBytes = when (options.packaging) {
             NativeXadesPackaging.ENVELOPED -> {
-                require(dataReference.getAttribute("URI").isEmpty())
+                require(dataReference.hasAttribute("URI") && dataReference.getAttribute("URI").isEmpty())
                 require(signature.parentNode === doc.documentElement)
                 val original = NativeSigningXml.parse(payload, MAX_INPUT)
+                NativeFacturaePolicy.validate(original, algorithm, options)
                 val clone = NativeSigningXml.parse(encoded, MAX_OUTPUT)
                 clone.getElementsByTagNameNS(DS, "Signature").item(0).let { it.parentNode.removeChild(it) }
-                val covered = NativeSigningXml.canonical(clone, MAX_OUTPUT)
+                val covered = NativeSigningXml.canonical(clone, MAX_OUTPUT, options.documentCanonicalization)
                 var accepted = false
                 try {
-                    val originalBytes = NativeSigningXml.canonical(original, MAX_OUTPUT)
+                    val originalBytes = NativeSigningXml.canonical(
+                        original, MAX_OUTPUT, options.documentCanonicalization,
+                    )
                     try { require(MessageDigest.isEqual(covered, originalBytes)) }
                     finally { originalBytes.fill(0) }
-                    require(transforms(dataReference) == listOf(ENVELOPED, NativeSigningXml.C14N))
+                    require(transforms(dataReference) == options.documentTransforms)
                     accepted = true
                     covered
                 } finally {
@@ -207,6 +217,7 @@ internal class NativeXadesEngine(private val clock: Clock = Clock.systemUTC()) {
         val doc = if (options.packaging == NativeXadesPackaging.ENVELOPED) {
             NativeSigningXml.parse(payload, MAX_INPUT)
         } else NativeSigningXml.newDocument()
+        NativeFacturaePolicy.validate(doc, algorithm, options)
         require(doc.getElementsByTagNameNS(DS, "Signature").length == 0)
         val stem = "sig-" + UUID.randomUUID()
         val signature = element(doc, DS, "ds:Signature").apply {
@@ -267,7 +278,7 @@ internal class NativeXadesEngine(private val clock: Clock = Clock.systemUTC()) {
         val issuer = element(doc, XA, "xades:IssuerSerial"); cert.appendChild(issuer)
         issuer.appendChild(element(doc, DS, "ds:X509IssuerName", certificate.issuerX500Principal.name))
         issuer.appendChild(element(doc, DS, "ds:X509SerialNumber", certificate.serialNumber.toString()))
-        signed.appendChild(NativeXadesPolicyXml.build(doc, options.policy))
+        NativeFacturaePolicy.append(signed, options)
         val dataProps = element(doc, XA, "xades:SignedDataObjectProperties"); props.appendChild(dataProps)
         dataProps.appendChild(element(doc, XA, "xades:DataObjectFormat").apply {
             setAttribute("ObjectReference", "#$referenceId")
@@ -281,9 +292,9 @@ internal class NativeXadesEngine(private val clock: Clock = Clock.systemUTC()) {
             NativeXadesPackaging.ENVELOPED -> {
                 // An empty reference identifies the complete XML document,
                 // including processing instructions before and after its root.
-                dataUri = ""; dataTransforms = listOf(ENVELOPED, NativeSigningXml.C14N)
+                dataUri = ""; dataTransforms = options.documentTransforms
                 doc.documentElement.removeChild(signature)
-                covered = NativeSigningXml.canonical(doc, MAX_OUTPUT)
+                covered = NativeSigningXml.canonical(doc, MAX_OUTPUT, options.documentCanonicalization)
                 doc.documentElement.appendChild(signature)
             }
             NativeXadesPackaging.EXTERNALLY_DETACHED -> {
@@ -376,7 +387,6 @@ internal class NativeXadesEngine(private val clock: Clock = Clock.systemUTC()) {
         private const val XA = NativeSigningXml.XADES
         private const val SIGNED_PROPERTIES = "http://uri.etsi.org/01903#SignedProperties"
         private const val SHA256_URI = "http://www.w3.org/2001/04/xmlenc#sha256"
-        private const val ENVELOPED = DS + "enveloped-signature"
         private const val BASE64_TRANSFORM = DS + "base64"
         const val MAX_INPUT = NativeAfirmaLimits.DOCUMENT_BYTES
         const val MAX_OUTPUT = NativeAfirmaLimits.XADES_OUTPUT_BYTES

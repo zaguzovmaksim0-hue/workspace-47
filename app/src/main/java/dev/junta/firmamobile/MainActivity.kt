@@ -73,6 +73,8 @@ import dev.junta.firmamobile.signing.SigningReplySink
 import dev.junta.firmamobile.smoke.CatalogSmokeController
 import dev.junta.firmamobile.smoke.CatalogSmokeHook
 import dev.junta.firmamobile.ui.AfirmaSaveDocumentContract
+import dev.junta.firmamobile.afirma.external.AfirmaFileDeparture
+import dev.junta.firmamobile.afirma.external.LocalAfirmaFileDeparture
 import dev.junta.firmamobile.ui.AfirmaSavePickerHost
 import dev.junta.firmamobile.ui.AfirmaSavePickerNotice
 import dev.junta.firmamobile.ui.LocalAfirmaSavePickerHost
@@ -134,6 +136,9 @@ class MainActivity : ComponentActivity() {
         browserFileReturnToken = null
         browserFileChooser.deliver(result.resultCode, result.data)
     }
+    private val smartUploadAssistant by lazy {
+        dev.junta.firmamobile.browser.upload.SmartUploadAssistant(applicationContext)
+    }
     private val browserFileChooserDelegate = lazy {
         dev.junta.firmamobile.browser.BrowserFileChooser(
             navigationEpoch = { currentNavigationEpoch },
@@ -150,7 +155,7 @@ class MainActivity : ComponentActivity() {
                 }
             },
             permissionDispatcher = Dispatchers.IO,
-        )
+        ).apply { smartUpload = smartUploadAssistant }
     }
     private val browserFileChooser: dev.junta.firmamobile.browser.BrowserFileChooser by browserFileChooserDelegate
 
@@ -511,6 +516,15 @@ class MainActivity : ComponentActivity() {
             CompositionLocalProvider(
                 LocalSavedCertificates provides savedCertificateActions,
                 LocalCertificateEntryChoice provides entryChoiceActions,
+                LocalAfirmaFileDeparture provides AfirmaFileDeparture { launch ->
+                    var ticket: UUID? = null
+                    withBrowserExternalReturn(onToken = { ticket = it }) {
+                        checkNotNull(ticket)
+                        launch()
+                    }
+                    val finish: () -> Unit = { ticket?.let(browserExternalReturn::finish) }
+                    finish
+                },
                 LocalAfirmaSavePickerHost provides nativeSaveHost,
             ) { JuntaFirmaTheme {
                 val currentReadySigning = rememberUpdatedState(readySigning)
@@ -755,6 +769,7 @@ class MainActivity : ComponentActivity() {
                                         },
                                     )
                                 }
+                                dev.junta.firmamobile.ui.SmartUploadAssistantSheet(smartUploadAssistant)
                                 DisposableEffect(sessionId) {
                                     onDispose {
                                         navigation.invalidateBrowserSession(sessionId)
@@ -794,7 +809,7 @@ class MainActivity : ComponentActivity() {
                     }
                     // Hidden, not cancelled, while the user unlocks a certificate for it.
                     if (!certificatePanelVisible) {
-                        dev.junta.firmamobile.ui.NativeAfirmaConsentDialog(
+                        dev.junta.firmamobile.afirma.external.FileAwareConsentDialog(
                             prompt = prompt,
                             actions = dev.junta.firmamobile.ui.NativeConsentActions(
                                 onConfirm = { externalAfirma?.confirm(prompt.token) },
@@ -995,6 +1010,10 @@ class MainActivity : ComponentActivity() {
     private fun reconcileExternalOwner() {
         if (!externalWindowEligible()) {
             revokeExternalOwner()
+        } else if (externalAfirma?.documentReturnAvailable == true && externalOwnerLease.acquire()) {
+            // New focused owner; the picker result cannot authorize a read, a write or a response.
+            expectExternalDialog()
+            externalAfirma?.onForeground()
         } else if (externalOwnerLease.valid()) {
             externalOwnerLease.refreshIdentityWhenOwned { externalAfirma?.refreshIdentity() }
         } else {
@@ -1076,7 +1095,7 @@ class MainActivity : ComponentActivity() {
             else -> {
                 val result = if (externalOwnerLease.acquire()) {
                     externalAfirma?.onForeground()
-                    externalAfirma?.receiveResult(delivery.rawUri)
+                    externalAfirma?.receiveResult(delivery.rawUri, documentRequests = true)
                 } else null
                 val outcome = result ?: dev.junta.firmamobile.afirma.servlet.ExternalAfirmaReceiveResult.UNAVAILABLE
                 if (outcome != dev.junta.firmamobile.afirma.servlet.ExternalAfirmaReceiveResult.OFFERED) {

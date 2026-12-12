@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="browser_upload_smart_edit">Revisa i edita la pàgina %1$d</string>
+    <string name="browser_upload_smart_position">Posició al PDF: %1$d de %2$d</string>
+    <string name="browser_upload_smart_earlier">Mou abans</string>
+    <string name="browser_upload_smart_later">Mou després</string>
+    <string name="browser_upload_smart_rotate">Gira 90° a la dreta</string>
+    <string name="browser_upload_smart_contrast">Blanc i negre d’alt contrast</string>
+    <string name="browser_upload_smart_trim">Retalla només les vores buides. Comprova que es llegeixin totes les dades i els codis.</string>
+    <string name="browser_upload_smart_left">Esquerra</string>
+    <string name="browser_upload_smart_top">A dalt</string>
+    <string name="browser_upload_smart_right">Dreta</string>
+    <string name="browser_upload_smart_bottom">A baix</string>
+    <string name="browser_upload_smart_edge">Retall · %1$s: %2$d%%</string>
+    <string name="browser_upload_smart_overcrop">La pàgina quedaria massa petita. Retalla menys o repeteix la foto més a prop.</string>
+    <string name="browser_upload_smart_reset">Restableix la pàgina</string>
+    <string name="browser_upload_smart_apply">Aplica els canvis</string>
+    <string name="browser_upload_smart_discard">Torna sense canviar la pàgina</string>
+</resources>

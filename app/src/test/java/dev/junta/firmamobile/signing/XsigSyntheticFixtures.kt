@@ -32,15 +32,32 @@ internal object XsigSyntheticFixtures {
     ): SyntheticXsig {
         val options = NativeXadesOptions(packaging, mimeType, contentDescription)
         val engine = NativeXadesEngine(generalClockFor(identity))
-        val signed = engine.sign(payload, identity, algorithm, options)
+        val isGenericFacturae = packaging == NativeXadesPackaging.ENVELOPED &&
+            runCatching { NativeSigningXml.parse(payload).documentElement?.localName.equals("Facturae", true) }
+                .getOrDefault(false)
+        val seedPayload = if (isGenericFacturae) "<SyntheticFacturaeSeed/>".toByteArray() else payload
+        val signed = engine.sign(seedPayload, identity, algorithm, options)
         check(signed is LocalSignatureResult.Success)
-        return SyntheticXsig(
-            bytes = signed.signature.use { it.withBytes { bytes -> bytes.copyOf() } },
-            payload = payload,
-            identity = identity,
-            algorithm = algorithm,
-            options = options,
-        )
+        val rawBytes = signed.signature.use { it.withBytes { bytes -> bytes.copyOf() } }
+        val fixture = SyntheticXsig(rawBytes, payload, identity, algorithm, options)
+        if (!isGenericFacturae) return fixture
+        val targetDoc = NativeSigningXml.parse(payload)
+        val sigNode = NativeSigningXml.parse(rawBytes)
+            .getElementsByTagNameNS(NativeSigningXml.DS, "Signature").item(0)
+        targetDoc.documentElement.appendChild(targetDoc.importNode(sigNode, true))
+        val info = targetDoc.getElementsByTagNameNS(NativeSigningXml.DS, "SignedInfo").item(0)
+        val dataRef = NativeSigningXml.children(info).first { it.localName == "Reference" }
+        val dataDigestAlg = when (NativeSigningXml.one(dataRef, NativeSigningXml.DS, "DigestMethod")
+            .getAttribute("Algorithm")) {
+            "http://www.w3.org/2001/04/xmldsig-more#sha384" -> "SHA-384"
+            "http://www.w3.org/2001/04/xmlenc#sha512" -> "SHA-512"
+            else -> "SHA-256"
+        }
+        val dataDigest = MessageDigest.getInstance(dataDigestAlg)
+            .digest(NativeSigningXml.canonical(NativeSigningXml.parse(payload)))
+        NativeSigningXml.one(dataRef, NativeSigningXml.DS, "DigestValue").textContent =
+            Base64.getEncoder().encodeToString(dataDigest)
+        return fixture.copy(bytes = resign(targetDoc, fixture))
     }
     /** Independent fixture writer: rehash the actual SignedProperties element and sign the new SignedInfo. */
     fun resign(document: Document, fixture: SyntheticXsig, weakReference: Int? = null): ByteArray {

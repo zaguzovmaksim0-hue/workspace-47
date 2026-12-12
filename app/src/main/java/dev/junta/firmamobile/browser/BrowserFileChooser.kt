@@ -7,6 +7,9 @@ import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebView
 import androidx.annotation.MainThread
+import dev.junta.firmamobile.browser.upload.SmartUploadAssistant
+import dev.junta.firmamobile.browser.upload.UploadOwner
+import dev.junta.firmamobile.browser.upload.admitsUploadPdf
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -35,6 +38,7 @@ class BrowserFileChooser(
     ) {
         var validation: Job? = null
     }
+    internal var smartUpload: SmartUploadAssistant? = null
     internal var onOutcome: (WebView, UploadChooserOutcome) -> Unit = { owner, outcome ->
         (owner as? TrustedJuntaWebView)?.uploadChooserOutcomeListener?.invoke(outcome)
     }
@@ -56,7 +60,7 @@ class BrowserFileChooser(
         // in contrast, can be superseded once that result has been consumed.
         val epoch = navigationEpoch()
         val eligible = mainScope.isActive && epoch in 0L until Long.MAX_VALUE && isCurrentView(view)
-        if (!pickerOutstanding && eligible) cancel()
+        if (!pickerOutstanding && smartUpload?.current == null && eligible) cancelPending()
         val stillEligible =
             eligible && mainScope.isActive && isCurrentView(view) && navigationEpoch() == epoch
         when {
@@ -95,10 +99,31 @@ class BrowserFileChooser(
         val multiple = params.mode == WebChromeClient.FileChooserParams.MODE_OPEN_MULTIPLE
         val request = Pending(++nextRequestId, view, epoch, multiple, callback)
         pending = request
-        pickerOutstanding = true
-        if (!dispatchBrowserFilePicker { launch(intent) }) {
-            pickerOutstanding = false
-            finish(request, Selection(outcome = UploadChooserOutcome.PickerUnavailable))
+        val assistant = smartUpload
+        fun startPicker(next: Intent): Boolean {
+            pickerOutstanding = true
+            val started = dispatchBrowserFilePicker { launch(next) }
+            if (!started) pickerOutstanding = false
+            return started
+        }
+        val original = {
+            if (owns(request) && !startPicker(intent)) {
+                finish(request, Selection(outcome = UploadChooserOutcome.PickerUnavailable))
+            }
+        }
+        if (assistant != null && admitsUploadPdf(params)) {
+            assistant.begin(UploadOwner(
+                current = { owns(request) },
+                launch = ::startPicker,
+                useFile = original,
+                reply = { uri ->
+                    val result = if (uri == null) Selection(outcome = UploadChooserOutcome.Cancelled)
+                        else Selection(uris = listOf(uri))
+                    finish(request, result)
+                },
+            ))
+        } else {
+            original()
         }
     }
 
@@ -107,19 +132,24 @@ class BrowserFileChooser(
         if (!pickerOutstanding) return
         pickerOutstanding = false
         val request = pending ?: return
-        val selection = try {
-            if (resultCode == Activity.RESULT_OK && owns(request)) {
-                snapshotSelection(data, request.multiple)
-            } else Selection(outcome = UploadChooserOutcome.Cancelled)
-        } catch (_: RuntimeException) {
-            // A stale provider or unparcelable Activity result must settle the callback.
-            Selection(outcome = UploadChooserOutcome.UnreadableProviderFile)
-        }
-        val uris = selection.uris
-        if (uris == null) {
-            finish(request, selection)
+        val editor = smartUpload?.current
+        if (editor != null) {
+            editor.deliver(resultCode, data)
         } else {
-            request.validation = validate(request.id, uris)
+            val selection = try {
+                if (resultCode == Activity.RESULT_OK && owns(request)) {
+                    snapshotSelection(data, request.multiple)
+                } else Selection(outcome = UploadChooserOutcome.Cancelled)
+            } catch (_: RuntimeException) {
+                // A stale provider or unparcelable Activity result must settle the callback.
+                Selection(outcome = UploadChooserOutcome.UnreadableProviderFile)
+            }
+            val uris = selection.uris
+            if (uris == null) {
+                finish(request, selection)
+            } else {
+                request.validation = validate(request.id, uris)
+            }
         }
     }
 
@@ -129,7 +159,7 @@ class BrowserFileChooser(
             withContext(permissionDispatcher) {
                 uris.all { uri ->
                     ensureActive()
-                    readableUri(uri)
+                    uri.authority != smartUpload?.authority && readableUri(uri, canRead)
                 }
             }
         } catch (_: RuntimeException) {
@@ -156,11 +186,13 @@ class BrowserFileChooser(
     private fun owns(request: Pending): Boolean =
         isCurrentView(request.owner) && navigationEpoch() == request.epoch && pending === request
 
-    private fun readableUri(uri: Uri): Boolean =
-        uri.scheme == "content" && !uri.authority.isNullOrBlank() && uri.userInfo == null && canRead(uri)
-
     @MainThread
     fun cancel() {
+        smartUpload?.clear()
+        cancelPending()
+    }
+
+    private fun cancelPending() {
         val request = pending
         pending = null
         request?.validation?.cancel()
@@ -173,6 +205,9 @@ class BrowserFileChooser(
         cancel()
     }
 }
+
+internal fun readableUri(uri: Uri, canRead: (Uri) -> Boolean): Boolean =
+    uri.scheme == "content" && !uri.authority.isNullOrBlank() && uri.userInfo == null && canRead(uri)
 
 private const val MAX_FILES = 32
 

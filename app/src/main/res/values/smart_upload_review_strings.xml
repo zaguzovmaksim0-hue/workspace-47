@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="browser_upload_smart_edit">Revisar y editar la página %1$d</string>
+    <string name="browser_upload_smart_position">Posición en el PDF: %1$d de %2$d</string>
+    <string name="browser_upload_smart_earlier">Mover antes</string>
+    <string name="browser_upload_smart_later">Mover después</string>
+    <string name="browser_upload_smart_rotate">Girar 90° a la derecha</string>
+    <string name="browser_upload_smart_contrast">Blanco y negro de alto contraste</string>
+    <string name="browser_upload_smart_trim">Recorta solo los bordes vacíos. Comprueba que se lean todos los datos y códigos.</string>
+    <string name="browser_upload_smart_left">Izquierda</string>
+    <string name="browser_upload_smart_top">Arriba</string>
+    <string name="browser_upload_smart_right">Derecha</string>
+    <string name="browser_upload_smart_bottom">Abajo</string>
+    <string name="browser_upload_smart_edge">Recorte · %1$s: %2$d%%</string>
+    <string name="browser_upload_smart_overcrop">La página quedaría demasiado pequeña. Recorta menos o repite la foto de cerca.</string>
+    <string name="browser_upload_smart_reset">Restablecer la página</string>
+    <string name="browser_upload_smart_apply">Aplicar cambios</string>
+    <string name="browser_upload_smart_discard">Volver sin cambiar la página</string>
+</resources>

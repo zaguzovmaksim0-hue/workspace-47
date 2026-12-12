@@ -598,6 +598,8 @@ fun BrowserScreen(
 
     val activitySaveHost = LocalAfirmaSavePickerHost.current
     val nativeSaveHost = activitySaveHost ?: rememberLocalAfirmaSavePickerHost()
+    val allowDocumentRequests = popupFrame == null &&
+        dev.junta.firmamobile.afirma.external.LocalAfirmaFileDeparture.current != null
     val nativeSave = remember(context, lifecycleOwner, nativeSaveHost) {
         NativeAfirmaSaveFlow(
             nativeAfirmaScope, ContentResolverSaveDestination(context.contentResolver), nativeSaveHost.ledger,
@@ -887,7 +889,8 @@ fun BrowserScreen(
             when {
                 nativeAdmission.isDuplicate(token, uri) -> NativeAfirmaOutcome.Duplicate
                 !nativeSourceCurrent(owner, epoch, page) -> NativeAfirmaOutcome.Rejected
-                else -> admitParsedNative(token, uri, page, AfirmaServletInvocationParser.parse(uri, page))
+                else -> admitParsedNative(token, uri, page,
+                    AfirmaServletInvocationParser.parse(uri, page, documentRequests = allowDocumentRequests))
             }
         }
     }
@@ -2088,6 +2091,41 @@ fun BrowserScreen(
         reloadBrowser()
     }
     Box(Modifier.fillMaxSize()) {
+    val portalWindow = dev.junta.firmamobile.ui.expat.PortalToolsWindow(
+        primary = popupFrame == null && activePopup == null && browserError != BrowserErrorCode.SAFE_BROWSING,
+        epoch = navigationEpoch.longValue,
+        generation = webViewRecreationEpoch,
+    )
+    fun portalToolsIdle(): Boolean =
+        portalWindow.current(navigationEpoch.longValue, webViewRecreationEpoch) &&
+            isTopOwner(webViewRef.get()) && isEffectiveProfileOrigin && browserError == null &&
+            !compatibilityError && blockedReason == null && !pageLoading && !loadFeedback.pending &&
+            desktopStartup.ready && desktopReloadOwner == null && !clearState.sessionExitInProgress &&
+            !clearState.siteClearInProgress && !clearState.globalClearInProgress && nativeBarrierClear() &&
+            normalClientRef.get()?.hasPendingClientAuth() == false && inPlaceClientAuthHandlerRef.get() == null &&
+            !operationState(nativeRetrieval.hasPending).blocks(BrowserAdmission.EXTERNAL_APP) &&
+            lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+    dev.junta.firmamobile.ui.expat.PortalToolsHost(
+        window = portalWindow,
+        source = {
+            val owner = webViewRef.get()
+            val active = effectiveTopLevelProfileId
+            if (owner != null && active != null && portalToolsIdle()) {
+                dev.junta.firmamobile.ui.expat.PortalReadSource(
+                    owner, portalWindow.epoch, active, nativeDocumentGate::isReady, ::nativeSourceCurrent,
+                )
+            } else null
+        },
+        advice = dev.junta.firmamobile.ui.troubleshooter.PortalAdvice(
+            dev.junta.firmamobile.ui.troubleshooter.portalSignal(
+                signIn = activeRecovery()?.issue == PortalRecoveryIssue.SIGN_IN,
+                certificate = browserError == BrowserErrorCode.CLIENT_CERT_PREFERENCES ||
+                    clientCertPreferenceState == ClientCertPreferenceBarrierState.FAILED,
+                transport = browserError == BrowserErrorCode.SSL_ERROR,
+            ),
+            idle = ::portalToolsIdle,
+        ),
+    ) {
     Box(Modifier.fillMaxSize().then(
         if (activePopup?.requiresConfirmation == false) Modifier.alpha(0f).clearAndSetSemantics { } else Modifier,
     )) {
@@ -2205,6 +2243,7 @@ fun BrowserScreen(
             val recovery = activeRecovery()
             val displayedRevision = loadFeedback.observationRevision
             val displayedError = browserError
+            dev.junta.firmamobile.ui.expat.PortalHelpShortcut()
             BrowserPageStatus(
                 state = BrowserPageStatusState(
                     compatibilityError = compatibilityError,
@@ -3037,7 +3076,7 @@ fun BrowserScreen(
             )
         }
         nativeAfirmaPrompt?.let { prompt ->
-            NativeAfirmaConsentDialog(
+            dev.junta.firmamobile.afirma.external.FileAwareConsentDialog(
                 prompt = prompt,
                 onConfirm = { nativeAfirma.confirm(prompt.token) },
                 onUnlock = onChangeCertificate,
@@ -3224,6 +3263,7 @@ fun BrowserScreen(
     }
 
     } // Retained parent content; no profile or native key authority is copied.
+    } // Portal tools do not propagate into popup windows.
     activePopup?.takeIf { it.requiresConfirmation }?.let { popup ->
         BrowserPopupConfirmationDialog(
             onConfirm = { confirmScriptedPopup(popup.token) },
