@@ -4,10 +4,12 @@ import android.content.res.Resources
 import dev.junta.firmamobile.catalog.search.CatalogTaxonomyReader
 import dev.junta.firmamobile.catalog.search.CatalogIntentIndex
 import dev.junta.firmamobile.catalog.search.CatalogMatchReason
+import dev.junta.firmamobile.catalog.search.CatalogNationalEscape
 
 /** Presentation data belongs to this exact set of hits, not the shared launch card or a query log. */
 class CatalogIntentPresentation internal constructor(
     internal val reasons: Map<PortalId, CatalogMatchReason>,
+    internal val national: CatalogNationalEscape?,
 )
 
 internal class CatalogProjection(
@@ -24,7 +26,8 @@ internal class CatalogDiscoveryEngine(
         val sections = catalogDiscoverySections(query) { request ->
             matches.cards.filteredBy(request)
         }
-        return CatalogProjection(sections, CatalogIntentPresentation(matches.reasons))
+        val national = CatalogNationalEscape.resolve(query, matches, index.taxonomy.copy)
+        return CatalogProjection(sections, CatalogIntentPresentation(matches.reasons, national))
     }
 }
 
