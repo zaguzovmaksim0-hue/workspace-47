@@ -129,7 +129,7 @@ class PortalCatalogViewModel(
 
     fun updateSearchText(value: String) {
         searchSink.publish(
-            CatalogSearchUpdate(value.take(CATALOG_SEARCH_CHARS), CatalogSearchClock.next(), external = true),
+            CatalogSearchUpdate(value, CatalogSearchClock.next(), external = true),
         )
     }
 
@@ -139,7 +139,7 @@ class PortalCatalogViewModel(
         override fun invoke(value: String) = updateSearchText(value)
 
         override fun publish(update: CatalogSearchUpdate) {
-            val bounded = update.copy(text = update.text.take(CATALOG_SEARCH_CHARS))
+            val bounded = update.copy(text = update.text.boundedCatalogQuery())
             searchText.update { current -> if (bounded.revision > current.revision) bounded else current }
         }
     }

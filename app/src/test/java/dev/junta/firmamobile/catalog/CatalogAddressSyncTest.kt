@@ -12,6 +12,59 @@ import org.junit.Test
 class CatalogAddressSyncTest {
     private fun initial(text: String = "") = CatalogAddressSync.initial(CatalogSearchUpdate(text, 0, true))
 
+    @Test fun plainServicePastesMatchTypingInTheCombinedFieldAcrossAllFiveLanguages() {
+        val random = Random(281_612)
+        val terms = listOf("¿Cómo pedir el paro?", "employment history", "vida laboral", "lan-bizitza", "pedir o paro")
+        repeat(128) { index ->
+            val query = terms[index % terms.size]
+            val padding = " ".repeat(random.nextInt(0, 6))
+            val typed = initial().edit(query, 1)
+            val pasted = initial().paste(padding + query + padding, 1)
+            assertNull(pasted.state.input.error)
+            assertEquals(typed.state.input.text, pasted.state.input.text)
+            assertEquals(typed.search, pasted.search)
+            assertNull(pasted.destination)
+            assertNull(pasted.state.input.destination)
+            assertNull(pasted.state.input.hostPreview)
+            assertFalse(pasted.state.input.opening)
+        }
+    }
+
+    @Test fun claveIsAServiceNameOnlyAsAWholeWordNotAnEmailOrLink() {
+        val questions = listOf(
+            "¿Registro en Cl@ve?", "Register for Cl@ve", "Registre a Cl@ve", "Cl@ve sisteman erregistratu",
+            "Rexistro en Cl@ve", "«Cl@ve»", "CL@VE PIN",
+        )
+        val random = Random(735)
+        repeat(128) {
+            val term = questions.random(random).replace(" ", listOf(" ", "   ", "\u00a0").random(random))
+            val result = initial().paste(term, 1)
+            assertEquals(term, result.search?.text)
+            assertNull(term, result.state.input.error)
+            assertNull(result.destination)
+            assertNull(result.state.input.destination)
+        }
+        for (text in listOf("other@ve", "aCl@ve", "Cl@veux", "Cl@ve.site", "Cl@ve https:", "Cl@ve me@mail")) {
+            assertEquals(text, CatalogAddressInput.Error.INVALID, initial().paste(text, 1).state.input.error)
+        }
+    }
+
+    @Test fun pasteStillExplainsMalformedLinksAndEmptyOrOversizedClipboardValues() {
+        for (value in listOf("First URL: https://portal.example", "http://portal.example", "portal .example", "https:")) {
+            val pasted = initial().paste(value, 1)
+            assertEquals(CatalogAddressInput.Error.INVALID, pasted.state.input.error)
+            assertNull(pasted.destination)
+            assertNull(pasted.state.submit(2).destination)
+        }
+        assertEquals(CatalogAddressInput.Error.CLIPBOARD_EMPTY, initial().paste(" ", 1).state.input.error)
+        assertEquals(CatalogAddressInput.Error.TOO_LONG, initial().paste("a".repeat(8193), 1).state.input.error)
+        assertEquals(CatalogAddressInput.Error.INVALID, initial().paste("a".repeat(161), 1).state.input.error)
+        val link = initial().paste("portal.example/documento", 1)
+        assertNull(link.destination)
+        assertNull(link.search?.text?.takeIf(String::isNotEmpty))
+        assertEquals(URI("https://portal.example/documento"), link.state.submit(2).destination)
+    }
+
     @Test fun delayedRepeatedAndCoalescedEchoesCannotReplaceDraft() {
         var state = initial()
         val updates = mutableListOf<CatalogSearchUpdate>()
@@ -60,6 +113,29 @@ class CatalogAddressSyncTest {
         assertFalse(reset.input.opening)
         assertEquals(URI(url), reset.submit(5).destination)
         assertEquals("", first.state.receive(CatalogSearchUpdate("", 6, true)).input.text)
+    }
+
+    @Test fun seededSearchUpdatesNeverSplitAnEmojiOrReopenAnExternalPrefix() {
+        val random = Random(461_612)
+        repeat(128) {
+            val pair = String(Character.toChars(random.nextInt(0x1F600, 0x1F650)))
+            val prefix = "trámite ".padEnd(159, 's')
+            val raw = prefix + pair + " local"
+            val edit = initial().edit(raw, 1)
+            val bounded = requireNotNull(edit.search).text
+            assertEquals(raw, edit.state.input.text)
+            assertEquals("$prefix…", bounded)
+            assertEquals(bounded, initial(raw).input.text)
+            assertEquals(bounded, initial(bounded).input.text)
+            val fits = prefix.dropLast(1) + pair
+            assertEquals(fits, initial(fits + "x").input.text)
+
+            val link = "https://sede.example.es/".padEnd(159, 'x') + pair
+            val restored = initial(link)
+            assertTrue(restored.suppressAddressOpening)
+            assertNull(restored.submit(1).destination)
+            assertNull(initial(restored.input.text).submit(1).destination)
+        }
     }
 
     @Test fun limitsAndFailedSubmissionPermitCorrectionWithoutTruncation() {

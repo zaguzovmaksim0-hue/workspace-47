@@ -7,7 +7,7 @@ import java.text.Normalizer
 import java.util.Locale
 
 object PublicBrowserAddress {
-    private const val MAX_LENGTH = 8192
+    internal const val MAX_USER_INPUT_LENGTH = 8192
     private const val MAX_HOST_LENGTH = 253
     private const val MAX_PORT = 65535
     private const val HTTPS_PORT = 443
@@ -21,20 +21,41 @@ object PublicBrowserAddress {
     // Existing download/auth callers use host-only credential scopes.
     fun parse(raw: String): URI? = parseCanonical(raw)?.takeIf { it.port == -1 || it.port == HTTPS_PORT }
 
-    /** Only an explicit user draft gets whitespace trimming and an implicit HTTPS scheme. */
-    internal fun parseUserInput(raw: String): URI? {
-        if (raw.length > MAX_LENGTH) return null
-        // Only trim typographic spaces and common copy/paste margins, never controls or inner characters.
-        val draft = raw.trim { Character.getType(it) == Character.SPACE_SEPARATOR.toInt() || it in PASTE_MARGINS }
-        val value = if (draft.startsWith(HTTPS_PREFIX, ignoreCase = true)) {
-            draft.substring(HTTPS_PREFIX.length)
-        } else draft
-        val split = value.indexOfAny(charArrayOf(':', '/', '?', '#')).let { if (it < 0) value.length else it }
-        val host = value.substring(0, split).removeSuffix(".")
-        // The network/credential parsers stay strict; ports and every byte after the authority stay untouched.
-        return InternationalizedAddress.encodeHost(host)?.let { ascii ->
-            parseNavigation(HTTPS_PREFIX + ascii.lowercase(Locale.ROOT) + value.substring(split))
-        }?.takeIf { it.toASCIIString().length <= MAX_LENGTH }
+    internal fun parseUserInput(raw: String): URI? = UserInput.inspect(raw).address
+
+    /** Length feedback and the decision to open must come from the same draft. */
+    internal class UserInput private constructor(val address: URI?, val tooLong: Boolean = false) {
+        init {
+            require(address == null || !tooLong)
+        }
+
+        companion object {
+            fun inspect(raw: String): UserInput {
+                if (raw.length > MAX_USER_INPUT_LENGTH) return UserInput(null, tooLong = true)
+                val candidate = userCandidate(raw)
+                val address = candidate?.let(::parseNavigation)
+                // The implicit scheme and percent-encoded Unicode count toward the same request limit.
+                val overBudget = (candidate?.length ?: 0) > MAX_USER_INPUT_LENGTH ||
+                    (address?.toASCIIString()?.length ?: 0) > MAX_USER_INPUT_LENGTH
+                return if (overBudget) UserInput(null, tooLong = true) else UserInput(address)
+            }
+
+            /** Only an explicit user draft gets margin trimming and an implicit HTTPS scheme. */
+            private fun userCandidate(raw: String): String? {
+                val draft = raw.trim {
+                    Character.getType(it) == Character.SPACE_SEPARATOR.toInt() || it in PASTE_MARGINS
+                }
+                val value = if (draft.startsWith(HTTPS_PREFIX, ignoreCase = true)) {
+                    draft.substring(HTTPS_PREFIX.length)
+                } else draft
+                val split = value.indexOfAny(charArrayOf(':', '/', '?', '#')).let { if (it < 0) value.length else it }
+                val host = value.substring(0, split).removeSuffix(".")
+                // Preserve ports and every byte after the authority; network/credential parsers stay strict.
+                return InternationalizedAddress.encodeHost(host)?.let { ascii ->
+                    HTTPS_PREFIX + ascii.lowercase(Locale.ROOT) + value.substring(split)
+                }
+            }
+        }
     }
 
     internal fun parseNavigation(raw: String): URI? {
@@ -43,7 +64,7 @@ object PublicBrowserAddress {
             if (uri.host == null) InternationalizedAddress.normalize(raw, uri)?.let(::parseUri) else uri
         }
         return candidate?.takeIf {
-            it.toString().length <= MAX_LENGTH && hasAllowedTransport(it) && hasAllowedAuthority(it)
+            it.toString().length <= MAX_USER_INPUT_LENGTH && hasAllowedTransport(it) && hasAllowedAuthority(it)
         }
     }
 
@@ -53,10 +74,14 @@ object PublicBrowserAddress {
     }
 
     private fun hasAllowedText(raw: String): Boolean =
-        raw.isNotEmpty() && raw.length <= MAX_LENGTH &&
-            raw.none {
-                it.isWhitespace() || Character.isISOControl(it) || it == '\\' ||
-                    Character.getType(it) == Character.FORMAT.toInt()
+        raw.isNotEmpty() && raw.length <= MAX_USER_INPUT_LENGTH &&
+            // A paste or interrupted IME edit may end halfway through a supplementary
+            // character. Never hand an unmatched surrogate to URI.toASCIIString().
+            raw.codePoints().noneMatch { point ->
+                Character.isWhitespace(point) || Character.isSpaceChar(point) ||
+                    Character.isISOControl(point) || point == '\\'.code ||
+                    Character.getType(point) == Character.FORMAT.toInt() ||
+                    Character.getType(point) == Character.SURROGATE.toInt()
             }
 
     private fun parseUri(raw: String): URI? = try {

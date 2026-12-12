@@ -32,7 +32,14 @@ internal class CatalogAddressController(
     val input: CatalogAddressInput get() = state.value.input
     val suppressAddressOpening: Boolean get() = state.value.suppressAddressOpening
 
-    fun edit(text: String) = apply(state.value.edit(text, CatalogSearchClock.next()))
+    fun edit(text: String) {
+        // A controlled field can echo the retained text when a replacement is rejected.
+        // Only a changed draft, an explicit paste or a clear may unlock the old address.
+        val current = state.value
+        if (text == current.input.text && (current.input.error != null || current.suppressAddressOpening)) return
+        apply(current.edit(text, CatalogSearchClock.next()))
+    }
+
     fun paste(text: CharSequence?) = apply(state.value.paste(text, CatalogSearchClock.next()))
     fun clear() = apply(state.value.clear(CatalogSearchClock.next()))
     fun resetSearch() = apply(state.value.resetSearch(CatalogSearchClock.next()))

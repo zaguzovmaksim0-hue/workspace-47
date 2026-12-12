@@ -43,7 +43,7 @@ private const val SAVED_DRAFT_LIMIT = 16 * 1024
 
 private val publicDraftSaver = Saver<String, String>(
     save = { publicWebSavedDraft(it) },
-    restore = { it },
+    restore = { publicWebSavedDraft(it) },
 )
 
 internal fun publicWebSavedDraft(raw: String): String = when {
@@ -60,8 +60,13 @@ internal fun publicWebSavedDraft(raw: String): String = when {
 internal fun PublicWebOpenDialog(onOpen: (URI) -> Unit, onDismiss: () -> Unit) {
     var address by rememberSaveable(stateSaver = publicDraftSaver) { mutableStateOf("") }
     val submittedAddress = address
-    val admitted = remember(submittedAddress) { PublicBrowserAddress.parseUserInput(submittedAddress) }
-    val rejected = submittedAddress.isNotBlank() && admitted == null
+    val input = remember(submittedAddress) { PublicBrowserAddress.UserInput.inspect(submittedAddress) }
+    val admitted = input.address
+    val rejection = when {
+        submittedAddress.isBlank() || admitted != null -> null
+        input.tooLong -> R.string.catalog_address_too_long
+        else -> R.string.wave33_public_address_error
+    }
     val decision = rememberDialogDecision()
     val dismiss = {
         decision.deliver {
@@ -83,8 +88,8 @@ internal fun PublicWebOpenDialog(onOpen: (URI) -> Unit, onDismiss: () -> Unit) {
         properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
         title = { Text(stringResource(R.string.public_web_open_title), Modifier.fillMaxWidth()) },
         text = {
-            PublicAddressField(address, { address = it }, decision.open, rejected, submit)
-            if (!rejected) {
+            PublicAddressField(address, { address = publicWebSavedDraft(it) }, decision.open, rejection, submit)
+            if (rejection == null) {
                 val host = ConsentDisplayText.host(admitted?.host)
                 PublicAddressFeedback(
                     host?.let { stringResource(R.string.wave12_handoff_web_destination, it) }
@@ -138,16 +143,16 @@ private fun PublicAddressField(
     address: String,
     onEdit: (String) -> Unit,
     enabled: Boolean,
-    rejected: Boolean,
+    @StringRes rejection: Int?,
     submit: () -> Unit,
 ) {
-    val guidance = stringResource(R.string.wave33_public_address_error)
-    val errorSemantics = if (rejected) Modifier.semantics { error(guidance) } else Modifier
+    val guidance = rejection?.let { stringResource(it) }
+    val errorSemantics = if (guidance != null) Modifier.semantics { error(guidance) } else Modifier
     OutlinedTextField(
         value = address, onValueChange = onEdit, enabled = enabled,
         modifier = Modifier.fillMaxWidth().testTag("public-web-address").then(errorSemantics),
-        isError = rejected,
-        supportingText = if (rejected) {
+        isError = guidance != null,
+        supportingText = if (guidance != null) {
             { PublicAddressFeedback(guidance, rejected = true) }
         } else null,
         label = { Text(AnnotatedString(stringResource(R.string.wave12_handoff_address))) },

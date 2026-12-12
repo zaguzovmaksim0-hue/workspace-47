@@ -7,6 +7,22 @@ import org.junit.Test
 
 class PublicBrowserAddressTest {
     @Test
+    fun rejectsInterruptedUnicodeInputButPreservesWholeSupplementarySymbols() {
+        val random = kotlin.random.Random(720_322)
+        repeat(128) {
+            val symbol = String(Character.toChars(random.nextInt(0x1F300, 0x1F600)))
+            val before = listOf("https://portal.example/", "https://portal.example/?q=", "https://portal.example/#")
+                .random(random)
+            val full = before + symbol
+            assertEquals(full, PublicBrowserAddress.parseUserInput(full)?.toString())
+            for (unit in symbol) {
+                assertNull(PublicBrowserAddress.parseUserInput(before + unit))
+                assertNull(PublicBrowserAddress.parseNavigation(before + unit))
+            }
+        }
+    }
+
+    @Test
     fun acceptsPublicHttpsAddressesAndPunycode() {
         assertAccepted(
             "https://example.com",
@@ -138,6 +154,39 @@ class PublicBrowserAddressTest {
             assertRejected("https://example.com/a${character}b")
         }
         assertRejected(" https://example.com/", "https://example.com/ ")
+    }
+
+    @Test
+    fun lengthFeedbackIncludesTheImplicitSchemeAndEncodedRequestButNotAnOrdinaryTypo() {
+        val random = kotlin.random.Random(260_819)
+        repeat(128) {
+            val prefix = "https://sede.example.es/"
+            val symbol = listOf("a", "é", "ç", "📃").random(random)
+            val bytes = if (symbol == "a") 1 else 3 * symbol.toByteArray(Charsets.UTF_8).size
+            val count = (8192 - prefix.length) / bytes + random.nextInt(-2, 4)
+            val expected = prefix.length + count * bytes <= 8192
+            val url = prefix + symbol.repeat(count)
+            for (input in listOf(url, url.removePrefix("https://"))) {
+                val assessment = PublicBrowserAddress.UserInput.inspect(input)
+                assertEquals(!expected, assessment.tooLong)
+                assertEquals(if (expected) url else null, assessment.address?.toString())
+                assertEquals(assessment.address, PublicBrowserAddress.parseUserInput(input))
+            }
+        }
+        val bad = PublicBrowserAddress.UserInput.inspect("not a URL")
+        assertNull(bad.address)
+        assertEquals(false, bad.tooLong)
+    }
+
+    @Test
+    fun lengthFeedbackAndExplicitAddressAdmissionHaveTheSameRawBoundary() {
+        val random = kotlin.random.Random(4708192)
+        repeat(96) {
+            val length = random.nextInt(8188, 8198)
+            val raw = "https://sede.example.es/".padEnd(length, 'a')
+            assertEquals(8192, PublicBrowserAddress.MAX_USER_INPUT_LENGTH)
+            assertEquals(length <= 8192, PublicBrowserAddress.parseUserInput(raw) != null)
+        }
     }
 
     @Test

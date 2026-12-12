@@ -108,6 +108,40 @@ class Astra12PublicWebSaveableTest {
     }
 
     @Test
+    fun oversizedHttpsAddressExplainsTheLimitAndRecoversWithoutOpeningAPrefix() {
+        val prefix = "https://sede.example.es/"
+        val raw = prefix.padEnd(24_000, 'a')
+        val guidance = RuntimeEnvironment.getApplication().getString(R.string.catalog_address_too_long)
+        launchHost().use { scenario ->
+            scenario.showDialog()
+            field.performTextReplacement(raw)
+            assertDraft(publicWebSavedDraft(raw))
+            field.performImeAction()
+            confirm.assertIsNotEnabled()
+            rule.onNodeWithTag("public-web-address", true)
+                .assert(SemanticsMatcher.expectValue(SemanticsProperties.Error, guidance))
+            rule.onNodeWithTag("public-web-destination", true)
+                .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
+                .assert(hasText(guidance))
+            assertTrue(opened.isEmpty())
+
+            val expanded = prefix + "ñ".repeat(1_800)
+            field.performTextReplacement(expanded)
+            assertDraft(expanded)
+            rule.onNodeWithTag("public-web-address", true)
+                .assert(SemanticsMatcher.expectValue(SemanticsProperties.Error, guidance))
+            field.performImeAction()
+            confirm.assertIsNotEnabled()
+            assertTrue(opened.isEmpty())
+            clear.performScrollTo().performClick()
+            assertDraft("")
+            field.performTextReplacement(prefix)
+            field.performImeAction()
+            assertEquals(listOf(URI(prefix)), opened)
+        }
+    }
+
+    @Test
     fun oversizedPastesCannotBecomeAnAdmittedPrefixOrFillSavedInstanceState() {
         val random = Random(120203)
         val prefix = "https://sede.example.es/"

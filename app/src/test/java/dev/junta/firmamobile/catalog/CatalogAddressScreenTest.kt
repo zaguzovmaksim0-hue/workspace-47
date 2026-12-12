@@ -101,6 +101,79 @@ class CatalogAddressScreenTest {
         rule.runOnIdle { assertEquals("https://portal.example/pasted?state=one%2Ftwo", opened.single().toASCIIString()) }
     }
 
+    @Test fun pastingAServiceNameSearchesWithoutShowingAnAddressErrorOrOpeningAnything() {
+        clipboard().setPrimaryClip(ClipData.newPlainText("synthetic", "  vida laboral  "))
+        showCatalog()
+        rule.onNodeWithTag("catalog-address-paste").performClick()
+        val field = rule.onNodeWithTag("public-web-address")
+        field.assertTextContains("vida laboral").performClick()
+        field.performImeAction()
+        rule.onNodeWithTag("catalog-address-error", useUnmergedTree = true).assertDoesNotExist()
+        rule.onNodeWithTag("public-web-open-confirm").assertDoesNotExist()
+        rule.runOnIdle {
+            assertEquals("vida laboral", ui.value.searchText)
+            assertTrue(opened.isEmpty())
+            assertEquals(0, portalOpens)
+        }
+    }
+
+    @Test fun pastingTheClaveNameLeavesTheFieldInSearchMode() {
+        val text = "¿Registro en Cl@ve?"
+        showCatalog()
+        clipboard().setPrimaryClip(ClipData.newPlainText("synthetic", text))
+        rule.onNodeWithTag("catalog-address-paste").performClick()
+        val field = rule.onNodeWithTag("public-web-address")
+        field.assertTextContains(text).performClick()
+        field.performImeAction()
+        rule.onNodeWithTag("public-web-open-confirm").assertDoesNotExist()
+        rule.onNodeWithTag("catalog-address-error", useUnmergedTree = true).assertDoesNotExist()
+        rule.runOnIdle {
+            assertEquals(text, ui.value.searchText)
+            assertTrue(opened.isEmpty())
+        }
+    }
+
+    @Test fun retainedAddressCannotReopenOnEditorEchoAfterRejectedReplacement() {
+        val random = kotlin.random.Random(732_128)
+        repeat(128) {
+            val old = "portal.example/procedure/" + random.nextInt(9999)
+            val state = mutableStateOf(CatalogAddressSync.initial(CatalogSearchUpdate("", 0L, true)))
+            val controller = CatalogAddressController(state) {}
+            controller.edit(old)
+            when (it % 3) {
+                0 -> controller.edit(old.padEnd(8193, 'a'))
+                1 -> controller.paste(null)
+                else -> controller.paste(old.padEnd(8193, 'a'))
+            }
+            assertEquals(old, controller.input.text)
+            controller.edit(old) // Field synchronization, not a new paste or a correction.
+            assertNotNull(controller.input.error)
+            assertNull(controller.submit())
+            if (it % 2 == 0) {
+                controller.paste(old)
+                assertEquals(URI("https://$old"), controller.submit())
+            } else {
+                controller.edit("$old/new")
+                assertEquals(URI("https://$old/new"), controller.submit())
+            }
+            assertNull(controller.submit())
+        }
+    }
+
+    @Test fun oversizedEditorReplacementNeverOpensThePreviousAddressOnGo() {
+        showCatalog()
+        val field = rule.onNodeWithTag("public-web-address")
+        field.performTextReplacement("portal.example/original")
+        field.performTextReplacement("other.example/".padEnd(8193, 'x'))
+        field.performImeAction()
+        rule.onNodeWithTag("catalog-address-error", useUnmergedTree = true).assertIsDisplayed()
+        rule.onNodeWithTag("public-web-open-confirm").assertDoesNotExist()
+        rule.runOnIdle { assertTrue(opened.isEmpty()) }
+        field.performTextReplacement("portal.example/corrected")
+        field.performImeAction()
+        rule.runOnIdle { assertEquals(listOf(URI("https://portal.example/corrected")), opened) }
+    }
+
     @Test fun clipboardContentUrisAndOversizeTextAreNotCoercedOrPartiallyOpened() {
         showCatalog()
         clipboard().setPrimaryClip(ClipData.newRawUri("synthetic", Uri.parse("content://unreachable.synthetic.example/secret")))
