@@ -37,6 +37,17 @@ internal object CatalogTaskAliases {
             ),
         )
         // Everyday procedure vocabulary in es, en, ca, eu and gl (in that order).
+        // Public registration information only, not a new login or signing capability.
+        addAll(
+            tasks(
+                "age-clave-portal",
+                phrases = "cl@ve|registro en clave|registro en cl@ve|" +
+                    "register for clave|register for cl@ve|" +
+                    "registre a clave|registre a cl@ve|" +
+                    "clave sisteman erregistratu|cl@ve sisteman erregistratu|" +
+                    "rexistro en clave|rexistro en cl@ve",
+            ),
+        )
         addAll(
             tasks(
                 "age-sepe-sede-directa",
@@ -55,6 +66,24 @@ internal object CatalogTaskAliases {
                     "cotitzacions|bases de cotització|" +
                     "lan-bizitza|kotizazio-oinarriak|" +
                     "informe da vida laboral|cotizacións",
+            ),
+        )
+        // Natural-language forms refer to the same two services. Keep every word
+        // scoped to its audited phrase rather than globally discarding short words.
+        addAll(
+            tasks(
+                "age-sepe-sede-directa",
+                phrases = "pedir el paro|cómo pedir el paro|" +
+                    "apply for unemployment benefits|how to apply for unemployment benefits|" +
+                    "demanar l'atur|com demanar l'atur|" +
+                    "langabezia prestazioa eskatu|nola eskatu langabezia prestazioa|" +
+                    "solicitar o paro|como solicitar o paro",
+            ),
+        )
+        addAll(
+            tasks(
+                "tgss-importass",
+                phrases = "mi vida laboral|my work history|la meva vida laboral|nire lan-bizitza|a miña vida laboral",
             ),
         )
         addAll(

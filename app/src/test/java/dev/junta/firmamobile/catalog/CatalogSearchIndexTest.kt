@@ -91,6 +91,35 @@ class CatalogSearchIndexTest {
     private fun referenceKey(value: String): String = Normalizer.normalize(value, Normalizer.Form.NFD)
         .replace(Regex("\\p{M}+"), "").lowercase(Locale.ROOT)
 
+    @Test fun punctuationAroundACopiedTaskDoesNotChangeItsAuditedDestination() {
+        val sepe = "age-sepe-sede-directa"
+        val importass = "tgss-importass"
+        val folder = "age-mi-carpeta-ciudadana"
+        val index = CatalogSearchIndex(listOf(
+            row(sepe, 0, "SEPE"), row(importass, 0, "TGSS"), row(folder, 0, "Carpeta"),
+            row("unrelated", 1, "Amparo"),
+        ))
+        val tasks = listOf(
+            "paro" to sepe, "prestació d’atur" to sepe, "langabezia‑prestazioa" to sepe,
+            "employment history" to importass, "vida laboral" to importass, "lan‐bizitza" to importass,
+            "os meus expedientes" to folder,
+        )
+        val random = Random(470214)
+        repeat(160) {
+            val (task, destination) = tasks.random(random)
+            val (open, close) = listOf("¿" to "?", "«" to "»", "“" to "”", "¡" to "!", "\"" to "\"").random(random)
+            val query = "$open $task $close"
+            val result = index.find(query, random.nextInt(2))
+            assertEquals(query, listOf(destination), result)
+            assertEquals(result, index.find(canonicalCatalogSearch(query), null))
+            assertTrue(index.find(query, null) { it != destination }.isEmpty())
+            assertTrue(index.find("$open$task desconocido$close", null).isEmpty())
+        }
+        for (query in listOf("¿par?", "xparox", "https://example.invalid/?q=paro", "sede.example.es/paro")) {
+            assertTrue(query, index.find(query, null).isEmpty())
+        }
+    }
+
     @Test fun publicIndexDoesNotCacheQueryResultsOrMutableFilterState() {
         val index = CatalogSearchIndex(listOf(row("one"), row("two")))
         var allowed = setOf("one")
