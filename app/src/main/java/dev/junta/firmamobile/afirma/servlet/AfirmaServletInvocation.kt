@@ -33,6 +33,7 @@ internal class AfirmaServletInvocation(
     payload: ByteArray,
     cipherParameters: AfirmaAesParameters? = null,
     certificateConstraint: NativeCertificateConstraint? = null,
+    val output: AfirmaDocumentOutput? = null,
 ) : Closeable {
     val operation get() = metadata.operation
     val sourceOrigin get() = metadata.sourceOrigin

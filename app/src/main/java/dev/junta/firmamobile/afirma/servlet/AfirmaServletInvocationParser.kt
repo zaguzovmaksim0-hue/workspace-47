@@ -1,12 +1,11 @@
 package dev.junta.firmamobile.afirma.servlet
 
+import dev.junta.firmamobile.afirma.servlet.AfirmaUriComponent.decodeComponent
+import dev.junta.firmamobile.afirma.servlet.AfirmaUriComponent.decodeUtf8
 import dev.junta.firmamobile.signing.SigningAlgorithm
 import dev.junta.firmamobile.signing.facturae.FacturaeInvoice
 import dev.junta.firmamobile.signing.PdfPreviewSource
-import java.io.ByteArrayOutputStream
 import java.net.URI
-import java.nio.ByteBuffer
-import java.nio.charset.CodingErrorAction
 import java.util.Locale
 
 /** Pure syntax normalization, never origin authorization or network access.
@@ -15,7 +14,10 @@ import java.util.Locale
  */
 internal object AfirmaServletInvocationParser {
     private const val HTTPS_PORT = 443
-    fun parse(rawUri: String, pageUrl: String): AfirmaServletParseResult = safely {
+    fun parse(rawUri: String, pageUrl: String): AfirmaServletParseResult =
+        parse(rawUri, pageUrl, documentRequests = false)
+
+    fun parse(rawUri: String, pageUrl: String, documentRequests: Boolean): AfirmaServletParseResult = safely {
             if (rawUri.length > MAX_URI || rawUri.any(Char::isISOControl)) invalid("invalid_uri_size_or_control")
             val page = URI(pageUrl)
             if (!AfirmaEndpointPolicy.accepts(URI(page.scheme,
@@ -25,32 +27,55 @@ internal object AfirmaServletInvocationParser {
             }
             val source = URI("https", null, page.host.lowercase(Locale.ROOT),
                 if (page.port == HTTPS_PORT) -1 else page.port, null, null, null).toASCIIString()
-            parseUri(rawUri, source, null)
+            parseUri(rawUri, source, null, documentRequests)
     }
 
     /** External delivery syntax has no page URL and grants no execution authority. */
-    fun parseExternal(rawUri: String): AfirmaServletParseResult = safely {
+    fun parseExternal(rawUri: String): AfirmaServletParseResult = parseExternal(rawUri, documentRequests = false)
+
+    fun parseExternal(rawUri: String, documentRequests: Boolean): AfirmaServletParseResult = safely {
         if (rawUri.length > MAX_EXTERNAL_URI || rawUri.any(Char::isISOControl)) invalid("invalid_uri_size_or_control")
-        parseUri(rawUri, null, ExternalAfirmaContext.from(rawUri))
+        parseUri(rawUri, null, ExternalAfirmaContext.from(rawUri), documentRequests)
     }
 
-    private fun parseUri(rawUri: String, source: String?, external: ExternalAfirmaContext?): AfirmaServletParseResult {
+    private fun parseUri(
+        rawUri: String, source: String?, external: ExternalAfirmaContext?, documentRequests: Boolean,
+    ): AfirmaServletParseResult {
             val uri = URI(rawUri)
             if (!hasProtocolAuthority(uri) || !hasProtocolPath(uri)) invalid("invalid_protocol_uri")
             val host = uri.host?.lowercase(Locale.ROOT)
-            if (host == "save") return parseSaveUri(rawUri, uri, source)
-            val op = when (host) {
-                "signandsave" -> unsupported("signandsave_not_implemented")
-                "sign" -> AfirmaServletOperation.SIGN
-                "cosign" -> AfirmaServletOperation.COSIGN
-                "countersign" -> AfirmaServletOperation.COUNTERSIGN
-                "batch" -> AfirmaServletOperation.BATCH
-                "selectcert" -> AfirmaServletOperation.SELECT_CERTIFICATE
-                "websocket" -> unsupported("desktop_websocket_not_implemented")
-                else -> unsupported("operation_not_implemented")
+            return when (host) {
+                "save" -> parseSaveUri(rawUri, uri, source)
+                "signandsave" -> {
+                    if (!documentRequests) unsupported("signandsave_not_implemented")
+                    parseFileSigning(uri, source, external)
+                }
+                else -> {
+                    val op = operation(host)
+                    val values = parameters(uri.rawQuery ?: invalid("missing_parameters"))
+                    build(op, source, values, allowIndirect = true, external = external)
+                }
             }
-            val values = parameters(uri.rawQuery ?: invalid("missing_parameters"))
-            return build(op, source, values, allowIndirect = true, external = external)
+    }
+
+    private fun operation(host: String?) = when (host) {
+        "sign" -> AfirmaServletOperation.SIGN
+        "cosign" -> AfirmaServletOperation.COSIGN
+        "countersign" -> AfirmaServletOperation.COUNTERSIGN
+        "batch" -> AfirmaServletOperation.BATCH
+        "selectcert" -> AfirmaServletOperation.SELECT_CERTIFICATE
+        "websocket" -> unsupported("desktop_websocket_not_implemented")
+        else -> unsupported("operation_not_implemented")
+    }
+
+    private fun parseFileSigning(
+        uri: URI, source: String?, external: ExternalAfirmaContext?,
+    ): AfirmaServletParseResult {
+        val values = parameters(uri.rawQuery ?: invalid("missing_parameters"))
+        val request = AfirmaFileRequest.signAndSave(values)
+        val signing = values - setOf("op", "cop", "filename")
+        return InvocationBuildState(AfirmaServletOperation.SIGN, source, signing, true, external)
+            .apply { fileRequest = request }.buildInvocation()
     }
 
     private fun parseSaveUri(rawUri: String, uri: URI, source: String?): AfirmaServletParseResult {
@@ -90,6 +115,7 @@ internal object AfirmaServletInvocationParser {
     ) {
         val key = values["key"]
         val pdfCoSign = op == AfirmaServletOperation.COSIGN
+        var fileRequest: AfirmaFileRequest? = null
         var payload: ByteArray? = null
         var advancedCipher: AfirmaAesParameters? = null
         var certificateConstraint: NativeCertificateConstraint? = null
@@ -126,7 +152,8 @@ internal object AfirmaServletInvocationParser {
                 padesOptions, xadesOptions, remoteOptions, precalculatedHash, cadesPolicy,
                 external, wireAlgorithm, counterSignTarget)
             AfirmaServletParseResult.Accepted(AfirmaServletInvocation(metadata, checkNotNull(payload),
-                advancedCipher, certificateConstraint))
+                advancedCipher, certificateConstraint,
+                fileRequest?.output(metadata, advancedCipher != null || key != null)))
         }
     } finally { payload?.fill(0); advancedCipher?.close(); certificateConstraint?.close() }
 
@@ -266,6 +293,9 @@ internal object AfirmaServletInvocationParser {
 
     private fun InvocationBuildState.readProperties() {
         val suppliedProperties = values["properties"]?.takeIf(String::isNotEmpty)?.let(::properties).orEmpty()
+        if (fileRequest != null && suppliedProperties["headless"] !in setOf(null, "false")) {
+            unsupported("interactive_headless_not_allowed")
+        }
         rejectExternalConsentSuppression(suppliedProperties)
         readCertificateConstraint(suppliedProperties)
         // These are client certificate-selection parameters, not document
@@ -635,43 +665,6 @@ internal object AfirmaServletInvocationParser {
     internal fun hasParameterControl(name: String, value: String): Boolean =
         value.any { it.isISOControl() && !(name in PAYLOAD_FIELDS && it in "\r\n") }
 
-    private fun decodeComponent(value: String, name: String = "", allowControls: Boolean = false): String {
-        if (value.none { it == '%' || it.code !in 0x20..0x7e }) return value
-        val content = percentDecodedBytes(value)
-        return try {
-            val decoded = decodeUtf8(content)
-            if (!allowControls && hasParameterControl(name, decoded)) invalid("parameter_control")
-            decoded
-        } finally { content.fill(0) }
-    }
-
-    private fun percentDecodedBytes(value: String): ByteArray {
-        val bytes = ByteArrayOutputStream(value.length)
-        var index = 0
-        while (index < value.length) {
-            if (value[index] == '%') {
-                bytes.write(percentByte(value, index))
-                index += PERCENT_ESCAPE_CHARS
-            } else {
-                val end = nextPercent(value, index)
-                bytes.write(value.substring(index, end).toByteArray(Charsets.UTF_8)); index = end
-            }
-        }
-        return bytes.toByteArray()
-    }
-
-    private fun nextPercent(value: String, index: Int): Int {
-        val next = value.indexOf('%', index)
-        return if (next < 0) value.length else next
-    }
-
-    private fun percentByte(value: String, index: Int): Int {
-        if (index + 2 >= value.length) invalid("malformed_percent")
-        val first = value[index + 1].digitToIntOrNull(HEX_RADIX) ?: invalid("malformed_percent")
-        val second = value[index + 2].digitToIntOrNull(HEX_RADIX) ?: invalid("malformed_percent")
-        return first * HEX_RADIX + second
-    }
-
     internal fun strictBase64(value: String, maxBytes: Int): ByteArray = try {
         BoundedBase64.decode(value, maxBytes)
     } catch (_: Exception) {
@@ -684,10 +677,6 @@ internal object AfirmaServletInvocationParser {
         invalid("invalid_base64")
     }
 
-    private fun decodeUtf8(bytes: ByteArray): String = Charsets.UTF_8.newDecoder()
-        .onMalformedInput(CodingErrorAction.REPORT).onUnmappableCharacter(CodingErrorAction.REPORT)
-        .decode(ByteBuffer.wrap(bytes)).toString()
-
     private class InvalidInput(val code: String) : RuntimeException()
     private class UnsupportedInput(val code: String) : RuntimeException()
     internal fun invalid(code: String): Nothing = throw InvalidInput(code)
@@ -695,8 +684,6 @@ internal object AfirmaServletInvocationParser {
     private const val MAX_CIPHER_CONFIG_BYTES = 4096
     private const val MAX_AES_KEY_BYTES = 32
     private const val AES_IV_BYTES = 16
-    private const val HEX_RADIX = 16
-    private const val PERCENT_ESCAPE_CHARS = 3
     private const val MAX_URI = NativeAfirmaLimits.URI_CHARS
     private const val MAX_EXTERNAL_URI = 1_048_576
     private val BOOLEAN_VALUES = setOf("true", "false")

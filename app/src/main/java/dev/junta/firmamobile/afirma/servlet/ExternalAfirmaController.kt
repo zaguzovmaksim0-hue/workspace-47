@@ -24,9 +24,10 @@ internal class ExternalAfirmaController(
     private var owner: ExternalAfirmaContext? = null
     private var prompt: AfirmaConsentPrompt? = null
     private var closed = false
+    val needsDocumentReturn: Boolean get() = prompt?.fileTransfer?.parked?.value == true
     private val consent = AfirmaConsentController<ExternalAfirmaContext>(
         scope = scope,
-        isCurrent = { candidate, _ -> !closed && owner === candidate && canRespond() },
+        isCurrent = { candidate, _ -> !closed && owner === candidate && (canRespond() || needsDocumentReturn) },
         identityProvider = identityProvider,
         canRespond = { canRespond() },
         onPrompt = { prompt = it; onPrompt(it) },
@@ -50,11 +51,11 @@ internal class ExternalAfirmaController(
 
     val hasPending: Boolean get() = consent.hasPending || retrieval.hasPending
 
-    fun receiveResult(rawUri: String): ExternalAfirmaReceiveResult = when {
+    fun receiveResult(rawUri: String, documentRequests: Boolean = false): ExternalAfirmaReceiveResult = when {
         closed -> ExternalAfirmaReceiveResult.UNAVAILABLE
         hasPending -> ExternalAfirmaReceiveResult.BUSY
         !canRespond() -> ExternalAfirmaReceiveResult.UNAVAILABLE
-        else -> when (val parsed = AfirmaServletInvocationParser.parseExternal(rawUri)) {
+        else -> when (val parsed = AfirmaServletInvocationParser.parseExternal(rawUri, documentRequests)) {
             is AfirmaServletParseResult.Accepted -> if (offer(parsed.invocation)) {
                 ExternalAfirmaReceiveResult.OFFERED
             } else ExternalAfirmaReceiveResult.REVIEW_FAILED
@@ -105,8 +106,14 @@ internal class ExternalAfirmaController(
         consent.dismiss(token)
     }
     fun tick() { retrieval.tick(); consent.tick() }
-    fun onBackground() { retrieval.invalidate(); consent.onBackground(expectedExternalReturn = false) }
-    fun onForeground() = consent.onForeground(returnStillValid = false)
+    fun onBackground() {
+        retrieval.invalidate()
+        consent.onBackground(expectedExternalReturn = prompt?.fileTransfer?.awaitingPicker == true)
+    }
+
+    fun onForeground() {
+        if (!needsDocumentReturn || canRespond()) consent.onForeground(returnStillValid = needsDocumentReturn)
+    }
     override fun close() { closed = true; retrieval.invalidate(permanent = true); consent.close(); owner = null }
 }
 

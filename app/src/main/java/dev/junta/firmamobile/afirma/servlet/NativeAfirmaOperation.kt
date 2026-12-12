@@ -2,6 +2,7 @@ package dev.junta.firmamobile.afirma.servlet
 
 import dev.junta.firmamobile.certificate.UnlockedIdentity
 import dev.junta.firmamobile.signing.LocalSignatureResult
+import kotlin.coroutines.ContinuationInterceptor
 import dev.junta.firmamobile.signing.SigningAlgorithm
 import dev.junta.firmamobile.signing.facturae.FacturaeInvoice
 import dev.junta.firmamobile.signing.PdfPreviewSource
@@ -33,6 +34,7 @@ internal class NativeAfirmaOperation(
             synchronized(lock) { check(!closed && !invoked.get()); invocation.payloadCopy() }
         })
     } else emptyMap()
+    override val fileTransfer = invocation.output?.let(::AfirmaFileTransfer)
     override var invoiceReview: FacturaeReviewData? = null
         private set
     override val details: AfirmaConsentDetails = run {
@@ -45,7 +47,7 @@ internal class NativeAfirmaOperation(
                 requireNotNull(NativePadesVisibleWidget.resolve(payload, it))
             }
             invoiceReview = invocation.xadesOptions?.facturaeRole?.let { role ->
-                FacturaeReviewData(FacturaeInvoice.inspect(payload), role)
+                FacturaeReviewData(FacturaeInvoice.inspect(payload), role, sendOnConfirm = fileTransfer == null)
             }
             AfirmaConsentDetails(
                 sourceOrigin = invocation.sourceOrigin,
@@ -105,7 +107,13 @@ internal class NativeAfirmaOperation(
         } else true
     }.getOrDefault(false)
 
-    override suspend fun execute(identity: UnlockedIdentity, authorizeUpload: suspend () -> Unit): AfirmaDeliveryResult {
+    override suspend fun execute(identity: UnlockedIdentity, authorizeUpload: suspend () -> Unit): AfirmaDeliveryResult =
+        executeWithCheckpoints(identity, {}, authorizeUpload)
+
+    override suspend fun executeWithCheckpoints(
+        identity: UnlockedIdentity, checkpoint: suspend () -> Unit, authorizeUpload: suspend () -> Unit,
+    ): AfirmaDeliveryResult {
+        checkpoint()
         check(invoked.compareAndSet(false, true)) { "Operation was already started" }
         val snapshot = synchronized(lock) {
             check(!closed) { "Operation is closed" }
@@ -117,39 +125,7 @@ internal class NativeAfirmaOperation(
         try {
             currentCoroutineContext().ensureActive()
             check(certificateCompatible(identity)) { "Certificate is not compatible" }
-            val result = withContext(Dispatchers.Default) {
-                currentCoroutineContext().ensureActive()
-                val certificate = identity.certificate.encoded
-                try {
-                    val certResult = encodedCertificate(snapshot, certificate)
-                    if (snapshot.operation == AfirmaServletOperation.SELECT_CERTIFICATE) certResult else {
-                        val generated = snapshot.pades?.let { options ->
-                            padesEngine.sign(snapshot.payload, identity, checkNotNull(snapshot.algorithm), options, snapshot.pdfCoSign)
-                        } ?: snapshot.xades?.let { options ->
-                            xadesEngine.sign(snapshot.payload, identity, checkNotNull(snapshot.algorithm), options)
-                        } ?: if (snapshot.cadesCoSign) NativeCadesCoSignEngine(clock).cosignWithPolicy(snapshot.payload, identity, checkNotNull(snapshot.algorithm), snapshot.detached, snapshot.policy)
-                        else if (invocation.counterSignTarget != null) NativeCadesCounterSignEngine(clock).countersign(
-                            snapshot.payload, identity, checkNotNull(snapshot.algorithm),
-                            NativeCounterSignOptions(
-                                checkNotNull(invocation.counterSignTarget), snapshot.detached, snapshot.policy))
-                        else if (snapshot.precalculatedHash != null) {
-                            check(snapshot.precalculatedHash.accepts(snapshot.payload, snapshot.algorithm))
-                            engine.signDigestWithPolicy(snapshot.payload, identity, checkNotNull(snapshot.algorithm), snapshot.policy)
-                        } else engine.signWithPolicy(snapshot.payload, identity, checkNotNull(snapshot.algorithm), snapshot.detached, snapshot.policy)
-                        when (val signed = generated) {
-                            is LocalSignatureResult.Success -> signed.signature.use { signature ->
-                                currentCoroutineContext().ensureActive()
-                                // Upstream consumer expects certificate first, signature second,
-                                // each independently encoded/encrypted, separated by a pipe.
-                                certResult + "|" + signature.withBytes { data ->
-                                    encodedSignature(snapshot, data)
-                                }
-                            }
-                            is LocalSignatureResult.Failure -> error("Native signature validation failed")
-                        }
-                    }
-                } finally { certificate.fill(0) }
-            }
+            val result = signedResponse(snapshot, identity, checkpoint) ?: return AfirmaDeliveryResult.NOT_SENT
             currentCoroutineContext().ensureActive()
             synchronized(lock) { check(!closed) { "Operation was cancelled" } }
             authorizeUpload()
@@ -157,6 +133,63 @@ internal class NativeAfirmaOperation(
             synchronized(lock) { check(!closed) { "Operation was cancelled during authorization" } }
             return transport.store(snapshot.endpoint, snapshot.sessionId, result)
         } finally { snapshot.payload.fill(0); snapshot.cipher?.close() }
+    }
+
+    private suspend fun signedResponse(
+        snapshot: Snapshot, identity: UnlockedIdentity, checkpoint: suspend () -> Unit,
+    ): String? {
+        val owner = requireNotNull(currentCoroutineContext()[ContinuationInterceptor])
+        return withContext(Dispatchers.Default) {
+            currentCoroutineContext().ensureActive()
+            if (snapshot.operation == AfirmaServletOperation.SELECT_CERTIFICATE) {
+                return@withContext encodeCertificate(snapshot, identity)
+            }
+            val result = generate(snapshot, identity)
+            check(result is LocalSignatureResult.Success) { "Native signature validation failed" }
+            result.signature.use { signature ->
+                currentCoroutineContext().ensureActive()
+                if (fileTransfer != null) {
+                    snapshot.payload.fill(0)
+                    val outcome = withContext(owner) { fileTransfer.saveAndReview(signature, checkpoint) }
+                        ?: return@use null
+                    if (outcome != AfirmaSaveOutcome.SAVED) return@use AfirmaSaveProtocol.LEGACY.wire(outcome)
+                }
+                currentCoroutineContext().ensureActive()
+                // AutoScript needs independent certificate/signature fields. Never use bare OK here.
+                encodeCertificate(snapshot, identity) + "|" + signature.withBytes { encodedSignature(snapshot, it) }
+            }
+        }
+    }
+
+    private fun generate(snapshot: Snapshot, identity: UnlockedIdentity): LocalSignatureResult {
+        val algorithm = checkNotNull(snapshot.algorithm)
+        val data = snapshot.payload
+        val target = invocation.counterSignTarget
+        return when {
+            snapshot.pades != null -> padesEngine.sign(data, identity, algorithm, snapshot.pades, snapshot.pdfCoSign)
+            snapshot.xades != null -> xadesEngine.sign(data, identity, algorithm, snapshot.xades)
+            snapshot.cadesCoSign -> NativeCadesCoSignEngine(clock).cosignWithPolicy(
+                data, identity, algorithm, snapshot.detached, snapshot.policy,
+            )
+            target != null -> NativeCadesCounterSignEngine(clock).countersign(
+                data, identity, algorithm, NativeCounterSignOptions(target, snapshot.detached, snapshot.policy),
+            )
+            snapshot.precalculatedHash != null -> {
+                check(snapshot.precalculatedHash.accepts(data, algorithm))
+                engine.signDigestWithPolicy(data, identity, algorithm, snapshot.policy)
+            }
+            else -> engine.signWithPolicy(data, identity, algorithm, snapshot.detached, snapshot.policy)
+        }
+    }
+
+    private fun encodeCertificate(snapshot: Snapshot, identity: UnlockedIdentity): String {
+        val bytes = identity.certificate.encoded
+        return try {
+            snapshot.cipher?.encode(bytes) ?: when (snapshot.operation) {
+                AfirmaServletOperation.SELECT_CERTIFICATE -> AfirmaIntermediateCipher.encodeLast(bytes, snapshot.key)
+                else -> AfirmaIntermediateCipher.encode(bytes, snapshot.key)
+            }
+        } finally { bytes.fill(0) }
     }
 
     override suspend fun notifyCancellation(authorizeUpload: suspend () -> Unit): AfirmaDeliveryResult {
@@ -179,19 +212,13 @@ internal class NativeAfirmaOperation(
 
     override fun close() {
         keyCheck.clear()
+        fileTransfer?.close()
         synchronized(lock) {
             invoiceReview = null
             if (!closed) { closed = true; invocation.close() }
         }
         pdfPreviews.values.forEach { it?.close() }
     }
-
-    private fun encodedCertificate(snapshot: Snapshot, certificate: ByteArray): String =
-        snapshot.cipher?.encode(certificate) ?: when (snapshot.operation) {
-            AfirmaServletOperation.SELECT_CERTIFICATE ->
-                AfirmaIntermediateCipher.encodeLast(certificate, snapshot.key)
-            else -> AfirmaIntermediateCipher.encode(certificate, snapshot.key)
-        }
 
     private fun encodedSignature(snapshot: Snapshot, data: ByteArray): String =
         snapshot.cipher?.encode(data) ?: AfirmaIntermediateCipher.encodeLast(data, snapshot.key)

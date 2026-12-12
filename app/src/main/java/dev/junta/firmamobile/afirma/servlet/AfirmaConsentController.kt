@@ -50,6 +50,7 @@ internal sealed interface AfirmaResultSummary {
 internal interface PreparedAfirmaOperation : Closeable {
     val details: AfirmaConsentDetails
     val invoiceReview: FacturaeReviewData? get() = null
+    val fileTransfer: AfirmaFileTransfer? get() = null
     val pdfPreviews: Map<Int, PdfPreviewSource?> get() = emptyMap()
     val resultSummary: AfirmaResultSummary? get() = null
     val batchReceipt: NativeBatchReceipt? get() = null
@@ -86,6 +87,7 @@ internal data class AfirmaConsentPrompt(
     val certificateEvidence: AfirmaCertificateEvidence? = null,
     val pdfPreviews: Map<Int, PdfPreviewSource?> = emptyMap(),
     val invoiceReview: FacturaeReviewData? = null,
+    val fileTransfer: AfirmaFileTransfer? = null,
 ) {
     val canConfirm: Boolean get() = phase == AfirmaConsentPhase.REVIEW && problem == null && certificateOwner != null
 }
@@ -184,6 +186,10 @@ internal class AfirmaConsentController<Owner : Any>(
         }
         pending.started = true
         pending.phase = AfirmaConsentPhase.WORKING
+        pending.operation.fileTransfer?.bind {
+            current === pending && pending.phase == AfirmaConsentPhase.WORKING && !backgrounded &&
+                valid(pending) && canRespond() && fingerprint(identityProvider()) == pending.fingerprint
+        }
         publish(pending)
         if (current !== pending || pending.phase != AfirmaConsentPhase.WORKING || !valid(pending) || backgrounded || !canRespond()) {
             if (current === pending && pending.phase == AfirmaConsentPhase.WORKING) {
@@ -214,7 +220,7 @@ internal class AfirmaConsentController<Owner : Any>(
                         backgrounded || !canRespond() || fingerprint(identityProvider()) != pending.fingerprint
                     ) throw CancellationException("Request changed during upload notification")
                 }
-                if (current === pending) finish(pending, when (delivery) {
+                if (current === pending) finish(pending, pending.operation.fileTransfer?.report(delivery) ?: when (delivery) {
                     AfirmaDeliveryResult.ACKNOWLEDGED -> AfirmaConsentProblem.ACKNOWLEDGED
                     AfirmaDeliveryResult.HANDED_TO_PAGE -> AfirmaConsentProblem.HANDED_TO_PAGE
                     AfirmaDeliveryResult.REJECTED -> AfirmaConsentProblem.REJECTED
@@ -335,15 +341,24 @@ internal class AfirmaConsentController<Owner : Any>(
     fun onBackground(expectedExternalReturn: Boolean) {
         backgrounded = true
         val pending = current ?: return
-        // Never let signing/upload continue while the user is away. Only an
-        // unsigned review may survive an explicitly owned certificate picker.
-        if (pending.started || !expectedExternalReturn) cancel(pending.token)
+        // A signed operation may park only at its own inert SAF picker, never during I/O or upload.
+        val parked = pending.phase == AfirmaConsentPhase.WORKING &&
+            pending.operation.fileTransfer?.awaitingPicker == true
+        if (!expectedExternalReturn || (pending.started && !parked)) cancel(pending.token)
+        else if (parked) pending.operation.fileTransfer?.park()
     }
 
     fun onForeground(returnStillValid: Boolean) {
         if (backgrounded && !returnStillValid) current?.let { cancel(it.token) }
         backgrounded = false
         refreshIdentity()
+        val pending = current ?: return
+        val transfer = pending.operation.fileTransfer ?: return
+        if (pending.phase == AfirmaConsentPhase.WORKING && transfer.parked.value) {
+            pending.token = UUID.randomUUID()
+            transfer.resume()
+            publish(pending)
+        }
     }
 
     override fun close() { closed = true; invalidate() }
@@ -375,6 +390,7 @@ internal class AfirmaConsentController<Owner : Any>(
             pending.phase, pending.certificateOwner, pending.problem, pending.operation.resultSummary,
             if (pending.phase == AfirmaConsentPhase.FINISHED) pending.terminalBatchReceipt else null,
             certificateEvidence = pending.certificateEvidence,
+            fileTransfer = pending.operation.fileTransfer,
             invoiceReview = if (pending.phase == AfirmaConsentPhase.REVIEW) pending.operation.invoiceReview else null,
             pdfPreviews = if (pending.phase == AfirmaConsentPhase.REVIEW)
                 pending.operation.pdfPreviews else emptyMap()))

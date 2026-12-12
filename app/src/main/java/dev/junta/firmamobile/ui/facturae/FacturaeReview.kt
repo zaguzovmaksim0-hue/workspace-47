@@ -47,7 +47,9 @@ internal fun FacturaeReview(review: FacturaeReviewData) {
             style = MaterialTheme.typography.titleSmall,
         )
         Text(stringResource(R.string.invoice_review_authority))
-        Text(stringResource(R.string.invoice_review_return), style = MaterialTheme.typography.titleSmall)
+        if (review.sendOnConfirm) {
+            Text(stringResource(R.string.invoice_review_return), style = MaterialTheme.typography.titleSmall)
+        }
     }
 }
 

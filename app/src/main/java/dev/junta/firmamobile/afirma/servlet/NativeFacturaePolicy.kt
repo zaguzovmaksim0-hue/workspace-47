@@ -14,7 +14,11 @@ internal enum class FacturaeRole(val wire: String) {
 }
 
 /** Kept out of public consent facts, persistent summaries and generated toString methods. */
-internal class FacturaeReviewData(val invoice: FacturaeInvoice, val role: FacturaeRole)
+internal class FacturaeReviewData(
+    val invoice: FacturaeInvoice,
+    val role: FacturaeRole,
+    val sendOnConfirm: Boolean = true,
+)
 
 /**
  * https://www.facturae.gob.es/formato/politicas-firma-electronica (3.1, §1.3, SHA-256).
