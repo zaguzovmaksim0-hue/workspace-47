@@ -139,6 +139,7 @@ internal fun IndustrialBrowserTopBar(
                     },
                 )
             }
+            dev.junta.firmamobile.ui.expat.PortalToolButton(onChangeCertificate)
         }
     }
 }
@@ -285,11 +286,11 @@ internal fun BrowserOverflowMenu(
         onToggleDesktopSite?.let { toggle -> DesktopSiteMenuItem(desktopSite, toggle) }
         onShowSiteInformation?.let { show ->
             BrowserMenuItem(
-                iconRes = R.drawable.ic_ui_info, text = stringResource(R.string.browser_site_information),
+                iconRes = R.drawable.ic_ui_info,
+                text = stringResource(R.string.browser_site_information),
                 onClick = show,
             )
         }
-        dev.junta.firmamobile.ui.expat.PortalToolsMenu(onDismissRequest)
         cookieMenu?.let {
             BrowserMenuItem(
                 iconRes = R.drawable.ic_ui_lock,
@@ -329,7 +330,6 @@ internal fun BrowserOverflowMenu(
             onClick = onDeleteAllBrowserDataRequested,
         )
     }
-    dev.junta.firmamobile.ui.expat.PortalHelpSurface(onChangeCertificate)
 }
 
 @Composable
