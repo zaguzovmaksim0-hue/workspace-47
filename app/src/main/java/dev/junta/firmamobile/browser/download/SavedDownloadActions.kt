@@ -5,6 +5,8 @@ import android.content.ContentResolver
 import android.content.Intent
 import android.net.Uri
 import android.provider.OpenableColumns
+import dev.junta.firmamobile.docintel.OfficialPdfSource
+import java.io.IOException
 
 internal enum class SavedDownloadAction { OPEN, SHARE }
 
@@ -15,6 +17,12 @@ internal class SavedDownloadActions private constructor(
     val bytes: Long,
     private val mime: String,
 ) {
+    // The MIME type controls visibility only. Read actual bytes on demand; never replay the download.
+    fun pdfSource(resolver: ContentResolver): OfficialPdfSource? {
+        if (mime != "application/pdf" || bytes <= 0) return null
+        return OfficialPdfSource { resolver.openInputStream(uri) ?: throw IOException() }
+    }
+
     fun launch(action: SavedDownloadAction, start: (Intent) -> Unit): Boolean = try {
         val safeMime = DownloadMimePolicy.safe(mime)
         val target = when (action) {

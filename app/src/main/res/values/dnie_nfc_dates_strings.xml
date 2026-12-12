@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="dnie_nfc_title">Fechas del DNIe</string>
+    <string name="dnie_nfc_purpose">Consulta por NFC cuándo caducan tus dos certificados. Nada se guarda. No firmas ni inicias sesión.</string>
+    <string name="dnie_nfc_can_help">Introduce las 6 cifras del CAN impreso en tu DNIe. No uses el PIN.</string>
+    <string name="dnie_nfc_count">%1$d de 6 cifras</string>
+    <string name="dnie_nfc_erase">Borrar cifra</string>
+    <string name="dnie_nfc_read">Leer fechas</string>
+    <string name="dnie_nfc_cancel">Cancelar</string>
+    <string name="dnie_nfc_close">Cerrar</string>
+    <string name="dnie_nfc_waiting">Acerca tu DNIe a la parte trasera del móvil y mantenlo quieto.</string>
+    <string name="dnie_nfc_reading">Leyendo los certificados. No muevas el DNIe.</string>
+    <string name="dnie_nfc_auth">Autenticación</string>
+    <string name="dnie_nfc_sign">Firma</string>
+    <string name="dnie_nfc_expires">Caduca el %1$s</string>
+    <string name="dnie_nfc_expired">Caducó el %1$s</string>
+    <string name="dnie_nfc_future">Empieza el %1$s</string>
+    <string name="dnie_nfc_unverified">Son las fechas que indica la tarjeta. No se ha comprobado la autenticidad ni si los certificados están revocados.</string>
+    <string name="dnie_nfc_unavailable">Este móvil no puede leer el DNIe por NFC en esta aplicación.</string>
+    <string name="dnie_nfc_disabled">Activa el NFC en los ajustes del móvil y vuelve a abrir esta consulta.</string>
+    <string name="dnie_nfc_unsupported">Esta tarjeta no admite el tipo de lectura NFC de la aplicación.</string>
+    <string name="dnie_nfc_access">No se pudo abrir la conexión segura. Comprueba el CAN antes de volver a intentarlo.</string>
+    <string name="dnie_nfc_lost">Se perdió la conexión. Para intentarlo de nuevo, vuelve a abrir la consulta y no muevas el DNIe.</string>
+    <string name="dnie_nfc_invalid">No se pudieron leer ambos certificados de forma segura. No se muestran fechas parciales.</string>
+    <string name="dnie_nfc_timeout">Se agotó el tiempo de lectura. Si quieres repetirla, vuelve a abrir la consulta.</string>
+</resources>
