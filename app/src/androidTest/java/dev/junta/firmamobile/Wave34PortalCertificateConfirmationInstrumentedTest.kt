@@ -3,9 +3,11 @@ package dev.junta.firmamobile
 import android.app.LocaleManager
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
+import android.graphics.Rect
 import android.os.LocaleList
 import android.os.ParcelFileDescriptor
 import android.view.KeyEvent
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Box
@@ -63,7 +65,10 @@ class Wave34PortalCertificateConfirmationInstrumentedTest {
     private fun exerciseMatrix(landscape: Boolean) {
         val originalLocales = localeManager.applicationLocales
         val originalScale = shell("settings get system font_scale")
-        val originalConfigScale = instrumentation.targetContext.resources.configuration.fontScale
+        val context = instrumentation.targetContext
+        val windowManager = checkNotNull(context.getSystemService(WindowManager::class.java))
+        val originalConfig = Configuration(context.resources.configuration)
+        val originalBounds = Rect(windowManager.maximumWindowMetrics.bounds)
         val originalSize = overrideValue("wm size", "Override size", Regex("[0-9]+x[0-9]+"))
         val originalDensity = overrideValue("wm density", "Override density", Regex("[0-9]+"))
         check(originalScale == "null" || originalScale.toFloatOrNull()?.isFinite() == true)
@@ -104,8 +109,16 @@ class Wave34PortalCertificateConfirmationInstrumentedTest {
                     }
                 }
             }
+            // A successful wm reset can still leave the next fixture observing a landscape
+            // viewport while the launcher rotates back. Wait for the whole original display.
             rule.waitUntil(timeoutMillis = TIMEOUT) {
-                instrumentation.targetContext.resources.configuration.fontScale == originalConfigScale
+                val restored = context.resources.configuration
+                restored.fontScale == originalConfig.fontScale &&
+                    restored.orientation == originalConfig.orientation &&
+                    restored.screenWidthDp == originalConfig.screenWidthDp &&
+                    restored.screenHeightDp == originalConfig.screenHeightDp &&
+                    restored.densityDpi == originalConfig.densityDpi &&
+                    windowManager.maximumWindowMetrics.bounds == originalBounds
             }
         }
     }

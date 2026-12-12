@@ -2,6 +2,7 @@ package dev.junta.firmamobile
 
 import android.graphics.Color
 import android.graphics.pdf.PdfDocument
+import android.os.ParcelFileDescriptor
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Column
@@ -31,7 +32,7 @@ import dev.junta.firmamobile.signing.PdfPreviewSource
 import dev.junta.firmamobile.ui.pdfPreview
 import dev.junta.firmamobile.ui.theme.JuntaFirmaTheme
 import java.io.ByteArrayOutputStream
-import java.io.FileInputStream
+import java.io.Closeable
 import kotlin.random.Random
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -90,48 +91,41 @@ class Wave28PdfJumpFocusInstrumentedTest {
     @Test fun focusReturnAtDoubleFont() = concrete(2f)
 
     private fun concrete(fontScale: Float) {
-        val oldScale = shell("settings get system font_scale").trim()
-        try {
-            shell("settings put system font_scale $fontScale")
-            withPreview(fontScale) { _, source, replacement ->
-                open()
-                input.performTextReplacement("0")
-                input.performImeAction()
-                errorNode.performScrollTo().assertIsDisplayed()
-                input.assertIsFocused()
-                input.performTextReplacement("1")
-                click("jump-go")
-                trigger.assertIsFocused()
+        withPreview(fontScale) { _, source, replacement ->
+            open()
+            input.performTextReplacement("0")
+            input.performImeAction()
+            errorNode.performScrollTo().assertIsDisplayed()
+            input.assertIsFocused()
+            input.performTextReplacement("1")
+            click("jump-go")
+            trigger.assertIsFocused()
 
-                open()
-                input.performTextReplacement("4")
-                click("next")
-                awaitPage(2)
-                input.assertDoesNotExist()
-                trigger.assertIsNotFocused()
-                open()
-                input.performTextReplacement("7")
-                rule.runOnIdle { source.value = replacement }
-                input.assertDoesNotExist()
-                trigger.assertDoesNotExist()
-                click("show")
-                awaitPage(1, 3)
-                trigger.assertIsNotFocused()
+            open()
+            input.performTextReplacement("4")
+            click("next")
+            awaitPage(2)
+            input.assertDoesNotExist()
+            trigger.assertIsNotFocused()
+            open()
+            input.performTextReplacement("7")
+            rule.runOnIdle { source.value = replacement }
+            input.assertDoesNotExist()
+            trigger.assertDoesNotExist()
+            click("show")
+            awaitPage(1, 3)
+            trigger.assertIsNotFocused()
 
-                open()
-                input.performTextReplacement("3")
-                click("jump-cancel")
-                trigger.assertIsFocused()
-                open()
-                input.performTextReplacement("3")
-                input.performImeAction()
-                awaitPage(3, 3)
-                // Focus return belongs to the same document, even after a page change.
-                trigger.assertIsFocused()
-            }
-        } finally {
-            if (oldScale == "null") shell("settings delete system font_scale")
-            else shell("settings put system font_scale $oldScale")
+            open()
+            input.performTextReplacement("3")
+            click("jump-cancel")
+            trigger.assertIsFocused()
+            open()
+            input.performTextReplacement("3")
+            input.performImeAction()
+            awaitPage(3, 3)
+            // Focus return belongs to the same document, even after a page change.
+            trigger.assertIsFocused()
         }
     }
 
@@ -145,23 +139,21 @@ class Wave28PdfJumpFocusInstrumentedTest {
             PdfPreviewSource(maxBytes = other.size) { other.copyOf() }.use { replacement ->
                 val source = mutableStateOf(first)
                 ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
-                    if (fontScale != null) {
-                        rule.waitUntil(timeoutMillis = 10_000) {
-                            var actual = 0f
-                            scenario.onActivity { actual = it.resources.configuration.fontScale }
-                            kotlin.math.abs(actual - fontScale) < 0.01f
-                        }
-                    }
-                    scenario.onActivity { activity ->
-                        activity.setContent {
-                            JuntaFirmaTheme {
-                                Column(Modifier.verticalScroll(rememberScrollState())) { pdfPreview(source.value) }
+                    withSystemFontScale(scenario, fontScale) {
+                        scenario.onActivity { activity ->
+                            activity.setContent {
+                                JuntaFirmaTheme {
+                                    Column(Modifier.verticalScroll(rememberScrollState())) { pdfPreview(source.value) }
+                                }
                             }
                         }
+                        click("show")
+                        awaitPage(1)
+                        if (fontScale != null) {
+                            assertEquals(fontScale, trigger.fetchSemanticsNode().layoutInfo.density.fontScale, 0f)
+                        }
+                        exercise(scenario, source, replacement)
                     }
-                    click("show")
-                    awaitPage(1)
-                    exercise(scenario, source, replacement)
                 }
             }
         }
@@ -204,8 +196,43 @@ class Wave28PdfJumpFocusInstrumentedTest {
         }
     }
 
-    private fun shell(command: String): String =
-        instrumentation.uiAutomation.executeShellCommand(command).use { descriptor ->
-            FileInputStream(descriptor.fileDescriptor).bufferedReader().use { it.readText() }
+    private fun withSystemFontScale(
+        scenario: ActivityScenario<ComponentActivity>,
+        requested: Float?,
+        exercise: () -> Unit,
+    ) {
+        if (requested == null) return exercise()
+        // A settings write can return before Android delivers the configuration. Keep the
+        // Activity alive for both transitions; never start the PDF exercise on a stale host.
+        val original = shell("settings get system font_scale")
+        val originalScale = if (original == "null") 1f else original.toFloat()
+        require(originalScale.isFinite() && originalScale > 0f)
+        awaitScale(scenario, originalScale)
+        Closeable {
+            if (original == "null") shell("settings delete system font_scale")
+            else shell("settings put system font_scale $originalScale")
+            awaitScale(scenario, originalScale)
+            val restored = shell("settings get system font_scale")
+            if (original == "null") assertEquals(original, restored)
+            else assertEquals(originalScale, restored.toFloat(), 0f)
+        }.use {
+            shell("settings put system font_scale $requested")
+            awaitScale(scenario, requested)
+            assertEquals(requested, shell("settings get system font_scale").toFloat(), 0f)
+            exercise()
         }
+    }
+
+    private fun awaitScale(scenario: ActivityScenario<ComponentActivity>, expected: Float) {
+        rule.waitUntil(timeoutMillis = 10_000) {
+            var actual = Float.NaN
+            scenario.onActivity { actual = it.resources.configuration.fontScale }
+            actual == expected
+        }
+    }
+
+    private fun shell(command: String): String =
+        ParcelFileDescriptor.AutoCloseInputStream(
+            instrumentation.uiAutomation.executeShellCommand(command),
+        ).bufferedReader().use { it.readText().trim() }
 }

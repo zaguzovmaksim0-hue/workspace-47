@@ -1,5 +1,6 @@
 package dev.junta.firmamobile.profile
 
+import android.app.Application
 import android.content.Context
 import android.content.ContextWrapper
 import kotlin.random.Random
@@ -11,11 +12,15 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
 import org.robolectric.annotation.ConscryptMode
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.annotation.SQLiteMode
 
+// The production Application migrates this same key asynchronously during startup.
+// Let the fixture own the migration, including the persisted state before the first reset.
 @RunWith(RobolectricTestRunner::class)
+@Config(application = Application::class)
 @ConscryptMode(ConscryptMode.Mode.OFF)
 @GraphicsMode(GraphicsMode.Mode.LEGACY)
 @SQLiteMode(SQLiteMode.Mode.LEGACY)
@@ -25,6 +30,7 @@ class ProfileScopePreferencesTest {
 
     @Before
     fun clearStorage() {
+        assertEquals(Application::class.java, context.javaClass)
         assertTrue(storage.edit().clear().commit())
     }
 

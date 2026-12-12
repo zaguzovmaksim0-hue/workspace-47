@@ -6,6 +6,7 @@ import android.content.ClipData
 import android.content.ContentValues
 import android.content.Intent
 import android.graphics.Paint
+import android.graphics.Rect
 import android.graphics.pdf.PdfDocument
 import android.net.Uri
 import android.os.Bundle
@@ -14,6 +15,8 @@ import android.provider.MediaStore
 import android.provider.OpenableColumns
 import android.os.SystemClock
 import android.view.Gravity
+import android.view.InputDevice
+import android.view.MotionEvent
 import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.widget.FrameLayout
@@ -29,11 +32,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.test.core.app.ActivityScenario
-import androidx.test.espresso.Espresso.onView
-import androidx.test.espresso.action.ViewActions.click
 import androidx.test.espresso.intent.Intents
 import androidx.test.espresso.intent.matcher.IntentMatchers.hasAction
-import androidx.test.espresso.matcher.ViewMatchers.isAssignableFrom
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
@@ -216,7 +216,7 @@ class Wave23PortalUploadOfflineE2eInstrumentedTest {
         awaitChooserFocus(host)
         // A second real tap must not be consumed as a Chromium double-tap gesture.
         if (before > 0) SystemClock.sleep(ViewConfiguration.getDoubleTapTimeout().toLong())
-        onView(isAssignableFrom(TrustedJuntaWebView::class.java)).perform(click())
+        tapVisibleAttachment(host)
         awaitChooserReply(host, before)
         instrumentation.waitForIdleSync()
         assertEquals(before + 1, host.requests.get())
@@ -233,6 +233,34 @@ class Wave23PortalUploadOfflineE2eInstrumentedTest {
         assertTrue(request.hasExtra(Intent.EXTRA_ALLOW_MULTIPLE))
         assertFalse(request.hasExtra(Intent.EXTRA_MIME_TYPES))
         assertTrue(request.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION != 0)
+    }
+
+    /**
+     * Espresso's timed click can turn into a long press on a stalled emulator. Dispatch
+     * exactly one consecutive DOWN/UP pair at the window root so Android still hit-tests
+     * the visible attachment. The fixture independently checks trusted DOM click counts.
+     */
+    private fun tapVisibleAttachment(host: PortalHost) {
+        instrumentation.runOnMainSync {
+            val web = host.web()
+            val bounds = Rect()
+            assertTrue(web.isShown && web.hasWindowFocus() && web.getGlobalVisibleRect(bounds))
+            assertEquals(web.width, bounds.width())
+            assertEquals(web.height, bounds.height())
+            val root = web.rootView
+            val down = SystemClock.uptimeMillis()
+            for (action in intArrayOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
+                val event = MotionEvent.obtain(
+                    down, SystemClock.uptimeMillis(), action, bounds.exactCenterX(), bounds.exactCenterY(), 0,
+                )
+                try {
+                    event.source = InputDevice.SOURCE_TOUCHSCREEN
+                    assertTrue("Window did not handle touch $action", root.dispatchTouchEvent(event))
+                } finally {
+                    event.recycle()
+                }
+            }
+        }
     }
 
     private fun awaitChooserFocus(host: PortalHost) {
