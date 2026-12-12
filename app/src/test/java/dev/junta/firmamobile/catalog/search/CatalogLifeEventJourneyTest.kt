@@ -12,7 +12,6 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
-import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
@@ -222,7 +221,7 @@ class CatalogLifeEventJourneyTest {
     }
 
     private fun node(tag: String) = rule.onNodeWithTag(tag).also {
-        val list = rule.onNode(hasScrollToIndexAction())
+        val list = rule.onNodeWithTag("catalog-list")
         // A chip's nearest scrollable parent is horizontal. Bring its lazy item on screen first,
         // even if Compose has kept the row composed above the viewport at 200% font scale.
         if (tag.startsWith("catalog-topic-")) {
