@@ -8,6 +8,7 @@ import org.gradle.api.file.RegularFileProperty
 import org.gradle.api.tasks.InputFile
 import org.gradle.api.tasks.OutputDirectory
 import org.gradle.api.tasks.TaskAction
+import org.gradle.api.tasks.diagnostics.DependencyReportTask
 import org.gradle.api.tasks.testing.Test
 import org.gradle.jvm.toolchain.JavaLanguageVersion
 
@@ -178,6 +179,18 @@ val verifyRuntimeDependencyLocks by tasks.registering {
             }
             configuration.incoming.artifactView { }.files.files.size
         }
+    }
+}
+
+// Use the same Gradle report as :app:dependencies --configuration, without two extra JVMs.
+listOf("optimized", "release").forEach { variant ->
+    val report = layout.buildDirectory.file("reports/runtime-licenses/$variant-graph.txt")
+    tasks.register<DependencyReportTask>("${variant}RuntimeLicenseGraph") {
+        group = "verification"
+        dependsOn(verifyRuntimeDependencyLocks)
+        setConfiguration("${variant}RuntimeClasspath")
+        outputFile = report.get().asFile
+        doNotTrackState("Always render this invocation's verified runtime graph")
     }
 }
 

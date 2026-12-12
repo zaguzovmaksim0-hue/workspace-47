@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import re
+import tomllib
 import unittest
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -520,6 +521,30 @@ class CiPolicyTest(unittest.TestCase):
         self.assertIn("<sha256 value=", source)
         self.assertNotIn("trusted-artifacts", source)
         self.assertNotIn('regex="true"', source)
+
+    def test_compose_marker_uses_the_pinned_pom_without_a_google_repository_probe(self) -> None:
+        catalog = tomllib.loads(self.read(ROOT / "gradle/libs.versions.toml"))
+        plugin = catalog["plugins"]["compose-compiler"]
+        version = catalog["versions"][plugin["version"]["ref"]]
+        group = plugin["id"]
+        marker = f"{group}.gradle.plugin"
+        plugins, dependencies = self.read(ROOT / "settings.gradle.kts").split("dependencyResolutionManagement")
+        source = " ".join(plugins.split())
+        self.assertIn(f'google {{ content {{ excludeModule("{group}", "{marker}") }} }}', source)
+        self.assertIn("mavenCentral()", plugins)
+        self.assertIn("gradlePluginPortal()", plugins)
+        self.assertNotIn("useModule(", plugins)
+        self.assertIn("google()", dependencies)
+        self.assertIn("mavenCentral()", dependencies)
+
+        # The actual Gradle marker must still be resolved and verified, even on a cache miss.
+        metadata = ET.parse(VERIFICATION_METADATA)
+        pom = metadata.find(
+            f".//{{*}}component[@group='{group}'][@name='{marker}'][@version='{version}']/"
+            f"{{*}}artifact[@name='{marker}-{version}.pom']/{{*}}sha256"
+        )
+        self.assertIsNotNone(pom, "Missing SHA-256 for the selected Compose compiler marker")
+        self.assertRegex(pom.attrib["value"], r"^[0-9a-f]{64}$")
 
     def test_gradle_wrapper_distribution_is_checksum_pinned(self) -> None:
         source = self.read(GRADLE_WRAPPER_PROPERTIES)
