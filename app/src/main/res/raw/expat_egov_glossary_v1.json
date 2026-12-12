@@ -1,0 +1,2978 @@
+{
+  "schema": 1,
+  "sources": {
+    "procedure": "https://www.boe.es/buscar/act.php?id=BOE-A-2015-10565",
+    "register": "https://reg.redsara.es/assets/docs/es/REG-ManualUsuario.pdf",
+    "portal": "https://sede.administracion.gob.es/servicios-electronicos",
+    "citizen": "https://masinformacioncarpeta.carpetaciudadana.gob.es/",
+    "delegate": "https://sede.administracion.gob.es/servicios-electronicos/rea",
+    "copy": "https://sede.administracion.gob.es/servicios-electronicos/cotejo-documentos-csv",
+    "login": "https://clave.gob.es/clave/que-es.html",
+    "mobile": "https://clave.gob.es/clave-movil/que-es",
+    "permanent": "https://clave.gob.es/clave-permanente/que-es",
+    "identity": "https://www.sede.fnmt.gob.es/certificados/persona-fisica/anular",
+    "signature": "https://firmaelectronica.gob.es/ciudadanos/cosas-deberias-saber/formatos-firma",
+    "signer": "https://firmaelectronica.gob.es/ciudadanos/cosas-deberias-saber/aplicaciones-firma",
+    "validate": "https://firmaelectronica.gob.es/ciudadanos/tutoriales/validar-firma",
+    "notice": "https://dehu.redsara.es/assets/i18n/es.json",
+    "padron": "https://www.boe.es/buscar/act.php?id=BOE-A-1986-21944",
+    "migrant": "https://www.inclusion.gob.es/es/web/migraciones/informacion-util/tramites",
+    "models": "https://ciudadaniaexterior.inclusion.gob.es/es/web/migraciones/modelos-generales",
+    "police": "https://sede.policia.gob.es/Tasa790_012/ImpresoRellenar",
+    "justice": "https://sede.mjusticia.gob.es/es/tramites",
+    "tax": "https://sede.agenciatributaria.gob.es/Sede/ayuda/consultas-informaticas/pago-impuestos-deudas-tasas-ayuda-tecnica/que-nrc.html",
+    "insurance": "https://portal.seg-social.gob.es/wps/portal/importass/importass/mapaWeb",
+    "benefits": "https://sede.seg-social.gob.es/wps/portal/sede/sede/Ciudadanos/pensiones/",
+    "employment": "https://sede.sepe.gob.es/portalSede/procedimientos-y-servicios/personas/proteccion-por-desempleo.html",
+    "appointment": "https://sede.sepe.gob.es/portalSede/procedimientos-y-servicios/personas/proteccion-por-desempleo/cita-previa.html",
+    "driving": "https://sede.dgt.gob.es/es/permisos-de-conducir/",
+    "dnie": "https://www.dnielectronico.es/PortalDNIe/PRF1_Cons02.action?id_menu=1&pag=REF_100",
+    "enrol": "https://clave.gob.es/registro/como-puedo-registrarme",
+    "mobileUse": "https://clave.gob.es/clave-movil/uso-clave-movil",
+    "renew": "https://www.sede.fnmt.gob.es/certificados/persona-fisica/renovar",
+    "card": "https://sede.agenciatributaria.gob.es/Sede/ayuda/consultas-informaticas/firma-digital-sistema-clave-pin-tecnica/incidencias-tecnicas-clave-pin/error-identificacion-06.html",
+    "fnmt": "https://www.sede.fnmt.gob.es/certificados/persona-fisica/obtener-certificado-software/",
+    "history": "https://www.zaragoza.es/sede/servicio/tramite/23720",
+    "asylum": "https://www.interior.gob.es/opencms/es/servicios-al-ciudadano/tramites-y-gestiones/oficina-de-asilo-y-refugio/",
+    "apostille": "https://www.mjusticia.gob.es/es/ciudadania/tramites/solicitud-apostilla-documentos",
+    "nie": "https://www.interior.gob.es/opencms/es/servicios-al-ciudadano/tramites-y-gestiones/extranjeria/ciudadanos-de-la-union-europea/numero-de-Identidad-de-extranjero-nie/",
+    "translate": "https://www.exteriores.gob.es/es/ServiciosAlCiudadano/Oficina-de-Interpretacion-de-Lenguas/Paginas/Traduccion-e-interpretacion-jurada.aspx",
+    "study": "https://www.inclusion.gob.es/web/migraciones/w/estancia-por-estudios",
+    "services": "https://prestaciones.seg-social.es/",
+    "autonomo": "https://portal.seg-social.gob.es/wps/portal/importass/importass/Colectivos/Trabajo%2BAutonomo/Guia",
+    "nif": "https://sede.agenciatributaria.gob.es/Sede/ayuda/manuales-videos-folletos/manuales-practicos/guia-practica-cumplimentacion-modelo-censal-036/capitulo-01-cuestiones-generales/causas-presentacion-obligados-declarar/alta-modelo-036/casilla-110-solicitud-numero-identificacion-036/personas-fisicas.html",
+    "income": "https://sede.agenciatributaria.gob.es/Sede/ayuda/consultas-informaticas/renta-ayuda-tecnica/obtener-borrador-renta-web-referencia.html",
+    "return": "https://sede.agenciatributaria.gob.es/Sede/ayuda/manuales-videos-folletos/manuales-practicos/irpf-2024/c01-campana-declaracion-renta/confirmacion-borrador-presentacion-declaraciones/procedimiento-presentacion-atendiendo-resultado.html",
+    "fees": "https://sede.dgt.gob.es/es/otros-tramites/compra-y-actualizacion-de-tasas/"
+  },
+  "labels": {
+    "title": {
+      "es": "Glosario de trámites",
+      "en": "Portal glossary",
+      "ca": "Glossari de tràmits",
+      "eu": "Izapideen glosarioa",
+      "gl": "Glosario de trámites"
+    },
+    "description": {
+      "es": "Explicaciones sin conexión. No sustituyen las instrucciones del organismo.",
+      "en": "Offline explanations. Follow the office’s own instructions.",
+      "ca": "Explicacions sense connexió. No substitueixen les instruccions de l’organisme.",
+      "eu": "Azalpenak lineaz kanpo. Jarraitu erakundearen jarraibideei.",
+      "gl": "Explicacións sen conexión. Non substitúen as instrucións do organismo."
+    },
+    "language": {
+      "es": "Idioma de las explicaciones",
+      "en": "Explanation language",
+      "ca": "Idioma de les explicacions",
+      "eu": "Azalpenen hizkuntza",
+      "gl": "Idioma das explicacións"
+    },
+    "search": {
+      "es": "Buscar un término en español",
+      "en": "Search for a Spanish term",
+      "ca": "Cerca un terme en castellà",
+      "eu": "Bilatu gaztelaniazko termino bat",
+      "gl": "Buscar un termo en castelán"
+    },
+    "clear": {
+      "es": "Borrar búsqueda",
+      "en": "Clear search",
+      "ca": "Esborra la cerca",
+      "eu": "Garbitu bilaketa",
+      "gl": "Borrar busca"
+    },
+    "browse": {
+      "es": "Todos los términos",
+      "en": "All terms",
+      "ca": "Tots els termes",
+      "eu": "Termino guztiak",
+      "gl": "Todos os termos"
+    },
+    "noMatches": {
+      "es": "No hay coincidencias. Prueba con una sola palabra.",
+      "en": "No matches. Try one word.",
+      "ca": "No hi ha coincidències. Prova amb una sola paraula.",
+      "eu": "Ez dago bat datorren terminorik. Saiatu hitz bakarrarekin.",
+      "gl": "Non hai coincidencias. Proba cunha soa palabra."
+    },
+    "scan": {
+      "es": "Explicar esta página",
+      "en": "Explain this page",
+      "ca": "Explica aquesta pàgina",
+      "eu": "Azaldu orri hau",
+      "gl": "Explicar esta páxina"
+    },
+    "privacy": {
+      "es": "Solo se comparan en el dispositivo los títulos, las etiquetas y los botones visibles. No se leen los datos que introduces.",
+      "en": "Only visible headings, labels and buttons are matched on this device. Form entries are not read.",
+      "ca": "Només es comparen al dispositiu els títols, les etiquetes i els botons visibles. No es llegeixen les dades que introdueixes.",
+      "eu": "Gailuan ikusgai dauden izenburuak, etiketak eta botoiak soilik alderatzen dira. Ez dira irakurtzen sartzen dituzun datuak.",
+      "gl": "Só se comparan no dispositivo os títulos, as etiquetas e os botóns visibles. Non se len os datos que introduces."
+    },
+    "pageTitle": {
+      "es": "Términos de esta página",
+      "en": "Terms on this page",
+      "ca": "Termes d’aquesta pàgina",
+      "eu": "Orri honetako terminoak",
+      "gl": "Termos desta páxina"
+    },
+    "scanBusy": {
+      "es": "Buscando términos visibles…",
+      "en": "Checking visible terms…",
+      "ca": "S’estan cercant termes visibles…",
+      "eu": "Ikusgai dauden terminoak bilatzen…",
+      "gl": "Buscando termos visibles…"
+    },
+    "noVisibleMatches": {
+      "es": "No se encontraron términos visibles. Puedes buscar en el glosario.",
+      "en": "No visible terms matched. You can still search the glossary.",
+      "ca": "No s’han trobat termes visibles. Pots cercar al glossari.",
+      "eu": "Ez da aurkitu ikusgai dagoen terminorik. Glosarioan bila dezakezu.",
+      "gl": "Non se atoparon termos visibles. Podes buscar no glosario."
+    },
+    "scanUnavailable": {
+      "es": "No se puede consultar esta página ahora. Puedes buscar en el glosario.",
+      "en": "This page can’t be checked now. You can still search the glossary.",
+      "ca": "No es pot consultar aquesta pàgina ara. Pots cercar al glossari.",
+      "eu": "Ezin da orri hau orain aztertu. Glosarioan bila dezakezu.",
+      "gl": "Agora non se pode consultar esta páxina. Podes buscar no glosario."
+    },
+    "close": {
+      "es": "Cerrar",
+      "en": "Close",
+      "ca": "Tanca",
+      "eu": "Itxi",
+      "gl": "Pechar"
+    },
+    "sensitive": {
+      "es": "Escribe solo términos, sin datos personales.",
+      "en": "Enter terms only, without personal details.",
+      "ca": "Escriu només termes, sense dades personals.",
+      "eu": "Idatzi terminoak bakarrik, datu pertsonalik gabe.",
+      "gl": "Escribe só termos, sen datos persoais."
+    }
+  },
+  "terms": [
+    {
+      "id": 1,
+      "es": "Subsanar",
+      "alias": [
+        "Subsanación",
+        "Subsanar solicitud"
+      ],
+      "en": "Correct a mistake or send what is missing. Check the notice for the deadline.",
+      "ru": "Исправить ошибку или донести недостающее. Срок указан в требовании.",
+      "uk": "Виправити помилку або додати те, чого бракує. Строк дивіться у вимозі.",
+      "source": "procedure"
+    },
+    {
+      "id": 2,
+      "es": "Tasa 790-012",
+      "alias": [
+        "Modelo 790 Código 012",
+        "Tasa modelo 790 código 012",
+        "Modelo 790-012",
+        "Tasa 790 012"
+      ],
+      "en": "Police fee form for several procedures. Choose the exact item for your case; this is not the application.",
+      "ru": "Бланк полицейского сбора для разных процедур. Выберите нужный пункт. Это не заявление.",
+      "uk": "Бланк збору поліції для різних процедур. Виберіть потрібний пункт. Це не заява.",
+      "source": "police"
+    },
+    {
+      "id": 3,
+      "es": "Volante de empadronamiento",
+      "alias": [
+        "Volante",
+        "Volante de padrón"
+      ],
+      "en": "An information slip from the municipal register. If a certificate is requested, check whether the slip is accepted.",
+      "ru": "Информационная выписка о регистрации по адресу. Если просят certificado, уточните, подойдёт ли выписка.",
+      "uk": "Інформаційний витяг про реєстрацію за адресою. Якщо просять certificado, уточніть, чи приймуть витяг.",
+      "source": "padron"
+    },
+    {
+      "id": 4,
+      "es": "Certificado de empadronamiento",
+      "alias": [
+        "Certificación de empadronamiento",
+        "Certificado de padrón"
+      ],
+      "en": "Official proof of your municipal registration. Different from the simpler volante.",
+      "ru": "Официальная справка о регистрации по месту жительства. Отличается от простой выписки volante.",
+      "uk": "Офіційна довідка про реєстрацію місця проживання. Відрізняється від простого витягу volante.",
+      "source": "padron"
+    },
+    {
+      "id": 5,
+      "es": "Certificado",
+      "alias": [
+        "Certificación"
+      ],
+      "en": "An official document confirming a fact. On a sign-in screen this can instead mean a digital certificate.",
+      "ru": "Официальная справка, подтверждающая факт. При входе на сайт так могут называть электронный сертификат.",
+      "uk": "Офіційна довідка, що підтверджує факт. Під час входу це може означати електронний сертифікат.",
+      "source": "portal"
+    },
+    {
+      "id": 6,
+      "es": "Justificante de registro",
+      "alias": [
+        "Justificante del registro",
+        "Resguardo de registro",
+        "Recibo de registro"
+      ],
+      "en": "Proof that a filing was registered. Keep the number and timestamp. It does not mean approval.",
+      "ru": "Подтверждение регистрации обращения. Сохраните номер, дату и время. Это ещё не одобрение.",
+      "uk": "Підтвердження реєстрації звернення. Збережіть номер, дату й час. Це ще не схвалення.",
+      "source": "register"
+    },
+    {
+      "id": 7,
+      "es": "Solicitud",
+      "alias": [
+        "Solicitudes"
+      ],
+      "en": "A request you make to a public authority.",
+      "ru": "Заявление, с которым вы обращаетесь в ведомство.",
+      "uk": "Заява, з якою ви звертаєтеся до установи.",
+      "source": "procedure"
+    },
+    {
+      "id": 8,
+      "es": "Expediente",
+      "alias": [
+        "Mis expedientes"
+      ],
+      "en": "The record of a case, including documents and actions taken so far.",
+      "ru": "Материалы одного дела: документы и действия по нему.",
+      "uk": "Матеріали однієї справи: документи та дії щодо неї.",
+      "source": "procedure"
+    },
+    {
+      "id": 9,
+      "es": "Número de expediente",
+      "alias": [
+        "Nº de expediente",
+        "N.º de expediente"
+      ],
+      "en": "The reference for your case, not necessarily the number on the filing receipt.",
+      "ru": "Номер дела. Он может отличаться от номера регистрации заявления.",
+      "uk": "Номер справи. Він може відрізнятися від номера реєстрації заяви.",
+      "source": "procedure"
+    },
+    {
+      "id": 10,
+      "es": "Trámite",
+      "alias": [
+        "Trámites"
+      ],
+      "en": "A step or service offered by the administration.",
+      "ru": "Действие или услуга в государственном ведомстве.",
+      "uk": "Дія або послуга державної установи.",
+      "source": "procedure"
+    },
+    {
+      "id": 11,
+      "es": "Procedimiento",
+      "alias": [
+        "Procedimientos"
+      ],
+      "en": "The series of steps used to handle a matter.",
+      "ru": "Весь порядок рассмотрения вопроса, от начала до решения.",
+      "uk": "Порядок розгляду питання від початку до рішення.",
+      "source": "procedure"
+    },
+    {
+      "id": 12,
+      "es": "Resolución",
+      "alias": [
+        "Resoluciones"
+      ],
+      "en": "The authority’s decision. Read the outcome and any instructions for challenging it.",
+      "ru": "Решение ведомства. Проверьте результат и порядок обжалования.",
+      "uk": "Рішення установи. Перевірте результат і порядок оскарження.",
+      "source": "procedure"
+    },
+    {
+      "id": 13,
+      "es": "Requerimiento",
+      "alias": [
+        "Requerimientos"
+      ],
+      "en": "A formal request to do something or provide information. Read what is required and by when.",
+      "ru": "Официальное требование. Проверьте, что нужно сделать и в какой срок.",
+      "uk": "Офіційна вимога. Перевірте, що потрібно зробити і в який строк.",
+      "source": "procedure"
+    },
+    {
+      "id": 14,
+      "es": "Alegaciones",
+      "alias": [
+        "Presentar alegaciones"
+      ],
+      "en": "Your comments or arguments for the authority to consider in the case.",
+      "ru": "Пояснения или возражения для рассмотрения по делу.",
+      "uk": "Пояснення або заперечення для розгляду у справі.",
+      "source": "procedure"
+    },
+    {
+      "id": 15,
+      "es": "Aportar documentación",
+      "alias": [
+        "Aportación de documentos",
+        "Aportar documentos"
+      ],
+      "en": "Send supporting documents, often for a case that already exists.",
+      "ru": "Добавить документы, часто к уже открытому делу.",
+      "uk": "Додати документи, часто до вже відкритої справи.",
+      "source": "procedure"
+    },
+    {
+      "id": 16,
+      "es": "Plazo",
+      "alias": [
+        "Plazos"
+      ],
+      "en": "The time allowed for a step. Check the start date and how days are counted.",
+      "ru": "Срок для действия. Уточните дату начала и правила подсчёта дней.",
+      "uk": "Строк для дії. Уточніть дату початку та порядок підрахунку днів.",
+      "source": "procedure"
+    },
+    {
+      "id": 17,
+      "es": "Días hábiles",
+      "alias": [
+        "Día hábil"
+      ],
+      "en": "Administrative working days. Use the applicable official calendar, not your work schedule.",
+      "ru": "Рабочие дни по официальному календарю ведомства, а не по вашему графику.",
+      "uk": "Робочі дні за офіційним календарем установи, а не за вашим графіком.",
+      "source": "procedure"
+    },
+    {
+      "id": 18,
+      "es": "Días naturales",
+      "alias": [
+        "Día natural"
+      ],
+      "en": "Calendar days, including weekends and public holidays.",
+      "ru": "Календарные дни, включая выходные и праздники.",
+      "uk": "Календарні дні, включно з вихідними та святами.",
+      "source": "procedure"
+    },
+    {
+      "id": 19,
+      "es": "Días inhábiles",
+      "alias": [
+        "Calendario de días inhábiles"
+      ],
+      "en": "Days excluded when counting administrative working days.",
+      "ru": "Дни, которые не входят в срок, исчисляемый в рабочих днях.",
+      "uk": "Дні, які не входять до строку, що рахується в робочих днях.",
+      "source": "procedure"
+    },
+    {
+      "id": 20,
+      "es": "Fecha límite",
+      "alias": [
+        "Fin de plazo"
+      ],
+      "en": "The displayed deadline. Check the cut-off time as well as the date.",
+      "ru": "Крайний срок. Проверьте не только дату, но и время.",
+      "uk": "Кінцевий строк. Перевірте не лише дату, а й час.",
+      "source": "procedure"
+    },
+    {
+      "id": 21,
+      "es": "Ampliación de plazo",
+      "alias": [
+        "Ampliación de plazos"
+      ],
+      "en": "An extension of the time allowed. A request alone does not confirm it was granted.",
+      "ru": "Продление срока. Подача просьбы сама по себе не означает, что срок продлили.",
+      "uk": "Продовження строку. Саме прохання ще не означає, що строк подовжено.",
+      "source": "procedure"
+    },
+    {
+      "id": 22,
+      "es": "Trámite de audiencia",
+      "alias": [
+        "Audiencia"
+      ],
+      "en": "Your opportunity to review the case and give comments before a decision.",
+      "ru": "Возможность ознакомиться с делом и дать пояснения до решения.",
+      "uk": "Можливість ознайомитися зі справою та надати пояснення до рішення.",
+      "source": "procedure"
+    },
+    {
+      "id": 23,
+      "es": "Notificación",
+      "alias": [
+        "Notificaciones",
+        "Mis notificaciones"
+      ],
+      "en": "A formal communication. Access can affect deadlines. Read the notice carefully.",
+      "ru": "Официальное уведомление. Ознакомление с ним может влиять на сроки.",
+      "uk": "Офіційне повідомлення. Ознайомлення з ним може вплинути на строки.",
+      "source": "procedure"
+    },
+    {
+      "id": 24,
+      "es": "Recurso",
+      "alias": [
+        "Recursos",
+        "Interponer recurso"
+      ],
+      "en": "A formal challenge to a decision. The decision explains which route may apply.",
+      "ru": "Способ оспорить решение. Возможный порядок обжалования указан в самом решении.",
+      "uk": "Спосіб оскаржити рішення. Можливий порядок оскарження зазначено в самому рішенні.",
+      "source": "procedure"
+    },
+    {
+      "id": 25,
+      "es": "Silencio administrativo",
+      "alias": [],
+      "en": "The legal effect of not receiving a decision in time. It depends on the procedure; do not assume approval.",
+      "ru": "Последствия отсутствия решения в срок зависят от процедуры. Это не всегда одобрение.",
+      "uk": "Наслідки відсутності рішення у строк залежать від процедури. Це не завжди схвалення.",
+      "source": "procedure"
+    },
+    {
+      "id": 26,
+      "es": "Guardar borrador",
+      "alias": [
+        "Guardar como borrador",
+        "Borrador",
+        "Mis borradores"
+      ],
+      "en": "Keep unfinished work to complete later. A draft is not a filing.",
+      "ru": "Сохранить черновик, чтобы закончить позже. Заявление ещё не подано.",
+      "uk": "Зберегти чернетку, щоб завершити пізніше. Заяву ще не подано.",
+      "source": "register"
+    },
+    {
+      "id": 27,
+      "es": "Recuperar borrador",
+      "alias": [
+        "Continuar borrador"
+      ],
+      "en": "Open a saved draft to resume work. Check that the details are still current.",
+      "ru": "Открыть сохранённый черновик. Проверьте, не устарели ли данные.",
+      "uk": "Відкрити збережену чернетку. Перевірте, чи актуальні дані.",
+      "source": "register"
+    },
+    {
+      "id": 28,
+      "es": "Cumplimentar",
+      "alias": [
+        "Rellenar formulario",
+        "Cumplimentar solicitud"
+      ],
+      "en": "Fill in the requested fields. There may be a separate submission step.",
+      "ru": "Заполнить нужные поля. Для подачи может потребоваться отдельный шаг.",
+      "uk": "Заповнити потрібні поля. Для подання може знадобитися окремий крок.",
+      "source": "register"
+    },
+    {
+      "id": 29,
+      "es": "Campos obligatorios",
+      "alias": [
+        "Campo obligatorio"
+      ],
+      "en": "Required information. You may need to complete it before moving on.",
+      "ru": "Обязательные поля. Для продолжения их может потребоваться заполнить.",
+      "uk": "Обов’язкові поля. Щоб продовжити, може знадобитися їх заповнити.",
+      "source": "register"
+    },
+    {
+      "id": 30,
+      "es": "Seleccionar fichero",
+      "alias": [
+        "Elegir archivo",
+        "Seleccionar archivo",
+        "Examinar"
+      ],
+      "en": "Choose a file on your device. Check its name and contents first.",
+      "ru": "Выбрать файл на устройстве. Сначала проверьте его название и содержимое.",
+      "uk": "Вибрати файл на пристрої. Спершу перевірте назву та вміст.",
+      "source": "register"
+    },
+    {
+      "id": 31,
+      "es": "Adjuntar archivo",
+      "alias": [
+        "Adjuntar",
+        "Adjuntar fichero",
+        "Añadir documento",
+        "Anexar documento",
+        "Adjuntar documentación"
+      ],
+      "en": "Attach a file to this filing. Check it appears on the final list.",
+      "ru": "Прикрепить файл к обращению. Проверьте, появился ли он в итоговом списке.",
+      "uk": "Долучити файл до звернення. Перевірте, чи є він у підсумковому переліку.",
+      "source": "register"
+    },
+    {
+      "id": 32,
+      "es": "Documentos adjuntos",
+      "alias": [
+        "Anexos",
+        "Ficheros adjuntos",
+        "Documentación adjunta"
+      ],
+      "en": "Files included with the form, such as supporting evidence.",
+      "ru": "Файлы, приложенные к форме, например подтверждающие документы.",
+      "uk": "Файли, додані до форми, наприклад підтвердні документи.",
+      "source": "register"
+    },
+    {
+      "id": 33,
+      "es": "Tamaño máximo",
+      "alias": [
+        "Tamaño máximo por fichero"
+      ],
+      "en": "File size limit. Check whether it applies to each file or all files together.",
+      "ru": "Ограничение размера. Уточните, относится оно к одному файлу или ко всем вместе.",
+      "uk": "Обмеження розміру. Уточніть, чи діє воно для одного файлу або для всіх разом.",
+      "source": "register"
+    },
+    {
+      "id": 34,
+      "es": "Formatos admitidos",
+      "alias": [
+        "Tipos de archivo permitidos"
+      ],
+      "en": "File types this portal accepts. Renaming a file does not convert it.",
+      "ru": "Допустимые форматы файлов. Переименование не меняет формат.",
+      "uk": "Дозволені формати файлів. Перейменування не змінює формату.",
+      "source": "register"
+    },
+    {
+      "id": 35,
+      "es": "Eliminar adjunto",
+      "alias": [
+        "Quitar archivo",
+        "Eliminar documento"
+      ],
+      "en": "Remove the selected attachment from the form. Check which file is selected.",
+      "ru": "Убрать выбранное вложение из формы. Уточните, какой файл выделен.",
+      "uk": "Вилучити вибраний додаток із форми. Перевірте, який файл вибрано.",
+      "source": "register"
+    },
+    {
+      "id": 36,
+      "es": "Validar",
+      "alias": [
+        "Validar formulario"
+      ],
+      "en": "Check whether the form meets the portal’s rules. This is not approval of the case.",
+      "ru": "Проверить, правильно ли заполнена форма. Это не одобрение заявления.",
+      "uk": "Перевірити правильність заповнення форми. Це не схвалення заяви.",
+      "source": "register"
+    },
+    {
+      "id": 37,
+      "es": "Vista previa",
+      "alias": [
+        "Previsualizar",
+        "Ver borrador"
+      ],
+      "en": "Review how the document will look. This is not a submission receipt.",
+      "ru": "Посмотреть документ до подачи. Предпросмотр не подтверждает подачу.",
+      "uk": "Переглянути документ перед поданням. Це не підтвердження подання.",
+      "source": "register"
+    },
+    {
+      "id": 38,
+      "es": "Resumen",
+      "alias": [
+        "Resumen de la solicitud"
+      ],
+      "en": "A short review of the form. Check the recipient, details and attachments.",
+      "ru": "Краткое содержание заявления. Проверьте адресата, данные и вложения.",
+      "uk": "Короткий зміст заяви. Перевірте адресата, дані й додатки.",
+      "source": "register"
+    },
+    {
+      "id": 39,
+      "es": "Modificar",
+      "alias": [
+        "Editar",
+        "Modificar datos"
+      ],
+      "en": "Change the current details. Check whether you need to save the changes.",
+      "ru": "Изменить данные. Проверьте, нужно ли сохранить изменения отдельно.",
+      "uk": "Змінити дані. Перевірте, чи зміни треба зберегти окремо.",
+      "source": "register"
+    },
+    {
+      "id": 40,
+      "es": "Continuar",
+      "alias": [
+        "Siguiente",
+        "Siguiente paso"
+      ],
+      "en": "Go to the next step. Read the next screen before confirming anything.",
+      "ru": "Перейти к следующему шагу. Перед подтверждением прочтите следующий экран.",
+      "uk": "Перейти до наступного кроку. Перед підтвердженням прочитайте наступний екран.",
+      "source": "register"
+    },
+    {
+      "id": 41,
+      "es": "Volver",
+      "alias": [
+        "Anterior",
+        "Paso anterior"
+      ],
+      "en": "Return to the previous step. Check whether unsaved changes will be lost.",
+      "ru": "Вернуться на шаг назад. Несохранённые изменения могут пропасть.",
+      "uk": "Повернутися на крок назад. Незбережені зміни можуть зникнути.",
+      "source": "register"
+    },
+    {
+      "id": 42,
+      "es": "Cancelar",
+      "alias": [
+        "Cancelar operación"
+      ],
+      "en": "Stop the current action. This may discard unfinished changes.",
+      "ru": "Отменить текущее действие. Несохранённые изменения могут пропасть.",
+      "uk": "Скасувати поточну дію. Незбережені зміни можуть зникнути.",
+      "source": "register"
+    },
+    {
+      "id": 43,
+      "es": "Aceptar",
+      "alias": [
+        "Acepto"
+      ],
+      "en": "Agree to the message or terms shown. Read them before accepting.",
+      "ru": "Согласиться с текстом или условиями на экране. Сначала прочтите их.",
+      "uk": "Погодитися з текстом або умовами на екрані. Спочатку прочитайте їх.",
+      "source": "register"
+    },
+    {
+      "id": 44,
+      "es": "Confirmar",
+      "alias": [
+        "Confirmación"
+      ],
+      "en": "Approve the action shown. It may have immediate effects.",
+      "ru": "Подтвердить указанное действие. Оно может выполниться сразу.",
+      "uk": "Підтвердити вказану дію. Вона може виконатися одразу.",
+      "source": "register"
+    },
+    {
+      "id": 45,
+      "es": "Firmar",
+      "alias": [
+        "Firmar documento"
+      ],
+      "en": "Sign the document electronically. Check if you must then submit it separately.",
+      "ru": "Подписать электронный документ. Проверьте, нужна ли отдельная отправка.",
+      "uk": "Підписати електронний документ. Перевірте, чи потрібно окремо його надіслати.",
+      "source": "signer"
+    },
+    {
+      "id": 46,
+      "es": "Firmar y presentar",
+      "alias": [
+        "Firmar y registrar",
+        "Firmar y enviar",
+        "Firma y envío"
+      ],
+      "en": "Sign and submit in one flow. Keep the receipt; if unsure, check before repeating.",
+      "ru": "Подписать и отправить. Сохраните квитанцию. Если сомневаетесь, сначала проверьте, прошла ли подача.",
+      "uk": "Підписати й подати. Збережіть квитанцію. Якщо маєте сумніви, спершу перевірте, чи відбулося подання.",
+      "source": "register"
+    },
+    {
+      "id": 47,
+      "es": "Presentar",
+      "alias": [
+        "Presentar solicitud",
+        "Registrar solicitud",
+        "Enviar solicitud"
+      ],
+      "en": "Submit the application. Check the details first and keep any receipt.",
+      "ru": "Подать заявление. Сначала проверьте данные, затем сохраните подтверждение.",
+      "uk": "Подати заяву. Спершу перевірте дані, потім збережіть підтвердження.",
+      "source": "register"
+    },
+    {
+      "id": 48,
+      "es": "Descargar justificante",
+      "alias": [
+        "Descargar resguardo",
+        "Obtener justificante"
+      ],
+      "en": "Save a copy of the receipt. Check which filing or payment it covers.",
+      "ru": "Скачать подтверждение. Проверьте, к какому обращению или платежу оно относится.",
+      "uk": "Завантажити підтвердження. Перевірте, якого звернення чи платежу воно стосується.",
+      "source": "register"
+    },
+    {
+      "id": 49,
+      "es": "Imprimir",
+      "alias": [
+        "Imprimir solicitud"
+      ],
+      "en": "Open the print options. A printout alone does not prove submission.",
+      "ru": "Открыть параметры печати. Распечатка сама по себе не доказывает подачу.",
+      "uk": "Відкрити параметри друку. Роздруківка сама собою не доводить подання.",
+      "source": "register"
+    },
+    {
+      "id": 50,
+      "es": "Consultar estado",
+      "alias": [
+        "Estado de la tramitación",
+        "Consultar expediente",
+        "Estado de mi solicitud"
+      ],
+      "en": "View the current status. Open the case or notice to see the details.",
+      "ru": "Узнать, на какой стадии дело. Подробности ищите в деле или уведомлении.",
+      "uk": "Дізнатися, на якому етапі справа. Подробиці шукайте у справі або повідомленні.",
+      "source": "portal"
+    },
+    {
+      "id": 51,
+      "es": "Registro Electrónico General",
+      "alias": [
+        "REG",
+        "Registro electrónico"
+      ],
+      "en": "Online registry for filing documents. Check that it accepts this procedure and recipient.",
+      "ru": "Электронная приёмная для подачи документов. Проверьте, подходит ли она для вашей процедуры и адресата.",
+      "uk": "Електронна приймальня для подання документів. Перевірте, чи підходить вона для вашої процедури й адресата.",
+      "source": "register"
+    },
+    {
+      "id": 52,
+      "es": "Registro de entrada",
+      "alias": [
+        "Entrada en registro"
+      ],
+      "en": "An incoming filing recorded by the registry. Its receipt usually shows a number and time.",
+      "ru": "Запись о поступлении документа. В квитанции обычно есть входящий номер и время.",
+      "uk": "Запис про надходження документа. Квитанція зазвичай містить вхідний номер і час.",
+      "source": "register"
+    },
+    {
+      "id": 53,
+      "es": "Registro de salida",
+      "alias": [],
+      "en": "Record that an office sent a document. Check delivery separately.",
+      "ru": "Запись об отправке документа ведомством. Доставку проверяйте отдельно.",
+      "uk": "Запис про надсилання документа установою. Доставку перевіряйте окремо.",
+      "source": "procedure"
+    },
+    {
+      "id": 54,
+      "es": "Número de registro",
+      "alias": [
+        "Nº de registro",
+        "Número de entrada"
+      ],
+      "en": "Reference for a registry entry. It may differ from the case number.",
+      "ru": "Номер регистрации обращения. Он может не совпадать с номером дела.",
+      "uk": "Реєстраційний номер звернення. Він може відрізнятися від номера справи.",
+      "source": "register"
+    },
+    {
+      "id": 55,
+      "es": "Fecha y hora de registro",
+      "alias": [
+        "Fecha de registro"
+      ],
+      "en": "Date or time recorded by the registry, not when you started filling in the form.",
+      "ru": "Дата или время регистрации, а не начала заполнения формы.",
+      "uk": "Дата або час реєстрації, а не початку заповнення форми.",
+      "source": "register"
+    },
+    {
+      "id": 56,
+      "es": "Órgano destinatario",
+      "alias": [
+        "Organismo destinatario"
+      ],
+      "en": "Office you are addressing. Check the exact unit before submitting.",
+      "ru": "Ведомство, которому адресовано обращение. Проверьте название подразделения перед подачей.",
+      "uk": "Установа, якій адресовано звернення. Перед поданням перевірте назву підрозділу.",
+      "source": "register"
+    },
+    {
+      "id": 57,
+      "es": "Asunto",
+      "alias": [],
+      "en": "A short subject line describing what the filing is about.",
+      "ru": "Краткая тема обращения. Укажите, чего касается заявление.",
+      "uk": "Коротка тема звернення. Вкажіть, чого стосується заява.",
+      "source": "register"
+    },
+    {
+      "id": 58,
+      "es": "Expone",
+      "alias": [
+        "Exposición de hechos"
+      ],
+      "en": "Explain the relevant facts: what happened and why you are writing.",
+      "ru": "Изложите факты: что произошло и почему вы обращаетесь.",
+      "uk": "Викладіть факти: що сталося й чому ви звертаєтесь.",
+      "source": "register"
+    },
+    {
+      "id": 59,
+      "es": "Solicita",
+      "alias": [
+        "Petición"
+      ],
+      "en": "Say what you want the office to do or decide.",
+      "ru": "Укажите, о чём именно вы просите ведомство.",
+      "uk": "Вкажіть, про що саме ви просите установу.",
+      "source": "register"
+    },
+    {
+      "id": 60,
+      "es": "Presentado",
+      "alias": [
+        "Presentada"
+      ],
+      "en": "The portal shows the filing was submitted. Check for a registry receipt.",
+      "ru": "По данным портала, заявление подано. Найдите квитанцию о регистрации.",
+      "uk": "За даними порталу, заяву подано. Знайдіть квитанцію про реєстрацію.",
+      "source": "procedure"
+    },
+    {
+      "id": 61,
+      "es": "Registrado",
+      "alias": [
+        "Registrada"
+      ],
+      "en": "Recorded by the registry. This does not mean the request was granted.",
+      "ru": "Обращение зарегистрировано. Это ещё не одобрение.",
+      "uk": "Звернення зареєстровано. Це ще не схвалення.",
+      "source": "procedure"
+    },
+    {
+      "id": 62,
+      "es": "Admitido a trámite",
+      "alias": [
+        "Admitida a trámite"
+      ],
+      "en": "Accepted for processing. The final outcome is still a separate decision.",
+      "ru": "Принято к рассмотрению. Итоговое решение будет отдельно.",
+      "uk": "Прийнято до розгляду. Остаточне рішення буде окремо.",
+      "source": "procedure"
+    },
+    {
+      "id": 63,
+      "es": "En trámite",
+      "alias": [
+        "En tramitación",
+        "En estudio"
+      ],
+      "en": "The case is under review. Check whether the office has asked you for anything.",
+      "ru": "Дело рассматривают. Проверьте, не запросили ли у вас что-нибудь ещё.",
+      "uk": "Справу розглядають. Перевірте, чи у вас не запитали щось додатково.",
+      "source": "procedure"
+    },
+    {
+      "id": 64,
+      "es": "Pendiente de subsanación",
+      "alias": [
+        "Pendiente de aportar documentación"
+      ],
+      "en": "Something needs correcting or adding. Read the request and check the deadline.",
+      "ru": "Нужно что-то исправить или добавить. Прочтите требование и уточните срок.",
+      "uk": "Треба щось виправити або додати. Прочитайте вимогу й перевірте строк.",
+      "source": "procedure"
+    },
+    {
+      "id": 65,
+      "es": "Resuelto",
+      "alias": [
+        "Resuelta",
+        "Resolución dictada"
+      ],
+      "en": "A decision has been made. Read it to see the outcome and next steps.",
+      "ru": "Решение принято. Прочтите его, чтобы узнать результат и дальнейшие шаги.",
+      "uk": "Рішення ухвалено. Прочитайте його, щоб дізнатися про результат і подальші кроки.",
+      "source": "procedure"
+    },
+    {
+      "id": 66,
+      "es": "Favorable",
+      "alias": [
+        "Estimado",
+        "Estimada",
+        "Concedido",
+        "Concedida"
+      ],
+      "en": "A positive decision. Check exactly what was granted and any conditions.",
+      "ru": "Положительное решение. Проверьте, что именно одобрено и на каких условиях.",
+      "uk": "Позитивне рішення. Перевірте, що саме схвалено й на яких умовах.",
+      "source": "procedure"
+    },
+    {
+      "id": 67,
+      "es": "Desfavorable",
+      "alias": [
+        "Desestimado",
+        "Desestimada",
+        "Denegado",
+        "Denegada"
+      ],
+      "en": "A negative decision. Check the reasons, possible review routes and deadlines.",
+      "ru": "Отрицательное решение. Посмотрите причины, способы и сроки обжалования.",
+      "uk": "Негативне рішення. Перевірте причини, способи та строки оскарження.",
+      "source": "procedure"
+    },
+    {
+      "id": 68,
+      "es": "Inadmisión",
+      "alias": [
+        "Inadmitido",
+        "Inadmitida"
+      ],
+      "en": "Not accepted for consideration. Read the stated reason before acting.",
+      "ru": "Не принято к рассмотрению. Перед дальнейшими действиями выясните причину.",
+      "uk": "Не прийнято до розгляду. Перш ніж діяти, з’ясуйте причину.",
+      "source": "procedure"
+    },
+    {
+      "id": 69,
+      "es": "Archivado",
+      "alias": [
+        "Archivada",
+        "Archivo del expediente"
+      ],
+      "en": "The file has been closed or put away. Check why; the label alone does not say who was right.",
+      "ru": "Дело закрыто или сдано в архив. Причина и итог указаны в документах дела.",
+      "uk": "Справу закрито або передано до архіву. Причину й результат дивіться в документах справи.",
+      "source": "procedure"
+    },
+    {
+      "id": 70,
+      "es": "Desistimiento",
+      "alias": [
+        "Desistir de la solicitud"
+      ],
+      "en": "Withdrawing the request or being treated as having withdrawn it. Read the consequences carefully.",
+      "ru": "Отзыв заявления или признание его отозванным. Внимательно прочтите, к чему это приведёт.",
+      "uk": "Відкликання заяви або визнання її відкликаною. Уважно прочитайте про наслідки.",
+      "source": "procedure"
+    },
+    {
+      "id": 71,
+      "es": "Renuncia",
+      "alias": [
+        "Renunciar"
+      ],
+      "en": "Giving up a right, not just closing the form. Check the consequences first.",
+      "ru": "Отказ от права, а не просто выход из формы. Сначала уточните последствия.",
+      "uk": "Відмова від права, а не просто вихід із форми. Спершу з’ясуйте наслідки.",
+      "source": "procedure"
+    },
+    {
+      "id": 72,
+      "es": "Caducidad del procedimiento",
+      "alias": [
+        "Procedimiento caducado"
+      ],
+      "en": "A procedure has ended due to a time limit. Check the decision for the exact effect.",
+      "ru": "Производство завершено из-за истечения срока. Точные последствия смотрите в решении.",
+      "uk": "Провадження завершено через сплив строку. Точні наслідки дивіться в рішенні.",
+      "source": "procedure"
+    },
+    {
+      "id": 73,
+      "es": "Recurso de alzada",
+      "alias": [],
+      "en": "An administrative appeal to a higher authority. Check the instructions in the decision.",
+      "ru": "Административная жалоба в вышестоящий орган. Порядок ищите в решении.",
+      "uk": "Адміністративна скарга до органу вищого рівня. Порядок дивіться в рішенні.",
+      "source": "procedure"
+    },
+    {
+      "id": 74,
+      "es": "Recurso de reposición",
+      "alias": [
+        "Recurso potestativo de reposición"
+      ],
+      "en": "A request for the issuing authority to review its own decision. Check if it applies.",
+      "ru": "Просьба пересмотреть решение, адресованная органу, который его принял. Проверьте, доступен ли этот вариант.",
+      "uk": "Прохання переглянути рішення до органу, який його ухвалив. Перевірте, чи доступний цей спосіб.",
+      "source": "procedure"
+    },
+    {
+      "id": 75,
+      "es": "Fin de la vía administrativa",
+      "alias": [
+        "Pone fin a la vía administrativa"
+      ],
+      "en": "The stage handled by the administration has ended. See what review options the decision lists.",
+      "ru": "Этап рассмотрения в ведомствах завершён. Проверьте варианты обжалования в решении.",
+      "uk": "Етап розгляду в установах завершено. Перевірте варіанти оскарження в рішенні.",
+      "source": "procedure"
+    },
+    {
+      "id": 76,
+      "es": "Sede electrónica",
+      "alias": [
+        "Sede"
+      ],
+      "en": "An official website for dealing with a public body. Check its address before signing in.",
+      "ru": "Официальный сайт ведомства для онлайн-услуг. Перед входом проверьте адрес.",
+      "uk": "Офіційний сайт установи для онлайн-послуг. Перед входом перевірте адресу.",
+      "source": "portal"
+    },
+    {
+      "id": 77,
+      "es": "Mi Carpeta Ciudadana",
+      "alias": [
+        "Carpeta Ciudadana"
+      ],
+      "en": "A personal area for checking information and cases from participating public bodies.",
+      "ru": "Личный кабинет с данными и делами из подключённых ведомств.",
+      "uk": "Особистий кабінет із даними та справами підключених установ.",
+      "source": "citizen"
+    },
+    {
+      "id": 78,
+      "es": "Identificarse",
+      "alias": [
+        "Identificación",
+        "Autenticación",
+        "Acceder",
+        "Iniciar sesión"
+      ],
+      "en": "Prove who you are to open the service. This is not the same as signing a document.",
+      "ru": "Подтвердить личность для входа в сервис. Это не то же самое, что подписать документ.",
+      "uk": "Підтвердити особу для входу в сервіс. Це не те саме, що підписати документ.",
+      "source": "login"
+    },
+    {
+      "id": 79,
+      "es": "Cerrar sesión",
+      "alias": [
+        "Desconectar"
+      ],
+      "en": "Sign out of the portal. Save any unfinished work first.",
+      "ru": "Выйти из личного кабинета. Сначала сохраните незавершённую работу.",
+      "uk": "Вийти з особистого кабінету. Спершу збережіть незавершену роботу.",
+      "source": "portal"
+    },
+    {
+      "id": 80,
+      "es": "Sesión caducada",
+      "alias": [
+        "La sesión ha caducado",
+        "Sesión expirada"
+      ],
+      "en": "Your login has expired. If you had just submitted something, check the record before trying again.",
+      "ru": "Сеанс закончился. Если вы только что отправили заявление, проверьте его статус перед повтором.",
+      "uk": "Сеанс завершився. Якщо ви щойно подали заяву, перевірте її стан перед повтором.",
+      "source": "portal"
+    },
+    {
+      "id": 81,
+      "es": "Cl@ve",
+      "alias": [
+        "Acceder con Cl@ve",
+        "Identificación con Cl@ve"
+      ],
+      "en": "A system for identifying yourself to Spanish public services. Choose a method you have set up.",
+      "ru": "Система входа в испанские госуслуги. Выберите уже настроенный способ.",
+      "uk": "Система входу до іспанських державних сервісів. Виберіть уже налаштований спосіб.",
+      "source": "login"
+    },
+    {
+      "id": 82,
+      "es": "Cl@ve Móvil",
+      "alias": [
+        "Acceso con Cl@ve Móvil"
+      ],
+      "en": "Use the Cl@ve app to confirm a sign-in you started. Check the service before confirming.",
+      "ru": "Вход с подтверждением в приложении Cl@ve. Подтверждайте только свой запрос, сверив название сервиса.",
+      "uk": "Вхід із підтвердженням у застосунку Cl@ve. Підтверджуйте лише власний запит, звіривши назву сервісу.",
+      "source": "mobile"
+    },
+    {
+      "id": 83,
+      "es": "Cl@ve Permanente",
+      "alias": [
+        "Acceso con Cl@ve Permanente"
+      ],
+      "en": "Sign in with a longer-term password. Some steps also ask for a one-time code.",
+      "ru": "Вход с постоянным паролем. Иногда нужен и одноразовый код.",
+      "uk": "Вхід зі сталим паролем. Іноді потрібен і одноразовий код.",
+      "source": "permanent"
+    },
+    {
+      "id": 84,
+      "es": "Cl@ve PIN",
+      "alias": [
+        "Acceso con Cl@ve PIN"
+      ],
+      "en": "A temporary PIN for this login. It is not the PIN for your bank card or phone.",
+      "ru": "Временный код для этого входа. Это не ПИН-код телефона или банковской карты.",
+      "uk": "Тимчасовий код для цього входу. Це не ПІН-код телефона чи банківської картки.",
+      "source": "mobileUse"
+    },
+    {
+      "id": 85,
+      "es": "Registro en Cl@ve",
+      "alias": [
+        "Registrarse en Cl@ve",
+        "Alta en Cl@ve"
+      ],
+      "en": "Set up access to Cl@ve. It is separate from applying for a public service.",
+      "ru": "Зарегистрироваться в Cl@ve. Это отдельный шаг, а не подача заявления на госуслугу.",
+      "uk": "Зареєструватися в Cl@ve. Це окремий крок, а не подання заяви на державну послугу.",
+      "source": "enrol"
+    },
+    {
+      "id": 86,
+      "es": "Registro básico",
+      "alias": [
+        "Nivel básico de registro"
+      ],
+      "en": "The basic level of Cl@ve registration. Some services require a higher level.",
+      "ru": "Базовый уровень регистрации Cl@ve. Для некоторых услуг нужен более высокий уровень.",
+      "uk": "Базовий рівень реєстрації Cl@ve. Для деяких послуг потрібен вищий рівень.",
+      "source": "enrol"
+    },
+    {
+      "id": 87,
+      "es": "Registro avanzado",
+      "alias": [
+        "Nivel avanzado de registro"
+      ],
+      "en": "Cl@ve registration with stronger identity checks. Some services specifically require it.",
+      "ru": "Расширенная регистрация Cl@ve с более строгой проверкой личности. Для части услуг нужна именно она.",
+      "uk": "Розширена реєстрація Cl@ve з ретельнішою перевіркою особи. Для частини послуг потрібна саме вона.",
+      "source": "enrol"
+    },
+    {
+      "id": 88,
+      "es": "Carta de invitación",
+      "alias": [
+        "Solicitar carta de invitación para Cl@ve"
+      ],
+      "en": "In Cl@ve, a letter to help you register. In immigration procedures this term can mean a different document.",
+      "ru": "В Cl@ve это письмо для регистрации. В миграционных процедурах так могут называть другой документ.",
+      "uk": "У Cl@ve це лист для реєстрації. У міграційних процедурах так можуть називати інший документ.",
+      "source": "enrol"
+    },
+    {
+      "id": 89,
+      "es": "Código de activación",
+      "alias": [
+        "Activar usuario"
+      ],
+      "en": "A code or step to activate access. Keep the code private; it is not your regular password.",
+      "ru": "Код или шаг для активации доступа. Не передавайте код другим. Это не обычный пароль.",
+      "uk": "Код або крок для активації доступу. Не передавайте код іншим. Це не звичайний пароль.",
+      "source": "permanent"
+    },
+    {
+      "id": 90,
+      "es": "Código QR",
+      "alias": [
+        "Escanear código QR"
+      ],
+      "en": "A square code that may link your phone to this login. Scan only for an action you started.",
+      "ru": "Квадратный код для связи телефона с запросом на вход. Сканируйте только при входе, который начали сами.",
+      "uk": "Квадратний код для зв’язку телефона із запитом на вхід. Скануйте лише під час входу, який почали самі.",
+      "source": "mobileUse"
+    },
+    {
+      "id": 91,
+      "es": "Código de verificación",
+      "alias": [
+        "Código de seguridad"
+      ],
+      "en": "A check code. Follow the instructions for this action and never share sign-in codes.",
+      "ru": "Проверочный код. Следуйте инструкции для этого действия и никому не сообщайте коды входа.",
+      "uk": "Код перевірки. Дотримуйтеся вказівок для цієї дії й нікому не повідомляйте кодів входу.",
+      "source": "mobileUse"
+    },
+    {
+      "id": 92,
+      "es": "Código de un solo uso",
+      "alias": [
+        "Contraseña de un solo uso",
+        "OTP"
+      ],
+      "en": "A code for one operation. Do not read it to anyone or forward the message.",
+      "ru": "Одноразовый код для одной операции. Никому его не диктуйте и не пересылайте сообщение.",
+      "uk": "Одноразовий код для однієї операції. Нікому його не диктуйте й не пересилайте повідомлення.",
+      "source": "permanent"
+    },
+    {
+      "id": 93,
+      "es": "Contraseña",
+      "alias": [
+        "Clave de acceso"
+      ],
+      "en": "Your private password. Use it only on the correct sign-in screen.",
+      "ru": "Ваш личный пароль. Вводите его только на проверенной странице входа.",
+      "uk": "Ваш особистий пароль. Вводьте його лише на перевіреній сторінці входу.",
+      "source": "permanent"
+    },
+    {
+      "id": 94,
+      "es": "Olvidé mi contraseña",
+      "alias": [
+        "¿Ha olvidado su contraseña?",
+        "Recuperar contraseña"
+      ],
+      "en": "Start the official process for setting a new password if you cannot remember the old one.",
+      "ru": "Восстановить доступ официальным способом, если вы забыли пароль.",
+      "uk": "Відновити доступ офіційним способом, якщо ви забули пароль.",
+      "source": "permanent"
+    },
+    {
+      "id": 95,
+      "es": "DNI",
+      "alias": [
+        "Documento Nacional de Identidad"
+      ],
+      "en": "Spain’s national identity document for Spanish citizens. It is not a NIE.",
+      "ru": "Испанское удостоверение личности для граждан Испании. Это не NIE.",
+      "uk": "Іспанське посвідчення особи для громадян Іспанії. Це не NIE.",
+      "source": "dnie"
+    },
+    {
+      "id": 96,
+      "es": "DNIe",
+      "alias": [
+        "DNI electrónico"
+      ],
+      "en": "The electronic version of the Spanish identity card. Its chip can be used for identification and signing.",
+      "ru": "Испанское удостоверение личности с чипом. Он позволяет подтверждать личность и подписывать документы.",
+      "uk": "Іспанське посвідчення особи з чипом. З його допомогою можна підтверджувати особу й підписувати документи.",
+      "source": "dnie"
+    },
+    {
+      "id": 97,
+      "es": "Número de soporte",
+      "alias": [
+        "Nº de soporte"
+      ],
+      "en": "A number printed on the identity document. It differs from the personal DNI or NIE number.",
+      "ru": "Номер самого документа. Это не ваш личный номер DNI или NIE.",
+      "uk": "Номер самого документа. Це не ваш особистий номер DNI чи NIE.",
+      "source": "card"
+    },
+    {
+      "id": 98,
+      "es": "Fecha de validez",
+      "alias": [
+        "Válido hasta",
+        "Fecha de caducidad"
+      ],
+      "en": "The date through which the document is valid. Do not confuse it with the date of issue.",
+      "ru": "Дата окончания срока действия документа. Не путайте с датой выдачи.",
+      "uk": "Дата закінчення строку дії документа. Не плутайте з датою видачі.",
+      "source": "card"
+    },
+    {
+      "id": 99,
+      "es": "Fecha de expedición",
+      "alias": [
+        "Fecha de emisión"
+      ],
+      "en": "The date the document was issued, not the date it expires.",
+      "ru": "Дата выдачи документа, а не окончания его действия.",
+      "uk": "Дата видачі документа, а не закінчення його дії.",
+      "source": "card"
+    },
+    {
+      "id": 100,
+      "es": "Acceder con certificado",
+      "alias": [
+        "Acceso con certificado electrónico",
+        "Identificación con certificado electrónico"
+      ],
+      "en": "Sign in with a digital certificate. Check the site and choose the correct identity.",
+      "ru": "Войти по электронному сертификату. Проверьте адрес сайта и выберите нужный сертификат.",
+      "uk": "Увійти за електронним сертифікатом. Перевірте адресу сайту й виберіть потрібний сертифікат.",
+      "source": "login"
+    },
+    {
+      "id": 101,
+      "es": "Certificado digital",
+      "alias": [
+        "Certificado electrónico"
+      ],
+      "en": "A digital credential that links an identity to a key. It can be used for sign-in or signing, depending on its type.",
+      "ru": "Электронный сертификат связывает личность и ключ. В зависимости от типа он нужен для входа или подписи.",
+      "uk": "Електронний сертифікат пов’язує особу та ключ. Залежно від типу він потрібний для входу або підпису.",
+      "source": "fnmt"
+    },
+    {
+      "id": 102,
+      "es": "Certificado de persona física",
+      "alias": [
+        "Certificado de ciudadano"
+      ],
+      "en": "A digital certificate for you as an individual, not as a company representative.",
+      "ru": "Электронный сертификат физического лица, а не представителя компании.",
+      "uk": "Електронний сертифікат фізичної особи, а не представника компанії.",
+      "source": "fnmt"
+    },
+    {
+      "id": 103,
+      "es": "FNMT",
+      "alias": [
+        "FNMT-RCM",
+        "Fábrica Nacional de Moneda y Timbre"
+      ],
+      "en": "A Spanish public body that issues digital certificates, among other duties.",
+      "ru": "Государственная организация Испании, которая, в частности, выдаёт электронные сертификаты.",
+      "uk": "Державна організація Іспанії, яка, зокрема, видає електронні сертифікати.",
+      "source": "fnmt"
+    },
+    {
+      "id": 104,
+      "es": "Solicitar certificado",
+      "alias": [
+        "Solicitud de certificado electrónico"
+      ],
+      "en": "Start a certificate request. Identity checks and download may be separate steps.",
+      "ru": "Начать оформление сертификата. Подтверждение личности и скачивание могут быть отдельными шагами.",
+      "uk": "Почати оформлення сертифіката. Підтвердження особи й завантаження можуть бути окремими кроками.",
+      "source": "fnmt"
+    },
+    {
+      "id": 105,
+      "es": "Código de solicitud",
+      "alias": [],
+      "en": "Reference for your request. For a digital certificate you may need it again to complete the process.",
+      "ru": "Код заявки. При получении электронного сертификата он может понадобиться ещё раз.",
+      "uk": "Код заявки. Під час отримання електронного сертифіката він може знадобитися знову.",
+      "source": "fnmt"
+    },
+    {
+      "id": 106,
+      "es": "Acreditar identidad",
+      "alias": [
+        "Acreditación de identidad",
+        "Acreditar su identidad"
+      ],
+      "en": "Prove your identity through a method accepted for this process.",
+      "ru": "Подтвердить личность одним из способов, допустимых для этой процедуры.",
+      "uk": "Підтвердити особу одним зі способів, дозволених для цієї процедури.",
+      "source": "fnmt"
+    },
+    {
+      "id": 107,
+      "es": "Descargar certificado",
+      "alias": [
+        "Descarga del certificado"
+      ],
+      "en": "Save the certificate on your device. Protect the file, especially if it includes your signing key.",
+      "ru": "Скачать сертификат на устройство. Защитите файл, особенно если в нём есть ключ подписи.",
+      "uk": "Завантажити сертифікат на пристрій. Захистіть файл, особливо якщо він містить ключ підпису.",
+      "source": "fnmt"
+    },
+    {
+      "id": 108,
+      "es": "Copia de seguridad",
+      "alias": [
+        "Realizar copia de seguridad"
+      ],
+      "en": "An extra copy for recovery. A certificate backup can contain sensitive keys; store it securely.",
+      "ru": "Резервная копия для восстановления. В ней могут быть секретные ключи. Храните её в надёжном месте.",
+      "uk": "Резервна копія для відновлення. Вона може містити таємні ключі. Зберігайте її в надійному місці.",
+      "source": "fnmt"
+    },
+    {
+      "id": 109,
+      "es": "Renovar certificado",
+      "alias": [
+        "Renovación del certificado"
+      ],
+      "en": "Request a new period of validity. Check when and how renewal is available.",
+      "ru": "Оформить продление действия сертификата. Уточните доступные сроки и способ продления.",
+      "uk": "Оформити продовження дії сертифіката. Уточніть доступні строки та спосіб продовження.",
+      "source": "renew"
+    },
+    {
+      "id": 110,
+      "es": "Revocar certificado",
+      "alias": [
+        "Anular certificado",
+        "Revocación del certificado"
+      ],
+      "en": "Invalidate the certificate with its issuer. This is different from removing a copy from a device.",
+      "ru": "Отозвать сертификат у того, кто его выдал. Это не просто удаление копии с устройства.",
+      "uk": "Відкликати сертифікат у того, хто його видав. Це не просто видалення копії з пристрою.",
+      "source": "identity"
+    },
+    {
+      "id": 111,
+      "es": "Certificado caducado",
+      "alias": [
+        "Certificado expirado"
+      ],
+      "en": "The certificate has reached the end of its validity. Check its dates before using another one.",
+      "ru": "Срок действия сертификата истёк. Проверьте даты, прежде чем выбрать другой.",
+      "uk": "Строк дії сертифіката сплив. Перевірте дати, перш ніж вибрати інший.",
+      "source": "validate"
+    },
+    {
+      "id": 112,
+      "es": "Certificado revocado",
+      "alias": [],
+      "en": "The issuer has cancelled the certificate. Choosing the same certificate again will not restore it.",
+      "ru": "Сертификат отозван. Повторный выбор не восстановит его действие.",
+      "uk": "Сертифікат відкликано. Повторний вибір не відновить його дії.",
+      "source": "identity"
+    },
+    {
+      "id": 113,
+      "es": "Seleccionar certificado",
+      "alias": [
+        "Elegir certificado",
+        "Selección de certificado"
+      ],
+      "en": "Pick the certificate for this step. Check the holder and the role before continuing.",
+      "ru": "Выбрать сертификат для этого шага. Сверьте владельца и роль перед продолжением.",
+      "uk": "Вибрати сертифікат для цього кроку. Звірте власника та роль, перш ніж продовжити.",
+      "source": "signer"
+    },
+    {
+      "id": 114,
+      "es": "AutoFirma",
+      "alias": [
+        "Firmar con AutoFirma"
+      ],
+      "en": "An electronic signing application. Before signing, check the document and the certificate it shows.",
+      "ru": "Приложение электронной подписи. Перед подписью проверьте документ и указанный сертификат.",
+      "uk": "Застосунок електронного підпису. Перед підписанням перевірте документ і вказаний сертифікат.",
+      "source": "signer"
+    },
+    {
+      "id": 115,
+      "es": "Firma electrónica",
+      "alias": [
+        "Firma digital"
+      ],
+      "en": "A way of signing electronically. A signature is not necessarily proof the office received the document.",
+      "ru": "Способ подписать документ в электронном виде. Подпись ещё не доказывает, что ведомство его получило.",
+      "uk": "Спосіб підписати документ в електронному вигляді. Підпис ще не доводить, що установа його отримала.",
+      "source": "signature"
+    },
+    {
+      "id": 116,
+      "es": "Firmante",
+      "alias": [
+        "Firmantes"
+      ],
+      "en": "The person or entity shown as having signed the document.",
+      "ru": "Лицо или организация, указанные в качестве подписанта документа.",
+      "uk": "Особа або організація, зазначені як підписувачі документа.",
+      "source": "validate"
+    },
+    {
+      "id": 117,
+      "es": "Validar firma",
+      "alias": [
+        "Verificar firma",
+        "Validación de firma"
+      ],
+      "en": "Check an electronic signature and read the result. It does not decide the outcome of your case.",
+      "ru": "Проверить электронную подпись и посмотреть результат. Это не проверка решения по делу.",
+      "uk": "Перевірити електронний підпис і переглянути результат. Це не перевірка рішення у справі.",
+      "source": "validate"
+    },
+    {
+      "id": 118,
+      "es": "Firma válida",
+      "alias": [],
+      "en": "The signature passed the stated checks. This says nothing about approval of the request.",
+      "ru": "Подпись прошла указанные проверки. Это не означает одобрения заявления.",
+      "uk": "Підпис пройшов указані перевірки. Це не означає схвалення заяви.",
+      "source": "validate"
+    },
+    {
+      "id": 119,
+      "es": "Formato de firma",
+      "alias": [],
+      "en": "The technical way the signature is stored. Check which format this service accepts.",
+      "ru": "Способ хранения подписи. Уточните, какой формат принимает сервис.",
+      "uk": "Спосіб зберігання підпису. Уточніть, який формат приймає сервіс.",
+      "source": "signature"
+    },
+    {
+      "id": 120,
+      "es": "PAdES",
+      "alias": [
+        "Firma PAdES"
+      ],
+      "en": "A signature format built into PDF documents. Keep the original signed PDF.",
+      "ru": "Формат подписи внутри PDF. Сохраните оригинал подписанного PDF.",
+      "uk": "Формат підпису всередині PDF. Збережіть оригінал підписаного PDF.",
+      "source": "signature"
+    },
+    {
+      "id": 121,
+      "es": "XAdES",
+      "alias": [
+        "Firma XAdES"
+      ],
+      "en": "An electronic signature format based on XML. Keep any separate files the service provides.",
+      "ru": "Формат электронной подписи на основе XML. Сохраните все отдельные файлы, которые выдаёт сервис.",
+      "uk": "Формат електронного підпису на основі XML. Збережіть усі окремі файли, які надає сервіс.",
+      "source": "signature"
+    },
+    {
+      "id": 122,
+      "es": "CAdES",
+      "alias": [
+        "Firma CAdES"
+      ],
+      "en": "A signature format for different types of files. The signed data may be stored separately.",
+      "ru": "Формат подписи для файлов разных типов. Подписанные данные могут храниться отдельно.",
+      "uk": "Формат підпису для файлів різних типів. Підписані дані можуть зберігатися окремо.",
+      "source": "signature"
+    },
+    {
+      "id": 123,
+      "es": "Código Seguro de Verificación",
+      "alias": [
+        "CSV",
+        "C.S.V."
+      ],
+      "en": "On an official document, a code for checking the original. Keep it private. In a file menu, CSV can mean a table file.",
+      "ru": "На официальном документе это код для сверки с оригиналом. Не публикуйте его. В меню файлов CSV может означать таблицу.",
+      "uk": "На офіційному документі це код для звіряння з оригіналом. Не публікуйте його. У меню файлів CSV може означати таблицю.",
+      "source": "copy"
+    },
+    {
+      "id": 124,
+      "es": "Cotejo de documentos",
+      "alias": [
+        "Cotejo mediante CSV",
+        "Verificación de documentos por CSV"
+      ],
+      "en": "Compare a copy with the original held by the issuing office, using its verification code.",
+      "ru": "Сверить копию с оригиналом в ведомстве, которое его выдало, по проверочному коду.",
+      "uk": "Звірити копію з оригіналом в установі, яка його видала, за кодом перевірки.",
+      "source": "copy"
+    },
+    {
+      "id": 125,
+      "es": "Copia auténtica",
+      "alias": [
+        "Copia electrónica auténtica"
+      ],
+      "en": "A copy officially certified as matching the original. A simple scan is not automatically one.",
+      "ru": "Официально заверенная копия документа. Обычный скан сам по себе такой копией не считается.",
+      "uk": "Офіційно засвідчена копія документа. Звичайний скан сам собою такою копією не є.",
+      "source": "procedure"
+    },
+    {
+      "id": 126,
+      "es": "Padrón municipal",
+      "alias": [
+        "Padrón de habitantes",
+        "Padrón"
+      ],
+      "en": "The town hall’s register of people who live in the municipality.",
+      "ru": "Муниципальный реестр жителей. Его ведёт местная мэрия.",
+      "uk": "Муніципальний реєстр мешканців. Його веде місцева рада.",
+      "source": "padron"
+    },
+    {
+      "id": 127,
+      "es": "Empadronamiento",
+      "alias": [
+        "Alta en el padrón",
+        "Inscripción padronal"
+      ],
+      "en": "Registering your usual home address with the municipality. This is not a residence permit.",
+      "ru": "Регистрация по месту жительства в мэрии. Это не вид на жительство.",
+      "uk": "Реєстрація за місцем проживання у місцевій раді. Це не посвідка на проживання.",
+      "source": "padron"
+    },
+    {
+      "id": 128,
+      "es": "Cambio de domicilio",
+      "alias": [
+        "Cambio de domicilio en el padrón"
+      ],
+      "en": "Report that you have moved. Check which register this change updates.",
+      "ru": "Сообщить о переезде. Уточните, в каком именно реестре изменится адрес.",
+      "uk": "Повідомити про переїзд. Уточніть, у якому саме реєстрі зміниться адреса.",
+      "source": "padron"
+    },
+    {
+      "id": 129,
+      "es": "Baja en el padrón",
+      "alias": [
+        "Baja padronal"
+      ],
+      "en": "Removal from the municipal register. Check the address and reason shown.",
+      "ru": "Снятие с регистрации в муниципалитете. Проверьте адрес и указанную причину.",
+      "uk": "Зняття з реєстрації у громаді. Перевірте адресу й зазначену причину.",
+      "source": "padron"
+    },
+    {
+      "id": 130,
+      "es": "Volante individual",
+      "alias": [
+        "Volante individual de empadronamiento"
+      ],
+      "en": "An information slip about the registration of one person, not everyone at the address.",
+      "ru": "Выписка о регистрации одного человека, а не всех жильцов по адресу.",
+      "uk": "Витяг про реєстрацію однієї людини, а не всіх мешканців за адресою.",
+      "source": "history"
+    },
+    {
+      "id": 131,
+      "es": "Volante colectivo",
+      "alias": [
+        "Volante colectivo de empadronamiento"
+      ],
+      "en": "An information slip about people registered at one address. Check what consent is needed.",
+      "ru": "Выписка о людях, зарегистрированных по одному адресу. Уточните, чьё согласие понадобится.",
+      "uk": "Витяг про людей, зареєстрованих за однією адресою. Уточніть, чия згода потрібна.",
+      "source": "history"
+    },
+    {
+      "id": 132,
+      "es": "Volante histórico",
+      "alias": [
+        "Volante histórico de empadronamiento"
+      ],
+      "en": "An information slip showing registration history. Check which dates and municipality it covers.",
+      "ru": "Выписка об истории регистрации. Проверьте, за какой период и по какому муниципалитету она выдана.",
+      "uk": "Витяг про історію реєстрації. Перевірте, за який період і для якої громади його видано.",
+      "source": "history"
+    },
+    {
+      "id": 133,
+      "es": "Ayuntamiento",
+      "alias": [],
+      "en": "The local authority for a town or city. It manages the municipal register.",
+      "ru": "Мэрия или муниципалитет. Ведёт местный реестр жителей.",
+      "uk": "Місцева рада. Вона веде реєстр жителів громади.",
+      "source": "padron"
+    },
+    {
+      "id": 134,
+      "es": "Municipio",
+      "alias": [
+        "Término municipal"
+      ],
+      "en": "The local government area for the address. It may include more than one settlement.",
+      "ru": "Муниципалитет, к которому относится адрес. В нём может быть несколько населённых пунктов.",
+      "uk": "Громада, до якої належить адреса. У ній може бути кілька населених пунктів.",
+      "source": "padron"
+    },
+    {
+      "id": 135,
+      "es": "Localidad",
+      "alias": [
+        "Población"
+      ],
+      "en": "The town, village or other settlement of the address.",
+      "ru": "Населённый пункт, в котором находится адрес.",
+      "uk": "Населений пункт, у якому розташована адреса.",
+      "source": "register"
+    },
+    {
+      "id": 136,
+      "es": "Provincia",
+      "alias": [],
+      "en": "The province of the address. It may differ from the town or region name.",
+      "ru": "Провинция, к которой относится адрес. Её название может отличаться от города и региона.",
+      "uk": "Провінція, до якої належить адреса. Її назва може відрізнятися від назви міста чи регіону.",
+      "source": "register"
+    },
+    {
+      "id": 137,
+      "es": "Comunidad autónoma",
+      "alias": [
+        "Comunidad Autónoma de residencia"
+      ],
+      "en": "The autonomous region, for example Andalucía. It is not the same field as province.",
+      "ru": "Автономное сообщество, например Андалусия. Это не то же поле, что провинция.",
+      "uk": "Автономна спільнота, наприклад Андалусія. Це не те саме поле, що провінція.",
+      "source": "register"
+    },
+    {
+      "id": 138,
+      "es": "Domicilio habitual",
+      "alias": [
+        "Residencia habitual"
+      ],
+      "en": "The address where you usually live. It can differ from your mailing address.",
+      "ru": "Адрес, по которому вы обычно живёте. Он может не совпадать с почтовым.",
+      "uk": "Адреса, за якою ви зазвичай живете. Вона може відрізнятися від поштової.",
+      "source": "padron"
+    },
+    {
+      "id": 139,
+      "es": "Domicilio a efectos de notificaciones",
+      "alias": [
+        "Dirección de notificaciones"
+      ],
+      "en": "Where the authority should send postal notices for this case. Check the delivery method too.",
+      "ru": "Адрес для получения официальной почты по делу. Проверьте и способ доставки.",
+      "uk": "Адреса для офіційної пошти у справі. Перевірте також спосіб доставки.",
+      "source": "procedure"
+    },
+    {
+      "id": 140,
+      "es": "Tipo de vía",
+      "alias": [],
+      "en": "The street type, such as calle for street or avenida for avenue, separate from its name.",
+      "ru": "Тип улицы, например calle или avenida. Название указывают отдельно.",
+      "uk": "Тип вулиці, наприклад calle або avenida. Назву вказують окремо.",
+      "source": "register"
+    },
+    {
+      "id": 141,
+      "es": "Nombre de la vía",
+      "alias": [
+        "Nombre de vía"
+      ],
+      "en": "The street name. Check whether the form has separate fields for street type and number.",
+      "ru": "Название улицы. Проверьте, есть ли отдельные поля для её типа и номера дома.",
+      "uk": "Назва вулиці. Перевірте, чи є окремі поля для її типу й номера будинку.",
+      "source": "register"
+    },
+    {
+      "id": 142,
+      "es": "Código postal",
+      "alias": [
+        "C.P."
+      ],
+      "en": "The postal code for the address. Keep any zero at the beginning.",
+      "ru": "Почтовый индекс. Если в начале стоит ноль, сохраните его.",
+      "uk": "Поштовий індекс. Якщо на початку стоїть нуль, збережіть його.",
+      "source": "register"
+    },
+    {
+      "id": 143,
+      "es": "Piso",
+      "alias": [
+        "Planta"
+      ],
+      "en": "In an address, the floor in the building. Check how the address is written on your documents.",
+      "ru": "В адресе это этаж дома. Сверьте обозначение с вашими документами.",
+      "uk": "В адресі це поверх будинку. Звірте позначення з вашими документами.",
+      "source": "register"
+    },
+    {
+      "id": 144,
+      "es": "Puerta",
+      "alias": [],
+      "en": "In an address, the door or apartment identifier, often a number or letter.",
+      "ru": "В адресе это обозначение квартиры или двери, часто номер или буква.",
+      "uk": "В адресі це позначення квартири або дверей, зазвичай номер чи літера.",
+      "source": "register"
+    },
+    {
+      "id": 145,
+      "es": "Datos de contacto",
+      "alias": [
+        "Datos de contacto del interesado"
+      ],
+      "en": "How the office can reach you. These details may be separate from formal notification settings.",
+      "ru": "Как ведомству с вами связаться. Порядок официальных уведомлений может задаваться отдельно.",
+      "uk": "Як установі з вами зв’язатися. Порядок офіційних повідомлень може визначатися окремо.",
+      "source": "register"
+    },
+    {
+      "id": 146,
+      "es": "Correo electrónico",
+      "alias": [
+        "Dirección de correo electrónico",
+        "E-mail"
+      ],
+      "en": "The email address for this form. Check for typing mistakes before submitting.",
+      "ru": "Электронная почта для этой формы. Перед отправкой проверьте адрес на опечатки.",
+      "uk": "Електронна пошта для цієї форми. Перед надсиланням перевірте адресу на помилки.",
+      "source": "register"
+    },
+    {
+      "id": 147,
+      "es": "Teléfono móvil",
+      "alias": [
+        "Móvil"
+      ],
+      "en": "A mobile number. Check whether the country code goes in a separate field.",
+      "ru": "Номер мобильного телефона. Проверьте, нет ли отдельного поля для кода страны.",
+      "uk": "Номер мобільного телефона. Перевірте, чи немає окремого поля для коду країни.",
+      "source": "register"
+    },
+    {
+      "id": 148,
+      "es": "Nombre",
+      "alias": [
+        "Nombre de pila"
+      ],
+      "en": "In personal details, your given name or names. Copy them as shown on your document.",
+      "ru": "В личных данных это имя или имена. Перенесите их из документа без изменений.",
+      "uk": "В особистих даних це ім’я або імена. Перенесіть їх із документа без змін.",
+      "source": "register"
+    },
+    {
+      "id": 149,
+      "es": "Primer apellido",
+      "alias": [
+        "Apellido 1"
+      ],
+      "en": "Your first family name, not your given name. Use the spelling on your identity document.",
+      "ru": "Первая фамилия, а не имя. Используйте написание из документа.",
+      "uk": "Перше прізвище, а не ім’я. Використайте написання з документа.",
+      "source": "register"
+    },
+    {
+      "id": 150,
+      "es": "Segundo apellido",
+      "alias": [
+        "Apellido 2"
+      ],
+      "en": "A second family name, not a middle name. If you have only one, check the form instructions.",
+      "ru": "Вторая фамилия, не отчество. Если фамилия одна, проверьте инструкцию к форме.",
+      "uk": "Друге прізвище, не по батькові. Якщо прізвище одне, перевірте вказівки до форми.",
+      "source": "register"
+    },
+    {
+      "id": 151,
+      "es": "NIE",
+      "alias": [
+        "Número de identidad de extranjero",
+        "Número de identificación de extranjero"
+      ],
+      "en": "A personal identification number for a foreign national in Spain. It is not a card or a residence permit.",
+      "ru": "Личный номер иностранца в Испании. Это не сама карточка и не вид на жительство.",
+      "uk": "Особистий номер іноземця в Іспанії. Це не сама картка й не посвідка на проживання.",
+      "source": "nie"
+    },
+    {
+      "id": 152,
+      "es": "TIE",
+      "alias": [
+        "Tarjeta de identidad de extranjero",
+        "Tarjeta de identidad del extranjero"
+      ],
+      "en": "A physical identity card for foreign nationals. The NIE is the number, not the card.",
+      "ru": "Пластиковое удостоверение личности иностранца. NIE — это номер, а не сама карточка.",
+      "uk": "Пластикове посвідчення особи іноземця. NIE — це номер, а не сама картка.",
+      "source": "models"
+    },
+    {
+      "id": 153,
+      "es": "Asignación de NIE",
+      "alias": [
+        "Solicitud de NIE"
+      ],
+      "en": "Request to be assigned a foreign national’s number. It is not an application for a residence permit.",
+      "ru": "Запрос на присвоение номера иностранца. Это не заявление на вид на жительство.",
+      "uk": "Запит на присвоєння номера іноземця. Це не заява на посвідку на проживання.",
+      "source": "models"
+    },
+    {
+      "id": 154,
+      "es": "Extranjería",
+      "alias": [
+        "Oficina de Extranjería"
+      ],
+      "en": "Immigration procedures or the office handling them. Check which office handles your particular step.",
+      "ru": "Миграционные процедуры или ведомство, которое ими занимается. Проверьте, куда обращаться именно по вашему вопросу.",
+      "uk": "Міграційні процедури або установа, яка ними займається. Перевірте, куди звертатися саме з вашого питання.",
+      "source": "migrant"
+    },
+    {
+      "id": 155,
+      "es": "Pasaporte",
+      "alias": [
+        "Pasaporte en vigor"
+      ],
+      "en": "Your passport. En vigor means it must still be valid.",
+      "ru": "Заграничный паспорт. Слова en vigor означают, что он должен быть действующим.",
+      "uk": "Закордонний паспорт. Слова en vigor означають, що він має бути чинним.",
+      "source": "models"
+    },
+    {
+      "id": 156,
+      "es": "Nacionalidad",
+      "alias": [
+        "País de nacionalidad"
+      ],
+      "en": "Your citizenship, not necessarily the country where you were born or live.",
+      "ru": "Гражданство. Оно не обязательно совпадает со страной рождения или проживания.",
+      "uk": "Громадянство. Воно не обов’язково збігається з країною народження чи проживання.",
+      "source": "models"
+    },
+    {
+      "id": 157,
+      "es": "Autorización de residencia",
+      "alias": [
+        "Permiso de residencia"
+      ],
+      "en": "Permission to live in Spain under specific conditions. Check the type and the dates on the decision.",
+      "ru": "Разрешение на проживание в Испании на определённых условиях. Тип и срок смотрите в решении.",
+      "uk": "Дозвіл на проживання в Іспанії на певних умовах. Тип і строк дивіться в рішенні.",
+      "source": "models"
+    },
+    {
+      "id": 158,
+      "es": "Residencia temporal",
+      "alias": [
+        "Autorización de residencia temporal"
+      ],
+      "en": "Permission to reside for a limited period. Check duration and conditions in your own decision.",
+      "ru": "Разрешение на проживание на ограниченный срок. Срок и условия смотрите в своём решении.",
+      "uk": "Дозвіл на проживання протягом обмеженого строку. Строк та умови дивіться у своєму рішенні.",
+      "source": "models"
+    },
+    {
+      "id": 159,
+      "es": "Residencia de larga duración",
+      "alias": [
+        "Autorización de residencia de larga duración"
+      ],
+      "en": "A long-term residence status. The status and the physical card can have different renewal rules.",
+      "ru": "Статус долгосрочного проживания. Правила продления статуса и самой карточки могут отличаться.",
+      "uk": "Статус довгострокового проживання. Правила продовження статусу й самої картки можуть відрізнятися.",
+      "source": "migrant"
+    },
+    {
+      "id": 160,
+      "es": "Estancia por estudios",
+      "alias": [
+        "Estancia de larga duración por estudios"
+      ],
+      "en": "Permission to stay for study. It is a different category from a residence authorisation.",
+      "ru": "Разрешение на пребывание для учёбы. Это иная категория, чем разрешение на проживание.",
+      "uk": "Дозвіл на перебування для навчання. Це інша категорія, ніж дозвіл на проживання.",
+      "source": "study"
+    },
+    {
+      "id": 161,
+      "es": "Autorización de trabajo",
+      "alias": [
+        "Permiso de trabajo"
+      ],
+      "en": "Permission to work. Check the dates and restrictions in the document for your case.",
+      "ru": "Разрешение на работу. Проверьте даты и ограничения в своём документе.",
+      "uk": "Дозвіл на роботу. Перевірте дати й обмеження у своєму документі.",
+      "source": "models"
+    },
+    {
+      "id": 162,
+      "es": "Trabajo por cuenta ajena",
+      "alias": [
+        "Por cuenta ajena"
+      ],
+      "en": "Paid work as an employee for an employer, not self-employment.",
+      "ru": "Работа по найму у работодателя, а не на себя.",
+      "uk": "Робота за наймом у роботодавця, а не на себе.",
+      "source": "models"
+    },
+    {
+      "id": 163,
+      "es": "Trabajo por cuenta propia",
+      "alias": [
+        "Por cuenta propia"
+      ],
+      "en": "Working for yourself, for example as a self-employed person, rather than as an employee.",
+      "ru": "Работа на себя, например в качестве autónomo, а не по найму.",
+      "uk": "Робота на себе, наприклад як autónomo, а не за наймом.",
+      "source": "models"
+    },
+    {
+      "id": 164,
+      "es": "Arraigo",
+      "alias": [
+        "Residencia por arraigo"
+      ],
+      "en": "A group of residence procedures based on ties to Spain or other specified circumstances. Requirements vary by type.",
+      "ru": "Группа оснований для проживания, связанных с оседлостью или другими обстоятельствами. Требования зависят от вида arraigo.",
+      "uk": "Група підстав для проживання, пов’язаних з осілістю або іншими обставинами. Вимоги залежать від виду arraigo.",
+      "source": "migrant"
+    },
+    {
+      "id": 165,
+      "es": "Reagrupación familiar",
+      "alias": [
+        "Residencia por reagrupación familiar"
+      ],
+      "en": "A process for certain relatives to join a family member. Check the route for your family situation.",
+      "ru": "Процедура воссоединения семьи для определённых родственников. Уточните, какой порядок применим к вашей семье.",
+      "uk": "Процедура возз’єднання сім’ї для певних родичів. Уточніть, який порядок підходить вашій сім’ї.",
+      "source": "models"
+    },
+    {
+      "id": 166,
+      "es": "Autorización de regreso",
+      "alias": [],
+      "en": "A document for returning to Spain in certain situations. Check validity and route before travelling.",
+      "ru": "Документ для возвращения в Испанию в определённых случаях. До поездки проверьте срок и допустимый маршрут.",
+      "uk": "Документ для повернення до Іспанії у певних випадках. До поїздки перевірте строк і дозволений маршрут.",
+      "source": "models"
+    },
+    {
+      "id": 167,
+      "es": "Renovación",
+      "alias": [
+        "Renovación de autorización"
+      ],
+      "en": "Renew an existing permit or document. Check which of the two the portal means.",
+      "ru": "Продление действующего разрешения или документа. Уточните, что именно предлагает продлить портал.",
+      "uk": "Продовження чинного дозволу або документа. Уточніть, що саме пропонує продовжити портал.",
+      "source": "migrant"
+    },
+    {
+      "id": 168,
+      "es": "Prórroga",
+      "alias": [
+        "Prórroga de estancia"
+      ],
+      "en": "An extension of the period originally allowed. Applying is not proof that it has been granted.",
+      "ru": "Продление первоначально разрешённого срока. Заявка сама по себе ещё не подтверждает продление.",
+      "uk": "Продовження спочатку дозволеного строку. Заява сама собою ще не підтверджує продовження.",
+      "source": "study"
+    },
+    {
+      "id": 169,
+      "es": "Protección internacional",
+      "alias": [
+        "Solicitud de protección internacional"
+      ],
+      "en": "In Spain this process can concern asylum or subsidiary protection. An application and a grant are different.",
+      "ru": "В Испании речь может идти об убежище или дополнительной защите. Подача заявления и предоставление защиты — разные этапы.",
+      "uk": "В Іспанії це може стосуватися притулку або додаткового захисту. Подання заяви й надання захисту — різні етапи.",
+      "source": "asylum"
+    },
+    {
+      "id": 170,
+      "es": "Registro Civil",
+      "alias": [
+        "Registro civil electrónico"
+      ],
+      "en": "The official register of events such as births, marriages and deaths. Not the municipal address register.",
+      "ru": "Реестр актов гражданского состояния: рождений, браков, смертей. Это не реестр регистрации по адресу.",
+      "uk": "Реєстр актів цивільного стану: народжень, шлюбів, смертей. Це не реєстр місця проживання.",
+      "source": "justice"
+    },
+    {
+      "id": 171,
+      "es": "Certificado de nacimiento",
+      "alias": [
+        "Certificación de nacimiento"
+      ],
+      "en": "An official record of a birth. Check what type of extract the receiving office wants.",
+      "ru": "Официальный документ о рождении. Уточните, какой вид выписки нужен ведомству.",
+      "uk": "Офіційний документ про народження. Уточніть, який вид витягу потрібен установі.",
+      "source": "justice"
+    },
+    {
+      "id": 172,
+      "es": "Certificado de matrimonio",
+      "alias": [
+        "Certificación de matrimonio"
+      ],
+      "en": "An official document confirming a registered marriage.",
+      "ru": "Официальный документ, подтверждающий регистрацию брака.",
+      "uk": "Офіційний документ, який підтверджує реєстрацію шлюбу.",
+      "source": "justice"
+    },
+    {
+      "id": 173,
+      "es": "Certificado de antecedentes penales",
+      "alias": [
+        "Antecedentes penales"
+      ],
+      "en": "An official check of the criminal record. Confirm which country’s certificate the office requires.",
+      "ru": "Справка о наличии или отсутствии судимости. Уточните, из какой страны нужна справка.",
+      "uk": "Довідка про наявність або відсутність судимості. Уточніть, з якої країни потрібна довідка.",
+      "source": "justice"
+    },
+    {
+      "id": 174,
+      "es": "Apostilla",
+      "alias": [
+        "Apostilla de La Haya",
+        "Apostillar"
+      ],
+      "en": "A way of authenticating a public document for use abroad where applicable. It is not a translation.",
+      "ru": "Способ удостоверить подлинность официального документа для другой страны, когда это применимо. Это не перевод.",
+      "uk": "Спосіб засвідчити справжність офіційного документа для іншої країни, коли це потрібно. Це не переклад.",
+      "source": "apostille"
+    },
+    {
+      "id": 175,
+      "es": "Traducción jurada",
+      "alias": [
+        "Traducciones juradas"
+      ],
+      "en": "An official translation made by an authorised translator. It is not the same as an apostille.",
+      "ru": "Официальный перевод, выполненный уполномоченным переводчиком. Он не заменяет апостиль.",
+      "uk": "Офіційний переклад, виконаний уповноваженим перекладачем. Він не замінює апостиля.",
+      "source": "translate"
+    },
+    {
+      "id": 176,
+      "es": "Interesado",
+      "alias": [
+        "Persona interesada",
+        "Datos del interesado"
+      ],
+      "en": "The person whose rights or interests are involved in this case. This may not be the person filling in the form.",
+      "ru": "Лицо, чьи права или интересы затрагивает дело. Форму за него может заполнять другой человек.",
+      "uk": "Особа, чиї права або інтереси стосуються справи. Заповнювати форму може інша людина.",
+      "source": "procedure"
+    },
+    {
+      "id": 177,
+      "es": "Solicitante",
+      "alias": [
+        "Datos del solicitante"
+      ],
+      "en": "The person or organisation making the request. Check whether a representative has a separate section.",
+      "ru": "Заявитель: человек или организация, от имени которых подают заявление. Для представителя может быть отдельный раздел.",
+      "uk": "Заявник: людина або організація, від імені яких подають заяву. Для представника може бути окремий розділ.",
+      "source": "register"
+    },
+    {
+      "id": 178,
+      "es": "Representante",
+      "alias": [
+        "Representante legal",
+        "Datos del representante"
+      ],
+      "en": "Someone acting for another person or organisation. Check the required proof of authority.",
+      "ru": "Лицо, действующее от имени другого человека или организации. Уточните, чем подтвердить полномочия.",
+      "uk": "Особа, яка діє від імені іншої людини чи організації. Уточніть, чим підтвердити повноваження.",
+      "source": "delegate"
+    },
+    {
+      "id": 179,
+      "es": "En nombre propio",
+      "alias": [
+        "Actúo en nombre propio"
+      ],
+      "en": "You are acting for yourself and not as someone else’s representative.",
+      "ru": "Вы действуете от своего имени, а не как представитель другого человека.",
+      "uk": "Ви дієте від свого імені, а не як представник іншої людини.",
+      "source": "register"
+    },
+    {
+      "id": 180,
+      "es": "En representación de",
+      "alias": [
+        "Actuar en representación",
+        "En representación de otra persona"
+      ],
+      "en": "You are acting for someone else. Check who should sign and what authority you need.",
+      "ru": "Вы действуете от чужого имени. Проверьте, кто должен подписать документ и какие полномочия нужны.",
+      "uk": "Ви дієте від чужого імені. Перевірте, хто має підписати документ і які повноваження потрібні.",
+      "source": "delegate"
+    },
+    {
+      "id": 181,
+      "es": "Apoderamiento",
+      "alias": [
+        "Poder de representación"
+      ],
+      "en": "An authorisation to act for someone. Check what it covers and when it ends.",
+      "ru": "Доверенность на действия от чужого имени. Проверьте объём полномочий и срок.",
+      "uk": "Довіреність на дії від чужого імені. Перевірте обсяг повноважень і строк.",
+      "source": "delegate"
+    },
+    {
+      "id": 182,
+      "es": "Poderdante",
+      "alias": [
+        "Datos del poderdante"
+      ],
+      "en": "The person or organisation giving someone else authority to act.",
+      "ru": "Доверитель: тот, кто наделяет другого полномочиями.",
+      "uk": "Довіритель: той, хто надає іншому повноваження.",
+      "source": "delegate"
+    },
+    {
+      "id": 183,
+      "es": "Apoderado",
+      "alias": [
+        "Datos del apoderado"
+      ],
+      "en": "The person or organisation receiving authority to act for someone else.",
+      "ru": "Представитель, который получает полномочия от доверителя.",
+      "uk": "Представник, який отримує повноваження від довірителя.",
+      "source": "delegate"
+    },
+    {
+      "id": 184,
+      "es": "Otorgar poder",
+      "alias": [
+        "Otorgar apoderamiento",
+        "Dar de alta un poder"
+      ],
+      "en": "Grant authority to another party. Check the recipient, scope and dates before signing.",
+      "ru": "Наделить другое лицо полномочиями. Перед подписью проверьте получателя, объём полномочий и сроки.",
+      "uk": "Надати іншій особі повноваження. Перед підписанням перевірте отримувача, обсяг повноважень і строки.",
+      "source": "delegate"
+    },
+    {
+      "id": 185,
+      "es": "Revocar poder",
+      "alias": [
+        "Revocar apoderamiento"
+      ],
+      "en": "Withdraw authority you previously gave. Check which authorisation is selected.",
+      "ru": "Отменить выданную ранее доверенность. Проверьте, какая именно выбрана.",
+      "uk": "Скасувати раніше видану довіреність. Перевірте, яку саме вибрано.",
+      "source": "delegate"
+    },
+    {
+      "id": 186,
+      "es": "Registro Electrónico de Apoderamientos",
+      "alias": [
+        "REA",
+        "Apodera"
+      ],
+      "en": "A public registry for authorisations to act for somebody else. Check which powers the service accepts.",
+      "ru": "Электронный реестр доверенностей. Уточните, какие полномочия признаёт нужное ведомство.",
+      "uk": "Електронний реєстр довіреностей. Уточніть, які повноваження визнає потрібна установа.",
+      "source": "delegate"
+    },
+    {
+      "id": 187,
+      "es": "Dirección Electrónica Habilitada única",
+      "alias": [
+        "DEHú",
+        "DEHú - Notificaciones"
+      ],
+      "en": "A shared inbox for official electronic notices and communications from participating bodies.",
+      "ru": "Общий электронный ящик официальных уведомлений и сообщений от подключённых ведомств.",
+      "uk": "Спільна електронна скринька офіційних повідомлень і листів від підключених установ.",
+      "source": "notice"
+    },
+    {
+      "id": 188,
+      "es": "Aviso de notificación",
+      "alias": [
+        "Aviso de puesta a disposición"
+      ],
+      "en": "An alert that a notice is available. The alert itself is not the full official notice.",
+      "ru": "Оповещение о новом уведомлении. Само оповещение не заменяет официального документа.",
+      "uk": "Сповіщення про нове повідомлення. Саме сповіщення не замінює офіційного документа.",
+      "source": "procedure"
+    },
+    {
+      "id": 189,
+      "es": "Notificaciones pendientes",
+      "alias": [
+        "Pendientes de comparecencia"
+      ],
+      "en": "Official notices still waiting for a response or access. Check the dates promptly.",
+      "ru": "Уведомления, с которыми ещё предстоит ознакомиться или по которым требуется действие. Проверьте даты.",
+      "uk": "Повідомлення, з якими ще треба ознайомитися або за якими потрібна дія. Перевірте дати.",
+      "source": "notice"
+    },
+    {
+      "id": 190,
+      "es": "Puesta a disposición",
+      "alias": [
+        "Fecha de puesta a disposición"
+      ],
+      "en": "When an official notice became available electronically. It may differ from when you opened it.",
+      "ru": "Момент, когда электронное уведомление стало доступно. Дата может отличаться от даты открытия.",
+      "uk": "Момент, коли електронне повідомлення стало доступним. Дата може відрізнятися від дати відкриття.",
+      "source": "procedure"
+    },
+    {
+      "id": 191,
+      "es": "Comparecer",
+      "alias": [
+        "Acceder a la notificación",
+        "Comparecencia electrónica"
+      ],
+      "en": "Open the formal notice. This may record access and affect when deadlines start.",
+      "ru": "Ознакомиться с официальным уведомлением. Факт открытия могут зарегистрировать, и он может повлиять на сроки.",
+      "uk": "Ознайомитися з офіційним повідомленням. Факт відкриття можуть зафіксувати, і він може вплинути на строки.",
+      "source": "notice"
+    },
+    {
+      "id": 192,
+      "es": "Rechazar notificación",
+      "alias": [
+        "Rechazar la notificación"
+      ],
+      "en": "Formally refuse a notice. This is not just closing a window and may have legal effects.",
+      "ru": "Официально отказаться от получения уведомления. Это не просто закрытие окна и может иметь юридические последствия.",
+      "uk": "Офіційно відмовитися від отримання повідомлення. Це не просто закриття вікна й може мати юридичні наслідки.",
+      "source": "notice"
+    },
+    {
+      "id": 193,
+      "es": "Acuse de recibo",
+      "alias": [
+        "Descargar acuse de recibo"
+      ],
+      "en": "A record of receipt or what happened to a notice. Save it and check the date and status.",
+      "ru": "Подтверждение получения или другого действия с уведомлением. Сохраните его, проверьте дату и статус.",
+      "uk": "Підтвердження отримання чи іншої дії з повідомленням. Збережіть його, перевірте дату й стан.",
+      "source": "notice"
+    },
+    {
+      "id": 194,
+      "es": "Organismo emisor",
+      "alias": [
+        "Órgano emisor",
+        "Emisor"
+      ],
+      "en": "The public body that issued the message or document. It may differ from the portal showing it.",
+      "ru": "Ведомство, выпустившее документ или сообщение. Оно может отличаться от владельца портала.",
+      "uk": "Установа, яка видала документ чи повідомлення. Вона може відрізнятися від власника порталу.",
+      "source": "notice"
+    },
+    {
+      "id": 195,
+      "es": "Cita previa",
+      "alias": [
+        "Cita"
+      ],
+      "en": "A booked time with an office. Booking it does not by itself submit an application.",
+      "ru": "Запись на приём в ведомство. Сама запись не означает, что вы подали заявление.",
+      "uk": "Запис на прийом до установи. Сам запис не означає, що ви подали заяву.",
+      "source": "appointment"
+    },
+    {
+      "id": 196,
+      "es": "Solicitar cita previa",
+      "alias": [
+        "Pedir cita",
+        "Pedir cita previa",
+        "Solicitar cita"
+      ],
+      "en": "Start booking an appointment. Check the office, service and final confirmation.",
+      "ru": "Начать запись на приём. Проверьте отделение, вид услуги и подтверждение записи.",
+      "uk": "Почати запис на прийом. Перевірте відділення, вид послуги й підтвердження запису.",
+      "source": "appointment"
+    },
+    {
+      "id": 197,
+      "es": "Consultar cita",
+      "alias": [
+        "Consultar cita previa",
+        "Mis citas"
+      ],
+      "en": "View an existing appointment. Check the date, time, location or phone arrangements.",
+      "ru": "Посмотреть имеющуюся запись. Проверьте дату, время, адрес или условия приёма по телефону.",
+      "uk": "Переглянути наявний запис. Перевірте дату, час, адресу або умови прийому телефоном.",
+      "source": "appointment"
+    },
+    {
+      "id": 198,
+      "es": "Anular cita",
+      "alias": [
+        "Anulación de cita",
+        "Cancelar cita"
+      ],
+      "en": "Cancel an existing booking. Check which one; another slot may not be available.",
+      "ru": "Отменить запись. Убедитесь, какую именно: другой свободной даты может не быть.",
+      "uk": "Скасувати запис. Перевірте, який саме: іншої вільної дати може не бути.",
+      "source": "appointment"
+    },
+    {
+      "id": 199,
+      "es": "Confirmar cita",
+      "alias": [
+        "Confirmar cita previa"
+      ],
+      "en": "Confirm the proposed slot. Keep the appointment details or confirmation code.",
+      "ru": "Подтвердить предложенное время приёма. Сохраните сведения о записи или код подтверждения.",
+      "uk": "Підтвердити запропонований час прийому. Збережіть дані запису чи код підтвердження.",
+      "source": "appointment"
+    },
+    {
+      "id": 200,
+      "es": "No hay citas disponibles",
+      "alias": [
+        "No existen citas disponibles"
+      ],
+      "en": "No appointments are shown for this selection right now. This is not a decision about eligibility.",
+      "ru": "Сейчас по выбранным параметрам нет свободной записи. Это не отказ в самой услуге.",
+      "uk": "Зараз за вибраними параметрами немає вільного часу. Це не відмова в самій послузі.",
+      "source": "appointment"
+    },
+    {
+      "id": 201,
+      "es": "Seguridad Social",
+      "alias": [],
+      "en": "Spain’s social security system. It covers matters such as work registration, contributions and benefits.",
+      "ru": "Система социального страхования Испании. В ней учитывают, например, трудовую деятельность, взносы и пособия.",
+      "uk": "Система соціального страхування Іспанії. У ній обліковують, зокрема, трудову діяльність, внески й допомогу.",
+      "source": "insurance"
+    },
+    {
+      "id": 202,
+      "es": "Importass",
+      "alias": [
+        "Import@ss"
+      ],
+      "en": "The Social Security Treasury portal for work records, registration and contributions.",
+      "ru": "Портал казначейства социального страхования для проверки стажа, регистрации и взносов.",
+      "uk": "Портал казначейства соціального страхування для перевірки стажу, реєстрації та внесків.",
+      "source": "insurance"
+    },
+    {
+      "id": 203,
+      "es": "TGSS",
+      "alias": [
+        "Tesorería General de la Seguridad Social"
+      ],
+      "en": "The office handling affiliation, work registrations and social security contributions.",
+      "ru": "Ведомство по вопросам учёта в системе социального страхования, регистрации занятости и взносов.",
+      "uk": "Установа з питань обліку в системі соціального страхування, реєстрації зайнятості та внесків.",
+      "source": "insurance"
+    },
+    {
+      "id": 204,
+      "es": "INSS",
+      "alias": [
+        "Instituto Nacional de la Seguridad Social"
+      ],
+      "en": "The national institute that manages many social security benefits and pensions.",
+      "ru": "Национальный институт, который ведёт многие виды социальных выплат и пенсий.",
+      "uk": "Національний інститут, який опікується багатьма видами соціальних виплат і пенсій.",
+      "source": "services"
+    },
+    {
+      "id": 205,
+      "es": "Número de la Seguridad Social",
+      "alias": [
+        "Número de Seguridad Social",
+        "NUSS",
+        "NSS"
+      ],
+      "en": "Your number in Spain’s social security system. Do not confuse it with a health card number.",
+      "ru": "Ваш номер в испанской системе социального страхования. Не путайте с номером медицинской карты.",
+      "uk": "Ваш номер в іспанській системі соціального страхування. Не плутайте з номером медичної картки.",
+      "source": "autonomo"
+    },
+    {
+      "id": 206,
+      "es": "Número de afiliación",
+      "alias": [
+        "NAF",
+        "Número de afiliación a la Seguridad Social"
+      ],
+      "en": "Your Social Security number as used for work affiliation. It is not the employer’s number.",
+      "ru": "Ваш номер в системе социального страхования для учёта занятости. Это не номер работодателя.",
+      "uk": "Ваш номер у системі соціального страхування для обліку зайнятості. Це не номер роботодавця.",
+      "source": "autonomo"
+    },
+    {
+      "id": 207,
+      "es": "Vida laboral",
+      "alias": [
+        "Informe de vida laboral",
+        "Informe de tu vida laboral"
+      ],
+      "en": "A report of work periods recorded by Social Security. Check the employers and dates shown.",
+      "ru": "Выписка о периодах работы по данным социального страхования. Сверьте работодателей и даты.",
+      "uk": "Витяг про періоди роботи за даними соціального страхування. Звірте роботодавців і дати.",
+      "source": "insurance"
+    },
+    {
+      "id": 208,
+      "es": "Situación laboral actual",
+      "alias": [
+        "Informe de situación laboral actual"
+      ],
+      "en": "A snapshot of your current Social Security work registration, not your full employment history.",
+      "ru": "Справка о текущем статусе занятости в системе социального страхования, а не вся трудовая история.",
+      "uk": "Довідка про поточний стан зайнятості в системі соціального страхування, а не вся трудова історія.",
+      "source": "insurance"
+    },
+    {
+      "id": 209,
+      "es": "Alta en la Seguridad Social",
+      "alias": [
+        "Alta laboral"
+      ],
+      "en": "Record the start of a period of work in the social security system.",
+      "ru": "Зарегистрировать начало работы в системе социального страхования.",
+      "uk": "Зареєструвати початок роботи в системі соціального страхування.",
+      "source": "insurance"
+    },
+    {
+      "id": 210,
+      "es": "Baja en la Seguridad Social",
+      "alias": [
+        "Baja en un régimen"
+      ],
+      "en": "Record the end of registration under a scheme. This is not necessarily sick leave.",
+      "ru": "Прекращение регистрации в определённом режиме социального страхования. Это не обязательно больничный.",
+      "uk": "Завершення реєстрації у певному режимі соціального страхування. Це не обов’язково лікарняний.",
+      "source": "insurance"
+    },
+    {
+      "id": 211,
+      "es": "Cotización",
+      "alias": [
+        "Cotizaciones"
+      ],
+      "en": "Contributions to the social security system. They are not the same as income tax.",
+      "ru": "Взносы в систему социального страхования. Это не подоходный налог.",
+      "uk": "Внески до системи соціального страхування. Це не податок на доходи.",
+      "source": "insurance"
+    },
+    {
+      "id": 212,
+      "es": "Base de cotización",
+      "alias": [
+        "Bases de cotización",
+        "Informe de bases de cotización"
+      ],
+      "en": "The amount used to calculate contributions, not the amount you take home or the contribution paid.",
+      "ru": "Сумма, от которой считают страховые взносы. Это не зарплата на руки и не сам взнос.",
+      "uk": "Сума, з якої розраховують страхові внески. Це не зарплата на руки й не сам внесок.",
+      "source": "insurance"
+    },
+    {
+      "id": 213,
+      "es": "Autónomo",
+      "alias": [
+        "Autónomos",
+        "Trabajo autónomo"
+      ],
+      "en": "A self-employed worker or self-employed work. Check separate registration and contribution requirements.",
+      "ru": "Человек, работающий на себя, или такая форма занятости. Уточните отдельные требования к регистрации и взносам.",
+      "uk": "Людина, яка працює на себе, або така форма зайнятості. Уточніть окремі вимоги до реєстрації й внесків.",
+      "source": "autonomo"
+    },
+    {
+      "id": 214,
+      "es": "Cuota de autónomos",
+      "alias": [
+        "Cuota de autónomo"
+      ],
+      "en": "The social security contribution for self-employment. It is separate from income tax.",
+      "ru": "Страховой взнос работающего на себя. Он уплачивается отдельно от подоходного налога.",
+      "uk": "Страховий внесок людини, яка працює на себе. Він сплачується окремо від податку на доходи.",
+      "source": "autonomo"
+    },
+    {
+      "id": 215,
+      "es": "SEPE",
+      "alias": [
+        "Servicio Público de Empleo Estatal"
+      ],
+      "en": "The state public employment service. It handles unemployment benefits, among other tasks.",
+      "ru": "Государственная служба занятости Испании. В частности, она занимается пособиями по безработице.",
+      "uk": "Державна служба зайнятості Іспанії. Зокрема, вона опікується допомогою з безробіття.",
+      "source": "employment"
+    },
+    {
+      "id": 216,
+      "es": "Demandante de empleo",
+      "alias": [
+        "Inscripción como demandante de empleo"
+      ],
+      "en": "A registered jobseeker or registration as one. It is not the same as claiming a benefit.",
+      "ru": "Соискатель на учёте в службе занятости или постановка на такой учёт. Это не заявление на пособие.",
+      "uk": "Шукач роботи на обліку у службі зайнятості або взяття на такий облік. Це не заява на допомогу.",
+      "source": "employment"
+    },
+    {
+      "id": 217,
+      "es": "Prestación por desempleo",
+      "alias": [
+        "Protección por desempleo"
+      ],
+      "en": "Support for unemployment. Check which type of benefit the portal is referring to.",
+      "ru": "Поддержка по безработице. Уточните, какой именно вид выплаты имеется в виду.",
+      "uk": "Підтримка у разі безробіття. Уточніть, про який саме вид виплати йдеться.",
+      "source": "employment"
+    },
+    {
+      "id": 218,
+      "es": "Prestación contributiva",
+      "alias": [
+        "Prestación contributiva por desempleo"
+      ],
+      "en": "In SEPE, the unemployment benefit linked to prior contributions. Eligibility depends on your record and other conditions.",
+      "ru": "На сайте SEPE это пособие по безработице, зависящее от страховых взносов и других условий.",
+      "uk": "На сайті SEPE це допомога з безробіття, яка залежить від страхових внесків та інших умов.",
+      "source": "employment"
+    },
+    {
+      "id": 219,
+      "es": "Subsidio por desempleo",
+      "alias": [
+        "Subsidios por desempleo"
+      ],
+      "en": "Unemployment assistance with its own conditions. It is distinct from the contributory benefit.",
+      "ru": "Отдельная помощь по безработице со своими условиями. Отличается от страхового пособия.",
+      "uk": "Окрема допомога з безробіття зі своїми умовами. Відрізняється від страхової виплати.",
+      "source": "employment"
+    },
+    {
+      "id": 220,
+      "es": "Reanudación de la prestación",
+      "alias": [
+        "Reanudar prestación"
+      ],
+      "en": "Request a suspended benefit to start again. Check the reason it stopped first.",
+      "ru": "Запросить возобновление приостановленной выплаты. Сначала уточните причину приостановки.",
+      "uk": "Попросити поновити призупинену виплату. Спершу з’ясуйте причину призупинення.",
+      "source": "employment"
+    },
+    {
+      "id": 221,
+      "es": "Certificado de empresa",
+      "alias": [],
+      "en": "An employer’s certificate containing work information for SEPE. It is not just a reference letter.",
+      "ru": "Справка работодателя с данными о работе для SEPE. Это не рекомендательное письмо.",
+      "uk": "Довідка роботодавця з даними про роботу для SEPE. Це не рекомендаційний лист.",
+      "source": "employment"
+    },
+    {
+      "id": 222,
+      "es": "Ingreso Mínimo Vital",
+      "alias": [
+        "IMV"
+      ],
+      "en": "A benefit intended for people or households with limited resources. Check the official eligibility criteria.",
+      "ru": "Социальная выплата для людей или семей с ограниченными средствами. Проверьте официальные условия.",
+      "uk": "Соціальна виплата для людей або сімей з обмеженими ресурсами. Перевірте офіційні умови.",
+      "source": "services"
+    },
+    {
+      "id": 223,
+      "es": "Pensión de jubilación",
+      "alias": [
+        "Jubilación"
+      ],
+      "en": "A retirement pension or the process of retiring. Check your own contribution record and conditions.",
+      "ru": "Пенсия по возрасту или оформление выхода на пенсию. Проверьте свой страховой стаж и условия.",
+      "uk": "Пенсія за віком або оформлення виходу на пенсію. Перевірте свій страховий стаж та умови.",
+      "source": "benefits"
+    },
+    {
+      "id": 224,
+      "es": "Asistencia sanitaria",
+      "alias": [
+        "Derecho a asistencia sanitaria"
+      ],
+      "en": "Health care or confirmation of entitlement to it. This is different from booking a medical appointment.",
+      "ru": "Медицинское обслуживание или подтверждение права на него. Это не запись к врачу.",
+      "uk": "Медичне обслуговування або підтвердження права на нього. Це не запис до лікаря.",
+      "source": "services"
+    },
+    {
+      "id": 225,
+      "es": "Tarjeta Sanitaria Europea",
+      "alias": [
+        "TSE"
+      ],
+      "en": "A European health insurance card for certain temporary stays abroad. Check coverage for your destination.",
+      "ru": "Европейская карта медицинского страхования для некоторых временных поездок. Уточните покрытие в стране назначения.",
+      "uk": "Європейська картка медичного страхування для певних тимчасових поїздок. Уточніть покриття в країні призначення.",
+      "source": "services"
+    },
+    {
+      "id": 226,
+      "es": "Agencia Tributaria",
+      "alias": [
+        "AEAT",
+        "Agencia Estatal de Administración Tributaria"
+      ],
+      "en": "Spain’s state tax agency. Some regional and local taxes have separate portals.",
+      "ru": "Государственная налоговая служба Испании. Для части региональных и местных налогов есть другие порталы.",
+      "uk": "Державна податкова служба Іспанії. Для деяких регіональних і місцевих податків є інші портали.",
+      "source": "income"
+    },
+    {
+      "id": 227,
+      "es": "NIF",
+      "alias": [
+        "Número de Identificación Fiscal"
+      ],
+      "en": "The identification number used for tax matters. Check the number assigned to the person or entity concerned.",
+      "ru": "Идентификатор для налоговых вопросов. Уточните номер именно того лица или организации, о которых идёт речь.",
+      "uk": "Ідентифікатор для податкових питань. Уточніть номер саме тієї особи чи організації, про яку йдеться.",
+      "source": "nif"
+    },
+    {
+      "id": 228,
+      "es": "IRPF",
+      "alias": [
+        "Impuesto sobre la Renta de las Personas Físicas"
+      ],
+      "en": "Spain’s personal income tax. It is different from social security contributions.",
+      "ru": "Испанский налог на доходы физических лиц. Это не взносы в систему социального страхования.",
+      "uk": "Іспанський податок на доходи фізичних осіб. Це не внески до системи соціального страхування.",
+      "source": "income"
+    },
+    {
+      "id": 229,
+      "es": "Declaración de la Renta",
+      "alias": [
+        "Declaración del IRPF",
+        "Declaración de Renta"
+      ],
+      "en": "The personal income tax return. Check the tax year before reviewing or submitting it.",
+      "ru": "Декларация о доходах физического лица. Проверьте налоговый год перед просмотром или подачей.",
+      "uk": "Декларація про доходи фізичної особи. Перед переглядом або поданням перевірте податковий рік.",
+      "source": "income"
+    },
+    {
+      "id": 230,
+      "es": "Renta WEB",
+      "alias": [
+        "Servicio tramitación de borrador o declaración"
+      ],
+      "en": "The tax agency’s online tool for reviewing and filing an income tax return.",
+      "ru": "Онлайн-сервис налоговой службы для проверки и подачи декларации о доходах.",
+      "uk": "Онлайн-сервіс податкової служби для перевірки й подання декларації про доходи.",
+      "source": "income"
+    },
+    {
+      "id": 231,
+      "es": "Borrador de la declaración",
+      "alias": [
+        "Borrador de Renta"
+      ],
+      "en": "A draft based on available tax data. Review it; a draft is not a filed return.",
+      "ru": "Черновик на основе имеющихся налоговых данных. Проверьте его: черновик не означает подачу декларации.",
+      "uk": "Чернетка на основі наявних податкових даних. Перевірте її: чернетка не означає подання декларації.",
+      "source": "income"
+    },
+    {
+      "id": 232,
+      "es": "Datos fiscales",
+      "alias": [
+        "Consulta de datos fiscales"
+      ],
+      "en": "Tax information already held by the agency. Check whether anything is missing or incorrect.",
+      "ru": "Налоговые данные, имеющиеся у ведомства. Проверьте их полноту и точность.",
+      "uk": "Податкові дані, які має установа. Перевірте їхню повноту й точність.",
+      "source": "income"
+    },
+    {
+      "id": 233,
+      "es": "Número de referencia",
+      "alias": [
+        "Referencia de Renta"
+      ],
+      "en": "A reference for a specific service. A Renta reference can give access to tax information, so keep it private.",
+      "ru": "Код для конкретной услуги. Код Renta может дать доступ к налоговым данным. Храните его в тайне.",
+      "uk": "Код для конкретної послуги. Код Renta може дати доступ до податкових даних. Тримайте його в таємниці.",
+      "source": "income"
+    },
+    {
+      "id": 234,
+      "es": "Ejercicio fiscal",
+      "alias": [
+        "Ejercicio",
+        "Año fiscal"
+      ],
+      "en": "The tax period the form concerns. It may not be the current year.",
+      "ru": "Налоговый период, к которому относится форма. Это может быть не текущий год.",
+      "uk": "Податковий період, якого стосується форма. Це може бути не поточний рік.",
+      "source": "return"
+    },
+    {
+      "id": 235,
+      "es": "A ingresar",
+      "alias": [
+        "Resultado a ingresar"
+      ],
+      "en": "On a tax return this means an amount payable to the tax authority, not money you will receive.",
+      "ru": "В декларации это сумма к уплате в налоговую, а не деньги, которые вы получите.",
+      "uk": "У декларації це сума до сплати податковій, а не гроші, які ви отримаєте.",
+      "source": "return"
+    },
+    {
+      "id": 236,
+      "es": "A devolver",
+      "alias": [
+        "Resultado a devolver"
+      ],
+      "en": "On a tax return this indicates a refund amount. It does not mean the money has arrived.",
+      "ru": "В декларации это сумма к возврату вам. Это не подтверждение зачисления денег.",
+      "uk": "У декларації це сума до повернення вам. Це не підтвердження зарахування коштів.",
+      "source": "return"
+    },
+    {
+      "id": 237,
+      "es": "Domiciliación bancaria",
+      "alias": [
+        "Domiciliar el pago",
+        "Domiciliación"
+      ],
+      "en": "Authorise collection from a bank account. Check the amount, account and collection date.",
+      "ru": "Разрешить списание со счёта. Проверьте сумму, счёт и дату списания.",
+      "uk": "Дозволити списання з рахунку. Перевірте суму, рахунок і дату списання.",
+      "source": "return"
+    },
+    {
+      "id": 238,
+      "es": "IBAN",
+      "alias": [
+        "Código IBAN",
+        "Número de cuenta IBAN"
+      ],
+      "en": "The international bank account number, not the number printed on a payment card.",
+      "ru": "Международный номер банковского счёта. Это не номер банковской карты.",
+      "uk": "Міжнародний номер банківського рахунку. Це не номер банківської картки.",
+      "source": "return"
+    },
+    {
+      "id": 239,
+      "es": "Pago fraccionado",
+      "alias": [
+        "Fraccionar el pago",
+        "Fraccionamiento"
+      ],
+      "en": "Split a payment into parts. Check the dates, conditions and any extra cost before choosing it.",
+      "ru": "Разделить платёж на части. До выбора проверьте даты, условия и возможные дополнительные расходы.",
+      "uk": "Розділити платіж на частини. Перед вибором перевірте дати, умови й можливі додаткові витрати.",
+      "source": "return"
+    },
+    {
+      "id": 240,
+      "es": "Aplazamiento",
+      "alias": [
+        "Solicitar aplazamiento"
+      ],
+      "en": "Ask to pay later. A request is not approval. Check the terms and possible charges.",
+      "ru": "Запросить отсрочку платежа. Заявка ещё не означает одобрение. Проверьте условия и возможные расходы.",
+      "uk": "Попросити відстрочення платежу. Заява ще не означає схвалення. Перевірте умови й можливі витрати.",
+      "source": "return"
+    },
+    {
+      "id": 241,
+      "es": "NRC",
+      "alias": [
+        "Número de Referencia Completo"
+      ],
+      "en": "A bank-generated reference for a payment to the tax agency. It is not proof that the return was filed.",
+      "ru": "Банковский код платежа в налоговую. Он не доказывает, что декларация подана.",
+      "uk": "Банківський код платежу до податкової. Він не доводить, що декларацію подано.",
+      "source": "tax"
+    },
+    {
+      "id": 242,
+      "es": "Tasa",
+      "alias": [
+        "Tasas",
+        "Tasa administrativa"
+      ],
+      "en": "A fee for a specific public procedure or service. Check the exact item and amount.",
+      "ru": "Сбор за конкретную процедуру или услугу. Проверьте нужный пункт и сумму.",
+      "uk": "Збір за конкретну процедуру або послугу. Перевірте потрібний пункт і суму.",
+      "source": "fees"
+    },
+    {
+      "id": 243,
+      "es": "Pago de tasas",
+      "alias": [
+        "Pagar tasa",
+        "Abonar tasa",
+        "Pagar tasas"
+      ],
+      "en": "Pay the selected fee. Keep the proof of payment; the application may still need to be filed.",
+      "ru": "Оплатить выбранный сбор. Сохраните квитанцию: возможно, заявление ещё нужно подать.",
+      "uk": "Сплатити вибраний збір. Збережіть квитанцію: можливо, заяву ще потрібно подати.",
+      "source": "fees"
+    },
+    {
+      "id": 244,
+      "es": "Justificante de pago",
+      "alias": [
+        "Recibo de pago",
+        "Resguardo de pago"
+      ],
+      "en": "Proof of a payment. Check the amount and reference before paying again.",
+      "ru": "Подтверждение платежа. Проверьте сумму и номер операции перед повторной оплатой.",
+      "uk": "Підтвердження платежу. Перевірте суму й номер операції перед повторною оплатою.",
+      "source": "tax"
+    },
+    {
+      "id": 245,
+      "es": "Autoliquidación",
+      "alias": [
+        "Autoliquidación de la tasa"
+      ],
+      "en": "A form for calculating and declaring an amount due. Filling it in is not itself proof of payment.",
+      "ru": "Форма для расчёта и указания суммы к уплате. Заполнение формы не доказывает оплату.",
+      "uk": "Форма для розрахунку й зазначення суми до сплати. Заповнення форми не доводить оплати.",
+      "source": "police"
+    },
+    {
+      "id": 246,
+      "es": "Importe",
+      "alias": [
+        "Importe a ingresar",
+        "Cantidad a pagar"
+      ],
+      "en": "The amount shown. On a payment form, check the currency and total before confirming.",
+      "ru": "Указанная сумма. В платёжной форме проверьте валюту и итог перед подтверждением.",
+      "uk": "Указана сума. У платіжній формі перевірте валюту й підсумок перед підтвердженням.",
+      "source": "police"
+    },
+    {
+      "id": 247,
+      "es": "DGT",
+      "alias": [
+        "Dirección General de Tráfico"
+      ],
+      "en": "Spain’s national traffic authority. Its portal includes driving licence services.",
+      "ru": "Испанское ведомство дорожного движения. На портале есть услуги по водительским удостоверениям.",
+      "uk": "Іспанська служба дорожнього руху. На порталі є послуги щодо посвідчень водія.",
+      "source": "driving"
+    },
+    {
+      "id": 248,
+      "es": "Permiso de conducir",
+      "alias": [
+        "Permiso de conducción",
+        "Carnet de conducir"
+      ],
+      "en": "A driving licence. It belongs to the driver and is not the vehicle registration document.",
+      "ru": "Водительское удостоверение. Оно относится к водителю, а не к регистрации автомобиля.",
+      "uk": "Посвідчення водія. Воно стосується водія, а не реєстрації автомобіля.",
+      "source": "driving"
+    },
+    {
+      "id": 249,
+      "es": "Canje de permisos",
+      "alias": [
+        "Canje de permiso de conducir",
+        "Canje de permisos extranjeros"
+      ],
+      "en": "Exchange a licence from another country. Eligibility and steps depend on the issuing country and licence.",
+      "ru": "Обмен иностранного водительского удостоверения. Условия зависят от страны выдачи и типа удостоверения.",
+      "uk": "Обмін іноземного посвідчення водія. Умови залежать від країни видачі й типу посвідчення.",
+      "source": "driving"
+    },
+    {
+      "id": 250,
+      "es": "Duplicado del permiso de conducir",
+      "alias": [
+        "Duplicado de permiso de conducción"
+      ],
+      "en": "A replacement driving licence, for example after loss. It is different from renewing an expired licence.",
+      "ru": "Дубликат водительского удостоверения, например при утере. Это не продление просроченного удостоверения.",
+      "uk": "Дублікат посвідчення водія, наприклад після втрати. Це не продовження дії простроченого посвідчення.",
+      "source": "driving"
+    }
+  ]
+}
