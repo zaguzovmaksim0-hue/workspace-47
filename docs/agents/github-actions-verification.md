@@ -44,6 +44,11 @@ On a compiler upgrade, review the new upstream POM and SHA-256, replace the old 
 `includeVersion` filter, catalog, verification metadata and link together. Do not add binaries to this directory.
 The CI policy test checks the path, checksum, marker coordinates and sole implementation dependency.
 
+Gradle 9.8.2 can report a Maven Central HTTP 429 on the root buildscript as one request plus a count
+of identical failures. This specific format uses the existing bounded backoff (by default, 15 s and 30 s).
+A missing plugin alone is not evidence of rate limiting. Mixed failures, dependency verification errors,
+compiler failures and test failures still fail the job.
+
 ## Required automated checks
 
 The current CI/security workflows provide the broad candidate gate:
