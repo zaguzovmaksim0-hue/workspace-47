@@ -34,6 +34,7 @@ internal class AfirmaServletInvocation(
     cipherParameters: AfirmaAesParameters? = null,
     certificateConstraint: NativeCertificateConstraint? = null,
     val output: AfirmaDocumentOutput? = null,
+    val input: AfirmaInputPlan? = null,
 ) : Closeable {
     val operation get() = metadata.operation
     val sourceOrigin get() = metadata.sourceOrigin
@@ -52,6 +53,7 @@ internal class AfirmaServletInvocation(
     val externalContext get() = metadata.externalContext
     val counterSignTarget get() = metadata.counterSignTarget
     init {
+        require(input == null || payload.isEmpty() && output == null && operation == AfirmaServletOperation.SIGN)
         require((sourceOrigin != null) != (externalContext != null)) { "Exactly one request context required" }
         require(cadesPolicy == null || operation in setOf(
             AfirmaServletOperation.SIGN, AfirmaServletOperation.COSIGN, AfirmaServletOperation.COUNTERSIGN) &&
@@ -74,8 +76,20 @@ internal class AfirmaServletInvocation(
     @Synchronized fun cipherCopy(): AfirmaAesParameters? = ownedCipher?.copy()
     private var ownedPayload: ByteArray? = payload.copyOf()
     val dataSize: Int = payload.size
-    @Synchronized fun payloadCopy(): ByteArray = checkNotNull(ownedPayload) { "Invocation is closed" }.copyOf()
-    @Synchronized override fun close() { ownedPayload?.fill(0); ownedPayload = null; ownedCipher?.close(); ownedCipher = null; ownedCertificateConstraint?.close(); ownedCertificateConstraint = null }
+    @Synchronized fun payloadCopy(): ByteArray {
+        check(input == null) { "A local document must first be selected" }
+        return checkNotNull(ownedPayload) { "Invocation is closed" }.copyOf()
+    }
+
+    @Synchronized override fun close() {
+        input?.close()
+        ownedPayload?.fill(0)
+        ownedPayload = null
+        ownedCipher?.close()
+        ownedCipher = null
+        ownedCertificateConstraint?.close()
+        ownedCertificateConstraint = null
+    }
     override fun toString(): String = "AfirmaServletInvocation(operation=$operation, bytes=$dataSize)"
 }
 

@@ -27,23 +27,66 @@ internal class AfirmaDocumentOutput(
 internal class AfirmaFileRequest private constructor(
     private val filename: String?,
     private val version: AfirmaSaveProtocol,
+    val saving: Boolean,
 ) {
-    fun output(metadata: AfirmaServletMetadata, encrypted: Boolean): AfirmaDocumentOutput {
+    private fun validate(metadata: AfirmaServletMetadata, encrypted: Boolean) {
         require(encrypted && metadata.operation == AfirmaServletOperation.SIGN)
         require(metadata.remoteOptions == null && metadata.precalculatedHash == null)
         require(metadata.algorithm != null && metadata.algorithm != SigningAlgorithm.SHA1_WITH_RSA)
         require(metadata.storageUrl.rawQuery == null)
         metadata.sourceOrigin?.let { require(sameOrigin(URI(it), metadata.storageUrl)) }
+    }
+
+    /** Validate the request without fabricating a document, consent, certificate or response. */
+    fun checkSelection(
+        metadata: AfirmaServletMetadata, encrypted: Boolean, format: String, properties: Map<String, String>,
+    ) {
+        validate(metadata, encrypted)
+        val suffix = when {
+            format.equals("AUTO", true) -> {
+                require(properties.isEmpty() && filename == null)
+                return
+            }
+            NativeFacturaePolicy.acceptsFormat(format) -> {
+                requireNotNull(NativeFacturaePolicy.options(properties))
+                ".xsig"
+            }
+            NativeXadesOptions.acceptsFormat(format) -> {
+                requireNotNull(NativeXadesOptions.parse(format, properties))
+                ".xsig"
+            }
+            NativePadesOptions.acceptsFormat(format) -> {
+                requireNotNull(NativePadesOptions.parseWithPolicy(properties))
+                ".pdf"
+            }
+            format.equals("CAdES", true) -> {
+                val algorithm = checkNotNull(metadata.algorithm)
+                val options = AfirmaServletInvocationParser.cadesOptions(properties, true, algorithm)
+                require(options.hash == null)
+                ".csig"
+            }
+            else -> error("Unsupported local format")
+        }
+        proposedName(suffix)
+    }
+
+    fun output(metadata: AfirmaServletMetadata, encrypted: Boolean): AfirmaDocumentOutput? {
+        validate(metadata, encrypted)
+        if (!saving) return null
         val (suffix, mime) = when {
             metadata.padesOptions != null -> ".pdf" to "application/pdf"
             metadata.xadesOptions != null -> ".xsig" to "application/xml"
             else -> ".csig" to "application/pkcs7-signature"
         }
+        return AfirmaDocumentOutput(proposedName(suffix), mime, version)
+    }
+
+    private fun proposedName(suffix: String): String {
         val proposed = filename ?: "Firma$suffix"
         require(proposed.length > suffix.length && proposed.endsWith(suffix, ignoreCase = true))
         require(proposed == DownloadFileName.safe(proposed))
         require(proposed.split('.').drop(1).none(DownloadFileName::dangerousSuffix))
-        return AfirmaDocumentOutput(proposed, mime, version)
+        return proposed
     }
 
     private fun sameOrigin(page: URI, destination: URI): Boolean {
@@ -59,10 +102,21 @@ internal class AfirmaFileRequest private constructor(
             "stservlet", "ver", "jvc", "appname", "dlgload", "aw",
         )
 
-        fun signAndSave(fields: Map<String, String>): AfirmaFileRequest {
+        private const val MAX_SELECTION_METADATA = 64 * 1024
+
+        fun parse(fields: Map<String, String>, saving: Boolean): AfirmaFileRequest {
             require(fields.keys.all { it in allowed })
-            require(fields["cop"].equals("sign", true) && fields["op"] in setOf(null, "signandsave"))
-            require(!fields["dat"].isNullOrBlank() && fields["aw"] in setOf(null, "false"))
+            require(fields["aw"] in setOf(null, "false"))
+            if (saving) {
+                require(fields["cop"].equals("sign", true) && fields["op"] in setOf(null, "signandsave"))
+            } else {
+                require(fields["op"] in setOf(null, "sign") && "cop" !in fields && "filename" !in fields)
+            }
+            if ("dat" !in fields) {
+                // NativeSignDataProcessor appends a filename from v3. No implicit name disclosure.
+                require(fields["ver"] in setOf("1", "2"))
+                require(fields.values.sumOf { it.length } <= MAX_SELECTION_METADATA)
+            } else require(saving && !fields["dat"].isNullOrBlank())
             val name = fields["filename"]
             if (name != null) {
                 require(name.length in 1..MAX_NAME && name == name.trim() && !name.startsWith('.'))
@@ -72,7 +126,8 @@ internal class AfirmaFileRequest private constructor(
             val script = fields["jvc"]
             require(script in setOf(null, "0", "1", "2", "3", "4"))
             val coded = fields["ver"] == "4" && script == "4"
-            return AfirmaFileRequest(name, if (coded) AfirmaSaveProtocol.CODED else AfirmaSaveProtocol.LEGACY)
+            val version = if (coded) AfirmaSaveProtocol.CODED else AfirmaSaveProtocol.LEGACY
+            return AfirmaFileRequest(name, version, saving)
         }
     }
 }

@@ -351,7 +351,9 @@ internal fun nativeOperation(
     invocation: AfirmaServletInvocation,
     resultTransport: AfirmaResultTransport = AfirmaServletTransport(),
     clock: Clock = Clock.systemUTC(),
-): PreparedAfirmaOperation = if (invocation.remoteOptions != null) {
+): PreparedAfirmaOperation = if (invocation.input != null) {
+    PendingDocumentOperation(invocation, resultTransport, clock)
+} else if (invocation.remoteOptions != null) {
     NativeMultiPhaseOperation(invocation, storage = resultTransport, clock = clock)
 } else {
     NativeAfirmaOperation(invocation, transport = resultTransport, clock = clock)

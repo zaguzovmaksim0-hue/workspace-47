@@ -58,7 +58,16 @@ internal class AfirmaFileTransfer(val output: AfirmaDocumentOutput) : Closeable 
 
     fun bind(guard: () -> Boolean) { permitted = guard }
     fun park() { suspended.value = true }
-    fun resume() { suspended.value = false }
+    fun resume() {
+        if (suspended.value) {
+            current.value = when (val step = current.value) {
+                is FileStep.ConfirmTarget -> FileStep.ConfirmTarget(UUID.randomUUID())
+                is FileStep.Reply -> FileStep.Reply(UUID.randomUUID(), step.outcome)
+                else -> step
+            }
+        }
+        suspended.value = false
+    }
 
     fun launch(token: UUID): Boolean {
         val ready = current.value as? FileStep.ChooseTarget ?: return false
@@ -79,13 +88,15 @@ internal class AfirmaFileTransfer(val output: AfirmaDocumentOutput) : Closeable 
 
     fun write(token: UUID): Boolean {
         val ready = current.value as? FileStep.ConfirmTarget ?: return false
-        return ready.token == token && permitted() && current.compareAndSet(ready, FileStep.Writing) &&
+        return ready.token == token && !suspended.value && permitted() &&
+            current.compareAndSet(ready, FileStep.Writing) &&
             target.complete(Unit)
     }
 
     fun reply(token: UUID, send: Boolean): Boolean {
         val ready = current.value as? FileStep.Reply ?: return false
-        return ready.token == token && permitted() && current.compareAndSet(ready, FileStep.Closed) &&
+        return ready.token == token && !suspended.value && permitted() &&
+            current.compareAndSet(ready, FileStep.Closed) &&
             decision.complete(send)
     }
 

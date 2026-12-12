@@ -48,12 +48,16 @@ internal object AfirmaServletInvocationParser {
                 "save" -> parseSaveUri(rawUri, uri, source)
                 "signandsave" -> {
                     if (!documentRequests) unsupported("signandsave_not_implemented")
-                    parseFileSigning(uri, source, external)
+                    val fields = parameters(uri.rawQuery ?: invalid("missing_parameters"))
+                    parseFileSigning(fields, source, external, saving = true)
                 }
                 else -> {
                     val op = operation(host)
                     val values = parameters(uri.rawQuery ?: invalid("missing_parameters"))
-                    build(op, source, values, allowIndirect = true, external = external)
+                    val noDocument = "dat" !in values && "fileid" !in values
+                    if (documentRequests && op == AfirmaServletOperation.SIGN && noDocument) {
+                        parseFileSigning(values, source, external, saving = false)
+                    } else build(op, source, values, allowIndirect = true, external = external)
                 }
             }
     }
@@ -69,12 +73,11 @@ internal object AfirmaServletInvocationParser {
     }
 
     private fun parseFileSigning(
-        uri: URI, source: String?, external: ExternalAfirmaContext?,
+        fields: Map<String, String>, source: String?, external: ExternalAfirmaContext?, saving: Boolean,
     ): AfirmaServletParseResult {
-        val values = parameters(uri.rawQuery ?: invalid("missing_parameters"))
-        val request = AfirmaFileRequest.signAndSave(values)
-        val signing = values - setOf("op", "cop", "filename")
-        return InvocationBuildState(AfirmaServletOperation.SIGN, source, signing, true, external)
+        val request = AfirmaFileRequest.parse(fields, saving)
+        val signing = fields - setOf("op", "cop", "filename")
+        return InvocationBuildState(AfirmaServletOperation.SIGN, source, signing, false, external)
             .apply { fileRequest = request }.buildInvocation()
     }
 
@@ -116,6 +119,7 @@ internal object AfirmaServletInvocationParser {
         val key = values["key"]
         val pdfCoSign = op == AfirmaServletOperation.COSIGN
         var fileRequest: AfirmaFileRequest? = null
+        var selected: ByteArray? = null
         var payload: ByteArray? = null
         var advancedCipher: AfirmaAesParameters? = null
         var certificateConstraint: NativeCertificateConstraint? = null
@@ -143,6 +147,7 @@ internal object AfirmaServletInvocationParser {
         deferredInvocation() ?: run {
             readStorage()
             readProperties()
+            if (fileRequest != null && "dat" !in values && selected == null) return@run prepareSelection()
             when (op) {
                 AfirmaServletOperation.BATCH -> readBatch()
                 AfirmaServletOperation.SELECT_CERTIFICATE -> readSelection()
@@ -156,6 +161,23 @@ internal object AfirmaServletInvocationParser {
                 fileRequest?.output(metadata, advancedCipher != null || key != null)))
         }
     } finally { payload?.fill(0); advancedCipher?.close(); certificateConstraint?.close() }
+
+    private fun InvocationBuildState.prepareSelection(): AfirmaServletParseResult {
+        val request = checkNotNull(fileRequest)
+        val format = values["format"] ?: invalid("missing_format")
+        val metadata = AfirmaServletMetadata(op, source, endpoint, sessionId(), key, signingAlgorithm(),
+            detached, externalContext = external, wireAlgorithm = wireAlgorithm)
+        request.checkSelection(metadata, advancedCipher != null || key != null, format, properties)
+        val pending = AfirmaInputPlan(format, values.getValue("algorithm"), request.saving) { bytes ->
+            safely {
+                InvocationBuildState(op, source, values, false, external).apply {
+                    fileRequest = request
+                    selected = bytes
+                }.buildInvocation()
+            }
+        }
+        return AfirmaServletParseResult.Accepted(AfirmaServletInvocation(metadata, byteArrayOf(), input = pending))
+    }
 
     private fun InvocationBuildState.validateMetadata() {
         if (values.keys.any { it !in KNOWN_PARAMETERS }) unsupported("unknown_parameter")
@@ -450,7 +472,8 @@ internal object AfirmaServletInvocationParser {
         payload = bytes
         val concrete = try {
             // External retrieved XML candidates must not silently become binary CAdES.
-            AutoFirmaFormatResolver.resolve(bytes, rejectMalformedXml = external != null && !allowIndirect)
+            AutoFirmaFormatResolver.resolve(bytes, rejectMalformedXml = selected != null ||
+                external != null && !allowIndirect)
         } catch (error: AutoFirmaFormatResolver.Rejected) {
             when (error.failure) {
                 AutoFirmaFormatResolver.Failure.EMPTY -> invalid("empty_auto_payload")
@@ -569,6 +592,7 @@ internal object AfirmaServletInvocationParser {
     }
 
     private fun InvocationBuildState.decodeSignatureData(): ByteArray {
+        selected?.let { return it }
         val encoded = values["dat"] ?: unsupported("interactive_file_selection_required")
         if (encoded.startsWith("http:", true) || encoded.startsWith("https:", true)) unsupported("remote_data")
         return payloadBase64(encoded, NativeAfirmaLimits.DOCUMENT_BYTES)
