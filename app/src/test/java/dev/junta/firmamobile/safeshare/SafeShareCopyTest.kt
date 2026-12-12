@@ -17,17 +17,23 @@ import com.tom_roush.pdfbox.pdmodel.common.PDRectangle
 import com.tom_roush.pdfbox.pdmodel.common.filespecification.PDComplexFileSpecification
 import com.tom_roush.pdfbox.pdmodel.common.filespecification.PDEmbeddedFile
 import com.tom_roush.pdfbox.pdmodel.font.PDType1Font
+import com.tom_roush.pdfbox.pdmodel.graphics.color.PDDeviceRGB
 import com.tom_roush.pdfbox.pdmodel.graphics.image.PDImageXObject
 import com.tom_roush.pdfbox.pdmodel.interactive.annotation.PDAnnotationText
 import com.tom_roush.pdfbox.rendering.PDFRenderer
 import com.tom_roush.pdfbox.text.PDFTextStripper
 import java.io.ByteArrayOutputStream
 import java.time.LocalDate
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -165,6 +171,121 @@ class SafeShareCopyTest {
             ByteArrayOutputStream().also(doc::save).toByteArray()
         }
         assertNull(SafeShare.protect(excess, valid))
+    }
+
+    @Test fun allExifReflectionsAndRotationsPutThePatchOnTheExpectedSide() = runBlocking {
+        val jpeg = sampleImage(Bitmap.CompressFormat.JPEG)
+        val request = SafeShareRequest(recipient, date, listOf(SafeSharePage(0, emptyList())))
+        for (orientation in 0..8) {
+            val input = if (orientation == 0) jpeg else orientedJpeg(jpeg, orientation)
+            val result = checkNotNull(SafeShare.protect(input, request)) { "orientation $orientation" }
+            PDDocument.load(result).use { doc ->
+                val image = onlyImage(doc.getPage(0))
+                val rgb = image.createInputStream().use { it.readBytes() }
+                assertEquals(orientation >= 5, image.height > image.width)
+                val x = if (orientation in listOf(2, 3, 6, 7)) 9 else 1
+                val y = if (orientation in listOf(3, 4, 7, 8)) 9 else 1
+                val color = rgbAt(rgb, image.width, image.width * x / 10, image.height * y / 10)
+                assertTrue("expected red, EXIF $orientation", Color.red(color) > 240 && Color.green(color) < 15)
+            }
+        }
+        assertNull(SafeShare.protect(orientedJpeg(jpeg, 9), request))
+    }
+
+    @Test fun aMaskedColorCannotLeakThroughEnlargementOrTheLabel() = runBlocking {
+        // The input differs only inside the selection. After protection even the border pixels
+        // and the antialiased watermark that crosses this selection must be identical.
+        val request = SafeShareRequest(
+            recipient, date, listOf(SafeSharePage(0, listOf(SafeShareRegion(0.25, 0.25, 0.75, 0.75)))),
+        )
+        val images = listOf(Color.RED, Color.GREEN).map { color ->
+            val bitmap = Bitmap.createBitmap(48, 32, Bitmap.Config.ARGB_8888)
+            val png = try {
+                bitmap.eraseColor(Color.WHITE)
+                bitmap.setPixels(IntArray(24 * 16) { color }, 0, 24, 12, 8, 24, 16)
+                ByteArrayOutputStream().also { check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }.toByteArray()
+            } finally {
+                bitmap.recycle()
+            }
+            val copy = checkNotNull(SafeShare.protect(png, request))
+            PDDocument.load(copy).use { doc -> onlyImage(doc.getPage(0)).createInputStream().use { it.readBytes() } }
+        }
+        assertArrayEquals(images[0], images[1])
+    }
+
+    @Test fun declaredAndActualEmbeddedImageBoundsMustAgreeAndPendingRedactionsStayPrivate() = runBlocking {
+        val request = SafeShareRequest(recipient, date, listOf(SafeSharePage(0, emptyList())))
+        val jpeg = sampleImage(Bitmap.CompressFormat.JPEG)
+        fun fixture(width: Int, pending: Boolean = false): ByteArray = PDDocument().use { doc ->
+            val page = PDPage(PDRectangle(600f, 400f))
+            doc.addPage(page)
+            val image = PDImageXObject(doc, jpeg.inputStream(), COSName.DCT_DECODE, width, 400, 8, PDDeviceRGB.INSTANCE)
+            PDPageContentStream(doc, page).use { it.drawImage(image, 0f, 0f, 600f, 400f) }
+            if (pending) page.annotations.add(PDAnnotationText().apply {
+                rectangle = PDRectangle(0f, 0f, 120f, 80f)
+                cosObject.setName(COSName.SUBTYPE, "Redact")
+            })
+            ByteArrayOutputStream().also(doc::save).toByteArray()
+        }
+        assertTrue(SafeShare.protect(fixture(600), request) != null)
+        assertNull(SafeShare.protect(fixture(6_001), request))
+        assertNull(SafeShare.protect(fixture(60), request))
+        assertNull(SafeShare.protect(fixture(600, pending = true), request))
+    }
+
+    @Test fun cancellationDiscardsThePrivateRasterAndNeverPublishesAPartialCopy() = runBlocking {
+        val page = SafeSharePage(0, emptyList())
+        val request = SafeShareRequest(recipient, date, listOf(page))
+        var rendered: Bitmap? = null
+        val receipts = mutableListOf<RasterReceipt>()
+        PDDocument(safeShareMemory()).use { destination ->
+            var checkpoints = 0
+            val writer = ProtectedPages(request, destination, {
+                if (++checkpoints == 4) throw CancellationException("Stop during RGB write")
+            }, receipts)
+            assertThrows(CancellationException::class.java) {
+                writer.append(page, 420f, 300f) { rendered = it }
+            }
+            assertTrue(checkNotNull(rendered).isRecycled)
+            assertTrue(receipts.isEmpty())
+            assertEquals(0, destination.numberOfPages)
+        }
+        val source = sampleImage(Bitmap.CompressFormat.PNG)
+        val original = source.clone()
+        var published = false
+        val job = launch(start = CoroutineStart.UNDISPATCHED) {
+            published = SafeShare.protect(source, request) != null
+        }
+        job.cancelAndJoin()
+        assertFalse(published)
+        assertArrayEquals(original, source)
+        assertTrue(SafeShare.protect(source, request) != null)
+    }
+
+    @Test fun outputBudgetAndReopenedPixelIntegrityAreEnforced() {
+        val buffer = ProtectedPdfBuffer()
+        try {
+            val chunk = ByteArray(1024)
+            repeat(8 * 1024) { buffer.write(chunk) }
+            assertThrows(IllegalArgumentException::class.java) { buffer.write(0) }
+            assertThrows(IllegalArgumentException::class.java) { buffer.write(chunk) }
+        } finally {
+            buffer.wipe()
+        }
+        val page = SafeSharePage(0, emptyList())
+        val request = SafeShareRequest(recipient, date, listOf(page))
+        val receipts = mutableListOf<RasterReceipt>()
+        val serialized = ProtectedPdfBuffer()
+        try {
+            PDDocument(safeShareMemory()).use { doc ->
+                ProtectedPages(request, doc, {}, receipts).append(page, 420f, 300f) { it.eraseColor(Color.BLACK) }
+                doc.save(serialized)
+            }
+            receipts.single().digest.fill(0)
+            assertThrows(IllegalArgumentException::class.java) { serialized.verifiedCopy(receipts) {} }
+        } finally {
+            serialized.wipe()
+        }
     }
 
     // Check PDF DeviceRGB channels directly, independent of the host's native Skia byte order.

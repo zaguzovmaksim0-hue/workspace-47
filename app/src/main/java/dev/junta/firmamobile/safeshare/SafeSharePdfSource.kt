@@ -1,5 +1,6 @@
 package dev.junta.firmamobile.safeshare
 
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -34,7 +35,10 @@ internal fun renderSelectedPdf(bytes: ByteArray, plans: List<SafeSharePage>, wri
         for (plan in plans) {
             writer.checkpoint()
             val page = doc.getPage(plan.index)
-            require(page.annotations.size <= MAX_ANNOTATIONS)
+            val annotations = page.annotations
+            require(annotations.size <= MAX_ANNOTATIONS)
+            // Pending redaction annotations may not have been applied to the underlying content.
+            require(annotations.none { it.subtype == "Redact" })
             val box = page.cropBox
             val swap = page.rotation % PDF_HALF_TURN == PDF_QUARTER_TURN
             val width = if (swap) box.height else box.width
@@ -77,6 +81,7 @@ private class BudgetRenderer(document: PDDocument, private val checkpoint: () ->
             // Mask streams are independently decoded by PDFBox, outside this drawImage hook.
             require(dictionary?.getDictionaryObject(COSName.SMASK) !is COSDictionary)
             require(dictionary?.getDictionaryObject(COSName.MASK) !is COSDictionary)
+            if (image.suffix == "jpg") image.checkJpegBounds()
             super.drawImage(image)
         }
 
@@ -84,4 +89,11 @@ private class BudgetRenderer(document: PDDocument, private val checkpoint: () ->
             throw exception
         }
     }
+}
+
+/** PDFBox decodes JPEG bytes using BitmapFactory, not the dimensions declared by the PDF. */
+private fun PDImage.checkJpegBounds() {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    createInputStream().use { BitmapFactory.decodeStream(it, null, bounds) }
+    require(bounds.outMimeType == "image/jpeg" && bounds.outWidth == width && bounds.outHeight == height)
 }

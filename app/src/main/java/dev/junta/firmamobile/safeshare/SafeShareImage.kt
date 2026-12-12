@@ -44,12 +44,23 @@ internal fun renderSingleImage(bytes: ByteArray, plan: SafeSharePage, writer: Pr
         val options = BitmapFactory.Options().apply {
             inPreferredConfig = Bitmap.Config.ARGB_8888
             inScaled = false
+            inMutable = true
             inSampleSize = sampleSize(w, h)
         }
         val source = requireNotNull(BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options))
         try {
             require(source.allocationByteCount.toLong() in 1..MAX_DECODED_BYTES)
             val transform = source.transformFor(orientation, target)
+            if (plan.masks.isNotEmpty()) {
+                // A resampling filter can otherwise bleed selected pixels out of the rectangle.
+                // Mask the private decode first, then cover the final oriented raster again.
+                val inverse = Matrix()
+                require(transform.invert(inverse))
+                Canvas(source).apply {
+                    concat(inverse)
+                    eraseRegions(plan, target.width, target.height)
+                }
+            }
             Canvas(target).drawBitmap(source, transform, Paint(Paint.FILTER_BITMAP_FLAG))
         } finally {
             source.recycle()
@@ -72,6 +83,8 @@ private fun sampleSize(width: Int, height: Int): Int {
 private fun jpegOrientation(bytes: ByteArray): Int {
     val exif = bytes.inputStream().use { ExifInterface(it) }
     val orientation = exif.getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
+    // Framework ExifInterface can synthesize UNDEFINED when no orientation tag is present.
+    if (orientation == ExifInterface.ORIENTATION_UNDEFINED) return ExifInterface.ORIENTATION_NORMAL
     require(orientation in ExifInterface.ORIENTATION_NORMAL..ExifInterface.ORIENTATION_ROTATE_270)
     return orientation
 }

@@ -14,14 +14,18 @@ import kotlin.math.hypot
  */
 internal fun Bitmap.protectPixels(page: SafeSharePage, request: SafeShareRequest) {
     val canvas = Canvas(this)
+    canvas.eraseRegions(page, width, height)
+    canvas.drawCopyLabel(request)
+}
+
+internal fun Canvas.eraseRegions(page: SafeSharePage, rasterWidth: Int, rasterHeight: Int) {
     val mask = Paint().apply { color = Color.BLACK }
     for (region in page.masks) {
-        val bounds = region.cover(width, height)
-        canvas.drawRect(
+        val bounds = region.cover(rasterWidth, rasterHeight)
+        drawRect(
             bounds.left.toFloat(), bounds.top.toFloat(), bounds.right.toFloat(), bounds.bottom.toFloat(), mask,
         )
     }
-    canvas.drawCopyLabel(request)
 }
 
 private const val MAX_LINE_CHARS = 26
