@@ -27,7 +27,7 @@ class CatalogRepositoryIndexTest {
     private fun repository(mode: BuildTrustPolicy) =
         PortalCatalogRepository(SiteProfileRegistry(profiles, mode), profiles, catalog)
 
-    @Test fun everyRegionAndAccentSearchKeepsThePreviousOrderingAndMembership() {
+    @Test fun everyRegionAndAccentSearchKeepsPublicOrderingAndMembership() {
         for (mode in listOf(BuildTrustPolicy.QA, BuildTrustPolicy.RELEASE)) {
             val repo = repository(mode); val all = repo.portals()
             assertEquals(192, all.size)
@@ -183,7 +183,18 @@ class CatalogRepositoryIndexTest {
             }
             val region = q.regionScope == PortalCatalogRegionScope.ALL ||
                 q.selectedRegion != null && item.regionCode in setOf(PortalRegionCode.SPAIN, q.selectedRegion)
-            val fields = listOf(item.displayName, item.organization, item.territory, item.purpose).map(::key) +
+            // Public badges replace diagnostic implementation prose, never hidden QA capabilities.
+            val labels = listOfNotNull(
+                "firma electrónica".takeIf {
+                    PortalMechanism.ELECTRONIC_SIGNATURE in item.observedMechanisms ||
+                        PortalServiceCapability.ELECTRONIC_SIGNATURE in item.capabilities
+                },
+                "certificado".takeIf {
+                    PortalMechanism.CERTIFICATE_ACCESS in item.observedMechanisms ||
+                        PortalServiceCapability.CERTIFICATE_ACCESS in item.capabilities
+                },
+            )
+            val fields = listOf(item.displayName, item.organization, item.territory).map(::key) + labels.map(::key) +
                 aliases.getValue(item.portalId) + listOfNotNull(item.profileId?.let(profileNames::get)) +
                 catalogSearchAliases(item.portalId).map(::key)
             category && region && tokens.all { token -> fields.any { token in it } }
