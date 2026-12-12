@@ -1,8 +1,11 @@
 package dev.junta.firmamobile.catalog
 
+import dev.junta.firmamobile.catalog.search.CatalogTopic
+
 internal data class CatalogDiscoveryPresentation(
     val filter: PortalCatalogFilter = PortalCatalogFilter.ALL,
     val regionScope: PortalCatalogRegionScope = PortalCatalogRegionScope.ALL,
+    val topic: CatalogTopic? = null,
 )
 
 internal val PortalCatalogFilter.isPersonal: Boolean

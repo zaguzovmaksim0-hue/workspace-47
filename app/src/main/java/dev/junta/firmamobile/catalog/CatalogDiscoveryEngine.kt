@@ -5,29 +5,56 @@ import dev.junta.firmamobile.catalog.search.CatalogTaxonomyReader
 import dev.junta.firmamobile.catalog.search.CatalogIntentIndex
 import dev.junta.firmamobile.catalog.search.CatalogMatchReason
 import dev.junta.firmamobile.catalog.search.CatalogNationalEscape
+import dev.junta.firmamobile.catalog.search.CatalogTopic
+import dev.junta.firmamobile.catalog.search.CatalogTopicFacet
 
 /** Presentation data belongs to this exact set of hits, not the shared launch card or a query log. */
 class CatalogIntentPresentation internal constructor(
     internal val reasons: Map<PortalId, CatalogMatchReason>,
     internal val national: CatalogNationalEscape?,
+    internal val topics: CatalogTopicControls? = null,
+)
+
+internal class CatalogTopicControls(
+    val facet: CatalogTopicFacet,
+    val onSelect: (CatalogTopic?) -> Unit,
 )
 
 internal class CatalogProjection(
     val sections: List<PortalCatalogSection>,
     val intent: CatalogIntentPresentation? = null,
-)
+    private val facet: CatalogTopicFacet? = null,
+) {
+    // Never store a view-model callback in a cached snapshot.
+    fun bindTopics(onSelect: (CatalogTopic?) -> Unit): CatalogProjection {
+        if (intent == null || facet == null) return this
+        val controls = CatalogTopicControls(facet, onSelect)
+        return CatalogProjection(sections, CatalogIntentPresentation(intent.reasons, intent.national, controls), facet)
+    }
+}
 
 /** Resolve text once. Region/collection projections and recent order use the same ranked card list. */
 internal class CatalogDiscoveryEngine(
     private val index: CatalogIntentIndex,
 ) {
-    fun render(query: PortalCatalogQuery): CatalogProjection {
-        val matches = index.find(query.searchText, query.selectedRegion?.ordinal)
+    fun render(query: PortalCatalogQuery, topic: CatalogTopic? = null): CatalogProjection {
+        val facet = CatalogTopicFacet(index.taxonomy, topic)
+        val matches = facet.applyTo(index.find(query.searchText, query.selectedRegion?.ordinal))
         val sections = catalogDiscoverySections(query) { request ->
             matches.cards.filteredBy(request)
         }
         val national = CatalogNationalEscape.resolve(query, matches, index.taxonomy.copy)
-        return CatalogProjection(sections, CatalogIntentPresentation(matches.reasons, national))
+        val results = if (topic == null) sections else uniqueTopicRows(sections)
+        return CatalogProjection(results, CatalogIntentPresentation(matches.reasons, national), facet)
+    }
+
+    // Home intentionally repeats saved cards. A topic, like a search, shows each hit once.
+    private fun uniqueTopicRows(sections: List<PortalCatalogSection>): List<PortalCatalogSection> {
+        val seen = mutableSetOf<PortalId>()
+        return sections.mapNotNull { section ->
+            val rows = section.items.filter { seen.add(it.portalId) }
+            if (rows.isEmpty()) null else section.copy(items = rows)
+        }
     }
 }
 

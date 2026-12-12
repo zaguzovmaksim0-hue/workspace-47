@@ -1,5 +1,7 @@
 package dev.junta.firmamobile.catalog
 
+import dev.junta.firmamobile.catalog.search.CatalogTopic
+
 /**
  * Bounded access-order snapshots, owned by the serial content-flow transform.
  * Raw text and event revision are published independently by the ViewModel.
@@ -8,7 +10,7 @@ package dev.junta.firmamobile.catalog
 internal class CatalogSectionCache(
     private val portals: (PortalCatalogQuery) -> List<PortalCatalogItem>,
 ) {
-    private data class Key(val query: PortalCatalogQuery, val catalogVersion: Int)
+    private data class Key(val query: PortalCatalogQuery, val catalogVersion: Int, val topic: CatalogTopic?)
     private data class Snapshot(val result: CatalogProjection, val rows: Int)
 
     private val snapshots = LinkedHashMap<Key, Snapshot>(MAX_ENTRIES, 1f, true)
@@ -20,17 +22,23 @@ internal class CatalogSectionCache(
     fun sections(query: PortalCatalogQuery, catalogVersion: Int): List<PortalCatalogSection> =
         render(query, catalogVersion, null).sections
 
-    fun render(query: PortalCatalogQuery, catalogVersion: Int, discovery: CatalogDiscoveryEngine?): CatalogProjection {
+    fun render(
+        query: PortalCatalogQuery,
+        catalogVersion: Int,
+        discovery: CatalogDiscoveryEngine?,
+        topic: CatalogTopic? = null,
+    ): CatalogProjection {
         if (version != catalogVersion) {
             snapshots.clear()
             cachedRowCount = 0
             version = catalogVersion
         }
 
-        val key = Key(query.copy(searchText = canonicalCatalogSearch(query.searchText)), catalogVersion)
+        val key = Key(query.copy(searchText = canonicalCatalogSearch(query.searchText)), catalogVersion, topic)
         snapshots[key]?.let { return it.result }
 
-        val result = discovery?.render(key.query) ?: CatalogProjection(catalogDiscoverySections(key.query, portals))
+        val result = discovery?.render(key.query, key.topic)
+            ?: CatalogProjection(catalogDiscoverySections(key.query, portals))
         val rows = result.sections.sumOf { it.items.size.toLong() }
         if (rows <= MAX_TOTAL_ROWS) {
             remember(key, Snapshot(result, rows.toInt()))

@@ -26,8 +26,10 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import dev.junta.firmamobile.R
+import dev.junta.firmamobile.catalog.search.CatalogClearTopic
 import dev.junta.firmamobile.catalog.search.CatalogNationalAction
 import dev.junta.firmamobile.catalog.search.CatalogNationalEscape
+import dev.junta.firmamobile.catalog.search.CatalogTopicBar
 
 internal data class CatalogFilterPresentation(
     val filter: PortalCatalogFilter,
@@ -38,6 +40,7 @@ internal data class CatalogFilterPresentation(
     val personalCollectionEmpty: Boolean = false,
     val national: CatalogNationalEscape? = null,
     val hasRows: Boolean = false,
+    val topics: CatalogTopicControls? = null,
 ) {
     fun emptyCopy(): CatalogEmptyCopy = when {
         personalCollectionEmpty && filter == PortalCatalogFilter.FAVORITES -> CatalogEmptyCopy(
@@ -67,6 +70,13 @@ internal data class CatalogFilterPresentation(
         }
     }
 
+    fun applyEmptyAction(action: CatalogEmptyAction, actions: CatalogEmptyActions) {
+        if (action != CatalogEmptyAction.CLEAR_SEARCH && topics?.facet?.selected != null) {
+            topics.onSelect(null)
+        }
+        action.apply(actions)
+    }
+
     companion object {
         fun from(state: PortalCatalogUiState) = CatalogFilterPresentation(
             state.filter, state.regionScope, state.selectedRegion,
@@ -78,6 +88,7 @@ internal data class CatalogFilterPresentation(
             },
             national = if (state.catalogLoading) null else state.intent?.national,
             hasRows = state.sections.isNotEmpty(),
+            topics = if (state.catalogLoading) null else state.intent?.topics,
         )
     }
 }
@@ -96,6 +107,7 @@ internal fun catalogUsesWrappedLayout(): Boolean =
 
 @Composable
 internal fun CatalogQuickFilters(state: CatalogFilterPresentation, onSelect: (PortalCatalogFilter) -> Unit) {
+    state.topics?.let { CatalogTopicBar(it.facet, it.onSelect) }
     if (catalogUsesWrappedLayout()) {
         CatalogWrappedFilters(state, onSelect)
     } else {
@@ -204,6 +216,7 @@ internal fun CatalogFilterEmptyNotice(state: CatalogFilterPresentation, actions:
                 modifier = Modifier.padding(top = 22.dp),
             )
         }
+        state.topics?.let { CatalogClearTopic(it.facet, it.onSelect) }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             state.availableEmptyActions().forEach { action ->
                 val (label, tag) = when (action) {
@@ -212,7 +225,7 @@ internal fun CatalogFilterEmptyNotice(state: CatalogFilterPresentation, actions:
                         R.string.catalog_discovery_clear_filters to "catalog-clear-filters"
                     CatalogEmptyAction.SHOW_ALL -> R.string.catalog_filter_reset to "catalog-filter-reset"
                 }
-                TextButton(onClick = { action.apply(actions) }, modifier = Modifier.testTag(tag)) {
+                TextButton(onClick = { state.applyEmptyAction(action, actions) }, modifier = Modifier.testTag(tag)) {
                     Text(stringResource(label))
                 }
             }

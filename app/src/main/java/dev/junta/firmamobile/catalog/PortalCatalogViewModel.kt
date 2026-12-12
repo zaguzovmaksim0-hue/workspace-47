@@ -104,7 +104,8 @@ class PortalCatalogViewModel(
             recentPortalIds = preferences.recentPortalIds,
             selectedRegion = preferences.selectedRegion,
         )
-        val result = sectionCache.render(query, repository.bundledCatalogVersion, intentSearch)
+        val result = sectionCache.render(query, repository.bundledCatalogVersion, intentSearch, selection.topic)
+            .bindTopics { topic -> discovery.update { it.copy(topic = topic) } }
         PortalCatalogUiState(
             searchText = search.text,
             selectedRegion = preferences.selectedRegion,

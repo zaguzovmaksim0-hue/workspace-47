@@ -559,6 +559,7 @@ private fun rememberCatalogViewport(
     val context = CatalogViewportState.Context(
         state.searchText.takeUnless(::looksLikeCatalogAddress).orEmpty(),
         state.filter, state.regionScope, state.selectedRegion,
+        topic = snapshot.filters.topics?.facet?.selected,
     )
     val viewport = state.viewport
     val expanded = if (viewport == null) {
@@ -657,7 +658,8 @@ private data class CatalogListSnapshot(
             sections = state.sections,
             favoritePortalIds = state.favoritePortalIds,
             catalogLoading = state.catalogLoading,
-            searching = canonicalCatalogSearch(state.searchText).isNotEmpty(),
+            searching = canonicalCatalogSearch(state.searchText).isNotEmpty() ||
+                state.intent?.topics?.facet?.selected != null,
             filters = CatalogFilterPresentation.from(state),
         )
     }
