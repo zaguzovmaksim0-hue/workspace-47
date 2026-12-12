@@ -1,15 +1,23 @@
 package dev.junta.firmamobile.certificate.dnie
 
 /** Strict definite length, single-tag TLVs only. Never recurses into untrusted data. */
-internal class DnieTlv(private val input: ByteArray) {
-    var offset: Int = 0
+internal class DnieTlv private constructor(private val input: ByteArray, start: Int, private val limit: Int) {
+    constructor(input: ByteArray) : this(input, 0, input.size)
+
+    var offset: Int = start
         private set
 
-    val left: Int get() = input.size - offset
+    val left: Int get() = limit - offset
 
     fun nextIs(tag: Int): Boolean = left > 0 && input[offset].unsigned() == tag
 
-    fun take(tag: Int): ByteArray {
+    fun peek(): Int {
+        expectDnie(left > 0)
+        return input[offset].unsigned()
+    }
+
+    /** Advance without materializing a value such as the CDF holder or certificate serial. */
+    fun skip(tag: Int): Int {
         expectDnie(nextIs(tag))
         offset++
         val length = when (val first = octet()) {
@@ -19,7 +27,18 @@ internal class DnieTlv(private val input: ByteArray) {
             else -> throw DnieFailure()
         }
         expectDnie(length <= left)
-        return input.copyOfRange(offset, offset + length).also { offset += length }
+        offset += length
+        return length
+    }
+
+    fun nested(tag: Int): DnieTlv {
+        val length = skip(tag)
+        return DnieTlv(input, offset - length, offset)
+    }
+
+    fun take(tag: Int): ByteArray {
+        val length = skip(tag)
+        return input.copyOfRange(offset - length, offset)
     }
 
     fun only(tag: Int): ByteArray = take(tag).also { expectDnie(left == 0) }
