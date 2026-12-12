@@ -97,6 +97,14 @@ private val regionAcronyms = mapOf(
     "rm" to PortalRegionCode.MURCIA,
 )
 
+// Null means the last paste was rejected. A controlled BasicTextField may echo
+// the resulting empty editor on focus loss; only an explicit clear may dismiss it.
+internal fun nextRegionPickerDraft(previous: String?, value: String): String? = when {
+    previous == null && value.isEmpty() -> null
+    value.length > MAX_REGION_PICKER_QUERY_LENGTH -> null
+    else -> value
+}
+
 internal fun filterRegionPickerRegions(
     selected: PortalRegionCode,
     query: String,
@@ -165,11 +173,12 @@ internal fun RegionPickerSearchContent(
         query?.let { filterRegionPickerRegions(selectedRegion, it, localizedNames, spanishNames) }.orEmpty()
     }
     val listState = rememberLazyListState()
-    val updateQuery: (String) -> Unit = { value ->
-        query = value.takeIf { it.length <= MAX_REGION_PICKER_QUERY_LENGTH }
+    val setQuery: (String?) -> Unit = { value ->
+        query = value
         // Start each new result set after the scrollable heading and location action.
         listState.requestScrollToItem(2)
     }
+    val editQuery: (String) -> Unit = { value -> setQuery(nextRegionPickerDraft(query, value)) }
     val configuration = LocalConfiguration.current
     val layout = RegionPickerLayout.resolve(
         isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE,
@@ -178,7 +187,7 @@ internal fun RegionPickerSearchContent(
     val results: @Composable (Modifier) -> Unit = { modifier ->
         RegionPickerResults(
             listState, regions, localizedNames, heading, location, option,
-            empty = { RegionPickerNoMatches(query == null) { updateQuery("") } },
+            empty = { RegionPickerNoMatches(query == null) { setQuery("") } },
             modifier = modifier,
         )
     }
@@ -186,14 +195,14 @@ internal fun RegionPickerSearchContent(
     if (layout.sideBySide) {
         Row(Modifier.fillMaxSize()) {
             Box(Modifier.weight(REGION_PICKER_SEARCH_WEIGHT).padding(horizontal = 18.dp)) {
-                RegionPickerSearchField(query.orEmpty(), updateQuery)
+                RegionPickerSearchField(query.orEmpty(), editQuery)
             }
             results(Modifier.weight(REGION_PICKER_RESULTS_WEIGHT))
         }
     } else {
         Column(Modifier.fillMaxSize()) {
             Box(Modifier.fillMaxWidth().padding(horizontal = 18.dp)) {
-                RegionPickerSearchField(query.orEmpty(), updateQuery)
+                RegionPickerSearchField(query.orEmpty(), editQuery)
             }
             results(Modifier.weight(1f))
         }

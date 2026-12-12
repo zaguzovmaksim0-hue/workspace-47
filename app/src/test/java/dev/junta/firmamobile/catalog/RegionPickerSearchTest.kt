@@ -322,6 +322,19 @@ class RegionPickerSearchTest {
     }
 
     @Test
+    fun rejectedPasteSurvivesEditorEmptyEchoUntilExplicitClearOrReplacement() {
+        val random = Random(732)
+        repeat(128) {
+            val before = if (random.nextBoolean()) "" else "Madrid"
+            val rejected = nextRegionPickerDraft(before, "Cádiz".padEnd(random.nextInt(181, 8193)))
+            assertEquals(null, rejected)
+            assertEquals(null, nextRegionPickerDraft(rejected, ""))
+            assertEquals("Cádiz", nextRegionPickerDraft(rejected, "Cádiz"))
+            assertEquals("", nextRegionPickerDraft("Cádiz", ""))
+        }
+    }
+
+    @Test
     fun oversizedPasteShowsRecoverableMessageWithoutSavingThePasteOrChangingRegion() {
         val selections = mutableListOf<PortalRegionCode>()
         var locationCalls = 0
