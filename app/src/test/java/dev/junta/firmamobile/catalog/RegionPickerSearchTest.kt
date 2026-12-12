@@ -305,7 +305,9 @@ class RegionPickerSearchTest {
         val selections = mutableListOf<PortalRegionCode>()
         var locationCalls = 0
         openPicker(selections, onLocation = { locationCalls++ })
-        rule.onNodeWithTag("region-picker-search").performClick().performTextReplacement("CADIZ").performImeAction()
+        val search = rule.onNodeWithTag("region-picker-search")
+        search.performClick().performTextReplacement("CADIZ")
+        search.performImeAction()
         scrollTo(regionOption("Andalusia"))
         option("Andalusia").assertIsDisplayed()
         rule.runOnIdle {
@@ -325,13 +327,15 @@ class RegionPickerSearchTest {
         var locationCalls = 0
         openPicker(selections, onLocation = { locationCalls++ })
         val search = rule.onNodeWithTag("region-picker-search")
-        search.performClick().performTextReplacement("Madrid".padEnd(8192)).performImeAction()
+        search.performClick().performTextReplacement("Madrid".padEnd(8192))
+        search.performImeAction()
         assertEquals("", search.fetchSemanticsNode().config[SemanticsProperties.EditableText].text)
         scrollTo(hasText("Enter just the region or province name."))
         rule.onNodeWithText("Enter just the region or province name.").assertIsDisplayed()
         option("Community of Madrid").assertDoesNotExist()
         rule.onNodeWithTag("region-picker-empty-clear").performClick()
-        search.performClick().performTextReplacement("Madrid").performImeAction()
+        search.performClick().performTextReplacement("Madrid")
+        search.performImeAction()
         scrollTo(regionOption("Community of Madrid"))
         option("Community of Madrid").assertIsSelected()
         rule.runOnIdle {
