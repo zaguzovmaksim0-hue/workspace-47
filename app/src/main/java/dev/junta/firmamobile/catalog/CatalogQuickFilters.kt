@@ -26,6 +26,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import dev.junta.firmamobile.R
+import dev.junta.firmamobile.catalog.search.CatalogNationalAction
+import dev.junta.firmamobile.catalog.search.CatalogNationalEscape
 
 internal data class CatalogFilterPresentation(
     val filter: PortalCatalogFilter,
@@ -34,6 +36,8 @@ internal data class CatalogFilterPresentation(
     val hasText: Boolean,
     val onSelectRegionScope: (PortalCatalogRegionScope) -> Unit,
     val personalCollectionEmpty: Boolean = false,
+    val national: CatalogNationalEscape? = null,
+    val hasRows: Boolean = false,
 ) {
     fun emptyCopy(): CatalogEmptyCopy = when {
         personalCollectionEmpty && filter == PortalCatalogFilter.FAVORITES -> CatalogEmptyCopy(
@@ -72,6 +76,8 @@ internal data class CatalogFilterPresentation(
                 PortalCatalogFilter.RECENT -> state.recentPortalIds.isEmpty()
                 else -> false
             },
+            national = if (state.catalogLoading) null else state.intent?.national,
+            hasRows = state.sections.isNotEmpty(),
         )
     }
 }
@@ -103,6 +109,9 @@ internal fun CatalogQuickFilters(state: CatalogFilterPresentation, onSelect: (Po
             catalogServiceFilters.forEach { CatalogFilterChip(it, state.filter, onSelect) }
         }
     }
+    // An out-of-area saved card may be visible even when there are no local hits.
+    // Otherwise the same action belongs in the empty state, never in both places.
+    if (state.hasRows) state.national?.let { CatalogNationalAction(it, state.onSelectRegionScope) }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -186,11 +195,15 @@ internal fun CatalogFilterEmptyNotice(state: PortalCatalogUiState, actions: Cata
 internal fun CatalogFilterEmptyNotice(state: CatalogFilterPresentation, actions: CatalogEmptyActions) {
     val copy = state.emptyCopy()
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        CatalogEmptyNotice(
-            title = stringResource(copy.title),
-            text = stringResource(copy.hint),
-            modifier = Modifier.padding(top = 22.dp),
-        )
+        if (state.national != null) {
+            CatalogNationalAction(state.national, state.onSelectRegionScope)
+        } else {
+            CatalogEmptyNotice(
+                title = stringResource(copy.title),
+                text = stringResource(copy.hint),
+                modifier = Modifier.padding(top = 22.dp),
+            )
+        }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             state.availableEmptyActions().forEach { action ->
                 val (label, tag) = when (action) {
