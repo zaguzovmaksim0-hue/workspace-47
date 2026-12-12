@@ -14,9 +14,15 @@ internal class CatalogAddressInput private constructor(
 
     // The draft is immutable. Reuse its parsed URI for preview, validation and
     // submit instead of reparsing the same string during each recomposition.
-    private val parsedDestination: URI? by lazy { parse(text) }
+    private class Resolution(val target: URI?, val error: Error?) {
+        init {
+            require((target == null) != (error == null))
+        }
+    }
+
+    private val resolution by lazy { resolve(text) }
     val destination: URI?
-        get() = if (opening || error == Error.TOO_LONG || error == Error.CLIPBOARD_EMPTY) null else parsedDestination
+        get() = if (opening || error == Error.TOO_LONG || error == Error.CLIPBOARD_EMPTY) null else resolution.target
     val canSubmit: Boolean get() = !opening && text.isNotBlank() && error != Error.TOO_LONG && error != Error.CLIPBOARD_EMPTY
     val showClearAction: Boolean get() = text.isNotEmpty()
     val hostPreview: String? get() = destination?.let {
@@ -36,7 +42,7 @@ internal class CatalogAddressInput private constructor(
         if (value.length > MAX_INPUT_CHARS) return CatalogAddressInput(text, Error.TOO_LONG, false)
         if (value.isBlank()) return CatalogAddressInput(text, Error.CLIPBOARD_EMPTY, false)
         val draft = edit(value.toString().trim())
-        return if (draft.destination == null) CatalogAddressInput(draft.text, errorFor(draft.text), false) else draft
+        return if (draft.destination == null) CatalogAddressInput(draft.text, draft.resolution.error, false) else draft
     }
 
     fun clear(): CatalogAddressInput = if (opening) this else empty()
@@ -46,7 +52,7 @@ internal class CatalogAddressInput private constructor(
     fun submit(): Submission {
         if (opening) return Submission(this, null)
         val target = destination
-        if (target == null) return Submission(CatalogAddressInput(text, error ?: errorFor(text), false), null)
+        if (target == null) return Submission(CatalogAddressInput(text, error ?: resolution.error, false), null)
         return Submission(CatalogAddressInput(text, null, true), target)
     }
 
@@ -58,7 +64,7 @@ internal class CatalogAddressInput private constructor(
 
     companion object {
         const val EXAMPLE_HOST = "sede.agenciatributaria.gob.es"
-        const val MAX_INPUT_CHARS = 8192
+        const val MAX_INPUT_CHARS = PublicBrowserAddress.MAX_USER_INPUT_LENGTH
         private const val HTTPS_PORT = 443
         private val explicitScheme = Regex("^[A-Za-z][A-Za-z0-9+.-]*://")
         fun empty() = CatalogAddressInput("", null, false)
@@ -68,17 +74,20 @@ internal class CatalogAddressInput private constructor(
             // treat pasted text as a search query. Bare public hosts use HTTPS.
             return if (explicitScheme.containsMatchIn(text)) text else "https://$text"
         }
-        private fun parse(raw: String): URI? {
-            if (raw.isBlank() || raw.length > MAX_INPUT_CHARS) return null
-            val parsed = PublicBrowserAddress.parseNavigation(candidate(raw)) ?: return null
-            // MainActivity rechecks the ASCII request form. Do not consume an
-            // input that would exceed its budget only after Unicode encoding.
-            return parsed.takeIf { PublicBrowserAddress.parseNavigation(it.toASCIIString()) != null }
-        }
-        private fun errorFor(raw: String) = when {
-            raw.isBlank() -> Error.EMPTY
-            raw.length > MAX_INPUT_CHARS || candidate(raw).length > MAX_INPUT_CHARS -> Error.TOO_LONG
-            else -> Error.INVALID
+        private fun resolve(raw: String): Resolution {
+            val address = candidate(raw)
+            val parsed = PublicBrowserAddress.parseNavigation(address)
+            // A short Unicode draft can outgrow the same budget on the wire. Explain
+            // that limit instead of reporting a bad address or opening a prefix.
+            val encoded = parsed?.toASCIIString()
+            val error = when {
+                raw.isBlank() -> Error.EMPTY
+                raw.length > MAX_INPUT_CHARS || address.length > MAX_INPUT_CHARS ||
+                    (encoded?.length ?: 0) > MAX_INPUT_CHARS -> Error.TOO_LONG
+                encoded == null || PublicBrowserAddress.parseNavigation(encoded) == null -> Error.INVALID
+                else -> null
+            }
+            return Resolution(parsed.takeIf { error == null }, error)
         }
     }
 }

@@ -99,6 +99,43 @@ class CatalogAddressInputTest {
         assertNotNull(PublicBrowserAddress.parse(smallUnicode.destination!!.toASCIIString()))
     }
 
+    @Test fun encodedLengthBudgetReportsTooLongForTypedAndPastedLinks() {
+        val random = kotlin.random.Random(820_036)
+        val prefix = "https://portal.example/"
+        repeat(96) {
+            val symbol = listOf("ñ", "ç", "佔", "📃").random(random)
+            val expanded = symbol.toByteArray(Charsets.UTF_8).size * 3
+            val count = (8192 - prefix.length) / expanded + random.nextInt(-2, 4)
+            val raw = prefix + symbol.repeat(count)
+            val allowed = prefix.length + expanded * count <= 8192
+            for (draft in listOf(CatalogAddressInput.empty().edit(raw), CatalogAddressInput.empty().paste(raw))) {
+                val result = draft.submit()
+                assertEquals(allowed, result.destination != null)
+                assertEquals(if (allowed) null else CatalogAddressInput.Error.TOO_LONG, result.state.error)
+                if (!allowed) {
+                    assertFalse(result.state.canSubmit)
+                    assertNull(result.state.hostPreview)
+                    assertNull(result.state.submit().destination)
+                    assertEquals(prefix, result.state.edit(prefix).submit().destination!!.toString())
+                }
+            }
+        }
+    }
+
+    @Test fun interruptedEmojiInputNeverOpensOrChangesTheSelectedAddress() {
+        val prefix = "https://portal.example/"
+        val intact = prefix + "📃?q=ñ"
+        for (marker in listOf("\uD83D", "\uDCC3", "\uDCC3\uD83D")) {
+            val clipped = prefix + marker
+            for (draft in listOf(CatalogAddressInput.empty().edit(clipped), CatalogAddressInput.empty().paste(clipped))) {
+                assertEquals(clipped, draft.text)
+                assertNull(draft.submit().destination)
+                assertEquals(CatalogAddressInput.Error.INVALID, draft.submit().state.error)
+                assertEquals(intact, draft.edit(intact).submit().destination?.toString())
+            }
+        }
+    }
+
     @Test fun buttonAndKeyboardCannotConsumeTheSameSubmissionTwice() {
         val first = CatalogAddressInput.empty().edit("portal.example").submit()
         assertNotNull(first.destination); assertTrue(first.state.opening)

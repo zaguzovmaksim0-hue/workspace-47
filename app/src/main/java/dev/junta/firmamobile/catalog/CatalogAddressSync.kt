@@ -5,6 +5,22 @@ import java.util.concurrent.atomic.AtomicLong
 
 internal const val CATALOG_SEARCH_CHARS = 160
 
+/** Only the search mirror is bounded here, never the editor or the requested URI.
+ * Keep the full-length marker so even a second restoration suppresses opening a clipped link. */
+internal fun String.boundedCatalogQuery(): String {
+    val prefix = take(CATALOG_SEARCH_CHARS)
+    return if (prefix.length == CATALOG_SEARCH_CHARS && prefix.last().isHighSurrogate()) {
+        prefix.dropLast(1) + "…"
+    } else prefix
+}
+
+// The @ in a standalone Cl@ve token is part of a public service name. This
+// exception is only for classifying search text, never for parsing an address.
+private val claveServiceWord = Regex(
+    """(?:^|[ \p{Z}¿¡«“"])cl@ve(?=$|[ \p{Z}?!»”"])""",
+    RegexOption.IGNORE_CASE,
+)
+
 /** One process-local clock orders UI edits and explicit VM resets before async computation. */
 internal object CatalogSearchClock {
     private val clock = AtomicLong()
@@ -35,7 +51,15 @@ internal class CatalogAddressSync private constructor(
 
     fun edit(value: String, revision: Long) = change(input.edit(value), revision)
 
-    fun paste(value: CharSequence?, revision: Long) = change(input.paste(value), revision)
+    fun paste(value: CharSequence?, revision: Long): Transition {
+        val pasted = input.paste(value)
+        // This field also searches for services. Pasting a service name should feel
+        // like typing it, without treating a malformed link as a search phrase.
+        val plainQuery = pasted.error == CatalogAddressInput.Error.INVALID &&
+            pasted.text.length <= CATALOG_SEARCH_CHARS && pasted.text.any(Char::isLetter) &&
+            pasted.text.replace(claveServiceWord, "clave").none { it.isISOControl() || it in ".:/\\@#=&" }
+        return change(if (plainQuery) pasted.edit(pasted.text) else pasted, revision)
+    }
 
     fun clear(revision: Long): Transition {
         val next = input.clear()
@@ -57,7 +81,7 @@ internal class CatalogAddressSync private constructor(
     private fun change(next: CatalogAddressInput, revision: Long): Transition {
         if (next === input) return Transition(this)
         val search = when {
-            !looksLikeCatalogAddress(next.text) -> next.text.take(CATALOG_SEARCH_CHARS)
+            !looksLikeCatalogAddress(next.text) -> next.text.boundedCatalogQuery()
             !looksLikeCatalogAddress(input.text) -> ""
             else -> null
         }
@@ -86,7 +110,7 @@ internal class CatalogAddressSync private constructor(
 
     companion object {
         fun initial(update: CatalogSearchUpdate): CatalogAddressSync {
-            val text = update.text.take(CATALOG_SEARCH_CHARS)
+            val text = update.text.boundedCatalogQuery()
             return CatalogAddressSync(
                 CatalogAddressInput.empty().edit(text),
                 update.revision,
