@@ -75,26 +75,35 @@ internal class NativeHttpsSigningService(
                         }
                     }
                     override fun onResponse(call: Call, response: Response) {
-                        var result: AfirmaRetrievedBytes? = null
-                        var failure: Exception? = null
-                        try {
+                        var pending: AfirmaRetrievedBytes? = null
+                        val result = runCatching {
                             response.use {
                                 if (it.code != 200) throw NativeServiceException(sent.get(), it.code)
-                                result = readResponse(it.body, maxResponse, sent.get())
+                                readResponse(it.body, maxResponse, sent.get()).also { bytes -> pending = bytes }
                             }
-                        } catch (e: Exception) { failure = e }
-                        val owned = result
-                        if (owned != null) {
-                            continuation.resume(owned, onCancellation = { _, value, _ -> value.close() })
-                        } else if (continuation.isActive) {
-                            continuation.resumeWith(Result.failure(failure ?: NativeServiceException(sent.get())))
+                        }.getOrElse { error ->
+                            pending?.close()
+                            if (error !is Exception) throw error
+                            if (continuation.isActive) {
+                                continuation.resumeWith(Result.failure(phaseFailure(error, sent.get())))
+                            }
+                            return
                         }
+                        continuation.resume(result, onCancellation = { _, value, _ -> value.close() })
                     }
                 },
             )
             continuation.invokeOnCancellation { prepared.abandon() }
             prepared.start()
         }
+    }
+
+    // An I/O error after the headers has the same replay ambiguity as onFailure.
+    // Preserve explicit status failures and never expose the network exception text.
+    private fun phaseFailure(error: Exception, sent: Boolean): Exception = when (error) {
+        is NativeServiceException -> error
+        is IOException -> NativeServiceException(sent)
+        else -> error
     }
 
     private fun readResponse(
