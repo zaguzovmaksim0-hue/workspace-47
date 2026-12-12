@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="dnie_nfc_title">DNIe dates</string>
+    <string name="dnie_nfc_purpose">Use NFC to check when your two certificates expire. Nothing is saved. You will not sign or log in.</string>
+    <string name="dnie_nfc_can_help">Enter the 6-digit CAN printed on your DNIe. Do not use your PIN.</string>
+    <string name="dnie_nfc_count">%1$d of 6 digits</string>
+    <string name="dnie_nfc_erase">Delete digit</string>
+    <string name="dnie_nfc_read">Read dates</string>
+    <string name="dnie_nfc_cancel">Cancel</string>
+    <string name="dnie_nfc_close">Close</string>
+    <string name="dnie_nfc_waiting">Hold your DNIe still against the back of your phone.</string>
+    <string name="dnie_nfc_reading">Reading the certificates. Keep your DNIe still.</string>
+    <string name="dnie_nfc_auth">Authentication</string>
+    <string name="dnie_nfc_sign">Signing</string>
+    <string name="dnie_nfc_expires">Expires on %1$s</string>
+    <string name="dnie_nfc_expired">Expired on %1$s</string>
+    <string name="dnie_nfc_future">Starts on %1$s</string>
+    <string name="dnie_nfc_unverified">These dates come from the card. Certificate authenticity and revocation have not been checked.</string>
+    <string name="dnie_nfc_unavailable">This app cannot read a DNIe via NFC on this phone.</string>
+    <string name="dnie_nfc_disabled">Turn on NFC in your phone settings, then reopen this check.</string>
+    <string name="dnie_nfc_unsupported">This card does not support the NFC reading method used by the app.</string>
+    <string name="dnie_nfc_access">A secure connection could not be opened. Check the CAN before trying again.</string>
+    <string name="dnie_nfc_lost">Connection lost. To try again, reopen this check and hold the DNIe still.</string>
+    <string name="dnie_nfc_invalid">Both certificates could not be read securely. No partial dates are shown.</string>
+    <string name="dnie_nfc_timeout">The read timed out. Reopen this check if you want to try again.</string>
+</resources>

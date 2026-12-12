@@ -24,6 +24,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.key
 import androidx.compose.runtime.getValue
@@ -48,6 +49,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import dev.junta.firmamobile.R
 import dev.junta.firmamobile.ui.JuntaFieldShape
+import dev.junta.firmamobile.ui.docintel.DocumentIntelligenceSheet
 import dev.junta.firmamobile.verification.OfflineDocumentSignature
 
 @Suppress("FunctionNaming") // Unit-returning Compose UI follows the framework naming convention.
@@ -80,6 +82,9 @@ internal fun OfflineVerificationContent(
             OfflineVerificationResult(
                 presentation, onPickOriginal, controller::clearOriginal, state.picking == null && !state.busy,
             )
+            if (presentation.isPdf && controller.state.collectAsState().value === state) {
+                DocumentIntelligenceSheet(remember(controller, state) { controller.currentPdfSource })
+            }
         }
         OfflineVerificationInputs(state, onPickCms, onPickOriginal, controller::clearOriginal)
         if (presentation == null) {
