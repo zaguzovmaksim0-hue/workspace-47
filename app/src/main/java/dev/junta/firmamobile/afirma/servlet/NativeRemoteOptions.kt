@@ -26,12 +26,13 @@ internal class NativeRemoteOptions(
     override fun toString() = "NativeRemoteOptions(batch=${batch?.items?.size ?: 0},local=$localBatch)"
     companion object {
         fun isTriphaseFormat(label: String): Boolean = label.lowercase(Locale.ROOT) in setOf(
-            "cadestri", "padestri", "xadestri", "cades triphase", "pades triphase", "xades triphase",
+            "cadestri", "padestri", "xadestri", "facturaetri", "cades triphase", "pades triphase", "xades triphase",
         )
         fun wireFormat(label: String): String? {
             val format = label.lowercase(Locale.ROOT).removeSuffix(" triphase").removeSuffix("tri")
             return when {
                 format == "cades" -> "CAdES"
+                label.equals("FacturaEtri", true) -> "FacturaE"
                 NativePadesOptions.acceptsFormat(format) -> "pades"
                 NativeXadesOptions.acceptsFormat(format) -> "XAdES"
                 else -> null

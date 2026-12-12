@@ -1,6 +1,7 @@
 package dev.junta.firmamobile.afirma.servlet
 
 import dev.junta.firmamobile.signing.SigningAlgorithm
+import dev.junta.firmamobile.signing.facturae.FacturaeInvoice
 import dev.junta.firmamobile.signing.PdfPreviewSource
 import java.io.ByteArrayOutputStream
 import java.net.URI
@@ -351,21 +352,22 @@ internal object AfirmaServletInvocationParser {
     private fun InvocationBuildState.readSignature() {
         val requestedFormat = values["format"] ?: invalid("missing_format")
         if (requestedFormat.isBlank()) invalid("missing_format")
-        val serviceValues = listOfNotNull(values["serverurl"],
-            properties["serverUrl"], properties["serverurl"]).distinct()
-        if (serviceValues.size > 1) invalid("conflicting_triphase_service")
-        val remote = NativeRemoteOptions.isTriphaseFormat(requestedFormat) || serviceValues.isNotEmpty()
+        val service = requestedService()
+        val remote = NativeRemoteOptions.isTriphaseFormat(requestedFormat) || service != null
         val format = resolveFormat(requestedFormat)
+        if (NativeFacturaePolicy.isInvoiceRequest(format)) {
+            return readInvoice(format, remote)
+        }
         val pdf = NativePadesOptions.acceptsFormat(format)
         val xades = NativeXadesOptions.acceptsFormat(format)
         validateLocalFormat(format, remote, pdf, xades)
         readCounterSignTarget(remote)
         algorithm = signingAlgorithm()
         if (remote) {
-            val service = checkedEndpoint(serviceValues.singleOrNull() ?: invalid("missing_triphase_service"))
+            val endpoint = checkedEndpoint(service ?: invalid("missing_triphase_service"))
             remoteOptions = NativeRemoteOptions(NativeRemoteOptions.wireFormat(format)
                     ?: unsupported("remote_signature_format"),
-                service, service, properties.filterKeys { it !in setOf("serverUrl", "serverurl") })
+                endpoint, endpoint, properties.filterKeys { it !in setOf("serverUrl", "serverurl") })
             detached = true
         } else if (xades) {
             if (requestedFormat.equals("AUTO", true) &&
@@ -384,6 +386,32 @@ internal object AfirmaServletInvocationParser {
             readCadesOptions()
         }
         readSignatureData(pdf, remote, format)
+    }
+
+    private fun InvocationBuildState.requestedService(): String? {
+        val urls = listOfNotNull(values["serverurl"], properties["serverUrl"], properties["serverurl"]).distinct()
+        if (urls.size > 1) invalid("conflicting_triphase_service")
+        return urls.singleOrNull()
+    }
+
+    private fun InvocationBuildState.readInvoice(format: String, remote: Boolean) {
+        // AOFacturaETriPhaseSigner uses FacturaE on the wire. Never route it to the local signer,
+        // or let a remote server substitute its own profile, PRE data or document for this review.
+        if (remote || !NativeFacturaePolicy.acceptsFormat(format) || op != AfirmaServletOperation.SIGN) {
+            unsupported("facturae_operation")
+        }
+        algorithm = signingAlgorithm()
+        if (algorithm == SigningAlgorithm.SHA1_WITH_RSA) unsupported("facturae_algorithm")
+        xadesOptions = NativeFacturaePolicy.options(properties) ?: unsupported("facturae_properties")
+        if (payload == null) {
+            val bytes = decodeSignatureData()
+            payload = bytes
+            try {
+                FacturaeInvoice.inspect(bytes)
+            } catch (_: IllegalArgumentException) {
+                unsupported("facturae_invoice")
+            }
+        }
     }
 
     private fun InvocationBuildState.resolveFormat(requested: String): String {

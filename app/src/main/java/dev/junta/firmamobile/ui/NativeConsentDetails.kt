@@ -37,10 +37,12 @@ import dev.junta.firmamobile.afirma.servlet.AfirmaConsentPrompt
 import dev.junta.firmamobile.afirma.servlet.NativeCounterSignScope
 import dev.junta.firmamobile.afirma.servlet.NativeCounterSignTarget
 import dev.junta.firmamobile.afirma.servlet.NativeMultiPhaseFormat
+import dev.junta.firmamobile.ui.facturae.FacturaeReview
 import java.util.UUID
 
 @Composable
 internal fun ConsentSignaturePolicy(prompt: AfirmaConsentPrompt) {
+    prompt.invoiceReview?.let { FacturaeReview(it) }
     val cadesCosign = when (prompt.details.operation) {
         "cosign" -> prompt.details.format?.startsWith("CAdES") == true
         "batch" -> prompt.details.multiPhaseFormat == NativeMultiPhaseFormat.LOCAL_CADES_COSIGN_BATCH ||

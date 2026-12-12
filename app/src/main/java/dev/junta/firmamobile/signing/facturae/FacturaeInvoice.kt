@@ -38,7 +38,7 @@ internal class FacturaeInvoice private constructor(
             throw IllegalArgumentException("Unsupported Facturae invoice")
         }
 
-        private fun inspectDocument(document: Document): FacturaeInvoice {
+        internal fun inspectDocument(document: Document): FacturaeInvoice {
             val root = document.documentElement
             require(root.localName == "Facturae" && root.previousSibling == null && root.nextSibling == null)
             val version = requireNotNull(versions[root.namespaceURI])

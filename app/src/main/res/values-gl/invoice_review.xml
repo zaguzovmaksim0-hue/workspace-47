@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="invoice_review_heading">Facturae %1$s · Revisa a factura</string>
+    <string name="invoice_review_line">N.º %1$s · %2$s</string>
+    <string name="invoice_review_series">Serie: %1$s</string>
+    <string name="invoice_review_seller">Emisor: %1$s\nNIF: %2$s</string>
+    <string name="invoice_review_buyer">Destinatario: %1$s\nNIF: %2$s</string>
+    <string name="invoice_review_centre">%1$s · Centro (DIR3 se procede) · Rol %2$s: %3$s</string>
+    <string name="invoice_review_no_centre">A factura non indica centros administrativos do destinatario.</string>
+    <string name="invoice_review_base">Base: %1$s %2$s</string>
+    <string name="invoice_review_vat">IVE (IVA): %1$s %2$s</string>
+    <string name="invoice_review_retained">IRPF retido: %1$s %2$s</string>
+    <string name="invoice_review_total">Total: %1$s %2$s</string>
+    <string name="invoice_review_role">Papel declarado na sinatura: %1$s</string>
+    <string name="invoice_review_authority">Comproba a quen representa o certificado. Se asinas en nome do emisor, o teu NIF pode ser distinto. A aplicación non verifica a túa autorización.</string>
+    <string name="invoice_review_return">Ao confirmar, autorizas o envío da factura completa e do teu certificado ao destino indicado.</string>
+</resources>

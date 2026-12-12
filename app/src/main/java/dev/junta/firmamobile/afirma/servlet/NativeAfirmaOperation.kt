@@ -3,6 +3,7 @@ package dev.junta.firmamobile.afirma.servlet
 import dev.junta.firmamobile.certificate.UnlockedIdentity
 import dev.junta.firmamobile.signing.LocalSignatureResult
 import dev.junta.firmamobile.signing.SigningAlgorithm
+import dev.junta.firmamobile.signing.facturae.FacturaeInvoice
 import dev.junta.firmamobile.signing.PdfPreviewSource
 import java.net.URI
 import java.time.Clock
@@ -32,6 +33,8 @@ internal class NativeAfirmaOperation(
             synchronized(lock) { check(!closed && !invoked.get()); invocation.payloadCopy() }
         })
     } else emptyMap()
+    override var invoiceReview: FacturaeReviewData? = null
+        private set
     override val details: AfirmaConsentDetails = run {
         val payload = invocation.payloadCopy()
         try {
@@ -41,6 +44,9 @@ internal class NativeAfirmaOperation(
             val visible = invocation.padesOptions?.visiblePlacement?.let {
                 requireNotNull(NativePadesVisibleWidget.resolve(payload, it))
             }
+            invoiceReview = invocation.xadesOptions?.facturaeRole?.let { role ->
+                FacturaeReviewData(FacturaeInvoice.inspect(payload), role)
+            }
             AfirmaConsentDetails(
                 sourceOrigin = invocation.sourceOrigin,
                 externalContext = invocation.externalContext,
@@ -48,6 +54,7 @@ internal class NativeAfirmaOperation(
                 operation = if (invocation.operation == AfirmaServletOperation.SELECT_CERTIFICATE) "selectcert" else invocation.operation.name.lowercase(),
                 format = if (invocation.operation != AfirmaServletOperation.SELECT_CERTIFICATE) {
                     invocation.padesOptions?.let { "PDF · PAdES · ${it.subFilter}" }
+                        ?: invoiceReview?.let { "Facturae · XAdES-EPES 3.1" }
                         ?: invocation.xadesOptions?.let { "XAdES · ${it.packaging}" }
                         ?: invocation.precalculatedHash?.let { "CAdES · precomputed ${it.digestName} · detached" }
                         ?: if (invocation.counterSignTarget != null) "CAdES"
@@ -173,6 +180,7 @@ internal class NativeAfirmaOperation(
     override fun close() {
         keyCheck.clear()
         synchronized(lock) {
+            invoiceReview = null
             if (!closed) { closed = true; invocation.close() }
         }
         pdfPreviews.values.forEach { it?.close() }

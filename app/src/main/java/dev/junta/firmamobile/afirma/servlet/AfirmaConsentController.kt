@@ -49,6 +49,7 @@ internal sealed interface AfirmaResultSummary {
 
 internal interface PreparedAfirmaOperation : Closeable {
     val details: AfirmaConsentDetails
+    val invoiceReview: FacturaeReviewData? get() = null
     val pdfPreviews: Map<Int, PdfPreviewSource?> get() = emptyMap()
     val resultSummary: AfirmaResultSummary? get() = null
     val batchReceipt: NativeBatchReceipt? get() = null
@@ -84,6 +85,7 @@ internal data class AfirmaConsentPrompt(
     val batchReceipt: NativeBatchReceipt? = null,
     val certificateEvidence: AfirmaCertificateEvidence? = null,
     val pdfPreviews: Map<Int, PdfPreviewSource?> = emptyMap(),
+    val invoiceReview: FacturaeReviewData? = null,
 ) {
     val canConfirm: Boolean get() = phase == AfirmaConsentPhase.REVIEW && problem == null && certificateOwner != null
 }
@@ -373,6 +375,7 @@ internal class AfirmaConsentController<Owner : Any>(
             pending.phase, pending.certificateOwner, pending.problem, pending.operation.resultSummary,
             if (pending.phase == AfirmaConsentPhase.FINISHED) pending.terminalBatchReceipt else null,
             certificateEvidence = pending.certificateEvidence,
+            invoiceReview = if (pending.phase == AfirmaConsentPhase.REVIEW) pending.operation.invoiceReview else null,
             pdfPreviews = if (pending.phase == AfirmaConsentPhase.REVIEW)
                 pending.operation.pdfPreviews else emptyMap()))
     }

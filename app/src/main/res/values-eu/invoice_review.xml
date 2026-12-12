@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="invoice_review_heading">Facturae %1$s · Berrikusi faktura</string>
+    <string name="invoice_review_line">Zenbakia: %1$s · %2$s</string>
+    <string name="invoice_review_series">Seriea: %1$s</string>
+    <string name="invoice_review_seller">Jaulkitzailea: %1$s\nIFZ: %2$s</string>
+    <string name="invoice_review_buyer">Hartzailea: %1$s\nIFZ: %2$s</string>
+    <string name="invoice_review_centre">%1$s · Zentroa (DIR3, hala badagokio) · %2$s rola: %3$s</string>
+    <string name="invoice_review_no_centre">Fakturak ez du hartzailearen administrazio-zentrorik adierazten.</string>
+    <string name="invoice_review_base">Zerga-oinarria: %1$s %2$s</string>
+    <string name="invoice_review_vat">BEZa (IVA): %1$s %2$s</string>
+    <string name="invoice_review_retained">PFEZaren atxikipena (IRPF): %1$s %2$s</string>
+    <string name="invoice_review_total">Guztira: %1$s %2$s</string>
+    <string name="invoice_review_role">Sinaduran adierazitako rola: %1$s</string>
+    <string name="invoice_review_authority">Egiaztatu ziurtagiriak nor ordezkatzen duen. Jaulkitzailearen izenean sinatzen baduzu, zure IFZ desberdina izan daiteke. Aplikazioak ez du zure baimena egiaztatzen.</string>
+    <string name="invoice_review_return">Baieztatzean, faktura osoa eta zure ziurtagiria adierazitako helbidera bidaltzeko baimena emango duzu.</string>
+</resources>

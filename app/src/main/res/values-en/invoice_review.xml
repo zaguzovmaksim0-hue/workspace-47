@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="invoice_review_heading">Facturae %1$s · Review the invoice</string>
+    <string name="invoice_review_line">No. %1$s · %2$s</string>
+    <string name="invoice_review_series">Series: %1$s</string>
+    <string name="invoice_review_seller">Issuer: %1$s\nTax ID (NIF): %2$s</string>
+    <string name="invoice_review_buyer">Recipient: %1$s\nTax ID (NIF): %2$s</string>
+    <string name="invoice_review_centre">%1$s · Centre (DIR3 if applicable) · Role %2$s: %3$s</string>
+    <string name="invoice_review_no_centre">The invoice lists no administrative centres for the recipient.</string>
+    <string name="invoice_review_base">Tax base: %1$s %2$s</string>
+    <string name="invoice_review_vat">VAT (IVA): %1$s %2$s</string>
+    <string name="invoice_review_retained">Income tax withheld (IRPF): %1$s %2$s</string>
+    <string name="invoice_review_total">Total: %1$s %2$s</string>
+    <string name="invoice_review_role">Role claimed in this signature: %1$s</string>
+    <string name="invoice_review_authority">Check who the certificate represents. If you act for the issuer, your tax ID may differ. The app cannot verify your authority.</string>
+    <string name="invoice_review_return">By confirming, you authorise sending the entire invoice and your certificate to the destination shown.</string>
+</resources>
