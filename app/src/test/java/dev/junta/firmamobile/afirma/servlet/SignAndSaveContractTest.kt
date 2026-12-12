@@ -35,6 +35,24 @@ class SignAndSaveContractTest {
         }
     }
 
+    @Test fun pinnedAutoscriptFourUpgradeIsNotTheSameAsLegacyProtocolFour() {
+        listOf("3" to false, "4" to true).forEach { (script, coded) ->
+            val raw = SyntheticFileRequest.uri(fields = mapOf("ver" to "4", "jvc" to script))
+            val result = requireNotNull(parse(raw) as? AfirmaServletParseResult.Accepted)
+            result.invocation.use { request ->
+                val output = checkNotNull(request.output)
+                val expected = if (coded) "err-11:=AF500001 - Operacion cancelada por el usuario" else "CANCEL"
+                assertEquals(expected, output.problem(AfirmaSaveOutcome.CANCELLED))
+                assertEquals(
+                    if (coded) "err-00:=AF200301 - No se ha podido guardar el fichero en disco"
+                    else "SAF_05: No se ha podido guardar los datos",
+                    output.problem(AfirmaSaveOutcome.FAILED),
+                )
+                assertTrue(runCatching { output.problem(AfirmaSaveOutcome.SAVED) }.isFailure)
+            }
+        }
+    }
+
     @Test fun autoFilenameIsDerivedFromTheAdmittedFormatAndNeverFromTheOriginOrSession() {
         listOf(
             Triple("AUTO", SyntheticFacturae.invoice(), "Firma.xsig"),
@@ -59,6 +77,7 @@ class SignAndSaveContractTest {
             "properties" to SyntheticFileRequest.b64("headless=true"),
             "properties" to SyntheticFileRequest.b64("precalculatedHashAlgorithm=SHA-256"),
             "ver" to "4.1", "aw" to "true", "algorithm" to "SHA1withRSA",
+            "jvc" to "2.5", "jvc" to "-1", "jvc" to "5", "v" to "2",
         )
         changes.forEach { (key, value) -> rejected(SyntheticFileRequest.uri(fields = mapOf(key to value))) }
         listOf(

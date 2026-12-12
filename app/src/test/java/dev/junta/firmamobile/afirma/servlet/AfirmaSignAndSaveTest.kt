@@ -80,7 +80,7 @@ class AfirmaSignAndSaveTest {
                 assertEquals(if (cancel) AfirmaConsentProblem.CANCELLED else AfirmaConsentProblem.FAILED,
                     terminal.problem)
                 assertEquals(AfirmaDeliveryResult.ACKNOWLEDGED, f.flow.delivery)
-                val expected = if (cancel) "CANCEL" else "SAF_05: No se ha podido guardar el fichero en disco"
+                val expected = if (cancel) "CANCEL" else "SAF_05: No se ha podido guardar los datos"
                 assertEquals(expected, f.wire)
                 assertEquals(1, f.sent)
             }

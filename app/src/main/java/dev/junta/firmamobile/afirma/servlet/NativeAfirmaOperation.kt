@@ -152,7 +152,7 @@ internal class NativeAfirmaOperation(
                     snapshot.payload.fill(0)
                     val outcome = withContext(owner) { fileTransfer.saveAndReview(signature, checkpoint) }
                         ?: return@use null
-                    if (outcome != AfirmaSaveOutcome.SAVED) return@use AfirmaSaveProtocol.LEGACY.wire(outcome)
+                    if (outcome != AfirmaSaveOutcome.SAVED) return@use fileTransfer.output.problem(outcome)
                 }
                 currentCoroutineContext().ensureActive()
                 // AutoScript needs independent certificate/signature fields. Never use bare OK here.
@@ -206,7 +206,8 @@ internal class NativeAfirmaOperation(
             authorizeUpload()
             currentCoroutineContext().ensureActive()
             synchronized(lock) { check(!closed) { "Operation was cancelled during authorization" } }
-            return transport.store(endpoint, sessionId, "CANCEL")
+            val cancellation = fileTransfer?.output?.problem(AfirmaSaveOutcome.CANCELLED) ?: "CANCEL"
+            return transport.store(endpoint, sessionId, cancellation)
         } finally { close() }
     }
 
