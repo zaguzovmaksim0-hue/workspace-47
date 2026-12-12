@@ -598,6 +598,8 @@ fun BrowserScreen(
 
     val activitySaveHost = LocalAfirmaSavePickerHost.current
     val nativeSaveHost = activitySaveHost ?: rememberLocalAfirmaSavePickerHost()
+    val allowDocumentRequests = popupFrame == null &&
+        dev.junta.firmamobile.afirma.external.LocalAfirmaFileDeparture.current != null
     val nativeSave = remember(context, lifecycleOwner, nativeSaveHost) {
         NativeAfirmaSaveFlow(
             nativeAfirmaScope, ContentResolverSaveDestination(context.contentResolver), nativeSaveHost.ledger,
@@ -887,7 +889,8 @@ fun BrowserScreen(
             when {
                 nativeAdmission.isDuplicate(token, uri) -> NativeAfirmaOutcome.Duplicate
                 !nativeSourceCurrent(owner, epoch, page) -> NativeAfirmaOutcome.Rejected
-                else -> admitParsedNative(token, uri, page, AfirmaServletInvocationParser.parse(uri, page))
+                else -> admitParsedNative(token, uri, page,
+                    AfirmaServletInvocationParser.parse(uri, page, documentRequests = allowDocumentRequests))
             }
         }
     }
@@ -3037,7 +3040,7 @@ fun BrowserScreen(
             )
         }
         nativeAfirmaPrompt?.let { prompt ->
-            NativeAfirmaConsentDialog(
+            dev.junta.firmamobile.afirma.external.FileAwareConsentDialog(
                 prompt = prompt,
                 onConfirm = { nativeAfirma.confirm(prompt.token) },
                 onUnlock = onChangeCertificate,

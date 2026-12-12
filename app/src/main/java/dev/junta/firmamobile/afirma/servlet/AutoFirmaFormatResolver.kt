@@ -1,6 +1,7 @@
 package dev.junta.firmamobile.afirma.servlet
 
 import dev.junta.firmamobile.signing.PdfPreviewSource
+import dev.junta.firmamobile.signing.facturae.FacturaeInvoice
 import java.io.StringReader
 import javax.xml.parsers.SAXParserFactory
 import org.xml.sax.Attributes
@@ -10,15 +11,30 @@ import org.xml.sax.ext.DefaultHandler2
 
 /** Classification only: never changes payload bytes or grants signing authority. */
 internal object AutoFirmaFormatResolver {
-    enum class Format(val label: String) { PADES("PAdES"), XADES("XAdES"), CADES("CAdES") }
+    enum class Format(val label: String) { PADES("PAdES"), XADES("XAdES"), CADES("CAdES"), FACTURAE("FacturaE") }
     enum class Failure { EMPTY, FACTURAE, UNSAFE_XML }
     class Rejected(val failure: Failure) : IllegalArgumentException(failure.name)
 
     fun resolve(bytes: ByteArray, rejectMalformedXml: Boolean = false): Format {
         if (bytes.isEmpty()) throw Rejected(Failure.EMPTY)
-        // Inspect XML first so a PDF marker inside a Facturae cannot bypass rejection.
-        if (isXml(bytes, rejectMalformedXml)) return Format.XADES
-        return if (PdfPreviewSource.hasPdfHeaderInPrefix(bytes)) Format.PADES else Format.CADES
+        // Never turn an unrecognised invoice into a generic XML, PDF or binary signature.
+        return try {
+            when {
+                isXml(bytes, rejectMalformedXml) -> Format.XADES
+                PdfPreviewSource.hasPdfHeaderInPrefix(bytes) -> Format.PADES
+                else -> Format.CADES
+            }
+        } catch (failure: Rejected) {
+            if (failure.failure != Failure.FACTURAE) throw failure
+            resolveInvoice(bytes, failure)
+        }
+    }
+
+    private fun resolveInvoice(bytes: ByteArray, failure: Rejected): Format = try {
+        FacturaeInvoice.inspect(bytes)
+        Format.FACTURAE
+    } catch (_: IllegalArgumentException) {
+        throw failure
     }
 
     private fun isXml(bytes: ByteArray, rejectMalformedXml: Boolean): Boolean {

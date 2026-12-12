@@ -11,8 +11,16 @@ internal data class NativeXadesOptions(
     val mimeType: String,
     val contentDescription: String?,
     val policy: NativeCadesPolicy? = null,
+    val facturaeRole: FacturaeRole? = null,
 ) {
+    // Facturae uses only the enveloped transform for URI="". XMLDSig then applies implicit C14N 1.0.
+    val documentCanonicalization: String
+        get() = if (facturaeRole != null) NativeSigningXml.INCLUSIVE_C14N else NativeSigningXml.C14N
+    val documentTransforms: List<String>
+        get() = if (facturaeRole == null) listOf(ENVELOPED, NativeSigningXml.C14N) else listOf(ENVELOPED)
+
     companion object {
+        private const val ENVELOPED = NativeSigningXml.DS + "enveloped-signature"
         private val formats = mapOf(
             "xades detached" to NativeXadesPackaging.DETACHED,
             "xades enveloping" to NativeXadesPackaging.ENVELOPING,
