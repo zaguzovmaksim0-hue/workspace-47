@@ -163,6 +163,10 @@ private fun CatalogPortalTexts(portal: PortalCatalogItem, ink: Color, modifier: 
                     else stringResource(R.string.catalog_destination_host, host),
                 color = JuntaMutedInk,
                 style = firmaMono(12.sp),
+                // At fractional type scales, an intrinsic-width box can clip the final glyph.
+                // Reserve the available text column for the full, unmodified host.
+                modifier = Modifier.fillMaxWidth(),
+                lineHeight = 16.sp,
             )
         }
         CatalogCapabilityBadges(portal)

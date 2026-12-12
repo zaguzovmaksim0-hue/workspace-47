@@ -112,6 +112,7 @@ class Wave21CatalogNativePresentationTest {
             organization = "Centro de Investigaciones Energéticas, Medioambientales y Tecnológicas (CIEMAT)",
             territory = "España",
         )
+        val displayed = mutableStateOf(portal)
         var opened = 0
         var toggled = 0
         rule.setContent {
@@ -119,7 +120,7 @@ class Wave21CatalogNativePresentationTest {
                 JuntaFirmaTheme {
                     // The catalog list has 20dp inset on both sides of the viewport.
                     Column(Modifier.width(340.dp).verticalScroll(rememberScrollState())) {
-                        CatalogPortalCard(portal, false, { opened++ }, { toggled++ })
+                        CatalogPortalCard(displayed.value, false, { opened++ }, { toggled++ })
                     }
                 }
             }
@@ -131,6 +132,14 @@ class Wave21CatalogNativePresentationTest {
         rule.runOnIdle { assertEquals(1, toggled); assertEquals(0, opened) }
         rule.onNodeWithTag("catalog-open-${portal.portalId.value}").performScrollTo().performClick()
         rule.runOnIdle { assertEquals(1, toggled); assertEquals(1, opened) }
+
+        val longHost = "sede.administracion.publica.tramites.territoriales.example.invalid"
+        val direct = URI("https://$longHost")
+        rule.runOnIdle { displayed.value = portal.copy(entryUrl = direct, destinationUrl = direct) }
+        assertFullText(longHost, 1)
+        rule.runOnIdle { displayed.value = portal.copy(destinationUrl = direct) }
+        val delegated = RuntimeEnvironment.getApplication().getString(R.string.catalog_destination_host, longHost)
+        assertFullText(delegated, 1)
     }
 
     @Test
@@ -232,7 +241,10 @@ class Wave21CatalogNativePresentationTest {
         val action = node.fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action!!
         rule.runOnIdle { assertTrue(action(layouts)) }
         val layout = layouts.single()
-        assertFalse(value, layout.hasVisualOverflow)
+        assertFalse(
+            "$value: box=${layout.size}, paragraph=${layout.multiParagraph.width}×${layout.multiParagraph.height}",
+            layout.hasVisualOverflow,
+        )
         assertTrue(layout.lineCount > minimumLines)
         assertEquals(value.length, layout.getLineEnd(layout.lineCount - 1))
     }
