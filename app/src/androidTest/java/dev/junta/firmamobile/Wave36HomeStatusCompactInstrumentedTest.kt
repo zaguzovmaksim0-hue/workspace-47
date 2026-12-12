@@ -69,16 +69,20 @@ class Wave36HomeStatusCompactInstrumentedTest {
         try {
             shell("wm density 160")
             val cases = fixtures()
-            val viewports = listOf(320 to 1f, 320 to 2f, 390 to 1f, 390 to 2f)
-            for ((width, scale) in viewports) {
-                setViewport(width, if (width == 320) 720 else 844, scale)
-                val selected = if (width == 320 && scale == 2f) cases else cases.take(3)
-                for (language in LANGUAGES) {
-                    setLocale(LocaleList.forLanguageTags(language))
-                    selected.forEach { exercise(it, language, width, scale) }
+            val fonts = InstrumentedFontMatrix { shell("settings put system font_scale $it") }
+            for ((width, height) in listOf(320 to 720, 390 to 844)) {
+                shell("wm size ${width}x$height")
+                fonts.visitBoth { scale ->
+                    assertViewport(width, height, scale)
+                    val selected = if (width == 320 && scale == 2f) cases else cases.take(3)
+                    for (language in LANGUAGES) {
+                        setLocale(LocaleList.forLanguageTags(language))
+                        selected.forEach { exercise(it, language, width, scale) }
+                    }
                 }
             }
-            setViewport(390, 844, 1f)
+            // The second width ends at normal size. Verify it again for the one-screen check.
+            assertViewport(390, 844, 1f)
             setLocale(LocaleList.forLanguageTags("es"))
             assertSavedCertificateFitsOneScreen(cases[2].state as CertificateUiState.Unlocked)
         } catch (failure: Throwable) {
@@ -117,13 +121,11 @@ class Wave36HomeStatusCompactInstrumentedTest {
         }
     }
 
-    private fun setViewport(width: Int, height: Int, scale: Float) {
-        shell("wm size ${width}x$height")
+    private fun assertViewport(width: Int, height: Int, scale: Float) {
         val sizePattern = Regex("[0-9]+x[0-9]+")
         val effectiveSize = overrideValue("wm size", "Override size", sizePattern)
             ?: overrideValue("wm size", "Physical size", sizePattern)
         assertEquals("${width}x$height", effectiveSize)
-        shell("settings put system font_scale $scale")
         assertEquals(scale, shell("settings get system font_scale").trim().toFloat(), 0f)
         rule.waitUntil(timeoutMillis = TIMEOUT) {
             val config = context.resources.configuration

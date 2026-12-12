@@ -70,7 +70,7 @@ class Wave34OfflineVerificationCompactInstrumentedTest {
     fun compactActionsRemainReachableAcrossLocalesAndStates() {
         val originalLocales = localeManager.applicationLocales
         val originalFont = shell("settings get system font_scale").trim()
-        val originalScale = context.resources.configuration.fontScale
+        val viewport = InstrumentedViewportSnapshot(context)
         val originalSize = overrideValue("wm size", "Override size", Regex("[0-9]+x[0-9]+"))
         val originalDensity = overrideValue("wm density", "Override density", Regex("[0-9]+"))
         check(originalFont == "null" || originalFont.toFloatOrNull()?.isFinite() == true)
@@ -80,10 +80,10 @@ class Wave34OfflineVerificationCompactInstrumentedTest {
             shell("wm size 320x720")
             assertEquals("160", overrideValue("wm density", "Override density", Regex("[0-9]+")))
             assertEquals("320x720", overrideValue("wm size", "Override size", Regex("[0-9]+x[0-9]+")))
+            val fonts = InstrumentedFontMatrix { shell("settings put system font_scale $it") }
             for (language in listOf("es", "en", "ca", "eu", "gl")) {
                 setLocales(LocaleList.forLanguageTags(language))
-                for (scale in listOf(1f, 2f)) {
-                    shell("settings put system font_scale $scale")
+                fonts.visitBoth { scale ->
                     assertEquals(scale, shell("settings get system font_scale").trim().toFloat(), 0f)
                     rule.waitUntil(timeoutMillis = TIMEOUT) {
                         context.resources.configuration.fontScale == scale
@@ -110,11 +110,7 @@ class Wave34OfflineVerificationCompactInstrumentedTest {
                 { assertEquals(originalFont, shell("settings get system font_scale").trim()) },
                 { assertEquals(originalSize, overrideValue("wm size", "Override size", Regex("[0-9]+x[0-9]+"))) },
                 { assertEquals(originalDensity, overrideValue("wm density", "Override density", Regex("[0-9]+"))) },
-                {
-                    rule.waitUntil(timeoutMillis = TIMEOUT) {
-                        context.resources.configuration.fontScale == originalScale
-                    }
-                },
+                { rule.waitUntil(timeoutMillis = TIMEOUT) { viewport.isRestored() } },
             )
         }
     }

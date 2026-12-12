@@ -56,7 +56,7 @@ class Wave34ExternalHandoffShortViewportInstrumentedTest {
     private fun exerciseMatrix(size: String, orientation: Int) {
         val originalLocales = locales.applicationLocales
         val originalScale = shell("settings get system font_scale").trim()
-        val originalConfigurationScale = context.resources.configuration.fontScale
+        val viewport = InstrumentedViewportSnapshot(context)
         val originalSize = overrideValue("wm size", "Override size", Regex("[0-9]+x[0-9]+"))
         val originalDensity = overrideValue("wm density", "Override density", Regex("[0-9]+"))
         check(originalScale == "null" || originalScale.toFloatOrNull()?.isFinite() == true)
@@ -87,9 +87,6 @@ class Wave34ExternalHandoffShortViewportInstrumentedTest {
                     shell(if (originalScale == "null") "settings delete system font_scale"
                         else "settings put system font_scale $originalScale")
                     assertEquals(originalScale, shell("settings get system font_scale").trim())
-                    rule.waitUntil(timeoutMillis = TIMEOUT) {
-                        context.resources.configuration.fontScale == originalConfigurationScale
-                    }
                 } finally {
                     try {
                         shell("wm size ${originalSize ?: "reset"}")
@@ -100,6 +97,7 @@ class Wave34ExternalHandoffShortViewportInstrumentedTest {
                     }
                 }
             }
+            rule.waitUntil(timeoutMillis = TIMEOUT) { viewport.isRestored() }
         }
     }
 
