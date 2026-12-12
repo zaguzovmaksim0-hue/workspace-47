@@ -4,7 +4,9 @@ import android.app.Activity
 import android.content.ContentResolver
 import android.content.Context
 import android.content.Intent
+import android.database.Cursor
 import android.net.Uri
+import android.os.ParcelFileDescriptor
 import android.os.Process
 import android.provider.DocumentsContract
 import android.provider.OpenableColumns
@@ -13,6 +15,7 @@ import dev.junta.firmamobile.afirma.servlet.AfirmaDocumentOutput
 import dev.junta.firmamobile.afirma.servlet.FileChoice
 import dev.junta.firmamobile.afirma.servlet.SignedFileDestination
 import dev.junta.firmamobile.browser.download.DownloadFileName
+import dev.junta.firmamobile.ui.history.openEmptyJournalTarget
 import java.io.InputStream
 import java.io.OutputStream
 
@@ -71,15 +74,19 @@ private class SafSignatureFile(
     override fun openOutput(): OutputStream {
         app.requireExternalDocument(uri)
         val columns = arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE)
-        checkNotNull(app.contentResolver.query(uri, columns, null, null, null)).use { cursor ->
+        val size = checkNotNull(app.contentResolver.query(uri, columns, null, null, null)).use { cursor ->
             require(cursor.count == 1 && cursor.moveToFirst())
             val name = checkNotNull(cursor.getString(cursor.getColumnIndexOrThrow(OpenableColumns.DISPLAY_NAME)))
             require(name == DownloadFileName.safe(name) && name.endsWith(".$extension", ignoreCase = true))
             require(name.split('.').drop(1).none(DownloadFileName::dangerousSuffix))
             val index = cursor.getColumnIndexOrThrow(OpenableColumns.SIZE)
-            require(!cursor.isNull(index) && cursor.getLong(index) == 0L)
+            require(cursor.getType(index) == Cursor.FIELD_TYPE_INTEGER)
+            cursor.getLong(index)
         }
-        return checkNotNull(app.contentResolver.openOutputStream(uri, "wt"))
+        // Metadata can already be stale. Never truncate, and check the actual handle before writing.
+        return checkNotNull(openEmptyJournalTarget(
+            size, { app.contentResolver.openFileDescriptor(uri, "wa") }, { it.statSize },
+        ) { ParcelFileDescriptor.AutoCloseOutputStream(it) })
     }
 
     override fun openReadback(): InputStream = checkNotNull(app.contentResolver.openInputStream(uri))

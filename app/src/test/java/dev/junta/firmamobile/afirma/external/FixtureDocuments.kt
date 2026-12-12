@@ -18,6 +18,7 @@ import android.provider.OpenableColumns
 import dev.junta.firmamobile.signing.facturae.SyntheticFacturae
 import java.io.Closeable
 import java.io.File
+import java.io.FileNotFoundException
 import java.nio.file.Files
 import java.util.concurrent.atomic.AtomicInteger
 import org.robolectric.Shadows.shadowOf
@@ -28,6 +29,9 @@ internal class FixtureDocuments(context: Context) : ContentProvider(), Closeable
     private val folder = Files.createTempDirectory("afirma-flow-").toFile()
     private val input = File(folder, "input-provider.xml").apply { writeText(SyntheticFacturae.invoice()) }
     val output = File(folder, "Firma.xsig").apply { check(createNewFile()) }
+    var outputSize: () -> Long? = { output.length() }
+    var rejectAppend = false
+    val outputModes = mutableListOf<String>()
     val reads = AtomicInteger()
     val writes = AtomicInteger()
     val checks = AtomicInteger()
@@ -72,20 +76,23 @@ internal class FixtureDocuments(context: Context) : ContentProvider(), Closeable
         val columns = checkNotNull(projection)
         if (uri == inputUri) check(columns.toList() == listOf(OpenableColumns.SIZE))
         return MatrixCursor(columns).apply {
-            addRow(columns.map { if (it == OpenableColumns.SIZE) file.length() else file.name })
+            val size = if (uri == outputUri) outputSize() else file.length()
+            addRow(columns.map { if (it == OpenableColumns.SIZE) size else file.name })
         }
     }
 
     override fun openAssetFile(uri: Uri, mode: String): AssetFileDescriptor {
         val file = if (uri == inputUri) input else output
+        if (uri == outputUri) outputModes += mode
+        if (uri == outputUri && mode == "wa" && rejectAppend) throw FileNotFoundException("No append support")
         when {
             uri == inputUri && mode == "r" -> reads.incrementAndGet()
-            uri == outputUri && mode == "wt" -> writes.incrementAndGet()
+            uri == outputUri && mode == "wa" -> writes.incrementAndGet()
             uri == outputUri && mode == "r" -> checks.incrementAndGet()
             else -> error("Unexpected synthetic access")
         }
         val flags = if (mode == "r") ParcelFileDescriptor.MODE_READ_ONLY else
-            ParcelFileDescriptor.MODE_READ_WRITE or ParcelFileDescriptor.MODE_TRUNCATE
+            ParcelFileDescriptor.MODE_WRITE_ONLY or ParcelFileDescriptor.MODE_APPEND
         val fd = ParcelFileDescriptor.open(file, flags)
         val length = if (mode == "r") file.length() else AssetFileDescriptor.UNKNOWN_LENGTH
         return AssetFileDescriptor(fd, 0, length)
