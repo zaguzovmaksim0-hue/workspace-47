@@ -1,5 +1,6 @@
 package dev.junta.firmamobile.pdfdiff
 
+import com.tom_roush.pdfbox.cos.COSDictionary
 import com.tom_roush.pdfbox.cos.COSName
 import com.tom_roush.pdfbox.io.MemoryUsageSetting
 import com.tom_roush.pdfbox.io.RandomAccessBuffer
@@ -36,7 +37,7 @@ internal fun supported(allowed: Boolean) {
 /**
  * Local reading aid for static pages, not a forensic equality test, OCR or signature verification.
  * Compares extracted words and sampled display pixels only. Tiny marks, optional layers, metadata,
- * non-rendering annotations and attachment changes may not be detected. Inspect originals to confirm.
+ * fields without a static appearance, signatures and attachments may differ. Inspect originals to confirm.
  * Requires the application's PDFBox resource initialization. Neither original is mutated.
  */
 internal object PdfDiff {
@@ -96,14 +97,26 @@ internal object PdfDiff {
 
     private fun PDDocument.samplePages(poll: () -> Unit): List<PageSample> {
         withinLimit(document.xrefTable.size <= MAX_OBJECTS && numberOfPages <= MAX_PAGES)
-        supported(!isEncrypted && numberOfPages > 0 && !documentCatalog.cosObject.containsKey(COSName.ACRO_FORM))
+        supported(!isEncrypted && numberOfPages > 0)
+        checkStaticForm()
         supported(pages.asSequence().take(MAX_PAGES + 1).count() == numberOfPages)
         val budget = ReadingBudget(poll)
         val text = PageWords(numberOfPages, budget).extract(this)
         val renderer = PageSampler(this, budget)
         return List(numberOfPages) { i ->
             poll()
+            val annotations = getPage(i).cosObject.getCOSArray(COSName.ANNOTS)
+            withinLimit((annotations?.size() ?: 0) <= MAX_OBJECTS)
             renderer.capture(i, text[i])
         }
+    }
+
+    // PAdES stores signatures in AcroForm fields. Render the saved page appearances only:
+    // do not open the interactive form, run field actions, read XFA or infer signature validity.
+    private fun PDDocument.checkStaticForm() {
+        val form = documentCatalog.cosObject.getDictionaryObject(COSName.ACRO_FORM) ?: return
+        val fields = (form as? COSDictionary)?.takeUnless { it.containsKey(COSName.XFA) }
+            ?.getCOSArray(COSName.FIELDS) ?: throw ComparisonFailure(PdfDiffResult.Unavailable.UNSUPPORTED)
+        withinLimit(fields.size() <= MAX_OBJECTS)
     }
 }
