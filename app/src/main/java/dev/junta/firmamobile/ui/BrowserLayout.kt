@@ -137,6 +137,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import dev.junta.firmamobile.ui.browseraddons.LocalPageReadiness
 import dev.junta.firmamobile.ui.browseraddons.PagePrintButton
 import dev.junta.firmamobile.ui.browseraddons.rememberPageActions
+import dev.junta.firmamobile.ui.browseraddons.PortalCover
 import dev.junta.firmamobile.ui.browseraddons.PortalUnlockReminder
 import dev.junta.firmamobile.ui.browseraddons.directoryLabel
 import java.util.UUID
@@ -290,16 +291,13 @@ internal fun BrowserLayout(
             }
         },
     ) { padding ->
+        val viewport = Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)
+            .windowInsetsPadding(browserInsets.only(WindowInsetsSides.Horizontal))
         CompositionLocalProvider(LocalPageReadiness provides actions.readiness) {
-            content(
-                Modifier
-                    .fillMaxSize()
-                    .padding(padding)
-                    .consumeWindowInsets(padding)
-                    .windowInsetsPadding(
-                        browserInsets.only(WindowInsetsSides.Horizontal),
-                    ),
-            )
+            Box(viewport) {
+                content(Modifier.fillMaxSize())
+                PortalCover(actions.readiness, cookieNavigationEpoch())
+            }
         }
     }
 

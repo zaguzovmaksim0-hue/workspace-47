@@ -53,7 +53,15 @@ internal fun AddressDirectoryHint(destination: URI) {
     }
 }
 
-internal fun diagnosticLabel(error: BrowserErrorCode, code: Int): Int? {
+/** The owner exposes a proven main-frame timeout, but not every platform-specific error number.
+ * Never guess a certificate defect, address, or HTTP status from a broad failure category.
+ */
+internal fun diagnosticLabel(error: BrowserErrorCode, code: Int?): Int? {
+    if (code == null) return when (error) {
+        BrowserErrorCode.SSL_ERROR -> R.string.v15_portal_error_secure
+        BrowserErrorCode.NETWORK_ERROR -> R.string.v15_portal_error_network
+        else -> null
+    }
     val issue = when (error) {
         BrowserErrorCode.SSL_ERROR -> decodeSiteTlsFailure(code)
         BrowserErrorCode.NETWORK_ERROR -> decodeWebViewFailure(code, isForMainFrame = true)

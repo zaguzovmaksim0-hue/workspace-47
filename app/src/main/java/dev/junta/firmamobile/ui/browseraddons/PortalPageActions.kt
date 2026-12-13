@@ -47,6 +47,7 @@ internal val LocalPageReadiness = staticCompositionLocalOf<PageReadiness?> { nul
 
 internal class PageReadiness {
     var ready by mutableStateOf(false)
+    var loading by mutableStateOf(false)
 }
 
 internal fun BrowserPageStatusState.readyForOutput() =
@@ -122,14 +123,18 @@ internal fun rememberPageActions(
         PageReviewDialog(pending, dismiss = { review = null }) {
             val current = review === pending && pending.page.matches(live())
             review = null
-            when {
-                !current -> context.outputFailed(pending.print)
-                pending.print -> context.printPage(pending.page)
-                else -> change()
-            }
+            context.finishReview(pending, current, change)
         }
     }
     return PageActions(status, { request(false) }, { request(true) }.takeIf { status.ready })
+}
+
+private fun Context.finishReview(pending: PageReview, current: Boolean, change: () -> Unit) {
+    when {
+        !current -> outputFailed(pending.print)
+        pending.print -> printPage(pending.page)
+        else -> change()
+    }
 }
 
 @Composable

@@ -4,6 +4,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import dev.junta.firmamobile.ui.browseraddons.LocalPageReadiness
 import dev.junta.firmamobile.ui.browseraddons.readyForOutput
+import dev.junta.firmamobile.ui.browseraddons.coverPermitted
+import dev.junta.firmamobile.ui.browseraddons.liveDiagnostic
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import dev.junta.firmamobile.R
@@ -20,7 +22,10 @@ internal fun BrowserPageStatus(
     diagnosticUrl: String? = null,
 ) {
     val output = LocalPageReadiness.current
-    SideEffect { output?.ready = state.readyForOutput() }
+    SideEffect {
+        output?.ready = state.readyForOutput()
+        output?.loading = state.coverPermitted()
+    }
     val showSlow = state.shouldShowSlow()
     BrowserPageNotice(state, onRecoverClientCertPreferences, onRetryBrowserError, onRetrySlowLoad)
     BrowserPageConnectivityAction(state, showSlow, diagnosticUrl)
@@ -76,11 +81,14 @@ private fun BrowserPageNotice(
     val recoveryMessage = state.recovery?.let {
         stringResource(it.issue.titleRes) + "\n" + stringResource(it.adviceRes)
     }
+    val advice = if (LocalPageReadiness.current != null) state.liveDiagnostic() else null
+    val guidance = advice?.let { stringResource(it) }
+    val suffix = guidance?.let { "\n$it" }.orEmpty()
     val presentation = browserPageNoticePresentation(
         state, notice, recoveryMessage, stringResource(R.string.browser_slow_load),
     )
     if (presentation != null) BrowserNoticeBanner(
-        message = presentation.message,
+        message = presentation.message + suffix,
         informational = presentation.informational,
         liveRegionMode = presentation.liveRegionMode,
         onRetry = when (presentation.action) {
