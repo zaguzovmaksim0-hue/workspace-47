@@ -52,7 +52,7 @@ private enum class Rate(val percent: Int, val baseBox: String, val rateBox: Stri
     val decimal: BigDecimal = BigDecimal.valueOf(percent.toLong()).movePointLeft(2)
 }
 
-private class Totals {
+private class Totals(private val quotaTolerance: BigDecimal) {
     var base: BigDecimal = ZERO_EUR
         private set
     var tax: BigDecimal = ZERO_EUR
@@ -62,7 +62,8 @@ private class Totals {
         val amount = entry.base.money()
         val recorded = entry.quota.money()
         accept(amount.signum() > 0, Problem.INVALID_AMOUNT)
-        accept(amount.fraction(rate.decimal) == recorded, Problem.INVOICE_QUOTA_MISMATCH)
+        val difference = (amount.fraction(rate.decimal) - recorded).abs()
+        accept(difference <= quotaTolerance, Problem.INVOICE_QUOTA_MISMATCH)
         base += amount
         tax += recorded
     }
@@ -76,12 +77,15 @@ private class Totals {
 internal object Modelo303 {
     private const val CREDIT_YEARS = 4L
 
+    // Local check per supplier subtotal: rounding each line can differ by a cent. Keep the billed quota.
+    private val supplierRounding = BigDecimal("0.01")
+
     fun estimate(input: VatRequest): Calculation = checked(input.period, input.jurisdiction) {
         accept(input.scope == VatScope.ORDINARY_DOMESTIC_NO_REFUND, Problem.UNSUPPORTED_SCOPE)
-        accept(input.sales.isNotEmpty() || input.purchases.isNotEmpty(), Problem.UNSUPPORTED_SCOPE)
+        // Sin actividad: empty books still require credit checks; [110] carries to [87] with [78] zero.
         val credit = verifiedBalance(input.period, input.compensation)
-        val sales = totals(input.sales)
-        val purchases = totals(input.purchases).values
+        val sales = totals(input.sales, ZERO_EUR)
+        val purchases = totals(input.purchases, supplierRounding).values
         val accrued = sales.values.sumOf { it.tax }
         val deductible = purchases.sumOf { it.tax }
         val boxes = mutableMapOf<String, BigDecimal>()
@@ -97,8 +101,8 @@ internal object Modelo303 {
         settle(input, credit, accrued - deductible, boxes)
     }
 
-    private fun totals(entries: List<VatEntry>): Map<Rate, Totals> {
-        val byRate = Rate.entries.associateWith { Totals() }
+    private fun totals(entries: List<VatEntry>, quotaTolerance: BigDecimal): Map<Rate, Totals> {
+        val byRate = Rate.entries.associateWith { Totals(quotaTolerance) }
         for (entry in entries) {
             val rate = Rate.entries.firstOrNull { it.percent == entry.percent }
                 ?: reject(Problem.UNSUPPORTED_RATE)

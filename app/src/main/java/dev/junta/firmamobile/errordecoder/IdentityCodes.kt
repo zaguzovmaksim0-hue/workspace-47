@@ -1,15 +1,23 @@
 package dev.junta.firmamobile.errordecoder
 
+internal val claveDecoder = PortalDecoder(::claveIssue)
+internal val samlDecoder = PortalDecoder(::samlIssue)
+internal val fnmtDecoder = PortalDecoder(::fnmtIssue)
+
 // AEAT > Ayuda > Cl@ve > Incidencias técnicas: error-identificacion-06,
 // calidad-servicio-mayor-que-censada, error-006-usuario-bloqueado. The last slug is NOT a wire code.
-internal fun claveIssue(text: String): Issue? = when (text) {
-    "06", "Error en identificación 06", "Incidencia con su documento de identificación" -> Issue.IDENTITY_DATA
-    "Introduzca soporte válido" -> Issue.SUPPORT_NUMBER
+private fun claveIssue(text: String): Issue? = when (text) {
+    "06" -> Issue.IDENTITY_DATA
     "66", "(66)" -> Issue.REGISTRATION_LEVEL
     "98" -> Issue.VALIDATION_UNAVAILABLE
-    "Se ha excedido el número máximo de intentos fallidos permitidos por día. Acceso bloqueado" -> Issue.DAILY_LOCK
-    "El PIN de acceso no es válido", "El PIN de acceso no es válido." -> Issue.INVALID_PIN
-    else -> null
+    // Sentence punctuation is optional, but a bare identification code must match exactly.
+    else -> when (text.removeSuffix(".")) {
+        "Error en identificación 06", "Incidencia con su documento de identificación" -> Issue.IDENTITY_DATA
+        "Introduzca soporte válido" -> Issue.SUPPORT_NUMBER
+        "Se ha excedido el número máximo de intentos fallidos permitidos por día. Acceso bloqueado" -> Issue.DAILY_LOCK
+        "El PIN de acceso no es válido" -> Issue.INVALID_PIN
+        else -> null
+    }
 }
 
 // OASIS SAML Core 2.0 §3.2.2.2. Input is the extracted StatusCode Value or its exact local identifier.
@@ -41,13 +49,13 @@ private val saml = mapOf(
     "UnsupportedBinding" to Issue.LOGIN_ROUTING,
 )
 
-internal fun samlIssue(text: String): Issue? = saml[text.removePrefix(SAML_STATUS_PREFIX)]
+private fun samlIssue(text: String): Issue? = saml[text.removePrefix(SAML_STATUS_PREFIX)]
 
 // www.sede.fnmt.gob.es/preguntas-frecuentes/errores-mas-comunes/errores-en-la-descarga
 // Article numbers are not diagnostic codes. Inactive for download does not imply revoked.
 private const val INACTIVE = "El certificado no está en estado activo"
 
-internal fun fnmtIssue(text: String): Issue? = when (text.removePrefix("Error: ").removeSuffix(".")) {
+private fun fnmtIssue(text: String): Issue? = when (text.removePrefix("Error: ").removeSuffix(".")) {
     "No se ha encontrado la clave privada" -> Issue.PRIVATE_KEY_NOT_FOUND
     "El código de solicitud y el NIF no están asociados" -> Issue.REQUEST_MISMATCH
     INACTIVE, "$INACTIVE. Por tanto, no es posible realizar la descarga del mismo" -> Issue.CERTIFICATE_INACTIVE

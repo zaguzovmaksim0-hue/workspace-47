@@ -5,14 +5,16 @@ import java.io.DataInputStream
 import java.security.MessageDigest
 import javax.crypto.Mac
 import javax.crypto.SecretKey
+import javax.crypto.spec.SecretKeySpec
 
 internal const val MANIFEST_ID = "manifest.dat"
 internal const val MANIFEST_LIMIT = 96 * 1024
 private const val SCHEMA = 1
 private const val HMAC = "HmacSHA256"
+private const val MIN_HMAC_KEY_BYTES = 32
 private const val HASH_BYTES = 32
 private const val MAX_FILES = 512
-private const val MAX_FILE_BYTES = 32 * 1024 * 1024
+internal const val MAX_FILE_BYTES = 32 * 1024 * 1024
 private const val MAX_TOTAL_BYTES = 128L * 1024 * 1024
 private const val MAX_ID_BYTES = 128
 
@@ -28,10 +30,9 @@ internal class BackupManifest(val schema: Int, val generation: Long, val entries
  */
 internal fun authenticatedManifest(bytes: ByteArray, key: SecretKey, floor: BackupFloor): BackupManifest = try {
     checkBackupField(bytes.size > HASH_BYTES)
-    checkBackupField(key.algorithm.equals(HMAC, ignoreCase = true), Rejected.KEY_UNAVAILABLE)
     val length = bytes.size - HASH_BYTES
     val mac = Mac.getInstance(HMAC)
-    mac.init(key)
+    mac.init(checkedHmacKey(key))
     mac.update("FirmaMobile:backupguard\u0000".toByteArray(Charsets.UTF_8))
     mac.update(bytes, 0, length)
     val tag = bytes.copyOfRange(length, bytes.size)
@@ -39,6 +40,15 @@ internal fun authenticatedManifest(bytes: ByteArray, key: SecretKey, floor: Back
     DataInputStream(bytes.inputStream(0, length)).use { it.readBody(floor) }
 } finally {
     bytes.fill(0)
+}
+
+private fun checkedHmacKey(key: SecretKey): SecretKeySpec {
+    checkBackupField(key.algorithm.equals(HMAC, ignoreCase = true), Rejected.KEY_UNAVAILABLE)
+    checkBackupField(key.format.equals("RAW", ignoreCase = true), Rejected.KEY_UNAVAILABLE)
+    val material = key.encoded ?: throw BackupRejection(Rejected.KEY_UNAVAILABLE)
+    checkBackupField(material.size >= MIN_HMAC_KEY_BYTES, Rejected.KEY_UNAVAILABLE)
+    // Initialize from the exact bytes checked, without a second read or mutating caller-owned material.
+    return SecretKeySpec(material, HMAC)
 }
 
 private fun DataInputStream.readBody(floor: BackupFloor): BackupManifest {

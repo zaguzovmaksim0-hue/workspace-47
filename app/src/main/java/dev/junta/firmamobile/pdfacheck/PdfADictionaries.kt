@@ -3,7 +3,9 @@ package dev.junta.firmamobile.pdfacheck
 import com.tom_roush.pdfbox.cos.COSArray
 import com.tom_roush.pdfbox.cos.COSBase
 import com.tom_roush.pdfbox.cos.COSDictionary
+import com.tom_roush.pdfbox.cos.COSName
 import com.tom_roush.pdfbox.cos.COSStream
+import com.tom_roush.pdfbox.pdmodel.graphics.blend.BlendMode
 import java.util.Collections
 import java.util.IdentityHashMap
 
@@ -44,14 +46,15 @@ private fun Preflight.inspectObject(item: COSDictionary) {
         issues += PdfAIssue.FILTERED_XMP
     }
     // ISO 19005-1 §6.4. ExtGState dictionaries can omit Type; consult the resource maps as well.
-    if (item.hasTransparency(type)) transparency = true
+    if (item.hasTransparency(type, this)) transparency = true
     if (type == "Page" && item.hasTransparentAnnotation()) transparency = true
 }
 
 // ISO 19005-1 §6.6 and 19005-2 §§6.4–6.5. S doubles as a structure role outside action dictionaries.
 private fun COSDictionary.hasForbiddenAction(type: String?, profile: PdfAProfile?): Boolean {
     val form = getNameAsString("Subtype") == "Widget" || containsKey("FT")
-    val noAdditional = type == "Catalog" || (type == "Page" && profile == PdfAProfile.A2B)
+    // Page triggers are prohibited in A-2. For A-1 this is a stricter app policy, not a §6.6.2 finding.
+    val noAdditional = type == "Catalog" || (type == "Page" && profile != null)
     return when {
         form -> containsKey("A") || containsKey("AA")
         noAdditional -> containsKey("AA")
@@ -70,22 +73,37 @@ private fun COSDictionary.prohibitedSubtype(profile: PdfAProfile?) = when (getNa
 private fun COSDictionary.hasTransparentAnnotation() =
     getDictionaryObject("Annots").entries().any { it is COSDictionary && it.getFloat("CA", 1f) != 1f }
 
-private fun COSDictionary.hasTransparency(type: String?): Boolean {
+private fun COSDictionary.hasTransparency(type: String?, result: Preflight): Boolean {
     val states = dict("ExtGState")
     val xObject = type == "XObject" || getNameAsString("Subtype") in setOf("Form", "Image")
     return when {
-        type == "ExtGState" -> hasAlpha()
+        type == "ExtGState" -> hasAlpha(result)
         type == "Annot" -> getFloat("CA", 1f) != 1f
         xObject && containsKey("SMask") -> true
         dict("Group")?.getNameAsString("S") == "Transparency" -> true
-        else -> states?.keySet()?.any { states.dict(it.name)?.hasAlpha() == true } == true
+        else -> states?.keySet()?.any { states.dict(it.name)?.hasAlpha(result) == true } == true
     }
 }
 
-private fun COSDictionary.hasAlpha() =
-    getFloat("ca", 1f) != 1f || getFloat("CA", 1f) != 1f ||
-        (containsKey("SMask") && getNameAsString("SMask") != "None") ||
-        (containsKey("BM") && getNameAsString("BM") !in setOf("Normal", "Compatible"))
+private const val MAX_BLEND_CHOICES = 128
+
+private fun COSDictionary.hasAlpha(result: Preflight): Boolean {
+    val mode = getDictionaryObject("BM")
+    if (mode is COSArray) checkBudget(mode.size() <= MAX_BLEND_CHOICES)
+    // ISO 32000-1 §11.6.3: use the first recognized entry in a fallback array (default Normal).
+    val blending = when {
+        mode == null -> false
+        mode is COSName -> mode != COSName.NORMAL && mode != COSName.COMPATIBLE
+        mode is COSArray && mode.size() > 0 && mode.entries().all { it is COSName } ->
+            BlendMode.getInstance(mode) != BlendMode.NORMAL
+        else -> {
+            result.gaps += PdfAGap.CONTENT
+            false
+        }
+    }
+    return blending || getFloat("ca", 1f) != 1f || getFloat("CA", 1f) != 1f ||
+        (containsKey("SMask") && getNameAsString("SMask") != "None")
+}
 
 private const val MAX_ICC = 4_000_000
 private const val ICC_HEADER_AND_COUNT = 132

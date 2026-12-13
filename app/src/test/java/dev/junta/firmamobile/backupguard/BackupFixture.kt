@@ -13,8 +13,9 @@ import javax.crypto.Mac
 import javax.crypto.SecretKey
 
 // Producer independent of the reader. All files, keys and signatures are ephemeral.
-internal class BackupFixture {
-    val key: SecretKey = KeyGenerator.getInstance("HmacSHA256").apply { init(256) }.generateKey()
+internal class BackupFixture(
+    val key: SecretKey = KeyGenerator.getInstance("HmacSHA256").apply { init(256) }.generateKey(),
+) {
 
     class Item(
         val id: String,

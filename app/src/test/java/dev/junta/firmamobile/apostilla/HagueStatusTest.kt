@@ -1,6 +1,7 @@
 package dev.junta.firmamobile.apostilla
 
 import java.time.LocalDate
+import java.util.Locale
 import java.util.Random
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -32,6 +33,31 @@ class HagueStatusTest {
     }
 
     @Test
+    fun futureProjectionNeverConfirmsANewTreatyOrInventsHistory() {
+        val mode = SnapshotMode.PROJECT_KNOWN_RULES
+        val scheduled = LocalDate.of(2027, 2, 28)
+        assertEquals(HagueStatus.NOT_YET_IN_FORCE, hagueStatusForSpain("TH", scheduled.minusDays(1), mode))
+        assertEquals(HagueStatus.OUTSIDE_SNAPSHOT, hagueStatusForSpain("TH", scheduled, mode))
+        assertEquals(HagueStatus.OUTSIDE_SNAPSHOT, hagueStatusForSpain("TH", scheduled.plusYears(1), mode))
+        assertEquals(HagueStatus.OUTSIDE_SNAPSHOT, hagueStatusForSpain("US", LocalDate.of(2025, 12, 31), mode))
+        for (first in 'A'..'Z') for (second in 'A'..'Z') {
+            val code = "$first$second"
+            if (code != "TH") {
+                val projected = hagueStatusForSpain(code, scheduled.plusMonths(1), mode)
+                assertEquals(code, hagueStatusForSpain(code, today), projected)
+            }
+        }
+    }
+
+    @Test
+    fun issuerCodesNormaliseAsciiOnlyEvenInTurkishLocales() {
+        assertEquals("IT", issuerCode("it"))
+        assertEquals("IN", issuerCode("in"))
+        assertEquals("", issuerCode("ıN"))
+        assertEquals("", issuerCode("İT"))
+    }
+
+    @Test
     fun territoryAndMalformedCodesNeverFallThroughToDiplomaticLegalisation() {
         listOf("", "X", "ESP", "UK", "GI", "HK", "MO", "ZZ", "ıN", "ſE", "RUS", "FR\n", "🇫🇷", "ES").forEach {
             assertEquals(it, HagueStatus.UNKNOWN_ISSUER, hagueStatusForSpain(it, today))
@@ -47,7 +73,7 @@ class HagueStatusTest {
             val pending = 1 + listOf("2026-07-09", "2026-09-11").count { day < LocalDate.parse(it) }
             val counts = pairs.groupingBy { code ->
                 val result = hagueStatusForSpain(code, day)
-                assertEquals(code, result, hagueStatusForSpain(code.lowercase(), day))
+                assertEquals(code, result, hagueStatusForSpain(code.lowercase(Locale.ROOT), day))
                 result
             }.eachCount()
             // 130 signatories less Spain itself and the non-operative relationship with Kosovo.

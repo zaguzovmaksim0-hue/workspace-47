@@ -55,9 +55,9 @@ private fun MutableSet<ExIssue>.checkAssignment(form: Ex15) {
 
 private fun MutableSet<ExIssue>.checkProof(form: Ex15) {
     if (form.certificates.size != 1) add(ExIssue.NIE_PROOF)
-    if (ResidenceProof.NON_RESIDENT in form.certificates && Situation.RESIDENCE in form.situations) {
-        add(ExIssue.PROOF_CONFLICT)
-    }
+    val residentMismatch = ResidenceProof.RESIDENT in form.certificates && Situation.STAY in form.situations
+    val nonResidentMismatch = ResidenceProof.NON_RESIDENT in form.certificates && Situation.RESIDENCE in form.situations
+    if (residentMismatch || nonResidentMismatch) add(ExIssue.PROOF_CONFLICT)
 }
 
 internal enum class CardIssue { FIRST, RENEWAL, DUPLICATE }

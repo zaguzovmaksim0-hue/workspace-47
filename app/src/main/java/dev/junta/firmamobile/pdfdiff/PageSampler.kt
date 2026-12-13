@@ -2,9 +2,11 @@ package dev.junta.firmamobile.pdfdiff
 
 import android.graphics.Bitmap
 import com.tom_roush.pdfbox.contentstream.operator.Operator
+import com.tom_roush.pdfbox.cos.COSArray
 import com.tom_roush.pdfbox.cos.COSBase
 import com.tom_roush.pdfbox.cos.COSDictionary
 import com.tom_roush.pdfbox.cos.COSName
+import com.tom_roush.pdfbox.cos.COSStream
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.tom_roush.pdfbox.pdmodel.PDPage
 import com.tom_roush.pdfbox.pdmodel.graphics.image.PDImage
@@ -23,6 +25,7 @@ private const val MAX_OPERATORS = 200_000
 private const val MAX_NESTING = 16
 private const val MAX_IMAGE_PIXELS = 16_000_000L
 private const val TOTAL_IMAGE_PIXELS = 64_000_000L
+private const val MAX_COLOR_KEY_VALUES = 64
 
 internal class ReadingBudget(private val poll: () -> Unit) {
     private var operators = 0
@@ -34,10 +37,33 @@ internal class ReadingBudget(private val poll: () -> Unit) {
     }
 
     fun image(image: PDImage) {
-        val dictionary = image.cosObject as? COSDictionary
-        supported(dictionary?.containsKey(COSName.SMASK) != true && dictionary?.containsKey(COSName.MASK) != true)
-        supported(image.width > 0 && image.height > 0)
-        val pixels = image.width.toLong() * image.height
+        charge(image.width, image.height)
+        val dictionary = image.cosObject as? COSDictionary ?: return
+        for (key in listOf(COSName.SMASK, COSName.MASK)) {
+            when (val mask = dictionary.getDictionaryObject(key)) {
+                null, COSName.NONE -> Unit
+                is COSStream -> chargeMask(image, mask)
+                is COSArray -> {
+                    supported(key == COSName.MASK)
+                    withinLimit(mask.size() <= MAX_COLOR_KEY_VALUES)
+                }
+                else -> throw ComparisonFailure(PdfDiffResult.Unavailable.UNSUPPORTED)
+            }
+        }
+    }
+
+    private fun chargeMask(image: PDImage, mask: COSStream) {
+        supported(!mask.containsKey(COSName.SMASK) && !mask.containsKey(COSName.MASK))
+        val width = mask.getInt(COSName.WIDTH)
+        val height = mask.getInt(COSName.HEIGHT)
+        supported(width > 0 && height > 0)
+        // PDFBox scales each axis to the larger dimension, even when subsampling the source.
+        charge(maxOf(image.width, width), maxOf(image.height, height))
+    }
+
+    private fun charge(width: Int, height: Int) {
+        supported(width > 0 && height > 0)
+        val pixels = width.toLong() * height
         remainingPixels -= pixels
         withinLimit(pixels <= MAX_IMAGE_PIXELS && remainingPixels >= 0)
     }

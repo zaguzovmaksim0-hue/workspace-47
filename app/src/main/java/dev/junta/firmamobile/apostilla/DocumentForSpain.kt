@@ -101,10 +101,16 @@ internal data class DocumentPlan(
 /**
  * Standard route IF authentication is requested and no further special agreement applies.
  * An exemption does not imply acceptance of a copy or legal recognition of its contents.
- * Projection = filing after review; recheck before presentation. Other years return UNKNOWN.
+ * Projection = filing after review; recheck before presentation. By default only the reviewed
+ * calendar year is covered. PROJECT_KNOWN_RULES carries the known authentication routes into
+ * later years, not new treaties or assumptions about a document's period of validity.
  */
-internal fun prepareForSpain(document: DocumentForSpain, filingOn: LocalDate): DocumentPlan {
-    val basis = authenticationForSpain(document, filingOn)
+internal fun prepareForSpain(
+    document: DocumentForSpain,
+    filingOn: LocalDate,
+    mode: SnapshotMode = SnapshotMode.REVIEWED_YEAR,
+): DocumentPlan {
+    val basis = authenticationForSpain(document, filingOn, mode)
     return DocumentPlan(
         authentication = basis,
         translation = translationForSpain(document, basis),

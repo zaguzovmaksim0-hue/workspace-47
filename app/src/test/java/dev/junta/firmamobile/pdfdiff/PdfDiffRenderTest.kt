@@ -1,17 +1,28 @@
 package dev.junta.firmamobile.pdfdiff
 
 import android.app.Application
+import android.graphics.Bitmap
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
+import com.tom_roush.pdfbox.cos.COSArray
 import com.tom_roush.pdfbox.cos.COSDictionary
+import com.tom_roush.pdfbox.cos.COSInteger
 import com.tom_roush.pdfbox.cos.COSName
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.tom_roush.pdfbox.pdmodel.PDPage
 import com.tom_roush.pdfbox.pdmodel.PDPageContentStream
 import com.tom_roush.pdfbox.pdmodel.common.PDRectangle
 import com.tom_roush.pdfbox.pdmodel.font.PDType1Font
+import com.tom_roush.pdfbox.pdmodel.graphics.color.PDDeviceGray
 import com.tom_roush.pdfbox.pdmodel.graphics.color.PDDeviceRGB
+import com.tom_roush.pdfbox.pdmodel.graphics.image.JPEGFactory
 import com.tom_roush.pdfbox.pdmodel.graphics.image.PDImageXObject
+import dev.junta.firmamobile.afirma.servlet.NativePadesEngine
+import dev.junta.firmamobile.signing.LocalSignatureResult
+import dev.junta.firmamobile.signing.SigningAlgorithm
+import dev.junta.firmamobile.signing.freshSyntheticIdentity
 import java.io.ByteArrayOutputStream
+import java.time.Clock
+import java.time.ZoneOffset
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.cancel
@@ -120,6 +131,96 @@ class PdfDiffRenderTest {
         assertEquals((1..24).toList(), accepted.pages.map { it.before?.number })
         val oversized = pdf { it.addPage(PDPage(PDRectangle(4097f, 2000f))) }
         assertEquals(PdfDiffResult.Unavailable.LIMIT_EXCEEDED, PdfDiff.compare(oversized, within))
+    }
+
+    @Test fun comparesSignedPagesWithoutChangingTheInputOrAssessingSignatures() = runBlocking {
+        val original = letters("Importe (100 EUR)")
+        val identity = freshSyntheticIdentity()
+        val clock = Clock.fixed(identity.certificate.notBefore.toInstant().plusSeconds(60), ZoneOffset.UTC)
+        val signed = NativePadesEngine(clock).sign(original, identity, SigningAlgorithm.SHA256_WITH_RSA)
+        val input = (signed as LocalSignatureResult.Success).signature.use { it.withBytes { bytes -> bytes.copyOf() } }
+        val copy = input.clone()
+        val compared = PdfDiff.compare(input, letters("Importe (120 EUR)")) as PdfDiffResult.Compared
+        val delta = compared.pages.single()
+        assertEquals(PageChange.CHANGED, delta.kind)
+        assertEquals(setOf(EditHint.POSSIBLE_AMOUNT), delta.text.single().hints)
+        assertArrayEquals(copy, input)
+    }
+
+    @Test fun staticFormsCanBeReadButXfaIsNotRendered() = runBlocking {
+        fun form(xfa: Boolean) = pdf { doc ->
+            doc.addPage(PDPage())
+            val form = COSDictionary().apply {
+                setItem(COSName.FIELDS, COSArray())
+                if (xfa) setItem(COSName.XFA, COSArray())
+            }
+            doc.documentCatalog.cosObject.setItem(COSName.ACRO_FORM, form)
+        }
+        val plain = form(false)
+        assertTrue(PdfDiff.compare(plain, plain) is PdfDiffResult.Compared)
+        assertEquals(PdfDiffResult.Unavailable.UNSUPPORTED, PdfDiff.compare(plain, form(true)))
+    }
+
+    @Test fun transparencyMasksRenderInsteadOfRejectingTheWholeReceipt() = runBlocking {
+        for (mask in listOf("soft", "stencil", "colorKey")) {
+            val page = imagePdf { doc ->
+                val image = PDImageXObject(doc, ByteArray(192).inputStream(), null, 8, 8, 8, PDDeviceRGB.INSTANCE)
+                val alpha = ByteArray(64) { if (it < 32) 0 else -1 }
+                val gray = PDImageXObject(doc, alpha.inputStream(), null, 8, 8, 8, PDDeviceGray.INSTANCE)
+                val colorKey = COSArray().apply { repeat(6) { add(COSInteger.get(255L)) } }
+                when (mask) {
+                    "soft" -> image.cosObject.setItem(COSName.SMASK, gray)
+                    "stencil" -> {
+                        val bits = ByteArray(8) { 15 }
+                        val stencil = PDImageXObject(doc, bits.inputStream(), null, 8, 8, 1, PDDeviceGray.INSTANCE)
+                        stencil.cosObject.removeItem(COSName.COLORSPACE)
+                        stencil.isStencil = true
+                        image.cosObject.setItem(COSName.MASK, stencil)
+                    }
+                    else -> image.cosObject.setItem(COSName.MASK, colorKey)
+                }
+                image
+            }
+            val delta = (PdfDiff.compare(page, page) as PdfDiffResult.Compared).pages.single()
+            assertEquals(PageChange.NO_CHANGE_DETECTED, delta.kind)
+        }
+    }
+
+    @Test fun maskBudgetIncludesTheCompositedImageSizeBeforeDecoding() {
+        PDDocument().use { doc ->
+            val image = PDImageXObject(doc).apply { width = 4096; height = 10 }
+            val mask = PDImageXObject(doc).apply { width = 10; height = 4096 }
+            image.cosObject.setItem(COSName.SMASK, mask)
+            val failure = runCatching { ReadingBudget {}.image(image) }.exceptionOrNull()
+            assertEquals(PdfDiffResult.Unavailable.LIMIT_EXCEEDED, (failure as? ComparisonFailure)?.reason)
+        }
+    }
+
+    @Test fun jpegRecompressionDoesNotProduceAFalsePageEdit() = runBlocking {
+        fun jpeg(quality: Float) = imagePdf { doc ->
+            val bitmap = Bitmap.createBitmap(144, 144, Bitmap.Config.ARGB_8888)
+            try {
+                bitmap.setHasAlpha(false)
+                bitmap.eraseColor(0xfffafafa.toInt())
+                val pixels = IntArray(112 * 24) {
+                    val shade = 24 + (it % 112) / 3
+                    0xff000000.toInt() or (shade * 0x010101)
+                }
+                bitmap.setPixels(pixels, 0, 112, 16, 32, 112, 24)
+                JPEGFactory.createFromImage(doc, bitmap, quality)
+            } finally {
+                bitmap.recycle()
+            }
+        }
+        val result = PdfDiff.compare(jpeg(0.92f), jpeg(0.80f)) as PdfDiffResult.Compared
+        assertEquals(PageChange.NO_CHANGE_DETECTED, result.pages.single().kind)
+    }
+
+    private fun imagePdf(create: (PDDocument) -> PDImageXObject): ByteArray = pdf { doc ->
+        val page = PDPage(PDRectangle(144f, 144f))
+        doc.addPage(page)
+        val image = create(doc)
+        PDPageContentStream(doc, page).use { it.drawImage(image, 0f, 0f, 144f, 144f) }
     }
 
     private fun scanned(changed: Boolean): ByteArray = pdf { doc ->

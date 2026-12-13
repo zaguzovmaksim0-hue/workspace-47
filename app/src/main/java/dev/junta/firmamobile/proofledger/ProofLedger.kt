@@ -44,7 +44,19 @@ internal class ProofLedger private constructor(records: List<ProofEntry>) {
 
         fun empty(): ProofLedger = ProofLedger(emptyList())
 
-        /** Verify on a worker thread. Restoring an appendable ledger requires the exact trusted head. */
+        /**
+         * Require a valid detached MAC before checking the snapshot. Never downgrade to unsigned verification.
+         * A valid MAC on an older checkpoint does not prove freshness: retain the latest anchor independently.
+         */
+        fun verifyAuthenticated(snapshot: ByteArray, expected: ProofCheckpointMac?, key: ByteArray): ProofCheck {
+            if (expected == null || !expected.verifies(key)) return ProofCheck.Invalid
+            return verify(snapshot, expected.checkpoint)
+        }
+
+        /**
+         * Check links on a worker thread. This method does not authenticate [expected]; supply it only
+         * from independently trusted storage, not from the same untrusted source as the snapshot.
+         */
         fun verify(snapshot: ByteArray, expected: ProofCheckpoint? = null): ProofCheck {
             if (snapshot.size > MAX_SNAPSHOT_BYTES) return ProofCheck.TooLarge
             // Malformed UTF-8 decodes to U+FFFD, which is not in the closed v1 alphabet.

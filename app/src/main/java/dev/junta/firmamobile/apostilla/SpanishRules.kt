@@ -18,9 +18,13 @@ private val athensFacts = registryFacts + setOf(
 )
 
 /** Article 3(2) of the Apostille Convention gives priority to simpler formalities. */
-internal fun authenticationForSpain(document: DocumentForSpain, on: LocalDate): Basis {
+internal fun authenticationForSpain(
+    document: DocumentForSpain,
+    on: LocalDate,
+    mode: SnapshotMode = SnapshotMode.REVIEWED_YEAR,
+): Basis {
     val code = issuerCode(document.country)
-    val status = hagueStatusForSpain(code, on)
+    val status = hagueStatusForSpain(code, on, mode)
     if (document.subject == Subject.UNCLASSIFIED) return Basis.CHECK_SUBJECT
     return when (status) {
         HagueStatus.OUTSIDE_SNAPSHOT -> Basis.UNSUPPORTED_DATE
@@ -53,7 +57,11 @@ private fun euExemption(doc: DocumentForSpain, code: String): Basis? {
             true -> Basis.EU_PUBLIC_DOCUMENT
             false -> null
         }
-        Subject.ELECTION -> if (doc.euElectionConditions == true) Basis.EU_PUBLIC_DOCUMENT else Basis.CHECK_ELECTION
+        Subject.ELECTION -> when (doc.euElectionConditions) {
+            null -> Basis.CHECK_ELECTION
+            true -> Basis.EU_PUBLIC_DOCUMENT
+            false -> null
+        }
         Subject.BIRTH, Subject.ALIVE, Subject.DEATH, Subject.NAME, Subject.MARRIAGE, Subject.MARITAL_STATUS,
         Subject.DIVORCE, Subject.REGISTERED_PARTNERSHIP, Subject.END_OF_PARTNERSHIP, Subject.PARENTHOOD,
         Subject.ADOPTION, Subject.RESIDENCE, Subject.NATIONALITY, Subject.CAPACITY_TO_MARRY -> Basis.EU_PUBLIC_DOCUMENT
@@ -74,13 +82,14 @@ private fun otherRules(doc: DocumentForSpain, code: String): Basis? = when {
 // Spain–USSR notes apply to Russia, not automatically all successor states:
 // BOE-A-1985-6208; BOE-A-2024-23023 §§6–7. Morocco: BOE-A-1997-13925 art. 39.
 // Athens CIEC 17 (BOE-A-1981-10570 arts. 1–2): Turkey in force since 1 August 1987.
-private fun registry(doc: DocumentForSpain, code: String): Basis? = when {
-    code == "TR" && doc.subject in athensFacts -> Basis.ATHENS
-    doc.subject !in registryFacts -> Basis.CHECK_ORIGINAL
-    code == "RU" -> Basis.RUSSIAN_REGISTRY
-    code == "MA" -> Basis.MOROCCAN_REGISTRY
-    else -> euExemption(doc, code)
-}
+private fun registry(doc: DocumentForSpain, code: String): Basis? =
+    euExemption(doc, code) ?: when {
+        code == "TR" && doc.subject in athensFacts -> Basis.ATHENS
+        doc.subject !in registryFacts -> Basis.CHECK_ORIGINAL
+        code == "RU" -> Basis.RUSSIAN_REGISTRY
+        code == "MA" -> Basis.MOROCCAN_REGISTRY
+        else -> null
+    }
 
 // Vienna CIEC 16 (BOE-A-1983-22432 arts. 1, 8; BOE-A-1987-22424). CIEC status checked 12 Dec
 // 2026: GR signed only. Not a request to issue an extract (e.g. Swiss reservation, art. 11).

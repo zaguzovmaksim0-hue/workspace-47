@@ -37,6 +37,8 @@ private val lastDate = LocalDate.parse("9999-12-31")
 /**
  * In-memory preview for one Spanish issuer and a fixed installation, from first record.
  * Orden HAC/1177/2024 arts. 7, 10–13, 21 (BOE-A-2024-22138); RD 1007/2023 arts. 9–12.
+ * The historical issue-date window is for offline preview, not a grace period for issuance:
+ * RD 1007/2023 art. 9 requires live generation at or immediately before issuing the invoice.
  * The caller supplies an accurate Madrid clock. No remote time check, filing, signature,
  * retention, correction, retry or claim of tax compliance or acceptance by AEAT.
  */
@@ -139,7 +141,9 @@ private class Ledger(private val profile: BillingProfile) {
         val supported = local in firstDate..lastDate && at.nano == 0 &&
             madrid.rules.isValidOffset(at.toLocalDateTime(), at.offset)
         val ordered = !at.toInstant().isAfter(now) && (last == null || !at.isBefore(last))
-        return supported && ordered && (event !is Alta || event.id.issued == local)
+        // AEAT Validaciones 1.2.2 §3.1.3.1: use the record's Madrid day, not the day of a later audit.
+        val validIssue = event !is Alta || event.id.issued in firstDate..local
+        return supported && ordered && validIssue
     }
 
     fun checkEvent(event: InvoiceEvent, at: OffsetDateTime, now: Instant): ChainStatus? = when {

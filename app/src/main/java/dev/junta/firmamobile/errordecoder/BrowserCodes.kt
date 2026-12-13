@@ -1,5 +1,8 @@
 package dev.junta.firmamobile.errordecoder
 
+internal val webViewDecoder = PortalDecoder(::webViewIssue)
+internal val siteTlsDecoder = PortalDecoder(::siteTlsIssue)
+
 /**
  * WebViewClient.onReceivedError also fires for resources in an otherwise working page.
  * Pass WebResourceRequest.isForMainFrame; never pass HTTP codes or Chromium net error values.
@@ -10,9 +13,9 @@ internal fun decodeWebViewFailure(errorCode: Int, isForMainFrame: Boolean): Issu
 /** SslError.primaryError only. The caller must still cancel the connection, even for unknown errors. */
 internal fun decodeSiteTlsFailure(errorCode: Int): Issue = decodePortalError(ErrorSource.SITE_TLS, errorCode.toString())
 
-internal fun webViewIssue(text: String): Issue? = webView[text]
+private fun webViewIssue(text: String): Issue? = webView[text]
 
-internal fun siteTlsIssue(text: String): Issue? = siteTls[text]
+private fun siteTlsIssue(text: String): Issue? = siteTls[text]
 
 private fun MutableMap<String, Issue>.code(number: String, constant: String, issue: Issue) {
     put(number, issue)

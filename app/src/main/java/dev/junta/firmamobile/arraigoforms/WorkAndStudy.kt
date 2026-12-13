@@ -49,17 +49,15 @@ private fun Checklist.sequential(jobs: List<Contract>) {
 }
 
 private fun Checklist.simultaneous(jobs: List<Contract>) {
-    // Only identical periods can be evaluated without start/end dates; don't sum overlapping days.
+    // Fully coincident jobs share one active period. Weekly hours, unlike overlapping days, add up.
     val duration = jobs.first().days
-    when {
-        jobs.any { it.days != duration } -> check(Check.DURATION, null)
-        jobs.size > 1 && duration != null && duration <= FIXED_TERM_EXCLUSIVE_MIN -> check(Check.DURATION, null)
-        else -> {
-            check(Check.DURATION, duration == null || duration > FIXED_TERM_EXCLUSIVE_MIN)
-            val minutes = jobs.sumOf { it.weeklyMinutes }
-            check(Check.HOURS, (minutes >= MIN_WEEKLY_MINUTES).takeIf { minutes <= WEEK_MINUTES })
-        }
+    if (jobs.any { it.days != duration }) {
+        check(Check.DURATION, null)
+        return
     }
+    check(Check.DURATION, duration == null || duration > FIXED_TERM_EXCLUSIVE_MIN)
+    val minutes = jobs.sumOf { it.weeklyMinutes }
+    check(Check.HOURS, (minutes >= MIN_WEEKLY_MINUTES).takeIf { minutes <= WEEK_MINUTES })
 }
 
 private const val INDIVIDUAL_IPREM = 100

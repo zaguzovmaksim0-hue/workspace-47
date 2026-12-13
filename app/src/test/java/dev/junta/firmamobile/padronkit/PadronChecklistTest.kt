@@ -62,6 +62,33 @@ class PadronChecklistTest {
     }
 
     @Test
+    fun adultWithoutTitleStillNeedsTheApplicantsProofAndLocalGuidance() {
+        for (scope in PadronScope.entries) {
+            val guidance = if (scope == PadronScope.MALAGA_CITY) {
+                setOf(PadronStep.MALAGA_TWO_SIGNATURES, PadronStep.MALAGA_AUTHORIZER_ID)
+            } else {
+                setOf(PadronStep.CHECK_HOLDER)
+            }
+            for (home in listOf(Housing.OWNER, Housing.HOME_TENANT)) {
+                val steps = padronChecklist(home, Residents.ADULT_WITHOUT_TITLE, scope = scope)
+                assertTrue(steps.containsAll(guidance))
+                assertEquals(padronChecklist(home, Residents.NONE, scope = scope), steps - guidance)
+            }
+        }
+    }
+
+    @Test
+    fun unknownOccupancyAddsAnEnquiryWithoutAssumingAnAuthorization() {
+        for (scope in PadronScope.entries) {
+            for (home in listOf(Housing.OWNER, Housing.HOME_TENANT)) {
+                val steps = padronChecklist(home, Residents.UNKNOWN, scope = scope)
+                assertTrue(PadronStep.CHECK_OCCUPANCY in steps)
+                assertEquals(padronChecklist(home, Residents.NONE, scope = scope), steps - PadronStep.CHECK_OCCUPANCY)
+            }
+        }
+    }
+
+    @Test
     fun malagaSeparatesProofOfResidenceAndRightToOccupy() {
         val shared = malaga(Housing.HOSTED, Residents.ADULT_WITHOUT_TITLE)
         assertTrue(PadronStep.MALAGA_TWO_SIGNATURES in shared)

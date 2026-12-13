@@ -12,9 +12,11 @@ import java.time.format.DateTimeFormatterBuilder
 import java.time.format.ResolverStyle
 import java.time.temporal.ChronoField
 import java.util.Locale
+import org.bouncycastle.asn1.ASN1Boolean
 import org.bouncycastle.asn1.ASN1Encoding
 import org.bouncycastle.asn1.ASN1Primitive
 import org.bouncycastle.asn1.ASN1Sequence
+import org.bouncycastle.asn1.DERSequence
 import org.bouncycastle.asn1.cmp.PKIStatus
 import org.bouncycastle.asn1.cms.CMSObjectIdentifiers
 import org.bouncycastle.asn1.cms.ContentInfo
@@ -84,11 +86,9 @@ internal class TsaVerifier(
         require(cms.signedContentTypeOID == PKCSObjectIdentifiers.id_ct_TSTInfo.id)
         val info = signedInfo(cms)
         val time = parseUtc(info.genTime.timeString)
-        val mismatch = mismatch(info)
-        if (mismatch != null) return mismatch
-        return TsaSigner.verifiedFingerprint(cms, info.tsa, time)?.let { fingerprint ->
-            TsaCheck.IntegrityOnly(time, info.serialNumber.value, info.policy.id, fingerprint, nonce != null)
-        } ?: Rejected.SIGNER
+        val fingerprint = TsaSigner.verifiedFingerprint(cms, info.tsa, time) ?: return Rejected.SIGNER
+        return mismatch(info)
+            ?: TsaCheck.IntegrityOnly(time, info.serialNumber.value, info.policy.id, fingerprint, nonce != null)
     }
 
     private fun mismatch(info: TSTInfo): Rejected? {
@@ -109,13 +109,25 @@ internal class TsaVerifier(
         val bytes = cms.signedContent?.content as? ByteArray ?: error("Missing TSTInfo")
         require(NativeCmsBounds.accepts(bytes, MAX_BYTES))
         val info = TSTInfo.getInstance(ASN1Primitive.fromByteArray(bytes))
-        require(MessageDigest.isEqual(bytes, info.getEncoded(ASN1Encoding.DER)))
+        val canonical = info.getEncoded(ASN1Encoding.DER)
+        require(MessageDigest.isEqual(bytes, canonical) || matchesExplicitFalse(bytes, info))
         require(info.version.value == BigInteger.ONE)
         require(info.accuracy?.seconds?.value?.signum() != -1)
         return info
     }
 
+    private fun matchesExplicitFalse(bytes: ByteArray, info: TSTInfo): Boolean {
+        if (info.ordering?.isTrue == true) return false
+        // RFC 3161 §2.4.2 also describes an explicit FALSE. Accept only that single deviation
+        // from DER, after optional Accuracy. CMS validation always uses the original signed bytes.
+        val fields = ASN1Sequence.getInstance(info.toASN1Primitive()).toArray().toMutableList()
+        val index = REQUIRED_INFO_FIELDS + if (info.accuracy == null) 0 else 1
+        fields.add(index, ASN1Boolean.FALSE)
+        return MessageDigest.isEqual(bytes, DERSequence(fields.toTypedArray()).getEncoded(ASN1Encoding.DER))
+    }
+
     companion object {
+        private const val REQUIRED_INFO_FIELDS = 5
         private const val MAX_BYTES = 65_536
         private const val NANO_DIGITS = 9
         private val syntax = Regex("[0-9]{14}(?:[.][0-9]{0,8}[1-9])?Z")

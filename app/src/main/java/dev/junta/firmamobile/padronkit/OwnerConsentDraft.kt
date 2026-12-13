@@ -52,10 +52,11 @@ internal fun ownerConsentDraft(
 
 private fun field(raw: String): String {
     require(raw.length <= MAX_FIELD_LENGTH && !UNSAFE_TEXT.containsMatchIn(raw)) { "Invalid draft field" }
-    return raw.trim().ifBlank { BLANK }
+    return SPACE_SEPARATOR.replace(raw, " ").trim().ifEmpty { BLANK }
 }
 
 private const val MAX_FIELD_LENGTH = 256
 private const val BLANK = "________________________"
 private val DATE_FORMAT = DateTimeFormatter.ofPattern("dd/MM/uuuu", Locale.ROOT)
+private val SPACE_SEPARATOR = Regex("""\p{Zs}""")
 private val UNSAFE_TEXT = Regex("""[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]""")

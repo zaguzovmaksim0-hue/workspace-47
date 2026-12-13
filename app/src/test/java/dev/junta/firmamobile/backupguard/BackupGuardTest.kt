@@ -5,8 +5,12 @@ import dev.junta.firmamobile.backupguard.BackupCheck.Verified
 import dev.junta.firmamobile.backupguard.BackupFixture.Item
 import java.io.ByteArrayInputStream
 import java.io.IOException
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.security.SecureRandom
 import java.util.zip.ZipEntry
-import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.SecretKeySpec
 import kotlin.random.Random
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -34,8 +38,49 @@ class BackupGuardTest {
 
     @Test
     fun refusesAnUnrelatedKeyTypeEvenIfJcaWouldAcceptItsBytes() {
-        val wrong = KeyGenerator.getInstance("AES").generateKey()
+        val wrong = SecretKeySpec(fixture.key.encoded, "AES")
         assertEquals(Rejected.KEY_UNAVAILABLE, verifyBackup(fixture.zip().inputStream(), wrong, floor))
+    }
+
+    @Test
+    fun authenticTagCannotMakeAShortHmacKeyAcceptable() {
+        val random = SecureRandom()
+        for (size in listOf(1, 16, 31, 32, 33, 64)) {
+            val key = SecretKeySpec(ByteArray(size).also(random::nextBytes), "HmacSHA256")
+            val signed = BackupFixture(key).zip()
+            val expected = if (size < 32) Rejected.KEY_UNAVAILABLE else Verified(1, 32L, 2, 11L)
+            val source = TrackingStream(signed)
+            assertEquals("key bytes: $size", expected, verifyBackup(source, key, floor))
+            assertEquals(1, source.closes)
+        }
+    }
+
+    @Test
+    fun checkedMaterialIsReadOnlyOnceAndNotOverwritten() {
+        val original = fixture.key.encoded
+        val readOnce = object : SecretKey by fixture.key {
+            var reads = 0
+            override fun getEncoded(): ByteArray {
+                reads++
+                return original
+            }
+        }
+        assertEquals(Verified(1, 32L, 2, 11L), verifyBackup(fixture.zip().inputStream(), readOnce, floor))
+        assertEquals(1, readOnce.reads)
+        assertTrue(original.contentEquals(fixture.key.encoded))
+    }
+
+    @Test
+    fun onlyRawAndMeasurableHmacMaterialCanEstablishKeyStrength() {
+        val wrapped = object : SecretKey by fixture.key {
+            override fun getFormat() = "PKCS#8"
+        }
+        val unavailable = object : SecretKey by fixture.key {
+            override fun getEncoded(): ByteArray? = null
+        }
+        for (key in listOf(wrapped, unavailable)) {
+            assertEquals(Rejected.KEY_UNAVAILABLE, verifyBackup(fixture.zip().inputStream(), key, floor))
+        }
     }
 
     @Test
@@ -53,6 +98,31 @@ class BackupGuardTest {
     fun correctZipCrcDoesNotSubstituteForTheAuthenticatedHashOfEachFile() {
         val changed = fixture.items.take(1) + Item("b.csig", byteArrayOf(1, 3))
         assertEquals(Rejected.CONTENT, check(fixture.zip(files = changed)))
+    }
+
+    @Test
+    fun longerAndShorterPayloadsAreContentMismatchesBeforeAnyPayloadIsConsumed() {
+        val id = "a.pdf"
+        for ((expected, actual) in listOf(0 to 1, 1 to 0, 8192 to 8193, 8193 to 8192)) {
+            val signed = fixture.manifest(listOf(Item(id, ByteArray(expected))))
+            val source = TrackingStream(fixture.zip(signed, listOf(Item(id, ByteArray(actual)))))
+            assertEquals("$expected vs $actual", Rejected.CONTENT, verifyBackup(source, fixture.key, floor))
+            assertEquals(30 + "manifest.dat".length + signed.size + 30 + id.length, source.bytesRead)
+            assertEquals(1, source.closes)
+        }
+    }
+
+    @Test
+    fun payloadHeaderBeyondAbsoluteFileBudgetIsStillALimitRejection() {
+        val signed = fixture.manifest()
+        val archive = fixture.zip(signed)
+        val payloadHeader = 30 + "manifest.dat".length + signed.size
+        // Set both STORED size fields; a resource rejection must precede reading any payload.
+        val oversized = 32 * 1024 * 1024 + 1
+        ByteBuffer.wrap(archive).order(ByteOrder.LITTLE_ENDIAN)
+            .putInt(payloadHeader + 18, oversized)
+            .putInt(payloadHeader + 22, oversized)
+        assertEquals(Rejected.LIMIT, check(archive))
     }
 
     @Test

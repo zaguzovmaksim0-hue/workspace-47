@@ -23,8 +23,13 @@ internal enum class Check {
     SOURCE, INTEGRATION, PROGRAMME, REPEAT, ATTENDANCE, ENROLMENT, FAMILY_LINK, NATIONALITY, CARE, ONLY_CARER,
 }
 
+// Only these checks use the requested filing date to evaluate a time window.
+private val applicationDateWindows = setOf(Check.STAY, Check.PRIOR_PERMIT, Check.ENROLMENT)
+
+/** NOT_MET describes the checklist, not a legal refusal. Keep any law-version warning visible. */
 internal class Assessment internal constructor(val missing: Set<Check>, val unconfirmed: Set<Check>) {
     val status = when {
+        missing.any { it !in applicationDateWindows } -> Screen.NOT_MET
         Check.LAW_VERSION in unconfirmed -> Screen.REVIEW
         missing.isNotEmpty() -> Screen.NOT_MET
         unconfirmed.isNotEmpty() -> Screen.REVIEW
@@ -50,7 +55,7 @@ internal class Checklist {
 
 internal fun screenArraigo(facts: ArraigoFacts): Map<Route, Assessment> = Route.entries.associateWith { route ->
     val checks = Checklist()
-    // Beyond this snapshot keep the indicative checklist, but never decide under stale rules.
+    // Beyond this snapshot, neither a positive screen nor a date-window rejection is reliable.
     if (facts.date > ArraigoScope.checkedThrough) checks.check(Check.LAW_VERSION, null)
     when {
         facts.date < ArraigoScope.appliesFrom -> checks.check(Check.LAW_VERSION, null)

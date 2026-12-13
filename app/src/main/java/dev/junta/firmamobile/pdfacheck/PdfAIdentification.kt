@@ -4,7 +4,6 @@ import com.tom_roush.pdfbox.cos.COSDictionary
 import com.tom_roush.pdfbox.cos.COSStream
 import dev.junta.firmamobile.afirma.servlet.NativeSigningXml
 import org.w3c.dom.Element
-import org.w3c.dom.Node
 import org.xml.sax.SAXException
 
 private const val MAX_XMP = 256 * 1024
@@ -66,13 +65,12 @@ private fun claimFields(root: Element): Map<String, List<String>> {
     return fields
 }
 
+// Read the declared profile by expanded names. This is not a prefix or XMP conformance check.
 private fun Element.claimValues(name: String): List<String> = buildList {
-    getAttributeNodeNS(IDENTIFICATION, name)?.let { add(identifier(it)) }
+    getAttributeNodeNS(IDENTIFICATION, name)?.let { add(it.value.trim()) }
     for (child in NativeSigningXml.children(this@claimValues)) {
         if (child.matches(IDENTIFICATION, name)) {
-            add(if (NativeSigningXml.children(child).isEmpty()) identifier(child) else "")
+            add(if (NativeSigningXml.children(child).isEmpty()) child.textContent.trim() else "")
         }
     }
 }
-
-private fun identifier(node: Node): String = if (node.prefix == "pdfaid") node.textContent.trim() else ""

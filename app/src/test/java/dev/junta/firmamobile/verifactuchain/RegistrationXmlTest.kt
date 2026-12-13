@@ -5,6 +5,7 @@ import dev.junta.firmamobile.verifactuchain.Fixtures.full
 import dev.junta.firmamobile.verifactuchain.Fixtures.id
 import dev.junta.firmamobile.verifactuchain.Fixtures.simple
 import java.net.URI
+import java.time.LocalDate
 import javax.xml.parsers.DocumentBuilderFactory
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -95,6 +96,34 @@ class RegistrationXmlTest {
         assertEquals(third.huella, cf.last().textContent)
     }
 
+    @Test fun corporateF1KeepsIssuerRecipientProducerAndBothDatesDistinct() {
+        val issuer = Taxpayer("A12345674", "Emisora S.A.")
+        val recipient = Taxpayer("B45187499", "Cliente S.L.")
+        val producer = Taxpayer("B31415920", "Producto S.L.")
+        val profile = BillingProfile(issuer, Fixtures.system.copy(producer = producer))
+        val journal = VeriFactuChain(profile, Fixtures.clock)
+        val invoice = InvoiceId(issuer.nif, "F1 + 1/2025", LocalDate.of(2025, 12, 31))
+        val record = journal.append(full.copy(id = invoice, recipient = recipient))
+        // Independently calculated with hashlib, using the raw serial, NOT the encoded QR.
+        assertEquals("25A2FE885E9E6838BC9D51515C4C18CABB18D3F5E2A15DFCF1C7D308391BBE0E", record.huella)
+        val root = parse(journal.xml(0))
+        fun Element.value(name: String) = getElementsByTagNameNS(ns, name).item(0).textContent
+        assertEquals(issuer.nif, root.value("IDEmisorFactura"))
+        assertEquals(issuer.name, root.value("NombreRazonEmisor"))
+        assertEquals("31-12-2025", root.value("FechaExpedicionFactura"))
+        assertEquals("2026-01-12T12:22:33+01:00", root.value("FechaHoraHusoGenRegistro"))
+        fun nestedNif(tag: String) = (root.getElementsByTagNameNS(ns, tag).item(0) as Element).value("NIF")
+        assertEquals(recipient.nif, nestedNif("IDDestinatario"))
+        assertEquals(producer.nif, nestedNif("SistemaInformatico"))
+        assertEquals(
+            "nif=A12345674&numserie=F1%20%2B%201%2F2025&fecha=31-12-2025&importe=121.00",
+            URI(journal.qr(invoice).revealUrl()).rawQuery,
+        )
+        journal.append(Anulacion(invoice))
+        assertEquals(issuer.nif, parse(journal.xml(1)).value("IDEmisorFacturaAnulada"))
+        assertEquals(ChainCheck(ChainStatus.MATCHES_ANCHOR), journal.audit(journal.records(), journal.anchor()))
+    }
+
     @Test fun optionalMacrodatoInItsSchemaPositionAndLargeEscapesStayBounded() {
         val c = chain()
         c.append(full.copy(
@@ -140,7 +169,7 @@ class RegistrationXmlTest {
         assertNull(uri.fragment)
         assertEquals("/wlpl/TIKE-CONT/ValidarQR", uri.path)
         assertEquals(
-            "nif=89890001K&numserie=A+%26%2B%25%2F%5C%23%3F%3B001&fecha=12-01-2026&importe=121.00",
+            "nif=89890001K&numserie=A%20%26%2B%25%2F%5C%23%3F%3B001&fecha=12-01-2026&importe=121.00",
             uri.rawQuery,
         )
         assertFalse(qr.revealUrl().contains(c.records().first().huella))

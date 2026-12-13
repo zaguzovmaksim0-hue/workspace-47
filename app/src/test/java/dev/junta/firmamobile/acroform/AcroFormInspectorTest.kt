@@ -36,6 +36,23 @@ class AcroFormInspectorTest {
         assertEquals("Preview(fieldCount=1)", preview.toString())
     }
 
+    @Test fun absentFieldsMeansNoFormUnlessXfaIsPresentAndBadFieldsStayUnreadable() {
+        val xfa = "<< /Length 4 >>\nstream\n<x/>\nendstream"
+        val cases = listOf(
+            "" to FormInspection.NoForm,
+            "/NeedAppearances true" to FormInspection.NoForm,
+            "/XFA 5 0 R" to FormInspection.UnsupportedXfa,
+            "/Fields << >>" to FormInspection.Unreadable,
+            "/Fields (invalid)" to FormInspection.Unreadable,
+        )
+        for ((entry, expected) in cases) {
+            val pdf = formPdf(xfa, roots = null, form = entry)
+            val original = pdf.copyOf()
+            assertEquals(entry, expected, AcroFormInspector.inspect(pdf.inputStream()))
+            assertArrayEquals(original, pdf)
+        }
+    }
+
     @Test fun distinguishesOrdinaryPdfsAndHybridXfaFromAnAcroFormPreview() {
         val xfa = " << /Length 4 >>\nstream\n<x/>\nendstream"
         val field = "<< /T (legacy) /FT /Tx >>"

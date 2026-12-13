@@ -152,6 +152,53 @@ class PdfDiffTest {
         }
     }
 
+    @Test fun recognizesParenthesizedAmountsAndDatesWithDelWhenOnlyOneWordChanges() {
+        val edits = wordDiff(
+            words("Referencia 20 cargo (100 EUR), el 10 de enero del 2026."),
+            words("Referencia 30 cargo (120 EUR), el 10 de marzo del 2026."),
+        )
+        assertEquals(listOf("20", "(100", "enero"), edits.map { it.before })
+        assertTrue(edits.first().hints.isEmpty())
+        assertEquals(setOf(EditHint.POSSIBLE_AMOUNT), edits[1].hints)
+        assertEquals(setOf(EditHint.POSSIBLE_DATE), edits[2].hints)
+        val currency = wordDiff(words("(100 EUR)"), words("(100 €)")).single()
+        assertEquals(setOf(EditHint.POSSIBLE_AMOUNT), currency.hints)
+        val year = wordDiff(words("10 de enero del 2026"), words("10 de enero del 2027")).single()
+        assertEquals(setOf(EditHint.POSSIBLE_DATE), year.hints)
+    }
+
+    @Test fun unrelatedPagesAreRemovedAndInsertedNotForcedIntoAnEdit() {
+        val old = sample("Certificado de residencia habitual")
+        val new = sample("Solicitud de permiso temporal")
+        val expected = listOf(PageChange.REMOVED, PageChange.INSERTED)
+        assertEquals(expected, comparePages(listOf(old), listOf(new)).map { it.kind })
+        assertEquals(expected, comparePages(listOf(old), listOf(scan(blank))).map { it.kind })
+        val left = scan(IntArray(blank.size) { if (it < 256) -16777216 else -1 })
+        val right = scan(IntArray(blank.size) { if (it >= 512 && it < 768) -16777216 else -1 })
+        assertEquals(expected, comparePages(listOf(left), listOf(right)).map { it.kind })
+    }
+
+    @Test fun seededScanNoiseDoesNotHideRealInkOrTurnWhiteMarginsIntoAnchors() {
+        val random = Random(20037)
+        val ink = 0xff303030.toInt()
+        val original = scan(IntArray(blank.size) { if (it in 600..1800) ink else -1 })
+        repeat(128) {
+            val noisy = IntArray(blank.size) {
+                val shade = if (it in 600..1800) 48 + random.nextInt(-6, 7) else 255 - random.nextInt(7)
+                0xff000000.toInt() or (shade * 0x010101)
+            }
+            val before = listOf(original)
+            assertEquals(PageChange.NO_CHANGE_DETECTED, comparePages(before, listOf(scan(noisy))).single().kind)
+            noisy[noisy.lastIndex] = ink
+            val delta = comparePages(before, listOf(scan(noisy))).single()
+            assertEquals(PageChange.CHANGED, delta.kind)
+            assertEquals(listOf(GridCell(11, 11, 1)), delta.regions)
+            val unrelated = IntArray(blank.size) { if (it in 2500..5000) ink else 0xfffafafa.toInt() }
+            val result = comparePages(before, listOf(scan(unrelated), scan(noisy)))
+            assertEquals(listOf(PageChange.INSERTED, PageChange.CHANGED), result.map { it.kind })
+        }
+    }
+
     private val blank = IntArray(144 * 144) { -1 }
     private val box = PageGeometry(0f, 0f, 300f, 400f, 0)
 

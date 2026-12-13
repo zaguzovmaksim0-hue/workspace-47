@@ -29,6 +29,7 @@ import org.bouncycastle.asn1.x509.Extension
 import org.bouncycastle.asn1.x509.Extensions
 import org.bouncycastle.asn1.x509.GeneralName
 import org.bouncycastle.asn1.x509.GeneralNames
+import org.bouncycastle.asn1.x509.IssuerSerial
 import org.bouncycastle.asn1.x509.KeyPurposeId
 import org.bouncycastle.asn1.x509.KeyUsage
 import org.bouncycastle.cert.X509CertificateHolder
@@ -66,12 +67,13 @@ internal class LocalTimeAuthority private constructor(ec: Boolean) {
         ca: Boolean = false,
         usage: Int = KeyUsage.digitalSignature,
         end: Instant = Instant.parse("2030-01-01T00:00:00Z"),
+        altNames: GeneralNames = GeneralNames(altName),
     ): X509CertificateHolder {
         val start = Date.from(Instant.parse("2025-01-01T00:00:00Z"))
         val builder = JcaX509v3CertificateBuilder(subject, BigInteger.ONE, start, Date.from(end), subject, pair.public)
             .addExtension(Extension.basicConstraints, true, BasicConstraints(ca))
             .addExtension(Extension.keyUsage, true, KeyUsage(usage))
-            .addExtension(Extension.subjectAlternativeName, false, GeneralNames(altName))
+            .addExtension(Extension.subjectAlternativeName, false, altNames)
         if (purposes.isNotEmpty()) {
             builder.addExtension(Extension.extendedKeyUsage, critical, ExtendedKeyUsage(purposes.toTypedArray()))
         }
@@ -84,6 +86,7 @@ internal class LocalTimeAuthority private constructor(ec: Boolean) {
         certificate: X509CertificateHolder,
         essDigest: ByteArray? = null,
         legacy: Boolean = false,
+        issuerSerial: IssuerSerial? = null,
     ): org.bouncycastle.cms.SignerInfoGenerator {
         var attributes = AttributeTable(org.bouncycastle.asn1.ASN1EncodableVector())
             .add(CMSAttributes.signingTime, Time(Date.from(instant), Locale.ROOT))
@@ -93,7 +96,7 @@ internal class LocalTimeAuthority private constructor(ec: Boolean) {
             attributes = attributes.add(PKCSObjectIdentifiers.id_aa_signingCertificate, SigningCertificate(id))
         }
         if (essDigest != null) {
-            val id = SigningCertificateV2(ESSCertIDv2(essDigest))
+            val id = SigningCertificateV2(ESSCertIDv2(essDigest, issuerSerial))
             attributes = attributes.add(PKCSObjectIdentifiers.id_aa_signingCertificateV2, id)
         }
         return JcaSignerInfoGeneratorBuilder(calculators)
@@ -131,16 +134,18 @@ internal class LocalTimeAuthority private constructor(ec: Boolean) {
         essDigest: ByteArray? = MessageDigest.getInstance("SHA-256").digest(cert.encoded),
         legacy: Boolean = false,
         includeCert: Boolean = true,
+        issuerSerial: IssuerSerial? = null,
+        encodeInfo: (TSTInfo) -> ByteArray = { it.encoded },
     ): ByteArray {
         val signed = TSTInfo(
             policyId, TimeStampRequest(request.encoded).messageImprint, ASN1Integer(serial),
             ASN1GeneralizedTime(time), null, null, nonce?.let(::ASN1Integer), name, extras,
         )
         val generator = CMSSignedDataGenerator().apply {
-            addSignerInfoGenerator(signerInfo(cert, essDigest, legacy))
+            addSignerInfoGenerator(signerInfo(cert, essDigest, legacy, issuerSerial))
             if (includeCert) addCertificate(cert)
         }
-        val content = CMSProcessableByteArray(PKCSObjectIdentifiers.id_ct_TSTInfo, signed.encoded)
+        val content = CMSProcessableByteArray(PKCSObjectIdentifiers.id_ct_TSTInfo, encodeInfo(signed))
         return generator.generate(content, true).encoded
     }
 

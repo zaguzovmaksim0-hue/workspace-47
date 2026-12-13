@@ -15,10 +15,18 @@ internal fun emailAt(text: CharSequence, at: Int): PiiFinding? {
     while (from > 0 && at - from <= MAX_LOCAL && text[from - 1].isLocalChar()) from--
     var to = at + 1
     while (to < text.length && to - from <= MAX_ADDRESS && text[to].isDomainChar()) to++
-    if (text.getOrNull(to - 1) == '.') to--
-    val valid = text.getOrNull(from - 1) != '@' && text.getOrNull(to) != '@' &&
+    val boundary = text.endsDomain(to)
+    while (to > at + 1 && text[to - 1] == '.') to--
+    val valid = boundary && text.getOrNull(from - 1) != '@' &&
         text.validMailbox(from, at) && text.validDomain(at + 1, to)
     return PiiFinding(PiiKind.EMAIL, from, to).takeIf { valid && to - from <= MAX_ADDRESS }
+}
+
+// Check the raw boundary before trimming: the scan may have hit MAX_ADDRESS inside a domain.
+// Of the characters admitted by the domain scan, only periods also end sentences.
+private fun CharSequence.endsDomain(index: Int): Boolean {
+    val following = getOrNull(index) ?: return true
+    return following != '@' && (following == '.' || !following.isDomainChar())
 }
 
 private fun Char.isLocalChar(): Boolean = isWordChar() || this in EDGE_PUNCTUATION

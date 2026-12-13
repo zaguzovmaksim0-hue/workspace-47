@@ -41,15 +41,25 @@ internal class PageSample(text: String, val pixels: IntArray, val geometry: Page
         require(pixels.size == GridCell.RASTER_EDGE * GridCell.RASTER_EDGE)
     }
 
+    val sampledBlank = pixels.all { similarColor(it, -1) }
+
     fun ref(index: Int) = PageRef(index + 1, tokens.isNotEmpty())
 }
 
 private const val FULL_MATCH = 100_000
 private const val SCORE_SCALE = 100
 private const val TEXT_WEIGHT = 3
+private const val MIN_TEXT_MATCH = 40
+private const val MIN_SCAN_MATCH = 45
+private const val MAX_ISOLATED_MARKS = 12
+private const val CHANNEL_TOLERANCE = 12
+private const val CHANNEL_MASK = 255
+private const val RED_SHIFT = 16
+private const val GREEN_SHIFT = 8
+private const val ALPHA_SHIFT = 24
 
 /**
- * One exact anchor outweighs even 24 partial matches. Between anchors prefer similar pages over
+ * One matching anchor outweighs even 24 partial matches. Between anchors prefer similar pages over
  * position alone. A move can look like a deletion and an insertion; identical copies are ambiguous.
  */
 internal fun comparePages(before: List<PageSample>, after: List<PageSample>): List<PageDelta> {
@@ -76,33 +86,60 @@ internal fun comparePages(before: List<PageSample>, after: List<PageSample>): Li
 }
 
 private fun PageSample.similarity(other: PageSample): Int {
-    if (geometry == other.geometry && tokens == other.tokens && pixels.contentEquals(other.pixels)) {
-        return FULL_MATCH
-    }
     val total = tokens.size + other.tokens.size
     val overlap = counts.entries.sumOf { (word, n) -> minOf(n, other.counts[word] ?: 0) }
     val text = if (total == 0) 0 else 2 * SCORE_SCALE * overlap / total
-    return 1 + text * TEXT_WEIGHT + inkOverlap(pixels, other.pixels)
+    val visual = inkOverlap(other)
+    return when {
+        geometry == other.geometry && tokens == other.tokens && visual == SCORE_SCALE -> FULL_MATCH
+        plausibleMatch(other, text, visual) -> text * TEXT_WEIGHT + visual
+        else -> 0
+    }
 }
 
-// Common white borders are not evidence that two unrelated scans belong together.
-private fun inkOverlap(left: IntArray, right: IntArray): Int {
-    if (left.contentEquals(right)) return SCORE_SCALE
+// A blank raster is not evidence for pairing unrelated text pages. If just one version
+// has a text layer (e.g. added OCR), require matching visible content instead.
+private fun PageSample.plausibleMatch(other: PageSample, text: Int, visual: Int): Boolean {
+    val mixed = tokens.isEmpty() != other.tokens.isEmpty()
+    return when {
+        tokens.isNotEmpty() && other.tokens.isNotEmpty() -> text >= MIN_TEXT_MATCH
+        mixed && (sampledBlank || other.sampledBlank) -> false
+        else -> visual >= MIN_SCAN_MATCH
+    }
+}
+
+// Ignore minor JPEG noise, never treating shared paper margins as matching ink.
+private fun PageSample.inkOverlap(other: PageSample): Int {
+    if (pixels === other.pixels || (sampledBlank && other.sampledBlank)) return SCORE_SCALE
     var area = 0
     var common = 0
-    for (i in left.indices) {
-        if (left[i] != -1 || right[i] != -1) {
-            area++
-            if (left[i] == right[i]) common++
-        }
+    for (i in pixels.indices) {
+        val left = pixels[i]
+        val right = other.pixels[i]
+        if (similarColor(left, -1) && similarColor(right, -1)) continue
+        area++
+        if (similarColor(left, right)) common++
     }
-    return common * SCORE_SCALE / area
+    return when {
+        area == common -> SCORE_SCALE
+        // A few new marks on a blank sheet are still edits, not a whole new page.
+        area <= MAX_ISOLATED_MARKS && (sampledBlank || other.sampledBlank) -> MIN_SCAN_MATCH
+        else -> common * SCORE_SCALE / area
+    }
 }
+
+private fun similarColor(a: Int, b: Int): Boolean =
+    a == b || (a ushr ALPHA_SHIFT == b ushr ALPHA_SHIFT &&
+        closeChannel(a, b) && closeChannel(a ushr GREEN_SHIFT, b ushr GREEN_SHIFT) &&
+        closeChannel(a ushr RED_SHIFT, b ushr RED_SHIFT))
+
+private fun closeChannel(a: Int, b: Int): Boolean =
+    kotlin.math.abs((a and CHANNEL_MASK) - (b and CHANNEL_MASK)) <= CHANNEL_TOLERANCE
 
 private fun gridDiff(left: IntArray, right: IntArray): List<GridCell> {
     val cells = IntArray(GridCell.SIDE * GridCell.SIDE)
     for (i in left.indices) {
-        if (left[i] != right[i]) {
+        if (!similarColor(left[i], right[i])) {
             val row = i / GridCell.RASTER_EDGE / GridCell.CELL_EDGE
             val column = i % GridCell.RASTER_EDGE / GridCell.CELL_EDGE
             cells[row * GridCell.SIDE + column]++

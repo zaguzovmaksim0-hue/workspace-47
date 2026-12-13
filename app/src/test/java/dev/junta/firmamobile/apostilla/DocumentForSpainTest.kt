@@ -30,6 +30,35 @@ class DocumentForSpainTest {
     }
 
     @Test
+    fun laterYearsCanExplicitlyProjectTheReviewedRoutesWithoutConfirmingValidity() {
+        val january = LocalDate.of(2027, 1, 1)
+        val certificate = birth.copy(form = DocumentForm.SEALED_REGISTRY, subject = Subject.RESIDENCE)
+        val examples = mapOf(
+            certificate to Basis.EU_PUBLIC_DOCUMENT,
+            diploma.copy(country = "us") to Basis.HAGUE,
+            diploma.copy(country = "CU") to Basis.DIPLOMATIC_CHAIN,
+            diploma.copy(country = "XK") to Basis.SPANISH_OBJECTION,
+            diploma.copy(country = "ZZ") to Basis.UNKNOWN_ISSUER,
+        )
+        for ((document, expected) in examples) {
+            assertEquals(Basis.UNSUPPORTED_DATE, prepareForSpain(document, january).authentication)
+            val estimate = prepareForSpain(document, january, SnapshotMode.PROJECT_KNOWN_RULES)
+            assertTrue(estimate.projection)
+            assertEquals(application, estimate.reviewedOn)
+            assertEquals(expected, estimate.authentication)
+        }
+        val record = birth.copy(
+            country = "US", subject = Subject.NO_CRIMINAL_RECORD, procedure = Procedure.NATIONALITY_BY_RESIDENCE,
+            dates = DocumentDates.NoExpiry(application),
+        )
+        val estimate = prepareForSpain(record, january, SnapshotMode.PROJECT_KNOWN_RULES)
+        assertEquals(Basis.HAGUE, estimate.authentication)
+        assertEquals(ValidityBasis.UNKNOWN, estimate.validity.basis)
+        val dated = record.copy(dates = DocumentDates.Printed(application, january))
+        assertEquals(Timing.AT_LIMIT, prepareForSpain(dated, january, SnapshotMode.PROJECT_KNOWN_RULES).validity.timing)
+    }
+
+    @Test
     fun nonUniversityRecognitionDiffersFromTheEUFreeCirculationList() {
         val recognition = diploma.copy(procedure = Procedure.NON_UNIVERSITY_RECOGNITION)
         for (country in listOf("fr", "DK", "DE", "LI", "NO", "IS", "CH")) {
@@ -67,7 +96,31 @@ class DocumentForSpainTest {
         val election = birth.copy(subject = Subject.ELECTION)
         assertEquals(Basis.CHECK_ELECTION, election.plan().authentication)
         assertEquals(Basis.EU_PUBLIC_DOCUMENT, election.copy(euElectionConditions = true).plan().authentication)
-        assertEquals(Basis.CHECK_ELECTION, election.copy(euElectionConditions = false).plan().authentication)
+        val outsideScope = election.copy(euElectionConditions = false, language = Language.OTHER)
+        assertEquals(Basis.HAGUE, outsideScope.plan().authentication)
+        assertEquals(Translation.OFFICIAL_SPANISH, outsideScope.plan().translation)
+        assertEquals(Basis.CONSULAR_RULES, outsideScope.copy(form = DocumentForm.CONSULAR).plan().authentication)
+        assertEquals(Basis.CHECK_ORIGINAL, outsideScope.copy(form = DocumentForm.CERTIFIED_COPY).plan().authentication)
+    }
+
+    @Test
+    fun sealedRegistryCertificatesUseTheEuScopeNotJustBilateralCivilStatusFacts() {
+        for (fact in listOf(Subject.RESIDENCE, Subject.NATIONALITY, Subject.ALIVE)) {
+            val paper = birth.copy(
+                form = DocumentForm.SEALED_REGISTRY, subject = fact,
+                language = Language.OTHER, euForm = EuForm.SUFFICIENT,
+            )
+            val plan = paper.plan()
+            assertEquals(fact.name, Basis.EU_PUBLIC_DOCUMENT, plan.authentication)
+            val expected = if (fact == Subject.NATIONALITY) Translation.EU_CERTIFIED else Translation.NOT_NEEDED
+            assertEquals(fact.name, expected, plan.translation)
+            assertEquals(Basis.CHECK_ORIGINAL, paper.copy(country = "RU").plan().authentication)
+            assertEquals(Basis.CHECK_ORIGINAL, paper.copy(form = DocumentForm.OTHER_COPY).plan().authentication)
+        }
+        val sealed = birth.copy(form = DocumentForm.SEALED_REGISTRY)
+        assertEquals(Basis.CHECK_ORIGINAL, sealed.copy(subject = Subject.ACADEMIC_CREDENTIAL).plan().authentication)
+        assertEquals(Basis.CHECK_NATIONALITY, sealed.copy(subject = Subject.NO_CRIMINAL_RECORD).plan().authentication)
+        assertEquals(Basis.CHECK_ELECTION, sealed.copy(subject = Subject.ELECTION).plan().authentication)
     }
 
     @Test

@@ -55,7 +55,7 @@ internal class PageTextInspection(private val result: Preflight) {
 
     private fun page(node: COSDictionary, resources: COSDictionary?) {
         checkBudget(++pages <= MAX_PAGES)
-        val reader = Content(resources, 0, TextState())
+        val reader = Content(resources, 0, GraphicsState())
         node.getDictionaryObject("Contents").entries().forEach { reader.parse(it as? COSStream ?: unknown()) }
         reader.finish()
         node.getDictionaryObject("Annots").entries().forEach { annotation ->
@@ -77,23 +77,28 @@ internal class PageTextInspection(private val result: Preflight) {
                 entry.getDictionaryObject(it) as? COSStream ?: unknown()
             }
             for (stream in streams) {
-                val reader = Content(stream.dict("Resources") ?: resources, 0, TextState())
+                val reader = Content(stream.dict("Resources") ?: resources, 0, GraphicsState())
                 reader.parse(stream)
                 reader.finish()
             }
         }
     }
 
-    private data class TextState(val font: COSDictionary? = null, val mode: Int = 0)
+    private data class GraphicsState(
+        val font: COSDictionary? = null,
+        val mode: Int = 0,
+        val stroke: PaintSpace? = gray,
+        val fill: PaintSpace? = gray,
+    )
 
     /** A page's stream array is a single content sequence; a form saves and restores its caller's state. */
     private inner class Content(
         private val resources: COSDictionary?,
         private val depth: Int,
-        private var state: TextState,
+        private var state: GraphicsState,
     ) {
         private val operands = ArrayList<Any>()
-        private val saved = ArrayDeque<TextState>()
+        private val saved = ArrayDeque<GraphicsState>()
 
         fun parse(stream: COSStream) {
             val parser = PDFStreamParser(result.streams.bytes(stream, MAX_CONTENT_BYTES))
@@ -126,11 +131,29 @@ internal class PageTextInspection(private val result: Preflight) {
                 "gs" -> graphics()
                 "Do" -> invokeObject()
                 in textOperators -> showText()
-                "rg", "RG" -> result.deviceColor("DeviceRGB")
-                "k", "K" -> result.deviceColor("DeviceCMYK")
-                "g", "G" -> result.deviceColor("DeviceGray")
-                "BI", "sh", "scn", "SCN" -> result.gaps += PdfAGap.CONTENT
-                "CS", "cs" -> result.deviceColor((operands.singleOrNull() as? COSName)?.name)
+                "BI", "sh" -> result.gaps += PdfAGap.CONTENT
+                "CS", "cs", "rg", "RG", "k", "K", "g", "G" -> selectSpace(name)
+                "scn", "SCN" -> checkColor(if (name == "SCN") state.stroke else state.fill)
+            }
+        }
+
+        private fun selectSpace(operator: String) {
+            val space = when (operator) {
+                "rg", "RG" -> rgb
+                "k", "K" -> cmyk
+                "g", "G" -> gray
+                else -> paintSpace(operands.singleOrNull() as? COSName, resources)
+            }
+            state = if (operator.first().isUpperCase()) state.copy(stroke = space) else state.copy(fill = space)
+            result.deviceColor(space?.device)
+        }
+
+        // ISO 32000-1 Table 74: numeric components do not invoke a pattern or its content stream.
+        private fun checkColor(space: PaintSpace?) {
+            if (space == null || operands.size != space.components || operands.any { it !is COSNumber }) {
+                result.gaps += PdfAGap.CONTENT
+            } else {
+                result.deviceColor(space.device)
             }
         }
 
@@ -174,6 +197,41 @@ internal class PageTextInspection(private val result: Preflight) {
                 else -> unknown()
             }
         }
+    }
+}
+
+private const val RGB_COMPONENTS = 3
+private const val CMYK_COMPONENTS = 4
+private const val MAX_DEVICE_N_COMPONENTS = 32
+private const val SEPARATION_ENTRIES = 4
+private data class PaintSpace(val components: Int, val device: String? = null)
+private val gray = PaintSpace(1, "DeviceGray")
+private val rgb = PaintSpace(RGB_COMPONENTS, "DeviceRGB")
+private val cmyk = PaintSpace(CMYK_COMPONENTS, "DeviceCMYK")
+private val deviceSpaces = mapOf(COSName.DEVICEGRAY to gray, COSName.DEVICERGB to rgb, COSName.DEVICECMYK to cmyk)
+
+// Resolve at CS/cs, not at paint time: a form may inherit the caller's space but have its own resource map.
+private fun paintSpace(key: COSName?, resources: COSDictionary?): PaintSpace? {
+    if (key == null || key == COSName.PATTERN) return null
+    return deviceSpaces[key] ?: when (val space = resources?.dict("ColorSpace")?.getDictionaryObject(key)) {
+        is COSName -> deviceSpaces[space]
+        is COSArray -> space.componentCount()?.let { PaintSpace(it) }
+        else -> null
+    }
+}
+
+// Only inspect operand shape. Do not render patterns, evaluate tint functions or decode untrusted ICC profiles.
+private fun COSArray.componentCount(): Int? {
+    if (size() < 2) return null
+    val parameter = getObject(1)
+    return when (getObject(0)) {
+        COSName.ICCBASED -> (parameter as? COSStream)?.getInt("N")
+            ?.takeIf { it == 1 || it == RGB_COMPONENTS || it == CMYK_COMPONENTS }
+        COSName.SEPARATION -> 1.takeIf { size() == SEPARATION_ENTRIES && parameter is COSName }
+        COSName.DEVICEN -> (parameter as? COSArray)?.size()?.takeIf { it in 1..MAX_DEVICE_N_COMPONENTS }
+        COSName.CALGRAY, COSName.INDEXED -> 1
+        COSName.CALRGB, COSName.LAB -> RGB_COMPONENTS
+        else -> null
     }
 }
 

@@ -41,8 +41,13 @@ internal class AcroControls {
         val group = widgets.ifEmpty { listOf(path.field) }
         val states = listOfNotNull(path.inherited(COSName.V)) + group.mapNotNull { it.getDictionaryObject(COSName.AS) }
         val state = states.firstOrNull() as? COSName ?: return null
-        val consistent = states.all { state == it } && group.all { it.normalStates()?.containsKey(state) != false }
-        return if (consistent && state.name.isNotEmpty()) state.name != "Off" else null
+        return when {
+            state.name.isEmpty() || states.any { it != state } -> null
+            // A checkbox may omit the off appearance from /AP /N.
+            state.name == "Off" -> false
+            group.any { it.normalStates()?.containsKey(state) == false } -> null
+            else -> true
+        }
     }
 
     private fun radio(path: FieldPath, widgets: List<COSDictionary>): FieldControl.Radio {

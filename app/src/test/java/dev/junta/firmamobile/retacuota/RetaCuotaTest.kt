@@ -66,6 +66,83 @@ class RetaCuotaTest {
     }
 
     @Test
+    fun twelveWholeBillsAt960CannotCreateARefundBelowTheBandFloor() {
+        val quote = estimate(
+            april.copy(
+                firstDay = LocalDate.of(2026, 1, 1),
+                lastDay = LocalDate.of(2026, 12, 31),
+                income = direct("15600"),
+                observedMonthlyBases = List(12) { money("960") },
+            ),
+        )
+        assertEquals(RetaBand2026.GENERAL_1, quote.band)
+        assertEquals(money("3628.80"), quote.provisionalTotal)
+        assertEquals(money("946.849315"), quote.averageProvisionalBase)
+        assertEquals(money("960.000000"), quote.averageBilledBase)
+        assertEquals(money("0.00"), quote.balance)
+        assertTrue(quote.months.all { it.reviewedBase == money("960.00") })
+    }
+
+    @Test
+    fun fullFebruaryAt1250CannotCreateAnExtraChargeAboveTheBandCeiling() {
+        val quote = estimate(
+            april.copy(
+                firstDay = LocalDate.of(2026, 2, 1),
+                lastDay = LocalDate.of(2026, 2, 28),
+                income = direct("1200"),
+                observedMonthlyBases = listOf(money("1250")),
+            ),
+        )
+        assertEquals(RetaBand2026.GENERAL_1, quote.band)
+        assertEquals(money("393.75"), quote.provisionalTotal)
+        assertEquals(money("1339.285714"), quote.averageProvisionalBase)
+        assertEquals(money("1250.000000"), quote.averageBilledBase)
+        assertEquals(money("0.00"), quote.balance)
+        assertEquals(money("1250.00"), quote.months.single().reviewedBase)
+    }
+
+    @Test
+    fun everyMonthLengthPreservesTheSameInclusiveBandAndClampsOneCentOutsideIt() {
+        for (month in 1..12) {
+            val start = LocalDate.of(2026, month, 1)
+            val request = april.copy(
+                firstDay = start,
+                lastDay = start.withDayOfMonth(start.lengthOfMonth()),
+                income = direct((44 * start.lengthOfMonth()).toString()),
+            )
+            for (base in listOf("950.97", "950.98", "1300.00", "1300.01")) {
+                val quote = estimate(request.copy(observedMonthlyBases = listOf(money(base))))
+                assertEquals(RetaBand2026.GENERAL_1, quote.band)
+                assertEquals(money("1227.600000"), quote.income.monthlyAverage)
+                assertEquals(money(base).setScale(6), quote.averageBilledBase)
+                val expected = money(base).coerceIn(money("950.98"), money("1300.00"))
+                assertEquals("month $month, base $base", expected, quote.months.single().reviewedBase)
+            }
+        }
+    }
+
+    @Test
+    fun twoHalfMonthsAndOneWholeBillUseTheSameWeightsForBothBandEdges() {
+        val request = april.copy(
+            firstDay = LocalDate.of(2026, 1, 17),
+            lastDay = LocalDate.of(2026, 3, 15),
+            income = direct("2552"),
+        )
+        // 15 + 30 + 15 charge days, but only 58 calendar days. The exact weighted ceiling is 1,300.
+        fun quote(middle: String) = estimate(
+            request.copy(observedMonthlyBases = listOf(money("800"), money(middle), money("800"))),
+        )
+        val upper = quote("1800")
+        assertEquals(RetaBand2026.GENERAL_1, upper.band)
+        assertEquals(money("1300.000000"), upper.averageBilledBase)
+        assertEquals(money("0.00"), upper.balance)
+        assertTrue(upper.months.all { it.reviewedBase == it.provisionalBase })
+        assertTrue(quote("1800.01").months.all { it.reviewedBase == money("1300.00") })
+        assertTrue(quote("1101.96").months.all { it.reviewedBase == it.provisionalBase })
+        assertTrue(quote("1101.95").months.all { it.reviewedBase == money("950.98") })
+    }
+
+    @Test
     fun variableMonthlyBasesArePreservedWhenTheAverageIsInRange() {
         val request = april.copy(
             lastDay = LocalDate.of(2026, 5, 31),
@@ -177,6 +254,27 @@ class RetaCuotaTest {
         assertEquals(RetaBaseRange(money("1928.10"), money("5101.20")), quote.applicableBases)
         assertEquals(money("1822.05"), quote.reviewedTotal)
         assertEquals(money("475.98"), quote.balance)
+    }
+
+    @Test
+    fun continuedCompanyBaseRequiresNinetyCalendarDaysEvenWhenEightyNineBillAsNinety() {
+        for (category in RetaCompany.entries) {
+            val company = RetaIncome.Company(category, money("3500"), continuedBase2025 = money("1000"))
+            val request = april.copy(
+                firstDay = LocalDate.of(2026, 1, 1),
+                lastDay = LocalDate.of(2026, 3, 30),
+                income = company,
+                observedMonthlyBases = List(3) { money("1000") },
+            )
+            reject(request, RetaProblem.BASE_OUT_OF_RANGE)
+            val ordinary = estimate(request.copy(income = company.copy(continuedBase2025 = null)))
+            assertEquals(89, ordinary.daysOfAlta)
+            assertEquals(money("0.07"), ordinary.income.deductionRate)
+            val eligible = estimate(request.copy(lastDay = request.lastDay.plusDays(1)))
+            assertEquals(90, eligible.daysOfAlta)
+            assertEquals(money("0.03"), eligible.income.deductionRate)
+            assertEquals(money("401.07"), eligible.balance)
+        }
     }
 
     @Test

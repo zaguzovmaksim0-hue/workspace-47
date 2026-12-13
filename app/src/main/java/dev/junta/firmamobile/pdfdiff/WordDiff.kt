@@ -22,7 +22,7 @@ private val currency = Regex("""€|(?<![a-z])EUR(?![a-z])""", RegexOption.IGNOR
 private const val DATE_WORDS = 5
 private val written = Regex(
     """\d{1,2} de (?:enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|""" +
-        """setiembre|octubre|noviembre|diciembre) de \d{4}[.,;:]?""",
+        """setiembre|octubre|noviembre|diciembre) del? \d{4}[.,;:]?""",
     RegexOption.IGNORE_CASE,
 )
 private val number = Regex("""[-+−]?\d{1,12}(?:\.\d{3}){0,3}""")
@@ -68,11 +68,12 @@ private fun List<String>.writtenDateAt(index: Int): Boolean {
 }
 
 private fun List<String>.pricedToken(index: Int): Boolean {
-    val token = this[index].trim('(', ')', ',', ';', ':', '.')
-    val neighbor = listOfNotNull(getOrNull(index - 1), getOrNull(index + 1))
+    fun bare(value: String) = value.trim('(', ')', ',', ';', ':', '.')
+    val token = bare(this[index])
+    val neighbor = listOfNotNull(getOrNull(index - 1), getOrNull(index + 1)).map(::bare)
     return when {
         currency.containsMatchIn(token) -> token.any(Char::isDigit) || neighbor.any(number::matches)
-        number.matches(token) -> neighbor.any { currency.matches(it.trim(',', '.', ';')) }
+        number.matches(token) -> neighbor.any(currency::matches)
         else -> false
     }
 }

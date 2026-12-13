@@ -7,10 +7,16 @@ private const val HALF_TURN = 180
 private const val THREE_QUARTERS = 270
 
 /** Visual (+right, +up) axes in the clockwise-rotated MediaBox; not CropBox-relative. */
-internal fun stampAxes(media: NativePadesRect, rotation: Int, size: StampSize): Pair<StampAxis, StampAxis> {
-    val sideways = rotation == QUARTER_TURN || rotation == THREE_QUARTERS
-    return StampAxis(media, size.width, useX = !sideways, reversed = rotation >= HALF_TURN) to
-        StampAxis(media, size.height, useX = sideways, reversed = rotation == QUARTER_TURN || rotation == HALF_TURN)
+internal class StampAxes(media: NativePadesRect, rotation: Int, size: StampSize) {
+    private val sideways = rotation == QUARTER_TURN || rotation == THREE_QUARTERS
+    val x = StampAxis(media, size.width, useX = !sideways, reversed = rotation >= HALF_TURN)
+    val y = StampAxis(media, size.height, useX = sideways, reversed = rotation == QUARTER_TURN || rotation == HALF_TURN)
+
+    fun rectangle(column: Int, row: Int) = if (sideways) {
+        NativePadesRect(y.lowAt(row), x.lowAt(column), y.highAt(row), x.highAt(column))
+    } else {
+        NativePadesRect(x.lowAt(column), y.lowAt(row), x.highAt(column), y.highAt(row))
+    }
 }
 
 /**
@@ -40,15 +46,8 @@ internal class StampAxis(
         return first until end
     }
 
-    // NativePadesRect.pdf() passes (start, end - start) to PDRectangle, which adds them back.
-    // Even a one-ULP change can overlap a neighbouring box or fail the signer's exact match.
-    fun roundTrips(origin: Int): Boolean {
-        val first = edge(origin).toFloat()
-        val last = edge(origin + size).toFloat()
-        val low = if (reversed) -last else first
-        val high = if (reversed) -first else last
-        return low + (high - low) == high
-    }
+    fun lowAt(origin: Int) = if (reversed) -edge(origin + size).toFloat() else edge(origin).toFloat()
+    fun highAt(origin: Int) = if (reversed) -edge(origin).toFloat() else edge(origin + size).toFloat()
 
     private fun low(rect: NativePadesRect) = if (reversed) -endOf(rect).toDouble() else startOf(rect).toDouble()
     private fun high(rect: NativePadesRect) = if (reversed) -startOf(rect).toDouble() else endOf(rect).toDouble()
@@ -56,7 +55,8 @@ internal class StampAxis(
     private fun endOf(rect: NativePadesRect) = if (useX) rect.right else rect.top
 
     private fun edge(position: Int): Double {
-        val relative = position - start
+        // A negative origin shifts only the preview search grid, never the page or its obstacles.
+        val relative = position - maxOf(0f, start)
         return if (reversed) -(length - relative + start).toDouble() else (relative + start).toDouble()
     }
 
@@ -69,4 +69,12 @@ internal class StampAxis(
         }
         return lower
     }
+}
+
+// NativePadesRect.pdf() passes (start, end - start) to PDRectangle, which adds them back.
+// Even a one-ULP change can overlap a neighbouring box or fail the signer's exact match.
+internal fun StampAxis.roundTrips(origin: Int): Boolean {
+    val low = lowAt(origin)
+    val high = highAt(origin)
+    return low + (high - low) == high
 }

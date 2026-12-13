@@ -30,6 +30,55 @@ class SpanishDomainVerifierTest {
     }
 
     @Test
+    fun authenticationGatewaysMatchOnlyTheirExactHostsRegardlessOfDeviceLocale() {
+        assertEquals(
+            Listed("pasarela.clave.gob.es", SpanishPortal.CLAVE),
+            SpanishDomainVerifier.inspect("https://PASARELA.CLAVE.GOB.ES/Proxy2/ServiceProvider"),
+        )
+        assertEquals(
+            Listed("www2.agenciatributaria.gob.es", SpanishPortal.AEAT),
+            SpanishDomainVerifier.inspect("HTTPS://WWW2.AGENCIATRIBUTARIA.GOB.ES:443/"),
+        )
+        val neighbours = listOf(
+            "agenciatributaria.gob.es",
+            "example.agenciatributaria.gob.es",
+            "example.www2.agenciatributaria.gob.es",
+            "example.clave.gob.es",
+            "example.pasarela.clave.gob.es",
+        )
+        neighbours.forEach { assertEquals(Unverified.UNLISTED_GOB_ES, SpanishDomainVerifier.inspect("https://$it")) }
+    }
+
+    @Test
+    fun internationalHostWarningNeverMasksInvalidNavigation() {
+        val malformed = listOf(
+            "bü\u202Echer.example/",
+            "bücher.example:0443/",
+            "bücher.example:65536/",
+            "bücher.example:/",
+            "xn--bcher-kva.example:bad/",
+            "xn--bcher-kva.example/\u2066",
+            "bücher.example/%GG",
+        )
+        malformed.forEach { assertEquals(Unverified.AMBIGUOUS_ADDRESS, SpanishDomainVerifier.inspect("https://$it")) }
+    }
+
+    @Test
+    fun seededPortPolicyPrecedesInternationalHostWarningsForBothSpellings() {
+        val random = Random(211_026)
+        for (host in listOf("bücher.example", "xn--bcher-kva.example")) {
+            val prefix = "https://$host"
+            assertEquals(Unverified.INTERNATIONALIZED_HOST, SpanishDomainVerifier.inspect("$prefix/"))
+            assertEquals(Unverified.INTERNATIONALIZED_HOST, SpanishDomainVerifier.inspect("$prefix:443/"))
+            repeat(128) {
+                val port = random.nextInt(444, 65_536)
+                assertEquals(Unverified.NON_STANDARD_PORT, SpanishDomainVerifier.inspect("$prefix:$port/"))
+                assertEquals(Unverified.AMBIGUOUS_ADDRESS, SpanishDomainVerifier.inspect("$prefix:0$port/"))
+            }
+        }
+    }
+
+    @Test
     fun coversAllSeventeenRegionalCatalogsAndBothAutonomousCities() {
         val entries = mapOf(
             "ES-AN" to "veaja.cloud.juntadeandalucia.es",

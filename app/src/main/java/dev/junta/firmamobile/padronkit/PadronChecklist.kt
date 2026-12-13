@@ -63,17 +63,20 @@ private fun MutableList<PadronStep>.addHouseholdSteps(housing: Housing, resident
         Residents.ADULT_WITH_TITLE -> {
             add(PadronStep.REGISTERED_ADULT)
             if (malaga) add(PadronStep.MALAGA_AUTHORIZER_ID)
+            return
         }
         Residents.ADULT_WITHOUT_TITLE -> addHolderSteps(malaga, PadronStep.MALAGA_TWO_SIGNATURES)
         Residents.UNKNOWN -> add(PadronStep.CHECK_OCCUPANCY)
         Residents.FORMER_ONLY, Residents.NONE -> {
             if (residents == Residents.FORMER_ONLY) add(PadronStep.EXPLAIN_PREVIOUS_OCCUPANTS)
-            when (housing) {
-                Housing.OWNER -> add(PadronStep.PROPERTY)
-                Housing.HOME_TENANT -> addLeaseSteps(malaga)
-                else -> addHolderSteps(malaga, PadronStep.MALAGA_HOLDER)
-            }
+            if (housing == Housing.HOSTED) addHolderSteps(malaga, PadronStep.MALAGA_HOLDER)
         }
+    }
+    // Clarifying occupancy does not replace the applicant's own proof of ownership or tenancy.
+    when (housing) {
+        Housing.OWNER -> add(PadronStep.PROPERTY)
+        Housing.HOME_TENANT -> addLeaseSteps(malaga)
+        else -> Unit
     }
 }
 

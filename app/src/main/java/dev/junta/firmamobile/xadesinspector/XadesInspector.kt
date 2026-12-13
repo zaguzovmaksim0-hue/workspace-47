@@ -54,15 +54,18 @@ internal object XadesInspector {
 
     private fun inspectOne(signature: Element, budget: CanonicalBudget, original: ByteArray?): XmlSignatureReport {
         val info = signature.only(DS, "SignedInfo")
+        val value = signature.only(DS, "SignatureValue")
         val key = signature.only(DS, "KeyInfo")
         val layout = signature.elements()
-        require(layout.take(SIGNATURE_HEADER) == listOf(info, signature.only(DS, "SignatureValue"), key))
+        require(layout.take(SIGNATURE_HEADER) == listOf(info, value, key))
         require(layout.drop(SIGNATURE_HEADER).all { it.isTag(DS, "Object") })
         val refs = references(info)
         val verifier = ReferenceVerifier(signature, budget, original)
         val checks = refs.map(verifier::check)
-        val material = VerificationKey.read(key)
-        val signatureValue = inspected({ it }) { material.verify(info, signature, budget) }
+        val material = inspected({ return XmlSignatureReport(it, checks) }) {
+            verifySignedInfo(info, key, value, budget)
+        }
+        val signatureValue = material.check
         return inspected({ XmlSignatureReport(signatureValue, checks, it) }) {
             val evidence = propertiesOf(signature, refs, material.certificate, budget)
             val props = evidence?.let { checks.single { it.coverage == XmlCoverage.SIGNED_PROPERTIES }.digest }

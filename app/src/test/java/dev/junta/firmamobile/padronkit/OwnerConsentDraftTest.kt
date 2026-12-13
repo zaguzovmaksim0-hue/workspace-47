@@ -23,6 +23,30 @@ class OwnerConsentDraftTest {
     }
 
     @Test
+    fun nonBreakingAndOtherSpaceOnlyFieldsUseTheUnsignedTemplateInBothLanguages() {
+        val blank = ownerConsentDraft()
+        val spaces = (Char.MIN_VALUE..Char.MAX_VALUE).filter { it.category == CharCategory.SPACE_SEPARATOR }
+        for (separator in spaces) {
+            val field = "\u00A0$separator\u202F"
+            assertEquals(blank, ownerConsentDraft(field, field, field, field))
+        }
+        assertEquals(blank, ownerConsentDraft(owner = "\u00A0".repeat(256)))
+        assertThrows(IllegalArgumentException::class.java) { ownerConsentDraft(owner = "\u00A0".repeat(257)) }
+    }
+
+    @Test
+    fun pastedSpacingKeepsWordsSeparateAndAccentsIntact() {
+        val expected = ownerConsentDraft("Prueba Ñ", "Пример Ё", "C/ Ficción, 1.º B", "Vélez Málaga")
+        val pasted = ownerConsentDraft(
+            "\u00A0Prueba\u00A0Ñ\u00A0",
+            "Пример\u202FЁ",
+            "C/\u2007Ficción, 1.º B",
+            "Vélez\u3000Málaga",
+        )
+        assertEquals(expected, pasted)
+    }
+
+    @Test
     fun plainTextPreservesAccentsAndBothLanguageBlocksWithOneSignatureLine() {
         val fields = listOf("Prueba Ñ", "Пример Ё", "C/ Ficción, 1.º B", "Málaga")
         val text = ownerConsentDraft(fields[0], fields[1], fields[2], fields[3], LocalDate.of(2028, 2, 29))

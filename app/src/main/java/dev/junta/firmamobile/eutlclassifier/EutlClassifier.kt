@@ -6,6 +6,8 @@ import java.time.Instant
 import org.bouncycastle.asn1.x509.Extension
 import org.bouncycastle.asn1.x509.KeyPurposeId
 
+private val legacyEkus = setOf(KeyPurposeId.id_kp_clientAuth.id, KeyPurposeId.id_kp_emailProtection.id)
+
 /**
  * Evidence at an externally supplied instant. Even the strongest profile is only a candidate:
  * this does not authenticate that instant, validate a document/token, establish AdES, build a
@@ -69,10 +71,18 @@ internal class EutlClassifier(private val source: VerifiedServiceSource = Verifi
             KeyPurposeId.id_kp_timeStamping.id in extended ->
                 timestampClaims(qc, extended.size, Extension.extendedKeyUsage.id in critical)
             KeyPurposeId.id_kp_documentSigning.id in extended -> qc
+            qc.legacyProfile(extended, usage) -> qc.copy(restrictedEku = true)
             else -> qc.copy(issue = QcIssue.INCOMPATIBLE_USAGE)
         }
     } catch (_: CertificateParsingException) {
         QcClaims(issue = QcIssue.MALFORMED)
+    }
+
+    // Evaluate the qualified-certificate profile only. Legacy EKUs are NOT permission to sign
+    // arbitrary documents (RFC 5280 §4.2.1.12). Never let client authentication alone suffice.
+    private fun QcClaims.legacyProfile(extended: List<String>, usage: BooleanArray?): Boolean {
+        val commitment = usage?.getOrNull(1) == true && purpose in setOf(Purpose.SIGNATURE, Purpose.SEAL)
+        return compliant && commitment && extended.isNotEmpty() && legacyEkus.containsAll(extended)
     }
 
     // RFC 3161 §2.3: a critical, exclusive time-stamping EKU, not a QcType.
