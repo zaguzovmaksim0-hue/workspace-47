@@ -44,6 +44,10 @@ class Wave36PracticalHelpRecreationInstrumentedTest {
 
     private fun exercise(fontScale: Float) {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            rule.waitUntil(timeoutMillis = TIMEOUT) {
+                rule.onAllNodesWithTag("shell-settings").fetchSemanticsNodes().size == 1
+            }
+            rule.onNodeWithTag("shell-settings").performClick()
             awaitHelp()
             openHelp(fontScale)
             rule.onNodeWithTag("wave22-help-jump-receipts").performScrollTo().performClick()

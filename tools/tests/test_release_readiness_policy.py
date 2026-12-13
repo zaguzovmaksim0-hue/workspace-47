@@ -26,6 +26,11 @@ PUBLIC_COMPONENTS = {
         ("action", "name", "android.intent.action.MAIN"),
         ("category", "name", "android.intent.category.LAUNCHER"),
     ),
+    ("activity", ".signing.share.ShareSignEntryActivity"): (
+        ("action", "name", "android.intent.action.SEND"),
+        ("category", "name", "android.intent.category.DEFAULT"),
+        ("data", "mimeType", "application/pdf"),
+    ),
     ("activity", ".afirma.external.ExternalAfirmaEntryActivity"): (
         ("action", "name", "android.intent.action.VIEW"),
         ("category", "name", "android.intent.category.BROWSABLE"),

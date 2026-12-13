@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_firma_status_label">Ziurtagiriaren indarraldia</string>
+    <string name="widget_firma_status_description">Begiratu indarraldia eta ireki PDF sinadura edo atariak.</string>
+    <string name="widget_firma_action_sign_pdf">Sinatu PDF</string>
+    <string name="widget_firma_action_open_catalog">Atariak</string>
+    <string name="widget_firma_in_date">Indarrean</string>
+    <string name="widget_firma_soon">Laster amaituko da</string>
+    <string name="widget_firma_expired">Iraungita</string>
+    <string name="widget_firma_future">Oraindik baliogabe</string>
+    <string name="widget_firma_unknown">Datarik ez</string>
+    <string name="widget_firma_check">Begiratu datak aplikazioan.</string>
+    <string name="widget_firma_today">Gaur iraungiko da</string>
+    <string name="widget_firma_remaining">Iraungi arteko egunak: %1$d</string>
+</resources>

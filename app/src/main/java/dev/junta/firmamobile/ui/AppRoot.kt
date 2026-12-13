@@ -1,14 +1,17 @@
 package dev.junta.firmamobile.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
@@ -31,11 +34,11 @@ import androidx.compose.foundation.text.BasicSecureTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.TextObfuscationMode
-import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -44,16 +47,20 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -83,6 +90,16 @@ import dev.junta.firmamobile.certificate.CertificateValidityStatus
 import dev.junta.firmamobile.certificate.StoredCertificateReference
 import dev.junta.firmamobile.history.InMemoryOperationJournal
 import dev.junta.firmamobile.ui.history.verificationJournalHome
+import dev.junta.firmamobile.ui.shell.CertificateTools
+import dev.junta.firmamobile.ui.shell.HomePanel
+import dev.junta.firmamobile.ui.shell.HomeStepper
+import dev.junta.firmamobile.ui.shell.LocalCountdown
+import dev.junta.firmamobile.ui.shell.LocalReduceMotion
+import dev.junta.firmamobile.ui.shell.LocalShellSlots
+import dev.junta.firmamobile.ui.shell.SavedCertificateShelf
+import dev.junta.firmamobile.ui.shell.SessionFooter
+import dev.junta.firmamobile.ui.shell.UnlockDraft
+import dev.junta.firmamobile.ui.shell.rememberUnlockDraft
 import dev.junta.firmamobile.ui.theme.Firma
 import dev.junta.firmamobile.ui.theme.JuntaInk
 import dev.junta.firmamobile.ui.theme.JuntaMutedInk
@@ -90,12 +107,14 @@ import dev.junta.firmamobile.ui.theme.JuntaPaper
 import dev.junta.firmamobile.ui.theme.JuntaPaperElevated
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlinx.coroutines.flow.first
 
 private const val STATE_FADE_IN_MILLIS = 260
 private const val STATE_FADE_OUT_MILLIS = 120
 private const val ISSUER_WEIGHT = 1.2f
 private const val EXPIRY_WEIGHT = 0.8f
-private val HomeGutter = 20.dp
+private val HomeGutter = 16.dp
+private const val GLOW_ALPHA = 0.24f
 
 @Suppress("LongParameterList") // The home surface takes independent UI actions and an explicit session owner.
 @Composable
@@ -113,8 +132,6 @@ fun AppRoot(
 ) {
     val onLeave by rememberUpdatedState(onLeaveCertificateSurface)
     DisposableEffect(Unit) { onDispose { onLeave() } }
-    var legalInformationVisible by rememberSaveable { mutableStateOf(false) }
-    if (legalInformationVisible) LegalInformationDialog(onDismiss = { legalInformationVisible = false })
     val snapshot = rememberVisibleCertificateClock(state, onRefreshVisibleUnlock)
     val options = CertificateOptions(onLock = onLock, onSelectCertificate = onSelectCertificate, onForget = onForget)
     Box(
@@ -140,27 +157,30 @@ fun AppRoot(
                     Spacer(modifier = Modifier.height(8.dp))
                     HomeHeader(state, snapshot)
                     Spacer(modifier = Modifier.height(10.dp))
-                    CertificateReader(state, snapshot)
-                    CertificatePlate(state, options)
-                    Spacer(modifier = Modifier.height(10.dp))
-                    CertificateBody(
-                        state = state,
-                        snapshot = snapshot,
-                        actions = CertificateBodyActions(
-                            onSelectCertificate, onUnlock, onRestoreSavedUnlock, onContinue,
-                        ),
-                    )
-                    if (state !is CertificateUiState.Unlocked) BrowseWithoutCertificate(onContinue)
-                    Spacer(modifier = Modifier.height(12.dp))
-                    JuntaTileGrid {
-                        localFileSigningEntry(state is CertificateUiState.Unlocked)
-                        verificationJournalHome(verificationJournal)
-                        certificateReminderSettings()
+                    HomePanel {
+                        CertificateReader(state, snapshot)
+                        CertificatePlate(state, options)
+                        CertificateTools(state)
                     }
-                    savedCertificatesSection(state)
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Spacer(modifier = Modifier.weight(1f))
-                    HomeFooter(state = state, onLegalInformation = { legalInformationVisible = true })
+                    Spacer(modifier = Modifier.height(10.dp))
+                    HomePanel {
+                        CertificateBody(
+                            state = state,
+                            snapshot = snapshot,
+                            actions = CertificateBodyActions(
+                                onSelectCertificate, onUnlock, onRestoreSavedUnlock, onContinue,
+                            ),
+                        )
+                        if (state !is CertificateUiState.Unlocked) BrowseWithoutCertificate(onContinue)
+                        if (LocalShellSlots.current != null && state is CertificateUiState.Unlocked) {
+                            SessionFooter(onLock)
+                        }
+                    }
+                    if (LocalShellSlots.current == null) {
+                        StandaloneHomeTools(state, verificationJournal)
+                    } else {
+                        SavedCertificateShelf(state)
+                    }
                     Spacer(modifier = Modifier.height(10.dp))
                 }
             }
@@ -168,7 +188,27 @@ fun AppRoot(
     }
 }
 
-/** Reuse the existing foreground tick and time-change events, never a second timer. */
+/** An embedded certificate panel without the four-tab shell must not strand the existing tools. */
+@Composable
+private fun androidx.compose.foundation.layout.ColumnScope.StandaloneHomeTools(
+    state: CertificateUiState,
+    verificationJournal: InMemoryOperationJournal,
+) {
+    var legalInformationVisible by rememberSaveable { mutableStateOf(false) }
+    if (legalInformationVisible) LegalInformationDialog(onDismiss = { legalInformationVisible = false })
+    Spacer(modifier = Modifier.height(12.dp))
+    JuntaTileGrid {
+        localFileSigningEntry(state is CertificateUiState.Unlocked)
+        verificationJournalHome(verificationJournal)
+        certificateReminderSettings()
+    }
+    savedCertificatesSection(state)
+    Spacer(modifier = Modifier.height(8.dp))
+    Spacer(modifier = Modifier.weight(1f))
+    HomeFooter(state = state, onLegalInformation = { legalInformationVisible = true })
+}
+
+/** Reuse the foreground date clock and the shell countdown. The session owner alone determines expiry. */
 @Composable
 private fun rememberVisibleCertificateClock(
     state: CertificateUiState,
@@ -178,6 +218,13 @@ private fun rememberVisibleCertificateClock(
     if (state is CertificateUiState.Unlocked) {
         val refresh by rememberUpdatedState(onRefreshVisibleUnlock)
         LaunchedEffect(state, snapshot) { refresh(state) }
+        val countdown = LocalCountdown.current
+        if (countdown != null) {
+            LaunchedEffect(state, countdown) {
+                snapshotFlow { countdown.value }.first { it == "00:00" }
+                refresh(state)
+            }
+        }
     }
     return snapshot
 }
@@ -225,7 +272,13 @@ private fun HomeHeader(state: CertificateUiState, snapshot: CertificateClockSnap
         }
     }
     Column(modifier = Modifier.fillMaxWidth()) {
-        if (compact) {
+        if (LocalShellSlots.current != null) {
+            HomeStepper(state)
+            Text(
+                stringResource(R.string.unofficial_disclosure), Modifier.padding(top = 6.dp),
+                color = JuntaMutedInk, style = MaterialTheme.typography.bodySmall,
+            )
+        } else if (compact) {
             HomeBrand(appName, Modifier.fillMaxWidth())
             Spacer(modifier = Modifier.height(8.dp))
             status(Modifier.fillMaxWidth())
@@ -293,7 +346,7 @@ private fun CertificateUiState.currentSummary(): CertificateSummary? = when (thi
 }
 
 @Composable
-private fun homeStatus(state: CertificateUiState): Pair<Int, FirmaLedState> {
+internal fun homeStatus(state: CertificateUiState): Pair<Int, FirmaLedState> {
     val keySelected = LocalSavedCertificates.current?.state?.activeKey != null
     return when (state) {
         CertificateUiState.LoadingReference -> R.string.home_status_loading to FirmaLedState.BUSY
@@ -361,15 +414,16 @@ private fun SummaryCard(summary: CertificateSummary, locked: Boolean, snapshot: 
             maxLines = 2,
         )
         Spacer(modifier = Modifier.height(12.dp))
-        Row {
+        val issuerField: @Composable (Modifier) -> Unit = { modifier ->
             FirmaCardField(
                 label = stringResource(R.string.card_issuer_label),
                 value = issuer,
                 spoken = stringResource(R.string.certificate_issuer, issuer),
-                modifier = Modifier.weight(ISSUER_WEIGHT),
+                modifier = modifier,
                 maxLines = 2,
             )
-            Spacer(modifier = Modifier.width(12.dp))
+        }
+        val expiryField: @Composable (Modifier) -> Unit = { modifier ->
             FirmaCardField(
                 label = stringResource(R.string.card_valid_until_label),
                 value = CARD_EXPIRY.withZone(zone).format(summary.validUntil),
@@ -378,9 +432,20 @@ private fun SummaryCard(summary: CertificateSummary, locked: Boolean, snapshot: 
                     ISO_DATE.withZone(zone).format(summary.validFrom),
                     ISO_DATE.withZone(zone).format(summary.validUntil),
                 ),
-                modifier = Modifier.weight(EXPIRY_WEIGHT),
+                modifier = modifier,
                 mono = true,
             )
+        }
+        if (compactHomeLayout()) {
+            issuerField(Modifier.fillMaxWidth())
+            Spacer(Modifier.height(8.dp))
+            expiryField(Modifier.fillMaxWidth())
+        } else {
+            Row {
+                issuerField(Modifier.weight(ISSUER_WEIGHT))
+                Spacer(Modifier.width(12.dp))
+                expiryField(Modifier.weight(EXPIRY_WEIGHT))
+            }
         }
     }
 }
@@ -437,7 +502,7 @@ private fun CertificatePlate(state: CertificateUiState, options: CertificateOpti
                 text = plateLabel,
                 color = JuntaMutedInk,
                 style = firmaMono(13.sp),
-                maxLines = 1,
+                maxLines = if (plateLabel == name) 1 else Int.MAX_VALUE,
                 overflow = if (plateLabel == name) TextOverflow.MiddleEllipsis else TextOverflow.Ellipsis,
             )
         }
@@ -598,13 +663,14 @@ private fun CertificateBody(
         reference = state.activeReference(),
         clearOwner = state is CertificateUiState.NoCertificate,
     )
+    val reduce = LocalReduceMotion.current
     AnimatedContent(
         targetState = state,
         contentKey = { it::class },
         transitionSpec = {
-            fadeIn(tween(durationMillis = STATE_FADE_IN_MILLIS))
-                .togetherWith(fadeOut(tween(durationMillis = STATE_FADE_OUT_MILLIS)))
-                .using(SizeTransform(clip = false))
+            fadeIn(if (reduce) snap() else tween(durationMillis = STATE_FADE_IN_MILLIS))
+                .togetherWith(fadeOut(if (reduce) snap() else tween(durationMillis = STATE_FADE_OUT_MILLIS)))
+                .using(if (reduce) null else SizeTransform(clip = false))
         },
         label = "certificate-state",
     ) { current ->
@@ -621,7 +687,8 @@ private fun CertificateBody(
                     LockedCertificate(current, snapshot, actions, retention, active)
                 }
                 is CertificateUiState.Unlocking ->
-                    FirmaBusyDisplay(text = stringResource(R.string.certificate_unlocking))
+                    if (reduce) Text(stringResource(R.string.certificate_unlocking), color = JuntaInk)
+                    else FirmaBusyDisplay(text = stringResource(R.string.certificate_unlocking))
                 is CertificateUiState.Unlocked -> UnlockedCertificate(current, snapshot, actions.onContinue)
             }
         }
@@ -665,13 +732,8 @@ private fun LockedCertificate(
     state.summary?.let {
         CertificateExpirationNotice(it, snapshot, modifier = Modifier.padding(bottom = 14.dp))
     }
-    var retention by selectedRetention
-    val reference = state.reference
-    val passwordState = remember(reference.uri, reference.selectedCertificateSha256, active) { TextFieldState() }
-    var revealed by remember(passwordState) { mutableStateOf(false) }
-    DisposableEffect(passwordState) {
-        onDispose { passwordState.clearText() }
-    }
+    val enabled = active && !state.revocationPending
+    val draft = rememberUnlockDraft(state.reference, enabled)
     if (state.revocationPending) {
         Text(
             stringResource(R.string.certificate_revoking),
@@ -681,29 +743,85 @@ private fun LockedCertificate(
         )
         Spacer(modifier = Modifier.height(10.dp))
     }
-    val canUnlock = active && passwordState.text.isNotEmpty() && !state.revocationPending
-    val onUnlock = actions.onUnlock
-    val submit = {
-        val password = CharArray(passwordState.text.length) { index -> passwordState.text[index] }
-        revealed = false
-        passwordState.clearText()
-        onUnlock(password, retention)
+    if (draft.reviewing) {
+        ReviewRetention(draft, selectedRetention, enabled, actions.onUnlock)
+    } else {
+        PasswordStage(draft, enabled)
+        SavedCertificateUnlockAction(actions.onRestoreSavedUnlock, enabled)
+        state.restoreFailure?.let { failure -> SavedUnlockRecoveryNote(failure) }
     }
-    CertificatePasswordField(passwordState, revealed = revealed, onDone = { if (canUnlock) submit() })
-    PasswordVisibilityToggle(revealed, active && !state.revocationPending) { revealed = !revealed }
-    Spacer(modifier = Modifier.height(16.dp))
-    CertificateUnlockRetentionSelector(retention, active && !state.revocationPending) { retention = it }
-    Spacer(modifier = Modifier.height(20.dp))
+}
+
+@Composable
+private fun PasswordStage(draft: UnlockDraft, enabled: Boolean) {
+    val keyboard = LocalSoftwareKeyboardController.current
+    val focus = LocalFocusManager.current
+    val advance = {
+        if (enabled && draft.input.text.isNotEmpty()) {
+            focus.clearFocus(force = true)
+            keyboard?.hide()
+            draft.review()
+        }
+    }
+    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.weight(1f)) {
+            CertificatePasswordField(draft.input, draft.revealed, enabled, advance)
+        }
+        Spacer(Modifier.width(8.dp))
+        IconButton(
+            onClick = advance,
+            enabled = enabled && draft.input.text.isNotEmpty(),
+            modifier = Modifier.size(48.dp).background(Firma.accentSoft, CircleShape)
+                .testTag("certificate-password-next"),
+        ) {
+            Icon(
+                painterResource(R.drawable.ic_ui_arrow_forward),
+                stringResource(R.string.v15_shell_next),
+                tint = if (enabled && draft.input.text.isNotEmpty()) Firma.accentText else Firma.muted,
+            )
+        }
+    }
+    PasswordVisibilityToggle(draft.revealed, enabled) { draft.revealed = !draft.revealed }
+}
+
+@Composable
+private fun ReviewRetention(
+    draft: UnlockDraft,
+    selected: MutableState<CertificateUnlockRetention>,
+    enabled: Boolean,
+    onUnlock: (CharArray, CertificateUnlockRetention) -> Unit,
+) {
+    var retention by selected
+    BackHandler(onBack = draft::edit)
+    TextButton(
+        onClick = draft::edit,
+        modifier = Modifier.heightIn(min = 48.dp).testTag("certificate-password-back"),
+    ) {
+        Icon(painterResource(R.drawable.ic_ui_arrow_back), null)
+        Text(stringResource(R.string.v15_shell_back))
+    }
+    // Instantiating the track already at the selected position bypasses its spring when motion is off.
+    key(if (LocalReduceMotion.current) retention else null) {
+        CertificateUnlockRetentionSelector(retention, enabled) { retention = it }
+    }
+    if (retention == CertificateUnlockRetention.ONE_DAY) {
+        Text(
+            stringResource(R.string.v15_shell_long_access),
+            modifier = Modifier.padding(top = 8.dp).testTag("certificate-access-warning")
+                .semantics { liveRegion = LiveRegionMode.Polite },
+            color = JuntaInk,
+            style = MaterialTheme.typography.bodyMedium,
+        )
+    }
+    Spacer(Modifier.height(12.dp))
     JuntaMainKey(
         text = stringResource(R.string.unlock_certificate),
-        onClick = submit,
+        onClick = {
+            if (enabled) draft.takePassword()?.let { password -> onUnlock(password, retention) }
+        },
         trailingIconRes = R.drawable.ic_ui_arrow_forward,
-        enabled = canUnlock,
+        enabled = enabled && draft.reviewing,
     )
-    SavedCertificateUnlockAction(actions.onRestoreSavedUnlock, active && !state.revocationPending)
-    state.restoreFailure?.let { failure ->
-        SavedUnlockRecoveryNote(failure)
-    }
 }
 
 @Composable
@@ -743,13 +861,20 @@ private fun PasswordVisibilityToggle(revealed: Boolean, enabled: Boolean, onTogg
 /** The password goes into a recess of the body; focus draws the accent ring of the device. */
 @Suppress("FunctionNaming") // Compose UI naming convention.
 @Composable
-private fun CertificatePasswordField(passwordState: TextFieldState, revealed: Boolean, onDone: () -> Unit) {
+private fun CertificatePasswordField(
+    passwordState: TextFieldState,
+    revealed: Boolean,
+    enabled: Boolean,
+    onDone: () -> Unit,
+) {
     val label = stringResource(R.string.certificate_password)
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
     val ring = Firma.accent
-    val shape = JuntaFieldShape
+    val shape = androidx.compose.foundation.shape.RoundedCornerShape(25.dp)
+    val showGlow = focused && !LocalReduceMotion.current
     BasicSecureTextField(
+        enabled = enabled,
         state = passwordState,
         textObfuscationMode = if (revealed) TextObfuscationMode.Visible else TextObfuscationMode.Hidden,
         modifier = Modifier
@@ -765,8 +890,10 @@ private fun CertificatePasswordField(passwordState: TextFieldState, revealed: Bo
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = 58.dp)
-                    .firmaBodyRecess(shape)
+                    .background(Firma.recess, shape)
+                    .border(1.dp, if (focused) ring else Firma.control, shape)
                     .firmaFocusRing(shape, ring, visible = focused, gap = 2.dp)
+                    .firmaFocusRing(shape, ring.copy(alpha = GLOW_ALPHA), visible = showGlow, gap = 4.dp)
                     .padding(horizontal = 16.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -783,8 +910,6 @@ private fun CertificatePasswordField(passwordState: TextFieldState, revealed: Bo
                             text = label,
                             color = JuntaMutedInk,
                             style = MaterialTheme.typography.bodyLarge,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.clearAndSetSemantics {},
                         )
                     }
@@ -802,18 +927,9 @@ private fun UnlockedCertificate(
     snapshot: CertificateClockSnapshot,
     onContinue: () -> Unit,
 ) {
-    var expanded by remember(state.reference.uri, state.reference.selectedCertificateSha256) { mutableStateOf(false) }
-    val validity = snapshot.validity(state.summary)
-    val eligible = compactValidityEligible(validity.status, validity.daysRemaining)
-    FirmaValidityDisplay(
-        summary = state.summary,
-        snapshot = snapshot,
-        options = ValidityDisplayOptions(
-            mode = if (eligible && !expanded) ValidityDisplayMode.COMPACT else ValidityDisplayMode.EXPANDED,
-            onToggle = if (eligible) { { expanded = !expanded } } else null,
-            home = true,
-        ),
-    )
+    if (LocalShellSlots.current?.certificateHealth == null) {
+        HomeValidity(state, snapshot)
+    }
     CertificateExpirationNotice(
         summary = state.summary,
         snapshot = snapshot,
@@ -825,6 +941,22 @@ private fun UnlockedCertificate(
         onClick = onContinue,
         modifier = Modifier.testTag("home-open-portals"),
         trailingIconRes = R.drawable.ic_ui_arrow_forward,
+    )
+}
+
+@Composable
+private fun HomeValidity(state: CertificateUiState.Unlocked, snapshot: CertificateClockSnapshot) {
+    var expanded by remember(state.reference.uri, state.reference.selectedCertificateSha256) { mutableStateOf(false) }
+    val validity = snapshot.validity(state.summary)
+    val eligible = compactValidityEligible(validity.status, validity.daysRemaining)
+    FirmaValidityDisplay(
+        summary = state.summary,
+        snapshot = snapshot,
+        options = ValidityDisplayOptions(
+            mode = if (eligible && !expanded) ValidityDisplayMode.COMPACT else ValidityDisplayMode.EXPANDED,
+            onToggle = if (eligible) { { expanded = !expanded } } else null,
+            home = true,
+        ),
     )
 }
 

@@ -133,6 +133,13 @@ import dev.junta.firmamobile.security.SanitizedLogger
 import dev.junta.firmamobile.signing.SigningCancelReason
 import dev.junta.firmamobile.signing.SigningReplySink
 import dev.junta.firmamobile.signing.SigningUiState
+import androidx.compose.runtime.CompositionLocalProvider
+import dev.junta.firmamobile.ui.browseraddons.LocalPageReadiness
+import dev.junta.firmamobile.ui.browseraddons.PagePrintButton
+import dev.junta.firmamobile.ui.browseraddons.rememberPageActions
+import dev.junta.firmamobile.ui.browseraddons.PortalCover
+import dev.junta.firmamobile.ui.browseraddons.PortalUnlockReminder
+import dev.junta.firmamobile.ui.browseraddons.directoryLabel
 import java.util.UUID
 import java.net.URI
 import java.security.MessageDigest
@@ -206,8 +213,16 @@ internal fun BrowserLayout(
         )
     }
 
+    val actions = rememberPageActions(
+        currentUrl, profileName != null, cookieNavigationEpoch,
+        allowed = { pageActionsAllowed(cookieConsentAllowed, siteInfoWithCertificate, activeClearReview) },
+        change = onChangeCertificate,
+    )
     Scaffold(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
+        snackbarHost = {
+            if (certificateAvailable && !imeVisible) PortalUnlockReminder(currentUrl)
+        },
         topBar = {
             viewportToolbar(compact, browserInsets, showCertificateInfo) { toolbarModifier ->
                 IndustrialBrowserTopBar(
@@ -220,7 +235,7 @@ internal fun BrowserLayout(
                     onReload = onReload,
                     desktopSite = desktopSite,
                     onToggleDesktopSite = onToggleDesktopSite,
-                    onChangeCertificate = onChangeCertificate,
+                    onChangeCertificate = actions.pick,
                     onLockCertificate = onLockCertificate,
                     onClearCurrentSiteRequested = {
                         cookieCompatibility?.invalidatePending()
@@ -255,40 +270,44 @@ internal fun BrowserLayout(
                 // Transfer only the remaining bottom inset, never IME plus navigation-bar heights.
                 Spacer(Modifier.windowInsetsBottomHeight(browserInsets))
             } else {
-                BrowserCertificateStrip(
-                    certificateOwner = certificateOwner,
-                    certificateAvailable = certificateAvailable,
-                    modifier = Modifier.testTag(BROWSER_BOTTOM_BAR_TAG).clickable(
-                        role = Role.Button,
-                        onClickLabel = stringResource(R.string.browser_site_information),
-                        onClick = showCertificateInfo,
-                    ),
-                    windowInsets = browserInsets.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal),
-                )
+                val bottom = browserInsets.only(WindowInsetsSides.Bottom)
+                Row(
+                    modifier = Modifier.windowInsetsPadding(browserInsets.only(WindowInsetsSides.Horizontal)),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    BrowserCertificateStrip(
+                        certificateOwner = certificateOwner,
+                        certificateAvailable = certificateAvailable,
+                        modifier = Modifier.weight(1f).testTag(BROWSER_BOTTOM_BAR_TAG).clickable(
+                            role = Role.Button,
+                            onClickLabel = stringResource(R.string.browser_site_information),
+                            onClick = showCertificateInfo,
+                        ),
+                        windowInsets = bottom,
+                    )
+                    // Siblings share one bottom edge. Neither the print button nor the strip can consume it twice.
+                    actions.print?.let { print ->
+                        Box(Modifier.windowInsetsPadding(bottom)) { PagePrintButton(print) }
+                    }
+                }
             }
         },
     ) { padding ->
-        content(
-            Modifier
-                .fillMaxSize()
-                .padding(padding)
-                .consumeWindowInsets(padding)
-                .windowInsetsPadding(
-                    browserInsets.only(WindowInsetsSides.Horizontal),
-                ),
-        )
+        val viewport = Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)
+            .windowInsetsPadding(browserInsets.only(WindowInsetsSides.Horizontal))
+        CompositionLocalProvider(LocalPageReadiness provides actions.readiness) {
+            Box(viewport) {
+                content(Modifier.fillMaxSize())
+                PortalCover(actions.readiness, cookieNavigationEpoch())
+            }
+        }
     }
 
     siteInfoWithCertificate?.let { includeCertificate ->
         val summary = browserLayoutTrustSummary(
             includeCertificate || compact, certificateAvailable, certificateOwner, trustLabel,
         )
-        BrowserSiteInformationDialog(
-            profileName = profileName,
-            host = BrowserAddressPresentation.exactHostOf(currentUrl).orEmpty(),
-            trustLabel = summary,
-            onDismiss = { siteInfoWithCertificate = null },
-        )
+        SiteDetails(currentUrl, profileName, summary) { siteInfoWithCertificate = null }
     }
 
     activeClearReview?.let { review ->
@@ -308,6 +327,23 @@ internal fun BrowserLayout(
         )
     }
 }
+
+@Composable
+private fun SiteDetails(currentUrl: String, name: String?, summary: String, dismiss: () -> Unit) {
+    val host = BrowserAddressPresentation.exactHostOf(currentUrl)
+    val hint = if (host == null) null else stringResource(directoryLabel(currentUrl))
+    CompositionLocalProvider(LocalSiteDirectoryHint provides hint) {
+        BrowserSiteInformationDialog(
+            profileName = name,
+            host = host.orEmpty(),
+            trustLabel = summary,
+            onDismiss = dismiss,
+        )
+    }
+}
+
+private fun pageActionsAllowed(canLeave: () -> Boolean, siteInfo: Boolean?, clearing: BrowserClearScopeOwnerState?) =
+    siteInfo == null && clearing == null && canLeave()
 
 /** The toolbar keeps its original width in regular layouts; only its decorative strip moves when compact. */
 @Composable

@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="v15_shell_home">Hasiera</string>
+    <string name="v15_shell_portals">Atariak</string>
+    <string name="v15_shell_documents">Agiriak</string>
+    <string name="v15_shell_assistant">Laguntzailea</string>
+    <string name="v15_shell_language">Hizkuntza</string>
+    <string name="v15_shell_settings">Ezarpenak</string>
+    <string name="v15_shell_light">Gai argia</string>
+    <string name="v15_shell_dark">Gai iluna</string>
+    <string name="v15_shell_system">Erabili telefonoaren gaia</string>
+    <string name="v15_shell_motion">Murriztu mugimendua</string>
+    <string name="v15_shell_maintenance">Diagnostikoa eta mantentzea</string>
+    <string name="v15_shell_privacy">Pribatutasuna</string>
+    <string name="v15_shell_language_blocked">Amaitu eragiketa hizkuntza aldatu aurretik.</string>
+    <string name="v15_shell_system_locale">Telefono honetan, aldatu hizkuntza sistemaren ezarpenetan.</string>
+    <string name="v15_shell_open_locale">Ireki hizkuntza-ezarpenak</string>
+    <string name="v15_shell_save_error">Ezin izan da aldaketa gorde. Saiatu berriro.</string>
+    <string name="v15_shell_locale_error">Ezin izan da hizkuntza aldatu. Saiatu telefonoaren ezarpenetan.</string>
+    <string name="v15_shell_step_file">Ziurtagiria</string>
+    <string name="v15_shell_step_unlock">Sarbidea</string>
+    <string name="v15_shell_step_ready">Prest</string>
+    <string name="v15_shell_step">%1$d. urratsa: %2$s</string>
+    <string name="v15_shell_next">Aukeratu sarbidearen iraupena</string>
+    <string name="v15_shell_back">Aldatu sartutako pasahitza</string>
+    <string name="v15_shell_long_access">24 orduz, telefono hau erabiltzen duenak zure ziurtagiria erabil lezake. Blokeatu amaitzean.</string>
+    <string name="v15_shell_lock">Blokeatu</string>
+    <string name="v15_shell_remaining">%1$s geratzen da</string>
+    <string name="v15_shell_favorites">Atari gogokoak</string>
+    <string name="v15_shell_other_certificates">Nire ziurtagiriak</string>
+    <string name="v15_shell_close">Itxi</string>
+    <string name="v15_shell_lang_es">ES · Español</string>
+    <string name="v15_shell_lang_en">EN · English</string>
+    <string name="v15_shell_lang_ca">CA · Català</string>
+    <string name="v15_shell_lang_gl">GL · Galego</string>
+    <string name="v15_shell_lang_eu">EU · Euskara</string>
+</resources>

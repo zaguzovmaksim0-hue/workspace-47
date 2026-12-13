@@ -5,6 +5,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertIsDisplayed
@@ -304,12 +305,13 @@ class BrowserScreenTest {
 
     @Test
     fun browserBottomChromeReservesInjectedNavigationInset() {
+        val inset = mutableStateOf(96.dp)
         rule.setContent {
             JuntaFirmaTheme {
                 BrowserLayout(
                     currentUrl = LONG_URL,
                     certificateOwner = "Persona de Prueba",
-                    browserInsets = WindowInsets(bottom = 96.dp),
+                    browserInsets = WindowInsets(bottom = inset.value),
                     onBack = {},
                     onHome = {},
                     onReload = {},
@@ -334,6 +336,17 @@ class BrowserScreenTest {
         val bottomBarBounds = rule.onNodeWithTag(BROWSER_BOTTOM_BAR_TAG)
             .fetchSemanticsNode().boundsInRoot
         assertTrue(contentBounds.bottom <= bottomBarBounds.top)
+        val bar = rule.onNodeWithTag(BROWSER_BOTTOM_BAR_TAG)
+        rule.runOnIdle { inset.value = 0.dp }
+        val height = bar.assertHasClickAction().fetchSemanticsNode().size.height
+        for (amount in listOf(16, 32, 48, 96)) {
+            rule.runOnIdle { inset.value = amount.dp }
+            val node = bar.assertHasClickAction().fetchSemanticsNode()
+            assertEquals(height + with(node.layoutInfo.density) { amount.dp.roundToPx() }, node.size.height)
+            assertEquals(bottomBarBounds.bottom, node.boundsInRoot.bottom)
+            assertTrue(rule.onNodeWithTag(BROWSER_CONTENT_TAG).fetchSemanticsNode().boundsInRoot.bottom <=
+                node.boundsInRoot.top)
+        }
     }
 
     @Test

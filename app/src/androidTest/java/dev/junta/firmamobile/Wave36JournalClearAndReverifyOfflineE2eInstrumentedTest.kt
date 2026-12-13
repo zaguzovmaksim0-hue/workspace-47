@@ -133,6 +133,8 @@ class Wave36JournalClearAndReverifyOfflineE2eInstrumentedTest {
                         journal = field.get(activity) as InMemoryOperationJournal
                     }
                     assertEntries(journal)
+                    awaitTag("shell-tab-Documents")
+                    rule.onNodeWithTag("shell-tab-Documents").performClick()
                     verify(resources, cms, correct, R.string.offline_verification_verified)
                     assertEntries(journal, LocalOutcome.COMPLETED)
                     verify(resources, cms, mismatch, R.string.signature_verification_invalid)

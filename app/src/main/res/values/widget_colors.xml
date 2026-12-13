@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="widget_firma_surface">#FFFFFF</color>
+    <color name="widget_firma_border">#D6D1C8</color>
+    <color name="widget_firma_ink">#1B1917</color>
+    <color name="widget_firma_muted">#524E48</color>
+
+    <color name="widget_firma_primary_bg">#AC3F1F</color>
+    <color name="widget_firma_primary_ink">#FFFFFF</color>
+    <color name="widget_firma_secondary_bg">#F4F2EE</color>
+    <color name="widget_firma_secondary_ink">#1B1917</color>
+
+    <color name="widget_firma_status_active_dot">#2E7D61</color>
+    <color name="widget_firma_status_active_bg">#E7F3ED</color>
+    <color name="widget_firma_status_active_ink">#1E5F48</color>
+
+    <color name="widget_firma_status_renewal_dot">#B67B19</color>
+    <color name="widget_firma_status_renewal_bg">#FBF2DF</color>
+    <color name="widget_firma_status_renewal_ink">#85590C</color>
+
+    <color name="widget_firma_status_expired_dot">#D9402B</color>
+    <color name="widget_firma_status_expired_bg">#FCE8E5</color>
+    <color name="widget_firma_status_expired_ink">#9E2616</color>
+
+    <color name="widget_firma_status_empty_dot">#9E9A92</color>
+    <color name="widget_firma_status_empty_bg">#EFECE6</color>
+    <color name="widget_firma_status_empty_ink">#55524C</color>
+</resources>

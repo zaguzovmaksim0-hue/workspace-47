@@ -1,5 +1,7 @@
 package dev.junta.firmamobile.catalog
 
+import dev.junta.firmamobile.catalog.search.CatalogTopic
+
 /** Process-local UI metadata, never written to preferences or saved instance state. */
 class CatalogViewportState {
     internal data class Context(
@@ -7,6 +9,8 @@ class CatalogViewportState {
         val filter: PortalCatalogFilter,
         val regionScope: PortalCatalogRegionScope,
         val selectedRegion: PortalRegionCode,
+        val topic: CatalogTopic? = null,
+        val verifiedOnly: Boolean = false,
     )
 
     internal data class Anchor(val key: String, val offset: Int) {

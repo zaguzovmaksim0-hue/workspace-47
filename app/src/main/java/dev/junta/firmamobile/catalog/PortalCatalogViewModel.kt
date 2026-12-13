@@ -1,5 +1,7 @@
 package dev.junta.firmamobile.catalog
 
+import dev.junta.firmamobile.catalog.search.CatalogTopic
+
 import android.content.res.Resources
 import androidx.lifecycle.viewmodel.CreationExtras
 import androidx.lifecycle.ViewModel
@@ -64,6 +66,8 @@ data class PortalCatalogUiState(
     val onSelectRegionScope: (PortalCatalogRegionScope) -> Unit = {},
     val viewport: CatalogViewportState? = null,
     val intent: CatalogIntentPresentation? = null,
+    val onTopic: (CatalogTopic?) -> Unit = {},
+    val onVerified: () -> Unit = {},
 )
 
 @Suppress("TooManyFunctions")
@@ -79,6 +83,12 @@ class PortalCatalogViewModel(
     private val discovery = MutableStateFlow(CatalogDiscoveryPresentation())
     private val selectScope: (PortalCatalogRegionScope) -> Unit = { scope ->
         discovery.update { it.copy(regionScope = scope) }
+    }
+    private val selectTopic: (CatalogTopic?) -> Unit = { topic ->
+        discovery.update { it.copy(topic = topic) }
+    }
+    private val selectVerified: () -> Unit = {
+        discovery.update { it.copy(filter = PortalCatalogFilter.ALL, verifiedOnly = true) }
     }
     private val locationState = MutableStateFlow(CatalogLocationState.IDLE)
     private var detectionJob: Job? = null
@@ -99,6 +109,8 @@ class PortalCatalogViewModel(
         val query = PortalCatalogQuery(
             searchText = search.text,
             filter = selection.filter,
+            topic = selection.topic,
+            verifiedOnly = selection.verifiedOnly,
             regionScope = selection.regionScope,
             favoritePortalIds = preferences.favoritePortalIds,
             recentPortalIds = preferences.recentPortalIds,
@@ -115,6 +127,8 @@ class PortalCatalogViewModel(
             onSelectRegionScope = selectScope,
             sections = result.sections,
             intent = result.intent,
+            onTopic = selectTopic,
+            onVerified = selectVerified,
             searchRevision = search.revision,
             searchReset = search.external,
             viewport = viewport,
@@ -155,7 +169,7 @@ class PortalCatalogViewModel(
     }
 
     fun selectFilter(value: PortalCatalogFilter) {
-        if (value in quickCatalogFilters) discovery.update { it.copy(filter = value) }
+        if (value in quickCatalogFilters) discovery.update { it.copy(filter = value, verifiedOnly = false) }
     }
 
     fun selectRegion(region: PortalRegionCode) {
