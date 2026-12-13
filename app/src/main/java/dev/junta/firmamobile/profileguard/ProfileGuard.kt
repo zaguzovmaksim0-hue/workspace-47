@@ -90,7 +90,7 @@ private fun SigningSelection.validHolder(): String? = when {
 
 // Reuse the bounded SpainIdKind profile: Interior DNI/NIE and EHA/451/2008 entity NIF (Eustat
 // CT_fusion_cas.pdf, pp. 23–25). No OCR substitutions, registry lookup, or K/L/M-as-entity fallback.
-private fun String.forProfile(kind: ProfileKind): String? = when (kind) {
+internal fun String.forProfile(kind: ProfileKind): String? = when (kind) {
     ProfileKind.PERSONAL, ProfileKind.PARTNER -> person()
     ProfileKind.COMPANY -> normalized(SpainIdKind.ENTITY_NIF)
     ProfileKind.CLIENT -> person() ?: normalized(SpainIdKind.ENTITY_NIF)
