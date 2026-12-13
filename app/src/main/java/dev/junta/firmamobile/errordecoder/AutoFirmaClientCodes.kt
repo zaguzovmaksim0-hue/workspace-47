@@ -1,5 +1,8 @@
 package dev.junta.firmamobile.errordecoder
 
+internal val desktopDecoder = PortalDecoder(::desktopIssue)
+internal val androidDecoder = PortalDecoder(::androidIssue)
+
 // ctt-gob-es/clienteafirma @ fe60ef3f: afirma-simple ProtocolInvocationLauncherErrorManager,
 // SimpleErrorCode and ErrorCode. Coded responses start at protocol 4.1. Only known codes are listed.
 private val oldDesktop = mapOf(
@@ -51,7 +54,7 @@ private val desktop = mapOf(
     "AF600002" to Issue.UNSUPPORTED_OPERATION,
 )
 
-internal fun desktopIssue(text: String): Issue? = when {
+private fun desktopIssue(text: String): Issue? = when {
     text == "CANCEL" -> Issue.CANCELLED
     text.startsWith("SAF_") -> oldDesktop[text.substringBefore(": ")]
     text.startsWith("err-11:=") -> wrappedIssue(text, cancelled = true)
@@ -65,7 +68,7 @@ private fun wrappedIssue(text: String, cancelled: Boolean): Issue? {
 }
 
 // ctt-gob-es/firma-android, afirma-ui-android/.../errors/{CommunicationErrors,ErrorCategory}.java
-internal fun androidIssue(text: String): Issue? = when (text.substringBefore(" - ")) {
+private fun androidIssue(text: String): Issue? = when (text.substringBefore(" - ")) {
     "AA401100", "AA401101" -> Issue.RETRIEVAL_FAILED
     "AA401200" -> Issue.DELIVERY_UNCERTAIN
     else -> null

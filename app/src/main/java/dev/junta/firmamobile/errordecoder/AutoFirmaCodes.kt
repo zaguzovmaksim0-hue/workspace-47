@@ -1,5 +1,10 @@
 package dev.junta.firmamobile.errordecoder
 
+internal val legacyDecoder = PortalDecoder(::legacyIssue)
+internal val storageDecoder = PortalDecoder { relayIssue(it, storage = true) }
+internal val retrievalDecoder = PortalDecoder { relayIssue(it, storage = false) }
+internal val triPhaseDecoder = PortalDecoder(::triPhaseIssue)
+
 // ctt-gob-es/clienteafirma @ fe60ef3fdbae3c491e97c262a2179e2787b85776:
 // afirma-windows-store/App1/ConstantsAfirmaMetro.cs. ERR-13 and ERR-17 both mean no selection.
 private val legacy = mapOf(
@@ -29,13 +34,13 @@ private val legacy = mapOf(
 private fun legacyCode(text: String): String? =
     text.substringBefore(":=").takeUnless { text == "$it:=" }
 
-internal fun legacyIssue(text: String): Issue? = legacy[legacyCode(text)]
+private fun legacyIssue(text: String): Issue? = legacy[legacyCode(text)]
 
 // afirma-signature-{retriever,storage}/.../ErrorManager.java publish distinct subsets.
 private val retrievalCodes = setOf("ERR-00", "ERR-01", "ERR-05", "ERR-06", "ERR-07", "ERR-20")
 private val storageCodes = retrievalCodes + setOf("ERR-02", "ERR-18")
 
-internal fun relayIssue(text: String, storage: Boolean): Issue? {
+private fun relayIssue(text: String, storage: Boolean): Issue? {
     val allowed = if (storage) storageCodes else retrievalCodes
     return legacyCode(text)?.takeIf { it in allowed }?.let(legacy::get)
 }
@@ -68,5 +73,5 @@ private val triPhase = mapOf(
 
 private val triPhaseReply = Regex("""(ERR-[0-9]{1,2})(?:(?::[A-Za-z0-9_.-]+)?: .+)?""")
 
-internal fun triPhaseIssue(text: String): Issue? =
+private fun triPhaseIssue(text: String): Issue? =
     triPhaseReply.matchEntire(text)?.let { triPhase[it.groupValues[1]] }
