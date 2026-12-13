@@ -270,10 +270,9 @@ internal fun BrowserLayout(
                 // Transfer only the remaining bottom inset, never IME plus navigation-bar heights.
                 Spacer(Modifier.windowInsetsBottomHeight(browserInsets))
             } else {
+                val bottom = browserInsets.only(WindowInsetsSides.Bottom)
                 Row(
-                    modifier = Modifier.windowInsetsPadding(
-                        browserInsets.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal),
-                    ),
+                    modifier = Modifier.windowInsetsPadding(browserInsets.only(WindowInsetsSides.Horizontal)),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     BrowserCertificateStrip(
@@ -284,9 +283,12 @@ internal fun BrowserLayout(
                             onClickLabel = stringResource(R.string.browser_site_information),
                             onClick = showCertificateInfo,
                         ),
-                        windowInsets = WindowInsets(0, 0, 0, 0),
+                        windowInsets = bottom,
                     )
-                    actions.print?.let { PagePrintButton(it) }
+                    // Siblings share one bottom edge. Neither the print button nor the strip can consume it twice.
+                    actions.print?.let { print ->
+                        Box(Modifier.windowInsetsPadding(bottom)) { PagePrintButton(print) }
+                    }
                 }
             }
         },
@@ -305,12 +307,7 @@ internal fun BrowserLayout(
         val summary = browserLayoutTrustSummary(
             includeCertificate || compact, certificateAvailable, certificateOwner, trustLabel,
         )
-        BrowserSiteInformationDialog(
-            profileName = profileName,
-            host = BrowserAddressPresentation.exactHostOf(currentUrl).orEmpty(),
-            trustLabel = summary + "\n" + stringResource(directoryLabel(currentUrl)),
-            onDismiss = { siteInfoWithCertificate = null },
-        )
+        SiteDetails(currentUrl, profileName, summary) { siteInfoWithCertificate = null }
     }
 
     activeClearReview?.let { review ->
@@ -327,6 +324,20 @@ internal fun BrowserLayout(
                     BrowserClearScopeMode.ALL_DATA -> onDeleteAllBrowserData()
                 }
             },
+        )
+    }
+}
+
+@Composable
+private fun SiteDetails(currentUrl: String, name: String?, summary: String, dismiss: () -> Unit) {
+    val host = BrowserAddressPresentation.exactHostOf(currentUrl)
+    val hint = if (host == null) null else stringResource(directoryLabel(currentUrl))
+    CompositionLocalProvider(LocalSiteDirectoryHint provides hint) {
+        BrowserSiteInformationDialog(
+            profileName = name,
+            host = host.orEmpty(),
+            trustLabel = summary,
+            onDismiss = dismiss,
         )
     }
 }
