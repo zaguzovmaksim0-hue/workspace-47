@@ -5,6 +5,7 @@ import java.util.regex.Pattern
 // CNMC, Plan Nacional de Numeración: 6 and 71–74 mobile, 70 personal,
 // 8/9 with nonzero second digit geographic candidates. Not a live allocation check.
 private const val PHONE_LENGTH = 9
+private const val MAX_PRINTED_LENGTH = 20 // (+34) (xxx) xx xx xx
 private const val MAX_COUNTRY_DIGITS = 3
 private const val PREFIX = """(?:6[0-9]|7[0-4]|[89][1-9])"""
 private const val COUNTRY = """(?:(?:\+34|0034|\(\+34\))[ .-]?)?"""
@@ -17,6 +18,7 @@ private val candidate = Pattern.compile("""$COUNTRY(?:$THREE[ .-]?(?:$TRIPLES|$P
 
 internal class SpanishPhone(private val text: CharSequence) {
     private val matcher = candidate.matcher(text)
+    private val neighbor = candidate.matcher(text)
 
     fun at(start: Int): PiiFinding? {
         if (!matcher.region(start, text.length).lookingAt()) return null
@@ -42,9 +44,22 @@ internal class SpanishPhone(private val text: CharSequence) {
         }
     }
 
+    // Reuse the same bounded grammar on both sides without recursively inspecting the whole list.
+    // The delimiter belongs to neither phone, even when the numbers have internal spaces.
     private fun anotherNumber(from: Int, step: Int): Boolean {
+        // A separate nine-digit reference is also a boundary, not necessarily a Spanish phone.
         val whole = (0 until PHONE_LENGTH).all { text.getOrNull(from + it * step)?.isDigit() == true }
-        return whole && text.getOrNull(from + PHONE_LENGTH * step)?.isDigit() != true
+        if (whole && text.getOrNull(from + PHONE_LENGTH * step)?.isDigit() != true) return true
+        return if (step > 0) {
+            neighbor.region(from, text.length).lookingAt() && text.endsToken(neighbor.end())
+        } else {
+            val end = from + 1
+            val earliest = maxOf(0, end - MAX_PRINTED_LENGTH)
+            (earliest..end - PHONE_LENGTH).any { start ->
+                (start == 0 || !Character.isUnicodeIdentifierPart(Character.codePointBefore(text, start))) &&
+                    neighbor.region(start, end).matches()
+            }
+        }
     }
 
     private fun followsCountryCode(close: Int): Boolean {
