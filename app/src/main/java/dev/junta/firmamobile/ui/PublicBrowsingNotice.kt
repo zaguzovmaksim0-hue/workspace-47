@@ -13,6 +13,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -22,6 +23,9 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import dev.junta.firmamobile.R
+
+// Only the site sheet supplies this localised hint. Directory membership never changes the trust statement.
+internal val LocalSiteDirectoryHint = compositionLocalOf<String?> { null }
 
 private val PublicBrowsingNoticeShape = RoundedCornerShape(14.dp)
 
@@ -56,6 +60,14 @@ internal fun PublicBrowsingNotice() {
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            LocalSiteDirectoryHint.current?.let { hint ->
+                Text(
+                    text = hint,
+                    modifier = Modifier.testTag("portal-site-directory"),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
     }
 }

@@ -144,6 +144,9 @@ class AppRootTest {
         rule.onNodeWithContentDescription("Contraseña del certificado")
             .performScrollTo()
             .performTextInput("secret-canary")
+        rule.onNodeWithTag("certificate-password-next").performScrollTo().performClick()
+        rule.runOnIdle { check(submitted == null) }
+        rule.onNodeWithContentDescription("Contraseña del certificado").assertDoesNotExist()
         rule.onNodeWithText("Desbloquear certificado")
             .performScrollTo()
             .performClick()
@@ -165,11 +168,14 @@ class AppRootTest {
                 )
             }
         }
+        rule.onNodeWithTag("certificate-retention-menu").assertDoesNotExist()
+        rule.onNodeWithContentDescription("Contraseña del certificado").performScrollTo().performTextInput("synthetic")
+        rule.onNodeWithTag("certificate-password-next").performScrollTo().performClick()
+        rule.runOnIdle { check(chosen == null) }
         rule.onNodeWithText("Plazo de desbloqueo: 15 minutos").assertExists()
         rule.onNodeWithTag("certificate-retention-menu").performScrollTo().performClick()
         rule.onNodeWithTag("certificate-retention-ONE_HOUR").performClick()
         rule.onNodeWithText("Plazo de desbloqueo: 1 hora").assertExists()
-        rule.onNodeWithContentDescription("Contraseña del certificado").performScrollTo().performTextInput("synthetic")
         rule.onNodeWithText("Desbloquear certificado").performScrollTo().performClick()
         rule.runOnIdle { check(chosen == dev.junta.firmamobile.certificate.CertificateUnlockRetention.ONE_HOUR) }
     }

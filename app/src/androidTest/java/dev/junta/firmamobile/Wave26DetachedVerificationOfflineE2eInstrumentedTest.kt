@@ -124,6 +124,8 @@ class Wave26DetachedVerificationOfflineE2eInstrumentedTest {
                         field.isAccessible = true
                         journal = field.get(activity) as InMemoryOperationJournal
                     }
+                    awaitTag("shell-tab-Documents")
+                    rule.onNodeWithTag("shell-tab-Documents").performClick()
                     awaitTag("open-offline-verification")
                     rule.onNodeWithTag("open-offline-verification")
                         .performScrollTo().assertIsDisplayed().assertIsEnabled().performClick()

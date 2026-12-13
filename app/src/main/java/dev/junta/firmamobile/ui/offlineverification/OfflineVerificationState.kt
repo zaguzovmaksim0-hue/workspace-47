@@ -21,6 +21,7 @@ internal data class OfflineVerificationState(
     val verifiedSigners: Int = 0,
     val document: OfflineDocumentVerification? = null,
     val verdictGeneration: Long = 0L,
+    val evidence: OfflineEvidence? = null,
     val pdfOriginalConflict: Boolean = false,
 ) {
     val needsOriginalRemoval: Boolean

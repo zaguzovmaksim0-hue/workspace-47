@@ -30,9 +30,9 @@
     }
   }
 
-  function clearPending(requestIdValue) {
+  function clearPending(requestIdValue, expectedSelection) {
     const pending = pendingCallbacks.get(requestIdValue);
-    if (!pending) {
+    if (!pending || (expectedSelection !== undefined && (pending.selection === true) !== expectedSelection)) {
       return null;
     }
     pendingCallbacks.delete(requestIdValue);

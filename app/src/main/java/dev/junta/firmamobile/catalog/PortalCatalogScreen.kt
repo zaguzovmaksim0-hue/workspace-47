@@ -515,10 +515,12 @@ private fun CatalogScreenContent(
         )
     }
     val scopeSelector = state.onSelectRegionScope
-    val emptyActions = remember(syncedAddress, onSelectFilter, scopeSelector) {
+    val onTopic = state.onTopic
+    val emptyActions = remember(syncedAddress, onSelectFilter, scopeSelector, onTopic) {
         CatalogEmptyActions(
             clearText = syncedAddress::resetSearch,
             resetFilters = {
+                onTopic(null)
                 onSelectFilter(PortalCatalogFilter.ALL)
                 scopeSelector(PortalCatalogRegionScope.ALL)
             },
@@ -559,6 +561,7 @@ private fun rememberCatalogViewport(
     val context = CatalogViewportState.Context(
         state.searchText.takeUnless(::looksLikeCatalogAddress).orEmpty(),
         state.filter, state.regionScope, state.selectedRegion,
+        state.intent?.topic, state.intent?.verifiedOnly == true,
     )
     val viewport = state.viewport
     val expanded = if (viewport == null) {
@@ -576,7 +579,9 @@ private fun PortalCatalogSection.viewportKey(): String =
     kind.name + (regionCode?.let { "-${it.wireValue}" } ?: "")
 
 private fun CatalogListSnapshot.viewportKeys(expanded: Set<String>): List<String> = buildList {
-    addAll(listOf("catalog-header", "catalog-search", "catalog-filters"))
+    addAll(listOf("catalog-header", "catalog-search"))
+    if (filters.intent != null) add("catalog-discovery")
+    add("catalog-filters")
     when {
         catalogLoading -> add("catalog-loading")
         sections.isEmpty() -> add("catalog-empty")
@@ -694,6 +699,11 @@ private fun LazyListScope.CatalogTopItems(
             ),
             modifier = Modifier.padding(top = 14.dp),
         )
+    }
+    snapshot.filters.intent?.let { intent ->
+        item(key = "catalog-discovery", contentType = "catalog-discovery") {
+            CatalogDiscoveryTools(intent, snapshot.filters.onTopic, onOpenPublicWeb)
+        }
     }
     item(key = "catalog-filters", contentType = "catalog-filters") {
         CatalogQuickFilters(snapshot.filters, onSelectFilter)
@@ -882,11 +892,15 @@ private fun CatalogSearchAddressField(
             onHideKeyboard = actions.onHideKeyboard,
         )
         CatalogSearchFieldLayout.Content(addressInput, compact, canOpenAddress, textActions)
+        dev.junta.firmamobile.ui.browseraddons.LookupHint(addressInput.text)
         val addressIntent = looksLikeCatalogAddress(addressInput.text)
         val canShowOpenButton = !address.suppressAddressOpening &&
             addressInput.canSubmit &&
             (addressInput.destination != null || addressIntent)
         if (canOpenAddress && canShowOpenButton) {
+            addressInput.destination?.let {
+                dev.junta.firmamobile.ui.browseraddons.AddressDirectoryHint(it)
+            }
             CatalogOpenAddressButton(onClick = ::openTypedAddress)
         }
     }

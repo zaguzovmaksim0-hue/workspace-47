@@ -748,12 +748,17 @@ class AfirmaShimGenerationTest(unittest.TestCase):
             "      return true;\n"
             "    }",
         ).replace(
-            "    const pending = clearPending(result.requestId);\n"
-            "    if (!pending) {\n"
-            '      postQaPortalDiagnostic("RESULT_IGNORED", result.requestId);',
-            "    const pending = clearPending(result.requestId);\n"
-            "    if (!pending || pending.selection === true) {\n"
-            '      postQaPortalDiagnostic("RESULT_IGNORED", result.requestId);',
+            "  function clearPending(requestIdValue) {",
+            "  function clearPending(requestIdValue, expectedSelection) {",
+        ).replace(
+            "    const pending = pendingCallbacks.get(requestIdValue);\n    if (!pending) {",
+            "    const pending = pendingCallbacks.get(requestIdValue);\n    if (!pending || (expectedSelection !== undefined && (pending.selection === true) !== expectedSelection)) {",
+        ).replace(
+            "      const p = clearPending(result.requestId);\n      if (!p || p.selection !== true) return;",
+            "      const p = clearPending(result.requestId, true);\n      if (!p) return;",
+        ).replace(
+            "    const pending = clearPending(result.requestId);",
+            "    const pending = clearPending(result.requestId, false);",
         )
         self.assertEqual(expected_core, core)
 

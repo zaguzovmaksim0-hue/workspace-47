@@ -10,6 +10,7 @@ import android.net.Uri
 import android.os.Bundle
 import android.os.ParcelFileDescriptor
 import android.provider.MediaStore
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertTextEquals
@@ -97,6 +98,10 @@ class Wave28JournalExportRecoveryOfflineE2eInstrumentedTest {
                     }
                     try {
                         scenario.onActivity { seed(journal) }
+                        rule.waitUntil(timeoutMillis = TIMEOUT) {
+                            rule.onAllNodesWithTag("shell-tab-Documents").fetchSemanticsNodes().size == 1
+                        }
+                        rule.onNodeWithTag("shell-tab-Documents").performClick()
                         openJournal()
                         journey(resources, journal, documents)
                     } finally {

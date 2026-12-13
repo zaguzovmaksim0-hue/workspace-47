@@ -54,6 +54,7 @@ import dev.junta.firmamobile.browser.MelillaBatchBridgeRequest
 import dev.junta.firmamobile.browser.MelillaBatchReplyChannel
 import dev.junta.firmamobile.browser.MiniAppletBridgeRequest
 import dev.junta.firmamobile.browser.download.DocumentDownloadActivity
+import dev.junta.firmamobile.catalog.PortalCatalogItem
 import dev.junta.firmamobile.catalog.PortalCatalogViewModel
 import dev.junta.firmamobile.catalog.PortalCatalogRepository
 import dev.junta.firmamobile.catalog.PortalCatalogScreen
@@ -90,6 +91,10 @@ import dev.junta.firmamobile.ui.CertificateViewModel
 import dev.junta.firmamobile.ui.SensitiveWindowProtection
 import dev.junta.firmamobile.ui.SensitiveWindowStatePolicy
 import dev.junta.firmamobile.ui.WindowSecureFlagPolicy
+import dev.junta.firmamobile.ui.assistant.AssistantScreen
+import dev.junta.firmamobile.ui.browseraddons.LocalPortalOutput
+import dev.junta.firmamobile.ui.browseraddons.PortalOutput
+import dev.junta.firmamobile.ui.shell.FirmaTab
 import dev.junta.firmamobile.ui.theme.JuntaFirmaTheme
 import java.util.UUID
 import java.net.URI
@@ -161,6 +166,7 @@ class MainActivity : ComponentActivity() {
 
     private var currentWebView: WebView? = null
     private val navigation = AppNavigationState()
+    private var pendingWidget by mutableStateOf<FirmaTab?>(null)
     private val verificationJournal = dev.junta.firmamobile.history.InMemoryOperationJournal()
     private val destination get() = navigation.destination
     internal val activeBrowserSession: AppBrowserSession?
@@ -257,12 +263,19 @@ class MainActivity : ComponentActivity() {
         BrowserSessionStatePolicy.discardLegacyWebViewState(savedInstanceState)
         nativeSaveLedger.restore(savedInstanceState?.getString(NATIVE_SAVE_MARKER_KEY))
         super.onCreate(savedInstanceState)
+        if (savedInstanceState == null) pendingWidget = widgetTab(intent?.action)
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
             window.setHideOverlayWindows(true)
         }
         (application as JuntaFirmaApplication).signingAdmission.registerPortal(this, activityPortalBusy)
         beginSigningWarmup()
         beginCatalogStartup()
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        // Only hints for public tabs. No caller-supplied item, URL or document.
+        pendingWidget = widgetTab(intent.action)
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -427,6 +440,7 @@ class MainActivity : ComponentActivity() {
             }),
         )
         this.signing = signing
+        certificateViewModel.observeCertificateWidget(applicationContext)
         if (lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) {
             certificateViewModel.onAppForegrounded()
             externalAfirma?.onForeground()
@@ -434,6 +448,26 @@ class MainActivity : ComponentActivity() {
         pendingCertificateSelection?.let { (uri, saved) ->
             pendingCertificateSelection = null
             deliverCertificateSelection(uri, saved)
+        }
+    }
+
+    private fun rootBusy(): Boolean {
+        val admission = (application as JuntaFirmaApplication).signingAdmission
+        return isFinishing || isDestroyed || admission.externalActive || admission.portalBusy() ||
+            externalAfirmaPrompt != null || externalFetchPrompt != null
+    }
+
+    private fun openCatalogItem(item: PortalCatalogItem) {
+        if (rootBusy() || destination is AppDestination.Browser) return
+        val target = catalogRepository.resolveOpenTarget(item)
+        if (target == null) {
+            navigation.showCatalog()
+            catalogViewModel.onOpenFailed()
+        } else {
+            cancelSigning(SigningCancelReason.NAVIGATION)
+            currentWebView = null
+            catalogViewModel.recordOpened(item.portalId)
+            navigation.openBrowser(profileId = target.profileId, entryUrl = target.entryUrl)
         }
     }
 
@@ -526,32 +560,35 @@ class MainActivity : ComponentActivity() {
                     finish
                 },
                 LocalAfirmaSavePickerHost provides nativeSaveHost,
-            ) { JuntaFirmaTheme {
+                LocalPortalOutput provides remember {
+                    PortalOutput(
+                        owner = { currentWebView as? dev.junta.firmamobile.browser.TrustedJuntaWebView },
+                        generation = { currentNavigationEpoch },
+                        site = { if (rootBusy()) null else activeBrowserSession?.profileId },
+                    )
+                },
+            ) {
+                val tools = remember(repository) {
+                    RootTools(
+                        navigation, verificationJournal, repository.portals(), ::openCatalogItem, ::rootBusy,
+                    ) { visible -> if (signing != null) certificateViewModel.refreshVisibleUnlock(visible) }
+                }
+                if (readySigning != null) {
+                    RootArrivals(tools, certificateState, pendingWidget) { pendingWidget = null }
+                }
+                FirmaRoot(tools, certificateState, catalogState.value.favoritePortalIds) {
                 val currentReadySigning = rememberUpdatedState(readySigning)
                 val currentCertificateState = rememberUpdatedState(certificateState)
                 val currentSigningState = rememberUpdatedState(signingState)
-                val app = application as JuntaFirmaApplication
                 val navController = rememberNavController()
                 LaunchedEffect(destination, navigation.activeBrowserSessionId) {
                     val currentEntry = navController.currentBackStackEntry
                     val currentDestination = currentEntry?.destination
-                    val route = when (val destination = destination) {
-                        AppDestination.Certificate -> AppNavigationRoutes.CERTIFICATE
-                        AppDestination.Catalog -> AppNavigationRoutes.CATALOG
-                        is AppDestination.Browser ->
-                            AppNavigationRoutes.browser(navigation.activeBrowserSessionId.orEmpty())
-                    }
-                    val isCurrent = when (val destination = destination) {
-                        AppDestination.Certificate ->
-                            currentDestination?.route == AppNavigationRoutes.CERTIFICATE
-                        AppDestination.Catalog ->
-                            currentDestination?.route == AppNavigationRoutes.CATALOG
-                        is AppDestination.Browser ->
-                            currentDestination?.route == AppNavigationRoutes.BROWSER &&
-                                currentEntry.arguments?.getString(
-                                    AppNavigationRoutes.SESSION_ARG,
-                                ) == navigation.activeBrowserSessionId
-                    }
+                    val session = navigation.activeBrowserSessionId
+                    val pattern = destination.routePattern
+                    val route = session?.let(AppNavigationRoutes::browser) ?: pattern
+                    val isCurrent = currentDestination?.route == pattern &&
+                        currentEntry?.arguments?.getString(AppNavigationRoutes.SESSION_ARG) == session
                     if (!isCurrent) {
                         navController.navigate(route) {
                             popUpTo(navController.graph.id) { inclusive = true }
@@ -626,15 +663,7 @@ class MainActivity : ComponentActivity() {
                                 onToggleFavorite = catalogViewModel::toggleFavorite,
                                 onSelectFilter = catalogViewModel::selectFilter,
                                 onBackToCertificate = { navigation.showCertificate() },
-                                onOpenPortal = { item ->
-                                    val target = catalogRepository.resolveOpenTarget(item)
-                                    if (target == null) catalogViewModel.onOpenFailed() else {
-                                        cancelSigning(SigningCancelReason.NAVIGATION)
-                                        currentWebView = null
-                                        catalogViewModel.recordOpened(item.portalId)
-                                        navigation.openBrowser(profileId = target.profileId, entryUrl = target.entryUrl)
-                                    }
-                                },
+                                onOpenPortal = ::openCatalogItem,
                                 onUserMessageShown = catalogViewModel::onUserMessageShown,
                                 onOpenPublicWeb = { uri ->
                                     val accepted =
@@ -648,6 +677,24 @@ class MainActivity : ComponentActivity() {
                                     }
                                 },
                             )
+                        }
+                        composable(AppNavigationRoutes.DOCUMENTS) {
+                            if (currentReadySigning.value == null) {
+                                BackHandler { navigation.showCertificate() }
+                                WaitingForSigning(home = true)
+                            } else {
+                                DocumentRoot(tools, currentCertificateState.value)
+                            }
+                        }
+                        composable(AppNavigationRoutes.ASSISTANT) {
+                            BackHandler { navigation.showCertificate() }
+                            AssistantScreen(onOpenPortal = { id ->
+                                val item = tools.catalog.singleOrNull { it.portalId.value == id }
+                                if (item == null) {
+                                    navigation.showCatalog()
+                                    catalogViewModel.onOpenFailed()
+                                } else openCatalogItem(item)
+                            })
                         }
                         composable(AppNavigationRoutes.BROWSER) { entry ->
                             val sessionId =
@@ -903,7 +950,8 @@ class MainActivity : ComponentActivity() {
                         )
                     }
                 }
-            } }
+            }
+            }
         }
     }
 

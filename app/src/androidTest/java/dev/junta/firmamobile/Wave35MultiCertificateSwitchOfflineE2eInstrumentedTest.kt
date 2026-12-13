@@ -184,6 +184,7 @@ class Wave35MultiCertificateSwitchOfflineE2eInstrumentedTest {
 
         private fun addInactive(idA: String, scale: Float): String {
             stubPicker(b)
+            rule.onNodeWithTag("shell-saved-certificates").performScrollTo().performClick()
             rule.onNodeWithTag("add-saved-certificate").performScrollTo().assertIsEnabled().performClick()
             rule.waitUntil(timeoutMillis = TIMEOUT) { catalog().entries.size == 2 }
             val idB = catalog().entries.single { it.reference?.uri == b.uri }.id
@@ -200,6 +201,7 @@ class Wave35MultiCertificateSwitchOfflineE2eInstrumentedTest {
             label: String,
             scale: Float,
         ) {
+            ensureShelf(targetId)
             rule.onNodeWithContentDescription(strings.getString(R.string.saved_certificate_use_named, label))
                 .performScrollTo().assertIsEnabled().performClick()
             assertLocked(scale)
@@ -207,7 +209,14 @@ class Wave35MultiCertificateSwitchOfflineE2eInstrumentedTest {
             assertEquals(targetId, assertActive(target, 2))
         }
 
+        private fun ensureShelf(inactiveId: String) {
+            if (rule.onAllNodes(hasTestTag("saved-certificate-$inactiveId")).fetchSemanticsNodes().isEmpty()) {
+                rule.onNodeWithTag("shell-saved-certificates").performScrollTo().performClick()
+            }
+        }
+
         private fun assertRows(activeId: String, inactiveId: String) {
+            ensureShelf(inactiveId)
             val currentTag = "current-saved-certificate-$activeId"
             val inactiveTag = "saved-certificate-$inactiveId"
             rule.waitUntil(timeoutMillis = TIMEOUT) {
@@ -233,7 +242,8 @@ class Wave35MultiCertificateSwitchOfflineE2eInstrumentedTest {
         private fun assertLocked(scale: Float) {
             assertStatus(R.string.home_status_locked, scale)
             passwordField().performScrollTo().assertIsDisplayed()
-            unlockButton().performScrollTo().assertIsNotEnabled()
+            rule.onNodeWithTag("certificate-password-next").performScrollTo().assertIsNotEnabled()
+            unlockButton().assertDoesNotExist()
             // Selection forgets the previous summary as well as its key: the UI is Locked,
             // while the lower-level session is Empty (not Locked(previousSummary)).
             assertEquals(CertificateSessionState.Empty, session.state())
@@ -255,7 +265,7 @@ class Wave35MultiCertificateSwitchOfflineE2eInstrumentedTest {
         private fun assertStatus(resource: Int, scale: Float) {
             val text = strings.getString(resource)
             waitForText(text)
-            val node = rule.onNodeWithText(text).performScrollTo().assertIsDisplayed()
+            val node = rule.onNodeWithText(text).assertIsDisplayed()
             assertEquals(scale, node.fetchSemanticsNode().layoutInfo.density.fontScale, 0f)
         }
 
@@ -267,6 +277,7 @@ class Wave35MultiCertificateSwitchOfflineE2eInstrumentedTest {
         private fun submit(identity: SyntheticIdentity) {
             passwordField().performScrollTo().assertIsDisplayed()
                 .performSemanticsAction(SemanticsActions.SetText) { it(AnnotatedString(identity.password)) }
+            rule.onNodeWithTag("certificate-password-next").performScrollTo().performClick()
             unlockButton().performScrollTo().assertIsEnabled().performClick()
         }
 

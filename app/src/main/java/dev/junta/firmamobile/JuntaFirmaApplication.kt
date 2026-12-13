@@ -108,6 +108,10 @@ class JuntaFirmaApplication : Application() {
     @androidx.annotation.VisibleForTesting
     internal var catalogPreferencesStoreForTest: CatalogPreferencesStore? = null
 
+    @Volatile
+    @androidx.annotation.VisibleForTesting
+    internal var appearancePreferencesStoreForTest: dev.junta.firmamobile.ui.shell.AppAppearancePreferences? = null
+
     internal lateinit var appContainer: AppContainer
         private set
 
@@ -158,6 +162,8 @@ internal fun sweepOrphanedCacheFiles(cacheDir: File) {
         StagedDocument.pruneStale(browserDocsDir, Long.MAX_VALUE)
     }
     pruneOrphanedPdfPreviewTempFiles(cacheDir)
+    // Inventory only. Existing producers retain sole ownership of their sweeps.
+    dev.junta.firmamobile.storagehygiene.reviewTemporaryStorage(cacheDir)
 }
 
 internal inline fun <T> startupTrace(section: String, action: () -> T): T {

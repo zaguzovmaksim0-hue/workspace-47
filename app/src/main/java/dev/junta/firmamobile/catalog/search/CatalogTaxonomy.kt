@@ -10,7 +10,7 @@ import dev.junta.firmamobile.catalog.PublicStrictJson
 import java.io.IOException
 import java.util.Locale
 
-internal enum class CatalogTopic(val key: String) {
+enum class CatalogTopic(val key: String) {
     TAXES("taxes"), WORK("work"), DRIVING("driving"), RESIDENCY("residency"), HOUSING("housing"), GENERAL("general"),
 }
 

@@ -65,8 +65,8 @@
       return;
     }
     if (result.type === "MINIAPPLET_SELECT_CERTIFICATE_RESULT") {
-      const p = clearPending(result.requestId);
-      if (!p || p.selection !== true) return;
+      const p = clearPending(result.requestId, true);
+      if (!p) return;
       if (result.status === "success" && typeof result.certificate === "string" && base64Pattern.test(result.certificate)) {
         const certificateB64 = result.certificate;
         try { p.successCallback(certificateB64); } catch (_) {} return;
@@ -77,8 +77,8 @@
       return;
     }
     postQaPortalDiagnostic("RESULT_RECEIVED", result.requestId);
-    const pending = clearPending(result.requestId);
-    if (!pending || pending.selection === true) {
+    const pending = clearPending(result.requestId, false);
+    if (!pending) {
       postQaPortalDiagnostic("RESULT_IGNORED", result.requestId);
       return;
     }

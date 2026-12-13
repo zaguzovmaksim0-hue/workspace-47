@@ -25,6 +25,14 @@ internal object OfflineVerificationWorker {
         originalSource: OfflineDocumentSource?,
         trustedTsaCertificates: Set<X509Certificate>? = null,
         verifyCms: (ByteArray, ByteArray?) -> OfflineCmsResult,
+    ): OfflineVerificationCompletion = inspect(cmsSource, originalSource, trustedTsaCertificates, verifyCms) {}
+
+    suspend fun inspect(
+        cmsSource: OfflineDocumentSource,
+        originalSource: OfflineDocumentSource?,
+        trustedTsaCertificates: Set<X509Certificate>? = null,
+        verifyCms: (ByteArray, ByteArray?) -> OfflineCmsResult,
+        onDetails: (OfflineEvidence) -> Unit,
     ): OfflineVerificationCompletion {
         val context = currentCoroutineContext()
         return operationGate.withLock {
@@ -54,6 +62,10 @@ internal object OfflineVerificationWorker {
                         completion(OfflineCmsResult(pdf.status, pdf.verifiedSigners)).copy(document = pdf.document)
                     }
                     else -> completion(verifyCms(cms, original))
+                }
+                context.ensureActive()
+                if (result.outcome == OfflineVerificationOutcome.VERIFIED) {
+                    inspectEvidence(cms, original, isXml, isPdf)?.let(onDetails)
                 }
                 context.ensureActive()
                 result

@@ -1012,12 +1012,24 @@ private fun restoreWave40ShimHardening(actual: String): String = actual
             "    }",
     )
     .replace(
-        "    const pending = clearPending(result.requestId);\n" +
-            "    if (!pending || pending.selection === true) {\n" +
-            "      postQaPortalDiagnostic(\"RESULT_IGNORED\", result.requestId);",
-        "    const pending = clearPending(result.requestId);\n" +
-            "    if (!pending) {\n" +
-            "      postQaPortalDiagnostic(\"RESULT_IGNORED\", result.requestId);",
+        "  function clearPending(requestIdValue, expectedSelection) {",
+        "  function clearPending(requestIdValue) {",
+    )
+    .replace(
+        "    const pending = pendingCallbacks.get(requestIdValue);\n" +
+            "    if (!pending || (expectedSelection !== undefined && (pending.selection === true) !== expectedSelection)) {",
+        "    const pending = pendingCallbacks.get(requestIdValue);\n" +
+            "    if (!pending) {",
+    )
+    .replace(
+        "      const p = clearPending(result.requestId, true);\n" +
+            "      if (!p) return;",
+        "      const p = clearPending(result.requestId);\n" +
+            "      if (!p || p.selection !== true) return;",
+    )
+    .replace(
+        "    const pending = clearPending(result.requestId, false);",
+        "    const pending = clearPending(result.requestId);",
     )
 
 internal fun assertPortalExtractions(legacy: String, assembled: String, flags: AfirmaShimCompatibilityFlags) {

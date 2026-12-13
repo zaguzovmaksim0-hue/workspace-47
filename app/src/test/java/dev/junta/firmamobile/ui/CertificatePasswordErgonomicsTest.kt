@@ -74,14 +74,16 @@ class CertificatePasswordErgonomicsTest {
         cases.forEachIndexed { index, (retention, success) ->
             val active = reference("case-$index")
             rule.runOnIdle { state = locked(active) }
-            assertSelected(CertificateUnlockRetention.FIFTEEN_MINUTES)
-            select(retention)
             enterRevealedPassword()
             if (success) {
-                rule.onNodeWithText("Desbloquear certificado").performScrollTo().performClick()
+                next()
             } else {
                 rule.onNodeWithContentDescription("Contraseña del certificado").performImeAction()
             }
+            rule.runOnIdle { assertEquals(index, submissions.size) }
+            assertSelected(CertificateUnlockRetention.FIFTEEN_MINUTES)
+            select(retention)
+            rule.onNodeWithText("Desbloquear certificado").performScrollTo().performClick()
             // Check immediate submit reset even before the ViewModel changes state.
             visibility().assertTextContains("Mostrar contraseña")
             rule.onNodeWithText("synthetic").assertDoesNotExist()
@@ -102,16 +104,20 @@ class CertificatePasswordErgonomicsTest {
                 visibility().assertDoesNotExist()
                 rule.runOnIdle { state = locked(active) }
             }
-            assertSelected(retention)
             visibility().assertTextContains("Mostrar contraseña")
             enterRevealedPassword()
+            next()
+            assertSelected(retention)
             // Change entry within the same PKCS#12 file as well as changing URIs.
             rule.runOnIdle {
                 state = locked(active.copy(selectedCertificateSha256 = "a".repeat(64)))
             }
-            assertSelected(CertificateUnlockRetention.FIFTEEN_MINUTES)
             visibility().assertTextContains("Mostrar contraseña")
             rule.onNodeWithText("synthetic").assertDoesNotExist()
+            rule.onNodeWithTag("certificate-retention-menu").assertDoesNotExist()
+            enterRevealedPassword()
+            next()
+            assertSelected(CertificateUnlockRetention.FIFTEEN_MINUTES)
         }
         rule.runOnIdle { assertEquals(cases.map { it.first }, submissions) }
     }
@@ -137,6 +143,12 @@ class CertificatePasswordErgonomicsTest {
         visibility().assertDoesNotExist()
         rule.runOnIdle { state = locked(active) }
         visibility().performScrollTo().assertTextContains("Mostrar contraseña")
+        rule.onNodeWithText("synthetic").assertDoesNotExist()
+    }
+
+    private fun next() {
+        rule.onNodeWithTag("certificate-password-next").performScrollTo().performClick()
+        visibility().assertDoesNotExist()
         rule.onNodeWithText("synthetic").assertDoesNotExist()
     }
 

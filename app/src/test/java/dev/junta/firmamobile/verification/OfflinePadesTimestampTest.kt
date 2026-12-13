@@ -190,8 +190,12 @@ class OfflinePadesTimestampTest {
         }
     }
 
-    private fun timestamped(previous: ByteArray, generator: TimeStampTokenGenerator = tsa): ByteArray = appendSignature(
-        previous, "DocTimeStamp", "ETSI.RFC3161",
+    internal fun timestamped(
+        previous: ByteArray,
+        generator: TimeStampTokenGenerator = tsa,
+        evidence: List<Pair<Int, String>> = emptyList(),
+    ): ByteArray = appendSignature(
+        previous, "DocTimeStamp", "ETSI.RFC3161", evidence,
     ) { content ->
         val request = TimeStampRequestGenerator().apply { setCertReq(true) }.generate(
             NISTObjectIdentifiers.id_sha256, MessageDigest.getInstance("SHA-256").digest(content),
@@ -203,17 +207,26 @@ class OfflinePadesTimestampTest {
         previous: ByteArray,
         type: String,
         subFilter: String,
+        evidence: List<Pair<Int, String>> = emptyList(),
         encode: (ByteArray) -> ByteArray,
     ): ByteArray {
         val placeholder = "0".repeat(16_384)
         val dictionary = "<< /Type /$type /Filter /Adobe.PPKLite /SubFilter /$subFilter " +
             "/ByteRange [${"0".repeat(43)}] /Contents <$placeholder> >>"
-        val pdf = OfflinePadesVerifierTest.appendRevision(previous, listOf(
-            1 to "<< /Type /Catalog /Pages 2 0 R /DSS 8 0 R /AcroForm << /Fields [5 0 R 7 0 R] /SigFlags 3 >> >>",
-            6 to dictionary,
-            7 to "<< /Type /Annot /Subtype /Widget /FT /Sig /T (Timestamp) /V 6 0 R /Rect [0 0 0 0] >>",
-            8 to "<< /Certs [] /OCSPs [] /CRLs [] /VRI << >> /Marker (Validation evidence) >>",
-        ), "", 9)
+        val fields = PDDocument.load(previous).use { it.signatureDictionaries.size }
+        val sig = 4 + 2 * fields
+        val widget = sig + 1
+        val dss = sig + 2
+        val refs = (0..fields).joinToString(" ") { "${5 + 2 * it} 0 R" }
+        val validation = evidence.ifEmpty {
+            listOf(dss to "<< /Certs [] /OCSPs [] /CRLs [] /VRI << >> /Marker (Validation evidence) >>")
+        }
+        val revision = listOf(
+            1 to "<< /Type /Catalog /Pages 2 0 R /DSS $dss 0 R /AcroForm << /Fields [$refs] /SigFlags 3 >> >>",
+            sig to dictionary,
+            widget to "<< /Type /Annot /Subtype /Widget /FT /Sig /T (Timestamp) /V $sig 0 R /Rect [0 0 0 0] >>",
+        ) + validation
+        val pdf = OfflinePadesVerifierTest.appendRevision(previous, revision, "", revision.maxOf { it.first } + 1)
         val text = pdf.toString(Charsets.US_ASCII)
         val gap = text.lastIndexOf("<$placeholder>")
         val end = gap + placeholder.length + 2

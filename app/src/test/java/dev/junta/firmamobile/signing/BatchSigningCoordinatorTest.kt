@@ -269,6 +269,59 @@ class BatchSigningCoordinatorTest {
     }
 
     @Test
+    fun closingInsideSuccessPreventsLateCompletion() = assertClosedDuringReply(delivered = true)
+
+    @Test
+    fun closingInsideRejectedDeliveryPreventsLateFailure() = assertClosedDuringReply(delivered = false)
+
+    private fun assertClosedDuringReply(delivered: Boolean) = runBlocking {
+        val reply = RecordingBatchReply(REQUEST_ID, timeline) {
+            coordinator.close()
+            assertEquals(SigningUiState.Idle, coordinator.state.value)
+            delivered
+        }
+        assertEquals(SigningPreparationResult.Ready(REQUEST_ID), coordinator.prepare(request(), reply))
+        val result = coordinator.confirm(REQUEST_ID)
+        val expected = if (delivered) SigningExecutionResult.Delivered(REQUEST_ID)
+        else SigningExecutionResult.Failed(SigningErrorCode.RESULT_DELIVERY_FAILED)
+        assertEquals(expected, result)
+        assertEquals(listOf("success"), reply.events)
+        assertEquals(SigningUiState.Idle, coordinator.state.value)
+    }
+
+    @Test
+    fun closingInsideFailurePreventsLateErrorState() = runBlocking {
+        val reply = RecordingBatchReply(REQUEST_ID, timeline) {
+            coordinator.close()
+            true
+        }
+        assertEquals(SigningPreparationResult.Ready(REQUEST_ID), coordinator.prepare(request(), reply))
+        session.lock()
+        assertEquals(SigningExecutionResult.Failed(SigningErrorCode.CERTIFICATE_LOCKED), coordinator.confirm(REQUEST_ID))
+        assertEquals(listOf("failure:CERTIFICATE_LOCKED"), reply.events)
+        assertEquals(SigningUiState.Idle, coordinator.state.value)
+    }
+
+    @Test
+    fun lockingBetweenItemsRevokesTheAlreadyIssuedKeyView() = runBlocking {
+        val reply = RecordingBatchReply(REQUEST_ID, timeline)
+        val jca = JcaLocalSignatureEngine()
+        val outcomes = mutableListOf<Boolean>()
+        engine.signAction = { bytes, view, algorithm ->
+            // Revocation after the coordinator's last validation, before the second key entry.
+            if (outcomes.size == 1) session.lock()
+            jca.sign(bytes, view, algorithm).also { outcomes += it is LocalSignatureResult.Success }
+        }
+        assertEquals(SigningPreparationResult.Ready(REQUEST_ID), coordinator.prepare(request(), reply))
+        val result = coordinator.confirm(REQUEST_ID)
+        assertEquals(listOf(true, false), outcomes)
+        assertEquals(SigningExecutionResult.Failed(SigningErrorCode.LOCAL_SIGNATURE_FAILED), result)
+        assertEquals(listOf("prepare"), adapter.events)
+        assertEquals(listOf("failure:LOCAL_SIGNATURE_FAILED"), reply.events)
+        assertTrue(adapter.completedSignatures.isEmpty())
+    }
+
+    @Test
     fun confirmRejectsForeignPresignOwnerBeforePrivateKeyOrCompletion() = runBlocking {
         val acceptedRequest = request()
         val foreignOwner = request()
@@ -535,6 +588,7 @@ class BatchSigningCoordinatorTest {
         val events = mutableListOf<String>()
         val identities = mutableListOf<UnlockedIdentity>()
         val algorithms = mutableListOf<SigningAlgorithm>()
+        var signAction: ((ByteArray, UnlockedIdentity, SigningAlgorithm) -> LocalSignatureResult)? = null
 
         override fun sign(
             input: ByteArray,
@@ -546,6 +600,7 @@ class BatchSigningCoordinatorTest {
             identities += identity
             algorithms += algorithm
             timeline += "sign:$value"
+            signAction?.let { return it(input, identity, algorithm) }
             return LocalSignatureResult.Success(
                 LocalSignature("pk1-$value".encodeToByteArray()),
             )
@@ -555,6 +610,7 @@ class BatchSigningCoordinatorTest {
     private class RecordingBatchReply(
         override val requestId: UUID,
         private val timeline: MutableList<String>,
+        private val onReply: () -> Boolean = { true },
     ) : BatchSigningReplySink {
         val events = mutableListOf<String>()
         var deliveredResponse: String? = null
@@ -563,13 +619,13 @@ class BatchSigningCoordinatorTest {
             events += "success"
             timeline += "success"
             deliveredResponse = response.withBytes { it.decodeToString() }
-            return true
+            return onReply()
         }
 
         override fun failure(code: SigningErrorCode): Boolean {
             events += "failure:$code"
             timeline += "failure:$code"
-            return true
+            return onReply()
         }
 
         override fun abandon(): Boolean {

@@ -3,6 +3,7 @@ package dev.junta.firmamobile
 import android.net.Uri
 import android.util.Base64
 import android.view.WindowManager.LayoutParams.FLAG_SECURE
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -80,9 +81,7 @@ class CertificateSetupFlowTest {
 
                 enterPassword(TEST_PASSPHRASE, strings)
                 waitForText(strings.getString(R.string.home_status_ready))
-                rule.onNodeWithText(strings.getString(R.string.home_status_ready))
-                    .performScrollTo()
-                    .assertIsDisplayed()
+                rule.onNodeWithText(strings.getString(R.string.home_status_ready)).assertIsDisplayed()
                 rule.onNodeWithText(strings.getString(R.string.certificate_owner, "Persona de Prueba"), substring = true)
                     .performScrollTo()
                     .assertIsDisplayed()
@@ -131,6 +130,7 @@ class CertificateSetupFlowTest {
         rule.onNodeWithContentDescription(strings.getString(R.string.certificate_password))
             .performScrollTo()
             .performSemanticsAction(SemanticsActions.SetText) { it(AnnotatedString(password)) }
+        rule.onNodeWithTag("certificate-password-next").performScrollTo().performClick()
         rule.onNodeWithText(strings.getString(R.string.unlock_certificate))
             .performScrollTo()
             .performClick()

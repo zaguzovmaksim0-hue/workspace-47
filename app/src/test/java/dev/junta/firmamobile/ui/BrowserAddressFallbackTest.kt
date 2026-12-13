@@ -69,6 +69,7 @@ class BrowserAddressFallbackTest {
             rule.onNodeWithTag(BROWSER_PROFILE_STATUS_TAG).assertTextEquals(
                 context.getString(R.string.browser_host_and_trust, fallback, trustLabel),
             ).assertIsDisplayed()
+            rule.onNodeWithTag("portal-site-directory").assertDoesNotExist()
             rule.onNodeWithTag("browser-site-information-close").performClick()
             rule.onNodeWithTag("browser-site-information").assertDoesNotExist()
         }
@@ -84,6 +85,13 @@ class BrowserAddressFallbackTest {
         rule.onNodeWithTag(BROWSER_PROFILE_STATUS_TAG).assertTextEquals(
             context.getString(R.string.browser_host_and_trust, "reg.redsara.es", trustLabel),
         )
+        rule.onNodeWithTag("portal-site-directory").assertTextEquals(context.getString(R.string.v15_portal_listed))
+        rule.onNodeWithTag("browser-site-information-close").performClick()
+
+        rule.runOnIdle { currentUrl.value = "https://reg.redsara.es.example.org/?secret=omit" }
+        rule.onNodeWithContentDescription(context.getString(R.string.browser_action_more)).performClick()
+        rule.onNodeWithText(context.getString(R.string.browser_site_information)).performClick()
+        rule.onNodeWithTag("portal-site-directory").assertTextEquals(context.getString(R.string.v15_portal_unlisted))
         rule.onNodeWithTag("browser-site-information-close").performClick()
     }
 }

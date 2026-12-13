@@ -204,18 +204,23 @@ class Wave32LocalSignVerifyRoundTripOfflineE2eInstrumentedTest {
         assertEquals(1, access.grants.get())
         assertEquals(1, store.writes.get())
         val unlock = rule.onNodeWithText(strings.getString(R.string.unlock_certificate))
-        unlock.performScrollTo().assertIsNotEnabled()
+        rule.onNodeWithTag("certificate-password-next").performScrollTo().assertIsNotEnabled()
+        unlock.assertDoesNotExist()
         rule.onNodeWithContentDescription(passwordLabel).performScrollTo().assertIsDisplayed()
             .performSemanticsAction(SemanticsActions.SetText) { it(AnnotatedString(WAVE22_PASSWORD)) }
+        rule.onNodeWithTag("certificate-password-next").performScrollTo().performClick()
         unlock.performScrollTo().assertIsEnabled().performClick()
         waitForText(strings.getString(R.string.home_status_ready))
-        rule.onNodeWithText(strings.getString(R.string.home_status_ready)).performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText(strings.getString(R.string.home_status_ready)).assertIsDisplayed()
         rule.runOnIdle { assertTrue(session.state() is CertificateSessionState.Unlocked) }
         assertTrue(access.opens.get() > 0)
         rule.onNodeWithContentDescription(passwordLabel).assertDoesNotExist()
     }
 
     private fun signAndCancel(strings: Resources, source: Uri, name: String) {
+        rule.onNodeWithTag("shell-tab-Documents").performClick()
+        awaitTag("open-document-sign")
+        rule.onNodeWithTag("open-document-sign").performScrollTo().assertIsEnabled().performClick()
         Intents.intending(opener).respondWith(result(source))
         rule.onNodeWithContentDescription(strings.getString(R.string.local_signing_title))
             .performScrollTo().assertIsDisplayed().assertIsEnabled().performClick()
@@ -259,6 +264,7 @@ class Wave32LocalSignVerifyRoundTripOfflineE2eInstrumentedTest {
         assertEquals(2, requests(Intent.ACTION_OPEN_DOCUMENT).size)
         rule.onNodeWithTag("local-signing-cancel").assertIsDisplayed().performClick()
         rule.onNodeWithTag("local-signing-dialog").assertDoesNotExist()
+        rule.onNodeWithText(strings.getString(R.string.close)).performScrollTo().assertIsDisplayed().performClick()
     }
 
     private fun verifyThroughHome(

@@ -22,7 +22,9 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.StateRestorationTester
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.text.TextLayoutResult
@@ -148,20 +150,24 @@ class Astra11RetentionSelectorA11yTest {
         tester.setContent {
             JuntaFirmaTheme { AppRoot(state = uiState) }
         }
+        enterDurationReview()
         option(CertificateUnlockRetention.ONE_DAY).performScrollTo().performClick()
         rule.runOnIdle { uiState = CertificateUiState.LoadingReference }
         rule.waitForIdle()
         tester.emulateSavedInstanceStateRestore()
         rule.runOnIdle { uiState = CertificateUiState.Locked(certA, null, null) }
+        enterDurationReview()
         assertRadioTargets(CertificateUnlockRetention.ONE_DAY, checkSingleHeading = false)
         rule.runOnIdle { uiState = CertificateUiState.LoadingReference }
         rule.waitForIdle()
         rule.runOnIdle { uiState = CertificateUiState.Locked(certB, null, null) }
+        enterDurationReview()
         assertRadioTargets(CertificateUnlockRetention.FIFTEEN_MINUTES, checkSingleHeading = false)
         option(CertificateUnlockRetention.ONE_HOUR).performScrollTo().performClick()
         rule.runOnIdle { uiState = CertificateUiState.NoCertificate() }
         rule.waitForIdle()
         rule.runOnIdle { uiState = CertificateUiState.Locked(certB, null, null) }
+        enterDurationReview()
         assertRadioTargets(CertificateUnlockRetention.FIFTEEN_MINUTES, checkSingleHeading = false)
     }
 
@@ -197,6 +203,14 @@ class Astra11RetentionSelectorA11yTest {
             }
         }
         assertTrue(events.isEmpty())
+    }
+
+    private fun enterDurationReview() {
+        val label = RuntimeEnvironment.getApplication().getString(R.string.certificate_password)
+        option(CertificateUnlockRetention.ONE_DAY).assertDoesNotExist()
+        rule.onNodeWithContentDescription(label).performScrollTo().performTextInput("synthetic")
+        rule.onNodeWithTag("certificate-password-next").performScrollTo().performClick()
+        rule.onNodeWithContentDescription(label).assertDoesNotExist()
     }
 
     private fun assertRadioTargets(selected: CertificateUnlockRetention, checkSingleHeading: Boolean = true) {

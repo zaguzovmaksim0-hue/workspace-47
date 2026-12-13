@@ -16,17 +16,7 @@ internal fun planAndroidShare(
     resolver: ShareResolver,
     limits: ShareLimits = ShareLimits(),
 ): SharePlan = try {
-    val hasGrant = intent.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION != 0
-    checkIntake(hasGrant, ShareIssue.READ_DENIED)
-    checkIntake(intent.selector == null, ShareIssue.CONFLICTING_URIS)
-    val projected = ShareRequest(
-        action = intent.action,
-        mime = intent.type,
-        hasReadFlag = hasGrant,
-        dataUri = intent.dataString,
-        streams = intent.streams(limits.items),
-        clips = intent.clipUris(limits.items),
-    )
+    val projected = projectIncomingShare(intent, limits.items)
     planShare(projected, resolver, limits)
 } catch (failure: IntakeException) {
     SharePlan.Rejected(failure.issue)
@@ -57,4 +47,19 @@ private fun Intent.clipUris(limit: Int): List<String>? = clipData?.let { clip ->
         checkIntake(item.intent == null, ShareIssue.CONFLICTING_URIS)
         item.uri?.toString() ?: throw IntakeException(ShareIssue.CONFLICTING_URIS)
     }
+}
+
+/** Carrier validation only. The receiver must still call planAndroidShare before review. */
+internal fun projectIncomingShare(intent: Intent, itemLimit: Int): ShareRequest {
+    val hasGrant = intent.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION != 0
+    checkIntake(hasGrant, ShareIssue.READ_DENIED)
+    checkIntake(intent.selector == null, ShareIssue.CONFLICTING_URIS)
+    return ShareRequest(
+        action = intent.action,
+        mime = intent.type,
+        hasReadFlag = hasGrant,
+        dataUri = intent.dataString,
+        streams = intent.streams(itemLimit),
+        clips = intent.clipUris(itemLimit),
+    )
 }

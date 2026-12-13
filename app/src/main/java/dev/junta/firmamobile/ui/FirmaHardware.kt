@@ -2,6 +2,7 @@ package dev.junta.firmamobile.ui
 
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -43,6 +44,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import dev.junta.firmamobile.ui.shell.LocalReduceMotion
 import dev.junta.firmamobile.ui.theme.Firma
 
 private const val FACE_SHEEN_ALPHA = 0.18f
@@ -100,15 +102,20 @@ internal fun FirmaKey(
     val pressed by interaction.collectIsPressedAsState()
     val focused by interaction.collectIsFocusedAsState()
     val haptics = LocalHapticFeedback.current
+    val reduce = LocalReduceMotion.current
     LaunchedEffect(pressed) {
-        if (pressed && enabled) haptics.performHapticFeedback(HapticFeedbackType.VirtualKey)
+        if (pressed && enabled && !reduce) haptics.performHapticFeedback(HapticFeedbackType.VirtualKey)
     }
     val sunk by animateFloatAsState(
-        targetValue = if (pressed || !enabled) 1f else 0f,
-        animationSpec = spring(dampingRatio = KEY_DAMPING, stiffness = Spring.StiffnessHigh),
+        targetValue = if ((!reduce && pressed) || !enabled) 1f else 0f,
+        animationSpec = if (reduce) snap() else spring(KEY_DAMPING, Spring.StiffnessHigh),
         label = "key-travel",
     )
-    val sheen = if (style == FirmaKeyStyle.GRAPHITE) GRAPHITE_SHEEN_ALPHA else FACE_SHEEN_ALPHA
+    val sheen = when (style) {
+        FirmaKeyStyle.ORANGE -> null
+        FirmaKeyStyle.GRAPHITE -> GRAPHITE_SHEEN_ALPHA
+        FirmaKeyStyle.LIGHT -> FACE_SHEEN_ALPHA
+    }
     Box(
         modifier = modifier
             .then(

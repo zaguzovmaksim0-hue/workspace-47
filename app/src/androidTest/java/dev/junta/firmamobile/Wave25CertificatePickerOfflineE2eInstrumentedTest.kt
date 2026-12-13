@@ -8,6 +8,7 @@ import android.net.Uri
 import android.os.ParcelFileDescriptor
 import android.util.Base64
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -154,15 +155,17 @@ class Wave25CertificatePickerOfflineE2eInstrumentedTest {
         assertEquals(CertificateRepository.MIME_X_PKCS12, selected.mimeType)
         assertEquals(1, documents.grants.get())
 
-        rule.onNodeWithText(unlock).performScrollTo().assertIsNotEnabled()
+        rule.onNodeWithTag("certificate-password-next").performScrollTo().assertIsNotEnabled()
+        rule.onNodeWithText(unlock).assertDoesNotExist()
         rule.onNodeWithContentDescription(passwordLabel)
             .performScrollTo().assertIsDisplayed()
             .performSemanticsAction(SemanticsActions.SetText) { it(AnnotatedString(TEST_PASSPHRASE)) }
+        rule.onNodeWithTag("certificate-password-next").performScrollTo().performClick()
         rule.onNodeWithText(unlock).performScrollTo().assertIsEnabled().performClick()
 
         val ready = strings.getString(R.string.home_status_ready)
         waitForText(ready)
-        rule.onNodeWithText(ready).performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText(ready).assertIsDisplayed()
         rule.waitForIdle()
         rule.onNodeWithContentDescription(passwordLabel).assertDoesNotExist()
         rule.onNodeWithText(TEST_PASSPHRASE, useUnmergedTree = true).assertDoesNotExist()
@@ -175,7 +178,8 @@ class Wave25CertificatePickerOfflineE2eInstrumentedTest {
             .performScrollTo().performClick()
         rule.onNodeWithText(strings.getString(R.string.lock_certificate)).performClick()
         waitForPassword(passwordLabel)
-        rule.onNodeWithText(unlock).performScrollTo().assertIsNotEnabled()
+        rule.onNodeWithTag("certificate-password-next").performScrollTo().assertIsNotEnabled()
+        rule.onNodeWithText(unlock).assertDoesNotExist()
         rule.onNodeWithText(TEST_PASSPHRASE, useUnmergedTree = true).assertDoesNotExist()
         assertEquals(2, Intents.getIntents().count(picker::matches))
     }
