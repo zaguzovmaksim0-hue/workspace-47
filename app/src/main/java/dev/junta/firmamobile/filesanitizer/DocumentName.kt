@@ -23,6 +23,8 @@ private val extensions = mapOf(
     "text/csv" to listOf("csv"),
 )
 private val knownSuffixes = extensions.values.flatten().toSet()
+private val wrappableDocuments = setOf("pdf", "xml")
+private val envelopes = setOf("csig", "p7s", "p7m", "xsig", "zip")
 private val placeholders = setOf("bin", "dat", "tmp")
 private val forbidden = Regex("""[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}\uFFFD/\\:*?"<>|]""")
 
@@ -49,10 +51,21 @@ private fun resolveName(source: String, media: String, occupied: Collection<Stri
     val parts = source.split('.')
     val tokens = parts.drop(1).map { Normalizer.normalize(it, Normalizer.Form.NFKC).trim().lowercase(Locale.ROOT) }
     val ending = tokens.takeLastWhile { it in knownSuffixes || it in placeholders }
-    val suffixes = ending.filter { it in knownSuffixes }.distinct()
-    if (suffixes.size > 1 || tokens.dropLast(ending.size).any { it in knownSuffixes }) return null
+    if (tokens.dropLast(ending.size).any { it in knownSuffixes }) return null
     val stem = parts.dropLast(ending.size).joinToString(".")
-    return selectExtension(suffixes.firstOrNull().orEmpty(), media)?.let { availableName(stem, it, occupied) }
+    return documentExtension(ending, media)?.let { availableName(stem, it, occupied) }
+}
+
+// Only a direct document + envelope pair is meaningful. Check MIME against the outer file
+// and reserve both suffixes together, even when truncating or adding a collision counter.
+private fun documentExtension(ending: List<String>, media: String): String? {
+    val suffixes = ending.filter { it in knownSuffixes }.distinct()
+    return when {
+        suffixes.size <= 1 -> selectExtension(suffixes.firstOrNull().orEmpty(), media)
+        ending.size == 2 && ending.first() in wrappableDocuments && ending.last() in envelopes ->
+            selectExtension(ending.last(), media)?.let { "${ending.first()}.$it" }
+        else -> null
+    }
 }
 
 private fun selectExtension(suffix: String, mime: String): String? {
@@ -69,15 +82,24 @@ private fun selectExtension(suffix: String, mime: String): String? {
 // RFC 6266 §4.3: prefer filename*, treat the name as advisory. Do not unescape legacy '%'.
 // Reject raw backslashes rather than allowing a quoted-pair to hide a path separator.
 private fun advisoryName(header: String?): String? {
-    if (header == null) return GENERIC_STEM
     val raw = when {
+        header == null -> GENERIC_STEM
         header.length > MAX_HEADER || '\\' in header -> null
-        header.trim(' ', '\t').lowercase(Locale.ROOT) in setOf("attachment", "inline") -> GENERIC_STEM
-        else -> ContentDispositionFileName.parse(repairLegacySpanish(header))
+        else -> ContentDispositionFileName.parse(repairLegacySpanish(header)) ?: metadataOnlyName(header)
     }
     return raw?.takeIf { it.length <= MAX_SOURCE }
         ?.let { Normalizer.normalize(it, Normalizer.Form.NFC) }
+        ?.trimStart { it.category == CharCategory.SPACE_SEPARATOR }
         ?.takeIf(::permittedName)
+}
+
+// The shared parser returns null for both missing and invalid names. Seed both keys so that its
+// duplicate check still rejects a broken or empty filename/filename* instead of silently replacing it.
+private fun metadataOnlyName(header: String): String? {
+    val kind = header.substringBefore(';').trim(' ', '\t').lowercase(Locale.ROOT)
+    if (kind != "attachment" && kind != "inline") return null
+    val parameters = header.substringAfter(';', "")
+    return ContentDispositionFileName.parse("inline;filename=$GENERIC_STEM;filename*=UTF-8''$GENERIC_STEM;$parameters")
 }
 
 private fun permittedName(name: String): Boolean {
@@ -89,20 +111,29 @@ private fun permittedName(name: String): Boolean {
         parts.drop(1).none(DownloadFileName::dangerousSuffix)
 }
 
-// A single reversible Latin-1 decoding mistake, limited to adjacent letters in Iberian words.
+// One reversible Latin-1 decoding mistake, limited to Iberian words and ordinal abbreviations.
 // A declared charset, mixed spellings, replacement characters or an isolated pair are not evidence.
 private const val ACCENTED = "áéíóúüñçàèòï"
 private const val ASCII_END = 127
 private const val LATIN1_END = 255
 
 private fun repairLegacySpanish(header: String): String {
-    if ('*' in header || 'Ã' !in header || header.any { it.code > LATIN1_END }) return header
+    val hasLegacyLead = 'Ã' in header || 'Â' in header
+    if (!hasLegacyLead || '*' in header || header.any { it.code > LATIN1_END }) return header
     val bytes = header.toByteArray(Charsets.ISO_8859_1)
     val decoded = bytes.decodeToString()
-    val credible = decoded.indices.all { index ->
-        val char = decoded[index]
-        char.code <= ASCII_END || char in ACCENTED &&
-            (decoded.getOrNull(index - 1)?.isLetter() == true || decoded.getOrNull(index + 1)?.isLetter() == true)
-    }
+    val credible = decoded.indices.all { isSpanishText(decoded, it) }
     return if (credible && bytes.contentEquals(decoded.toByteArray())) decoded else header
+}
+
+private fun isSpanishText(text: String, index: Int): Boolean {
+    val char = text[index]
+    val previous = text.getOrNull(index - 1)
+    return when {
+        char.code <= ASCII_END -> true
+        char in "ºª" -> previous?.isLetterOrDigit() == true
+        char.lowercaseChar() in ACCENTED ->
+            previous?.isLetter() == true || text.getOrNull(index + 1)?.isLetter() == true
+        else -> false
+    }
 }
