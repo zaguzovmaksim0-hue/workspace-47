@@ -3,16 +3,16 @@ package dev.junta.firmamobile.acroform
 /** One real page, an xref table, and numbered field/widget objects starting at 5. */
 internal fun formPdf(
     vararg objects: String,
-    roots: List<Int> = objects.indices.map { it + 5 },
+    roots: List<Int>? = objects.indices.map { it + 5 },
     form: String? = "",
 ): ByteArray {
     val reference = if (form == null) "" else "/AcroForm 4 0 R"
-    val indices = roots.joinToString(" ") { "$it 0 R" }
+    val fields = roots?.joinToString(" ", prefix = "/Fields [", postfix = "]") { "$it 0 R" }.orEmpty()
     val bodies = listOf(
         "<< /Type /Catalog /Pages 2 0 R $reference >>",
         "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
         "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 800] >>",
-        "<< /Fields [$indices] ${form.orEmpty()} >>",
+        "<< $fields ${form.orEmpty()} >>",
     ) + objects
     val file = StringBuilder("%PDF-1.7\n")
     val entries = bodies.mapIndexed { index, body ->

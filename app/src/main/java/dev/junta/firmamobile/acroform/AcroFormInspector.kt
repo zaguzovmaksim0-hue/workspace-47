@@ -82,6 +82,7 @@ internal object AcroFormInspector {
         return when {
             form == null -> FormInspection.NoForm
             form.getDictionaryObject(COSName.XFA) != null -> FormInspection.UnsupportedXfa
+            !form.containsKey(COSName.FIELDS) -> FormInspection.NoForm
             else -> {
                 val roots = requireNotNull(form.getDictionaryObject(COSName.FIELDS) as? COSArray)
                 if (roots.size() == 0) FormInspection.NoForm else AcroFieldTree().inspect(roots)

@@ -35,6 +35,26 @@ class AcroControlsTest {
         }
     }
 
+    @Test fun offNeedsNoAppearanceButWidgetAndFieldStatesMustStillAgree() {
+        val cases = listOf(
+            "/AS /Off" to false,
+            "/V /Off /AS /Off" to false,
+            "/V /Off" to false,
+            "/V /Yes /AS /Off" to null,
+            "/V /Off /AS /Yes" to null,
+            "/AS /Yes" to true,
+            "/AS /Other" to null,
+        )
+        for ((state, expected) in cases) {
+            val pdf = formPdf(
+                "<< /Subtype /Widget /FT /Btn /T (terms) $state /AP << /N << /Yes 6 0 R >> >> >>",
+                "<< /Type /XObject /Subtype /Form /BBox [0 0 10 10] /Length 0 >>\nstream\n\nendstream",
+                roots = listOf(5),
+            )
+            assertEquals(state, FieldControl.CheckBox(expected), fields(pdf).single().control)
+        }
+    }
+
     @Test fun unrecognizedAppearanceNameDoesNotCountAsACheckMark() {
         val appearance = "/AP << /N << /Off 6 0 R /Yes 6 0 R >> >>"
         val stream = "<< /Length 0 >>\nstream\n\nendstream"
