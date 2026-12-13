@@ -159,8 +159,7 @@ fun AppRoot(
                     Spacer(modifier = Modifier.height(10.dp))
                     HomePanel {
                         CertificateReader(state, snapshot)
-                        CertificatePlate(state, options)
-                        CertificateTools(state)
+                        CertificateStrip(state, options)
                     }
                     Spacer(modifier = Modifier.height(10.dp))
                     HomePanel {
@@ -275,7 +274,7 @@ private fun HomeHeader(state: CertificateUiState, snapshot: CertificateClockSnap
         if (LocalShellSlots.current != null) {
             HomeStepper(state)
             Text(
-                stringResource(R.string.unofficial_disclosure), Modifier.padding(top = 6.dp),
+                stringResource(R.string.unofficial_disclosure), Modifier.padding(top = 10.dp, start = 4.dp),
                 color = JuntaMutedInk, style = MaterialTheme.typography.bodySmall,
             )
         } else if (compact) {
@@ -471,6 +470,41 @@ private fun ProtectedCard(copy: String) {
     }
 }
 
+/** In the shell, let the date and detail action take the place of the redundant active label. */
+@Composable
+private fun CertificateStrip(state: CertificateUiState, options: CertificateOptions) {
+    val health = LocalShellSlots.current?.certificateHealth
+    val pending = state is CertificateUiState.Locked && state.revocationPending
+    if (health == null || state.currentSummary() == null || !state.offersCertificateOptions() || pending) {
+        CertificatePlate(state, options)
+        CertificateTools(state)
+        return
+    }
+    val controls = @Composable {
+        val description = stringResource(R.string.home_eject_description)
+        TextButton(
+            onClick = options.onSelectCertificate,
+            modifier = Modifier.heightIn(min = 48.dp).semantics { contentDescription = description },
+        ) {
+            val locale = currentLocale()
+            Text(stringResource(R.string.home_eject).replaceFirstChar { it.titlecase(locale) })
+        }
+        CertificateOptionsMenu(state, options)
+    }
+    val strip = Modifier.fillMaxWidth().padding(top = 6.dp).testTag("v15-card-actions")
+    if (compactHomeLayout()) {
+        Column(strip, horizontalAlignment = Alignment.End) {
+            health(state)
+            Row(verticalAlignment = Alignment.CenterVertically) { controls() }
+        }
+    } else {
+        Row(strip, verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(1f)) { health(state) }
+            controls()
+        }
+    }
+}
+
 /**
  * The strip under the reader: the inserted file's name, the eject key and the options key.
  * The name is printed alone but announced as "Certificate selected: name".
@@ -578,17 +612,11 @@ private fun CertificateOptionsMenu(state: CertificateUiState, options: Certifica
     var expanded by remember(state::class) { mutableStateOf(false) }
     val description = stringResource(R.string.certificate_options)
     Box {
-        FirmaCompactKey(
-            onClick = { expanded = true },
-            style = FirmaKeyStyle.LIGHT,
-            shape = CircleShape,
-            faceModifier = Modifier.size(width = 34.dp, height = 34.dp),
-            modifier = Modifier.semantics { contentDescription = description },
-        ) {
+        IconButton(onClick = { expanded = true }, modifier = Modifier.size(48.dp)) {
             Icon(
                 painter = painterResource(R.drawable.ic_browser_more),
-                contentDescription = null,
-                tint = Firma.keyLightInk,
+                contentDescription = description,
+                tint = JuntaInk,
                 modifier = Modifier.size(20.dp),
             )
         }
@@ -1076,4 +1104,4 @@ private fun CertificateUiError.message(): String = stringResource(
 private fun currentLocale(): Locale = effectiveHomeLocale(LocalConfiguration.current)
 
 private val ISO_DATE: DateTimeFormatter = DateTimeFormatter.ISO_LOCAL_DATE
-private val CARD_EXPIRY: DateTimeFormatter = DateTimeFormatter.ofPattern("MM/yy")
+private val CARD_EXPIRY: DateTimeFormatter = DateTimeFormatter.ofPattern("MM/yy", Locale.ROOT)

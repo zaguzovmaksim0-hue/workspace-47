@@ -1,6 +1,7 @@
 package dev.junta.firmamobile.ui.assistant
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -37,6 +38,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.junta.firmamobile.R
 import dev.junta.firmamobile.R.string as S
@@ -84,6 +86,7 @@ internal fun AssistantScreen(onOpenPortal: (String) -> Unit, modifier: Modifier 
                 query.isNotBlank() -> Matches(query, tools, choose)
                 topic != null -> TopicTasks(requireNotNull(topic), choose) { topic = null }
                 else -> {
+                    ExampleTasks(choose)
                     val items = recent.mapNotNull { id -> tools.find { it.id == id } }
                     if (items.isNotEmpty()) TaskList(S.va_recent, items, choose)
                     CategoryList { topic = it }
@@ -157,11 +160,49 @@ private fun TopicTasks(topic: Topic, choose: (AssistantTool) -> Unit, back: () -
 }
 
 @Composable
+private fun ExampleTasks(choose: (AssistantTool) -> Unit) {
+    val examples = remember {
+        listOf(
+            "nominacheck" to S.va_example_pay,
+            "parocalc" to S.va_example_benefit,
+            "alquilerlau" to S.va_example_rent,
+            "padronkit" to S.va_example_register,
+        ).map { (id, label) -> AssistantToolRegistry.tools.single { it.id == id } to label }
+    }
+    Row(
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(end = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        examples.forEach { (tool, label) ->
+            Surface(
+                onClick = { choose(tool) },
+                modifier = Modifier.heightIn(min = 48.dp).testTag("assistant-example-" + tool.id),
+                color = MaterialTheme.colorScheme.surfaceVariant,
+                shape = RoundedCornerShape(18.dp),
+            ) {
+                Box(Modifier.padding(horizontal = 12.dp, vertical = 6.dp), contentAlignment = Alignment.Center) {
+                    Text(stringResource(label), style = MaterialTheme.typography.labelLarge)
+                }
+            }
+        }
+    }
+}
+
+private fun Topic.examples(): Int = when (this) {
+    Topic.WORK -> S.va_work_hint
+    Topic.HOME -> S.va_home_hint
+    Topic.TAX -> S.va_tax_hint
+    Topic.RESIDENCE -> S.va_residence_hint
+    Topic.ADMIN -> S.va_admin_hint
+}
+
+@Composable
 private fun CategoryList(choose: (Topic) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         SectionTitle(S.va_categories)
         Topic.entries.forEachIndexed { index, topic ->
-            TaskRow(topic.title, modifier = Modifier.testTag("assistant-topic-" + topic.name), index = index + 1) {
+            TaskRow(topic.title, Modifier.testTag("assistant-topic-" + topic.name), index + 1, topic.examples()) {
                 choose(topic)
             }
         }
@@ -179,14 +220,14 @@ private fun TaskList(heading: Int, tools: List<AssistantTool>, choose: (Assistan
 }
 
 @Composable
-private fun TaskRow(title: Int, modifier: Modifier, index: Int? = null, press: () -> Unit) {
+private fun TaskRow(title: Int, modifier: Modifier, index: Int? = null, hint: Int? = null, press: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     Surface(
         onClick = press, modifier = modifier.fillMaxWidth().heightIn(min = 56.dp),
         shape = RoundedCornerShape(18.dp), border = BorderStroke(1.dp, colors.outlineVariant),
     ) {
         Row(
-            Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+            Modifier.padding(horizontal = 16.dp, vertical = if (hint != null) 10.dp else 14.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -196,7 +237,15 @@ private fun TaskRow(title: Int, modifier: Modifier, index: Int? = null, press: (
                     color = colors.onSurfaceVariant,
                 )
             }
-            Text(stringResource(title), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(stringResource(title), style = MaterialTheme.typography.titleMedium)
+                if (hint != null) {
+                    Text(
+                        stringResource(hint), style = MaterialTheme.typography.bodySmall,
+                        color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
             Icon(painterResource(R.drawable.ic_ui_chevron_right), null, tint = colors.onSurfaceVariant)
         }
     }

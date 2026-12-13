@@ -1,5 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="va_work_hint">Payslip · Severance · Benefits · Sick leave</string>
+    <string name="va_home_hint">Rent · Mortgage · Land registry · Electricity</string>
+    <string name="va_tax_hint">Calendar · IVA · IRPF · Contributions</string>
+    <string name="va_residence_hint">TIE · Residency · Apostille · Local registration</string>
+    <string name="va_admin_hint">Fines · Points · Deadlines · Appeals</string>
+    <string name="va_example_pay">Payslip</string>
+    <string name="va_example_benefit">Benefits</string>
+    <string name="va_example_rent">Rent</string>
+    <string name="va_example_register">Registration</string>
     <string name="va_work">Work and pay</string>
     <string name="va_home">Housing and utilities</string>
     <string name="va_tax">Taxes and self-employment</string>

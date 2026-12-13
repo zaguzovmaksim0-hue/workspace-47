@@ -1,5 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="va_work_hint">Nomina · Likidazioa · Langabezia · Baja</string>
+    <string name="va_home_hint">Alokairua · Hipoteka · Katastroa · Argia</string>
+    <string name="va_tax_hint">Egutegia · IVA · IRPF · Autonomoen kuota</string>
+    <string name="va_residence_hint">TIE · Errotzea · Apostilla · Errolda</string>
+    <string name="va_admin_hint">Isunak · Puntuak · Epeak · Errekurtsoak</string>
+    <string name="va_example_pay">Nomina</string>
+    <string name="va_example_benefit">Langabezia</string>
+    <string name="va_example_rent">Alokairua</string>
+    <string name="va_example_register">Errolda</string>
     <string name="va_work">Lana eta nomina</string>
     <string name="va_home">Etxebizitza eta hornidurak</string>
     <string name="va_tax">Zergak eta autonomoak</string>

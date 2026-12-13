@@ -9,8 +9,13 @@ import android.view.WindowManager.LayoutParams.FLAG_SECURE
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.dp
@@ -51,6 +56,23 @@ import org.robolectric.shadows.ShadowDialog
 @Config(qualifiers = "es-rES-w320dp-h600dp-mdpi")
 class V15HealthUiTest {
     @get:Rule val rule = createComposeRule()
+
+    @Test
+    @Config(qualifiers = "ru-rRU-w412dp-h915dp-mdpi")
+    fun unsupportedSystemLanguageNeverLeaksIntoCertificateCardsOrTheirDetails() {
+        val summary = CertificateSummary("Local", "Issuer", Instant.EPOCH, Instant.parse("2099-08-26T12:00:00Z"))
+        val ref = StoredCertificateReference(Uri.EMPTY, "local", "application/octet-stream", null, summary)
+        val state = CertificateUiState.Locked(ref, summary, error = null)
+        rule.setContent { JuntaFirmaTheme { CertificateHealthEntry(state) } }
+        rule.onNodeWithText("Caduca el 26 ago 2099").assertIsDisplayed()
+        rule.onNodeWithTag("v15-health-bar", useUnmergedTree = true).assertHeightIsEqualTo(8.dp)
+        rule.onNodeWithTag("v15-health-card").performClick()
+        rule.onNodeWithTag("v15-health-details").assertIsDisplayed()
+        rule.onNode(
+            hasText("Caduca el 26 ago 2099") and hasAnyAncestor(hasTestTag("v15-health-details")),
+            useUnmergedTree = true,
+        ).assertIsDisplayed()
+    }
 
     @Test fun compactDetailsStayProtectedAndProvideReadOnlyCardAccess() = withTestFontScale(2f) {
         val summary = CertificateSummary("Local", "Issuer", Instant.EPOCH, Instant.parse("2040-05-10T12:00:00Z"))

@@ -14,6 +14,7 @@ import dev.junta.firmamobile.R
 import dev.junta.firmamobile.certificate.dnie.DnieCertificateDates
 import dev.junta.firmamobile.certificate.dnie.DnieCertificateReport
 import dev.junta.firmamobile.certificate.dnie.DnieDateState
+import dev.junta.firmamobile.ui.effectiveHomeLocale
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -29,7 +30,7 @@ internal fun DnieDateReview(report: DnieCertificateReport) {
 
 @Composable
 private fun CertificatePeriod(label: Int, dates: DnieCertificateDates, now: Instant, tag: String) {
-    val locale = LocalConfiguration.current.locales[0]
+    val locale = effectiveHomeLocale(LocalConfiguration.current)
     val format = remember(locale) {
         DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT)
             .withLocale(locale)
