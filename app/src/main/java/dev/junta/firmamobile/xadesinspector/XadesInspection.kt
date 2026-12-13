@@ -44,7 +44,7 @@ internal data class XadesEvidence(
     val embeddedRevocations: Int,
 ) {
     val structure: XadesStructure = when {
-        timestampImprints.isEmpty() -> XadesStructure.BASIC
+        XmlCheck.MATCH !in timestampImprints -> XadesStructure.BASIC
         embeddedCertificates > 0 && embeddedRevocations > 0 -> XadesStructure.LONG_TERM_MATERIAL_PRESENT
         else -> XadesStructure.TIMESTAMP_PRESENT
     }
@@ -53,7 +53,8 @@ internal data class XadesEvidence(
 /**
  * Only mathematical integrity of the listed references. An elementary signature may cover
  * one fragment; inspecting it never authenticates siblings, arbitrary form data or a person.
- * No trust path, qualified status, time authority, policy or revocation is evaluated.
+ * Timestamp checks verify a local CMS signature and imprint, not trust in the time authority.
+ * No trust path, qualified status, policy or revocation is evaluated.
  */
 internal class XmlSignatureReport(
     val signatureValue: XmlCheck,
