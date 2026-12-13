@@ -8,7 +8,6 @@ import android.net.Uri
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
-import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -131,21 +130,25 @@ class Wave22OfflineSigningE2eInstrumentedTest {
                         }
                         // Compose can be idle while deferred provider warmup still shows the waiting home.
                         val tileDescription = strings.getString(R.string.local_signing_title)
-                        waitForContentDescription(tileDescription)
+                        val password = strings.getString(R.string.certificate_password)
+                        waitForContentDescription(password)
                         val tile = rule.onNodeWithContentDescription(tileDescription)
-                        tile.performScrollTo().assertIsNotEnabled()
+                        openSignCard()
+                        waitForContentDescription(password)
+                        tile.assertDoesNotExist()
                         enterPassword(strings, "wrong-password")
                         waitForText(strings.getString(R.string.error_password_or_file))
                         rule.onNodeWithText(strings.getString(R.string.error_password_or_file))
                             .performScrollTo().assertIsDisplayed()
                         rule.runOnIdle { assertTrue(session.state() !is CertificateSessionState.Unlocked) }
-                        tile.performScrollTo().assertIsNotEnabled()
+                        tile.assertDoesNotExist()
 
                         enterPassword(strings, WAVE22_PASSWORD)
                         waitForText(strings.getString(R.string.home_status_ready))
-                        rule.onNodeWithText(strings.getString(R.string.home_status_ready))
-                            .performScrollTo().assertIsDisplayed()
+                        rule.onNodeWithText(strings.getString(R.string.home_status_ready)).assertIsDisplayed()
                         rule.runOnIdle { assertTrue(session.state() is CertificateSessionState.Unlocked) }
+                        openSignCard()
+                        waitForContentDescription(tileDescription)
                         tile.performScrollTo().assertIsEnabled()
                         block(strings)
                     }
@@ -154,12 +157,19 @@ class Wave22OfflineSigningE2eInstrumentedTest {
         }
     }
 
+    private fun openSignCard() {
+        rule.onNodeWithTag("shell-tab-Documents").performClick()
+        waitForTag("open-document-sign")
+        rule.onNodeWithTag("open-document-sign").performScrollTo().assertIsEnabled().performClick()
+    }
+
     private fun enterPassword(strings: Resources, password: String) {
         val passwordDescription = strings.getString(R.string.certificate_password)
         waitForContentDescription(passwordDescription)
         rule.onNodeWithContentDescription(passwordDescription)
             .performScrollTo()
             .performSemanticsAction(SemanticsActions.SetText) { it(AnnotatedString(password)) }
+        rule.onNodeWithTag("certificate-password-next").performScrollTo().performClick()
         val unlockText = strings.getString(R.string.unlock_certificate)
         waitForText(unlockText)
         rule.onNodeWithText(unlockText).performScrollTo().performClick()

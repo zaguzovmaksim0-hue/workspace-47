@@ -18,6 +18,8 @@ import android.view.accessibility.AccessibilityNodeInfo
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
@@ -123,7 +125,12 @@ class Wave29ReminderPermissionOfflineE2eInstrumentedTest {
     }
 
     private fun openReminder(scale: Float) {
-        // This production tile/tag is unchanged in both the base and PR #705 home.
+        rule.waitUntil(timeoutMillis = TIMEOUT) {
+            rule.onAllNodesWithTag("shell-settings").fetchSemanticsNodes().size == 1
+        }
+        if (rule.onAllNodesWithTag("open-certificate-reminder-settings").fetchSemanticsNodes().isEmpty()) {
+            rule.onNodeWithTag("shell-settings").performClick()
+        }
         val tile = hasTestTag("open-certificate-reminder-settings") and
             hasContentDescription(context.getString(R.string.certificate_reminder_settings))
         rule.waitUntil(timeoutMillis = TIMEOUT) { rule.onAllNodes(tile).fetchSemanticsNodes().size == 1 }

@@ -32,8 +32,11 @@ class FirmaShellPolicyTest {
     @Test
     fun countdownNeverRoundsAPositiveFractionDownToExpiredOrRollsOverAtOneHour() {
         assertEquals("00:01", countdown(end.minusNanos(1), end))
-        assertEquals("60:00", countdown(end.minusSeconds(3600), end))
-        assertEquals("1440:00", countdown(end.minusSeconds(86400), end))
+        assertEquals("59:59", countdown(end.minusSeconds(3599), end))
+        assertEquals("01:00:00", countdown(end.minusSeconds(3599).minusNanos(1), end))
+        assertEquals("01:00:00", countdown(end.minusSeconds(3600), end))
+        assertEquals("23:59:59", countdown(end.minusSeconds(86399), end))
+        assertEquals("24:00:00", countdown(end.minusSeconds(86400), end))
         assertEquals("00:00", countdown(end, end))
         assertEquals("00:00", countdown(end.plusSeconds(1), end))
         assertNull(countdown(end, null))
@@ -45,9 +48,10 @@ class FirmaShellPolicyTest {
         repeat(2_000) {
             val seconds = random.nextInt(-86400, 86401)
             val timer = requireNotNull(countdown(end.minusSeconds(seconds.toLong()), end))
-            val (minutes, tail) = timer.split(":").map(String::toInt)
-            assertTrue(tail in 0..59)
-            assertEquals(seconds.coerceAtLeast(0), minutes * 60 + tail)
+            val components = timer.split(":").map(String::toInt)
+            assertEquals(if (seconds >= 3600) 3 else 2, components.size)
+            assertTrue(components.takeLast(2).all { it in 0..59 })
+            assertEquals(seconds.coerceAtLeast(0), components.fold(0) { acc, value -> acc * 60 + value })
         }
     }
 

@@ -89,6 +89,7 @@ class SigningConfirmationInstrumentedTest {
                         .performScrollTo().performSemanticsAction(SemanticsActions.SetText) {
                             it(AnnotatedString(TEST_PASSPHRASE))
                         }
+                    rule.onNodeWithTag("certificate-password-next").performScrollTo().performClick()
                     rule.onNodeWithText(strings.getString(R.string.unlock_certificate)).performScrollTo().performClick()
                     waitForText(strings.getString(R.string.home_open_portals))
                     rule.onNodeWithText(strings.getString(R.string.home_open_portals)).performScrollTo().performClick()
@@ -185,6 +186,7 @@ val strings = checkNotNull(activityContext).resources
                     rule.onNodeWithContentDescription(strings.getString(R.string.certificate_password))
                         .performScrollTo()
                         .performSemanticsAction(SemanticsActions.SetText) { it(AnnotatedString(TEST_PASSPHRASE)) }
+                    rule.onNodeWithTag("certificate-password-next").performScrollTo().performClick()
                     rule.onNodeWithText(strings.getString(R.string.unlock_certificate))
                         .performScrollTo()
                         .performClick()
@@ -381,6 +383,7 @@ val strings = checkNotNull(activityContext).resources
                         .performScrollTo().performSemanticsAction(SemanticsActions.SetText) {
                             it(AnnotatedString(TEST_PASSPHRASE))
                         }
+                    rule.onNodeWithTag("certificate-password-next").performScrollTo().performClick()
                     rule.onNodeWithText(strings.getString(R.string.unlock_certificate)).performScrollTo().performClick()
                     waitForText(strings.getString(R.string.home_open_portals))
                     scenario.onActivity { activity ->
@@ -561,6 +564,7 @@ val strings = checkNotNull(activityContext).resources
                         .performScrollTo().performSemanticsAction(SemanticsActions.SetText) {
                             it(AnnotatedString(TEST_PASSPHRASE))
                         }
+                    rule.onNodeWithTag("certificate-password-next").performScrollTo().performClick()
                     rule.onNodeWithText(strings.getString(R.string.unlock_certificate)).performScrollTo().performClick()
                     waitForText(strings.getString(R.string.home_open_portals))
                     scenario.onActivity { activity ->
@@ -618,6 +622,7 @@ val strings = checkNotNull(activityContext).resources
                     rule.onNodeWithContentDescription(strings.getString(R.string.certificate_password))
                         .performScrollTo()
                         .performSemanticsAction(SemanticsActions.SetText) { it(AnnotatedString(TEST_PASSPHRASE)) }
+                    rule.onNodeWithTag("certificate-password-next").performScrollTo().performClick()
                     rule.onNodeWithText(strings.getString(R.string.unlock_certificate))
                         .performScrollTo()
                         .performClick()

@@ -3,6 +3,9 @@ package dev.junta.firmamobile
 import android.view.WindowManager.LayoutParams.FLAG_SECURE
 import android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
 import android.view.WindowManager.LayoutParams.SOFT_INPUT_MASK_ADJUST
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithText
@@ -21,9 +24,9 @@ class AppLaunchTest {
     fun showsRequiredFirstRunCopy() {
         TestCertificateDependencies.install().use {
             ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-var activityContext: android.content.Context? = null
-scenario.onActivity { activityContext = it }
-val strings = checkNotNull(activityContext).resources
+                var activityContext: android.content.Context? = null
+                scenario.onActivity { activityContext = it }
+                val strings = checkNotNull(activityContext).resources
                 // Catalog startup is asynchronous and is not a Compose idling resource.
                 rule.waitUntil(timeoutMillis = 15_000) {
                     runCatching { rule.onNodeWithText(strings.getString(R.string.app_name)).assertIsDisplayed() }.isSuccess
@@ -31,9 +34,9 @@ val strings = checkNotNull(activityContext).resources
                 rule.onNodeWithText(strings.getString(R.string.app_name)).assertIsDisplayed()
                 rule.onNodeWithText(strings.getString(R.string.unofficial_disclosure)).assertIsDisplayed()
                 rule.onNodeWithText(strings.getString(R.string.certificate_copy)).assertIsDisplayed()
-                rule.onNodeWithText(strings.getString(R.string.privacy_copy))
-                    .assertIsDisplayed()
-                rule.onNodeWithText(strings.getString(R.string.select_certificate)).assertIsDisplayed()
+                rule.onNodeWithText(strings.getString(R.string.select_certificate)).performScrollTo().assertIsDisplayed()
+                rule.onNodeWithTag("shell-settings").performClick()
+                rule.onNodeWithText(strings.getString(R.string.privacy_copy)).performScrollTo().assertIsDisplayed()
                 scenario.onActivity { activity ->
                     check(activity.window.attributes.flags and FLAG_SECURE == 0)
                     check(

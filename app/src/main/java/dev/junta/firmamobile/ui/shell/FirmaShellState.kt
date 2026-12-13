@@ -56,6 +56,7 @@ internal val LocalCountdownClock = staticCompositionLocalOf { Clock.systemUTC() 
 internal val LocalCountdown = compositionLocalOf<State<String?>?> { null }
 
 private const val SECONDS_PER_MINUTE = 60
+private const val MINUTES_PER_HOUR = 60
 private const val TICK_MILLIS = 1_000L
 
 /** This is a display only. Neither navigation nor recomposition can mint or extend an unlock lease. */
@@ -63,7 +64,13 @@ internal fun countdown(now: Instant, expiresAt: Instant?): String? {
     if (expiresAt == null) return null
     val remaining = Duration.between(now, expiresAt)
     val seconds = (remaining.seconds + if (remaining.nano == 0) 0 else 1).coerceAtLeast(0)
-    return String.format(Locale.ROOT, "%02d:%02d", seconds / SECONDS_PER_MINUTE, seconds % SECONDS_PER_MINUTE)
+    val minutes = seconds / SECONDS_PER_MINUTE
+    val tail = seconds % SECONDS_PER_MINUTE
+    return if (minutes < MINUTES_PER_HOUR) {
+        String.format(Locale.ROOT, "%02d:%02d", minutes, tail)
+    } else {
+        String.format(Locale.ROOT, "%02d:%02d:%02d", minutes / MINUTES_PER_HOUR, minutes % MINUTES_PER_HOUR, tail)
+    }
 }
 
 @Composable
