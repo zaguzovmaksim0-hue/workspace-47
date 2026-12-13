@@ -20,6 +20,7 @@ internal class CatalogIntentIndex(
         val weight = 2 * terms.size + if (route.reason.related) 0 else 1
     }
 
+    val suggestions = CatalogSuggestions(taxonomy.routes)
     private val similar = CatalogMatchReason(taxonomy.copy)
     private val phrases = taxonomy.routes.flatMap { route -> route.phrases.map { Phrase(it, route) } }
     private val anchors = phrases.groupBy { it.terms.first() }
@@ -31,15 +32,16 @@ internal class CatalogIntentIndex(
         val key = canonicalCatalogSearch(text)
         val words = if (base.canExpand(key)) CatalogWords.tokens(key) else emptyList()
         val hits = recognize(words, literal.precise)
+        val explanations = suggestions.explanations(text, literal.cards)
         return if (hits.isEmpty()) {
             val reasons = if (literal.precise) emptyMap() else literal.cards.associate { it.portalId to similar }
-            CatalogMatches(literal.cards, reasons)
+            CatalogMatches(literal.cards, reasons + explanations)
         } else {
             val preserved = literal.cards.filter { base.isExact(it.portalId, key, words) }
-            val suggestions = base.find("", region).filter { it.portalId in hits }
+            val routes = base.find("", region).filter { it.portalId in hits }
                 .sortedByDescending { hits.getValue(it.portalId).weight }
-            val ordered = (preserved + suggestions + literal.cards).distinctBy { it.portalId }
-            CatalogMatches(ordered, hits.mapValues { it.value.route.reason })
+            val ordered = (preserved + routes + literal.cards).distinctBy { it.portalId }
+            CatalogMatches(ordered, explanations + hits.mapValues { it.value.route.reason })
         }
     }
 

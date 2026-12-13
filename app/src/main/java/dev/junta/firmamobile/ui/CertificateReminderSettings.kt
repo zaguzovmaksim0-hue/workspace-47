@@ -354,7 +354,7 @@ private fun readinessHint(readiness: ReminderReadiness): String = when (readines
     ReminderReadiness.DuePending -> stringResource(R.string.wave18_reminder_due_pending)
     ReminderReadiness.NoUpcomingWindow -> stringResource(R.string.wave18_reminder_no_window)
     is ReminderReadiness.NextScheduled -> {
-        val locale = primaryLocale(LocalConfiguration.current)
+        val locale = effectiveHomeLocale(LocalConfiguration.current)
         val date = remember(locale, readiness) {
             readiness.localDate.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale))
         }

@@ -1,5 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="va_work_hint">Nòmina · Liquidació · Atur · Vida laboral · Baixa</string>
+    <string name="va_home_hint">Lloguer · Hipoteca · Cadastre · Llum</string>
+    <string name="va_tax_hint">Calendari · IVA · IRPF · Quota d\'autònoms</string>
+    <string name="va_residence_hint">TIE · Arrelament · Postil·la · Padró</string>
+    <string name="va_admin_hint">Multes · Punts · Terminis · Recursos</string>
+    <string name="va_example_pay">Nòmina</string>
+    <string name="va_example_benefit">Atur</string>
+    <string name="va_example_rent">Lloguer</string>
+    <string name="va_example_register">Padró</string>
     <string name="va_work">Feina i nòmina</string>
     <string name="va_home">Habitatge i subministraments</string>
     <string name="va_tax">Impostos i autònoms</string>
