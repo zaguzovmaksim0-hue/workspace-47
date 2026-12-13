@@ -42,12 +42,17 @@ internal fun CatalogHero(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             IconButton(onClick = onBack, modifier = Modifier.size(48.dp)) {
-                Icon(painterResource(R.drawable.ic_ui_arrow_back), stringResource(R.string.catalog_back_to_certificate))
+                Icon(
+                    painter = painterResource(R.drawable.ic_ui_arrow_back),
+                    contentDescription = stringResource(R.string.catalog_back_to_certificate),
+                    tint = MaterialTheme.colorScheme.onSurface,
+                )
             }
             Column(Modifier.weight(1f)) {
                 Text(
                     text = stringResource(R.string.catalog_title),
                     modifier = Modifier.semantics { heading() },
+                    color = MaterialTheme.colorScheme.onSurface,
                     style = MaterialTheme.typography.titleLarge,
                 )
                 serviceCount?.let {

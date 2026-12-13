@@ -98,7 +98,8 @@ class CatalogNationalJourneyTest {
         show("catalog-topic-work").assertIsSelected()
         show("catalog-guided-scenarios").performClick()
         rule.onNodeWithTag("scenario-tgss-vida-laboral").performScrollTo().performClick()
-        rule.onNodeWithTag("scenario-open").performScrollTo().assertIsDisplayed()
+        // The action stays pinned outside the independently scrollable guide.
+        rule.onNodeWithTag("scenario-open").assertIsDisplayed().assertHasClickAction()
         assertEquals(0, destinations.size)
         rule.onNodeWithTag("scenario-open").performClick()
         rule.waitForIdle()
