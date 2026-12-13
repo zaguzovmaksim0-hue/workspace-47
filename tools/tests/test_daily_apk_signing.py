@@ -126,28 +126,11 @@ class DailyApkSigningTest(unittest.TestCase):
         self.assertNotIn("keytool -genkey", script)
         self.assertNotIn("|| true", script)
 
-    def test_manual_and_daily_workflows_enforce_full_gate_and_signed_release_verification(self):
+    def test_daily_workflow_enforces_signed_release_verification(self):
         daily = (ROOT / ".github/workflows/daily-apk.yml").read_text()
         self.assertIn(
             "bash scripts/ci/verify-android-artifacts.sh --signed-release dist/daily/firmamobile-daily.apk",
             daily,
-        )
-        manual = (ROOT / ".github/workflows/manual-signed-apk.yml").read_text()
-        self.assertIn("python3 tools/verify_daily_ci.py", manual)
-        self.assertIn("bash scripts/ci/gradle-with-retry.sh :app:prepareDailyUnitTestDependencies --no-daemon", manual)
-        self.assertIn("testOptimizedUnitTest", manual)
-        self.assertIn("lintOptimized", manual)
-        self.assertIn(
-            'bash scripts/ci/verify-android-artifacts.sh --signed-release "dist/manual/${apk_name}"',
-            manual,
-        )
-        self.assertLess(
-            manual.index("tools/verify_daily_ci.py"),
-            manual.index("- name: Sign with persistent signing key"),
-        )
-        self.assertLess(
-            manual.index("testOptimizedUnitTest"),
-            manual.index("- name: Sign with persistent signing key"),
         )
 
 

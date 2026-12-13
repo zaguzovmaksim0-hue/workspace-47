@@ -219,7 +219,6 @@ internal object PdfIncrementalUpdatePolicy {
     }
 
     private fun collectDssObjNums(root: COSBase?): Set<Long> {
-        if (root == null) return emptySet()
         val objNums = mutableSetOf<Long>()
         val dict = when (root) {
             is COSObject -> {
@@ -228,10 +227,12 @@ internal object PdfIncrementalUpdatePolicy {
             }
             is COSDictionary -> root
             else -> null
-        } ?: return objNums
-        for (keyName in ALLOWED_DSS_KEYS) {
-            val child = dict.getItem(COSName.getPDFName(keyName)) ?: continue
-            objNums.addAll(collectReachableObjNums(child))
+        }
+        if (dict != null) {
+            for (keyName in ALLOWED_DSS_KEYS) {
+                val child = dict.getItem(COSName.getPDFName(keyName)) ?: continue
+                objNums.addAll(collectReachableObjNums(child))
+            }
         }
         return objNums
     }

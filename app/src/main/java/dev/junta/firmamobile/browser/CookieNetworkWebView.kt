@@ -4,6 +4,7 @@ import android.content.Context
 import android.webkit.WebView
 
 /** Network entry points share the same admission gate, including native popup attachment. */
+@Suppress("TooManyFunctions")
 abstract class CookieNetworkWebView(context: Context) : WebView(context) {
     internal var hasStartedNetwork: Boolean = false
         private set
@@ -64,12 +65,12 @@ abstract class CookieNetworkWebView(context: Context) : WebView(context) {
         historyUrl: String?,
     ) {
         if (!admitNetwork()) return
-        if (baseUrl != null &&
-            (baseUrl.startsWith("http://", ignoreCase = true) ||
-                baseUrl.startsWith("https://", ignoreCase = true)) &&
-            !thirdPartyCookies.admitTopLevelNavigation(baseUrl, restartable = false)
-        ) {
-            return
+        if (baseUrl != null) {
+            val isHttp = baseUrl.startsWith("http://", ignoreCase = true) ||
+                baseUrl.startsWith("https://", ignoreCase = true)
+            if (isHttp && !thirdPartyCookies.admitTopLevelNavigation(baseUrl, restartable = false)) {
+                return
+            }
         }
         super.loadDataWithBaseURL(baseUrl, data, mimeType, encoding, historyUrl)
     }

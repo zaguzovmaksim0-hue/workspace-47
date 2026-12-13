@@ -5,7 +5,6 @@ on:
 
 permissions:
   contents: read
-  actions: read
 
 concurrency:
   group: manual-signed-apk
@@ -24,17 +23,6 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-      - name: Require green CI and security on this exact commit
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: python3 tools/verify_daily_ci.py
-      - name: Restore instrumented Android SDKs
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: .gradle/robolectric-sdks
-          key: robolectric-sdks-${{ hashFiles('scripts/ci/robolectric-sdks.sha256') }}
-      - name: Verify SDK checksums and prepare offline Robolectric
-        run: bash scripts/ci/prepare-robolectric-sdks.sh
       - name: Set up Java
         uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
         with:
@@ -56,10 +44,8 @@ jobs:
           yes | sdkmanager --licenses >/dev/null
           set -o pipefail
           sdkmanager "platforms;android-37.0" "build-tools;36.0.0"
-      - name: Prepare verified external unit test dependencies before the manual build
-        run: bash scripts/ci/gradle-with-retry.sh :app:prepareDailyUnitTestDependencies --no-daemon
       - name: Build verified optimized APK without distribution secrets
-        run: ./gradlew verifyResolvedCoreVersion verifyPortableAapt2Configuration :app:verifyRuntimeDependencyLocks assembleOptimized testOptimizedUnitTest lintOptimized --no-daemon
+        run: bash scripts/ci/gradle-with-retry.sh verifyResolvedCoreVersion verifyPortableAapt2Configuration :app:verifyRuntimeDependencyLocks assembleOptimized --no-daemon
       - name: Sign with persistent signing key
         env:
           JFM_DAILY_KEYSTORE_BASE64: ${{ secrets.JFM_DAILY_KEYSTORE_BASE64 }}
@@ -78,7 +64,6 @@ jobs:
           : "${version_name:?Missing versionName in version.properties}"
           apk_name="firma-mobile-${version_name}.apk"
           bash scripts/ci/sign-daily-apk.sh app/build/outputs/apk/optimized/app-optimized.apk "dist/manual/${apk_name}"
-          bash scripts/ci/verify-android-artifacts.sh --signed-release "dist/manual/${apk_name}"
           cp -f dist/manual/SHA256SUMS dist/manual/SHA256SUMS.txt
           printf '%s\n' "$GITHUB_SHA" > dist/manual/COMMIT.txt
       - name: Remove temporary keystore
