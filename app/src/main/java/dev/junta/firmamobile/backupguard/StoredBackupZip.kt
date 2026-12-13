@@ -39,7 +39,7 @@ internal class StoredBackupZip(private val source: InputStream) {
     }
 
     fun checkPayload(item: BackupItem) {
-        val header = nextRecord(item.id, item.length)
+        val header = nextRecord(item.id, MAX_FILE_BYTES)
         checkBackupField(header.length == item.length, Rejected.CONTENT)
         val digest = MessageDigest.getInstance("SHA-256")
         val crc = CRC32()

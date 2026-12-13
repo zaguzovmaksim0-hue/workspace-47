@@ -34,7 +34,8 @@ internal sealed interface BackupCheck {
 
 /**
  * Consumes and closes a finite local backup, without extracting files. Call off the UI thread.
- * Use a dedicated, randomly generated HmacSHA256 key per backup lineage, not a user password.
+ * Use a dedicated, randomly generated RAW HmacSHA256 key (at least 32 bytes) per backup lineage,
+ * not a user password. Keys whose size cannot be established are rejected.
  * This checks integrity, not confidentiality: store only data suitable for that storage medium.
  *
  * The result applies to the bytes consumed, not a URI that might later change. An authentic old
