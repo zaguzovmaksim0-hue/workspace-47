@@ -46,6 +46,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.junta.firmamobile.R
+import dev.junta.firmamobile.ui.effectiveHomeLocale
 import dev.junta.firmamobile.catalog.search.CatalogMatchReason
 import dev.junta.firmamobile.ui.FirmaKey
 import dev.junta.firmamobile.ui.FirmaDivider
@@ -167,9 +168,9 @@ private fun CatalogPortalTexts(
         )
         if (reason != null) {
             Text(
-                text = reason.text(LocalConfiguration.current.locales[0]),
-                style = MaterialTheme.typography.bodyMedium,
-                color = JuntaInk,
+                text = reason.text(effectiveHomeLocale(LocalConfiguration.current)),
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.fillMaxWidth().padding(top = 4.dp)
                     .testTag("catalog-reason-${portal.portalId.value}"),
             )
@@ -314,7 +315,7 @@ private fun CatalogFavoriteStarFace(
 private fun CatalogPortalVerifiedLine(portal: PortalCatalogItem) {
     val verifiedOn = portal.lastVerifiedOn?.takeIf { portal.supportStatus == PortalSupportStatus.VERIFIED_E2E }
         ?: return
-    val locale = LocalConfiguration.current.locales[0]
+    val locale = effectiveHomeLocale(LocalConfiguration.current)
     val date = remember(verifiedOn, locale) {
         verifiedOn.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale))
     }

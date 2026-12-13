@@ -8,6 +8,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.os.ConfigurationCompat
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -26,6 +27,10 @@ internal fun effectiveHomeLocale(configuration: Configuration): Locale {
 internal fun homeExpiryDate(instant: Instant, zone: ZoneId, locale: Locale): String =
     DateTimeFormatter.ofPattern("d MMM uuuu", locale).withZone(zone).format(instant)
         .replace(MonthTrailingPunctuation, "")
+
+/** A radar date is already a Madrid calendar date. Formatting must not shift it to the device zone. */
+internal fun renewalDate(date: LocalDate, locale: Locale): String =
+    date.format(DateTimeFormatter.ofPattern("d MMM uuuu", locale)).replace(MonthTrailingPunctuation, "")
 
 internal fun homeMonthLabel(instant: Instant, zone: ZoneId, locale: Locale): String =
     DateTimeFormatter.ofPattern("LLL yy", locale).withZone(zone).format(instant)

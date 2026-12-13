@@ -1,5 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="va_work_hint">Nómina · Finiquito · Paro · Vida laboral · Baja</string>
+    <string name="va_home_hint">Alquiler · Hipoteca · Catastro · Luz</string>
+    <string name="va_tax_hint">Calendario · IVA · IRPF · Cuota de autónomos</string>
+    <string name="va_residence_hint">TIE · Arraigo · Apostilla · Padrón</string>
+    <string name="va_admin_hint">Multas · Puntos · Plazos · Recursos</string>
+    <string name="va_example_pay">Nómina</string>
+    <string name="va_example_benefit">Paro</string>
+    <string name="va_example_rent">Alquiler</string>
+    <string name="va_example_register">Padrón</string>
     <string name="va_work">Trabajo y nómina</string>
     <string name="va_home">Vivienda y suministros</string>
     <string name="va_tax">Impuestos y autónomos</string>

@@ -25,6 +25,9 @@ internal class CatalogAddressInput private constructor(
         get() = if (opening || error == Error.TOO_LONG || error == Error.CLIPBOARD_EMPTY) null else resolution.target
     val canSubmit: Boolean get() = !opening && text.isNotBlank() && error != Error.TOO_LONG && error != Error.CLIPBOARD_EMPTY
     val showClearAction: Boolean get() = text.isNotEmpty()
+    val allowsSuggestions: Boolean
+        get() = !opening && error == null && text.length <= CATALOG_SEARCH_CHARS &&
+            destination == null && !looksLikeCatalogAddress(text)
     val hostPreview: String? get() = destination?.let {
         if (it.port == -1 || it.port == HTTPS_PORT) it.host else "${it.host}:${it.port}"
     }

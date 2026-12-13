@@ -34,6 +34,19 @@ import org.robolectric.annotation.SQLiteMode
 class AssistantScreenTest {
     @get:Rule val rule = createComposeRule()
 
+    @Test fun examplesGoToRealTasksWithoutOpeningAPortalAndEveryTopicShowsExamples() {
+        rule.setContent { JuntaFirmaTheme { AssistantScreen(onOpenPortal = { error("unexpected portal") }) } }
+        for (example in listOf("Nómina ·", "Alquiler ·", "Calendario ·", "TIE ·", "Multas ·")) {
+            rule.onNodeWithText(example, substring = true, useUnmergedTree = true)
+                .performScrollTo().assertIsDisplayed()
+        }
+        for (id in listOf("nominacheck", "parocalc", "alquilerlau", "padronkit")) {
+            click("example-" + id)
+            rule.onNodeWithTag("assistant-next").assertExists()
+            click("close")
+        }
+    }
+
     @Test fun searchCalculateAndOpenOnlyTheFixedPortalWithoutSendingEntries() {
         val portals = mutableListOf<String>()
         rule.setContent {

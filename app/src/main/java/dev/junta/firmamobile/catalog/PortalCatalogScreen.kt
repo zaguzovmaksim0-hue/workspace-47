@@ -59,6 +59,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalConfiguration
@@ -101,6 +102,8 @@ import dev.junta.firmamobile.ui.theme.JuntaPaper
 import dev.junta.firmamobile.ui.theme.JuntaPaperElevated
 import dev.junta.firmamobile.ui.theme.JuntaTealDark
 import dev.junta.firmamobile.catalog.search.CatalogMatchReason
+import dev.junta.firmamobile.catalog.search.CatalogSuggestions
+import dev.junta.firmamobile.ui.shell.LocalShellSlots
 
 @Suppress("LongParameterList", "FunctionNaming")
 @Composable
@@ -696,6 +699,7 @@ private fun LazyListScope.CatalogTopItems(
             actions = CatalogAddressFieldActions(
                 onOpenPublicWeb = onOpenPublicWeb,
                 onHideKeyboard = onHideKeyboard,
+                suggestions = snapshot.filters.intent?.suggestions,
             ),
             modifier = Modifier.padding(top = 14.dp),
         )
@@ -846,6 +850,7 @@ private fun CatalogSnackbarHost(
 private data class CatalogAddressFieldActions(
     val onOpenPublicWeb: ((java.net.URI) -> Unit)?,
     val onHideKeyboard: () -> Unit,
+    val suggestions: CatalogSuggestions?,
 )
 
 @Suppress("FunctionNaming")
@@ -857,6 +862,7 @@ private fun CatalogSearchAddressField(
 ) {
     val context = LocalContext.current
     val addressInput = address.input
+    var focused by remember { mutableStateOf(false) }
     val canOpenAddress = actions.onOpenPublicWeb != null
     val compact = LocalConfiguration.current.screenWidthDp <= COMPACT_SEARCH_WIDTH_DP ||
         LocalDensity.current.fontScale >= COMPACT_SEARCH_FONT_SCALE
@@ -886,12 +892,19 @@ private fun CatalogSearchAddressField(
         }
         val textActions = CatalogSearchTextActions(
             onSearchTextChange = address::edit,
+            onFocus = { focused = it },
             onPaste = onPaste,
             onClear = address::clear,
             onOpenAddress = ::openTypedAddress,
             onHideKeyboard = actions.onHideKeyboard,
         )
         CatalogSearchFieldLayout.Content(addressInput, compact, canOpenAddress, textActions)
+        if (focused && !address.suppressAddressOpening) {
+            CatalogSuggestionRail(actions.suggestions, addressInput) { phrase ->
+                address.edit(phrase)
+                actions.onHideKeyboard()
+            }
+        }
         dev.junta.firmamobile.ui.browseraddons.LookupHint(addressInput.text)
         val addressIntent = looksLikeCatalogAddress(addressInput.text)
         val canShowOpenButton = !address.suppressAddressOpening &&
@@ -908,6 +921,7 @@ private fun CatalogSearchAddressField(
 
 private data class CatalogSearchTextActions(
     val onSearchTextChange: (String) -> Unit,
+    val onFocus: (Boolean) -> Unit,
     val onPaste: () -> Unit,
     val onClear: () -> Unit,
     val onOpenAddress: () -> Unit,
@@ -995,6 +1009,8 @@ private fun CatalogSearchTextField(
         onValueChange = actions.onSearchTextChange,
         modifier = modifier
             .fillMaxWidth()
+            .heightIn(min = 56.dp)
+            .onFocusChanged { actions.onFocus(it.isFocused) }
             .semantics {
                 if (compact) contentDescription = searchHint
                 if (errorMessage != null) error(errorMessage)
@@ -1084,10 +1100,12 @@ private object CatalogSearchDecoration {
         Column {
             // Keep the search-or-address distinction visible next to the Paste key.
             Text(stringResource(R.string.catalog_search_or_address))
-            Text(
-                stringResource(R.string.wave12_catalog_address_example, CatalogAddressInput.EXAMPLE_HOST),
-                style = MaterialTheme.typography.bodySmall,
-            )
+            if (LocalShellSlots.current == null) {
+                Text(
+                    stringResource(R.string.wave12_catalog_address_example, CatalogAddressInput.EXAMPLE_HOST),
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
         }
     }
 

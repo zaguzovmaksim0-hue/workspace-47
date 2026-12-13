@@ -7,6 +7,7 @@ import android.webkit.WebView
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performTextReplacement
 import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertFalse
@@ -121,7 +122,10 @@ class MainActivityCatalogStartupTest {
                 rule.onNodeWithTag("public-web-address").assertTextContains("Madrid")
                 assertFalse(release.isCompleted)
                 release.complete(Unit)
-                rule.onNodeWithContentDescription(app.getString(R.string.catalog_back_to_certificate)).performClick()
+                rule.onNodeWithTag("public-web-address").performImeAction()
+                rule.onNodeWithContentDescription(app.getString(R.string.catalog_back_to_certificate))
+                    .assertDoesNotExist()
+                rule.onNodeWithTag("shell-tab-Home").performClick()
                 awaitTag("jfm-certificate-card")
                 scenario.onActivity { assertNotNull(signingField.get(it)) }
                 rule.onNodeWithTag("signing-warmup-pending").assertDoesNotExist()
@@ -151,7 +155,8 @@ class MainActivityCatalogStartupTest {
                 rule.onNodeWithTag("public-web-address").performTextReplacement("Madrid")
                 rule.onNodeWithTag("signing-warmup-retry").performClick()
                 rule.waitUntil(20_000) { attempts.get() == 2 }
-                rule.onNodeWithContentDescription(app.getString(R.string.catalog_back_to_certificate)).performClick()
+                rule.onNodeWithTag("public-web-address").performImeAction()
+                rule.onNodeWithTag("shell-tab-Home").performClick()
                 awaitTag("jfm-certificate-card")
                 rule.onNodeWithTag("signing-warmup-retry").assertDoesNotExist()
                 assertEquals(2, attempts.get())

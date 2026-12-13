@@ -1,5 +1,6 @@
 package dev.junta.firmamobile.ui.certtools
 
+import androidx.compose.ui.graphics.Color
 import dev.junta.firmamobile.certificate.CertificateSession
 import dev.junta.firmamobile.certificate.CertificateSummary
 import dev.junta.firmamobile.certificate.UnlockedIdentity
@@ -10,10 +11,16 @@ import dev.junta.firmamobile.certhealth.PolicyHint
 import dev.junta.firmamobile.certhealth.SyntheticPfx
 import dev.junta.firmamobile.lockpolicy.VaultSample
 import dev.junta.firmamobile.lockpolicy.VaultWindow
+import dev.junta.firmamobile.ui.effectiveHomeLocale
+import dev.junta.firmamobile.ui.homeExpiryDate
+import dev.junta.firmamobile.ui.renewalDate
+import dev.junta.firmamobile.ui.theme.FirmaDarkColors
+import dev.junta.firmamobile.ui.theme.FirmaLightColors
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneOffset
 import java.time.temporal.ChronoUnit
+import java.util.Locale
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -21,6 +28,37 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class CertificateRenewalRadarModelTest {
+    @Test fun everyDisplayedRenewalDayFollowsTheFirstSupportedLanguageOrSpanish() {
+        val russian = Locale.forLanguageTag("ru-RU")
+        val unsupported = listOf(russian, Locale.JAPAN)
+        val spanish = Locale.forLanguageTag("es-ES")
+        val sample = Instant.parse("2029-08-26T12:00:00Z")
+        val day = sample.atZone(ZoneOffset.UTC).toLocalDate()
+        assertEquals("26 ago 2029", renewalDate(day, effectiveHomeLocale(unsupported)))
+        for (language in listOf("es-ES", "en-GB", "ca-ES", "eu-ES", "gl-ES")) {
+            val chosen = Locale.forLanguageTag(language)
+            val selected = effectiveHomeLocale(unsupported + chosen + spanish)
+            for (offset in 0L..365L) {
+                val result = renewalDate(day.plusDays(offset), selected)
+                val expected = homeExpiryDate(sample.plus(offset, ChronoUnit.DAYS), ZoneOffset.UTC, chosen)
+                assertEquals(expected, result)
+                assertTrue(result.none { Character.UnicodeScript.of(it.code) == Character.UnicodeScript.CYRILLIC })
+            }
+        }
+    }
+
+    @Test fun aHealthyCertificateIsNeverRenderedAsAnAlertInEitherTheme() {
+        val expected = listOf(FirmaLightColors to Color(0xFF2A7359), FirmaDarkColors to Color(0xFF4ADE80))
+        for ((colors, current) in expected) {
+            for (notice in RenewalNotice.entries) {
+                val color = colors.renewalBarColor(notice)
+                assertEquals(notice == RenewalNotice.CURRENT, color == current)
+                assertEquals(notice == RenewalNotice.EXPIRED, color == colors.ledAlert)
+                assertEquals(notice in setOf(RenewalNotice.SOON, RenewalNotice.FNMT_SOON), color == colors.ledWarn)
+            }
+        }
+    }
+
     private val now = Instant.parse("2028-03-20T12:00:00Z")
     private val leaf = CertificateSummary("Private name", "FNMT", now.minusSeconds(12), now.plusSeconds(1))
 

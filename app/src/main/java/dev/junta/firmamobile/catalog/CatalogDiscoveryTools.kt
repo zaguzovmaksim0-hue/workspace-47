@@ -16,8 +16,14 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -27,6 +33,9 @@ import androidx.compose.ui.unit.dp
 import dev.junta.firmamobile.R
 import dev.junta.firmamobile.catalog.scenarios.ScenarioPicker
 import dev.junta.firmamobile.catalog.search.CatalogTopic
+import dev.junta.firmamobile.catalog.search.CatalogSuggestions
+import dev.junta.firmamobile.ui.effectiveHomeLocale
+import dev.junta.firmamobile.ui.theme.JuntaPaper
 import java.net.URI
 
 @Composable
@@ -35,8 +44,11 @@ internal fun CatalogDiscoveryTools(
     onTopic: (CatalogTopic?) -> Unit,
     open: ((URI) -> Unit)?,
 ) {
-    val locale = LocalConfiguration.current.locales[0]
-    Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+    val locale = effectiveHomeLocale(LocalConfiguration.current)
+    Column(
+        Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 10.dp).testTag("catalog-topic-tools"),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
         DiscoveryRail {
             for (topic in CatalogTopic.entries) {
                 val active = intent.topic == topic
@@ -58,9 +70,10 @@ internal fun CatalogDiscoveryTools(
 @Composable
 internal fun CatalogSegments(state: CatalogFilterPresentation, onSelect: (PortalCatalogFilter) -> Unit) {
     val verified = state.intent?.verifiedOnly == true
-    Column(modifier = Modifier.fillMaxWidth()) {
-        Surface(shape = RoundedCornerShape(22.dp), color = MaterialTheme.colorScheme.surfaceVariant) {
-            DiscoveryRail {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        val rail = MaterialTheme.colorScheme.surfaceVariant
+        Surface(Modifier.testTag("catalog-segments"), shape = RoundedCornerShape(24.dp), color = rail) {
+            DiscoveryRail(Modifier.padding(4.dp), rail) {
                 Segment(
                     state.filter == PortalCatalogFilter.ALL && !verified,
                     R.string.catalog_filter_all, "ALL",
@@ -75,11 +88,11 @@ internal fun CatalogSegments(state: CatalogFilterPresentation, onSelect: (Portal
         if (verified) {
             Text(
                 stringResource(R.string.v15_portal_legend),
-                Modifier.padding(vertical = 8.dp),
+                Modifier.fillMaxWidth(),
                 style = MaterialTheme.typography.bodySmall,
             )
         }
-        DiscoveryRail {
+        DiscoveryRail(Modifier.testTag("catalog-scope-row")) {
             if (!state.filter.isPersonal) CatalogScopeChips(state)
             CatalogFilterChip(PortalCatalogFilter.RECENT, state.filter, onSelect)
             catalogServiceFilters.forEach { CatalogFilterChip(it, state.filter, onSelect) }
@@ -102,15 +115,68 @@ private fun Segment(active: Boolean, label: Int, tag: String, onClick: () -> Uni
     }
 }
 
+@Composable
+internal fun CatalogSuggestionRail(
+    index: CatalogSuggestions?,
+    input: CatalogAddressInput,
+    select: (String) -> Unit,
+) {
+    if (index == null || !input.allowsSuggestions) return
+    val locale = effectiveHomeLocale(LocalConfiguration.current)
+    val labels = remember(index, input.text, locale) {
+        index.completions(input.text, locale)
+    }
+    if (labels.isEmpty()) return
+    DiscoveryRail(Modifier.padding(top = 4.dp).testTag("catalog-suggestions"), wrap = false) {
+        labels.forEachIndexed { position, label ->
+            Surface(
+                onClick = { select(label) },
+                modifier = Modifier.heightIn(min = 48.dp).testTag("catalog-suggestion-$position"),
+                shape = RoundedCornerShape(18.dp),
+                color = MaterialTheme.colorScheme.surface,
+            ) {
+                Row(
+                    Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        label.replaceFirstChar { it.titlecase(locale) },
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+            }
+        }
+    }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun DiscoveryRail(content: @Composable () -> Unit) {
+private fun DiscoveryRail(
+    modifier: Modifier = Modifier,
+    surface: Color = JuntaPaper,
+    wrap: Boolean = catalogUsesWrappedLayout(),
+    content: @Composable () -> Unit,
+) {
     val spacing = Arrangement.spacedBy(6.dp)
-    if (catalogUsesWrappedLayout()) {
-        FlowRow(modifier = Modifier.fillMaxWidth(), horizontalArrangement = spacing) { content() }
+    if (wrap) {
+        FlowRow(
+            modifier = modifier.fillMaxWidth(),
+            horizontalArrangement = spacing,
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) { content() }
     } else {
+        val scroll = rememberScrollState()
         Row(
-            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            modifier.fillMaxWidth().drawWithContent {
+                drawContent()
+                if (scroll.canScrollForward) {
+                    val width = 24.dp.toPx()
+                    val left = size.width - width
+                    val brush = Brush.horizontalGradient(listOf(surface.copy(alpha = 0f), surface), left, size.width)
+                    drawRect(brush, Offset(left, 0f), Size(width, size.height))
+                }
+            }.horizontalScroll(scroll).padding(end = 8.dp),
             horizontalArrangement = spacing,
             verticalAlignment = Alignment.CenterVertically,
         ) { content() }

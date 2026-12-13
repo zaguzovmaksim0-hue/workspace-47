@@ -31,6 +31,31 @@ class CatalogGoldenIntentTest {
     private val index = checkNotNull(repository.intentIndex(resources))
     private val locales = listOf("es", "ca", "eu", "gl", "en").map(Locale::forLanguageTag)
 
+    @Test fun fragmentsExplainExistingHitsWithoutAlteringAccessibleDestinations() {
+        val locale = Locale.forLanguageTag("es")
+        val matched = index.find("vida", null)
+        val card = matched.cards.single { it.portalId.value == "tgss-importass" }
+        assertEquals(repository.searchIndex.find("vida", null), matched.cards)
+        val reason = matched.reasons.getValue(card.portalId)
+        assertEquals("Tema: vida laboral", reason.text(locale))
+        assertEquals("Topic: work history", reason.text(Locale.ENGLISH))
+        val labels = index.suggestions.completions("VÍDA", locale)
+        assertEquals("vida laboral", labels.first())
+        assertTrue("informe de vida laboral" in labels)
+        for (lang in locales) {
+            val popular = index.suggestions.completions("", lang)
+            assertEquals(5, popular.distinct().size)
+            assertTrue(popular.first() in reason.text(lang))
+            for (phrase in popular) {
+                assertTrue(phrase, index.find(phrase, null).cards.isNotEmpty())
+            }
+            for (invalid in listOf("vida.example", "https://vida", "vida@x", "vida?".repeat(80), "303", "vida/")) {
+                assertTrue(invalid, index.suggestions.completions(invalid, lang).isEmpty())
+            }
+        }
+        assertTrue(index.find("vida.example", null).reasons.isEmpty())
+    }
+
     @Test fun fiveLanguageCitizenJourneysRankTheIntendedCardFirst() {
         val cards = repository.portals().associateBy { it.portalId.value }
         val failures = mutableListOf<String>()

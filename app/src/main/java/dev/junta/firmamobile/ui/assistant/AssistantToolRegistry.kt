@@ -6,8 +6,12 @@ import java.time.DateTimeException
 import java.time.Instant
 import java.util.Locale
 
-internal enum class Topic(val title: Int) {
-    WORK(S.va_work), HOME(S.va_home), TAX(S.va_tax), RESIDENCE(S.va_residence), ADMIN(S.va_admin),
+internal enum class Topic(val title: Int, val hint: Int) {
+    WORK(S.va_work, S.va_work_hint),
+    HOME(S.va_home, S.va_home_hint),
+    TAX(S.va_tax, S.va_tax_hint),
+    RESIDENCE(S.va_residence, S.va_residence_hint),
+    ADMIN(S.va_admin, S.va_admin_hint),
 }
 
 internal object AssistantToolRegistry {

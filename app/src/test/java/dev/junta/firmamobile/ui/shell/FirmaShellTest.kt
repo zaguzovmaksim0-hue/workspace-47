@@ -43,6 +43,7 @@ import dev.junta.firmamobile.certificate.StoredCertificateReference
 import dev.junta.firmamobile.testing.createComposeRule
 import dev.junta.firmamobile.ui.AppRoot
 import dev.junta.firmamobile.ui.CertificateUiState
+import dev.junta.firmamobile.ui.certtools.CertificateHealthEntry
 import java.io.File
 import java.time.Clock
 import java.time.Instant
@@ -211,7 +212,8 @@ class FirmaShellTest {
         }
         rule.setContent {
             CompositionLocalProvider(LocalCountdownClock provides clock) {
-                FirmaShell(frame, {}, appearance) { AppRoot(state) }
+                val slots = FirmaShellSlots(certificateHealth = { CertificateHealthEntry(it, compact = true) })
+                FirmaShell(frame, {}, appearance, slots) { AppRoot(state) }
             }
         }
         rule.onNodeWithText("14:57").assertIsDisplayed()
@@ -238,6 +240,17 @@ class FirmaShellTest {
         rule.onNodeWithTag("home-open-portals").assertIsDisplayed()
         rule.onNodeWithTag("shell-tab-Home").assertIsSelected()
         rule.onNodeWithTag("home-quick-rail").assertIsDisplayed()
+        val details = rule.onNodeWithTag("v15-health-compact").assertIsDisplayed()
+        val change = rule.onNodeWithContentDescription("Cambiar de certificado").assertIsDisplayed()
+        val menu = rule.onNodeWithContentDescription("Opciones del certificado").assertIsDisplayed()
+        val actions = listOf(details, change, menu).map {
+            it.assertHasClickAction().assertHeightIsAtLeast(48.dp).fetchSemanticsNode().boundsInRoot
+        }
+        actions.zipWithNext().forEach { (left, right) ->
+            assertTrue("separate targets", left.right <= right.left)
+            assertEquals("one baseline", left.center.y, right.center.y, 1f)
+        }
+        rule.onNodeWithText("Certificado activo").assertDoesNotExist()
         return drawWindow(name)
     }
 
