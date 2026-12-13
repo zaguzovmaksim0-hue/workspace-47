@@ -66,8 +66,8 @@ internal fun diagnosticLabel(error: BrowserErrorCode, code: Int?): Int? {
         BrowserErrorCode.SSL_ERROR -> decodeSiteTlsFailure(code)
         BrowserErrorCode.NETWORK_ERROR -> decodeWebViewFailure(code, isForMainFrame = true)
         else -> null
-    } ?: return null
-    return issue.adviceLabel()
+    }
+    return issue?.adviceLabel()
 }
 
 private fun Issue.adviceLabel(): Int = when (this) {

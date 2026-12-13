@@ -35,12 +35,15 @@ internal fun BrowserPageStatusState.coverPermitted(): Boolean =
 /** Supplement the existing message, never replace a blocked-request or unconfirmed-submission warning. */
 internal fun BrowserPageStatusState.liveDiagnostic(): Int? {
     val error = browserError ?: return null
-    if (clientCertPreferenceState != ClientCertPreferenceBarrierState.IDLE ||
-        compatibilityError || blockedReason != null || dedicatedClientAuth
-    ) return null
-    if (recovery != null && recovery.retryGetUrl == null) return null
-    val timeout = error == BrowserErrorCode.NETWORK_ERROR && recovery?.issue == PortalRecoveryIssue.TIMEOUT
-    return diagnosticLabel(error, WebViewClient.ERROR_TIMEOUT.takeIf { timeout })
+    val guarded = clientCertPreferenceState != ClientCertPreferenceBarrierState.IDLE || dedicatedClientAuth
+    val receiptFirst = recovery != null && recovery.retryGetUrl == null
+    return when {
+        guarded || compatibilityError || blockedReason != null -> null
+        receiptFirst -> null
+        error == BrowserErrorCode.NETWORK_ERROR && recovery?.issue == PortalRecoveryIssue.TIMEOUT ->
+            diagnosticLabel(error, WebViewClient.ERROR_TIMEOUT)
+        else -> diagnosticLabel(error, null)
+    }
 }
 
 @Composable
