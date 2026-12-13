@@ -120,5 +120,6 @@ internal class VerificationQr(invoice: Alta) : FiscalValue() {
             "&fecha=" + encode(id.issued.aeatDate()) + "&importe=" + encode(total)
     }
 
-    private fun encode(value: String) = URLEncoder.encode(value, "UTF-8")
+    // Encode first: a literal plus is already %2B, so only form-encoded spaces are replaced.
+    private fun encode(value: String) = URLEncoder.encode(value, "UTF-8").replace("+", "%20")
 }

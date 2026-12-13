@@ -50,7 +50,7 @@ class VeriFactuChainTest {
             full, simple, Anulacion(id), Anulacion(simple.id.copy(issued = id.issued.minusDays(1))),
             Anulacion(id.copy(serial = "UNKNOWN")), full.copy(id = id.copy(issuerNif = "Y0000000Z")),
             full.copy(id = id.copy(serial = "A/003", issued = id.issued.plusDays(1))),
-            full.copy(id = id.copy(serial = "A/003", issued = id.issued.minusDays(1))),
+            full.copy(id = id.copy(serial = "A/003", issued = LocalDate.of(2024, 10, 27))),
         ).forEach { invalid ->
             assertThrows(IllegalArgumentException::class.java) { source.append(invalid) }
             assertEquals(before, source.anchor())
@@ -95,7 +95,7 @@ class VeriFactuChainTest {
         }
     }
 
-    @Test fun mandatesExplicitPeninsularClockAndCurrentAltaDateIncludingOrderBoundary() {
+    @Test fun mandatesExplicitPeninsularClockAndValidGenerationDateIncludingOrderBoundary() {
         assertThrows(IllegalArgumentException::class.java) { chain(Clock.fixed(Fixtures.winter, ZoneOffset.UTC)) }
         for (day in listOf("2024-01-01", "2024-10-27", "2024-10-28")) {
             val date = LocalDate.parse(day)
@@ -103,6 +103,30 @@ class VeriFactuChainTest {
             val event = full.copy(id = id.copy(issued = date))
             if (day == "2024-10-28") c.append(event)
             else assertThrows(IllegalArgumentException::class.java) { c.append(event) }
+        }
+    }
+
+    @Test fun issueDateWindowIsInclusiveAndReplayedAtGenerationNotAuditTime() {
+        val first = LocalDate.of(2024, 10, 28)
+        val source = AdjustableClock(Instant.parse("2026-07-10T22:00:00Z"))
+        val journal = chain(source)
+        val local = LocalDate.of(2026, 7, 11) // Midnight in Madrid, not UTC.
+        fun event(date: LocalDate) = full.copy(id = id.copy(issued = date, serial = "F/$date"))
+        val row = journal.append(event(first))
+        assertEquals(local, row.generatedAt.toLocalDate())
+        journal.append(event(local.minusDays(1)))
+        journal.append(event(local))
+        val before = journal.anchor()
+        val invalid = listOf(first.minusDays(1), local.plusDays(1))
+        for (date in invalid) {
+            assertThrows(IllegalArgumentException::class.java) { journal.append(event(date)) }
+            assertEquals(before, journal.anchor())
+        }
+        source.current = Instant.parse("2028-07-12T10:00:00Z")
+        assertEquals(ChainCheck(ChainStatus.MATCHES_ANCHOR), journal.audit(journal.records(), before))
+        for (date in invalid) {
+            val changed = row.copy(event = event(date))
+            assertEquals(ChainCheck(ChainStatus.TIME, 0), journal.audit(listOf(changed)))
         }
     }
 

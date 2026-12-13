@@ -4,6 +4,7 @@ import dev.junta.firmamobile.verifactuchain.Fixtures.full
 import dev.junta.firmamobile.verifactuchain.Fixtures.id
 import dev.junta.firmamobile.verifactuchain.Fixtures.simple
 import dev.junta.firmamobile.verifactuchain.Fixtures.system
+import java.util.Random
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Test
@@ -30,6 +31,45 @@ class InvoiceProfileTest {
             else assertEquals(value, id.copy(serial = value).serial)
         }
         id.copy(serial = "0".repeat(60))
+    }
+
+    @Test fun legalEntitiesRequireTheCorrectControlTypeIncludingZeroAndNeverRepairInput() {
+        for (nif in listOf("A12345674", "B31415920", "Q1234567D", "W3141592J")) {
+            assertEquals(nif, id.copy(issuerNif = nif).issuerNif)
+            assertEquals(nif, Taxpayer(nif, "Prueba").nif)
+        }
+        for (nif in listOf(
+            "B1234567D", "P12345674", "B12345673", "Q1234567E", "P31415920", "W3141592K",
+            "b12345674", "B123４5674", "I12345674", "K1234567D", "B 12345674", "P1234567d",
+        )) {
+            rejects { id.copy(issuerNif = nif) }
+            rejects { Taxpayer(nif, "Prueba") }
+        }
+    }
+
+    @Test fun seededEntityBodiesUseOnlyTheExpectedDigitOrLetterAcrossEveryPrefix() {
+        val random = Random(471208L)
+        val doubled = "0246813579"
+        val seen = mutableSetOf<Int>()
+        for (prefix in "ABCDEFGHJNPQRSUVW") {
+            repeat(40) {
+                val body = random.nextInt(10_000_000).toString().padStart(7, '0')
+                val odds = listOf(0, 2, 4, 6).sumOf { doubled[body[it].digitToInt()].digitToInt() }
+                val evens = listOf(1, 3, 5).sumOf { body[it].digitToInt() }
+                val check = (100 - odds - evens) % 10
+                seen.add(check)
+                val stem = prefix + body
+                val letters = "JABCDEFGHI"
+                val expected = if (prefix in "ABCDEFGHJUV") check.digitToChar() else letters[check]
+                assertEquals(stem + expected, Taxpayer(stem + expected, "Prueba").nif)
+                val wrongType = if (expected.isDigit()) letters[check] else check.digitToChar()
+                rejects { id.copy(issuerNif = stem + wrongType) }
+                val wrongSum = (check + 1) % 10
+                val wrongControl = if (expected.isDigit()) wrongSum.digitToChar() else letters[wrongSum]
+                rejects { Taxpayer(stem + wrongControl, "Prueba") }
+            }
+        }
+        assertEquals((0..9).toSet(), seen)
     }
 
     @Test fun usesExactCentsAndRejectsOverflowsCurrencyAndInconsistentTotals() {
