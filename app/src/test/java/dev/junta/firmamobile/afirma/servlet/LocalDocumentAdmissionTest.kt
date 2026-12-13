@@ -5,6 +5,37 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class LocalDocumentAdmissionTest {
+    @Test fun unknownParametersKeepTheNativeFallbackBeforeLocalFileSelection() {
+        val unsupported = AfirmaServletParseResult.Unsupported("unknown_parameter")
+        val requests = listOf(
+            "afirma://sign?unsupportedfixture=1",
+            localRequest(false, mapOf("unsupportedfixture" to "1")),
+            localRequest(true, mapOf("unsupportedfixture" to "1")),
+        )
+        for (raw in requests) {
+            val page = SyntheticFileRequest.PAGE
+            assertEquals(unsupported, AfirmaServletInvocationParser.parse(raw, page, documentRequests = true))
+            assertEquals(unsupported, AfirmaServletInvocationParser.parseExternal(raw, documentRequests = true))
+        }
+    }
+
+    @Test fun onlySignAndSaveCanProposeANameAndSyntaxErrorsStillFailBeforeSelection() {
+        val name = mapOf("filename" to "Firma.xsig")
+        val page = SyntheticFileRequest.PAGE
+        val parsed = AfirmaServletInvocationParser.parse(localRequest(true, name), page, documentRequests = true)
+        requireNotNull(parsed as? AfirmaServletParseResult.Accepted).invocation.use {
+            assertEquals(0, it.dataSize)
+            assertTrue(runCatching { it.payloadCopy() }.isFailure)
+        }
+        val duplicate = "afirma://sign?unsupportedfixture=1&unsupportedfixture=2"
+        assertEquals(
+            AfirmaServletParseResult.Invalid("duplicate_parameter"),
+            AfirmaServletInvocationParser.parse(duplicate, page, documentRequests = true),
+        )
+        val blocked = AfirmaServletInvocationParser.parse(localRequest(false, name), page, documentRequests = true)
+        assertTrue(blocked is AfirmaServletParseResult.Invalid || blocked is AfirmaServletParseResult.Unsupported)
+    }
+
     @Test fun onlyAnInteractiveHostCanOfferLocalInputOnAnExplicitSingleSignature() {
         for (saving in listOf(false, true)) {
             val raw = localRequest(saving)
