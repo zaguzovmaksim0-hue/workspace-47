@@ -1,6 +1,9 @@
 package dev.junta.firmamobile.apostilla
 
 import java.time.LocalDate
+import java.util.Locale
+
+internal enum class SnapshotMode { REVIEWED_YEAR, PROJECT_KNOWN_RULES }
 
 internal enum class HagueStatus {
     IN_FORCE,
@@ -24,22 +27,30 @@ internal enum class HagueStatus {
  * Use the issuing authority's own country, not the applicant's nationality or a territory's parent
  * state. No automatic extensions to dependencies; e.g. Gibraltar needs a separate check.
  */
-internal fun hagueStatusForSpain(issuer: String, on: LocalDate): HagueStatus {
+internal fun hagueStatusForSpain(
+    issuer: String,
+    on: LocalDate,
+    mode: SnapshotMode = SnapshotMode.REVIEWED_YEAR,
+): HagueStatus {
+    val project = mode == SnapshotMode.PROJECT_KNOWN_RULES && on > DOCUMENT_RULES_REVIEWED
+    if (!project && on.year != DOCUMENT_RULES_REVIEWED.year) return HagueStatus.OUTSIDE_SNAPSHOT
     val code = issuerCode(issuer)
+    val firstDay = newAccessions[code]
     return when {
-        on.year != DOCUMENT_RULES_REVIEWED.year -> HagueStatus.OUTSIDE_SNAPSHOT
         code == "XK" -> HagueStatus.SPAIN_OBJECTED
         code in operativeAtStart -> HagueStatus.IN_FORCE
         code in nonParties -> HagueStatus.NON_PARTY
-        else -> newAccessions[code]?.let { firstDay ->
-            if (on < firstDay) HagueStatus.NOT_YET_IN_FORCE else HagueStatus.IN_FORCE
-        } ?: HagueStatus.UNKNOWN_ISSUER
+        firstDay == null -> HagueStatus.UNKNOWN_ISSUER
+        on < firstDay -> HagueStatus.NOT_YET_IN_FORCE
+        // A scheduled date alone cannot rule out an objection by Spain (art. 12).
+        firstDay > DOCUMENT_RULES_REVIEWED -> HagueStatus.OUTSIDE_SNAPSHOT
+        else -> HagueStatus.IN_FORCE
     }
 }
 
 // Reject Unicode lookalikes before case mapping (e.g. dotless i or long s).
 internal fun issuerCode(value: String): String =
-    if (value.length == 2 && value.all { it in 'a'..'z' || it in 'A'..'Z' }) value.uppercase() else ""
+    if (value.length == 2 && value.all { it in 'a'..'z' || it in 'A'..'Z' }) value.uppercase(Locale.ROOT) else ""
 
 internal val DOCUMENT_RULES_REVIEWED: LocalDate = LocalDate.parse("2026-12-12")
 
