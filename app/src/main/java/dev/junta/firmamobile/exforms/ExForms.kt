@@ -54,6 +54,7 @@ internal enum class NoSelection(override val hintEs: String) : FeeAdvice {
     CHECK_PERMIT("Consulta tu resolución o pregunta en la oficina qué tipo de tarjeta te corresponde."),
     DUPLICATE("Un duplicado no equivale a renovar. Consulta la tasa según la tarjeta que sustituyes."),
     PUBLIC_GUARDIAN("Comprueba la exención con la entidad pública responsable del menor."),
+    WORK_AUTHORIZATION("Consulta en Extranjería si debes pagar una tasa por la autorización para trabajar."),
 }
 
 /** A review flags fields to revisit, not a decision on eligibility or a guarantee of successful filing. */

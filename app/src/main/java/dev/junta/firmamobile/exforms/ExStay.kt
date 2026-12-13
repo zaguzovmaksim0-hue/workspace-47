@@ -56,9 +56,19 @@ internal fun MutableSet<ExIssue>.checkStay(form: Ex00): FeeAdvice {
     if (request != StayRequest.EXTENSION && (ground in relatives) != form.relativeIdentified) {
         add(ExIssue.STUDENT_RELATION)
     }
-    if (ground in courseGrounds && form.programme == null) add(ExIssue.PROGRAMME)
-    form.programme?.let { checkProgramme(it, ground, form.training.singleOrNull()) }
-    return NoSelection.STAY_AUTHORIZATION
+    checkProgrammeSection(form, request, ground)
+    return if (request == StayRequest.WORK) NoSelection.WORK_AUTHORIZATION else NoSelection.STAY_AUTHORIZATION
+}
+
+// EX-00 §8: flag leftover study fields after a route change, not the applicant's eligibility to work.
+private fun MutableSet<ExIssue>.checkProgrammeSection(form: Ex00, request: StayRequest?, ground: StayGround?) {
+    val programme = form.programme
+    val relative = ground in relatives || (request == StayRequest.EXTENSION && form.relativeIdentified)
+    when {
+        programme == null -> if (ground in courseGrounds) add(ExIssue.PROGRAMME)
+        request == StayRequest.WORK || relative -> add(ExIssue.UNEXPECTED_PROGRAMME)
+        else -> checkProgramme(programme, ground, form.training.singleOrNull())
+    }
 }
 
 private fun Set<*>.matches(required: Boolean) = if (required) size == 1 else isEmpty()

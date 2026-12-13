@@ -56,6 +56,16 @@ class ExIdentityTest {
     }
 
     @Test
+    fun residentCertificateDuringAStayNeverSuggestsItem513() {
+        for (office in NieOffice.entries) {
+            val conflict = residence.copy(offices = setOf(office), situations = setOf(Situation.STAY))
+            review(conflict).requires(ExIssue.PROOF_CONFLICT)
+        }
+        val abroad = residence.copy(offices = setOf(NieOffice.CONSULATE), situations = emptySet())
+        assertEquals(NoSelection.CONSULATE, review(abroad).fee)
+    }
+
+    @Test
     fun ex15ChecksParentAndChildMarksSeparately() {
         review(assignment.copy(documents = emptySet())).requires(ExIssue.NIE_DOCUMENT)
         review(residence.copy(documents = NieRequest.entries.toSet())).requires(ExIssue.NIE_DOCUMENT)

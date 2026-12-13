@@ -28,7 +28,7 @@ internal enum class ExIssue(val hintEs: String) {
     NIE_EXPLANATION("4.2: explica brevemente para qué necesitas el documento."),
     NIE_OFFICE("4.3: selecciona una sola oficina de presentación."),
     NIE_SITUATION("4.4: comprueba si estás en España en estancia o residencia. No marques ambas."),
-    PROOF_CONFLICT("Comprueba la situación indicada en España: has pedido un certificado de no residente."),
+    PROOF_CONFLICT("El certificado que pides (4.1) no coincide con la situación que has marcado en España (4.4)."),
     EXISTING_NIE("Si ya te asignaron un NIE, conserva ese número. Comprueba si necesitas un certificado."),
     CHECK_NIE("Comprueba si ya tienes un NIE en tus documentos antes de solicitar su asignación."),
     TIE_ISSUE("4.1: marca solo una opción: tarjeta inicial, renovación o duplicado."),
@@ -43,4 +43,5 @@ internal enum class ExIssue(val hintEs: String) {
     FIVE_YEARS("La fecha no cubre los cinco años marcados. Revisa el inicio o si te corresponde otra opción."),
     RELATIVES("4: indica cuántos familiares te acompañan o se reúnen contigo; si no hay, escribe 0."),
     PERMIT_MISMATCH("Revisa tu resolución: primera concesión y renovación no son el mismo trámite."),
+    UNEXPECTED_PROGRAMME("Revisa si los datos del programa (3) corresponden al trámite que has elegido (8)."),
 }

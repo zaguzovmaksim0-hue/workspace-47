@@ -83,6 +83,49 @@ class ExStayTest {
         review(initial.copy(work = work.work)).requires(ExIssue.WORK_ROUTE)
     }
 
+    private fun workRequest(route: WorkRoute) = Ex00(
+        requests = setOf(StayRequest.WORK),
+        work = setOf(route),
+        employerIdentified = route == WorkRoute.EMPLOYEE,
+    )
+
+    @Test
+    fun workRequestsRejectLeftoverProgrammesEvenWithValidDates() {
+        for (route in WorkRoute.entries) {
+            val stale = workRequest(route).copy(programme = programme)
+            review(stale).requires(ExIssue.UNEXPECTED_PROGRAMME)
+            val malformed = stale.copy(programme = programme.copy(start = "", centreIdentified = false))
+            assertEquals(setOf(ExIssue.UNEXPECTED_PROGRAMME), review(malformed).issues)
+        }
+    }
+
+    @Test
+    fun familyRequestsRejectLeftoverProgrammesWithoutBlockingStudyExtensions() {
+        val grounds = listOf(
+            StayGround.FAMILY_HIGHER, StayGround.FAMILY_MEDICAL,
+            StayGround.FAMILY_ANDORRA, StayGround.CHILD_BORN_IN_SPAIN,
+        )
+        for (ground in grounds) {
+            val family = Ex00(setOf(StayRequest.INITIAL), grounds = setOf(ground), relativeIdentified = true)
+            assertEquals(NoSelection.STAY_AUTHORIZATION, review(family).fee)
+            review(family.copy(programme = programme)).requires(ExIssue.UNEXPECTED_PROGRAMME)
+        }
+        val extension = Ex00(setOf(StayRequest.EXTENSION), onlineExtension = true, programme = programme)
+        assertEquals(NoSelection.STAY_AUTHORIZATION, review(extension).fee)
+        review(extension.copy(relativeIdentified = true)).requires(ExIssue.UNEXPECTED_PROGRAMME)
+    }
+
+    @Test
+    fun workAdviceRefersToPermissionToWorkNotAStayFee() {
+        for (route in WorkRoute.entries) {
+            val result = review(workRequest(route))
+            assertTrue(result.issues.isEmpty())
+            assertEquals(NoSelection.WORK_AUTHORIZATION, result.fee)
+            assertTrue(result.fee.hintEs.contains("trabajar"))
+            assertTrue("estancia" !in result.fee.hintEs)
+        }
+    }
+
     @Test
     fun staleCourseHoursAndStaleSubtypesCannotPassAFreshSelection() {
         review(initial.copy(programme = programme.copy(inPersonPercent = null))).requires(ExIssue.HYBRID)
