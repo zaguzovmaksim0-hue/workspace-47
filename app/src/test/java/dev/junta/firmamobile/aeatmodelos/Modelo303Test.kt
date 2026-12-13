@@ -1,6 +1,8 @@
 package dev.junta.firmamobile.aeatmodelos
 
+import java.math.BigDecimal
 import java.time.LocalDate
+import java.util.Random
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -119,11 +121,79 @@ class Modelo303Test {
         val mismatch = listOf(line.copy(quota = eur("1000.01")))
         val rejected = Calculation.Rejected(Problem.INVOICE_QUOTA_MISMATCH)
         assertEquals(rejected, Modelo303.estimate(input.copy(sales = mismatch)))
-        assertEquals(rejected, Modelo303.estimate(input.copy(purchases = mismatch)))
+        val overTolerance = listOf(line.copy(quota = eur("1000.02")))
+        assertEquals(rejected, Modelo303.estimate(input.copy(purchases = overTolerance)))
+    }
+
+    @Test fun inactiveQuarterCarriesAnyPriorCreditWithoutApplyingItOrCreatingMore() {
+        val empty = vatExample("73.29").copy(sales = emptyList())
+        for (use in listOf(UseCredit.APPLY_MAXIMUM, UseCredit.DEFER)) {
+            for (prior in listOf(emptyList(), empty.compensation.prior)) {
+                val request = empty.copy(compensation = empty.compensation.copy(use = use, prior = prior))
+                val result = Modelo303.estimate(request) as Calculation.Estimate
+                val carry = if (prior.isEmpty()) eur("0") else eur("73.29")
+                assertEquals(carry, result.boxes["110"])
+                assertEquals(carry, result.boxes["87"])
+                assertEquals(carry, result.pendingCredit)
+                assertEquals(eur("0"), result.toPay)
+                for (box in listOf("27", "28", "29", "45", "46", "66", "69", "71", "72", "78")) {
+                    assertEquals("box $box", eur("0"), result.boxes[box])
+                }
+            }
+        }
+    }
+
+    @Test fun inactiveQuarterStillRequiresConfirmedScopeAndCredit() {
+        val empty = vatExample("73.29").copy(sales = emptyList())
         assertEquals(
             Calculation.Rejected(Problem.UNSUPPORTED_SCOPE),
-            Modelo303.estimate(input.copy(sales = emptyList())),
+            Modelo303.estimate(empty.copy(scope = VatScope.OTHER_OR_UNKNOWN)),
         )
+        val disputed = empty.compensation.prior.single().copy(state = CreditState.REFUND_REQUESTED)
+        assertEquals(
+            Calculation.Rejected(Problem.UNVERIFIED_CREDIT),
+            Modelo303.estimate(empty.copy(compensation = empty.compensation.copy(prior = listOf(disputed)))),
+        )
+    }
+
+    @Test fun roundedSupplierLinesUseTheRecordedQuotaInsteadOfRecomputingIt() {
+        // Two lines of 0.49 or 0.50 at 21% round to 0.10 or 0.11 each; both subtotals round to 0.21.
+        for ((base, quota) in listOf("0.98" to "0.20", "1.00" to "0.22")) {
+            val purchase = VatEntry(eur(base), 21, eur(quota))
+            val request = vatExample("5").copy(sales = emptyList(), purchases = listOf(purchase, purchase))
+            val result = Modelo303.estimate(request) as Calculation.Estimate
+            val billed = eur(quota) + eur(quota)
+            assertEquals(eur(base) + eur(base), result.boxes["28"])
+            assertEquals(billed, result.boxes["29"])
+            assertEquals(billed, result.boxes["45"])
+            assertEquals(-billed, result.boxes["71"])
+            assertEquals(billed, result.boxes["72"])
+            assertEquals(eur("5"), result.boxes["87"])
+            assertEquals(eur("5") + billed, result.pendingCredit)
+        }
+    }
+
+    @Test fun invoiceToleranceIsSymmetricPerPurchaseAndNeverAppliesToSales() {
+        val random = Random(303_2026_02L)
+        val input = vatExample("1")
+        val mismatch = Calculation.Rejected(Problem.INVOICE_QUOTA_MISMATCH)
+        repeat(300) { index ->
+            val rate = listOf(4, 10, 21)[index % 3]
+            val base = 100L + random.nextInt(1_000_000)
+            val expected = (base * rate + 50L) / 100
+            val delta = index % 5 - 2
+            val recorded = BigDecimal.valueOf(expected + delta, 2)
+            val line = VatEntry(BigDecimal.valueOf(base, 2), rate, recorded)
+            val purchase = Modelo303.estimate(input.copy(purchases = listOf(line)))
+            if (delta in -1..1) {
+                assertEquals(recorded, (purchase as Calculation.Estimate).boxes["29"])
+            } else {
+                assertEquals(mismatch, purchase)
+                val opposite = line.copy(quota = BigDecimal.valueOf(expected - delta, 2))
+                assertEquals(mismatch, Modelo303.estimate(input.copy(purchases = listOf(line, opposite))))
+            }
+            if (delta != 0) assertEquals(mismatch, Modelo303.estimate(input.copy(sales = listOf(line))))
+        }
     }
 }
 
