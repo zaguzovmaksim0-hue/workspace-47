@@ -110,7 +110,7 @@ internal fun CertificateHealthEntry(state: CertificateUiState, compact: Boolean 
 }
 
 internal fun FirmaColors.renewalBarColor(notice: RenewalNotice) = when (notice) {
-    RenewalNotice.CURRENT -> led
+    RenewalNotice.CURRENT -> certificateProgress
     RenewalNotice.SOON, RenewalNotice.FNMT_SOON -> ledWarn
     RenewalNotice.EXPIRED -> ledAlert
     RenewalNotice.FUTURE, RenewalNotice.INVALID -> ledOff

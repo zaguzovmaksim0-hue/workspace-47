@@ -1,5 +1,6 @@
 package dev.junta.firmamobile.ui.certtools
 
+import androidx.compose.ui.graphics.Color
 import dev.junta.firmamobile.certificate.CertificateSession
 import dev.junta.firmamobile.certificate.CertificateSummary
 import dev.junta.firmamobile.certificate.UnlockedIdentity
@@ -47,10 +48,11 @@ class CertificateRenewalRadarModelTest {
     }
 
     @Test fun aHealthyCertificateIsNeverRenderedAsAnAlertInEitherTheme() {
-        for (colors in listOf(FirmaLightColors, FirmaDarkColors)) {
+        val expected = listOf(FirmaLightColors to Color(0xFF2A7359), FirmaDarkColors to Color(0xFF4ADE80))
+        for ((colors, current) in expected) {
             for (notice in RenewalNotice.entries) {
                 val color = colors.renewalBarColor(notice)
-                assertEquals(notice == RenewalNotice.CURRENT, color == colors.led)
+                assertEquals(notice == RenewalNotice.CURRENT, color == current)
                 assertEquals(notice == RenewalNotice.EXPIRED, color == colors.ledAlert)
                 assertEquals(notice in setOf(RenewalNotice.SOON, RenewalNotice.FNMT_SOON), color == colors.ledWarn)
             }

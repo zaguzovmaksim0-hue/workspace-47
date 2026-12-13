@@ -1,11 +1,15 @@
 package dev.junta.firmamobile.ui.certtools
 
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.net.Uri
 import android.view.View
+import android.view.inspector.WindowInspector
 import android.widget.FrameLayout
 import android.widget.TextView
 import android.view.WindowManager.LayoutParams.FLAG_SECURE
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertHeightIsAtLeast
@@ -29,6 +33,7 @@ import dev.junta.firmamobile.ui.assertAllTextLayoutsReadable
 import dev.junta.firmamobile.ui.settings.MaintenanceAndDiagnosticsSheet
 import dev.junta.firmamobile.ui.settings.SettingsToolRegistry
 import dev.junta.firmamobile.ui.theme.JuntaFirmaTheme
+import dev.junta.firmamobile.ui.theme.FirmaLightColors
 import dev.junta.firmamobile.ui.withTestFontScale
 import dev.junta.firmamobile.widget.FirmaStatusWidgetProvider
 import dev.junta.firmamobile.widget.FirmaWidgetState
@@ -58,14 +63,29 @@ class V15HealthUiTest {
     @get:Rule val rule = createComposeRule()
 
     @Test
-    @Config(qualifiers = "ru-rRU-w412dp-h915dp-mdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(sdk = [35], qualifiers = "ru-rRU-w412dp-h915dp-mdpi")
     fun unsupportedSystemLanguageNeverLeaksIntoCertificateCardsOrTheirDetails() {
         val summary = CertificateSummary("Local", "Issuer", Instant.EPOCH, Instant.parse("2099-08-26T12:00:00Z"))
         val ref = StoredCertificateReference(Uri.EMPTY, "local", "application/octet-stream", null, summary)
         val state = CertificateUiState.Locked(ref, summary, error = null)
         rule.setContent { JuntaFirmaTheme { CertificateHealthEntry(state) } }
         rule.onNodeWithText("Caduca el 26 ago 2099").assertIsDisplayed()
-        rule.onNodeWithTag("v15-health-bar", useUnmergedTree = true).assertHeightIsEqualTo(8.dp)
+        val bar = rule.onNodeWithTag("v15-health-bar", useUnmergedTree = true).assertHeightIsEqualTo(8.dp)
+        val bounds = bar.fetchSemanticsNode().boundsInWindow
+        rule.runOnIdle {
+            val window = WindowInspector.getGlobalWindowViews().last { it.width > 0 && it.height > 0 }
+            val image = Bitmap.createBitmap(window.width, window.height, Bitmap.Config.ARGB_8888)
+            try {
+                window.draw(Canvas(image))
+                val row = bounds.center.y.toInt()
+                assertEquals(0xFF2A7359.toInt(), image.getPixel(bounds.left.toInt() + 8, row))
+                // The Material default end dot would paint over this unfilled portion of the track.
+                assertEquals(FirmaLightColors.border.toArgb(), image.getPixel(bounds.right.toInt() - 4, row))
+            } finally {
+                image.recycle()
+            }
+        }
         rule.onNodeWithTag("v15-health-card").performClick()
         rule.onNodeWithTag("v15-health-details").assertIsDisplayed()
         rule.onNode(
