@@ -224,6 +224,84 @@ class ArraigoScreenTest {
         assertEquals(Screen.NOT_MET, work(Arrangement.ONE))
     }
 
+    @Test fun staleRulesWarnWithoutHidingExplicitGeneralExclusionsOnAnyRoute() {
+        val afterReview = ArraigoScope.checkedThrough.plusDays(1)
+        val evidence = facts.general.copy(feePaid = null)
+        val cases = listOf(
+            evidence.copy(inSpain = false) to Check.SPAIN,
+            evidence.copy(protection = Protection.PENDING) to Check.PROTECTION,
+            evidence.copy(permit = Permit.ACTIVE) to Check.PERMIT,
+            evidence.copy(noOtherPermitProceeding = false) to Check.OTHER_PROCEEDING,
+            evidence.copy(publicSafetyClear = false) to Check.SAFETY,
+            evidence.copy(criminalRecordsClear = false) to Check.RECORDS,
+            evidence.copy(noEntryBan = false) to Check.ENTRY,
+            evidence.copy(noReturnCommitment = false) to Check.RETURN,
+        )
+        for ((general, exclusion) in cases) {
+            val result = screenArraigo(facts.copy(date = afterReview, general = general))
+            for (assessment in result.values) {
+                assertTrue(exclusion in assessment.missing)
+                assertTrue(Check.LAW_VERSION in assessment.unconfirmed && Check.FEE in assessment.unconfirmed)
+                assertEquals(exclusion.name, Screen.NOT_MET, assessment.status)
+            }
+        }
+    }
+
+    @Test fun unknownOrOutOfScopeEvidenceIsNeverADisqualification() {
+        val afterReview = ArraigoScope.checkedThrough.plusDays(1)
+        val unknown = GeneralEvidence(adultOutsideEuRegime = true)
+        val assessments = screenArraigo(ArraigoFacts(afterReview, unknown))
+        for (assessment in assessments.values) {
+            assertEquals(Screen.REVIEW, assessment.status)
+            assertTrue(assessment.missing.isEmpty())
+            assertTrue(assessment.unconfirmed.containsAll(setOf(Check.LAW_VERSION, Check.ENTRY, Check.RECORDS)))
+        }
+        val barred = facts.general.copy(noEntryBan = false)
+        val before = facts.copy(date = ArraigoScope.appliesFrom.minusDays(1), general = barred)
+        val special = barred.copy(permit = Permit.TEMPORARY_PROTECTION_2022_382)
+        assertTrue(screenArraigo(before).values.all { it.status == Screen.REVIEW })
+        assertTrue(screenArraigo(facts.copy(date = afterReview, general = special)).values.all {
+            it.status == Screen.REVIEW && Check.PERMIT in it.unconfirmed
+        })
+    }
+
+    @Test fun fullyOverlappingJobsCountDaysOnceAndCheckHoursIndependently() {
+        val short = parallel(90, 600)
+        assertEquals(Screen.NOT_MET, short.status)
+        assertEquals(setOf(Check.DURATION), short.missing)
+        assertTrue(short.unconfirmed.isEmpty())
+        assertEquals(setOf(Check.DURATION, Check.HOURS), parallel(89, 599).missing)
+        assertEquals(setOf(Check.HOURS), parallel(91, 599).missing)
+        assertEquals(Screen.POSSIBLE, parallel(91, 600).status)
+        assertEquals(Screen.POSSIBLE, parallel(null, 600).status)
+    }
+
+    @Test fun seededCoincidentPeriodsHaveIndependentDurationAndHoursOnBothSidesOfTheSnapshot() {
+        val random = Random(12790)
+        repeat(512) {
+            val days = random.nextInt(1, 121)
+            val minutes = random.nextInt(1, 841)
+            val afterSnapshot = random.nextBoolean()
+            val filing = if (afterSnapshot) ArraigoScope.checkedThrough.plusDays(1) else today
+            val result = parallel(days, minutes, filing)
+            val expected = when {
+                days <= 90 || minutes < 600 -> Screen.NOT_MET
+                afterSnapshot -> Screen.REVIEW
+                else -> Screen.POSSIBLE
+            }
+            assertEquals(expected, result.status)
+            assertEquals(days <= 90, Check.DURATION in result.missing)
+            assertEquals(minutes < 600, Check.HOURS in result.missing)
+            assertEquals(afterSnapshot, Check.LAW_VERSION in result.unconfirmed)
+        }
+    }
+
+    private fun parallel(days: Int?, secondMinutes: Int, date: LocalDate = today): Assessment {
+        val second = job(10, days, 2).copy(weeklyMinutes = secondMinutes)
+        val plan = WorkPlan(listOf(job(10, days), second), Arrangement.PARALLEL_PART_TIME)
+        return screenArraigo(facts.copy(date = date, work = plan)).getValue(Route.SOCIOLABORAL)
+    }
+
     private fun job(hours: Int, days: Int?, id: Int = 1) = Contract(id, hours * 60, days, true, true)
 
     private fun work(type: Arrangement, vararg jobs: Contract) =
