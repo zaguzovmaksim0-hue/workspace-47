@@ -22,7 +22,10 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.junta.firmamobile.R
+import dev.junta.firmamobile.afirma.servlet.AfirmaConsentPhase
 import dev.junta.firmamobile.afirma.servlet.AfirmaConsentPrompt
+import dev.junta.firmamobile.ui.browseraddons.PlainConsent
+import dev.junta.firmamobile.ui.browseraddons.simpleRequest
 import dev.junta.firmamobile.afirma.servlet.NativeBatchConsentReview
 
 @Composable
@@ -60,6 +63,7 @@ internal fun ConsentExternalWarning(prompt: AfirmaConsentPrompt, external: Boole
 internal fun ConsentIdentity(prompt: AfirmaConsentPrompt, external: Boolean) {
     SigningSummaryCard {
         ConsentOperation(prompt)
+        if (prompt.phase == AfirmaConsentPhase.REVIEW) PlainConsent(prompt.token, prompt.simpleRequest())
         if (external) ConsentIdentityField(stringResource(R.string.external_afirma_caller_label),
             stringResource(R.string.external_afirma_caller_unknown))
         val recipient = consentEndpointSummary(prompt.details.destination)

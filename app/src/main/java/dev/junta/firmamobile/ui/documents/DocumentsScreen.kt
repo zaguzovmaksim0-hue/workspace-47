@@ -20,7 +20,8 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -56,7 +57,11 @@ private sealed interface Panel {
     class Tool(val item: DocumentAction) : Panel
 }
 
-internal class DocumentFeedback(val reduceMotion: Boolean, val onStamp: () -> Unit)
+internal class DocumentFeedback(
+    val reduceMotion: Boolean,
+    val hostBusy: () -> Boolean = { false },
+    val onStamp: () -> Unit,
+)
 
 @Composable
 internal fun DocumentsScreen(
@@ -68,10 +73,20 @@ internal fun DocumentsScreen(
 ) {
     var panel by remember { mutableStateOf<Panel?>(null) }
     val slot = ShareSignAdmissionRegistry.current
-    val ticket by slot.pending.collectAsState()
+    val ticket by slot.pending.collectAsStateWithLifecycle()
+    val app = LocalContext.current.applicationContext as? dev.junta.firmamobile.JuntaFirmaApplication
+    DisposableEffect(app) {
+        val owner = Any()
+        val occupied = { panel != null }
+        app?.signingAdmission?.registerPortal(owner, occupied)
+        onDispose { app?.signingAdmission?.unregisterPortal(owner, occupied) }
+    }
     LaunchedEffect(ticket, unlocked, panel) {
-        if (unlocked && panel == null) {
-            ticket?.let(slot::take)?.let { panel = Panel.Sign(it) }
+        val pending = ticket ?: return@LaunchedEffect
+        if (panel != null || feedback.hostBusy()) {
+            slot.reject(pending)
+        } else if (unlocked) {
+            slot.take(pending)?.let { panel = Panel.Sign(it) }
         }
     }
     Column(
@@ -182,7 +197,13 @@ private fun DocumentCard(icon: Int, label: Int, detail: Int? = null, onClick: ()
         shape = RoundedCornerShape(20.dp),
         color = palette.surface,
         border = BorderStroke(1.dp, palette.outlineVariant),
-        modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp),
+        modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp).testTag(
+            when (label) {
+                R.string.dv_sign -> "open-document-sign"
+                R.string.dv_verify -> "open-offline-verification"
+                else -> "open-verification-journal"
+            },
+        ),
     ) {
         Row(
             modifier = Modifier.padding(16.dp),

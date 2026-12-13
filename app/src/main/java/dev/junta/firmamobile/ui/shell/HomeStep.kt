@@ -158,7 +158,6 @@ internal fun CertificateTools(state: CertificateUiState) {
 internal fun SavedCertificateShelf(state: CertificateUiState) {
     val saved = LocalSavedCertificates.current?.state ?: return
     val needsAttention = saved.error != null || saved.keyDeletionPending || saved.activeKey != null
-    if (!needsAttention && saved.entries.isEmpty() && state is CertificateUiState.NoCertificate) return
     var expanded by remember(state) { mutableStateOf(false) }
     if (!needsAttention) {
         TextButton(

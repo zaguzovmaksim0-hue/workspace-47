@@ -60,6 +60,19 @@ internal class ShareSignAdmission(
     }
 
     @Synchronized
+    fun available(expected: Long): Boolean {
+        if (ticket.value != expected) return false
+        val live = slot?.let(::fresh) == true
+        if (!live) clear()
+        return live
+    }
+
+    @Synchronized
+    fun reject(expected: Long) {
+        if (ticket.value == expected) clear()
+    }
+
+    @Synchronized
     fun take(expected: Long): ShareSignRequest? {
         if (ticket.value != expected) return null
         val result = slot?.takeIf(::fresh)?.request

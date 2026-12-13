@@ -1,6 +1,9 @@
 package dev.junta.firmamobile.ui
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
+import dev.junta.firmamobile.ui.browseraddons.LocalPageReadiness
+import dev.junta.firmamobile.ui.browseraddons.readyForOutput
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import dev.junta.firmamobile.R
@@ -16,6 +19,8 @@ internal fun BrowserPageStatus(
     onRetrySlowLoad: () -> Unit = onRetryBrowserError,
     diagnosticUrl: String? = null,
 ) {
+    val output = LocalPageReadiness.current
+    SideEffect { output?.ready = state.readyForOutput() }
     val showSlow = state.shouldShowSlow()
     BrowserPageNotice(state, onRecoverClientCertPreferences, onRetryBrowserError, onRetrySlowLoad)
     BrowserPageConnectivityAction(state, showSlow, diagnosticUrl)

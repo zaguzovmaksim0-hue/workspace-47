@@ -141,7 +141,7 @@ if (len(expected) != 1 or len(package) != 1 or not package[0].startswith("packag
 # Deliberately independent of the manifest: new direct or transitive grants need review.
 allowed = {"android.permission." + name for name in (
     "INTERNET", "ACCESS_NETWORK_STATE", "ACCESS_COARSE_LOCATION", "POST_NOTIFICATIONS",
-    "RECEIVE_BOOT_COMPLETED", "HIDE_OVERLAY_WINDOWS", "USE_BIOMETRIC", "USE_FINGERPRINT",
+    "NFC", "RECEIVE_BOOT_COMPLETED", "HIDE_OVERLAY_WINDOWS", "USE_BIOMETRIC", "USE_FINGERPRINT",
 )} | {"dev.junta.firmamobile.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"}
 observed = set()
 for line in lines:

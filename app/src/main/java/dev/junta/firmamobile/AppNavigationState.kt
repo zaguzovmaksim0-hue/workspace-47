@@ -5,12 +5,15 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import dev.junta.firmamobile.profile.BuiltInSiteProfiles
 import dev.junta.firmamobile.profile.ProfileId
+import dev.junta.firmamobile.ui.shell.FirmaTab
 import java.net.URI
 import java.util.UUID
 
 internal object AppNavigationRoutes {
     const val CERTIFICATE = "certificate"
     const val CATALOG = "catalog"
+    const val DOCUMENTS = "documents"
+    const val ASSISTANT = "assistant"
     const val SESSION_ARG = "sessionId"
     const val BROWSER = "browser/{$SESSION_ARG}"
 
@@ -22,11 +25,32 @@ internal sealed interface AppDestination {
 
     data object Catalog : AppDestination
 
+    data object Documents : AppDestination
+
+    data object Assistant : AppDestination
+
     data class Browser(
         val profileId: ProfileId?,
         val entryUrl: URI,
     ) : AppDestination
 }
+
+internal val AppDestination.tab: FirmaTab
+    get() = when (this) {
+        AppDestination.Certificate -> FirmaTab.Home
+        AppDestination.Catalog, is AppDestination.Browser -> FirmaTab.Portals
+        AppDestination.Documents -> FirmaTab.Documents
+        AppDestination.Assistant -> FirmaTab.Assistant
+    }
+
+internal val AppDestination.routePattern: String
+    get() = when (this) {
+        AppDestination.Certificate -> AppNavigationRoutes.CERTIFICATE
+        AppDestination.Catalog -> AppNavigationRoutes.CATALOG
+        AppDestination.Documents -> AppNavigationRoutes.DOCUMENTS
+        AppDestination.Assistant -> AppNavigationRoutes.ASSISTANT
+        is AppDestination.Browser -> AppNavigationRoutes.BROWSER
+    }
 
 internal data class AppBrowserSession(
     val profileId: ProfileId?,
@@ -95,6 +119,18 @@ internal class AppNavigationState(
 
     @Synchronized
     fun showCatalog() = replace(Route(AppDestination.Catalog))
+
+    /** Shell commands cannot dismiss a protected overlay or displace a live portal. */
+    @Synchronized
+    fun showTab(tab: FirmaTab) {
+        if (certificatePanelVisible || destination is AppDestination.Browser) return
+        when (tab) {
+            FirmaTab.Home -> showCertificate()
+            FirmaTab.Portals -> showCatalog()
+            FirmaTab.Documents -> replace(Route(AppDestination.Documents))
+            FirmaTab.Assistant -> replace(Route(AppDestination.Assistant))
+        }
+    }
 
     @Synchronized
     fun openBrowser(profileId: ProfileId?, entryUrl: URI): String {

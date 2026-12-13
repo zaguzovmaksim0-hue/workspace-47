@@ -21,3 +21,9 @@ Daily-use APKs come only from the `Signed daily APK` workflow and carry the pinn
 ## Agent metadata
 
 GitHub is the issue tracker. Domain documentation is single-context. The current branch/PR lifecycle is defined in `CONTEXT.md`; public contribution expectations are in `CONTRIBUTING.md`. See `docs/agents/issue-tracker.md`, `docs/agents/triage-labels.md`, and `docs/agents/domain.md`.
+
+## Feature placement
+
+Follow [the feature placement guide](docs/ux-feature-placement-guide.md) before introducing production code.
+Wire a real entry point and test its journey. CI rejects disconnected packages; only
+`l10nparity` and `scaleaudit` are approved as QA-only.

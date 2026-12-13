@@ -133,6 +133,10 @@ import dev.junta.firmamobile.security.SanitizedLogger
 import dev.junta.firmamobile.signing.SigningCancelReason
 import dev.junta.firmamobile.signing.SigningReplySink
 import dev.junta.firmamobile.signing.SigningUiState
+import androidx.compose.runtime.CompositionLocalProvider
+import dev.junta.firmamobile.ui.browseraddons.LocalPageReadiness
+import dev.junta.firmamobile.ui.browseraddons.PagePrintButton
+import dev.junta.firmamobile.ui.browseraddons.rememberPageActions
 import dev.junta.firmamobile.ui.browseraddons.PortalUnlockReminder
 import dev.junta.firmamobile.ui.browseraddons.directoryLabel
 import java.util.UUID
@@ -208,6 +212,11 @@ internal fun BrowserLayout(
         )
     }
 
+    val actions = rememberPageActions(
+        currentUrl, profileName != null, cookieNavigationEpoch,
+        allowed = { pageActionsAllowed(cookieConsentAllowed, siteInfoWithCertificate, activeClearReview) },
+        change = onChangeCertificate,
+    )
     Scaffold(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         snackbarHost = {
@@ -225,7 +234,7 @@ internal fun BrowserLayout(
                     onReload = onReload,
                     desktopSite = desktopSite,
                     onToggleDesktopSite = onToggleDesktopSite,
-                    onChangeCertificate = onChangeCertificate,
+                    onChangeCertificate = actions.pick,
                     onLockCertificate = onLockCertificate,
                     onClearCurrentSiteRequested = {
                         cookieCompatibility?.invalidatePending()
@@ -260,28 +269,38 @@ internal fun BrowserLayout(
                 // Transfer only the remaining bottom inset, never IME plus navigation-bar heights.
                 Spacer(Modifier.windowInsetsBottomHeight(browserInsets))
             } else {
-                BrowserCertificateStrip(
-                    certificateOwner = certificateOwner,
-                    certificateAvailable = certificateAvailable,
-                    modifier = Modifier.testTag(BROWSER_BOTTOM_BAR_TAG).clickable(
-                        role = Role.Button,
-                        onClickLabel = stringResource(R.string.browser_site_information),
-                        onClick = showCertificateInfo,
+                Row(
+                    modifier = Modifier.windowInsetsPadding(
+                        browserInsets.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal),
                     ),
-                    windowInsets = browserInsets.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal),
-                )
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    BrowserCertificateStrip(
+                        certificateOwner = certificateOwner,
+                        certificateAvailable = certificateAvailable,
+                        modifier = Modifier.weight(1f).testTag(BROWSER_BOTTOM_BAR_TAG).clickable(
+                            role = Role.Button,
+                            onClickLabel = stringResource(R.string.browser_site_information),
+                            onClick = showCertificateInfo,
+                        ),
+                        windowInsets = WindowInsets(0, 0, 0, 0),
+                    )
+                    actions.print?.let { PagePrintButton(it) }
+                }
             }
         },
     ) { padding ->
-        content(
-            Modifier
-                .fillMaxSize()
-                .padding(padding)
-                .consumeWindowInsets(padding)
-                .windowInsetsPadding(
-                    browserInsets.only(WindowInsetsSides.Horizontal),
-                ),
-        )
+        CompositionLocalProvider(LocalPageReadiness provides actions.readiness) {
+            content(
+                Modifier
+                    .fillMaxSize()
+                    .padding(padding)
+                    .consumeWindowInsets(padding)
+                    .windowInsetsPadding(
+                        browserInsets.only(WindowInsetsSides.Horizontal),
+                    ),
+            )
+        }
     }
 
     siteInfoWithCertificate?.let { includeCertificate ->
@@ -313,6 +332,9 @@ internal fun BrowserLayout(
         )
     }
 }
+
+private fun pageActionsAllowed(canLeave: () -> Boolean, siteInfo: Boolean?, clearing: BrowserClearScopeOwnerState?) =
+    siteInfo == null && clearing == null && canLeave()
 
 /** The toolbar keeps its original width in regular layouts; only its decorative strip moves when compact. */
 @Composable

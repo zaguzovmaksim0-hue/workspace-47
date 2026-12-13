@@ -165,6 +165,7 @@ private fun SettingsOptions(controls: ShellControls) {
         onClick = { controls.setSheet(ShellSheet.Legal) },
         modifier = Modifier.heightIn(min = 48.dp).testTag("open-legal-information"),
     ) { Text(stringResource(R.string.legal_information)) }
+    dev.junta.firmamobile.ui.certificateReminderSettings()
     Wave17PracticalHelpLink()
     Text(
         stringResource(R.string.legal_version_value, BuildConfig.VERSION_NAME),

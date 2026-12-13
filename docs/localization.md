@@ -2,7 +2,11 @@
 
 The application declares Spanish (`es`), English (`en`), Catalan (`ca`), Galician (`gl`) and Basque (`eu`). Spanish remains the unqualified resource fallback. Product names, cryptographic algorithm identifiers and protocol identifiers are not translated.
 
-On Android 13 and later, the operating system can expose the declared languages in its per-application language settings. On older supported Android versions, Android selects resources using the system language preferences. There is no custom in-app language selector or forced global locale override. Changing the application language can recreate the activity; do not change it during a pending portal operation.
+On Android 13+ the native language sheet uses `LocaleManager.setApplicationLocales(...)`
+(via the Kotlin property) with only es, en, ca, gl and eu or the system default. On API 26–32
+use `Settings.ACTION_LOCALE_SETTINGS`; do not force a global locale. Android recreates the
+activity when applying the language. Keep the picker blocked for active operations and portal
+sessions; do not intercept locale or layoutDirection configuration changes.
 
 Translations cover resource-backed application text. Remaining hardcoded text and text supplied by a portal, certificate, operating system or external application are outside that coverage. Choosing an application language does not translate a portal or change its signing, origin or compatibility policy.
 

@@ -84,6 +84,7 @@ class MainActivityRootNavigationTest {
     private lateinit var scenario: ActivityScenario<MainActivity>
     private val catalogStoreJob = SupervisorJob()
     private lateinit var catalogStoreFile: File
+    private lateinit var appearanceFile: File
     private val persistedCatalog = MutableStateFlow<CatalogPreferences?>(null)
 
     @Before fun launch() {
@@ -106,6 +107,10 @@ class MainActivityRootNavigationTest {
         catalogStoreFile = File(app.cacheDir, "root-navigation-${UUID.randomUUID()}.preferences_pb")
         val storeScope = CoroutineScope(catalogStoreJob + Dispatchers.IO)
         val dataStore = PreferenceDataStoreFactory.create(scope = storeScope) { catalogStoreFile }
+        appearanceFile = File(app.cacheDir, "appearance-${UUID.randomUUID()}.preferences_pb")
+        app.appearancePreferencesStoreForTest = dev.junta.firmamobile.ui.shell.AppAppearancePreferences(
+            PreferenceDataStoreFactory.create(scope = storeScope) { appearanceFile },
+        )
         val store = PreferencesCatalogPreferencesStore(dataStore)
         app.catalogPreferencesStoreForTest = store
         val preferences = store.preferences(setOf(PortalId(PAG_PORTAL_ID)))
@@ -121,7 +126,9 @@ class MainActivityRootNavigationTest {
             if (::scenario.isInitialized) scenario.close()
         } finally {
             ApplicationProvider.getApplicationContext<JuntaFirmaApplication>().catalogPreferencesStoreForTest = null
+            ApplicationProvider.getApplicationContext<JuntaFirmaApplication>().appearancePreferencesStoreForTest = null
             runBlocking { withTimeout(20_000) { catalogStoreJob.cancelAndJoin() } }
+            if (::appearanceFile.isInitialized) appearanceFile.delete()
             if (::catalogStoreFile.isInitialized) catalogStoreFile.delete()
         }
     }
@@ -129,6 +136,20 @@ class MainActivityRootNavigationTest {
     @Test fun freshStartupShowsCertificateHomeNotCatalogOrBrowser() {
         rule.onNodeWithTag("jfm-home-background").assertIsDisplayed()
         rule.onNodeWithTag("catalog-list").assertDoesNotExist()
+        scenario.onActivity { assertTrue(webViews(it.window.decorView).isEmpty()) }
+    }
+
+    @Test fun shellOpensDocumentsAssistantAndMaintenanceAndBackReturnsToHome() {
+        rule.onNodeWithTag("shell-tab-Documents").performClick()
+        rule.waitUntil(20_000) { rule.onAllNodesWithTag("v15-documents").fetchSemanticsNodes().size == 1 }
+        rule.onNodeWithTag("v15-health-card").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithTag("shell-tab-Assistant").performClick()
+        rule.onNodeWithTag("assistant").assertIsDisplayed()
+        systemBack()
+        awaitHome()
+        rule.onNodeWithTag("shell-settings").performClick()
+        rule.onNodeWithTag("shell-maintenance").performScrollTo().performClick()
+        rule.onNodeWithTag("v15-maintenance").assertIsDisplayed()
         scenario.onActivity { assertTrue(webViews(it.window.decorView).isEmpty()) }
     }
 
@@ -386,6 +407,7 @@ class MainActivityRootNavigationTest {
             openCertificatePanel()
             rule.onNodeWithContentDescription("Contraseña del certificado").performScrollTo()
                 .performTextReplacement("secret")
+            rule.onNodeWithTag("certificate-password-next").performScrollTo().performClick()
             rule.onNodeWithText("Desbloquear certificado").performScrollTo().performClick()
             rule.waitUntil(5_000) {
                 rule.onAllNodesWithTag("certificate-entry-chooser").fetchSemanticsNodes().isNotEmpty()
