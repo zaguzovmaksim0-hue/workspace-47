@@ -1,11 +1,12 @@
 package dev.junta.firmamobile.eutlclassifier
 
+import dev.junta.firmamobile.signing.BundledBouncyCastle
 import java.security.GeneralSecurityException
 import java.security.cert.X509Certificate
 import java.time.Instant
 
 /**
- * External trust boundary, not a trusted-list XML loader. Supply only an offline source that
+ * External trust boundary. Supply only an offline source that
  * authenticated the TL signature and its LOTL chain, checked freshness/territory and resolved
  * service scope for this exact certificate. An unsigned import is NOT a verified source.
  * Return null for unauthenticated data, an empty list for no match, all candidates if ambiguous.
@@ -78,8 +79,8 @@ internal class ServiceTimeline private constructor(
     }
 
     companion object {
-        private const val CA = "http://uri.etsi.org/TrstSvc/Svctype/CA/QC"
-        private const val TSA = "http://uri.etsi.org/TrstSvc/Svctype/TSA/QTST"
+        const val CA = "http://uri.etsi.org/TrstSvc/Svctype/CA/QC"
+        const val TSA = "http://uri.etsi.org/TrstSvc/Svctype/TSA/QTST"
         private const val STATUS = "http://uri.etsi.org/TrstSvc/TrustedList/Svcstatus/"
         private const val GRANTED = STATUS + "granted"
         private const val WITHDRAWN = STATUS + "withdrawn"
@@ -103,7 +104,7 @@ internal class ServiceTimeline private constructor(
                 typeUri != (if (timestamp) TSA else CA) -> ServiceStatus.TYPE_MISMATCH
                 coveredCertificate != leaf -> ServiceStatus.IDENTITY_MISMATCH
                 timestamp && identity != leaf -> ServiceStatus.IDENTITY_MISMATCH
-                !timestamp && !identity.issued(leaf) -> ServiceStatus.IDENTITY_MISMATCH
+                !timestamp && !issued(identity, leaf) -> ServiceStatus.IDENTITY_MISMATCH
                 periods.isEmpty() -> ServiceStatus.INVALID_HISTORY
                 periods.any { it.from >= it.untilExclusive } -> ServiceStatus.INVALID_HISTORY
                 periods.sortedBy { it.from }.zipWithNext().any { (a, b) -> a.untilExclusive > b.from } ->
@@ -112,14 +113,15 @@ internal class ServiceTimeline private constructor(
             }
         }
 
-        private fun X509Certificate.issued(leaf: X509Certificate): Boolean = try {
-            val usage = keyUsage
+        fun issued(issuer: X509Certificate, leaf: X509Certificate): Boolean = try {
+            val usage = issuer.keyUsage
             val canIssue = usage == null || usage.getOrNull(KEY_CERT_SIGN) == true
-            if (basicConstraints < 0 || !canIssue || subjectX500Principal != leaf.issuerX500Principal) {
+            val canSign = issuer.basicConstraints >= 0 && canIssue
+            if (!canSign || issuer.subjectX500Principal != leaf.issuerX500Principal) {
                 false
             } else {
-                checkValidity(leaf.notBefore)
-                leaf.verify(publicKey)
+                issuer.checkValidity(leaf.notBefore)
+                leaf.verify(issuer.publicKey, BundledBouncyCastle.provider)
                 true
             }
         } catch (_: GeneralSecurityException) {

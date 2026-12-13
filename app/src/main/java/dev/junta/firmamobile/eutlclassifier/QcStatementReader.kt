@@ -23,6 +23,9 @@ internal data class QcClaims(
     val compliant: Boolean = false,
     val device: Boolean = false,
     val issue: QcIssue? = null,
+    val limit: QcLimitValue? = null,
+    /** A legacy restricted profile, not general-purpose document-signing authorization. */
+    val restrictedEku: Boolean = false,
 )
 
 /** ETSI EN 319 412-5 V2.6.1 §§4–5 and Annex B. Input is the X509Extension-wrapped OCTET STRING. */
@@ -75,14 +78,16 @@ internal object QcStatementReader {
             qualified -> Purpose.SIGNATURE // Table 1: default only with QcCompliance.
             else -> Purpose.UNKNOWN
         }
-        return if (issue == null) QcClaims(purpose, qualified, Qc.id_etsi_qcs_QcSSCD in entries)
-        else QcClaims(issue = issue)
+        if (issue != null) return QcClaims(issue = issue)
+        val limit = entries[Qc.id_etsi_qcs_LimiteValue]?.let { monetaryLimit(it.getObjectAt(1)) }
+        return QcClaims(purpose, qualified, Qc.id_etsi_qcs_QcSSCD in entries, limit = limit)
     }
 
     private fun inspect(id: ASN1ObjectIdentifier, statement: ASN1Sequence): QcIssue? {
         val info = statement.takeIf { it.size() == 2 }?.getObjectAt(1)
         return when (id) {
             Qc.id_etsi_qcs_QcCompliance, Qc.id_etsi_qcs_QcSSCD -> QcIssue.MALFORMED.takeIf { info != null }
+            Qc.id_etsi_qcs_LimiteValue -> QcIssue.MALFORMED.takeIf { info == null }
             Qc.id_etsi_qcs_QcType -> QcIssue.UNKNOWN_TYPE.takeIf { purposeOf(info) == Purpose.UNKNOWN }
             Qc.id_etsi_qcs_QcCClegislation, deviceLegislation -> QcIssue.OTHER_LEGISLATION
             else -> ancillaryIssue(id, info)

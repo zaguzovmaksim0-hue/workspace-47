@@ -37,7 +37,8 @@ class ServiceHistoryTest {
             listOf(period(qualifiers = null)) to ServiceStatus.UNKNOWN_SCOPE,
             listOf(period(qualifiers = setOf(info + "NotQualified"))) to ServiceStatus.EXCLUDED,
             listOf(period(qualifiers = setOf(info + "QCForESeal"))) to ServiceStatus.CONFLICT,
-            listOf(period(qualifiers = setOf(info + "QCNoQSCD"))) to ServiceStatus.CONFLICT,
+            listOf(period(qualifiers = setOf(info + "QCNoQSCD", info + "QCQSCDManagedOnBehalf"))) to
+                ServiceStatus.CONFLICT,
             listOf(period(qualifiers = setOf(info + "QCForESig", info + "Unknown"))) to ServiceStatus.UNKNOWN_SCOPE,
             List(513) { period() } to ServiceStatus.INVALID_HISTORY,
         )
