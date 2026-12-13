@@ -24,7 +24,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -34,7 +33,6 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
@@ -50,80 +48,41 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.junta.firmamobile.R
+import dev.junta.firmamobile.ui.shell.LocalReduceMotion
+import dev.junta.firmamobile.ui.theme.ChipEdge
+import dev.junta.firmamobile.ui.theme.ChipHighlight
 import dev.junta.firmamobile.ui.theme.Firma
 import dev.junta.firmamobile.ui.theme.JuntaMutedInk
 
-private val SlotHeight = 12.dp
-private val CardInset = 22.dp
-private val InsertLift = 26.dp
+private val InsertLift = 8.dp
 private const val INSERT_DAMPING = 0.86f
 private const val INSERT_STIFFNESS = 240f
 private const val INSERT_FADE = 0.55f
-private const val SLOT_LIP_AT = 0.62f
-private const val CARD_FALLOFF = 0.78f
 private const val GHOST_DASH = 7f
 private const val MARK_TEXT_RATIO = 0.58f
+private const val MARK_EDGE_ALPHA = 0.16f
+private const val MARK_RADIUS = 0.333f
 
-/**
- * The card reader: a dark slot across the body with the certificate card standing in it.
- * A new [insertedKey] slides the card down into the slot once; the slot hides the card's foot.
- */
-@Suppress("FunctionNaming")
+/** A whole card, including its lower corners. Never crop or add a slot under the card. */
 @Composable
 internal fun FirmaCardReader(
     insertedKey: Any?,
     modifier: Modifier = Modifier,
     card: @Composable () -> Unit,
 ) {
-    val lift = remember(insertedKey) { Animatable(if (insertedKey != null) 1f else 0f) }
-    LaunchedEffect(insertedKey) {
-        if (insertedKey != null) {
+    val reduce = LocalReduceMotion.current
+    val lift = remember(insertedKey) { Animatable(if (!reduce && insertedKey != null) 1f else 0f) }
+    LaunchedEffect(insertedKey, reduce) {
+        if (reduce) lift.snapTo(0f) else if (insertedKey != null) {
             lift.animateTo(0f, spring(dampingRatio = INSERT_DAMPING, stiffness = INSERT_STIFFNESS))
         }
     }
-    Box(modifier = modifier.fillMaxWidth()) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(bottom = SlotHeight / 2)
-                .drawWithContent {
-                    // The slot's mouth: whatever is below it is inside the reader.
-                    clipRect(top = -size.height, bottom = size.height) { this@drawWithContent.drawContent() }
-                }
-                .padding(horizontal = CardInset)
-                .graphicsLayer {
-                    translationY = -lift.value * InsertLift.toPx()
-                    alpha = 1f - INSERT_FADE * lift.value
-                },
-        ) { card() }
-        FirmaSlot(modifier = Modifier.align(Alignment.BottomCenter))
-    }
-}
-
-/** The slot itself: a rounded dark mouth with shade under its upper lip and light on the lower one. */
-@Suppress("FunctionNaming")
-@Composable
-private fun FirmaSlot(modifier: Modifier = Modifier) {
-    val slot = Firma.slot
-    val lip = Firma.slotLip
-    val light = Firma.recessLight
     Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = 4.dp)
-            .height(SlotHeight)
-            .drawBehind {
-                val radius = CornerRadius(size.height / 2)
-                drawRoundRect(light, topLeft = Offset(0f, 1.dp.toPx()), size = size, cornerRadius = radius)
-                drawRoundRect(slot, cornerRadius = radius)
-                drawRoundRect(
-                    lip,
-                    topLeft = Offset(size.height / 2, size.height * SLOT_LIP_AT),
-                    size = Size(size.width - size.height, 1.dp.toPx()),
-                    cornerRadius = CornerRadius(1.dp.toPx()),
-                )
-            },
-    )
+        modifier.fillMaxWidth().graphicsLayer {
+            translationY = if (reduce) 0f else lift.value * InsertLift.toPx()
+            alpha = if (reduce) 1f else 1f - INSERT_FADE * lift.value
+        },
+    ) { card() }
 }
 
 /** The certificate card body: chip, the F mark and whatever the card prints. */
@@ -134,8 +93,7 @@ internal fun FirmaCard(
     locked: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val card = Firma.card
-    val edge = Firma.cardEdge
+    val card = Brush.linearGradient(listOf(Firma.card, Firma.cardMid, Firma.cardEdge))
     val shade = Firma.cardShade
     val chip = Firma.chip
     val chipLine = Firma.chipLine
@@ -143,21 +101,15 @@ internal fun FirmaCard(
         modifier = modifier
             .fillMaxWidth()
             .drawBehind {
-                val radius = CornerRadius(15.dp.toPx())
+                val radius = CornerRadius(18.dp.toPx())
                 drawRoundRect(shade, topLeft = Offset(0f, 2.dp.toPx()), size = size, cornerRadius = radius)
                 drawRoundRect(card, cornerRadius = radius)
-                drawRoundRect(edge, cornerRadius = radius, style = Stroke(1.dp.toPx()))
-                drawRect(
-                    Brush.verticalGradient(
-                        CARD_FALLOFF to Color.Transparent,
-                        1f to shade.copy(alpha = shade.alpha * 2.4f),
-                    ),
-                )
+                drawRoundRect(chipLine, cornerRadius = radius, style = Stroke(1.dp.toPx()))
             }
-            .padding(start = 18.dp, end = 18.dp, top = 16.dp, bottom = 24.dp),
+            .padding(18.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Canvas(modifier = Modifier.size(width = 40.dp, height = 31.dp)) { drawChip(chip, chipLine) }
+            Canvas(modifier = Modifier.size(width = 38.dp, height = 28.dp)) { drawChip(chip, chipLine) }
             Spacer(modifier = Modifier.weight(1f))
             if (locked) {
                 Icon(
@@ -193,7 +145,13 @@ internal fun FirmaMark(size: Dp = 26.dp, onTextLayout: (TextLayoutResult) -> Uni
     Box(
         modifier = Modifier
             .size(size)
-            .drawBehind { drawRoundRect(face, cornerRadius = CornerRadius(7.dp.toPx())) },
+            .drawBehind {
+                val corner = CornerRadius(this.size.minDimension * MARK_RADIUS)
+                drawRoundRect(face, cornerRadius = corner)
+                drawRoundRect(
+                    Color.White.copy(alpha = MARK_EDGE_ALPHA), cornerRadius = corner, style = Stroke(1.dp.toPx()),
+                )
+            },
         contentAlignment = Alignment.Center,
     ) {
         Text(
@@ -305,7 +263,7 @@ private fun DrawScope.drawInsertArrow(color: Color) {
 @Suppress("MagicNumber") // Proportions of the drawn contact pads.
 private fun DrawScope.drawChip(fill: Color, line: Color) {
     val radius = CornerRadius(6.dp.toPx())
-    drawRoundRect(fill, cornerRadius = radius)
+    drawRoundRect(Brush.linearGradient(listOf(ChipHighlight, fill, ChipEdge)), cornerRadius = radius)
     val w = size.width
     val h = size.height
     val stroke = 1.dp.toPx()
