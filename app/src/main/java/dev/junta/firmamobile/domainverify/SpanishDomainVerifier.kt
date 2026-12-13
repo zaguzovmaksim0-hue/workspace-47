@@ -3,6 +3,7 @@ package dev.junta.firmamobile.domainverify
 import dev.junta.firmamobile.browser.PublicBrowserAddress
 import dev.junta.firmamobile.domainverify.SpanishDomainCheck.Listed
 import dev.junta.firmamobile.domainverify.SpanishDomainCheck.Unverified
+import java.util.Locale
 
 /** No raw address, user information, path, query, or fragment is retained. */
 sealed interface SpanishDomainCheck {
@@ -39,16 +40,17 @@ object SpanishDomainVerifier {
     }
 
     private fun inspectHttps(address: String): SpanishDomainCheck {
+        val uri = PublicBrowserAddress.parseNavigation(address) ?: return Unverified.AMBIGUOUS_ADDRESS
+
+        // Validate the whole URL first, but inspect the original authority before trusting any IDNA mapping.
         val end = address.indexOfAny(charArrayOf('/', '?', '#'), startIndex = HTTPS.length)
         val authority = address.substring(HTTPS.length, if (end < 0) address.length else end)
-        // Check before IDNA conversion: lossy compatibility mappings must never select a directory entry.
         val warning = authorityWarning(authority)
-        if (warning != null) return warning
-        val uri = PublicBrowserAddress.parseNavigation(address)
         return when {
-            uri == null || uri.rawAuthority != authority -> Unverified.AMBIGUOUS_ADDRESS
             uri.port != -1 && uri.port != HTTPS_PORT -> Unverified.NON_STANDARD_PORT
-            else -> lookup(uri.host.lowercase())
+            warning != null -> warning
+            uri.rawAuthority != authority -> Unverified.AMBIGUOUS_ADDRESS
+            else -> lookup(uri.host.lowercase(Locale.ROOT))
         }
     }
 

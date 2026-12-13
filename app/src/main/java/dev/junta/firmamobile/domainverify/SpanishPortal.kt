@@ -8,12 +8,16 @@ package dev.junta.firmamobile.domainverify
  * Punto de Acceso General, «Portales de internet de las Comunidades Autónomas» (administracion.gob.es).
  * https://www.seg-social.es/ and https://www.fnmt.es/
  *
+ * Exact authentication gateways (reviewed 2026-12-13):
+ * https://pasarela.clave.gob.es/Proxy2/resources/files/Declaracion_de_Accesibilidad.pdf
+ * https://sede.agenciatributaria.gob.es/Sede/identificacion-digital/clave/preguntas-frecuentes.html
+ *
  * Regional coverage includes all seventeen communities and both autonomous cities.
  * A regional association is not inherited by sibling hosts, tenants or subdomains.
  * National coverage is deliberately selective. Review ownership before adding any host.
  */
 enum class SpanishPortal(val regionCode: String, private vararg val hosts: String) {
-    AEAT("ES", "sede.agenciatributaria.gob.es"),
+    AEAT("ES", "sede.agenciatributaria.gob.es", "www2.agenciatributaria.gob.es"),
     FNMT("ES", "www.sede.fnmt.gob.es", "www.fnmt.es"),
     SOCIAL_SECURITY(
         "ES",
@@ -25,7 +29,7 @@ enum class SpanishPortal(val regionCode: String, private vararg val hosts: Strin
     ),
     SEPE("ES", "sede.sepe.gob.es"),
     DGT("ES", "sede.dgt.gob.es"),
-    CLAVE("ES", "clave.gob.es"),
+    CLAVE("ES", "clave.gob.es", "pasarela.clave.gob.es"),
     CITIZEN_FOLDER("ES", "carpetaciudadana.gob.es"),
     GENERAL_ACCESS("ES", "administracion.gob.es", "sede.administracion.gob.es"),
     REGISTRY("ES", "reg.redsara.es"),
