@@ -76,8 +76,10 @@ internal object AfirmaServletInvocationParser {
     private fun parseFileSigning(
         fields: Map<String, String>, source: String?, external: ExternalAfirmaContext?, saving: Boolean,
     ): AfirmaServletParseResult {
-        val request = AfirmaFileRequest.parse(fields, saving)
         val signing = fields - setOf("op", "cop", "filename")
+        // Classify unknown signing options before the local file contract checks its narrower allowlist.
+        validateParameterNames(signing.keys)
+        val request = AfirmaFileRequest.parse(fields, saving)
         return InvocationBuildState(AfirmaServletOperation.SIGN, source, signing, false, external)
             .apply { fileRequest = request }.buildInvocation()
     }
@@ -180,8 +182,12 @@ internal object AfirmaServletInvocationParser {
         return AfirmaServletParseResult.Accepted(AfirmaServletInvocation(metadata, byteArrayOf(), input = pending))
     }
 
+    private fun validateParameterNames(names: Set<String>) {
+        if (names.any { it !in knownSigningParameters }) unsupported("unknown_parameter")
+    }
+
     private fun InvocationBuildState.validateMetadata() {
-        if (values.keys.any { it !in KNOWN_PARAMETERS }) unsupported("unknown_parameter")
+        validateParameterNames(values.keys)
         if (values.keys.any { it in setOf("ksb64", "keystore", "defaultkeystore") }) {
             unsupported("indirect_data_or_cipher_or_keystore_variant")
         }
@@ -720,9 +726,10 @@ internal object AfirmaServletInvocationParser {
         "resetsticky", "skipconsent", "suppressconsent")
     private val EXTERNAL_RETRIEVAL_FIELDS = setOf("fileid", "rtservlet", "stservlet", "id", "rid",
         "key", "cipher", "op", "v", "ver", "jvc", "appname", "aw", "dlgload", "mcv", "minimumProtocolVersion")
-    private val KNOWN_PARAMETERS = setOf("id", "key", "dat", "properties", "algorithm", "format", "stservlet",
-        "fileid", "rid", "cipher", "rtservlet", "serverurl", "op", "cop", "jvc", "ver", "v", "appname", "dlgload", "aw",
-        "batchpresignerurl", "batchpostsignerurl", "jsonbatch", "localBatchProcess", "needcert",
-        "sticky", "resetsticky", "stickycert", "keystore", "defaultkeystore", "ksb64", "mcv",
-        "minimumProtocolVersion", "minkeysize", "needData")
 }
+
+private val knownSigningParameters = setOf("id", "key", "dat", "properties", "algorithm", "format", "stservlet",
+    "fileid", "rid", "cipher", "rtservlet", "serverurl", "op", "cop", "jvc", "ver", "v", "appname", "dlgload", "aw",
+    "batchpresignerurl", "batchpostsignerurl", "jsonbatch", "localBatchProcess", "needcert",
+    "sticky", "resetsticky", "stickycert", "keystore", "defaultkeystore", "ksb64", "mcv",
+    "minimumProtocolVersion", "minkeysize", "needData")
