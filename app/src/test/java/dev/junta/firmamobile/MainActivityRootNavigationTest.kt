@@ -153,6 +153,15 @@ class MainActivityRootNavigationTest {
         scenario.onActivity { assertTrue(webViews(it.window.decorView).isEmpty()) }
     }
 
+    @Test fun settingsOfferARealReminderDialogWithoutRequestingPermissionJustToRead() {
+        rule.onNodeWithTag("shell-settings").performClick()
+        rule.onNodeWithTag("open-certificate-reminder-settings").performScrollTo().assertIsDisplayed().performClick()
+        rule.onNodeWithTag("certificate-reminder-toggle").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithTag("certificate-reminder-close").assertIsDisplayed().performClick()
+        rule.onNodeWithTag("certificate-reminder-toggle").assertDoesNotExist()
+        rule.onNodeWithTag("open-certificate-reminder-settings").performScrollTo().assertIsDisplayed()
+    }
+
     @Test fun certificateHomeSystemBackFinishesInsteadOfOpeningCatalog() {
         scenario.onActivity {
             it.onBackPressedDispatcher.onBackPressed()

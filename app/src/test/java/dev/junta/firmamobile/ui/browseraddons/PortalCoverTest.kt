@@ -41,6 +41,8 @@ class PortalCoverTest {
         val failed = error.copy(browserError = BrowserErrorCode.NETWORK_ERROR, recovery = timeout)
         assertNull(failed.liveDiagnostic())
         val read = failed.copy(recovery = timeout.copy(retryGetUrl = "https://example.invalid/"))
-        assertEquals(R.string.v15_portal_error_network, read.liveDiagnostic())
+        // Timeouts do not prove a failed submission. Preserve the receipt-first advice.
+        assertEquals(R.string.v15_portal_error_receipt, read.liveDiagnostic())
+        assertEquals(R.string.v15_portal_error_network, failed.copy(recovery = null).liveDiagnostic())
     }
 }
