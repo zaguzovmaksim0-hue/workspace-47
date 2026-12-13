@@ -22,6 +22,8 @@ internal class CatalogTaxonomy(
 )
 
 internal class CatalogRoute(
+    val key: String,
+    val labels: Map<String, List<String>>,
     val targets: Set<PortalId>,
     val phrases: Set<Set<String>>,
     val reason: CatalogMatchReason,
@@ -124,7 +126,7 @@ internal class CatalogTaxonomyReader(cards: List<PortalCatalogItem>) {
             CatalogWords.tokens(it).toSet().also { words -> require(words.isNotEmpty()) }
         }
         val reason = CatalogMatchReason(copy, subjects.mapValues { it.value.first() }, kind != "service")
-        return CatalogRoute(targets, phrases, reason)
+        return CatalogRoute(entry.string("key"), subjects, targets, phrases, reason)
     }
 
     private fun parseCopy(copy: PublicJsonObject): CatalogCopy {

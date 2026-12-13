@@ -189,20 +189,12 @@ private fun ExampleTasks(choose: (AssistantTool) -> Unit) {
     }
 }
 
-private fun Topic.examples(): Int = when (this) {
-    Topic.WORK -> S.va_work_hint
-    Topic.HOME -> S.va_home_hint
-    Topic.TAX -> S.va_tax_hint
-    Topic.RESIDENCE -> S.va_residence_hint
-    Topic.ADMIN -> S.va_admin_hint
-}
-
 @Composable
 private fun CategoryList(choose: (Topic) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         SectionTitle(S.va_categories)
         Topic.entries.forEachIndexed { index, topic ->
-            TaskRow(topic.title, Modifier.testTag("assistant-topic-" + topic.name), index + 1, topic.examples()) {
+            TaskRow(topic.title, Modifier.testTag("assistant-topic-" + topic.name), index + 1, topic.hint) {
                 choose(topic)
             }
         }

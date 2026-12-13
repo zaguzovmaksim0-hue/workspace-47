@@ -9,6 +9,7 @@ import dev.junta.firmamobile.catalog.search.CatalogTaxonomyReader
 import dev.junta.firmamobile.catalog.search.CatalogIntentIndex
 import dev.junta.firmamobile.catalog.search.CatalogMatchReason
 import dev.junta.firmamobile.catalog.search.CatalogNationalEscape
+import dev.junta.firmamobile.catalog.search.CatalogSuggestions
 
 /** Presentation data belongs to this exact set of hits, not the shared launch card or a query log. */
 class CatalogIntentPresentation internal constructor(
@@ -17,6 +18,7 @@ class CatalogIntentPresentation internal constructor(
     internal val copy: CatalogCopy,
     internal val topic: CatalogTopic?,
     internal val verifiedOnly: Boolean,
+    internal val suggestions: CatalogSuggestions,
 )
 
 internal class CatalogProjection(
@@ -41,7 +43,7 @@ internal class CatalogDiscoveryEngine(
         }
         val national = CatalogNationalEscape.resolve(query, matches, index.taxonomy.copy)
         val presentation = CatalogIntentPresentation(
-            matches.reasons, national, index.taxonomy.copy, query.topic, query.verifiedOnly,
+            matches.reasons, national, index.taxonomy.copy, query.topic, query.verifiedOnly, index.suggestions,
         )
         return CatalogProjection(sections, presentation)
     }

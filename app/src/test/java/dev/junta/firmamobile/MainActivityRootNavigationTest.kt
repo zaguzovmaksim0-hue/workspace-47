@@ -169,9 +169,10 @@ class MainActivityRootNavigationTest {
         }
     }
 
-    @Test fun certificateLessContinueOpensCatalogAndExplicitBackReturnsHome() {
+    @Test fun certificateLessContinueOpensCatalogAndTheHomeTabReplacesRedundantBack() {
         openCatalog()
-        rule.onNodeWithContentDescription("Volver al certificado").performClick()
+        rule.onNodeWithContentDescription("Volver al certificado").assertDoesNotExist()
+        rule.onNodeWithTag("shell-tab-Home").performClick()
         awaitHome()
         rule.onNodeWithTag("catalog-list").assertDoesNotExist()
     }
@@ -185,7 +186,7 @@ class MainActivityRootNavigationTest {
 
     @Test fun certificateHomeSystemBackAfterCatalogReturnFinishesInsteadOfReopeningCatalog() {
         openCatalog()
-        rule.onNodeWithContentDescription("Volver al certificado").performClick()
+        rule.onNodeWithTag("shell-tab-Home").performClick()
         awaitHome()
         rule.onNodeWithTag("catalog-list").assertDoesNotExist()
         scenario.onActivity {

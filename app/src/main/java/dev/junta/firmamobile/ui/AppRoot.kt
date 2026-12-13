@@ -475,7 +475,8 @@ private fun ProtectedCard(copy: String) {
 private fun CertificateStrip(state: CertificateUiState, options: CertificateOptions) {
     val health = LocalShellSlots.current?.certificateHealth
     val pending = state is CertificateUiState.Locked && state.revocationPending
-    if (health == null || state.currentSummary() == null || !state.offersCertificateOptions() || pending) {
+    val canChange = !pending && state.offersCertificateOptions()
+    if (health == null || state.currentSummary() == null || !canChange) {
         CertificatePlate(state, options)
         CertificateTools(state)
         return

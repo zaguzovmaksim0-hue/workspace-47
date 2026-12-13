@@ -111,7 +111,7 @@ internal fun CatalogQuickFilters(state: CatalogFilterPresentation, onSelect: (Po
         CatalogWrappedFilters(state, onSelect)
     } else {
         Row(
-            modifier = Modifier.padding(top = 8.dp).horizontalScroll(rememberScrollState()),
+            modifier = Modifier.padding(top = 12.dp).horizontalScroll(rememberScrollState()).padding(end = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -136,15 +136,16 @@ private fun CatalogWrappedFilters(state: CatalogFilterPresentation, onSelect: (P
         } else {
             Modifier
         }
-        Column(modifier = scroll.fillMaxWidth().padding(top = 8.dp)) {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        val gaps = Arrangement.spacedBy(8.dp)
+        Column(modifier = scroll.fillMaxWidth().padding(top = 12.dp), verticalArrangement = gaps) {
+            FlowRow(horizontalArrangement = gaps, verticalArrangement = gaps) {
                 CatalogFilterChip(state.filter, state.filter, onSelect)
                 if (!state.filter.isPersonal) CatalogScopeChips(state, selectedFirst = true)
             }
             if (state.filter.isPersonal) {
                 Text(stringResource(R.string.wave21_catalog_personal_scope))
             }
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(horizontalArrangement = gaps, verticalArrangement = gaps) {
                 quickCatalogFilters.filterNot { it == state.filter }.forEach {
                     CatalogFilterChip(it, state.filter, onSelect)
                 }

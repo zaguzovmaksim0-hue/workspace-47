@@ -25,6 +25,9 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import dev.junta.firmamobile.R
+import dev.junta.firmamobile.ui.shell.LocalShellSlots
+
+private const val DOCKED_TITLE_WEIGHT = 1.25f
 
 /** Keep both columns readable; at large type the region pill flows below the title. */
 @Composable
@@ -35,23 +38,26 @@ internal fun CatalogHero(
     onChangeRegion: () -> Unit,
 ) {
     val stack = catalogUsesWrappedLayout()
+    val docked = LocalShellSlots.current != null
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            IconButton(onClick = onBack, modifier = Modifier.size(48.dp)) {
-                Icon(
-                    painter = painterResource(R.drawable.ic_ui_arrow_back),
-                    contentDescription = stringResource(R.string.catalog_back_to_certificate),
-                    tint = MaterialTheme.colorScheme.onSurface,
-                )
+            if (!docked) {
+                IconButton(onClick = onBack, modifier = Modifier.size(48.dp)) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_ui_arrow_back),
+                        contentDescription = stringResource(R.string.catalog_back_to_certificate),
+                        tint = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
             }
-            Column(Modifier.weight(1f)) {
+            Column(Modifier.weight(if (docked) DOCKED_TITLE_WEIGHT else 1f)) {
                 Text(
                     text = stringResource(R.string.catalog_title),
-                    modifier = Modifier.semantics { heading() },
+                    modifier = Modifier.testTag("catalog-title").semantics { heading() },
                     color = MaterialTheme.colorScheme.onSurface,
                     style = MaterialTheme.typography.titleLarge,
                 )
