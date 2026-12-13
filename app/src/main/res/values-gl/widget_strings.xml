@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_firma_status_label">Vixencia do certificado</string>
+    <string name="widget_firma_status_description">Consulta a vixencia e accede á sinatura de PDF ou aos portais.</string>
+    <string name="widget_firma_action_sign_pdf">Asinar PDF</string>
+    <string name="widget_firma_action_open_catalog">Portais</string>
+    <string name="widget_firma_in_date">En prazo</string>
+    <string name="widget_firma_soon">Caduca axiña</string>
+    <string name="widget_firma_expired">Caducado</string>
+    <string name="widget_firma_future">Aínda non válido</string>
+    <string name="widget_firma_unknown">Sen datas</string>
+    <string name="widget_firma_check">Consulta as datas na aplicación.</string>
+    <string name="widget_firma_today">Caduca hoxe</string>
+    <string name="widget_firma_remaining">Días ata a caducidade: %1$d</string>
+</resources>

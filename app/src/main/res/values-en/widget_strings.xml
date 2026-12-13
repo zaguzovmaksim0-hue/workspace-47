@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_firma_status_label">Certificate dates</string>
+    <string name="widget_firma_status_description">Check dates and open PDF signing or portals.</string>
+    <string name="widget_firma_action_sign_pdf">Sign PDF</string>
+    <string name="widget_firma_action_open_catalog">Portals</string>
+    <string name="widget_firma_in_date">In date</string>
+    <string name="widget_firma_soon">Expires soon</string>
+    <string name="widget_firma_expired">Expired</string>
+    <string name="widget_firma_future">Not yet valid</string>
+    <string name="widget_firma_unknown">No dates</string>
+    <string name="widget_firma_check">Check the dates in the app.</string>
+    <string name="widget_firma_today">Expires today</string>
+    <string name="widget_firma_remaining">Days until expiry: %1$d</string>
+</resources>

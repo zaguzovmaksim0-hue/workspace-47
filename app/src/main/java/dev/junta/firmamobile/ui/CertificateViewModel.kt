@@ -1,5 +1,6 @@
 package dev.junta.firmamobile.ui
 
+import android.content.Context
 import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
@@ -20,6 +21,7 @@ import dev.junta.firmamobile.certificate.CertificateUnlockCache
 import dev.junta.firmamobile.certificate.NoOpCertificateUnlockCache
 import dev.junta.firmamobile.certificate.StoredCertificateEntry
 import dev.junta.firmamobile.certificate.StoredCertificateReference
+import dev.junta.firmamobile.widget.FirmaStatusWidgetProvider
 import java.time.Clock
 import java.time.Duration
 import kotlinx.coroutines.CancellationException
@@ -36,6 +38,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -68,6 +71,12 @@ class CertificateViewModel(
     private var pendingSelectionReconciliation = false
     private var pendingChoice: PendingChoice? = null
     private var choiceExpiryJob: Job? = null
+
+    private var widgetUpdates: Job? = null
+
+    internal fun observeCertificateWidget(context: Context) {
+        if (widgetUpdates == null) widgetUpdates = watchCatalogue(context.applicationContext, ioDispatcher)
+    }
 
     private class PendingChoice(val password: CharArray, val duration: Duration)
 
@@ -712,3 +721,14 @@ class CertificateViewModel(
         const val CHOICE_LIFETIME_MILLIS = 120_000L
     }
 }
+
+/** Observe selection and removal. The launcher never receives a URI or raw catalogue entry. */
+private fun CertificateViewModel.watchCatalogue(app: Context, dispatcher: CoroutineDispatcher) =
+    viewModelScope.launch(dispatcher) {
+        state.combine(savedCertificates) { current, _ -> current }
+            .collect { current ->
+                if (current !is CertificateUiState.LoadingReference && current !is CertificateUiState.Unlocking) {
+                    runCatching { FirmaStatusWidgetProvider.requestUpdate(app) }
+                }
+            }
+    }

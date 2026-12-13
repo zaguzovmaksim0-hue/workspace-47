@@ -87,10 +87,12 @@ class Wave15PasswordAndCertCardsInstrumentedTest {
             toggle.performScrollTo().performClick().assertTextContains(show)
             field.performScrollTo()
             assertFalse(fieldLayoutText(field).contains("fixture"))
+            field.performScrollTo().performImeAction()
+            rule.runOnIdle { assertTrue(submissions.isEmpty()) }
             val retention = CertificateUnlockRetention.ONE_HOUR
             rule.onNodeWithTag("certificate-retention-${retention.name}")
                 .performScrollTo().performClick().assertIsSelected()
-            field.performScrollTo().performImeAction()
+            rule.onNodeWithText(activity.getString(R.string.unlock_certificate)).performScrollTo().performClick()
             rule.runOnIdle { assertEquals(listOf("fixture" to retention), submissions) }
         }
     }

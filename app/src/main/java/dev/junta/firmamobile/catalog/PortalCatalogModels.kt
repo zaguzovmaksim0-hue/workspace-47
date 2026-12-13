@@ -1,5 +1,7 @@
 package dev.junta.firmamobile.catalog
 
+import dev.junta.firmamobile.catalog.search.CatalogTopic
+
 import dev.junta.firmamobile.profile.ProfileId
 import dev.junta.firmamobile.profile.SignatureFormat
 import java.net.URI
@@ -211,4 +213,6 @@ data class PortalCatalogQuery(
     val recentPortalIds: List<PortalId> = emptyList(),
     val selectedRegion: PortalRegionCode? = null,
     val regionScope: PortalCatalogRegionScope = PortalCatalogRegionScope.ALL,
+    val topic: CatalogTopic? = null,
+    val verifiedOnly: Boolean = false,
 )

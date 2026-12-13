@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="v15_shell_home">Inici</string>
+    <string name="v15_shell_portals">Portals</string>
+    <string name="v15_shell_documents">Documents</string>
+    <string name="v15_shell_assistant">Assistent</string>
+    <string name="v15_shell_language">Idioma</string>
+    <string name="v15_shell_settings">Configuració</string>
+    <string name="v15_shell_light">Tema clar</string>
+    <string name="v15_shell_dark">Tema fosc</string>
+    <string name="v15_shell_system">Usa el tema del telèfon</string>
+    <string name="v15_shell_motion">Redueix el moviment</string>
+    <string name="v15_shell_maintenance">Diagnòstic i manteniment</string>
+    <string name="v15_shell_privacy">Privacitat</string>
+    <string name="v15_shell_language_blocked">Acaba l\'operació abans de canviar d\'idioma.</string>
+    <string name="v15_shell_system_locale">En aquest telèfon, canvia l\'idioma als ajustos del sistema.</string>
+    <string name="v15_shell_open_locale">Obre els ajustos d\'idioma</string>
+    <string name="v15_shell_save_error">No s\'ha pogut desar el canvi. Torna-ho a provar.</string>
+    <string name="v15_shell_locale_error">No s\'ha pogut canviar l\'idioma. Prova-ho als ajustos del telèfon.</string>
+    <string name="v15_shell_step_file">Certificat</string>
+    <string name="v15_shell_step_unlock">Accés</string>
+    <string name="v15_shell_step_ready">A punt</string>
+    <string name="v15_shell_step">Pas %1$d: %2$s</string>
+    <string name="v15_shell_next">Tria la durada de l\'accés</string>
+    <string name="v15_shell_back">Edita la contrasenya introduïda</string>
+    <string name="v15_shell_long_access">Durant 24 hores, qui faci servir aquest telèfon podria usar el teu certificat. Bloqueja\'l quan acabis.</string>
+    <string name="v15_shell_lock">Bloqueja</string>
+    <string name="v15_shell_remaining">Queda %1$s</string>
+    <string name="v15_shell_favorites">Portals preferits</string>
+    <string name="v15_shell_other_certificates">Els meus certificats</string>
+    <string name="v15_shell_close">Tanca</string>
+    <string name="v15_shell_lang_es">ES · Español</string>
+    <string name="v15_shell_lang_en">EN · English</string>
+    <string name="v15_shell_lang_ca">CA · Català</string>
+    <string name="v15_shell_lang_gl">GL · Galego</string>
+    <string name="v15_shell_lang_eu">EU · Euskara</string>
+</resources>

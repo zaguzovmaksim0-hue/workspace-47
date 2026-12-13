@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="v15_shell_home">Home</string>
+    <string name="v15_shell_portals">Portals</string>
+    <string name="v15_shell_documents">Documents</string>
+    <string name="v15_shell_assistant">Assistant</string>
+    <string name="v15_shell_language">Language</string>
+    <string name="v15_shell_settings">Settings</string>
+    <string name="v15_shell_light">Light theme</string>
+    <string name="v15_shell_dark">Dark theme</string>
+    <string name="v15_shell_system">Use phone theme</string>
+    <string name="v15_shell_motion">Reduce motion</string>
+    <string name="v15_shell_maintenance">Diagnostics and maintenance</string>
+    <string name="v15_shell_privacy">Privacy</string>
+    <string name="v15_shell_language_blocked">Finish the current task before changing language.</string>
+    <string name="v15_shell_system_locale">On this phone, change the language in system settings.</string>
+    <string name="v15_shell_open_locale">Open language settings</string>
+    <string name="v15_shell_save_error">Could not save the change. Try again.</string>
+    <string name="v15_shell_locale_error">Could not change language. Try the phone settings.</string>
+    <string name="v15_shell_step_file">Certificate</string>
+    <string name="v15_shell_step_unlock">Unlock</string>
+    <string name="v15_shell_step_ready">Ready</string>
+    <string name="v15_shell_step">Step %1$d: %2$s</string>
+    <string name="v15_shell_next">Choose how long to stay unlocked</string>
+    <string name="v15_shell_back">Edit entered password</string>
+    <string name="v15_shell_long_access">Anyone using this phone could use your certificate for 24 hours. Lock it when done.</string>
+    <string name="v15_shell_lock">Lock</string>
+    <string name="v15_shell_remaining">%1$s left</string>
+    <string name="v15_shell_favorites">Favorite portals</string>
+    <string name="v15_shell_other_certificates">My certificates</string>
+    <string name="v15_shell_close">Close</string>
+    <string name="v15_shell_lang_es">ES · Español</string>
+    <string name="v15_shell_lang_en">EN · English</string>
+    <string name="v15_shell_lang_ca">CA · Català</string>
+    <string name="v15_shell_lang_gl">GL · Galego</string>
+    <string name="v15_shell_lang_eu">EU · Euskara</string>
+</resources>

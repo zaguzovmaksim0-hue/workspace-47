@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="v15_shell_home">Inicio</string>
+    <string name="v15_shell_portals">Portais</string>
+    <string name="v15_shell_documents">Documentos</string>
+    <string name="v15_shell_assistant">Asistente</string>
+    <string name="v15_shell_language">Idioma</string>
+    <string name="v15_shell_settings">Axustes</string>
+    <string name="v15_shell_light">Tema claro</string>
+    <string name="v15_shell_dark">Tema escuro</string>
+    <string name="v15_shell_system">Usar o tema do teléfono</string>
+    <string name="v15_shell_motion">Reducir o movemento</string>
+    <string name="v15_shell_maintenance">Diagnóstico e mantemento</string>
+    <string name="v15_shell_privacy">Privacidade</string>
+    <string name="v15_shell_language_blocked">Remata a operación antes de cambiar de idioma.</string>
+    <string name="v15_shell_system_locale">Neste teléfono, cambia o idioma nos axustes do sistema.</string>
+    <string name="v15_shell_open_locale">Abrir axustes de idioma</string>
+    <string name="v15_shell_save_error">Non se puido gardar o cambio. Téntao de novo.</string>
+    <string name="v15_shell_locale_error">Non se puido cambiar o idioma. Proba nos axustes do teléfono.</string>
+    <string name="v15_shell_step_file">Certificado</string>
+    <string name="v15_shell_step_unlock">Acceso</string>
+    <string name="v15_shell_step_ready">Listo</string>
+    <string name="v15_shell_step">Paso %1$d: %2$s</string>
+    <string name="v15_shell_next">Escoller a duración do acceso</string>
+    <string name="v15_shell_back">Cambiar o contrasinal introducido</string>
+    <string name="v15_shell_long_access">Durante 24 horas, quen use este teléfono podería usar o teu certificado. Bloquéao ao rematar.</string>
+    <string name="v15_shell_lock">Bloquear</string>
+    <string name="v15_shell_remaining">Queda %1$s</string>
+    <string name="v15_shell_favorites">Portais favoritos</string>
+    <string name="v15_shell_other_certificates">Os meus certificados</string>
+    <string name="v15_shell_close">Pechar</string>
+    <string name="v15_shell_lang_es">ES · Español</string>
+    <string name="v15_shell_lang_en">EN · English</string>
+    <string name="v15_shell_lang_ca">CA · Català</string>
+    <string name="v15_shell_lang_gl">GL · Galego</string>
+    <string name="v15_shell_lang_eu">EU · Euskara</string>
+</resources>

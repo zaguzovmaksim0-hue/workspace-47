@@ -82,11 +82,10 @@ internal fun OfflineVerificationContent(
             OfflineVerificationResult(
                 presentation, onPickOriginal, controller::clearOriginal, state.picking == null && !state.busy,
             )
-            if (presentation.isPdf && controller.state.collectAsState().value === state) {
-                DocumentIntelligenceSheet(remember(controller, state) { controller.currentPdfSource })
-            }
+            SupplementalChecks(state, controller, presentation.isPdf)
         }
         OfflineVerificationInputs(state, onPickCms, onPickOriginal, controller::clearOriginal)
+        AdditionalEvidenceInputs(state)
         if (presentation == null) {
             Text(
                 text = stringResource(R.string.offline_verification_intro),
@@ -424,5 +423,17 @@ private object OfflineSignerSection {
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun SupplementalChecks(
+    state: OfflineVerificationState,
+    controller: OfflineVerificationController,
+    isPdf: Boolean,
+) {
+    state.evidence?.let { Text(stringResource(it.label, it.count)) }
+    if (isPdf && controller.state.collectAsState().value === state) {
+        DocumentIntelligenceSheet(remember(controller, state) { controller.currentPdfSource })
     }
 }

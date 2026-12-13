@@ -16,6 +16,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
 import dev.junta.firmamobile.certificate.CertificateSummary
 import dev.junta.firmamobile.certificate.StoredCertificateReference
 import dev.junta.firmamobile.testing.createComposeRule
@@ -127,6 +128,9 @@ class CertificateExpirationNoticeTest {
             .performScrollTo()
             .assertIsDisplayed()
             .assertTextContains("Tu certificado caduca en los próximos 7 días")
+        rule.onNodeWithContentDescription("Contraseña del certificado").performScrollTo().performTextInput("synthetic")
+        rule.onNodeWithTag("certificate-password-next").performScrollTo().performClick()
+        rule.onNodeWithTag("certificate-expiration-notice").performScrollTo().assertIsDisplayed()
         rule.onNodeWithText("Desbloquear certificado").performScrollTo().assertIsDisplayed()
     }
 

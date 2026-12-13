@@ -133,6 +133,8 @@ import dev.junta.firmamobile.security.SanitizedLogger
 import dev.junta.firmamobile.signing.SigningCancelReason
 import dev.junta.firmamobile.signing.SigningReplySink
 import dev.junta.firmamobile.signing.SigningUiState
+import dev.junta.firmamobile.ui.browseraddons.PortalUnlockReminder
+import dev.junta.firmamobile.ui.browseraddons.directoryLabel
 import java.util.UUID
 import java.net.URI
 import java.security.MessageDigest
@@ -208,6 +210,9 @@ internal fun BrowserLayout(
 
     Scaffold(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
+        snackbarHost = {
+            if (certificateAvailable && !imeVisible) PortalUnlockReminder(currentUrl)
+        },
         topBar = {
             viewportToolbar(compact, browserInsets, showCertificateInfo) { toolbarModifier ->
                 IndustrialBrowserTopBar(
@@ -286,7 +291,7 @@ internal fun BrowserLayout(
         BrowserSiteInformationDialog(
             profileName = profileName,
             host = BrowserAddressPresentation.exactHostOf(currentUrl).orEmpty(),
-            trustLabel = summary,
+            trustLabel = summary + "\n" + stringResource(directoryLabel(currentUrl)),
             onDismiss = { siteInfoWithCertificate = null },
         )
     }
