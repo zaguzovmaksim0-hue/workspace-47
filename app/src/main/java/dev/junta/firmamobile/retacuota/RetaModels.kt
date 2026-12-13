@@ -57,7 +57,8 @@ internal sealed interface RetaIncome {
     /** Aggregate already computed under LGSS 308.1.c.1ª, including applicable work and capital
      * income and add-backs, before generic costs. Not turnover, dividends alone or company profit.
      * [continuedBase2025] only for an explicitly confirmed art. 18.4 carry-over below the current
-     * group 7 floor, unchanged since 2025. It affects the provisional bill, never the reviewed floor.
+     * group 7 floor, unchanged since 2025 and at least 90 calendar days in this category in 2026.
+     * It affects the provisional bill, never the reviewed floor (Importass, autónomo societario).
      */
     data class Company(
         val category: RetaCompany,
@@ -119,7 +120,10 @@ internal sealed interface RetaResult {
         val income: RetaIncomeSummary,
         val band: RetaBand2026,
         val applicableBases: RetaBaseRange,
+        /** Calendar-day average under RD 2064/1995 art. 46.2.3ª, for information. */
         val averageProvisionalBase: BigDecimal,
+        /** Nominal base weighted by billed days, the basis for the projected quota comparison. */
+        val averageBilledBase: BigDecimal,
         rows: List<RetaMonth>,
     ) : RetaResult {
         val months: List<RetaMonth> = Collections.unmodifiableList(rows.toList())

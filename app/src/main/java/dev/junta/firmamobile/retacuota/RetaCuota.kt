@@ -7,9 +7,10 @@ import java.time.YearMonth
 /**
  * Offline preview only. RD 2064/1995 arts. 44, 46.2 and 47.1, art. 46 effective 1 August 2024:
  * https://www.boe.es/buscar/act.php?id=BOE-A-1996-1579#a46
- * Income and provisional base averages use calendar days; a complete month's bill is always
- * one quota. For short months use effective days / 30. Round the combined quota once per
- * month to the nearest cent (ties up), an estimate, not TGSS line-by-line settlement rounding.
+ * Retain the calendar-day averages under art. 46.2.2ª–3ª. Separately, estimate the cash
+ * difference on the billing basis of art. 47.1: each full month counts once, partial
+ * months count effective days / 30. Round each combined monthly quota once (ties up).
+ * This normalized projection is not a reproduction of the TGSS settlement.
  */
 internal object RetaCuota {
     fun estimate(request: RetaRequest): RetaResult {
@@ -44,18 +45,22 @@ internal object RetaCuota {
         val band = RetaBand2026.forAverage(incomeNumerator, days)
         val range = Reta2026.applicableBases(band, companyFloor)
         val periods = bases.mapIndexed { index, base -> month(request, index, base) }
+        val calendarDays = days.toBigDecimal()
+        val chargeDays = periods.sumOf { it.chargeDays }
         val baseNumerator = periods.sumOf { it.base * it.chargeDays }
+        // Compare without rounding, weighting both the observed and the replacement bills identically.
         val replacement = when {
-            baseNumerator < range.minimum * days.toBigDecimal() -> range.minimum
-            baseNumerator > range.maximum * days.toBigDecimal() -> range.maximum
+            baseNumerator < range.minimum * chargeDays -> range.minimum
+            baseNumerator > range.maximum * chargeDays -> range.maximum
             else -> null
         }
         return RetaResult.Estimate(
-            RetaIncomeSummary(computable, deduction, net.cents(), incomeNumerator.average(days)),
+            RetaIncomeSummary(computable, deduction, net.cents(), incomeNumerator.average(calendarDays)),
             band,
             range,
-            baseNumerator.average(days),
-            periods.map { it.review(replacement ?: it.base) },
+            averageProvisionalBase = baseNumerator.average(calendarDays),
+            averageBilledBase = baseNumerator.average(chargeDays),
+            rows = periods.map { it.review(replacement ?: it.base) },
         )
     }
 
@@ -108,7 +113,7 @@ private fun RetaRelief.problem(): RetaProblem = when (benefit) {
 private fun RetaRequest.validBases(bases: List<BigDecimal>, companyFloor: Boolean): Boolean {
     val continued = (income as? RetaIncome.Company)?.continuedBase2025
     if (continued != null) {
-        val validCarry = continued.isMoney() && continued >= Reta2026.priorCompanyFloor &&
+        val validCarry = companyFloor && continued.isMoney() && continued >= Reta2026.priorCompanyFloor &&
             continued < Reta2026.groupSevenFloor
         return validCarry && firstDay.dayOfYear == 1 && bases.all { it.isMoney() && it.compareTo(continued) == 0 }
     }
@@ -133,7 +138,7 @@ private fun RetaIncome.computableAmount(): BigDecimal? = when (this) {
 // Bound input representation before any rescale or arithmetic, including untrusted large exponents.
 private fun BigDecimal.isMoney() = scale() in 0..CENTS && precision() <= MAX_DIGITS
 private fun BigDecimal.cents() = setScale(CENTS, RoundingMode.HALF_UP)
-private fun BigDecimal.average(days: Int) = divide(days.toBigDecimal(), AVERAGE_PLACES, RoundingMode.HALF_UP)
+private fun BigDecimal.average(days: BigDecimal) = divide(days, AVERAGE_PLACES, RoundingMode.HALF_UP)
 
 private const val MAX_DIGITS = 18
 private const val CENTS = 2
