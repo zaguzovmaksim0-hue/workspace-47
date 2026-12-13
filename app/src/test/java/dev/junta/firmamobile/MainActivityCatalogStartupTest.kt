@@ -123,7 +123,8 @@ class MainActivityCatalogStartupTest {
                 assertFalse(release.isCompleted)
                 release.complete(Unit)
                 rule.onNodeWithTag("public-web-address").performImeAction()
-                rule.onNodeWithContentDescription(app.getString(R.string.catalog_back_to_certificate)).assertDoesNotExist()
+                rule.onNodeWithContentDescription(app.getString(R.string.catalog_back_to_certificate))
+                    .assertDoesNotExist()
                 rule.onNodeWithTag("shell-tab-Home").performClick()
                 awaitTag("jfm-certificate-card")
                 scenario.onActivity { assertNotNull(signingField.get(it)) }

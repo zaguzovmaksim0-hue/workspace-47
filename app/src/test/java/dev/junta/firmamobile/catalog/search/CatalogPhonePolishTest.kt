@@ -82,7 +82,11 @@ class CatalogPhonePolishTest {
         val measure = title.fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action!!
         rule.runOnIdle { assertTrue(measure(layouts)) }
         assertEquals(1, layouts.single().lineCount)
-        assertFalse(layouts.single().hasVisualOverflow)
+        val titleLayout = layouts.single()
+        assertFalse(
+            "Title ${titleLayout.size}, end ${titleLayout.getLineRight(0)}, bottom ${titleLayout.getLineBottom(0)}",
+            titleLayout.hasVisualOverflow,
+        )
         assertTrue("leave room for the list", bounds("catalog-scope-row").bottom < 430.dp)
         checkGroups("public-web-address")
         val field = rule.onNodeWithTag("public-web-address")

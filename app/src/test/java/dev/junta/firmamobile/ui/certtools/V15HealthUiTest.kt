@@ -13,7 +13,6 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertHeightIsAtLeast
-import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
@@ -71,7 +70,7 @@ class V15HealthUiTest {
         val state = CertificateUiState.Locked(ref, summary, error = null)
         rule.setContent { JuntaFirmaTheme { CertificateHealthEntry(state) } }
         rule.onNodeWithText("Caduca el 26 ago 2099").assertIsDisplayed()
-        val bar = rule.onNodeWithTag("v15-health-bar", useUnmergedTree = true).assertHeightIsEqualTo(8.dp)
+        val bar = rule.onNodeWithTag("v15-health-bar", useUnmergedTree = true).assertIsDisplayed()
         val bounds = bar.fetchSemanticsNode().boundsInWindow
         rule.runOnIdle {
             val window = WindowInspector.getGlobalWindowViews().last { it.width > 0 && it.height > 0 }
@@ -79,7 +78,14 @@ class V15HealthUiTest {
             try {
                 window.draw(Canvas(image))
                 val row = bounds.center.y.toInt()
-                assertEquals(0xFF2A7359.toInt(), image.getPixel(bounds.left.toInt() + 8, row))
+                val column = bounds.left.toInt() + 8
+                val current = 0xFF2A7359.toInt()
+                assertEquals(current, image.getPixel(column, row))
+                // Material adds 10dp above and below for accessibility. Count painted mdpi pixels, not semantics.
+                val coverage = (bounds.top.toInt() until bounds.bottom.toInt()).count {
+                    image.getPixel(column, it) == current
+                }
+                assertEquals(8, coverage)
                 // The Material default end dot would paint over this unfilled portion of the track.
                 assertEquals(FirmaLightColors.border.toArgb(), image.getPixel(bounds.right.toInt() - 4, row))
             } finally {

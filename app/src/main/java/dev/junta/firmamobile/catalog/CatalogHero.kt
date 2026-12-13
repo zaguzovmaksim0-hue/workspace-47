@@ -57,7 +57,8 @@ internal fun CatalogHero(
             Column(Modifier.weight(if (docked) DOCKED_TITLE_WEIGHT else 1f)) {
                 Text(
                     text = stringResource(R.string.catalog_title),
-                    modifier = Modifier.testTag("catalog-title").semantics { heading() },
+                    // Reserve the entire column: rounding an intrinsic text width may clip the last glyph.
+                    modifier = Modifier.fillMaxWidth().testTag("catalog-title").semantics { heading() },
                     color = MaterialTheme.colorScheme.onSurface,
                     style = MaterialTheme.typography.titleLarge,
                 )
