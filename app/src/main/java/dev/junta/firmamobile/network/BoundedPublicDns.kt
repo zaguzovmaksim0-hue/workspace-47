@@ -113,19 +113,20 @@ internal class BoundedHttpLane(
                     }
                     return
                 }
-                val cancelDeadline = deadlineScheduler(
-                    deadlineMillis,
-                    Runnable {
-                        // Claim delivery before cancel() so synchronous cancel onFailure cannot mask timeout.
-                        val wonDelivery = callbackDelivered.compareAndSet(false, true)
-                        // Always cancel the underlying call even if response body consumption is in progress.
-                        call.cancel()
-                        if (wonDelivery) {
-                            callback.onFailure(call, SocketTimeoutException("HTTP request timed out"))
-                        }
-                    },
-                )
+                var cancelDeadline: () -> Unit = {}
                 try {
+                    cancelDeadline = deadlineScheduler(
+                        deadlineMillis,
+                        Runnable {
+                            // Claim delivery before cancel() so synchronous cancel onFailure cannot mask timeout.
+                            val wonDelivery = callbackDelivered.compareAndSet(false, true)
+                            // Always cancel the underlying call even if response body consumption is in progress.
+                            call.cancel()
+                            if (wonDelivery) {
+                                callback.onFailure(call, SocketTimeoutException("HTTP request timed out"))
+                            }
+                        },
+                    )
                     call.enqueue(object : Callback {
                         override fun onFailure(call: Call, e: IOException) {
                             try {

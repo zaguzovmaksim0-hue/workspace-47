@@ -75,6 +75,7 @@ jobs:
           printf '%s' "$JFM_DAILY_KEYSTORE_BASE64" | base64 --decode > "$JFM_DAILY_STORE_FILE"
           unset JFM_DAILY_KEYSTORE_BASE64
           bash scripts/ci/sign-daily-apk.sh app/build/outputs/apk/optimized/app-optimized.apk dist/daily/firmamobile-daily.apk
+          bash scripts/ci/verify-android-artifacts.sh --signed-release dist/daily/firmamobile-daily.apk
           printf '%s\n' "$GITHUB_SHA" > dist/daily/COMMIT.txt
       - name: Remove temporary keystore
         if: always()

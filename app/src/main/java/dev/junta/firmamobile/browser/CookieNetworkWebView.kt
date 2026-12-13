@@ -44,6 +44,36 @@ abstract class CookieNetworkWebView(context: Context) : WebView(context) {
         if (admitNetwork()) super.goBack()
     }
 
+    override fun goForward() {
+        if (admitNetwork()) super.goForward()
+    }
+
+    override fun goBackOrForward(steps: Int) {
+        if (admitNetwork()) super.goBackOrForward(steps)
+    }
+
+    override fun loadData(data: String, mimeType: String?, encoding: String?) {
+        if (admitNetwork()) super.loadData(data, mimeType, encoding)
+    }
+
+    override fun loadDataWithBaseURL(
+        baseUrl: String?,
+        data: String,
+        mimeType: String?,
+        encoding: String?,
+        historyUrl: String?,
+    ) {
+        if (!admitNetwork()) return
+        if (baseUrl != null &&
+            (baseUrl.startsWith("http://", ignoreCase = true) ||
+                baseUrl.startsWith("https://", ignoreCase = true)) &&
+            !thirdPartyCookies.admitTopLevelNavigation(baseUrl, restartable = false)
+        ) {
+            return
+        }
+        super.loadDataWithBaseURL(baseUrl, data, mimeType, encoding, historyUrl)
+    }
+
     internal fun admitNetwork(): Boolean {
         val allowed = !retiredForCleanup && SessionThirdPartyCookies.admitsNetwork()
         if (allowed) hasStartedNetwork = true

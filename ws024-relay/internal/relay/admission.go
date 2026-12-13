@@ -40,7 +40,7 @@ type admissionController struct {
 
 	active       int
 	byCredential map[string]int
-	byPeer       map[netip.Addr]int
+	byPeer       map[netip.Prefix]int
 
 	maxPerCredential int
 	maxPerPeer       int
@@ -59,7 +59,7 @@ type admissionReleaseState struct {
 type admissionReleaseTicket struct {
 	controller   *admissionController
 	credentialID string
-	peer         netip.Addr
+	peer         netip.Prefix
 	once         sync.Once
 }
 
@@ -73,7 +73,7 @@ func NewAdmissionController(limits AdmissionLimits) (AdmissionController, error)
 	}
 	return &admissionController{
 		byCredential:     make(map[string]int),
-		byPeer:           make(map[netip.Addr]int),
+		byPeer:           make(map[netip.Prefix]int),
 		maxPerCredential: limits.MaxPerCredential,
 		maxPerPeer:       limits.MaxPerPeer,
 		maxGlobal:        limits.MaxGlobal,
@@ -81,7 +81,8 @@ func NewAdmissionController(limits AdmissionLimits) (AdmissionController, error)
 }
 
 func (a *admissionController) Admit(ctx context.Context, credentialID string, peer netip.Addr) (func(), error) {
-	if ctx == nil || ctx.Err() != nil || !validCredentialID(credentialID) || !validAdmissionPeer(peer) {
+	peerKey, ok := PeerRateLimitKey(peer)
+	if ctx == nil || ctx.Err() != nil || !validCredentialID(credentialID) || !ok {
 		return nil, ErrAdmissionRejected
 	}
 
@@ -89,18 +90,18 @@ func (a *admissionController) Admit(ctx context.Context, credentialID string, pe
 	defer a.mu.Unlock()
 	if ctx.Err() != nil || a.active >= a.maxGlobal ||
 		a.byCredential[credentialID] >= a.maxPerCredential ||
-		a.byPeer[peer] >= a.maxPerPeer {
+		a.byPeer[peerKey] >= a.maxPerPeer {
 		return nil, ErrAdmissionRejected
 	}
 
 	a.active++
 	a.byCredential[credentialID]++
-	a.byPeer[peer]++
+	a.byPeer[peerKey]++
 
 	ticket := &admissionReleaseTicket{
 		controller:   a,
 		credentialID: credentialID,
-		peer:         peer,
+		peer:         peerKey,
 	}
 	return ticket.release, nil
 }
@@ -112,17 +113,29 @@ func (t *admissionReleaseTicket) release() {
 		decrementPeerCount(t.controller.byPeer, t.peer)
 		t.controller.active--
 		t.credentialID = ""
-		t.peer = netip.Addr{}
+		t.peer = netip.Prefix{}
 		observer := t.controller.releaseStateObserver
 		t.controller.mu.Unlock()
 
 		if observer != nil {
 			observer(admissionReleaseState{
 				credentialIDCleared: t.credentialID == "",
-				peerCleared:         t.peer == (netip.Addr{}),
+				peerCleared:         t.peer == (netip.Prefix{}),
 			})
 		}
 	})
+}
+
+// PeerRateLimitKey normalizes a validated peer address into its rate-limit bucket:
+// /32 for IPv4 and /64 for IPv6 so a single IPv6 /64 allocation cannot bypass per-peer caps.
+func PeerRateLimitKey(peer netip.Addr) (netip.Prefix, bool) {
+	if !validAdmissionPeer(peer) {
+		return netip.Prefix{}, false
+	}
+	if peer.Is4() {
+		return netip.PrefixFrom(peer, 32), true
+	}
+	return netip.PrefixFrom(peer, 64).Masked(), true
 }
 
 func validAdmissionPeer(peer netip.Addr) bool {
@@ -137,7 +150,7 @@ func decrementCredentialCount(counts map[string]int, id string) {
 	counts[id]--
 }
 
-func decrementPeerCount(counts map[netip.Addr]int, peer netip.Addr) {
+func decrementPeerCount(counts map[netip.Prefix]int, peer netip.Prefix) {
 	if counts[peer] == 1 {
 		delete(counts, peer)
 		return

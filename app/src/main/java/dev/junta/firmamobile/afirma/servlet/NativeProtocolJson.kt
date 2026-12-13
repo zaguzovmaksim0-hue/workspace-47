@@ -1,6 +1,7 @@
 package dev.junta.firmamobile.afirma.servlet
 
 import java.nio.ByteBuffer
+import java.nio.CharBuffer
 import java.nio.charset.CodingErrorAction
 
 /** Duplicate-rejecting bounded JSON, avoiding platform-version differences in
@@ -48,7 +49,14 @@ internal object NativeProtocolJson {
                 else -> error("Unsupported JSON value")
             }
         }
-        return write(value, 0).toByteArray().also { require(it.size <= maxBytes) }
+        val encoded = Charsets.UTF_8.newEncoder()
+            .onMalformedInput(CodingErrorAction.REPORT)
+            .onUnmappableCharacter(CodingErrorAction.REPORT)
+            .encode(CharBuffer.wrap(write(value, 0)))
+        val out = ByteArray(encoded.remaining())
+        encoded.get(out)
+        require(out.size <= maxBytes)
+        return out
     }
     private fun quote(v: String, maxStringChars: Int): String = buildString {
         require(v.length <= maxStringChars)
@@ -115,12 +123,39 @@ internal object NativeProtocolJson {
                         '"', '\\', '/' -> result.append(escape)
                         'b' -> result.append('\b'); 'f' -> result.append('\u000c')
                         'n' -> result.append('\n'); 'r' -> result.append('\r'); 't' -> result.append('\t')
-                        'u' -> { require(at + 4 <= text.length); result.append(text.substring(at, at + 4).toInt(16).toChar()); at += 4 }
+                        'u' -> {
+                            val codeUnit = parseHex4()
+                            if (codeUnit in 0xD800..0xDBFF) {
+                                require(at + 6 <= text.length && text[at] == '\\' && text[at + 1] == 'u')
+                                at += 2
+                                val low = parseHex4()
+                                require(low in 0xDC00..0xDFFF && result.length + 1 < maxStringChars)
+                                result.append(codeUnit.toChar()).append(low.toChar())
+                            } else {
+                                require(codeUnit !in 0xDC00..0xDFFF)
+                                result.append(codeUnit.toChar())
+                            }
+                        }
                         else -> error("Invalid escape")
                     }
                 }
             }
             error("Unclosed string")
+        }
+        private fun parseHex4(): Int {
+            require(at + 4 <= text.length)
+            var value = 0
+            for (i in 0 until 4) {
+                val digit = when (val ch = text[at + i]) {
+                    in '0'..'9' -> ch - '0'
+                    in 'a'..'f' -> ch - 'a' + 10
+                    in 'A'..'F' -> ch - 'A' + 10
+                    else -> error("Invalid unicode escape")
+                }
+                value = (value shl 4) or digit
+            }
+            at += 4
+            return value
         }
         private fun take(c: Char): Boolean = if (at < text.length && text[at] == c) { at++; true } else false
         private fun literal(word: String) { require(text.startsWith(word, at)); at += word.length }

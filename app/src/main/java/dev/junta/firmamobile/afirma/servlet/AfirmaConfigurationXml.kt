@@ -53,6 +53,7 @@ internal object AfirmaConfigurationXml {
         private var rootSeen = false
         private var rootClosed = false
         private var operation: AfirmaServletOperation? = null
+        private var genericOpRoot = false
         private val values = linkedMapOf<String, String>()
         private var total = 0L
 
@@ -61,12 +62,13 @@ internal object AfirmaConfigurationXml {
             when (depth) {
                 0 -> {
                     if (rootSeen || attributes.length != 0) fail()
-                    operation = when (qName.lowercase(java.util.Locale.ROOT)) {
-                        "op", "sign" -> AfirmaServletOperation.SIGN
-                        "cosign" -> AfirmaServletOperation.COSIGN
-                        "countersign" -> AfirmaServletOperation.COUNTERSIGN
-                        "batch" -> AfirmaServletOperation.BATCH
-                        "selectcert" -> AfirmaServletOperation.SELECT_CERTIFICATE
+                    when (qName.lowercase(java.util.Locale.ROOT)) {
+                        "op" -> genericOpRoot = true
+                        "sign" -> operation = AfirmaServletOperation.SIGN
+                        "cosign" -> operation = AfirmaServletOperation.COSIGN
+                        "countersign" -> operation = AfirmaServletOperation.COUNTERSIGN
+                        "batch" -> operation = AfirmaServletOperation.BATCH
+                        "selectcert" -> operation = AfirmaServletOperation.SELECT_CERTIFICATE
                         else -> fail()
                     }
                     rootSeen = true
@@ -104,7 +106,19 @@ internal object AfirmaConfigurationXml {
         override fun fatalError(e: SAXParseException): Unit = fail()
         fun finish(): AfirmaXmlParameters {
             if (!rootSeen || !rootClosed || depth != 0) fail()
-            return AfirmaXmlParameters(checkNotNull(operation), values.toMap())
+            val resolvedOperation = if (genericOpRoot) {
+                when (values["op"]?.lowercase(java.util.Locale.ROOT)) {
+                    null, "sign" -> AfirmaServletOperation.SIGN
+                    "cosign" -> AfirmaServletOperation.COSIGN
+                    "countersign" -> AfirmaServletOperation.COUNTERSIGN
+                    "batch" -> AfirmaServletOperation.BATCH
+                    "selectcert" -> AfirmaServletOperation.SELECT_CERTIFICATE
+                    else -> fail()
+                }
+            } else {
+                checkNotNull(operation)
+            }
+            return AfirmaXmlParameters(resolvedOperation, values.toMap())
         }
         private fun fail(): Nothing = throw SAXException("Invalid AutoFirma configuration structure")
     }

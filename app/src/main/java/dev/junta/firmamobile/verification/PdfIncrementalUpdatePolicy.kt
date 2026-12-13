@@ -23,6 +23,7 @@ private const val MAX_COS_NODES = 20_000
 private const val MAX_MEMORY_BYTES = 16_777_216L
 private const val RECT_COORDINATE_COUNT = 4
 private const val STREAM_HASH_BUFFER_BYTES = 8_192
+private val ALLOWED_DSS_KEYS = setOf("Certs", "OCSPs", "CRLs", "VRI")
 
 @Suppress("LongParameterList")
 internal class PdfDocSnapshot(
@@ -48,7 +49,7 @@ internal object PdfIncrementalUpdatePolicy {
         val catalog = doc.documentCatalog.cosObject
         val catalogObjNum = doc.document.objects.firstOrNull { it.`object` === catalog }?.objectNumber
         val acroForm = catalog.getDictionaryObject(COSName.ACRO_FORM) as? COSDictionary
-        val dssObjNums = collectReachableObjNums(catalog.getItem(COSName.getPDFName("DSS")))
+        val dssObjNums = collectDssObjNums(catalog.getItem(COSName.getPDFName("DSS")))
         val pageObjNums = doc.pages.mapNotNull { page ->
             doc.document.objects.firstOrNull { it.`object` === page.cosObject }?.objectNumber
         }.toSet()
@@ -128,6 +129,8 @@ internal object PdfIncrementalUpdatePolicy {
         if (!MessageDigest.isEqual(base.infoHash, target.infoHash)) return false
         if (!MessageDigest.isEqual(base.catalogNonDssAcroHash, target.catalogNonDssAcroHash)) return false
         if (!acroFormMatches(base, target)) return false
+        val baseNonDss = base.objectHashes.keys - base.dssObjNums
+        if (target.dssObjNums.any { it in baseNonDss }) return false
         val newObjects = target.objectHashes.keys - base.objectHashes.keys
         val allowedNew = target.dssObjNums + target.docTimestampObjNums + target.docTimestampWidgetObjNums
         if (!allowedNew.containsAll(newObjects)) return false
@@ -151,8 +154,12 @@ internal object PdfIncrementalUpdatePolicy {
     private fun existingObjectsMatch(base: PdfDocSnapshot, target: PdfDocSnapshot): Boolean =
         base.objectHashes.all { (objNum, baseHash) ->
             when {
-                objNum == target.catalogObjNum || objNum in target.dssObjNums -> true
-                objNum !in target.objectHashes -> objNum in base.dssObjNums
+                objNum == target.catalogObjNum -> true
+                objNum in base.dssObjNums && objNum !in base.pageObjNums ->
+                    objNum !in target.objectHashes ||
+                        objNum in target.dssObjNums ||
+                        MessageDigest.isEqual(baseHash, target.objectHashes.getValue(objNum))
+                objNum !in target.objectHashes -> false
                 else -> MessageDigest.isEqual(baseHash, target.objectHashes.getValue(objNum))
             }
         }
@@ -209,6 +216,24 @@ internal object PdfIncrementalUpdatePolicy {
     private fun extractFieldRefs(acroForm: COSDictionary?): List<Long?> {
         val fields = acroForm?.getDictionaryObject(COSName.FIELDS) as? COSArray ?: return emptyList()
         return (0 until fields.size()).map { idx -> (fields.get(idx) as? COSObject)?.objectNumber }
+    }
+
+    private fun collectDssObjNums(root: COSBase?): Set<Long> {
+        if (root == null) return emptySet()
+        val objNums = mutableSetOf<Long>()
+        val dict = when (root) {
+            is COSObject -> {
+                objNums.add(root.objectNumber)
+                root.`object` as? COSDictionary
+            }
+            is COSDictionary -> root
+            else -> null
+        } ?: return objNums
+        for (keyName in ALLOWED_DSS_KEYS) {
+            val child = dict.getItem(COSName.getPDFName(keyName)) ?: continue
+            objNums.addAll(collectReachableObjNums(child))
+        }
+        return objNums
     }
 
     private fun collectReachableObjNums(root: COSBase?): Set<Long> {

@@ -78,7 +78,7 @@
     }
     postQaPortalDiagnostic("RESULT_RECEIVED", result.requestId);
     const pending = clearPending(result.requestId);
-    if (!pending) {
+    if (!pending || pending.selection === true) {
       postQaPortalDiagnostic("RESULT_IGNORED", result.requestId);
       return;
     }

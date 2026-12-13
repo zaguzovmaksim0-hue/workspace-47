@@ -13,7 +13,7 @@ internal fun relayServletOrigin(endpoint: URI): String? = runCatching {
     require(endpoint.scheme.equals("https", ignoreCase = true))
     require(endpoint.host != null)
     require(!endpoint.isOpaque && endpoint.rawUserInfo == null &&
-        endpoint.rawQuery == null && endpoint.rawFragment == null)
+        endpoint.rawFragment == null)
     require(endpoint.port == -1 || endpoint.port in MIN_PORT..MAX_PORT)
     normalizedHttpsOrigin(endpoint)
 }.getOrNull()

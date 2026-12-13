@@ -15,10 +15,15 @@
       EXPIRED: true
     }));
     let inFlightEuskadiRequestId = null;
+    let euskadiLatchTimerId = null;
 
     function releaseEuskadiClientAuthPostLatch(expectedRequestId) {
       if (expectedRequestId !== undefined && inFlightEuskadiRequestId !== expectedRequestId) {
         return false;
+      }
+      if (euskadiLatchTimerId !== null) {
+        clearTimeout(euskadiLatchTimerId);
+        euskadiLatchTimerId = null;
       }
       inFlightEuskadiRequestId = null;
       return true;
@@ -88,6 +93,9 @@
       const requestId = secureRequestId();
       if (!requestId || !canonicalUuidPattern.test(requestId)) return true;
       inFlightEuskadiRequestId = requestId;
+      euskadiLatchTimerId = setTimeout(() => {
+        releaseEuskadiClientAuthPostLatch(requestId);
+      }, signTimeoutMillis);
       try {
         bridge.postMessage(JSON.stringify({
           type: "EUSKADI_CLIENT_AUTH_POST",

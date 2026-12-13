@@ -254,3 +254,36 @@ func TestAdmissionParallelAdmitAndRelease(t *testing.T) {
 		t.Fatalf("counters after parallel work = %+v, want %+v", got, want)
 	}
 }
+
+func TestAdmissionBucketsIPv6PeersBySlash64Prefix(t *testing.T) {
+	controller := newTestAdmission(t, AdmissionLimits{MaxPerCredential: 2, MaxPerPeer: 4, MaxGlobal: 64})
+	var releases []func()
+	defer func() {
+		for _, release := range releases {
+			release()
+		}
+	}()
+	for i := range 4 {
+		peer := netip.MustParseAddr("2001:db8:abcd:1234::" + strconv.Itoa(i+1))
+		release, err := controller.Admit(context.Background(), "credential-v6-"+strconv.Itoa(i), peer)
+		if err != nil {
+			t.Fatalf("Admit() for distinct /128 #%d in same /64 error = %v", i, err)
+		}
+		releases = append(releases, release)
+	}
+	assertAdmissionRejectedWithoutMutation(
+		t,
+		controller,
+		"credential-v6-overflow",
+		netip.MustParseAddr("2001:db8:abcd:1234::ffff"),
+	)
+	otherSubnetRelease, err := controller.Admit(
+		context.Background(),
+		"credential-v6-other",
+		netip.MustParseAddr("2001:db8:abcd:1235::1"),
+	)
+	if err != nil {
+		t.Fatalf("Admit() for peer in different /64 error = %v", err)
+	}
+	releases = append(releases, otherSubnetRelease)
+}

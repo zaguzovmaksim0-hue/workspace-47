@@ -16,7 +16,7 @@
       return true;
     }
     if (!functionalSigningEnabled || !bridge || typeof bridge.postMessage !== "function" ||
-        !canonicalUuidPattern.test(probeDocumentId) || pendingCallbacks.size) {
+        !canonicalUuidPattern.test(probeDocumentId) || pendingCallbacks.size || pendingBatchCallbacks.size) {
       rejectDirectCall(a[2], "PROTOCOL_FAILED"); return true;
     }
     const id = secureRequestId();
@@ -171,12 +171,14 @@
       return true;
     }
     postShimDiagnostic("SIGN_INTERCEPT_ACCEPTED");
-    if (pendingCallbacks.size !== 0) {
-      const pending = pendingCallbacks.values().next().value;
-      if (isIdenticalInFlightCall(pending, args)) {
-        // A repeated tap must not submit the portal's error form while the
-        // original, byte-identical operation is still completing.
-        return true;
+    if (pendingCallbacks.size !== 0 || pendingBatchCallbacks.size !== 0) {
+      if (pendingCallbacks.size !== 0) {
+        const pending = pendingCallbacks.values().next().value;
+        if (isIdenticalInFlightCall(pending, args)) {
+          // A repeated tap must not submit the portal's error form while the
+          // original, byte-identical operation is still completing.
+          return true;
+        }
       }
       rejectDirectCall(errorCallback, "PROTOCOL_FAILED");
       return true;
