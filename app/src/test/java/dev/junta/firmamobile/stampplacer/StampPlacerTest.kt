@@ -85,6 +85,16 @@ class StampPlacerTest {
         assertSame(StampSuggestion.NoRoom, suggestStamp(page, 1, blank, style))
     }
 
+    @Test fun emptyWidgetsDoNotHideThePageOrBypassTheAreaBudget() {
+        val page = PDPage(PDRectangle(120f, 44f))
+        val empty = annotation(COSName.WIDGET, PDRectangle(0f, 50f))
+        val annotations = COSArray().apply { add(empty) }
+        page.cosObject.setItem(COSName.ANNOTS, annotations)
+        assertTrue(suggestStamp(page, 1, blank, style) is StampSuggestion.Available)
+        repeat(16_384) { annotations.add(empty) }
+        assertSame(StampSuggestion.TooManyAreas, suggestStamp(page, 1, blank, style))
+    }
+
     @Test fun exactFitIsAllowedButNoRoomNeverShrinksTheStampOrChangesPages() {
         val exact = PDPage(PDRectangle(120f, 44f))
         assertTrue(suggestStamp(exact, 1, blank, style) is StampSuggestion.Available)
@@ -120,7 +130,7 @@ class StampPlacerTest {
             PDPage().apply { cosObject.setItem(COSName.ANNOTS, COSInteger.ZERO) },
             PDPage().apply { cosObject.setItem(COSName.ANNOTS, COSArray().apply { add(COSDictionary()) }) },
             PDPage().apply { cosObject.setItem(COSName.ANNOTS, COSArray().apply {
-                add(annotation(COSName.WIDGET, PDRectangle(0f, 50f)))
+                add(annotation(COSName.WIDGET, PDRectangle(0f, 14_401f)))
             }) },
         )
         for (page in pages) {

@@ -31,6 +31,9 @@ internal sealed interface StampSuggestion {
         val geometry: NativePadesGeometry,
     ) : StampSuggestion
 
+    /** Valid space in original PDF coordinates, but no request the current signer can apply. */
+    data class PreviewOnly(val geometry: NativePadesGeometry) : StampSuggestion
+
     data object NoRoom : StampSuggestion
     data object Unmeasured : StampSuggestion
     data object InvalidInput : StampSuggestion
@@ -66,18 +69,25 @@ private fun StampPage.locate(
     size: StampSize,
     origin: NativePadesVisiblePlacement,
 ): StampSuggestion {
-    val (left, bottom) = bestPosition(page.rotation, size) ?: return StampSuggestion.NoRoom
-    val request = NativePadesVisiblePlacement(origin.page, left, bottom, left + size.width, bottom + size.height)
-    val geometry = NativePadesGeometry.resolve(page, request.page - 1, request)
-    // Verify the final rectangle in the signer's frame, independently of the search transform.
-    require(geometry.rect == NativePadesRect.from(geometry.rect.pdf()))
-    require(geometry.rect.keepsMargin(crop, size.margin))
-    require(occupied.none { geometry.rect.tooClose(it, size.gap) })
-    return StampSuggestion.Available(request, geometry)
+    val axes = StampAxes(media, page.rotation, size)
+    val (left, bottom) = bestPosition(axes, size) ?: return StampSuggestion.NoRoom
+    val rect = axes.rectangle(left, bottom)
+    require(rect.valid() && rect == NativePadesRect.from(rect.pdf()))
+    require(rect.keepsMargin(crop, size.margin))
+    require(occupied.none { rect.tooClose(it, size.gap) })
+    return if (previewOnly) {
+        StampSuggestion.PreviewOnly(NativePadesGeometry(origin.page - 1, page.rotation, rect))
+    } else {
+        val request = NativePadesVisiblePlacement(origin.page, left, bottom, left + size.width, bottom + size.height)
+        val geometry = NativePadesGeometry.resolve(page, request.page - 1, request)
+        require(geometry.rect == rect)
+        StampSuggestion.Available(request, geometry)
+    }
 }
 
-private fun StampPage.bestPosition(rotation: Int, size: StampSize): Pair<Int, Int>? {
-    val (x, y) = stampAxes(media, rotation, size)
+private fun StampPage.bestPosition(axes: StampAxes, size: StampSize): Pair<Int, Int>? {
+    val x = axes.x
+    val y = axes.y
     val columns = x.inside(crop, size.margin)
     val rows = y.inside(crop, size.margin)
     if (columns.isEmpty() || rows.isEmpty()) return null

@@ -22,15 +22,18 @@ internal data class StampPage(
     val media: NativePadesRect,
     val crop: NativePadesRect,
     val occupied: List<NativePadesRect>,
+    val previewOnly: Boolean,
 )
 
 /** Don't let missing or malformed PDF geometry silently fall back to letter size or zero rotation. */
 internal fun measurePage(page: PDPage, content: PageOccupancy): StampPage? {
     val dictionary = page.cosObject
     validatePageTree(dictionary)
-    val media = requiredBox(PDPageTree.getInheritableAttribute(dictionary, COSName.MEDIA_BOX))
-    val rawCrop = PDPageTree.getInheritableAttribute(dictionary, COSName.CROP_BOX)
-    val crop = if (rawCrop == null) media else requiredBox(rawCrop)
+    // PDFBox dereferences COSNull as absent. A null CropBox inherits; Annots is page-local.
+    val rawMedia = readBox(PDPageTree.getInheritableAttribute(dictionary, COSName.MEDIA_BOX))
+    val rawCrop = PDPageTree.getInheritableAttribute(dictionary, COSName.CROP_BOX)?.let(::readBox) ?: rawMedia
+    val media = rawMedia.pageBox()
+    val crop = rawCrop.pageBox()
     val visible = NativePadesRect(
         maxOf(crop.left, media.left), maxOf(crop.bottom, media.bottom),
         minOf(crop.right, media.right), minOf(crop.top, media.top),
@@ -50,7 +53,7 @@ internal fun measurePage(page: PDPage, content: PageOccupancy): StampPage? {
             if (visible.intersects(box)) add(box)
         }
     }
-    return StampPage(media, visible, occupied)
+    return StampPage(media, visible, occupied, previewOnly = !rawMedia.signable() || !rawCrop.signable())
 }
 
 private fun MutableList<NativePadesRect>.addVisible(
@@ -86,24 +89,23 @@ private fun validatePageTree(page: COSDictionary) {
     require(unit == null || unit is COSNumber && unit.floatValue() == 1f)
 }
 
-private fun requiredBox(raw: COSBase?): NativePadesRect = readBox(raw).also {
-    require(it.valid() && it.left >= 0 && it.bottom >= 0)
+// The signer rejects negative and backwards raw page boxes, even when PDFBox can display them.
+private fun NativePadesRect.signable() = left >= 0f && bottom >= 0f && valid()
+
+private fun NativePadesRect.pageBox() = normalized().also {
+    require(it.valid() && it.width <= MAX_STAMP_POINT && it.height <= MAX_STAMP_POINT)
 }
+
+// A PDF rectangle may give any two diagonally opposite corners. Keep absolute PDF coordinates.
+private fun NativePadesRect.normalized() = NativePadesRect(
+    minOf(left, right), minOf(bottom, top), maxOf(left, right), maxOf(bottom, top),
+)
 
 private fun readAnnotation(raw: COSBase?): NativePadesRect? {
     require(raw is COSDictionary)
-    // Annotation /Rect may give any two diagonally opposite corners, as in PDRectangle(COSArray).
-    val corners = readBox(raw.getDictionaryObject(COSName.RECT))
-    val box = NativePadesRect(
-        minOf(corners.left, corners.right), minOf(corners.bottom, corners.top),
-        maxOf(corners.left, corners.right), maxOf(corners.bottom, corners.top),
-    )
-    // A signature may be invisible. A line or a broken rectangle isn't a zero-sized widget.
-    if (box.isPoint() && raw.getDictionaryObject(COSName.SUBTYPE) == COSName.WIDGET) {
-        return null
-    }
-    require(box.valid())
-    return box
+    // Only ignore zero area after validating every coordinate, irrespective of annotation subtype.
+    val box = readBox(raw.getDictionaryObject(COSName.RECT)).normalized()
+    return box.takeUnless { it.width == 0f || it.height == 0f }
 }
 
 private fun readBox(raw: COSBase?): NativePadesRect {

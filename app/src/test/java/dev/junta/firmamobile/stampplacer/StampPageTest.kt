@@ -81,9 +81,15 @@ class StampPageTest {
         }
         val page = PDPage().apply { cosObject.setItem(COSName.PARENT, parent) }
         assertSame(StampSuggestion.InvalidInput, suggestStamp(page, 1, blank))
-        for (media in listOf(PDRectangle(-1f, 0f, 600f, 800f), PDRectangle(14_401f, 1_000f))) {
+        for (media in listOf(PDRectangle(-1f, 0f, 14_401f, 800f), PDRectangle(14_401f, 1_000f))) {
             assertSame(StampSuggestion.InvalidInput, suggestStamp(PDPage(media), 1, blank))
         }
+    }
+
+    @Test fun negativeMediaOriginDoesNotInventAPositiveSignerFrame() {
+        val page = PDPage(PDRectangle(-1f, 0f, 600f, 800f))
+        val preview = suggestStamp(page, 1, blank) as StampSuggestion.PreviewOnly
+        assertEquals(NativePadesRect(407f, 12f, 587f, 72f), preview.geometry.rect)
     }
 
     @Test fun skipsEveryUnstableColumnRatherThanReturningAnUnwritableWidget() {
