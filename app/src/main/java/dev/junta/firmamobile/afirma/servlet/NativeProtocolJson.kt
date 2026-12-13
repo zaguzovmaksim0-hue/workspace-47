@@ -162,7 +162,7 @@ internal object NativeProtocolJson {
                     in '0'..'9' -> ch - '0'
                     in 'a'..'f' -> ch - 'a' + HEX_LETTER_OFFSET
                     in 'A'..'F' -> ch - 'A' + HEX_LETTER_OFFSET
-                    else -> error("Invalid unicode escape")
+                    else -> throw IllegalArgumentException("Invalid unicode escape")
                 }
                 value = (value shl HEX_DIGITS) or digit
             }

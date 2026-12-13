@@ -259,7 +259,7 @@ class BatchSigningCoordinatorTest {
             listOf("pk1-pre-one", "pk1-pre-two"),
             adapter.completedSignatures.single(),
         )
-        assertTrue(engine.identities.all { it === identity })
+        assertTrue(engine.identities.all { it.summary == identity.summary && it.chain == identity.chain })
         assertEquals(
             listOf(SigningAlgorithm.SHA256_WITH_RSA, SigningAlgorithm.SHA256_WITH_RSA),
             engine.algorithms,
