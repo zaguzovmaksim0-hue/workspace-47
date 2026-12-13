@@ -119,6 +119,12 @@ class Wave29ReminderPermissionOfflineE2eInstrumentedTest {
             recreate(scenario, scale)
             assertDisabled()
             dialogNode(CLOSE).assertIsDisplayed().performClick()
+            dialogNode(TOGGLE).assertDoesNotExist()
+            dialogNode(CLOSE).assertDoesNotExist()
+            // The reminder now lives inside Settings. Close both layers before checking the Activity.
+            rule.onNode(hasText(context.getString(R.string.v15_shell_close)))
+                .performScrollTo().assertIsDisplayed().performClick()
+            rule.onNodeWithTag("open-certificate-reminder-settings").assertDoesNotExist()
             rule.onNode(isDialog()).assertDoesNotExist()
             system.assertAppStaysForeground()
         }

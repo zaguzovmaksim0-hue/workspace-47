@@ -27,9 +27,11 @@ class AppLaunchTest {
                 var activityContext: android.content.Context? = null
                 scenario.onActivity { activityContext = it }
                 val strings = checkNotNull(activityContext).resources
-                // Catalog startup is asynchronous and is not a Compose idling resource.
+                // The sticky title is already visible while the certificate reference is still loading.
                 rule.waitUntil(timeoutMillis = 15_000) {
-                    runCatching { rule.onNodeWithText(strings.getString(R.string.app_name)).assertIsDisplayed() }.isSuccess
+                    runCatching {
+                        rule.onNodeWithText(strings.getString(R.string.certificate_copy)).assertIsDisplayed()
+                    }.isSuccess
                 }
                 rule.onNodeWithText(strings.getString(R.string.app_name)).assertIsDisplayed()
                 rule.onNodeWithText(strings.getString(R.string.unofficial_disclosure)).assertIsDisplayed()
