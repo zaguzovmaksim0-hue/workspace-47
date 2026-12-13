@@ -6,6 +6,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasTestTag
@@ -69,6 +70,66 @@ class CatalogNationalJourneyTest {
     private val opened = mutableListOf<PortalId>()
 
     @After fun releaseCatalog() = vm.viewModelScope.cancel()
+
+    @Test fun aTopicSurvivesVerifiedModeAndGuidanceCannotNavigateWithoutUserAction() {
+        val destinations = mutableListOf<java.net.URI>()
+        rule.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 2f)) {
+                JuntaFirmaTheme {
+                    PortalCatalogScreen(
+                        vm.state.collectAsState().value, vm.searchSink, {}, {}, {}, {}, {}, {},
+                        { opened.add(it.portalId) }, {}, {},
+                        onOpenPublicWeb = { destinations.add(it) }, onSelectFilter = vm::selectFilter,
+                    )
+                }
+            }
+        }
+        fun show(tag: String) = rule.onNodeWithTag(tag).also {
+            rule.onNode(hasScrollToIndexAction()).performScrollToNode(hasTestTag(tag))
+            it.performScrollTo().assertIsDisplayed()
+        }
+        show("catalog-topic-work").performClick()
+        show("catalog-filter-VERIFIED").performClick()
+        show("catalog-filter-VERIFIED").assertIsSelected()
+        val result = rule.runOnIdle { vm.state.value }
+        assertEquals(CatalogTopic.WORK, result.intent?.topic)
+        assertEquals(true, result.intent?.verifiedOnly)
+        show("catalog-filter-ALL").performClick()
+        show("catalog-topic-work").assertIsSelected()
+        show("catalog-guided-scenarios").performClick()
+        rule.onNodeWithTag("scenario-tgss-vida-laboral").performScrollTo().performClick()
+        rule.onNodeWithTag("scenario-open").performScrollTo().assertIsDisplayed()
+        assertEquals(0, destinations.size)
+        rule.onNodeWithTag("scenario-open").performClick()
+        rule.waitForIdle()
+        val expected = dev.junta.firmamobile.catalog.scenarios.GuidedScenarioCatalog.findById("tgss-vida-laboral")
+        assertEquals(checkNotNull(expected).officialUrl, destinations.single())
+        assertEquals(0, opened.size)
+    }
+
+    @Test fun exactCodeDoesNotNavigateAndDestinationCardNeverEchoesTheQuery() {
+        val destinations = mutableListOf<java.net.URI>()
+        rule.setContent {
+            JuntaFirmaTheme {
+                PortalCatalogScreen(
+                    vm.state.collectAsState().value, vm.searchSink, {}, {}, {}, {}, {}, {},
+                    { opened.add(it.portalId) }, {}, {},
+                    onOpenPublicWeb = { destinations.add(it) }, onSelectFilter = vm::selectFilter,
+                )
+            }
+        }
+        val input = rule.onNodeWithTag("public-web-address")
+        input.performTextReplacement("ERR-11")
+        rule.onNodeWithTag("portal-code-hint").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithTag("public-web-open-confirm").assertDoesNotExist()
+        input.performTextReplacement("https://sede.dgt.gob.es/es/?discard=private")
+        rule.onNodeWithTag("portal-code-hint").assertDoesNotExist()
+        val title = ApplicationProvider.getApplicationContext<Context>()
+            .getString(dev.junta.firmamobile.R.string.catalog_address_destination, "sede.dgt.gob.es")
+        rule.onNodeWithTag("catalog-address-host").performScrollTo().assertTextContains(title)
+        assertEquals(0, destinations.size)
+        assertEquals(0, opened.size)
+    }
 
     @Test fun relatedSavedCardRemainsVisibleAndDoesNotInflateTheCountryCount() {
         journey(PortalCatalogFilter.ALL, listOf(madrid), setOf(madrid, seville))

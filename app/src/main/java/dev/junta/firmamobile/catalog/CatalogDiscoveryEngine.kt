@@ -1,5 +1,9 @@
 package dev.junta.firmamobile.catalog
 
+import dev.junta.firmamobile.catalog.search.CatalogTopic
+import dev.junta.firmamobile.catalog.search.CatalogMatches
+import dev.junta.firmamobile.catalog.search.CatalogCopy
+
 import android.content.res.Resources
 import dev.junta.firmamobile.catalog.search.CatalogTaxonomyReader
 import dev.junta.firmamobile.catalog.search.CatalogIntentIndex
@@ -10,6 +14,9 @@ import dev.junta.firmamobile.catalog.search.CatalogNationalEscape
 class CatalogIntentPresentation internal constructor(
     internal val reasons: Map<PortalId, CatalogMatchReason>,
     internal val national: CatalogNationalEscape?,
+    internal val copy: CatalogCopy,
+    internal val topic: CatalogTopic?,
+    internal val verifiedOnly: Boolean,
 )
 
 internal class CatalogProjection(
@@ -22,12 +29,21 @@ internal class CatalogDiscoveryEngine(
     private val index: CatalogIntentIndex,
 ) {
     fun render(query: PortalCatalogQuery): CatalogProjection {
-        val matches = index.find(query.searchText, query.selectedRegion?.ordinal)
+        val ranked = index.find(query.searchText, query.selectedRegion?.ordinal)
+        // Narrow the very same ranked set for lists, saved items and the nationwide escape.
+        val allowed = query.topic?.let(index.taxonomy.topics::getValue)
+        val matches = if (allowed == null) ranked else CatalogMatches(
+            ranked.cards.filter { it.portalId in allowed },
+            ranked.reasons.filterKeys { it in allowed },
+        )
         val sections = catalogDiscoverySections(query) { request ->
             matches.cards.filteredBy(request)
         }
         val national = CatalogNationalEscape.resolve(query, matches, index.taxonomy.copy)
-        return CatalogProjection(sections, CatalogIntentPresentation(matches.reasons, national))
+        val presentation = CatalogIntentPresentation(
+            matches.reasons, national, index.taxonomy.copy, query.topic, query.verifiedOnly,
+        )
+        return CatalogProjection(sections, presentation)
     }
 }
 
@@ -42,7 +58,8 @@ internal fun List<PortalCatalogItem>.filteredBy(query: PortalCatalogQuery): List
 }
 
 private fun PortalCatalogItem.matchesFilter(query: PortalCatalogQuery): Boolean =
-    inSelectedArea(query) && when (query.filter) {
+    (!query.verifiedOnly || supportStatus == PortalSupportStatus.VERIFIED_E2E) &&
+        inSelectedArea(query) && when (query.filter) {
         PortalCatalogFilter.ALL -> true
         PortalCatalogFilter.STATE -> governmentLevel == PortalGovernmentLevel.STATE
         PortalCatalogFilter.AUTONOMOUS_COMMUNITIES ->

@@ -1,5 +1,7 @@
 package dev.junta.firmamobile.catalog
 
+import dev.junta.firmamobile.catalog.search.CatalogTopic
+
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -38,6 +40,9 @@ internal data class CatalogFilterPresentation(
     val personalCollectionEmpty: Boolean = false,
     val national: CatalogNationalEscape? = null,
     val hasRows: Boolean = false,
+    val intent: CatalogIntentPresentation? = null,
+    val onTopic: (CatalogTopic?) -> Unit = {},
+    val onVerified: () -> Unit = {},
 ) {
     fun emptyCopy(): CatalogEmptyCopy = when {
         personalCollectionEmpty && filter == PortalCatalogFilter.FAVORITES -> CatalogEmptyCopy(
@@ -56,7 +61,8 @@ internal data class CatalogFilterPresentation(
     }
 
     fun availableEmptyActions(): List<CatalogEmptyAction> {
-        val filtered = filter != PortalCatalogFilter.ALL || regionScope != PortalCatalogRegionScope.ALL
+        val filtered = filter != PortalCatalogFilter.ALL || regionScope != PortalCatalogRegionScope.ALL ||
+            intent?.topic != null || intent?.verifiedOnly == true
         return buildList {
             if (hasText && !personalCollectionEmpty) add(CatalogEmptyAction.CLEAR_SEARCH)
             when {
@@ -78,6 +84,9 @@ internal data class CatalogFilterPresentation(
             },
             national = if (state.catalogLoading) null else state.intent?.national,
             hasRows = state.sections.isNotEmpty(),
+            intent = state.intent,
+            onTopic = state.onTopic,
+            onVerified = state.onVerified,
         )
     }
 }
@@ -96,7 +105,9 @@ internal fun catalogUsesWrappedLayout(): Boolean =
 
 @Composable
 internal fun CatalogQuickFilters(state: CatalogFilterPresentation, onSelect: (PortalCatalogFilter) -> Unit) {
-    if (catalogUsesWrappedLayout()) {
+    if (state.intent != null) {
+        CatalogSegments(state, onSelect)
+    } else if (catalogUsesWrappedLayout()) {
         CatalogWrappedFilters(state, onSelect)
     } else {
         Row(
@@ -143,7 +154,7 @@ private fun CatalogWrappedFilters(state: CatalogFilterPresentation, onSelect: (P
 }
 
 @Composable
-private fun CatalogFilterChip(
+internal fun CatalogFilterChip(
     filter: PortalCatalogFilter,
     selected: PortalCatalogFilter,
     onSelect: (PortalCatalogFilter) -> Unit,
@@ -157,7 +168,7 @@ private fun CatalogFilterChip(
 }
 
 @Composable
-private fun CatalogScopeChips(state: CatalogFilterPresentation, selectedFirst: Boolean = false) {
+internal fun CatalogScopeChips(state: CatalogFilterPresentation, selectedFirst: Boolean = false) {
     val scopes = if (selectedFirst) {
         PortalCatalogRegionScope.entries.sortedBy { it != state.regionScope }
     } else {
