@@ -85,10 +85,9 @@ internal object PdfCompressor {
     }
 
     private fun attempt(pdf: ByteArray, limit: PdfUploadLimit, checkActive: () -> Unit): PdfCompression = try {
-        pdf.requireSingleUnsignedRevision(checkActive)
         if (limit.fits(pdf.size)) {
             // Do not recommend even a small file before checking for signatures and unsupported features.
-            readStrictPdf(pdf) { it.scanPlan() }
+            readStrictPdf(pdf, checkActive) { it.scanPlan() }
             PdfCompression.AlreadyFits
         } else {
             shrink(pdf, limit, checkActive)
@@ -114,7 +113,7 @@ internal object PdfCompressor {
             for (profile in profiles) {
                 checkActive()
                 // Reopen the same immutable snapshot. Never repeatedly recompress a previous JPEG.
-                val expected = readStrictPdf(pdf) { document ->
+                val expected = readStrictPdf(pdf, checkActive) { document ->
                     val plan = document.scanPlan()
                     var changed = false
                     for (scan in plan.scans) {
@@ -169,8 +168,7 @@ internal class UploadBuffer(private val limit: PdfUploadLimit) : OutputStream() 
         val copy = data.copyOf(size)
         var verified = false
         try {
-            copy.requireSingleUnsignedRevision(checkActive)
-            readStrictPdf(copy) { document -> check(expected == document.scanPlan().receipt()) }
+            readStrictPdf(copy, checkActive) { document -> check(expected == document.scanPlan().receipt()) }
             checkActive()
             verified = true
             return copy
