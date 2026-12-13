@@ -13,6 +13,8 @@ import org.bouncycastle.asn1.ASN1Null
 import org.bouncycastle.asn1.cms.CMSAttributes
 import org.bouncycastle.asn1.ess.SigningCertificateV2
 import org.bouncycastle.asn1.pkcs.PKCSObjectIdentifiers
+import org.bouncycastle.asn1.x500.X500Name
+import org.bouncycastle.asn1.x500.style.BCStrictStyle
 import org.bouncycastle.asn1.x509.Extension
 import org.bouncycastle.asn1.x509.GeneralName
 import org.bouncycastle.asn1.x509.GeneralNames
@@ -47,10 +49,18 @@ internal object TsaSigner {
     }
 
     private fun matchesName(leaf: X509CertificateHolder, name: GeneralName): Boolean {
-        if (name == GeneralName(leaf.subject)) return true
-        return leaf.getExtension(Extension.subjectAlternativeName)?.let {
-            name in GeneralNames.getInstance(it.parsedValue).names
+        if (sameName(name, GeneralName(leaf.subject))) return true
+        return leaf.getExtension(Extension.subjectAlternativeName)?.let { extension ->
+            GeneralNames.getInstance(extension.parsedValue).names.any { sameName(name, it) }
         } ?: false
+    }
+
+    // RFC 5280 §7.1: directory strings may differ in encoding, but RDN order is significant.
+    private fun sameName(left: GeneralName, right: GeneralName): Boolean = when {
+        left.tagNo != right.tagNo -> false
+        left.tagNo == GeneralName.directoryName ->
+            BCStrictStyle.INSTANCE.areEqual(X500Name.getInstance(left.name), X500Name.getInstance(right.name))
+        else -> left == right
     }
 
     private fun checkAlgorithm(cms: CMSSignedData, signer: SignerInformation, leaf: X509CertificateHolder) {
@@ -88,7 +98,8 @@ internal object TsaSigner {
         require(MessageDigest.isEqual(binding.certHash, expected))
         binding.issuerSerial?.let {
             require(it.serial.value == leaf.serialNumber)
-            require(GeneralName(leaf.issuer) in it.issuer.names)
+            val issuer = GeneralName(leaf.issuer)
+            require(it.issuer.names.any { name -> sameName(name, issuer) })
         }
     }
 }
