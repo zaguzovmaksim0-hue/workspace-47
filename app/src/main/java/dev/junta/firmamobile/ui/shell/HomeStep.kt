@@ -30,9 +30,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -52,6 +54,8 @@ import dev.junta.firmamobile.ui.theme.Firma
 import dev.junta.firmamobile.ui.theme.JuntaInk
 import java.util.Locale
 
+private const val EXPANDED_ANGLE = 180f
+
 internal enum class HomeStep(val title: Int) {
     File(R.string.v15_shell_step_file),
     Unlock(R.string.v15_shell_step_unlock),
@@ -69,7 +73,11 @@ internal fun HomeStepper(state: CertificateUiState) {
     val current = homeStep(state)
     BoxWithConstraints(Modifier.fillMaxWidth().testTag("home-progress")) {
         val narrow = maxWidth < 342.dp * LocalDensity.current.fontScale
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.Bottom,
+        ) {
             for (step in HomeStep.entries) {
                 val weight = if (narrow && current == step) 2f else 1f
                 StepIndicator(step, current, !narrow || step == current, Modifier.weight(weight))
@@ -158,11 +166,19 @@ internal fun SavedCertificateShelf(state: CertificateUiState) {
     if (!needsAttention) {
         TextButton(
             onClick = { expanded = !expanded },
-            modifier = Modifier.heightIn(min = 48.dp).testTag("shell-saved-certificates")
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("shell-saved-certificates")
                 .semantics { selected = expanded },
         ) {
-            Text(stringResource(R.string.v15_shell_other_certificates))
-            Icon(painterResource(R.drawable.ic_ui_expand_more), null)
+            Icon(painterResource(R.drawable.ic_ui_certificate), null, Modifier.size(20.dp))
+            Text(
+                stringResource(R.string.v15_shell_other_certificates),
+                Modifier.weight(1f).padding(horizontal = 10.dp),
+                color = JuntaInk,
+            )
+            Icon(
+                painterResource(R.drawable.ic_ui_expand_more), null,
+                Modifier.rotate(if (expanded) EXPANDED_ANGLE else 0f),
+            )
         }
     }
     if (expanded || needsAttention) {
