@@ -4,4 +4,5 @@
     <string name="catalog_refine_topic">Topic</string>
     <string name="catalog_refine_area">Area</string>
     <string name="catalog_refine_access">Type of procedure</string>
+    <string name="catalog_refine_preview">Showing %1$d of %2$d services</string>
 </resources>

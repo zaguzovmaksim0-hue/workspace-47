@@ -4,4 +4,5 @@
     <string name="catalog_refine_topic">Tema</string>
     <string name="catalog_refine_area">Territorio</string>
     <string name="catalog_refine_access">Tipo de trámite</string>
+    <string name="catalog_refine_preview">Amósanse %1$d de %2$d servizos</string>
 </resources>

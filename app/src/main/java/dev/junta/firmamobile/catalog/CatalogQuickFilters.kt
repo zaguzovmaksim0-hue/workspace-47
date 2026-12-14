@@ -44,6 +44,12 @@ internal data class CatalogFilterPresentation(
     val onTopic: (CatalogTopic?) -> Unit = {},
     val onVerified: () -> Unit = {},
 ) {
+    fun scopeLabel(scope: PortalCatalogRegionScope): Int = when {
+        scope == PortalCatalogRegionScope.ALL -> R.string.catalog_discovery_all_regions
+        selectedRegion == PortalRegionCode.SPAIN -> R.string.catalog_discovery_national_only
+        else -> R.string.catalog_discovery_my_region
+    }
+
     fun emptyCopy(): CatalogEmptyCopy = when {
         personalCollectionEmpty && filter == PortalCatalogFilter.FAVORITES -> CatalogEmptyCopy(
             R.string.wave21_catalog_no_favorites, R.string.wave21_catalog_no_favorites_hint,
@@ -184,12 +190,6 @@ internal fun CatalogScopeChips(state: CatalogFilterPresentation, selectedFirst: 
             modifier = Modifier.heightIn(min = 48.dp).testTag("catalog-scope-${scope.name}"),
         )
     }
-}
-
-internal fun CatalogFilterPresentation.scopeLabel(scope: PortalCatalogRegionScope): Int = when {
-    scope == PortalCatalogRegionScope.ALL -> R.string.catalog_discovery_all_regions
-    selectedRegion == PortalRegionCode.SPAIN -> R.string.catalog_discovery_national_only
-    else -> R.string.catalog_discovery_my_region
 }
 
 internal fun PortalCatalogFilter.quickLabel(): Int = when (this) {
