@@ -237,7 +237,18 @@ private fun HomeRoutes(state: CertificateUiState, onContinue: () -> Unit, onLock
         onClick = onContinue,
         modifier = Modifier.testTag("browse-without-certificate"),
     )
-    if (state is CertificateUiState.NoCertificate) CertificateTools(state)
+    if (state is CertificateUiState.NoCertificate) {
+        val hasKey = LocalSavedCertificates.current?.state?.activeKey != null
+        if (LocalShellSlots.current != null && state.error == null && !hasKey) {
+            Text(
+                stringResource(R.string.home_onboarding_browse),
+                modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp),
+                style = MaterialTheme.typography.bodySmall,
+                color = JuntaMutedInk,
+            )
+        }
+        CertificateTools(state)
+    }
 }
 
 private const val HOME_HEADER_NARROW_WIDTH_DP = 360
@@ -380,7 +391,7 @@ private fun CertificateReader(state: CertificateUiState, snapshot: CertificateCl
             is CertificateUiState.NoCertificate -> if (selectedKey != null) {
                 ProtectedCard(copy = stringResource(R.string.saved_keystore_locked))
             } else if (state.error == null) {
-                HomeImportGuide()
+                if (LocalShellSlots.current == null) HomeImportGuide() else HomeImportCard()
             } else {
                 FirmaGhostCard(text = stringResource(R.string.certificate_copy))
             }
@@ -460,6 +471,25 @@ private fun SummaryCard(summary: CertificateSummary, locked: Boolean, snapshot: 
                 expiryField(Modifier.weight(EXPIRY_WEIGHT))
             }
         }
+    }
+}
+
+/** Keep the export instructions beside the file picker; public access has its own separate hint. */
+@Composable
+private fun HomeImportCard() {
+    FirmaCard {
+        Text(
+            stringResource(R.string.certificate_copy),
+            modifier = Modifier.fillMaxWidth().semantics { heading() },
+            color = Firma.cardInk,
+            style = MaterialTheme.typography.titleMedium,
+        )
+        Text(
+            stringResource(R.string.home_onboarding_export),
+            modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+            color = Firma.cardMuted,
+            style = MaterialTheme.typography.bodyMedium,
+        )
     }
 }
 
@@ -963,67 +993,6 @@ private fun CertificatePasswordField(
                 )
                 Spacer(Modifier.width(8.dp))
                 Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) { field() }
-            }
-        },
-    )
-}
-
-@Suppress("FunctionNaming") // Compose UI naming convention.
-@Composable
-private fun CertificatePasswordField(
-    passwordState: TextFieldState,
-    revealed: Boolean,
-    enabled: Boolean,
-    onDone: () -> Unit,
-) {
-    val label = stringResource(R.string.certificate_password)
-    val interaction = remember { MutableInteractionSource() }
-    val focused by interaction.collectIsFocusedAsState()
-    val ring = Firma.accent
-    val shape = androidx.compose.foundation.shape.RoundedCornerShape(25.dp)
-    val showGlow = focused && !LocalReduceMotion.current
-    BasicSecureTextField(
-        enabled = enabled,
-        state = passwordState,
-        textObfuscationMode = if (revealed) TextObfuscationMode.Visible else TextObfuscationMode.Hidden,
-        modifier = Modifier
-            .fillMaxWidth()
-            .semantics { contentDescription = label },
-        textStyle = TextStyle(color = JuntaInk, fontSize = 18.sp, letterSpacing = 1.5.sp),
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
-        onKeyboardAction = { onDone() },
-        interactionSource = interaction,
-        cursorBrush = SolidColor(ring),
-        decorator = { field ->
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 58.dp)
-                    .background(Firma.recess, shape)
-                    .border(1.dp, if (focused) ring else Firma.control, shape)
-                    .firmaFocusRing(shape, ring, visible = focused, gap = 2.dp)
-                    .firmaFocusRing(shape, ring.copy(alpha = GLOW_ALPHA), visible = showGlow, gap = 4.dp)
-                    .padding(horizontal = 16.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(
-                    painter = painterResource(R.drawable.ic_ui_lock),
-                    contentDescription = null,
-                    tint = JuntaMutedInk,
-                    modifier = Modifier.size(20.dp),
-                )
-                Spacer(modifier = Modifier.width(12.dp))
-                Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-                    if (passwordState.text.isEmpty()) {
-                        Text(
-                            text = label,
-                            color = JuntaMutedInk,
-                            style = MaterialTheme.typography.bodyLarge,
-                            modifier = Modifier.clearAndSetSemantics {},
-                        )
-                    }
-                    field()
-                }
             }
         },
     )
