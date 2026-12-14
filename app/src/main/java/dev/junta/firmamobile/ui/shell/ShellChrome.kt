@@ -179,32 +179,27 @@ private fun HeaderActions(controls: ShellControls) {
             .border(1.dp, Firma.border, FirmaChrome.tray),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        HeaderKeys(controls)
-    }
-}
-
-@Composable
-private fun HeaderKeys(controls: ShellControls) {
-    val target = if (controls.dark) R.string.v15_shell_light else R.string.v15_shell_dark
-    HeaderKey("shell-theme", controls::flipTheme) {
-        val label = stringResource(target)
-        if (LocalReduceMotion.current) ThemeIcon(controls.dark, label) else {
-            Crossfade(controls.dark, animationSpec = spring(stiffness = Spring.StiffnessMedium), label = "theme") {
-                ThemeIcon(it, label)
+        val target = if (controls.dark) R.string.v15_shell_light else R.string.v15_shell_dark
+        HeaderKey("shell-theme", controls::flipTheme) {
+            val label = stringResource(target)
+            if (LocalReduceMotion.current) ThemeIcon(controls.dark, label) else {
+                Crossfade(controls.dark, animationSpec = spring(stiffness = Spring.StiffnessMedium), label = "theme") {
+                    ThemeIcon(it, label)
+                }
             }
         }
-    }
-    HeaderKey("shell-language", { controls.setSheet(ShellSheet.Language) }) {
-        Icon(
-            painterResource(R.drawable.ic_ui_v15_shell_language), stringResource(R.string.v15_shell_language),
-            tint = JuntaInk,
-        )
-    }
-    HeaderKey("shell-settings", { controls.setSheet(ShellSheet.Settings) }) {
-        Icon(
-            painterResource(R.drawable.ic_ui_v15_shell_settings), stringResource(R.string.v15_shell_settings),
-            tint = JuntaInk,
-        )
+        HeaderKey("shell-language", { controls.setSheet(ShellSheet.Language) }) {
+            Icon(
+                painterResource(R.drawable.ic_ui_v15_shell_language), stringResource(R.string.v15_shell_language),
+                tint = JuntaInk,
+            )
+        }
+        HeaderKey("shell-settings", { controls.setSheet(ShellSheet.Settings) }) {
+            Icon(
+                painterResource(R.drawable.ic_ui_v15_shell_settings), stringResource(R.string.v15_shell_settings),
+                tint = JuntaInk,
+            )
+        }
     }
 }
 
