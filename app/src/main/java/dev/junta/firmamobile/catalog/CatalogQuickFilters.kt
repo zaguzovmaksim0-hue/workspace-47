@@ -176,11 +176,7 @@ internal fun CatalogScopeChips(state: CatalogFilterPresentation, selectedFirst: 
         PortalCatalogRegionScope.entries
     }
     scopes.forEach { scope ->
-        val label = when {
-            scope == PortalCatalogRegionScope.ALL -> R.string.catalog_discovery_all_regions
-            state.selectedRegion == PortalRegionCode.SPAIN -> R.string.catalog_discovery_national_only
-            else -> R.string.catalog_discovery_my_region
-        }
+        val label = state.scopeLabel(scope)
         FilterChip(
             selected = state.regionScope == scope,
             onClick = { state.onSelectRegionScope(scope) },
@@ -190,7 +186,13 @@ internal fun CatalogScopeChips(state: CatalogFilterPresentation, selectedFirst: 
     }
 }
 
-private fun PortalCatalogFilter.quickLabel(): Int = when (this) {
+internal fun CatalogFilterPresentation.scopeLabel(scope: PortalCatalogRegionScope): Int = when {
+    scope == PortalCatalogRegionScope.ALL -> R.string.catalog_discovery_all_regions
+    selectedRegion == PortalRegionCode.SPAIN -> R.string.catalog_discovery_national_only
+    else -> R.string.catalog_discovery_my_region
+}
+
+internal fun PortalCatalogFilter.quickLabel(): Int = when (this) {
     PortalCatalogFilter.FAVORITES -> R.string.catalog_filter_favorites
     PortalCatalogFilter.RECENT -> R.string.catalog_filter_recent
     PortalCatalogFilter.CERTIFICATE_ACCESS -> R.string.catalog_discovery_certificate

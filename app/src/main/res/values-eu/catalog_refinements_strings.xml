@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="catalog_refine_filters">Iragazkiak</string>
+    <string name="catalog_refine_topic">Gaia</string>
+    <string name="catalog_refine_area">Lurraldea</string>
+    <string name="catalog_refine_access">Izapide mota</string>
+</resources>

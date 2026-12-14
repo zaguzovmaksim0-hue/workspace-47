@@ -2,6 +2,7 @@ package dev.junta.firmamobile.catalog
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.keyframes
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -20,8 +21,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -31,6 +34,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -48,12 +52,10 @@ import androidx.compose.ui.unit.sp
 import dev.junta.firmamobile.R
 import dev.junta.firmamobile.ui.effectiveHomeLocale
 import dev.junta.firmamobile.catalog.search.CatalogMatchReason
-import dev.junta.firmamobile.ui.FirmaKey
-import dev.junta.firmamobile.ui.FirmaDivider
-import dev.junta.firmamobile.ui.FirmaKeyStyle
 import dev.junta.firmamobile.ui.FirmaLed
 import dev.junta.firmamobile.ui.FirmaLedState
 import dev.junta.firmamobile.ui.firmaMono
+import dev.junta.firmamobile.ui.shell.LocalReduceMotion
 import dev.junta.firmamobile.ui.theme.Firma
 import dev.junta.firmamobile.ui.theme.JuntaInk
 import dev.junta.firmamobile.ui.theme.JuntaMutedInk
@@ -67,8 +69,7 @@ private const val STAR_POP_PEAK = 1.28f
 private const val STAR_POP_DIP = 0.92f
 
 /**
- * One catalog row: the verification LED, name, organisation and domain open the site; the star
- * key keeps it at hand without opening the site.
+ * A single open surface shows the actual destination. The independent 48 dp star never navigates.
  */
 @Suppress("LongParameterList", "FunctionNaming")
 @Composable
@@ -80,29 +81,30 @@ internal fun CatalogPortalCard(
     modifier: Modifier = Modifier,
     reason: CatalogMatchReason? = null,
 ) {
-    Box(modifier = modifier.fillMaxWidth()) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Row(
-                modifier = Modifier.weight(1f)
-                    .testTag("catalog-card-${portal.portalId.value}"),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                CatalogPortalOpenSurface(
-                    portal = portal,
-                    onOpen = { onOpen(portal) },
-                    reason = reason,
-                    modifier = Modifier.weight(1f),
-                )
-                CatalogFavoriteStar(
-                    displayName = portal.displayName,
-                    isFavorite = isFavorite,
-                    onToggle = { onToggleFavorite(portal) },
-                    modifier = Modifier.align(Alignment.Top).padding(top = 8.dp),
-                    tag = "catalog-favorite-${portal.portalId.value}",
-                )
-            }
+    Surface(
+        modifier = modifier.fillMaxWidth().padding(top = 8.dp),
+        color = Firma.surface,
+        border = BorderStroke(1.dp, Firma.border),
+        shape = RoundedCornerShape(18.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().testTag("catalog-card-${portal.portalId.value}"),
+            verticalAlignment = Alignment.Top,
+        ) {
+            CatalogPortalOpenSurface(
+                portal = portal,
+                onOpen = { onOpen(portal) },
+                reason = reason,
+                modifier = Modifier.weight(1f),
+            )
+            CatalogFavoriteStar(
+                displayName = portal.displayName,
+                isFavorite = isFavorite,
+                onToggle = { onToggleFavorite(portal) },
+                modifier = Modifier.padding(top = 2.dp, end = 4.dp),
+                tag = "catalog-favorite-${portal.portalId.value}",
+            )
         }
-        FirmaDivider(modifier = Modifier.align(Alignment.BottomCenter))
     }
 }
 
@@ -128,20 +130,17 @@ private fun CatalogPortalOpenSurface(
                 onClick = onOpen,
             )
             .testTag("catalog-open-${portal.portalId.value}")
-            .padding(start = 2.dp, top = 14.dp, end = 4.dp, bottom = 14.dp),
+            .padding(start = 14.dp, top = 14.dp, end = 2.dp, bottom = 14.dp),
     ) {
-        FirmaLed(
-            state = if (verified) FirmaLedState.ON else FirmaLedState.OFF,
-            modifier = Modifier.padding(top = 7.dp),
-            animate = false,
-        )
-        Spacer(modifier = Modifier.width(16.dp))
+        if (verified && portal.lastVerifiedOn == null) {
+            FirmaLed(state = FirmaLedState.ON, modifier = Modifier.padding(top = 7.dp), animate = false)
+            Spacer(modifier = Modifier.width(10.dp))
+        }
         CatalogPortalTexts(portal, ink, reason, modifier = Modifier.weight(1f))
     }
 }
 
-/** The card shares its width with the star and LED. Even a regular viewport can
- * leave too little room for a full authority name and the identifying territory. */
+/** Authority, match and host must remain legible at 200% without ellipsizing the address. */
 @Suppress("FunctionNaming")
 @Composable
 private fun CatalogPortalTexts(
@@ -170,7 +169,7 @@ private fun CatalogPortalTexts(
             Text(
                 text = reason.text(effectiveHomeLocale(LocalConfiguration.current)),
                 style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.primary,
+                color = Firma.accentText,
                 modifier = Modifier.fillMaxWidth().padding(top = 4.dp)
                     .testTag("catalog-reason-${portal.portalId.value}"),
             )
@@ -211,9 +210,9 @@ private fun CatalogCapabilityBadges(portal: PortalCatalogItem) {
             Text(
                 text = stringResource(label),
                 style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSecondaryContainer,
-                modifier = Modifier.background(MaterialTheme.colorScheme.secondaryContainer, MaterialTheme.shapes.small)
-                    .padding(horizontal = 6.dp, vertical = 2.dp),
+                color = Firma.secondary,
+                modifier = Modifier.background(Firma.elevated, MaterialTheme.shapes.small)
+                    .padding(horizontal = 8.dp, vertical = 3.dp),
             )
         }
     }
@@ -227,7 +226,7 @@ private fun PortalCatalogItem.organizationLine(): String =
         "$organization · $territory"
     }
 
-/** Star key: light when off, orange when the site is kept, with a small pop on change. */
+/** Keep the star separate from navigation, including its haptic and visual feedback. */
 @Suppress("FunctionNaming")
 @Composable
 private fun CatalogFavoriteStar(
@@ -242,20 +241,19 @@ private fun CatalogFavoriteStar(
         displayName,
     )
     val haptics = LocalHapticFeedback.current
-    val interaction = remember { MutableInteractionSource() }
-    // The tagged 48dp target owns the sole click action; the animated key is only its face.
+    val quiet = LocalReduceMotion.current
+    // The tag and interaction belong to the exact 48 dp target, not its outer spacing.
     Box(
         modifier = modifier
             .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
             .testTag(tag)
+            .clip(CircleShape)
             .clickable(
-                interactionSource = interaction,
-                indication = null,
                 role = Role.Button,
                 onClickLabel = label,
                 onClick = {
                     onToggle()
-                    haptics.performHapticFeedback(
+                    if (!quiet) haptics.performHapticFeedback(
                         if (isFavorite) HapticFeedbackType.ToggleOff else HapticFeedbackType.ToggleOn,
                     )
                 },
@@ -266,18 +264,20 @@ private fun CatalogFavoriteStar(
             },
         contentAlignment = Alignment.Center,
     ) {
-        CatalogFavoriteStarFace(isFavorite, interaction)
+        CatalogFavoriteStarFace(isFavorite, quiet)
     }
 }
 
 @Composable
-private fun CatalogFavoriteStarFace(
-    isFavorite: Boolean,
-    interaction: MutableInteractionSource,
-) {
+private fun CatalogFavoriteStarFace(isFavorite: Boolean, quiet: Boolean) {
     val pop = remember { Animatable(1f) }
     var shownFavorite by remember { mutableStateOf(isFavorite) }
-    LaunchedEffect(isFavorite) {
+    LaunchedEffect(isFavorite, quiet) {
+        if (quiet) {
+            shownFavorite = isFavorite
+            pop.snapTo(1f)
+            return@LaunchedEffect
+        }
         if (isFavorite == shownFavorite) return@LaunchedEffect
         shownFavorite = isFavorite
         pop.animateTo(
@@ -289,24 +289,15 @@ private fun CatalogFavoriteStarFace(
             },
         )
     }
-    val style = if (isFavorite) FirmaKeyStyle.ORANGE else FirmaKeyStyle.LIGHT
-    FirmaKey(
-        onClick = null,
-        style = style,
-        shape = CircleShape,
-        modifier = Modifier.size(width = 38.dp, height = 41.dp),
-        interactionSource = interaction,
-    ) {
-        Icon(
-            painter = painterResource(if (isFavorite) R.drawable.ic_ui_star else R.drawable.ic_ui_star_outline),
-            contentDescription = null,
-            tint = if (isFavorite) Firma.keyOrangeInk else JuntaMutedInk,
-            modifier = Modifier.size(19.dp).graphicsLayer {
-                scaleX = pop.value
-                scaleY = pop.value
-            },
-        )
-    }
+    Icon(
+        painter = painterResource(if (isFavorite) R.drawable.ic_ui_star else R.drawable.ic_ui_star_outline),
+        contentDescription = null,
+        tint = if (isFavorite) Firma.accentText else JuntaMutedInk,
+        modifier = Modifier.size(22.dp).graphicsLayer {
+            scaleX = pop.value
+            scaleY = pop.value
+        },
+    )
 }
 
 /** Only an end-to-end verification earns the date line; the catalog notice explains what it means. */

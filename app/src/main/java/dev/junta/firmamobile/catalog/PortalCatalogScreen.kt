@@ -25,7 +25,6 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -45,6 +44,7 @@ import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -60,7 +60,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -86,15 +85,12 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.flow.collect
 import dev.junta.firmamobile.R
-import dev.junta.firmamobile.ui.FirmaCompactKey
-import dev.junta.firmamobile.ui.FirmaKeyStyle
 import dev.junta.firmamobile.ui.JuntaBackdrop
 import dev.junta.firmamobile.ui.JuntaFieldShape
 import dev.junta.firmamobile.ui.JuntaIconBubble
 import dev.junta.firmamobile.ui.JuntaMonogram
 import dev.junta.firmamobile.ui.JuntaPrimaryButton
 import dev.junta.firmamobile.ui.JuntaTone
-import dev.junta.firmamobile.ui.firmaBodyRecess
 import dev.junta.firmamobile.ui.theme.Firma
 import dev.junta.firmamobile.ui.theme.JuntaInk
 import dev.junta.firmamobile.ui.theme.JuntaMutedInk
@@ -550,7 +546,7 @@ private fun CatalogScreenContent(
     LazyColumn(
         state = listState,
         modifier = Modifier.fillMaxSize().safeDrawingPadding().imePadding().catalogViewportPosition(listState),
-        contentPadding = PaddingValues(start = 20.dp, top = 14.dp, end = 20.dp, bottom = 88.dp),
+        contentPadding = PaddingValues(start = 16.dp, top = 14.dp, end = 16.dp, bottom = 88.dp),
         content = listContent,
     )
 }
@@ -704,9 +700,9 @@ private fun LazyListScope.CatalogTopItems(
             modifier = Modifier.padding(top = 14.dp),
         )
     }
-    snapshot.filters.intent?.let { intent ->
+    if (snapshot.filters.intent != null) {
         item(key = "catalog-discovery", contentType = "catalog-discovery") {
-            CatalogDiscoveryTools(intent, snapshot.filters.onTopic, onOpenPublicWeb)
+            CatalogDiscoveryTools(snapshot.filters, onSelectFilter, onOpenPublicWeb)
         }
     }
     item(key = "catalog-filters", contentType = "catalog-filters") {
@@ -1081,7 +1077,6 @@ private object CatalogSearchDecoration {
             colors = colors,
             contentPadding = OutlinedTextFieldDefaults.contentPadding(top = 13.dp, bottom = 13.dp),
             container = {
-                Box(modifier = Modifier.fillMaxSize().firmaBodyRecess(SearchShape, depth = 3.dp))
                 OutlinedTextFieldDefaults.Container(
                     enabled = true,
                     isError = isError,
@@ -1114,13 +1109,13 @@ private object CatalogSearchDecoration {
         focusedTextColor = JuntaInk,
         unfocusedTextColor = JuntaInk,
         errorTextColor = JuntaInk,
-        focusedContainerColor = Color.Transparent,
-        unfocusedContainerColor = Color.Transparent,
-        errorContainerColor = Color.Transparent,
+        focusedContainerColor = Firma.surface,
+        unfocusedContainerColor = Firma.surface,
+        errorContainerColor = Firma.surface,
         cursorColor = Firma.accent,
         errorCursorColor = MaterialTheme.colorScheme.error,
         focusedBorderColor = Firma.accent,
-        unfocusedBorderColor = Color.Transparent,
+        unfocusedBorderColor = Firma.control,
         errorBorderColor = MaterialTheme.colorScheme.error,
         focusedLeadingIconColor = JuntaMutedInk,
         unfocusedLeadingIconColor = JuntaMutedInk,
@@ -1145,17 +1140,13 @@ private fun CatalogSearchFieldActions(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (searchText.isEmpty() && onPaste != null) {
-            FirmaCompactKey(
+            TextButton(
                 onClick = onPaste,
-                style = FirmaKeyStyle.GRAPHITE,
-                shape = CircleShape,
-                faceModifier = Modifier.heightIn(min = 34.dp),
-                modifier = Modifier.testTag("catalog-address-paste"),
+                modifier = Modifier.heightIn(min = 48.dp).testTag("catalog-address-paste"),
             ) {
                 Text(
                     text = stringResource(R.string.catalog_address_paste),
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
-                    color = Firma.keyGraphiteInk,
+                    color = Firma.accentText,
                     style = MaterialTheme.typography.labelLarge,
                     maxLines = 1,
                 )
