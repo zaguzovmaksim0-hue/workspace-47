@@ -9,6 +9,7 @@ import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotFocused
+import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
@@ -74,6 +75,7 @@ class AssistantDiscoveryTest {
         click("parocalc")
         node("next").assertExists()
         click("close")
+        node("clear").assertWidthIsAtLeast(48.dp)
         click("clear")
         node("topic-WORK").assertExists()
         click("parocalc")

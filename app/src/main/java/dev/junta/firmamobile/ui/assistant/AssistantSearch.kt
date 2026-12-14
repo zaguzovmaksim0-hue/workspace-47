@@ -3,6 +3,7 @@ package dev.junta.firmamobile.ui.assistant
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -57,7 +58,7 @@ internal fun TaskSearch(text: String, edit: (String) -> Unit) {
             leadingIcon = { Icon(painterResource(R.drawable.ic_ui_search), null, tint = colors.accentText) },
             trailingIcon = if (text.isNotEmpty()) {
                 {
-                    IconButton({ edit("") }, Modifier.testTag("assistant-clear")) {
+                    IconButton({ edit("") }, Modifier.size(48.dp).testTag("assistant-clear")) {
                         Icon(painterResource(R.drawable.ic_ui_close), stringResource(S.va_clear))
                     }
                 }
