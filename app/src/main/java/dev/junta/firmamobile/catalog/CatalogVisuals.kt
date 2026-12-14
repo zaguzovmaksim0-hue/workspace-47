@@ -77,10 +77,15 @@ internal fun CatalogSectionHeader(
     section: PortalCatalogSection,
     title: String,
     expanded: Boolean,
+    previewCount: Int = 0,
     onToggle: (() -> Unit)?,
 ) {
     val serviceCount = section.items.size
-    val spokenCount = pluralStringResource(R.plurals.catalog_section_service_count, serviceCount, serviceCount)
+    val spokenCount = if (previewCount > 0) {
+        stringResource(R.string.catalog_refine_preview, previewCount, serviceCount)
+    } else {
+        pluralStringResource(R.plurals.catalog_section_service_count, serviceCount, serviceCount)
+    }
     if (onToggle == null) {
         FirmaSectionRule(
             label = title,
@@ -89,7 +94,8 @@ internal fun CatalogSectionHeader(
             modifier = Modifier.padding(top = 14.dp).heightIn(min = 32.dp),
         )
     } else {
-        CatalogCollapsibleHeader(title, serviceCount, spokenCount, expanded, onToggle)
+        val count = if (previewCount > 0) "$previewCount / $serviceCount" else serviceCount.toString()
+        CatalogCollapsibleHeader(title, count, spokenCount, expanded, onToggle)
     }
 }
 
@@ -97,7 +103,7 @@ internal fun CatalogSectionHeader(
 @Composable
 private fun CatalogCollapsibleHeader(
     title: String,
-    serviceCount: Int,
+    count: String,
     spokenCount: String,
     expanded: Boolean,
     onToggle: () -> Unit,
@@ -128,7 +134,7 @@ private fun CatalogCollapsibleHeader(
             trailing = {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        text = serviceCount.toString(),
+                        text = count,
                         color = JuntaMutedInk,
                         style = firmaMono(14.sp),
                         modifier = Modifier.clearAndSetSemantics { text = AnnotatedString(spokenCount) },

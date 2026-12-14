@@ -4,4 +4,5 @@
     <string name="catalog_refine_topic">Gaia</string>
     <string name="catalog_refine_area">Lurraldea</string>
     <string name="catalog_refine_access">Izapide mota</string>
+    <string name="catalog_refine_preview">Ikusgai: %1$d (guztira: %2$d)</string>
 </resources>

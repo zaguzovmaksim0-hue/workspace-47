@@ -16,6 +16,7 @@ import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.text.TextLayoutResult
@@ -55,6 +56,20 @@ class CatalogPhonePolishTest {
     @get:Rule val rule = createComposeRule()
     private val width = mutableStateOf(412)
     private val scale = mutableStateOf(1f)
+
+    @Test fun anEmptyHistoryStillShowsTwoRealServicesAndOpensTheRestOnRequest() {
+        val rows = render()
+        val heading = rule.onNodeWithText("Servicios estatales")
+        rule.onNodeWithTag(rows.first()).assertIsDisplayed()
+        assertTrue("first card fits above the dock", bounds(rows.first()).bottom <= 640.dp)
+        rule.onNodeWithTag(rows[1]).assertIsDisplayed()
+        rule.onNodeWithTag(rows[2]).assertDoesNotExist()
+        heading.performClick()
+        rule.onNodeWithTag(rows[2]).assertIsDisplayed()
+        heading.performClick()
+        rule.onNodeWithTag(rows.first()).assertIsDisplayed()
+        rule.onNodeWithTag(rows[2]).assertDoesNotExist()
+    }
 
     @Test fun focusedVidaOffersEditsAndExplainsTheSamePortalWithoutNavigating() {
         render()
@@ -124,7 +139,7 @@ class CatalogPhonePolishTest {
         assertTrue("$first -> $second gap $distance at ${width.value}/${scale.value}", distance >= minimum.dp)
     }
 
-    private fun render() {
+    private fun render(): List<String> {
         val resources = ApplicationProvider.getApplicationContext<Context>().resources
         val repository = PortalCatalogRepository(
             BuiltInSiteProfiles.releaseRegistry, BuiltInSiteProfiles.catalog, loadBundledPublicPortalCatalog(),
@@ -134,7 +149,8 @@ class CatalogPhonePolishTest {
             val view = engine.render(PortalCatalogQuery(searchText = query))
             return PortalCatalogUiState(query, sections = view.sections, intent = view.intent)
         }
-        val model = mutableStateOf(state(""))
+        val start = state("")
+        val model = mutableStateOf(start)
         val slots = FirmaShellSlots()
         rule.setContent {
             val config = Configuration(LocalConfiguration.current).apply {
@@ -156,5 +172,6 @@ class CatalogPhonePolishTest {
                 }
             }
         }
+        return start.sections.first().items.take(3).map { "catalog-open-" + it.portalId.value }
     }
 }

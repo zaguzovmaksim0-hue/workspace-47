@@ -590,9 +590,8 @@ private fun CatalogListSnapshot.viewportKeys(expanded: Set<String>): List<String
         else -> sections.forEach { section ->
             val key = section.viewportKey()
             add("section-$key")
-            if (searching || section.kind !in collapsibleSectionKinds || key in expanded) {
-                section.items.forEach { add("portal-$key-${it.portalId.value}") }
-            }
+            val count = window(section, expanded).visibleCount
+            section.items.subList(0, count).forEach { add("portal-$key-${it.portalId.value}") }
         }
     }
     add("catalog-footer-copy")
@@ -656,6 +655,14 @@ private data class CatalogListSnapshot(
     val searching: Boolean,
     val filters: CatalogFilterPresentation,
 ) {
+    fun window(section: PortalCatalogSection, expanded: Set<String>) = catalogSectionWindow(
+        kind = section.kind,
+        total = section.items.size,
+        searching = searching,
+        previewFirst = filters.intent != null && section === sections.firstOrNull(),
+        opened = section.viewportKey() in expanded,
+    )
+
     companion object {
         fun from(state: PortalCatalogUiState) = CatalogListSnapshot(
             sections = state.sections,
@@ -761,8 +768,7 @@ private fun LazyListScope.CatalogSections(
     snapshot.sections.forEach { section ->
         CatalogSection(
             section = section,
-            searching = snapshot.searching,
-            expandedSectionKeys = expandedSectionKeys,
+            window = snapshot.window(section, expandedSectionKeys),
             favoritePortalIds = snapshot.favoritePortalIds,
             actions = actions,
         )
@@ -772,30 +778,28 @@ private fun LazyListScope.CatalogSections(
 @Suppress("FunctionNaming")
 private fun LazyListScope.CatalogSection(
     section: PortalCatalogSection,
-    searching: Boolean,
-    expandedSectionKeys: Set<String>,
+    window: CatalogSectionWindow,
     favoritePortalIds: Set<PortalId>,
     actions: CatalogSectionActions,
 ) {
     val sectionKey = section.viewportKey()
-    val collapsible = !searching && section.kind in collapsibleSectionKinds
-    val expanded = !collapsible || sectionKey in expandedSectionKeys
 
     item(key = "section-$sectionKey", contentType = "section-header") {
         CatalogSectionHeader(
             section = section,
             title = section.localizedTitle(),
-            expanded = expanded,
-            onToggle = if (collapsible) {
+            expanded = window.expanded,
+            previewCount = window.previewCount,
+            onToggle = if (window.canToggle) {
                 { actions.onToggleSection(sectionKey) }
             } else {
                 null
             },
         )
     }
-    if (expanded) {
+    if (window.visibleCount > 0) {
         items(
-            items = section.items,
+            items = section.items.subList(0, window.visibleCount),
             key = { portal -> "portal-$sectionKey-${portal.portalId.value}" },
             contentType = { "portal-card" },
         ) { portal ->
@@ -815,12 +819,6 @@ internal data class CatalogSectionActions(
     val onToggleFavorite: (PortalCatalogItem) -> Unit,
     val onOpenPortal: (PortalCatalogItem) -> Unit,
     val reasons: Map<PortalId, CatalogMatchReason> = emptyMap(),
-)
-
-private val collapsibleSectionKinds = setOf(
-    PortalCatalogSectionKind.REGION,
-    PortalCatalogSectionKind.NATIONAL,
-    PortalCatalogSectionKind.OTHER_REGIONS,
 )
 
 @Suppress("FunctionNaming")
