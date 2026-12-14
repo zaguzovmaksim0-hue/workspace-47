@@ -55,7 +55,7 @@ private const val RECENT_LIMIT = 3
 private val separators = Regex("[^\\p{L}\\p{N}]+")
 private val accents = Regex("\\p{M}+")
 
-private fun searchable(value: String): String =
+internal fun searchable(value: String): String =
     Normalizer.normalize(value.lowercase(Locale.ROOT), Normalizer.Form.NFD)
         .replace(accents, "").replace(separators, " ").trim()
 
