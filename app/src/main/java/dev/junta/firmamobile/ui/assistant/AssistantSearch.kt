@@ -19,9 +19,11 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -42,6 +44,7 @@ private const val RESULTS_PAGE = 5
 internal fun TaskSearch(text: String, edit: (String) -> Unit) {
     val colors = LocalFirmaColors.current
     val focus = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(
             stringResource(S.va_search_prompt), Modifier.semantics { heading() },
@@ -63,7 +66,13 @@ internal fun TaskSearch(text: String, edit: (String) -> Unit) {
             },
             placeholder = { Text(stringResource(S.va_search), style = MaterialTheme.typography.bodyMedium) },
             keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Search),
-            keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
+            keyboardActions = KeyboardActions(
+                onSearch = {
+                    // Keyboard navigation can refocus the first field after clearFocus alone.
+                    keyboard?.hide()
+                    if (!focus.moveFocus(FocusDirection.Down)) focus.clearFocus(force = true)
+                },
+            ),
             shape = RoundedCornerShape(18.dp),
             colors = OutlinedTextFieldDefaults.colors(
                 unfocusedContainerColor = colors.surface, focusedContainerColor = colors.surface,

@@ -7,6 +7,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.onNodeWithTag
@@ -68,7 +69,7 @@ class AssistantDiscoveryTest {
         click("topic-WORK")
         click("all-topics")
         node("search").performScrollTo().performTextInput("SEPE")
-        node("search").performImeAction()
+        node("search").assertIsFocused().performImeAction()
         node("search").assertIsNotFocused()
         click("parocalc")
         node("next").assertExists()
