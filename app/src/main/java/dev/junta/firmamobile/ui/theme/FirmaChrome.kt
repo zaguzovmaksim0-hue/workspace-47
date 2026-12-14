@@ -1,7 +1,13 @@
 package dev.junta.firmamobile.ui.theme
 
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 
 /** Shell chrome stays on the same reading rail as the four root screens. */
 internal object FirmaChrome {
@@ -11,4 +17,14 @@ internal object FirmaChrome {
     val tray = RoundedCornerShape(24.dp)
     val dock = RoundedCornerShape(26.dp)
     val tab = RoundedCornerShape(22.dp)
+
+    val tabLabel: TextStyle
+        @Composable
+        @ReadOnlyComposable
+        get() = MaterialTheme.typography.labelSmall.copy(
+            fontSize = 12.sp,
+            lineHeight = 16.sp,
+            fontWeight = FontWeight.SemiBold,
+            letterSpacing = 0.sp,
+        )
 }

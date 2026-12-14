@@ -3,7 +3,6 @@ package dev.junta.firmamobile.ui.shell
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -24,14 +23,15 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -41,6 +41,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.junta.firmamobile.R
@@ -191,13 +192,33 @@ internal fun ShellDock(current: FirmaTab, onNavigate: (FirmaTab) -> Unit) {
             .border(1.dp, Firma.border, FirmaChrome.dock)
             .padding(4.dp),
     ) {
-        val showTitle = maxWidth >= 322.dp * LocalDensity.current.fontScale
+        val columns = measuredDockColumns(constraints.maxWidth)
+        val haptics = LocalHapticFeedback.current
+        val quiet = LocalReduceMotion.current
         Row(Modifier.fillMaxWidth().selectableGroup().testTag("shell-dock")) {
             for (tab in FirmaTab.entries) {
-                DockTab(tab, current == tab, showTitle, Modifier.weight(1f)) { onNavigate(tab) }
+                val weight = columns?.get(tab.ordinal)?.toFloat() ?: 1f
+                DockTab(tab, current == tab, columns != null, Modifier.weight(weight)) {
+                    if (current != tab && !quiet) haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                    onNavigate(tab)
+                }
             }
         }
     }
+}
+
+@Composable
+private fun measuredDockColumns(width: Int): List<Int>? {
+    val density = LocalDensity.current
+    val touch = with(density) { FirmaChrome.touch.roundToPx() }
+    val air = with(density) { 10.dp.roundToPx() }
+    val measurer = rememberTextMeasurer()
+    val style = FirmaChrome.tabLabel
+    val minimums = FirmaTab.entries.map { tab ->
+        val label = measurer.measure(stringResource(tab.title), style, softWrap = false, maxLines = 1)
+        maxOf(touch, label.size.width + air)
+    }
+    return dockColumns(width, minimums)
 }
 
 @Composable
@@ -205,9 +226,9 @@ private fun DockTab(tab: FirmaTab, selected: Boolean, showTitle: Boolean, modifi
     val shape = FirmaChrome.tab
     val color = if (selected) Firma.keyOrangeInk else Firma.secondary
     val title = stringResource(tab.title)
-    val scale by animateFloatAsState(
+    val scale = if (LocalReduceMotion.current) null else animateFloatAsState(
         if (selected) ACTIVE_SCALE else 1f,
-        animationSpec = if (LocalReduceMotion.current) snap() else spring(stiffness = Spring.StiffnessMedium),
+        animationSpec = spring(stiffness = Spring.StiffnessMedium),
         label = "active-tab",
     )
     val pill = if (selected) {
@@ -222,12 +243,12 @@ private fun DockTab(tab: FirmaTab, selected: Boolean, showTitle: Boolean, modifi
     ) {
         Icon(
             painterResource(tab.icon), if (showTitle) null else title,
-            Modifier.size(22.dp).graphicsLayer { scaleX = scale; scaleY = scale },
+            Modifier.size(if (showTitle) 22.dp else 26.dp).graphicsLayer {
+                scaleX = scale?.value ?: 1f
+                scaleY = scaleX
+            },
             tint = color,
         )
-        if (showTitle) Text(
-            title, color = color, style = MaterialTheme.typography.labelSmall,
-            fontWeight = FontWeight.SemiBold,
-        )
+        if (showTitle) Text(title, color = color, style = FirmaChrome.tabLabel, maxLines = 1)
     }
 }
