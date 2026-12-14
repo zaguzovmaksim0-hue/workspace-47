@@ -8,10 +8,10 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -30,6 +30,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -53,6 +54,8 @@ import dev.junta.firmamobile.ui.theme.Firma
 import dev.junta.firmamobile.ui.theme.JuntaInk
 import java.util.Locale
 
+private const val EXPANDED_ANGLE = 180f
+
 internal enum class HomeStep(val title: Int) {
     File(R.string.v15_shell_step_file),
     Unlock(R.string.v15_shell_step_unlock),
@@ -68,10 +71,13 @@ internal fun homeStep(state: CertificateUiState) = when (state) {
 @Composable
 internal fun HomeStepper(state: CertificateUiState) {
     val current = homeStep(state)
-    val shape = RoundedCornerShape(20.dp)
-    BoxWithConstraints(Modifier.fillMaxWidth().background(Firma.stepper, shape).border(1.dp, Firma.border, shape)) {
-        val narrow = maxWidth < 334.dp * LocalDensity.current.fontScale
-        Row(Modifier.fillMaxWidth().padding(5.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+    BoxWithConstraints(Modifier.fillMaxWidth().testTag("home-progress")) {
+        val narrow = maxWidth < 342.dp * LocalDensity.current.fontScale
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.Bottom,
+        ) {
             for (step in HomeStep.entries) {
                 val weight = if (narrow && current == step) 2f else 1f
                 StepIndicator(step, current, !narrow || step == current, Modifier.weight(weight))
@@ -86,59 +92,57 @@ private fun StepIndicator(step: HomeStep, current: HomeStep, showTitle: Boolean,
     val done = step < current
     val name = stringResource(step.title)
     val label = stringResource(R.string.v15_shell_step, step.ordinal + 1, name)
-    val background = when {
-        active -> Firma.keyOrange
-        done -> Firma.status
-        else -> Firma.recess
+    val color = when {
+        active -> Firma.accentText
+        done -> Firma.statusText
+        else -> Firma.secondary
     }
-    val shape = RoundedCornerShape(15.dp)
-    val track = if (Firma.stepper == Firma.surface) Firma.elevated else Firma.surface
-    val fill = if (active) Modifier.background(track, shape).border(1.dp, Firma.strong, shape) else Modifier
-    Row(
-        modifier.heightIn(min = 38.dp).then(fill)
-            .testTag("home-step-" + step.name)
-            .clearAndSetSemantics { contentDescription = label; selected = active }
-            .padding(horizontal = 4.dp, vertical = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
-        verticalAlignment = Alignment.CenterVertically,
+    Column(
+        modifier.testTag("home-step-" + step.name)
+            .clearAndSetSemantics { contentDescription = label; selected = active },
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Box(
-            Modifier.sizeIn(minWidth = 24.dp, minHeight = 24.dp)
-                .background(background, CircleShape).padding(3.dp),
-            contentAlignment = Alignment.Center,
+        Row(
+            Modifier.heightIn(min = 32.dp).padding(bottom = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
             if (done) {
-                Icon(
-                    painterResource(R.drawable.ic_ui_check_circle), null, Modifier.size(18.dp), tint = Firma.statusText,
-                )
+                Icon(painterResource(R.drawable.ic_ui_check_circle), null, Modifier.size(18.dp), tint = color)
             } else {
                 Text(
                     String.format(Locale.ROOT, "%02d", step.ordinal + 1),
-                    color = if (active) Color.White else Firma.secondary,
-                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                    color = color,
+                    style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                )
+            }
+            if (showTitle) {
+                Text(
+                    name,
+                    modifier = Modifier.weight(1f, fill = false),
+                    color = color,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
                 )
             }
         }
-        if (showTitle) {
-            Text(
-                name,
-                color = if (done) Firma.statusText else JuntaInk,
-                style = MaterialTheme.typography.labelSmall,
-                fontWeight = FontWeight.SemiBold,
-            )
-        }
+        Box(Modifier.fillMaxWidth().height(3.dp).background(if (step > current) Firma.strong else color, CircleShape))
     }
 }
 
-/** Keep the card and its controls together without reserving space for later steps. */
+/** The card is the cover, not a framed item nested inside another card. Its actions share one sheet. */
 @Composable
-internal fun HomePanel(content: @Composable () -> Unit) {
+internal fun HomePanel(identity: @Composable () -> Unit, content: @Composable () -> Unit) {
+    val inShell = LocalShellSlots.current != null
     val shape = RoundedCornerShape(22.dp)
-    val frame = if (LocalShellSlots.current == null) Modifier else {
-        Modifier.fillMaxWidth().background(Firma.surface, shape)
-            .border(1.dp, Firma.border, shape).padding(12.dp)
+    val frame = if (!inShell) Modifier else {
+        Modifier.fillMaxWidth().background(Firma.surface, shape).border(1.dp, Firma.border, shape)
     }
-    Column(frame) { content() }
+    val gutter = if (inShell) Modifier.padding(start = 14.dp, end = 14.dp, bottom = 10.dp) else Modifier
+    Column(frame.testTag("home-credential-sheet")) {
+        identity()
+        Column(gutter) { content() }
+    }
 }
 
 @Composable
@@ -162,11 +166,19 @@ internal fun SavedCertificateShelf(state: CertificateUiState) {
     if (!needsAttention) {
         TextButton(
             onClick = { expanded = !expanded },
-            modifier = Modifier.heightIn(min = 48.dp).testTag("shell-saved-certificates")
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("shell-saved-certificates")
                 .semantics { selected = expanded },
         ) {
-            Text(stringResource(R.string.v15_shell_other_certificates))
-            Icon(painterResource(R.drawable.ic_ui_expand_more), null)
+            Icon(painterResource(R.drawable.ic_ui_certificate), null, Modifier.size(20.dp))
+            Text(
+                stringResource(R.string.v15_shell_other_certificates),
+                Modifier.weight(1f).padding(horizontal = 10.dp),
+                color = JuntaInk,
+            )
+            Icon(
+                painterResource(R.drawable.ic_ui_expand_more), null,
+                Modifier.rotate(if (expanded) EXPANDED_ANGLE else 0f),
+            )
         }
     }
     if (expanded || needsAttention) {

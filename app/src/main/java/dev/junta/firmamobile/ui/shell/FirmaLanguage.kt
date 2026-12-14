@@ -7,11 +7,13 @@ import android.content.Intent
 import android.os.Build
 import android.os.LocaleList
 import android.provider.Settings
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -23,6 +25,7 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.ModalBottomSheetProperties
@@ -41,6 +44,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -59,6 +63,7 @@ import dev.junta.firmamobile.ui.LegalInformationDialog
 import dev.junta.firmamobile.ui.Wave17PracticalHelpLink
 import dev.junta.firmamobile.ui.effectiveHomeLocale
 import dev.junta.firmamobile.ui.theme.Firma
+import dev.junta.firmamobile.ui.theme.FirmaChrome
 import dev.junta.firmamobile.ui.theme.JuntaInk
 import java.util.Locale
 
@@ -92,18 +97,21 @@ internal fun ShellDialogs(sheet: ShellSheet?, state: FirmaShellState, controls: 
 private fun SecureSheet(title: Int, dismiss: () -> Unit, content: @Composable () -> Unit) {
     val body = @Composable {
         FilterObscuredTouches()
-        Column(
-            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            Text(
-                stringResource(title), Modifier.semantics { heading() },
-                color = JuntaInk, style = MaterialTheme.typography.titleLarge,
-            )
-            content()
-            TextButton(onClick = dismiss, modifier = Modifier.heightIn(min = 48.dp)) {
-                Text(stringResource(R.string.v15_shell_close))
+        Column(Modifier.fillMaxWidth().padding(horizontal = FirmaChrome.gutter, vertical = 8.dp)) {
+            // Keep dismissal outside the scrolling content, even when motion is disabled.
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    stringResource(title), Modifier.weight(1f).semantics { heading() },
+                    color = JuntaInk, style = MaterialTheme.typography.titleLarge,
+                )
+                TextButton(onClick = dismiss, modifier = Modifier.heightIn(min = FirmaChrome.touch)) {
+                    Text(stringResource(R.string.v15_shell_close))
+                }
             }
+            Column(
+                Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) { content() }
         }
     }
     if (LocalReduceMotion.current) {
@@ -134,7 +142,7 @@ private fun SecureSheet(title: Int, dismiss: () -> Unit, content: @Composable ()
 @Composable
 private fun SettingsOptions(controls: ShellControls) {
     val prefs = controls.appearance
-    Column(Modifier.fillMaxWidth().selectableGroup()) {
+    ChoiceGroup {
         SettingOption(R.string.v15_shell_system, prefs.theme == AppTheme.System) {
             controls.selectTheme(AppTheme.System)
         }
@@ -142,9 +150,9 @@ private fun SettingsOptions(controls: ShellControls) {
         SettingOption(R.string.v15_shell_light, prefs.theme == AppTheme.Light) { controls.selectTheme(AppTheme.Light) }
     }
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("shell-motion").toggleable(
+        Modifier.fillMaxWidth().heightIn(min = FirmaChrome.touch).testTag("shell-motion").toggleable(
             prefs.reduceMotion, role = Role.Switch, onValueChange = controls::toggleMotion,
-        ),
+        ).padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(stringResource(R.string.v15_shell_motion), Modifier.weight(1f), color = JuntaInk)
@@ -159,8 +167,12 @@ private fun SettingsOptions(controls: ShellControls) {
             modifier = Modifier.heightIn(min = 48.dp).testTag("shell-maintenance"),
         ) { Text(stringResource(R.string.v15_shell_maintenance)) }
     }
-    Text(stringResource(R.string.v15_shell_privacy), Modifier.semantics { heading() }, color = JuntaInk)
-    Text(stringResource(R.string.privacy_copy), color = Firma.secondary)
+    HorizontalDivider(color = Firma.border)
+    Text(
+        stringResource(R.string.v15_shell_privacy), Modifier.semantics { heading() },
+        color = JuntaInk, style = MaterialTheme.typography.titleMedium,
+    )
+    Text(stringResource(R.string.privacy_copy), color = Firma.secondary, style = MaterialTheme.typography.bodyMedium)
     TextButton(
         onClick = { controls.setSheet(ShellSheet.Legal) },
         modifier = Modifier.heightIn(min = 48.dp).testTag("open-legal-information"),
@@ -188,7 +200,7 @@ private fun LanguageOptions(allowed: Boolean, dismiss: () -> Unit) {
     }
     if (!allowed) Text(stringResource(R.string.v15_shell_language_blocked), color = Firma.secondary)
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-        Column(Modifier.fillMaxWidth().selectableGroup()) {
+        ChoiceGroup {
             FirmaLanguage.entries.forEach { language ->
                 SettingOption(language.label, current == language, enabled = allowed) { choose(language) }
             }
@@ -219,16 +231,32 @@ private fun changeLanguage(context: Context, language: FirmaLanguage?): Boolean 
 }
 
 @Composable
+private fun ChoiceGroup(content: @Composable ColumnScope.() -> Unit) {
+    Column(
+        Modifier.fillMaxWidth().background(Firma.recess, MaterialTheme.shapes.large)
+            .padding(4.dp).selectableGroup(),
+        content = content,
+    )
+}
+
+@Composable
 private fun SettingOption(label: Int, selected: Boolean, enabled: Boolean = true, action: () -> Unit) {
+    val active = selected && enabled
+    val fill = if (active) Firma.surface else Firma.recess
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 48.dp)
-            .selectable(selected, enabled = enabled, role = Role.RadioButton, onClick = action),
+        Modifier.fillMaxWidth().heightIn(min = FirmaChrome.touch).clip(MaterialTheme.shapes.medium)
+            .background(fill).selectable(selected, enabled = enabled, role = Role.RadioButton, onClick = action)
+            .padding(horizontal = 12.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        Text(
+            stringResource(label), modifier = Modifier.weight(1f),
+            color = if (active) Firma.accentText else Firma.secondary,
+            style = if (active) MaterialTheme.typography.titleSmall else MaterialTheme.typography.bodyMedium,
+        )
         key(if (LocalReduceMotion.current) selected else null) {
             RadioButton(selected, onClick = null, enabled = enabled)
         }
-        Text(stringResource(label), color = if (enabled) JuntaInk else Firma.secondary)
     }
 }

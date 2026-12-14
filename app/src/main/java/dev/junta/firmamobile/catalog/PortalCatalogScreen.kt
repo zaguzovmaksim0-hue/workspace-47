@@ -25,7 +25,6 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -45,6 +44,7 @@ import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -60,7 +60,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -86,15 +85,12 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.flow.collect
 import dev.junta.firmamobile.R
-import dev.junta.firmamobile.ui.FirmaCompactKey
-import dev.junta.firmamobile.ui.FirmaKeyStyle
 import dev.junta.firmamobile.ui.JuntaBackdrop
 import dev.junta.firmamobile.ui.JuntaFieldShape
 import dev.junta.firmamobile.ui.JuntaIconBubble
 import dev.junta.firmamobile.ui.JuntaMonogram
 import dev.junta.firmamobile.ui.JuntaPrimaryButton
 import dev.junta.firmamobile.ui.JuntaTone
-import dev.junta.firmamobile.ui.firmaBodyRecess
 import dev.junta.firmamobile.ui.theme.Firma
 import dev.junta.firmamobile.ui.theme.JuntaInk
 import dev.junta.firmamobile.ui.theme.JuntaMutedInk
@@ -550,7 +546,7 @@ private fun CatalogScreenContent(
     LazyColumn(
         state = listState,
         modifier = Modifier.fillMaxSize().safeDrawingPadding().imePadding().catalogViewportPosition(listState),
-        contentPadding = PaddingValues(start = 20.dp, top = 14.dp, end = 20.dp, bottom = 88.dp),
+        contentPadding = PaddingValues(start = 16.dp, top = 14.dp, end = 16.dp, bottom = 88.dp),
         content = listContent,
     )
 }
@@ -594,9 +590,8 @@ private fun CatalogListSnapshot.viewportKeys(expanded: Set<String>): List<String
         else -> sections.forEach { section ->
             val key = section.viewportKey()
             add("section-$key")
-            if (searching || section.kind !in collapsibleSectionKinds || key in expanded) {
-                section.items.forEach { add("portal-$key-${it.portalId.value}") }
-            }
+            val count = window(section, expanded).visibleCount
+            section.items.subList(0, count).forEach { add("portal-$key-${it.portalId.value}") }
         }
     }
     add("catalog-footer-copy")
@@ -660,6 +655,14 @@ private data class CatalogListSnapshot(
     val searching: Boolean,
     val filters: CatalogFilterPresentation,
 ) {
+    fun window(section: PortalCatalogSection, expanded: Set<String>) = catalogSectionWindow(
+        kind = section.kind,
+        total = section.items.size,
+        searching = searching,
+        previewFirst = filters.intent != null && section === sections.firstOrNull(),
+        opened = section.viewportKey() in expanded,
+    )
+
     companion object {
         fun from(state: PortalCatalogUiState) = CatalogListSnapshot(
             sections = state.sections,
@@ -704,9 +707,9 @@ private fun LazyListScope.CatalogTopItems(
             modifier = Modifier.padding(top = 14.dp),
         )
     }
-    snapshot.filters.intent?.let { intent ->
+    if (snapshot.filters.intent != null) {
         item(key = "catalog-discovery", contentType = "catalog-discovery") {
-            CatalogDiscoveryTools(intent, snapshot.filters.onTopic, onOpenPublicWeb)
+            CatalogDiscoveryTools(snapshot.filters, onSelectFilter, onOpenPublicWeb)
         }
     }
     item(key = "catalog-filters", contentType = "catalog-filters") {
@@ -765,8 +768,7 @@ private fun LazyListScope.CatalogSections(
     snapshot.sections.forEach { section ->
         CatalogSection(
             section = section,
-            searching = snapshot.searching,
-            expandedSectionKeys = expandedSectionKeys,
+            window = snapshot.window(section, expandedSectionKeys),
             favoritePortalIds = snapshot.favoritePortalIds,
             actions = actions,
         )
@@ -776,30 +778,28 @@ private fun LazyListScope.CatalogSections(
 @Suppress("FunctionNaming")
 private fun LazyListScope.CatalogSection(
     section: PortalCatalogSection,
-    searching: Boolean,
-    expandedSectionKeys: Set<String>,
+    window: CatalogSectionWindow,
     favoritePortalIds: Set<PortalId>,
     actions: CatalogSectionActions,
 ) {
     val sectionKey = section.viewportKey()
-    val collapsible = !searching && section.kind in collapsibleSectionKinds
-    val expanded = !collapsible || sectionKey in expandedSectionKeys
 
     item(key = "section-$sectionKey", contentType = "section-header") {
         CatalogSectionHeader(
             section = section,
             title = section.localizedTitle(),
-            expanded = expanded,
-            onToggle = if (collapsible) {
+            expanded = window.expanded,
+            previewCount = window.previewCount,
+            onToggle = if (window.canToggle) {
                 { actions.onToggleSection(sectionKey) }
             } else {
                 null
             },
         )
     }
-    if (expanded) {
+    if (window.visibleCount > 0) {
         items(
-            items = section.items,
+            items = section.items.subList(0, window.visibleCount),
             key = { portal -> "portal-$sectionKey-${portal.portalId.value}" },
             contentType = { "portal-card" },
         ) { portal ->
@@ -819,12 +819,6 @@ internal data class CatalogSectionActions(
     val onToggleFavorite: (PortalCatalogItem) -> Unit,
     val onOpenPortal: (PortalCatalogItem) -> Unit,
     val reasons: Map<PortalId, CatalogMatchReason> = emptyMap(),
-)
-
-private val collapsibleSectionKinds = setOf(
-    PortalCatalogSectionKind.REGION,
-    PortalCatalogSectionKind.NATIONAL,
-    PortalCatalogSectionKind.OTHER_REGIONS,
 )
 
 @Suppress("FunctionNaming")
@@ -1081,7 +1075,6 @@ private object CatalogSearchDecoration {
             colors = colors,
             contentPadding = OutlinedTextFieldDefaults.contentPadding(top = 13.dp, bottom = 13.dp),
             container = {
-                Box(modifier = Modifier.fillMaxSize().firmaBodyRecess(SearchShape, depth = 3.dp))
                 OutlinedTextFieldDefaults.Container(
                     enabled = true,
                     isError = isError,
@@ -1114,13 +1107,13 @@ private object CatalogSearchDecoration {
         focusedTextColor = JuntaInk,
         unfocusedTextColor = JuntaInk,
         errorTextColor = JuntaInk,
-        focusedContainerColor = Color.Transparent,
-        unfocusedContainerColor = Color.Transparent,
-        errorContainerColor = Color.Transparent,
+        focusedContainerColor = Firma.surface,
+        unfocusedContainerColor = Firma.surface,
+        errorContainerColor = Firma.surface,
         cursorColor = Firma.accent,
         errorCursorColor = MaterialTheme.colorScheme.error,
         focusedBorderColor = Firma.accent,
-        unfocusedBorderColor = Color.Transparent,
+        unfocusedBorderColor = Firma.control,
         errorBorderColor = MaterialTheme.colorScheme.error,
         focusedLeadingIconColor = JuntaMutedInk,
         unfocusedLeadingIconColor = JuntaMutedInk,
@@ -1145,17 +1138,13 @@ private fun CatalogSearchFieldActions(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (searchText.isEmpty() && onPaste != null) {
-            FirmaCompactKey(
+            TextButton(
                 onClick = onPaste,
-                style = FirmaKeyStyle.GRAPHITE,
-                shape = CircleShape,
-                faceModifier = Modifier.heightIn(min = 34.dp),
-                modifier = Modifier.testTag("catalog-address-paste"),
+                modifier = Modifier.heightIn(min = 48.dp).testTag("catalog-address-paste"),
             ) {
                 Text(
                     text = stringResource(R.string.catalog_address_paste),
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
-                    color = Firma.keyGraphiteInk,
+                    color = Firma.accentText,
                     style = MaterialTheme.typography.labelLarge,
                     maxLines = 1,
                 )

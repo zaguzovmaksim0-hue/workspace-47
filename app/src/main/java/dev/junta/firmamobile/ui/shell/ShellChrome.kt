@@ -3,7 +3,6 @@ package dev.junta.firmamobile.ui.shell
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -19,20 +18,19 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -41,51 +39,47 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import dev.junta.firmamobile.R
 import dev.junta.firmamobile.ui.CertificateUiState
+import dev.junta.firmamobile.ui.FirmaLedState
 import dev.junta.firmamobile.ui.FirmaMark
 import dev.junta.firmamobile.ui.homeStatus
 import dev.junta.firmamobile.ui.theme.Firma
+import dev.junta.firmamobile.ui.theme.FirmaChrome
 import dev.junta.firmamobile.ui.theme.JuntaInk
 
 private const val ACTIVE_SCALE = 1.08f
-private const val LARGE_TEXT = 1.3f
-
-@Composable
-private fun Modifier.floatingPlate(radius: Dp, depth: Dp): Modifier {
-    val shape = RoundedCornerShape(radius)
-    return padding(horizontal = 10.dp, vertical = 6.dp)
-        .shadow(depth, shape)
-        .background(Firma.surface, shape)
-        .border(1.dp, Firma.border, shape)
-}
+private const val ACTION_COUNT = 3
 
 @Composable
 internal fun ShellHeader(state: FirmaShellState, controls: ShellControls) {
-    BoxWithConstraints(Modifier.fillMaxWidth().floatingPlate(22.dp, 4.dp).padding(6.dp)) {
-        val large = maxWidth < 280.dp * LocalDensity.current.fontScale
+    BoxWithConstraints(
+        Modifier.fillMaxWidth().padding(horizontal = FirmaChrome.gutter, vertical = 6.dp),
+    ) {
+        val large = needsSecondRow(constraints.maxWidth, state)
         if (large) {
             Column {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    FirmaMark(36.dp)
+                    FirmaMark(FirmaChrome.mark)
                     ShellTitle()
                 }
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                     SessionStatus(state.certificate, Modifier.weight(1f))
                     HeaderActions(controls)
                 }
             }
         } else {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                FirmaMark(36.dp)
-                Column(Modifier.weight(1f).padding(start = 8.dp)) {
+                FirmaMark(FirmaChrome.mark)
+                Column(Modifier.weight(1f).padding(start = 10.dp, end = 8.dp)) {
                     ShellTitle()
                     SessionStatus(state.certificate, Modifier)
                 }
@@ -95,48 +89,83 @@ internal fun ShellHeader(state: FirmaShellState, controls: ShellControls) {
     }
 }
 
+/** Reserve a complete time string so the controls never jump as an hour rolls over. */
+@Composable
+private fun needsSecondRow(width: Int, state: FirmaShellState): Boolean {
+    val measurer = rememberTextMeasurer()
+    val title = measurer.measure(stringResource(R.string.app_name), FirmaChrome.masthead, softWrap = false)
+    val label = stringResource(homeStatus(state.certificate).first)
+    val status = measurer.measure(label, FirmaChrome.caption, softWrap = false)
+    val reserveClock = state.certificate is CertificateUiState.Unlocked && state.expiresAt != null
+    val clock = if (reserveClock) {
+        measurer.measure("00:00:00", FirmaChrome.caption, softWrap = false).size.width
+    } else 0
+    return with(LocalDensity.current) {
+        val controls = FirmaChrome.touch.roundToPx() * ACTION_COUNT
+        val stamp = FirmaChrome.mark.roundToPx() + 10.dp.roundToPx() + 8.dp.roundToPx()
+        val spacing = if (reserveClock) 17.dp else 12.dp
+        val line = maxOf(title.size.width, status.size.width + clock + spacing.roundToPx())
+        line + controls + stamp > width
+    }
+}
+
 @Composable
 private fun ShellTitle() {
     Text(
         stringResource(R.string.app_name),
         Modifier.testTag("jfm-brand-title").semantics { heading() },
         color = JuntaInk,
-        style = MaterialTheme.typography.titleMedium,
-        fontWeight = FontWeight.Bold,
-        letterSpacing = (-0.3).sp,
+        style = FirmaChrome.masthead,
     )
 }
 
 @Composable
 private fun SessionStatus(state: CertificateUiState, modifier: Modifier) {
-    val ready = state is CertificateUiState.Unlocked
-    val timer = LocalCountdown.current?.value
-    val status = stringResource(homeStatus(state).first)
-    // The clock isn't a live region: announcing every tick would interrupt screen reader users.
+    val (label, light) = homeStatus(state)
+    val timer = LocalCountdown.current?.value.takeIf { state is CertificateUiState.Unlocked }
+    val status = stringResource(label)
+    val dot = when (light) {
+        FirmaLedState.ON -> Firma.led
+        FirmaLedState.WARN -> Firma.ledWarn
+        FirmaLedState.BUSY -> Firma.ledBusy
+        FirmaLedState.ALERT -> Firma.ledAlert
+        FirmaLedState.OFF -> Firma.muted
+    }
+    val textColor = if (light == FirmaLedState.ON) Firma.statusText else Firma.muted
+    val type = FirmaChrome.caption
+    // Only state changes should interrupt a screen reader. A clock tick is never a live announcement.
+    val statusLabel: @Composable () -> Unit = {
+        Text(
+            status, Modifier.testTag("shell-status").semantics { liveRegion = LiveRegionMode.Polite },
+            style = type, color = textColor,
+        )
+    }
+    val timeLabel: @Composable () -> Unit = {
+        if (timer != null) {
+            Text(timer, Modifier.testTag("shell-timer"), style = type, color = textColor)
+        }
+    }
     Row(
         modifier = modifier,
         horizontalArrangement = Arrangement.spacedBy(5.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.size(7.dp).background(if (ready) Firma.led else Firma.muted, CircleShape))
-        val textColor = if (ready) Firma.statusText else Firma.muted
-        val type = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum")
-        val statusLabel: @Composable (Modifier) -> Unit = { label ->
-            Text(
-                status,
-                label.testTag("shell-status").semantics { liveRegion = LiveRegionMode.Polite },
-                style = type, color = textColor,
-            )
-        }
-        if (ready && timer != null && LocalDensity.current.fontScale >= LARGE_TEXT) {
-            Column(Modifier.weight(1f)) {
-                statusLabel(Modifier)
-                Text(timer, Modifier.testTag("shell-timer"), style = type, color = textColor)
-            }
-        } else {
-            statusLabel(Modifier.weight(1f, fill = false))
-            if (ready && timer != null) {
-                Text(timer, Modifier.testTag("shell-timer"), style = type, color = textColor)
+        Box(Modifier.size(7.dp).background(dot, CircleShape))
+        BoxWithConstraints(Modifier.weight(1f)) {
+            val measurer = rememberTextMeasurer()
+            val labelWidth = measurer.measure(status, type, softWrap = false).size.width
+            val clockWidth = measurer.measure("00:00:00", type, softWrap = false).size.width
+            val gap = with(LocalDensity.current) { 5.dp.roundToPx() }
+            if (timer != null && labelWidth + clockWidth + gap > constraints.maxWidth) {
+                Column {
+                    statusLabel()
+                    timeLabel()
+                }
+            } else {
+                Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    statusLabel()
+                    timeLabel()
+                }
             }
         }
     }
@@ -144,40 +173,39 @@ private fun SessionStatus(state: CertificateUiState, modifier: Modifier) {
 
 @Composable
 private fun HeaderActions(controls: ShellControls) {
-    val target = if (controls.dark) R.string.v15_shell_light else R.string.v15_shell_dark
-    HeaderKey("shell-theme", controls::flipTheme) {
-        val label = stringResource(target)
-        if (LocalReduceMotion.current) ThemeIcon(controls.dark, label) else {
-            Crossfade(controls.dark, animationSpec = spring(stiffness = Spring.StiffnessMedium), label = "theme") {
-                ThemeIcon(it, label)
+    // A single action tray, not three raised buttons competing with the page's primary action.
+    Row(
+        Modifier.background(Firma.surface, FirmaChrome.tray)
+            .border(1.dp, Firma.border, FirmaChrome.tray),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        val target = if (controls.dark) R.string.v15_shell_light else R.string.v15_shell_dark
+        HeaderKey("shell-theme", controls::flipTheme) {
+            val label = stringResource(target)
+            if (LocalReduceMotion.current) ThemeIcon(controls.dark, label) else {
+                Crossfade(controls.dark, animationSpec = spring(stiffness = Spring.StiffnessMedium), label = "theme") {
+                    ThemeIcon(it, label)
+                }
             }
         }
-    }
-    HeaderKey("shell-language", { controls.setSheet(ShellSheet.Language) }) {
-        Icon(
-            painterResource(R.drawable.ic_ui_v15_shell_language), stringResource(R.string.v15_shell_language),
-            tint = JuntaInk,
-        )
-    }
-    HeaderKey("shell-settings", { controls.setSheet(ShellSheet.Settings) }) {
-        Icon(
-            painterResource(R.drawable.ic_ui_v15_shell_settings), stringResource(R.string.v15_shell_settings),
-            tint = JuntaInk,
-        )
+        HeaderKey("shell-language", { controls.setSheet(ShellSheet.Language) }) {
+            Icon(
+                painterResource(R.drawable.ic_ui_v15_shell_language), stringResource(R.string.v15_shell_language),
+                tint = JuntaInk,
+            )
+        }
+        HeaderKey("shell-settings", { controls.setSheet(ShellSheet.Settings) }) {
+            Icon(
+                painterResource(R.drawable.ic_ui_v15_shell_settings), stringResource(R.string.v15_shell_settings),
+                tint = JuntaInk,
+            )
+        }
     }
 }
 
-/** Leave the full target available while the visible key measures only 40dp. */
 @Composable
 private fun HeaderKey(tag: String, onClick: () -> Unit, icon: @Composable () -> Unit) {
-    val shape = RoundedCornerShape(15.dp)
-    val colors = listOf(Firma.surface, Firma.elevated)
-    IconButton(onClick = onClick, modifier = Modifier.size(48.dp).testTag(tag)) {
-        Box(
-            Modifier.size(40.dp).background(Brush.verticalGradient(colors), shape).border(1.dp, Firma.strong, shape),
-            contentAlignment = Alignment.Center,
-        ) { icon() }
-    }
+    IconButton(onClick = onClick, modifier = Modifier.size(FirmaChrome.touch).testTag(tag), content = icon)
 }
 
 @Composable
@@ -188,32 +216,57 @@ private fun ThemeIcon(dark: Boolean, label: String) {
 
 @Composable
 internal fun ShellDock(current: FirmaTab, onNavigate: (FirmaTab) -> Unit) {
-    BoxWithConstraints(Modifier.fillMaxWidth().floatingPlate(26.dp, 9.dp).padding(6.dp)) {
-        val showTitle = maxWidth >= 322.dp * LocalDensity.current.fontScale
+    BoxWithConstraints(
+        Modifier.fillMaxWidth().padding(horizontal = FirmaChrome.gutter, vertical = 6.dp)
+            .shadow(3.dp, FirmaChrome.dock)
+            .background(Firma.surface, FirmaChrome.dock)
+            .border(1.dp, Firma.border, FirmaChrome.dock)
+            .padding(4.dp),
+    ) {
+        val columns = measuredDockColumns(constraints.maxWidth)
+        val haptics = LocalHapticFeedback.current
+        val quiet = LocalReduceMotion.current
         Row(Modifier.fillMaxWidth().selectableGroup().testTag("shell-dock")) {
             for (tab in FirmaTab.entries) {
-                DockTab(tab, current == tab, showTitle, Modifier.weight(1f)) { onNavigate(tab) }
+                val weight = columns?.get(tab.ordinal)?.toFloat() ?: 1f
+                DockTab(tab, current == tab, columns != null, Modifier.weight(weight)) {
+                    if (current != tab && !quiet) haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                    onNavigate(tab)
+                }
             }
         }
     }
 }
 
 @Composable
+private fun measuredDockColumns(width: Int): List<Int>? {
+    val density = LocalDensity.current
+    val touch = with(density) { FirmaChrome.touch.roundToPx() }
+    val air = with(density) { 10.dp.roundToPx() }
+    val measurer = rememberTextMeasurer()
+    val style = FirmaChrome.tabLabel
+    val minimums = FirmaTab.entries.map { tab ->
+        val label = measurer.measure(stringResource(tab.title), style, softWrap = false, maxLines = 1)
+        maxOf(touch, label.size.width + air)
+    }
+    return dockColumns(width, minimums)
+}
+
+@Composable
 private fun DockTab(tab: FirmaTab, selected: Boolean, showTitle: Boolean, modifier: Modifier, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(20.dp)
-    val color = if (selected) Firma.accentText else Firma.muted
+    val shape = FirmaChrome.tab
+    val color = if (selected) Firma.keyOrangeInk else Firma.secondary
     val title = stringResource(tab.title)
-    val scale by animateFloatAsState(
+    val scale = if (LocalReduceMotion.current) null else animateFloatAsState(
         if (selected) ACTIVE_SCALE else 1f,
-        animationSpec = if (LocalReduceMotion.current) snap() else spring(stiffness = Spring.StiffnessMedium),
+        animationSpec = spring(stiffness = Spring.StiffnessMedium),
         label = "active-tab",
     )
     val pill = if (selected) {
-        Modifier.background(Brush.verticalGradient(listOf(Firma.accentSoft, Firma.elevated)), shape)
-            .border(1.dp, Firma.accentText, shape)
+        Modifier.background(Brush.verticalGradient(listOf(Firma.accentTop, Firma.keyOrange)), shape)
     } else Modifier
     Column(
-        modifier.padding(horizontal = 1.dp).heightIn(min = 54.dp)
+        modifier.heightIn(min = 54.dp)
             .then(pill).clip(shape).testTag("shell-tab-" + tab.name)
             .selectable(selected, role = Role.Tab, onClick = onClick).padding(vertical = 5.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -221,12 +274,12 @@ private fun DockTab(tab: FirmaTab, selected: Boolean, showTitle: Boolean, modifi
     ) {
         Icon(
             painterResource(tab.icon), if (showTitle) null else title,
-            Modifier.size(22.dp).graphicsLayer { scaleX = scale; scaleY = scale },
+            Modifier.size(if (showTitle) 22.dp else 26.dp).graphicsLayer {
+                scaleX = scale?.value ?: 1f
+                scaleY = scaleX
+            },
             tint = color,
         )
-        if (showTitle) Text(
-            title, color = color, style = MaterialTheme.typography.labelSmall,
-            fontWeight = FontWeight.SemiBold,
-        )
+        if (showTitle) Text(title, color = color, style = FirmaChrome.tabLabel, maxLines = 1)
     }
 }

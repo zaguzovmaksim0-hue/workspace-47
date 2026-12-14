@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="catalog_refine_filters">Filtros</string>
+    <string name="catalog_refine_topic">Tema</string>
+    <string name="catalog_refine_area">Territorio</string>
+    <string name="catalog_refine_access">Tipo de trámite</string>
+    <string name="catalog_refine_preview">Se muestran %1$d de %2$d servicios</string>
+</resources>

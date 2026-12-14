@@ -16,6 +16,7 @@ import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.text.TextLayoutResult
@@ -56,6 +57,20 @@ class CatalogPhonePolishTest {
     private val width = mutableStateOf(412)
     private val scale = mutableStateOf(1f)
 
+    @Test fun anEmptyHistoryStillShowsTwoRealServicesAndOpensTheRestOnRequest() {
+        val rows = render()
+        val heading = rule.onNodeWithText("Servicios estatales")
+        rule.onNodeWithTag(rows.first()).assertIsDisplayed()
+        assertTrue("first card fits above the dock", bounds(rows.first()).bottom <= 640.dp)
+        rule.onNodeWithTag(rows[1]).assertIsDisplayed()
+        rule.onNodeWithTag(rows[2]).assertDoesNotExist()
+        heading.performClick()
+        rule.onNodeWithTag(rows[2]).assertIsDisplayed()
+        heading.performClick()
+        rule.onNodeWithTag(rows.first()).assertIsDisplayed()
+        rule.onNodeWithTag(rows[2]).assertDoesNotExist()
+    }
+
     @Test fun focusedVidaOffersEditsAndExplainsTheSamePortalWithoutNavigating() {
         render()
         rule.onNodeWithContentDescription("Volver al certificado").assertDoesNotExist()
@@ -87,7 +102,10 @@ class CatalogPhonePolishTest {
             "Title ${titleLayout.size}, end ${titleLayout.getLineRight(0)}, bottom ${titleLayout.getLineBottom(0)}",
             titleLayout.hasVisualOverflow,
         )
-        assertTrue("leave room for the list", bounds("catalog-scope-row").bottom < 430.dp)
+        rule.onNodeWithTag("catalog-topic-tools").assertDoesNotExist()
+        rule.onNodeWithTag("catalog-scope-row").assertDoesNotExist()
+        assertTrue("leave room for the list", bounds("catalog-segments").bottom < 300.dp)
+        rule.onNodeWithTag("catalog-toggle-filters").assertHeightIsAtLeast(48.dp).performClick()
         checkGroups("public-web-address")
         val field = rule.onNodeWithTag("public-web-address")
         field.performClick().performTextReplacement("vida")
@@ -102,10 +120,12 @@ class CatalogPhonePolishTest {
     }
 
     private fun checkGroups(previous: String) {
-        gap(previous, "catalog-topic-taxes", 10)
-        for (topic in CatalogTopic.entries) gap("catalog-topic-" + topic.key, "catalog-guided-scenarios", 10)
-        gap("catalog-guided-scenarios", "catalog-segments", 10)
-        gap("catalog-segments", "catalog-scope-row", 10)
+        gap(previous, "catalog-toggle-filters", 10)
+        gap(previous, "catalog-guided-scenarios", 10)
+        gap("catalog-guided-scenarios", "catalog-topic-taxes", 10)
+        for (topic in CatalogTopic.entries) gap("catalog-topic-" + topic.key, "catalog-scope-row", 10)
+        gap("catalog-scope-row", "catalog-access-row", 10)
+        gap("catalog-access-row", "catalog-segments", 10)
         val group = bounds("catalog-segments")
         val choice = bounds("catalog-filter-ALL")
         assertTrue(choice.left >= group.left + 4.dp && choice.top >= group.top + 4.dp)
@@ -119,7 +139,7 @@ class CatalogPhonePolishTest {
         assertTrue("$first -> $second gap $distance at ${width.value}/${scale.value}", distance >= minimum.dp)
     }
 
-    private fun render() {
+    private fun render(): List<String> {
         val resources = ApplicationProvider.getApplicationContext<Context>().resources
         val repository = PortalCatalogRepository(
             BuiltInSiteProfiles.releaseRegistry, BuiltInSiteProfiles.catalog, loadBundledPublicPortalCatalog(),
@@ -129,7 +149,8 @@ class CatalogPhonePolishTest {
             val view = engine.render(PortalCatalogQuery(searchText = query))
             return PortalCatalogUiState(query, sections = view.sections, intent = view.intent)
         }
-        val model = mutableStateOf(state(""))
+        val start = state("")
+        val model = mutableStateOf(start)
         val slots = FirmaShellSlots()
         rule.setContent {
             val config = Configuration(LocalConfiguration.current).apply {
@@ -151,5 +172,6 @@ class CatalogPhonePolishTest {
                 }
             }
         }
+        return start.sections.first().items.take(3).map { "catalog-open-" + it.portalId.value }
     }
 }

@@ -1,12 +1,15 @@
 <resources>
     <string name="dv_documents">Dokumentuak</string>
     <string name="dv_sign">Sinatu PDF bat</string>
-    <string name="dv_sign_hint">Berrikusi dokumentua eta aukeratu non jarri zigilua.</string>
-    <string name="dv_verify">Egiaztatu sinadura bat</string>
-    <string name="dv_verify_hint">PDF, XML edo aparteko sinadura-fitxategia.</string>
+    <string name="dv_sign_hint">Aukeratu fitxategia eta jarri zigilua.</string>
+    <string name="dv_unlock_hint">Desblokeatu ziurtagiria sinatzeko.</string>
+    <string name="dv_verify">Egiaztatu sinadura</string>
+    <string name="dv_verify_hint">PDF, XML edo sinadura beste fitxategi batean.</string>
     <string name="dv_journal">Azken jarduera</string>
     <string name="dv_lab">PDF tresnak</string>
+    <string name="dv_lab_preview">Konprimitu, alderatu eta babestu</string>
     <string name="dv_archive">Espedienteak eta artxiboak</string>
+    <string name="dv_archive_preview">Sortu ZIP bat, antolatu eta bilatu</string>
     <string name="dv_expanded">Irekita</string>
     <string name="dv_collapsed">Itxita</string>
     <string name="dv_compress">Txikitu eskaneatutako fitxategia</string>

@@ -21,7 +21,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -58,6 +57,7 @@ import dev.junta.firmamobile.ui.FirmaRuleLayout
 import dev.junta.firmamobile.ui.FirmaSectionRule
 import dev.junta.firmamobile.ui.firmaBodyRecess
 import dev.junta.firmamobile.ui.firmaMono
+import dev.junta.firmamobile.ui.shell.LocalReduceMotion
 import dev.junta.firmamobile.ui.theme.Firma
 import dev.junta.firmamobile.ui.theme.JuntaHairline
 import dev.junta.firmamobile.ui.theme.JuntaInk
@@ -77,19 +77,25 @@ internal fun CatalogSectionHeader(
     section: PortalCatalogSection,
     title: String,
     expanded: Boolean,
+    previewCount: Int = 0,
     onToggle: (() -> Unit)?,
 ) {
     val serviceCount = section.items.size
-    val spokenCount = pluralStringResource(R.plurals.catalog_section_service_count, serviceCount, serviceCount)
+    val spokenCount = if (previewCount > 0) {
+        stringResource(R.string.catalog_refine_preview, previewCount, serviceCount)
+    } else {
+        pluralStringResource(R.plurals.catalog_section_service_count, serviceCount, serviceCount)
+    }
     if (onToggle == null) {
         FirmaSectionRule(
             label = title,
             count = serviceCount.toString(),
             countSpoken = spokenCount,
-            modifier = Modifier.padding(top = 24.dp, bottom = 2.dp).heightIn(min = 32.dp),
+            modifier = Modifier.padding(top = 14.dp).heightIn(min = 32.dp),
         )
     } else {
-        CatalogCollapsibleHeader(title, serviceCount, spokenCount, expanded, onToggle)
+        val count = if (previewCount > 0) "$previewCount / $serviceCount" else serviceCount.toString()
+        CatalogCollapsibleHeader(title, count, spokenCount, expanded, onToggle)
     }
 }
 
@@ -97,14 +103,15 @@ internal fun CatalogSectionHeader(
 @Composable
 private fun CatalogCollapsibleHeader(
     title: String,
-    serviceCount: Int,
+    count: String,
     spokenCount: String,
     expanded: Boolean,
     onToggle: () -> Unit,
 ) {
     val expandedState = stringResource(R.string.catalog_section_expanded)
     val collapsedState = stringResource(R.string.catalog_section_collapsed)
-    val rotation by animateFloatAsState(if (expanded) EXPANDED_DEGREES else 0f, label = "section-chevron")
+    val angle = if (expanded) EXPANDED_DEGREES else 0f
+    val rotation = if (LocalReduceMotion.current) angle else animateFloatAsState(angle, label = "section-chevron").value
     val interaction = remember { MutableInteractionSource() }
     Column(modifier = Modifier.fillMaxWidth().padding(top = 10.dp)) {
         FirmaRuleLayout(
@@ -127,7 +134,7 @@ private fun CatalogCollapsibleHeader(
             trailing = {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        text = serviceCount.toString(),
+                        text = count,
                         color = JuntaMutedInk,
                         style = firmaMono(14.sp),
                         modifier = Modifier.clearAndSetSemantics { text = AnnotatedString(spokenCount) },

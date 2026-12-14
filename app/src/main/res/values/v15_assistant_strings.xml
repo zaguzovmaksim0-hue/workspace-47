@@ -5,10 +5,11 @@
     <string name="va_tax_hint">Calendario · IVA · IRPF · Cuota de autónomos</string>
     <string name="va_residence_hint">TIE · Arraigo · Apostilla · Padrón</string>
     <string name="va_admin_hint">Multas · Puntos · Plazos · Recursos</string>
-    <string name="va_example_pay">Nómina</string>
-    <string name="va_example_benefit">Paro</string>
-    <string name="va_example_rent">Alquiler</string>
-    <string name="va_example_register">Padrón</string>
+    <string name="va_example_pay">Revisar nómina</string>
+    <string name="va_example_benefit">Estimar paro</string>
+    <string name="va_example_rent">Coste de alquilar</string>
+    <string name="va_example_register">Preparar padrón</string>
+    <string name="va_tool_count">%1$d herramientas</string>
     <string name="va_work">Trabajo y nómina</string>
     <string name="va_home">Vivienda y suministros</string>
     <string name="va_tax">Impuestos y autónomos</string>

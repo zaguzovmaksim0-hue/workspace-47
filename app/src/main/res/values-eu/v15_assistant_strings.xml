@@ -5,10 +5,11 @@
     <string name="va_tax_hint">Egutegia · IVA · IRPF · Autonomoen kuota</string>
     <string name="va_residence_hint">TIE · Errotzea · Apostilla · Errolda</string>
     <string name="va_admin_hint">Isunak · Puntuak · Epeak · Errekurtsoak</string>
-    <string name="va_example_pay">Nomina</string>
-    <string name="va_example_benefit">Langabezia</string>
-    <string name="va_example_rent">Alokairua</string>
-    <string name="va_example_register">Errolda</string>
+    <string name="va_example_pay">Nomina aztertu</string>
+    <string name="va_example_benefit">Langabezia epea</string>
+    <string name="va_example_rent">Alokairu gastuak</string>
+    <string name="va_example_register">Errolda prestatu</string>
+    <string name="va_tool_count">%1$d tresna</string>
     <string name="va_work">Lana eta nomina</string>
     <string name="va_home">Etxebizitza eta hornidurak</string>
     <string name="va_tax">Zergak eta autonomoak</string>

@@ -1,12 +1,15 @@
 <resources>
     <string name="dv_documents">Documentos</string>
     <string name="dv_sign">Firmar PDF</string>
-    <string name="dv_sign_hint">Revisa el documento y elige dónde poner el sello.</string>
-    <string name="dv_verify">Comprobar una firma</string>
-    <string name="dv_verify_hint">PDF, XML o firma en un archivo aparte.</string>
+    <string name="dv_sign_hint">Elige el archivo y coloca el sello.</string>
+    <string name="dv_unlock_hint">Desbloquea el certificado para firmar.</string>
+    <string name="dv_verify">Comprobar firma</string>
+    <string name="dv_verify_hint">PDF, XML o firma en otro archivo.</string>
     <string name="dv_journal">Actividad reciente</string>
     <string name="dv_lab">Laboratorio PDF</string>
+    <string name="dv_lab_preview">Comprimir, comparar y proteger</string>
     <string name="dv_archive">Expedientes y archivos</string>
+    <string name="dv_archive_preview">Crear un ZIP, ordenar y buscar</string>
     <string name="dv_expanded">Abierto</string>
     <string name="dv_collapsed">Cerrado</string>
     <string name="dv_compress">Reducir el tamaño de un escaneo</string>

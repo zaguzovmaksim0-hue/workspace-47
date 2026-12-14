@@ -11,6 +11,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import dev.junta.firmamobile.R
@@ -25,10 +26,12 @@ internal fun SavedCertificateUnlockAction(onRestore: (() -> Unit)?, enabled: Boo
             val taps = remember(enabled) { SavedUnlockTapGate() }
             DisposableEffect(taps) { onDispose(taps::close) }
             Spacer(modifier = Modifier.height(8.dp))
-            JuntaOutlinedAction(
-                text = stringResource(R.string.certificate_restore_saved),
+            HomeAccessLink(
+                label = R.string.certificate_restore_saved,
+                icon = R.drawable.ic_ui_shield,
                 onClick = { if (enabled && taps.accept()) onRestore() },
                 enabled = enabled,
+                modifier = Modifier.testTag("home-restore-access"),
             )
         }
         Spacer(modifier = Modifier.height(8.dp))
