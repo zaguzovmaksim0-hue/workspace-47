@@ -7,6 +7,7 @@ import android.net.Uri
 import android.view.View
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -99,6 +100,12 @@ class FirmaPhoneJourneyTest {
         selected(FirmaTab.Portals)
         node("public-web-address").assertIsDisplayed()
         capture("03-portals")
+        val field = node("public-web-address").performClick()
+        field.performTextReplacement("vida")
+        node("catalog-suggestion-0").assertTextContains("Vida laboral").performClick()
+        field.assertTextContains("vida laboral")
+        node("catalog-suggestions").assertDoesNotExist()
+        capture("03-portals-vida")
         visit(FirmaTab.Documents)
         node("open-document-sign").assertIsDisplayed()
         capture("04-documents")
@@ -160,14 +167,17 @@ class FirmaPhoneJourneyTest {
             BuiltInSiteProfiles.releaseRegistry, BuiltInSiteProfiles.catalog, loadBundledPublicPortalCatalog(),
         )
         val engine = CatalogDiscoveryEngine(checkNotNull(repository.intentIndex(resources)))
-        val view = engine.render(PortalCatalogQuery())
-        val catalog = PortalCatalogUiState(sections = view.sections, intent = view.intent)
+        var query by mutableStateOf("")
+        val catalog by derivedStateOf {
+            val view = engine.render(PortalCatalogQuery(searchText = query))
+            PortalCatalogUiState(query, sections = view.sections, intent = view.intent)
+        }
         rule.setContent {
             host = LocalView.current
             CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, scale)) {
                 FirmaShell(FirmaShellState(locked, tab, false, false), { tab = it }, preferences, slots) {
                     check(LocalReduceMotion.current)
-                    content(catalog)
+                    content(catalog) { query = it }
                 }
             }
         }
@@ -182,14 +192,14 @@ class FirmaPhoneJourneyTest {
     }
 
     @Composable
-    private fun content(catalog: PortalCatalogUiState) {
+    private fun content(catalog: PortalCatalogUiState, search: (String) -> Unit) {
         when (tab) {
             FirmaTab.Home -> AppRoot(
                 locked, onUnlock = { _, _ -> error("Unexpected unlock") },
                 onRestoreSavedUnlock = { error("Unexpected restore") }, onContinue = { tab = FirmaTab.Portals },
             )
             FirmaTab.Portals -> PortalCatalogScreen(
-                catalog, {}, {}, {}, {}, {}, {}, {}, { error("Unexpected portal") }, {}, {},
+                catalog, search, {}, {}, {}, {}, {}, {}, { error("Unexpected portal") }, {}, {},
                 onOpenPublicWeb = { error("Unexpected site") },
             )
             FirmaTab.Documents -> DocumentsScreen(
