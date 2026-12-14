@@ -29,10 +29,12 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
@@ -85,44 +87,64 @@ internal fun FirmaCardReader(
     ) { card() }
 }
 
-/** The certificate card body: chip, the F mark and whatever the card prints. */
+/** The validity caption belongs with the credential, never floating between the route and the card. */
 @Suppress("FunctionNaming")
 @Composable
 internal fun FirmaCard(
     modifier: Modifier = Modifier,
     locked: Boolean = false,
+    caption: (@Composable () -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val card = Brush.linearGradient(listOf(Firma.card, Firma.cardMid, Firma.cardEdge))
-    val shade = Firma.cardShade
     val chip = Firma.chip
     val chipLine = Firma.chipLine
     Column(
         modifier = modifier
             .fillMaxWidth()
             .drawBehind {
-                val radius = CornerRadius(18.dp.toPx())
-                drawRoundRect(shade, topLeft = Offset(0f, 2.dp.toPx()), size = size, cornerRadius = radius)
-                drawRoundRect(card, cornerRadius = radius)
-                drawRoundRect(chipLine, cornerRadius = radius, style = Stroke(1.dp.toPx()))
+                drawRoundRect(card, cornerRadius = CornerRadius(22.dp.toPx()))
+                drawSecurityThread(chip)
             }
-            .padding(18.dp),
+            .padding(16.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Canvas(modifier = Modifier.size(width = 38.dp, height = 28.dp)) { drawChip(chip, chipLine) }
-            Spacer(modifier = Modifier.weight(1f))
+            Box(Modifier.weight(1f).padding(horizontal = 12.dp)) { caption?.invoke() }
             if (locked) {
                 Icon(
                     painter = painterResource(R.drawable.ic_ui_lock),
                     contentDescription = null,
                     tint = Firma.cardMuted,
-                    modifier = Modifier.padding(end = 10.dp).size(17.dp),
+                    modifier = Modifier.size(19.dp),
                 )
             }
-            FirmaMark()
+            if (caption == null && !locked) FirmaMark()
         }
-        Spacer(modifier = Modifier.height(14.dp))
+        Spacer(modifier = Modifier.height(10.dp))
         content()
+    }
+}
+
+// Fine engraved lines cross only the free corner; the credential's printed fields stay on a solid ground.
+@Suppress("MagicNumber") // Vector geometry for the printed security thread.
+private fun DrawScope.drawSecurityThread(ink: Color) {
+    val edge = 22.dp.toPx()
+    val span = 108.dp.toPx()
+    val cut = size.width - span
+    val thread = ink.copy(alpha = 0.19f)
+    clipRect(left = cut, top = 0f, right = size.width - edge, bottom = edge) {
+        val path = Path()
+        repeat(7) { index ->
+            val shift = index * 3.dp.toPx()
+            path.reset()
+            path.moveTo(cut + shift, 0f)
+            path.cubicTo(
+                cut + 18.dp.toPx() + shift, edge, cut + 40.dp.toPx() + shift, edge,
+                cut + 64.dp.toPx() + shift, 0f,
+            )
+            drawPath(path, thread, style = Stroke(0.75.dp.toPx()))
+        }
     }
 }
 
@@ -199,7 +221,8 @@ internal fun FirmaCardField(
             text = value,
             color = Firma.cardInk,
             style = if (mono) {
-                firmaMono(15.sp, letterSpacing = if (maxLines == 1) 0.sp else 1.sp)
+                if (maxLines == 1) firmaMono(15.sp, letterSpacing = 0.sp)
+                else MaterialTheme.typography.titleMedium.copy(letterSpacing = 0.4.sp)
             } else {
                 MaterialTheme.typography.bodyLarge.copy(fontSize = 14.sp, lineHeight = 19.sp)
             },

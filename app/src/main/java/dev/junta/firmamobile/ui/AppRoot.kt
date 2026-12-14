@@ -157,12 +157,9 @@ fun AppRoot(
                     Spacer(modifier = Modifier.height(8.dp))
                     HomeHeader(state, snapshot)
                     Spacer(modifier = Modifier.height(10.dp))
-                    HomePanel {
-                        CertificateReader(state, snapshot)
+                    HomePanel(identity = { CertificateReader(state, snapshot) }) {
                         CertificateStrip(state, options)
-                    }
-                    Spacer(modifier = Modifier.height(10.dp))
-                    HomePanel {
+                        Spacer(Modifier.height(10.dp))
                         CertificateBody(
                             state = state,
                             snapshot = snapshot,
@@ -249,7 +246,7 @@ private fun compactHomeLayout(): Boolean =
     LocalConfiguration.current.screenWidthDp <= HOME_HEADER_NARROW_WIDTH_DP ||
         LocalConfiguration.current.fontScale >= HOME_HEADER_LARGE_FONT_SCALE
 
-/** Lowercase wordmark, the disclosure under it and the device status LED. */
+/** A single route line in the shell. Standalone readers still supply their own status and heading. */
 @Suppress("FunctionNaming") // Compose UI naming convention.
 @Composable
 private fun HomeHeader(state: CertificateUiState, snapshot: CertificateClockSnapshot) {
@@ -274,10 +271,14 @@ private fun HomeHeader(state: CertificateUiState, snapshot: CertificateClockSnap
         if (LocalShellSlots.current != null) {
             HomeStepper(state)
             Text(
-                stringResource(R.string.unofficial_disclosure), Modifier.padding(top = 10.dp, start = 4.dp),
-                color = JuntaMutedInk, style = MaterialTheme.typography.bodySmall,
+                stringResource(R.string.unofficial_disclosure),
+                modifier = Modifier.padding(top = 6.dp).align(Alignment.CenterHorizontally),
+                color = JuntaMutedInk,
+                style = MaterialTheme.typography.bodySmall,
             )
-        } else if (compact) {
+            return@Column
+        }
+        if (compact) {
             HomeBrand(appName, Modifier.fillMaxWidth())
             Spacer(modifier = Modifier.height(8.dp))
             status(Modifier.fillMaxWidth())
@@ -322,13 +323,17 @@ private fun HomeBrand(appName: String, modifier: Modifier) {
 }
 
 @Composable
-private fun CertificateValidityLabel(status: CertificateValidityStatus, modifier: Modifier = Modifier) {
+private fun CertificateValidityLabel(
+    status: CertificateValidityStatus,
+    modifier: Modifier = Modifier,
+    printed: Boolean = false,
+) {
     Text(
         text = AnnotatedString(stringResource(status.labelRes())),
-        color = if (status == CertificateValidityStatus.EXPIRED) {
-            MaterialTheme.colorScheme.error
-        } else {
-            JuntaMutedInk
+        color = when {
+            printed -> Firma.cardInk
+            status == CertificateValidityStatus.EXPIRED -> MaterialTheme.colorScheme.error
+            else -> JuntaMutedInk
         },
         style = MaterialTheme.typography.bodySmall,
         modifier = modifier
@@ -404,7 +409,14 @@ private fun SummaryCard(summary: CertificateSummary, locked: Boolean, snapshot: 
     val zone = snapshot.zone
     val owner = certificateDisplayNameText(summary.ownerName)
     val issuer = certificateDisplayNameText(summary.issuerName)
-    FirmaCard(locked = locked) {
+    val validity = snapshot.validity(summary).status
+    val printedStatus = LocalShellSlots.current != null && (locked || validity != CertificateValidityStatus.VALID)
+    FirmaCard(
+        locked = locked,
+        caption = if (printedStatus) {
+            { CertificateValidityLabel(validity, printed = true) }
+        } else null,
+    ) {
         FirmaCardField(
             label = stringResource(R.string.card_holder_label),
             value = owner.uppercase(locale),
@@ -412,7 +424,7 @@ private fun SummaryCard(summary: CertificateSummary, locked: Boolean, snapshot: 
             mono = true,
             maxLines = 2,
         )
-        Spacer(modifier = Modifier.height(12.dp))
+        Spacer(modifier = Modifier.height(10.dp))
         val issuerField: @Composable (Modifier) -> Unit = { modifier ->
             FirmaCardField(
                 label = stringResource(R.string.card_issuer_label),
