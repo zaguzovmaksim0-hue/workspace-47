@@ -517,10 +517,10 @@ private fun ProtectedCard(copy: String) {
 /** In the shell, let the date and detail action take the place of the redundant active label. */
 @Composable
 private fun CertificateStrip(state: CertificateUiState, options: CertificateOptions) {
+    // Do not fall back to the older plate while revoking: it also contains change/forget actions.
+    if (state is CertificateUiState.Locked && state.revocationPending) return
     val health = LocalShellSlots.current?.certificateHealth
-    val pending = state is CertificateUiState.Locked && state.revocationPending
-    val canChange = !pending && state.offersCertificateOptions()
-    if (health == null || state.currentSummary() == null || !canChange) {
+    if (health == null || state.currentSummary() == null || !state.offersCertificateOptions()) {
         CertificatePlate(state, options)
         if (state !is CertificateUiState.NoCertificate) CertificateTools(state)
         return
