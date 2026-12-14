@@ -37,6 +37,7 @@ internal class BatchSigningCoordinator(
 
     private var pending: Operation? = null
     private var active: Operation? = null
+    private var closed: Boolean = false
     // A UUID identifies one consent for the entire coordinator lifetime. Never evict
     // a used ID: an arbitrarily late UI callback could otherwise target another operation.
     private val usedRequestIds = mutableSetOf<UUID>()
@@ -58,6 +59,9 @@ internal class BatchSigningCoordinator(
         request: NormalizedBatchSigningRequest,
         reply: BatchSigningReplySink,
     ): SigningPreparationResult {
+        if (closed) {
+            return reject(request, reply, SigningErrorCode.PROTOCOL_FAILED)
+        }
         val operationAdapter = resolveAdapter(request.protocolId)
             ?: return reject(request, reply, SigningErrorCode.UNSUPPORTED_PROTOCOL)
         validateBoundary(request, reply, operationAdapter)?.let { code ->
@@ -150,6 +154,7 @@ internal class BatchSigningCoordinator(
 
     suspend fun confirm(requestId: UUID): SigningExecutionResult {
         val operation = synchronized(this) {
+            if (closed) return@synchronized null
             val candidate = pending?.takeIf { it.request.requestId == requestId }
                 ?: return@synchronized null
             candidate.cancelExpiry()
@@ -166,6 +171,8 @@ internal class BatchSigningCoordinator(
                 return fail(operation, code)
             }
             val identity = certificateSession.identityForSigning(operation.certificateSnapshot)
+                ?: return fail(operation, SigningErrorCode.CERTIFICATE_LOCKED)
+            val revocableIdentity = certificateSession.revocableIdentityForSigning(operation.certificateSnapshot)
                 ?: return fail(operation, SigningErrorCode.CERTIFICATE_LOCKED)
             operationValidationError(operation, identity)?.let { code ->
                 return fail(operation, code)
@@ -194,7 +201,7 @@ internal class BatchSigningCoordinator(
                         if (result is LocalSignatureResult.Success) result.signature.close()
                     }) {
                         ownedPreSign.withInput(index) { bytes ->
-                            localSignatureEngine.sign(bytes, identity, operation.request.algorithm)
+                            localSignatureEngine.sign(bytes, revocableIdentity, operation.request.algorithm)
                         }
                     }
                 ) {
@@ -238,23 +245,14 @@ internal class BatchSigningCoordinator(
                 response.close()
             }
             if (!delivered) {
-                synchronized(this) {
-                    if (active === operation && operation.cancellationCode() == null) {
-                        mutableState.value = SigningUiState.Failed(
-                            requestId,
-                            SigningErrorCode.RESULT_DELIVERY_FAILED,
-                        )
-                    }
-                }
+                publishTerminal(operation, SigningUiState.Failed(requestId, SigningErrorCode.RESULT_DELIVERY_FAILED))
                 return SigningExecutionResult.Failed(SigningErrorCode.RESULT_DELIVERY_FAILED)
             }
-            synchronized(this) {
-                if (active === operation) {
-                    // The portal receives its itemized receipt, not a second callback or a blanket success.
-                    mutableState.value = if (response.hasIncompleteDocuments) SigningUiState.Idle
-                    else SigningUiState.Completed(requestId)
-                }
-            }
+            // Partial receipts are delivered to the portal, not presented as unconditional success.
+            publishTerminal(
+                operation,
+                if (response.hasIncompleteDocuments) SigningUiState.Idle else SigningUiState.Completed(requestId),
+            )
             return SigningExecutionResult.Delivered(requestId)
         } catch (cancellation: CancellationException) {
             fail(
@@ -309,6 +307,9 @@ internal class BatchSigningCoordinator(
     }
 
     override fun close() {
+        synchronized(this) {
+            closed = true
+        }
         cancel(SigningCancelReason.BACKGROUND)
         synchronized(this) {
             pending?.clearSensitive()
@@ -360,18 +361,19 @@ internal class BatchSigningCoordinator(
         if (operation.claimFlow()) {
             runCatching { operation.reply.failure(code) }
         }
-        val cancellationCode = operation.cancellationCode()
-        synchronized(this) {
-            if (active === operation && cancellationCode == null) {
-                mutableState.value = SigningUiState.Failed(operation.request.requestId, code)
-            }
-        }
-        return SigningExecutionResult.Failed(cancellationCode ?: code)
+        publishTerminal(operation, SigningUiState.Failed(operation.request.requestId, code))
+        return SigningExecutionResult.Failed(operation.cancellationCode() ?: code)
+    }
+
+    // Reply sinks run outside the monitor and can synchronously close the coordinator.
+    @Synchronized
+    private fun publishTerminal(operation: Operation, state: SigningUiState) {
+        if (isActive(operation)) mutableState.value = state
     }
 
     private fun expirePending(expected: Operation) {
         val operation = synchronized(this) {
-            val candidate = pending?.takeIf { it === expected } ?: return
+            val candidate = pending?.takeIf { !closed && it === expected } ?: return
             if (!candidate.claimFlow()) return
             pending = null
             candidate.clearSensitive()
@@ -386,7 +388,7 @@ internal class BatchSigningCoordinator(
 
     @Synchronized
     private fun isActive(operation: Operation): Boolean =
-        active === operation && operation.cancellationCode() == null
+        !closed && active === operation && operation.cancellationCode() == null
 
     private fun operationContextError(operation: Operation): SigningErrorCode? {
         operation.cancellationCode()?.let { return it }

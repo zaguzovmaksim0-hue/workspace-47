@@ -135,6 +135,7 @@ set +e
 timeout 15s openssl s_client \
     -connect "$host:$port" \
     -servername "$host" \
+    -no_tls1 -no_tls1_1 \
     -alpn http/1.1 \
     -verify_hostname "$host" \
     -verify_return_error \
@@ -162,6 +163,8 @@ if ((openssl_status != 0)); then
 fi
 
 grep -Eq '^[[:space:]]*ALPN protocol: http/1\.1[[:space:]]*$' "$session" || \
+    die "$exit_tls_verification" 'TLS verification failed'
+grep -Eq '^[[:space:]]*Protocol[[:space:]]*:[[:space:]]*TLSv1\.[23][[:space:]]*$' "$session" || \
     die "$exit_tls_verification" 'TLS verification failed'
 
 if ! awk -v output_dir="$temp_dir" '

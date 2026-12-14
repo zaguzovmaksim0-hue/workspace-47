@@ -471,6 +471,37 @@ class AfirmaShimGenerationTest(unittest.TestCase):
             self.assertEqual(1, expected_core.count(old))
             expected_core = expected_core.replace(old, new, 1)
         expected_module, edits, expected_ids, _ = euskadi_post_extraction(legacy)
+        expected_module = expected_module.replace(
+            "    let inFlightEuskadiRequestId = null;\n\n"
+            "    function releaseEuskadiClientAuthPostLatch(expectedRequestId) {\n"
+            "      if (expectedRequestId !== undefined && inFlightEuskadiRequestId !== expectedRequestId) {\n"
+            "        return false;\n"
+            "      }\n"
+            "      inFlightEuskadiRequestId = null;\n"
+            "      return true;\n"
+            "    }",
+            "    let inFlightEuskadiRequestId = null;\n"
+            "    let euskadiLatchTimerId = null;\n\n"
+            "    function releaseEuskadiClientAuthPostLatch(expectedRequestId) {\n"
+            "      if (expectedRequestId !== undefined && inFlightEuskadiRequestId !== expectedRequestId) {\n"
+            "        return false;\n"
+            "      }\n"
+            "      if (euskadiLatchTimerId !== null) {\n"
+            "        clearTimeout(euskadiLatchTimerId);\n"
+            "        euskadiLatchTimerId = null;\n"
+            "      }\n"
+            "      inFlightEuskadiRequestId = null;\n"
+            "      return true;\n"
+            "    }",
+            1,
+        ).replace(
+            "      inFlightEuskadiRequestId = requestId;\n",
+            "      inFlightEuskadiRequestId = requestId;\n"
+            "      euskadiLatchTimerId = setTimeout(() => {\n"
+            "        releaseEuskadiClientAuthPostLatch(requestId);\n"
+            "      }, signTimeoutMillis);\n",
+            1,
+        )
         self.assertEqual(expected_module, (raw / "afirma_shim_euskadi_post.js").read_text())
         self.assertEqual(expected_ids, (raw / "afirma_shim_request_ids.js").read_text())
         for old, new in edits:
@@ -690,6 +721,44 @@ class AfirmaShimGenerationTest(unittest.TestCase):
             "      const args = protocols === undefined ? [urlString] : [urlString, protocols];\n"
             "      return nativeReflectConstruct(NativeWebSocket, args, new.target || JfmWebSocket);\n"
             "    }",
+        ).replace(
+            "        !canonicalUuidPattern.test(probeDocumentId) || pendingCallbacks.size) {",
+            "        !canonicalUuidPattern.test(probeDocumentId) || pendingCallbacks.size || pendingBatchCallbacks.size) {",
+        ).replace(
+            "    if (pendingCallbacks.size !== 0) {\n"
+            "      const pending = pendingCallbacks.values().next().value;\n"
+            "      if (isIdenticalInFlightCall(pending, args)) {\n"
+            "        // A repeated tap must not submit the portal's error form while the\n"
+            "        // original, byte-identical operation is still completing.\n"
+            "        return true;\n"
+            "      }\n"
+            '      rejectDirectCall(errorCallback, "PROTOCOL_FAILED");\n'
+            "      return true;\n"
+            "    }",
+            "    if (pendingCallbacks.size !== 0 || pendingBatchCallbacks.size !== 0) {\n"
+            "      if (pendingCallbacks.size !== 0) {\n"
+            "        const pending = pendingCallbacks.values().next().value;\n"
+            "        if (isIdenticalInFlightCall(pending, args)) {\n"
+            "          // A repeated tap must not submit the portal's error form while the\n"
+            "          // original, byte-identical operation is still completing.\n"
+            "          return true;\n"
+            "        }\n"
+            "      }\n"
+            '      rejectDirectCall(errorCallback, "PROTOCOL_FAILED");\n'
+            "      return true;\n"
+            "    }",
+        ).replace(
+            "  function clearPending(requestIdValue) {",
+            "  function clearPending(requestIdValue, expectedSelection) {",
+        ).replace(
+            "    const pending = pendingCallbacks.get(requestIdValue);\n    if (!pending) {",
+            "    const pending = pendingCallbacks.get(requestIdValue);\n    if (!pending || (expectedSelection !== undefined && (pending.selection === true) !== expectedSelection)) {",
+        ).replace(
+            "      const p = clearPending(result.requestId);\n      if (!p || p.selection !== true) return;",
+            "      const p = clearPending(result.requestId, true);\n      if (!p) return;",
+        ).replace(
+            "    const pending = clearPending(result.requestId);",
+            "    const pending = clearPending(result.requestId, false);",
         )
         self.assertEqual(expected_core, core)
 

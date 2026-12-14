@@ -126,6 +126,13 @@ class DailyApkSigningTest(unittest.TestCase):
         self.assertNotIn("keytool -genkey", script)
         self.assertNotIn("|| true", script)
 
+    def test_daily_workflow_enforces_signed_release_verification(self):
+        daily = (ROOT / ".github/workflows/daily-apk.yml").read_text()
+        self.assertIn(
+            "bash scripts/ci/verify-android-artifacts.sh --signed-release dist/daily/firmamobile-daily.apk",
+            daily,
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

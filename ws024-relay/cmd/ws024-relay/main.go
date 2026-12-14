@@ -458,13 +458,13 @@ func buildApplication(config cliConfig, auditWriter io.Writer) (*application, er
 
 type peerConnectionLimiter struct {
 	mu     sync.Mutex
-	counts map[netip.Addr]int
+	counts map[netip.Prefix]int
 	limit  int
 }
 
 func newPeerConnectionLimiter(limit int) *peerConnectionLimiter {
 	return &peerConnectionLimiter{
-		counts: make(map[netip.Addr]int),
+		counts: make(map[netip.Prefix]int),
 		limit:  limit,
 	}
 }
@@ -473,23 +473,31 @@ func (l *peerConnectionLimiter) acquire(peer netip.Addr) bool {
 	if l.limit <= 0 {
 		return false
 	}
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	if l.counts[peer] >= l.limit {
+	key, ok := relay.PeerRateLimitKey(peer)
+	if !ok {
 		return false
 	}
-	l.counts[peer]++
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.counts[key] >= l.limit {
+		return false
+	}
+	l.counts[key]++
 	return true
 }
 
 func (l *peerConnectionLimiter) release(peer netip.Addr) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	if l.counts[peer] <= 1 {
-		delete(l.counts, peer)
+	key, ok := relay.PeerRateLimitKey(peer)
+	if !ok {
 		return
 	}
-	l.counts[peer]--
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.counts[key] <= 1 {
+		delete(l.counts, key)
+		return
+	}
+	l.counts[key]--
 }
 
 func isTransientAcceptError(err error) bool {

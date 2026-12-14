@@ -89,6 +89,7 @@ internal object DownloadPageScript {
     var setTimer = setTimeout;
     var clearTimer = clearTimeout;
     var encodeUri = encodeURIComponent;
+    var nativeFetch = typeof window.fetch === 'function' ? window.fetch.bind(window) : null;
     var MAX = ${DocumentDownloadPlan.MAX_BYTES}, MAX_FORM = ${FormSubmission.MAX_BODY};
     var AGE = $BLOB_AGE_MS, FORM_AGE = $FORM_AGE_MS, CHUNK = $CHUNK_BYTES;
     var blobs = new Map(), held = 0, names = new Map(), reads = new Map();
@@ -137,13 +138,13 @@ internal object DownloadPageScript {
     URL.revokeObjectURL = function (url) {
       // The page may revoke right after starting its download; the Blob
       // object itself stays readable for a short time.
-      try { if (blobs.has(url)) setTimeout(function () { forget(url); }, AGE); } catch (e) {}
+      try { if (blobs.has(url)) setTimer(function () { forget(url); }, AGE); } catch (e) {}
       return revoke.apply(this, arguments);
     };
     function rememberName(anchor) {
       try {
         if (anchor && anchor.hasAttribute && anchor.hasAttribute('download')) {
-          names.set(anchor.href.split('#')[0], { name: anchor.getAttribute('download') || '', at: Date.now() });
+          names.set(anchor.href.split('#')[0], { name: anchor.getAttribute('download') || '', at: now() });
           if (names.size > 16) names.delete(names.keys().next().value);
         }
       } catch (e) {}
@@ -227,7 +228,9 @@ internal object DownloadPageScript {
           state.timer = setTimer(function () { release(id); }, 2 * AGE);
           var blob = blobs.get(url);
           if (blob && blob.tooLarge) { state.state = 'too-large'; return true; }
-          var source = blob ? Promise.resolve(blob) : fetch(url, { signal: state.controller.signal })
+          var source = blob ? Promise.resolve(blob) : (nativeFetch ?
+            nativeFetch(url, { signal: state.controller.signal }) :
+            Promise.reject(new Error('fetch unavailable')))
             .then(function (response) { return response.blob(); });
           source.then(function (value) {
             if (reads.get(id) !== state) return;

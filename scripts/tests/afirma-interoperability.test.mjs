@@ -287,3 +287,46 @@ test('malformed WebSocket URL preserves native SyntaxError', () => {
   assert.throws(() => new ctx.WebSocket('http://[::1'), { name: 'SyntaxError' });
   assert.equal(nativeCalls, 1);
 });
+
+for (const selection of [false, true]) {
+  for (const expires of [false, true]) {
+    const kind = selection ? 'certificate selection' : 'signature';
+    test(kind + ': wrong result type preserves ' + (expires ? 'deadline' : 'valid reply'), () => {
+      const f = fixture(selection ? {
+        url: 'https://portafirmas.dival.es/signingpad/xhtml/login.xhtml',
+        flags: { __JFM_VALENCIA_CERTIFICATE_SELECTION_ENABLED__: true }
+      } : {});
+      f.window.AutoScript = { sign: f.original, selectCertificate: f.original };
+      f.loaded();
+      const received = [], errors = [];
+      const ok = (...args) => received.push(args);
+      const fail = code => errors.push(code);
+      if (selection) {
+        f.window.AutoScript.selectCertificate('filters=keyusage.nonrepudiation:true;nonexpired:true\nheadless=true', ok, fail);
+      } else {
+        f.window.AutoScript.sign('QUJDRA==', 'SHA256withRSA', 'CAdES', 'mode=implicit', ok, fail);
+      }
+      const requestType = selection ? 'MINIAPPLET_SELECT_CERTIFICATE' : 'MINIAPPLET_SIGN';
+      const { requestId } = f.messages.find(message => message.type === requestType);
+      const timeout = [...f.timers.entries()].find(([, timer]) => timer.ms === 120000);
+      assert.ok(timeout);
+      const respond = selecting => f.window.JuntaFirmaMobile.onmessage({ data: JSON.stringify({
+        type: selecting ? 'MINIAPPLET_SELECT_CERTIFICATE_RESULT' : 'MINIAPPLET_RESULT',
+        requestId, status: 'success', certificate: 'Q0VSVA==', signature: 'U0lHTg=='
+      }) });
+      respond(!selection);
+      assert.equal(f.timers.get(timeout[0]), timeout[1]);
+      assert.deepEqual(received, []);
+      assert.deepEqual(errors, []);
+      if (expires) timeout[1].fn();
+      else respond(selection);
+      respond(selection);
+      assert.equal(f.timers.has(timeout[0]), false);
+      assert.deepEqual(received, expires ? [] : [selection ? ['Q0VSVA=='] : ['U0lHTg==', 'Q0VSVA==']]);
+      assert.deepEqual(errors, expires ? ['REQUEST_EXPIRED'] : []);
+      const cancels = f.messages.filter(message => message.type.endsWith('_CANCEL'));
+      assert.deepEqual(cancels.map(message => message.requestId), expires ? [requestId] : []);
+      assert.equal(f.fallbackCount(), 0);
+    });
+  }
+}
