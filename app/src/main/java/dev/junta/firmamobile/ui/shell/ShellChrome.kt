@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -42,7 +41,6 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.junta.firmamobile.R
@@ -50,23 +48,17 @@ import dev.junta.firmamobile.ui.CertificateUiState
 import dev.junta.firmamobile.ui.FirmaMark
 import dev.junta.firmamobile.ui.homeStatus
 import dev.junta.firmamobile.ui.theme.Firma
+import dev.junta.firmamobile.ui.theme.FirmaChrome
 import dev.junta.firmamobile.ui.theme.JuntaInk
 
 private const val ACTIVE_SCALE = 1.08f
 private const val LARGE_TEXT = 1.3f
 
 @Composable
-private fun Modifier.floatingPlate(radius: Dp, depth: Dp): Modifier {
-    val shape = RoundedCornerShape(radius)
-    return padding(horizontal = 10.dp, vertical = 6.dp)
-        .shadow(depth, shape)
-        .background(Firma.surface, shape)
-        .border(1.dp, Firma.border, shape)
-}
-
-@Composable
 internal fun ShellHeader(state: FirmaShellState, controls: ShellControls) {
-    BoxWithConstraints(Modifier.fillMaxWidth().floatingPlate(22.dp, 4.dp).padding(6.dp)) {
+    BoxWithConstraints(
+        Modifier.fillMaxWidth().padding(horizontal = FirmaChrome.gutter, vertical = 6.dp),
+    ) {
         val large = maxWidth < 280.dp * LocalDensity.current.fontScale
         if (large) {
             Column {
@@ -74,7 +66,7 @@ internal fun ShellHeader(state: FirmaShellState, controls: ShellControls) {
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    FirmaMark(36.dp)
+                    FirmaMark(FirmaChrome.mark)
                     ShellTitle()
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -84,8 +76,8 @@ internal fun ShellHeader(state: FirmaShellState, controls: ShellControls) {
             }
         } else {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                FirmaMark(36.dp)
-                Column(Modifier.weight(1f).padding(start = 8.dp)) {
+                FirmaMark(FirmaChrome.mark)
+                Column(Modifier.weight(1f).padding(start = 10.dp)) {
                     ShellTitle()
                     SessionStatus(state.certificate, Modifier)
                 }
@@ -101,9 +93,9 @@ private fun ShellTitle() {
         stringResource(R.string.app_name),
         Modifier.testTag("jfm-brand-title").semantics { heading() },
         color = JuntaInk,
-        style = MaterialTheme.typography.titleMedium,
+        style = MaterialTheme.typography.titleMedium.copy(fontSize = 17.sp),
         fontWeight = FontWeight.Bold,
-        letterSpacing = (-0.3).sp,
+        letterSpacing = (-0.4).sp,
     )
 }
 
@@ -120,7 +112,7 @@ private fun SessionStatus(state: CertificateUiState, modifier: Modifier) {
     ) {
         Box(Modifier.size(7.dp).background(if (ready) Firma.led else Firma.muted, CircleShape))
         val textColor = if (ready) Firma.statusText else Firma.muted
-        val type = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum")
+        val type = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum")
         val statusLabel: @Composable (Modifier) -> Unit = { label ->
             Text(
                 status,
@@ -144,6 +136,18 @@ private fun SessionStatus(state: CertificateUiState, modifier: Modifier) {
 
 @Composable
 private fun HeaderActions(controls: ShellControls) {
+    // A single action tray, not three raised buttons competing with the page's primary action.
+    Row(
+        Modifier.background(Firma.surface, FirmaChrome.tray)
+            .border(1.dp, Firma.border, FirmaChrome.tray),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        HeaderKeys(controls)
+    }
+}
+
+@Composable
+private fun HeaderKeys(controls: ShellControls) {
     val target = if (controls.dark) R.string.v15_shell_light else R.string.v15_shell_dark
     HeaderKey("shell-theme", controls::flipTheme) {
         val label = stringResource(target)
@@ -167,17 +171,9 @@ private fun HeaderActions(controls: ShellControls) {
     }
 }
 
-/** Leave the full target available while the visible key measures only 40dp. */
 @Composable
 private fun HeaderKey(tag: String, onClick: () -> Unit, icon: @Composable () -> Unit) {
-    val shape = RoundedCornerShape(15.dp)
-    val colors = listOf(Firma.surface, Firma.elevated)
-    IconButton(onClick = onClick, modifier = Modifier.size(48.dp).testTag(tag)) {
-        Box(
-            Modifier.size(40.dp).background(Brush.verticalGradient(colors), shape).border(1.dp, Firma.strong, shape),
-            contentAlignment = Alignment.Center,
-        ) { icon() }
-    }
+    IconButton(onClick = onClick, modifier = Modifier.size(FirmaChrome.touch).testTag(tag), content = icon)
 }
 
 @Composable
@@ -188,7 +184,13 @@ private fun ThemeIcon(dark: Boolean, label: String) {
 
 @Composable
 internal fun ShellDock(current: FirmaTab, onNavigate: (FirmaTab) -> Unit) {
-    BoxWithConstraints(Modifier.fillMaxWidth().floatingPlate(26.dp, 9.dp).padding(6.dp)) {
+    BoxWithConstraints(
+        Modifier.fillMaxWidth().padding(horizontal = FirmaChrome.gutter, vertical = 6.dp)
+            .shadow(3.dp, FirmaChrome.dock)
+            .background(Firma.surface, FirmaChrome.dock)
+            .border(1.dp, Firma.border, FirmaChrome.dock)
+            .padding(4.dp),
+    ) {
         val showTitle = maxWidth >= 322.dp * LocalDensity.current.fontScale
         Row(Modifier.fillMaxWidth().selectableGroup().testTag("shell-dock")) {
             for (tab in FirmaTab.entries) {
@@ -200,8 +202,8 @@ internal fun ShellDock(current: FirmaTab, onNavigate: (FirmaTab) -> Unit) {
 
 @Composable
 private fun DockTab(tab: FirmaTab, selected: Boolean, showTitle: Boolean, modifier: Modifier, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(20.dp)
-    val color = if (selected) Firma.accentText else Firma.muted
+    val shape = FirmaChrome.tab
+    val color = if (selected) Firma.keyOrangeInk else Firma.secondary
     val title = stringResource(tab.title)
     val scale by animateFloatAsState(
         if (selected) ACTIVE_SCALE else 1f,
@@ -209,11 +211,10 @@ private fun DockTab(tab: FirmaTab, selected: Boolean, showTitle: Boolean, modifi
         label = "active-tab",
     )
     val pill = if (selected) {
-        Modifier.background(Brush.verticalGradient(listOf(Firma.accentSoft, Firma.elevated)), shape)
-            .border(1.dp, Firma.accentText, shape)
+        Modifier.background(Brush.verticalGradient(listOf(Firma.accentTop, Firma.keyOrange)), shape)
     } else Modifier
     Column(
-        modifier.padding(horizontal = 1.dp).heightIn(min = 54.dp)
+        modifier.heightIn(min = 54.dp)
             .then(pill).clip(shape).testTag("shell-tab-" + tab.name)
             .selectable(selected, role = Role.Tab, onClick = onClick).padding(vertical = 5.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
