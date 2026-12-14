@@ -37,6 +37,7 @@ import androidx.compose.foundation.text.input.TextObfuscationMode
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -167,10 +168,7 @@ fun AppRoot(
                                 onSelectCertificate, onUnlock, onRestoreSavedUnlock, onContinue,
                             ),
                         )
-                        if (state !is CertificateUiState.Unlocked) BrowseWithoutCertificate(onContinue)
-                        if (LocalShellSlots.current != null && state is CertificateUiState.Unlocked) {
-                            SessionFooter(onLock)
-                        }
+                        HomeRoutes(state, onContinue, onLock)
                     }
                     if (LocalShellSlots.current == null) {
                         StandaloneHomeTools(state, verificationJournal)
@@ -225,17 +223,21 @@ private fun rememberVisibleCertificateClock(
     return snapshot
 }
 
-/** Opens the catalogue without unlocking anything first. */
-@Suppress("FunctionNaming") // Compose UI naming convention.
+/** Keep public navigation independent of authentication. A date-only NFC check is not an import. */
 @Composable
-private fun BrowseWithoutCertificate(onContinue: () -> Unit) {
-    Spacer(modifier = Modifier.height(12.dp))
-    JuntaOutlinedAction(
-        text = stringResource(R.string.browse_without_certificate),
+private fun HomeRoutes(state: CertificateUiState, onContinue: () -> Unit, onLock: () -> Unit) {
+    if (state is CertificateUiState.Unlocked) {
+        if (LocalShellSlots.current != null) SessionFooter(onLock)
+        return
+    }
+    HorizontalDivider(Modifier.padding(top = 12.dp, bottom = 4.dp), color = Firma.subtle)
+    HomeAccessLink(
+        label = R.string.browse_without_certificate,
+        icon = R.drawable.ic_ui_globe,
         onClick = onContinue,
         modifier = Modifier.testTag("browse-without-certificate"),
-        iconRes = R.drawable.ic_ui_globe,
     )
+    if (state is CertificateUiState.NoCertificate) CertificateTools(state)
 }
 
 private const val HOME_HEADER_NARROW_WIDTH_DP = 360
@@ -490,7 +492,7 @@ private fun CertificateStrip(state: CertificateUiState, options: CertificateOpti
     val canChange = !pending && state.offersCertificateOptions()
     if (health == null || state.currentSummary() == null || !canChange) {
         CertificatePlate(state, options)
-        CertificateTools(state)
+        if (state !is CertificateUiState.NoCertificate) CertificateTools(state)
         return
     }
     val controls = @Composable {
@@ -804,25 +806,36 @@ private fun PasswordStage(draft: UnlockDraft, enabled: Boolean) {
             draft.review()
         }
     }
-    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    val label = stringResource(R.string.certificate_password)
+    val interaction = remember { MutableInteractionSource() }
+    val focused by interaction.collectIsFocusedAsState()
+    val canAdvance = enabled && draft.input.text.isNotEmpty()
+    Text(
+        label,
+        modifier = Modifier.padding(start = 4.dp, bottom = 8.dp).clearAndSetSemantics {},
+        color = JuntaInk,
+        style = MaterialTheme.typography.titleSmall,
+    )
+    Row(modifier = passwordFrame(focused), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.weight(1f)) {
-            CertificatePasswordField(draft.input, draft.revealed, enabled, advance)
+            CertificatePasswordField(draft.input, draft.revealed, enabled, interaction, advance)
         }
-        Spacer(Modifier.width(8.dp))
+        PasswordVisibilityToggle(draft.revealed, enabled) { draft.revealed = !draft.revealed }
+        Spacer(Modifier.width(4.dp))
         IconButton(
             onClick = advance,
-            enabled = enabled && draft.input.text.isNotEmpty(),
-            modifier = Modifier.size(48.dp).background(Firma.accentSoft, CircleShape)
+            enabled = canAdvance,
+            modifier = Modifier.size(48.dp)
+                .background(if (canAdvance) Firma.keyOrange else Firma.elevated, CircleShape)
                 .testTag("certificate-password-next"),
         ) {
             Icon(
                 painterResource(R.drawable.ic_ui_arrow_forward),
                 stringResource(R.string.v15_shell_next),
-                tint = if (enabled && draft.input.text.isNotEmpty()) Firma.accentText else Firma.muted,
+                tint = if (canAdvance) Firma.keyOrangeInk else Firma.secondary,
             )
         }
     }
-    PasswordVisibilityToggle(draft.revealed, enabled) { draft.revealed = !draft.revealed }
 }
 
 @Composable
@@ -884,22 +897,77 @@ internal fun SavedUnlockRecoveryNote(failure: CertificateRestoreFailure) {
     )
 }
 
+/** The eye and the next step are independent 48dp siblings, never nested in the editable node. */
 @Composable
 private fun PasswordVisibilityToggle(revealed: Boolean, enabled: Boolean, onToggle: () -> Unit) {
-    TextButton(
+    val label = stringResource(
+        if (revealed) R.string.wave15_hide_certificate_password else R.string.wave15_show_certificate_password,
+    )
+    IconButton(
         onClick = onToggle,
         enabled = enabled,
-        modifier = Modifier.heightIn(min = 48.dp).testTag("certificate-password-visibility"),
+        modifier = Modifier.size(48.dp).testTag("certificate-password-visibility")
+            .semantics { text = AnnotatedString(label) },
     ) {
-        Text(
-            stringResource(
-                if (revealed) R.string.wave15_hide_certificate_password else R.string.wave15_show_certificate_password,
-            ),
+        Icon(
+            painterResource(if (revealed) R.drawable.ic_ui_home_hide else R.drawable.ic_ui_home_show),
+            contentDescription = null,
+            tint = if (revealed && enabled) Firma.accentText else JuntaMutedInk,
         )
     }
 }
 
-/** The password goes into a recess of the body; focus draws the accent ring of the device. */
+@Composable
+private fun passwordFrame(focused: Boolean): Modifier {
+    val shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp)
+    val ring = Firma.accent
+    val showGlow = focused && !LocalReduceMotion.current
+    return Modifier.fillMaxWidth().testTag("home-password-frame")
+        .background(Firma.recess, shape)
+        .border(1.dp, if (focused) ring else Firma.control, shape)
+        .firmaFocusRing(shape, ring, visible = focused, gap = 2.dp)
+        .firmaFocusRing(shape, ring.copy(alpha = GLOW_ALPHA), visible = showGlow, gap = 4.dp)
+        .padding(6.dp)
+}
+
+/** Only the secure field handles input; the cleartext value is never mirrored into a Compose label. */
+@Composable
+private fun CertificatePasswordField(
+    passwordState: TextFieldState,
+    revealed: Boolean,
+    enabled: Boolean,
+    interaction: MutableInteractionSource,
+    onDone: () -> Unit,
+) {
+    val label = stringResource(R.string.certificate_password)
+    BasicSecureTextField(
+        enabled = enabled,
+        state = passwordState,
+        textObfuscationMode = if (revealed) TextObfuscationMode.Visible else TextObfuscationMode.Hidden,
+        modifier = Modifier.fillMaxWidth().semantics { contentDescription = label },
+        textStyle = TextStyle(color = JuntaInk, fontSize = 18.sp, letterSpacing = 1.5.sp),
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
+        onKeyboardAction = { onDone() },
+        interactionSource = interaction,
+        cursorBrush = SolidColor(Firma.accent),
+        decorator = { field ->
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_ui_lock),
+                    contentDescription = null,
+                    tint = JuntaMutedInk,
+                    modifier = Modifier.size(20.dp),
+                )
+                Spacer(Modifier.width(8.dp))
+                Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) { field() }
+            }
+        },
+    )
+}
+
 @Suppress("FunctionNaming") // Compose UI naming convention.
 @Composable
 private fun CertificatePasswordField(
