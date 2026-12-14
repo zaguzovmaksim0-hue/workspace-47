@@ -20,7 +20,6 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -40,12 +39,11 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import dev.junta.firmamobile.R
 import dev.junta.firmamobile.ui.CertificateUiState
+import dev.junta.firmamobile.ui.FirmaLedState
 import dev.junta.firmamobile.ui.FirmaMark
 import dev.junta.firmamobile.ui.homeStatus
 import dev.junta.firmamobile.ui.theme.Firma
@@ -53,14 +51,14 @@ import dev.junta.firmamobile.ui.theme.FirmaChrome
 import dev.junta.firmamobile.ui.theme.JuntaInk
 
 private const val ACTIVE_SCALE = 1.08f
-private const val LARGE_TEXT = 1.3f
+private const val ACTION_COUNT = 3
 
 @Composable
 internal fun ShellHeader(state: FirmaShellState, controls: ShellControls) {
     BoxWithConstraints(
         Modifier.fillMaxWidth().padding(horizontal = FirmaChrome.gutter, vertical = 6.dp),
     ) {
-        val large = maxWidth < 280.dp * LocalDensity.current.fontScale
+        val large = needsSecondRow(constraints.maxWidth, state)
         if (large) {
             Column {
                 Row(
@@ -70,7 +68,10 @@ internal fun ShellHeader(state: FirmaShellState, controls: ShellControls) {
                     FirmaMark(FirmaChrome.mark)
                     ShellTitle()
                 }
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                     SessionStatus(state.certificate, Modifier.weight(1f))
                     HeaderActions(controls)
                 }
@@ -78,7 +79,7 @@ internal fun ShellHeader(state: FirmaShellState, controls: ShellControls) {
         } else {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 FirmaMark(FirmaChrome.mark)
-                Column(Modifier.weight(1f).padding(start = 10.dp)) {
+                Column(Modifier.weight(1f).padding(start = 10.dp, end = 8.dp)) {
                     ShellTitle()
                     SessionStatus(state.certificate, Modifier)
                 }
@@ -88,48 +89,83 @@ internal fun ShellHeader(state: FirmaShellState, controls: ShellControls) {
     }
 }
 
+/** Reserve a complete time string so the controls never jump as an hour rolls over. */
+@Composable
+private fun needsSecondRow(width: Int, state: FirmaShellState): Boolean {
+    val measurer = rememberTextMeasurer()
+    val title = measurer.measure(stringResource(R.string.app_name), FirmaChrome.masthead, softWrap = false)
+    val label = stringResource(homeStatus(state.certificate).first)
+    val status = measurer.measure(label, FirmaChrome.caption, softWrap = false)
+    val reserveClock = state.certificate is CertificateUiState.Unlocked && state.expiresAt != null
+    val clock = if (reserveClock) {
+        measurer.measure("00:00:00", FirmaChrome.caption, softWrap = false).size.width
+    } else 0
+    return with(LocalDensity.current) {
+        val controls = FirmaChrome.touch.roundToPx() * ACTION_COUNT
+        val stamp = FirmaChrome.mark.roundToPx() + 10.dp.roundToPx() + 8.dp.roundToPx()
+        val spacing = if (reserveClock) 17.dp else 12.dp
+        val line = maxOf(title.size.width, status.size.width + clock + spacing.roundToPx())
+        line + controls + stamp > width
+    }
+}
+
 @Composable
 private fun ShellTitle() {
     Text(
         stringResource(R.string.app_name),
         Modifier.testTag("jfm-brand-title").semantics { heading() },
         color = JuntaInk,
-        style = MaterialTheme.typography.titleMedium.copy(fontSize = 17.sp),
-        fontWeight = FontWeight.Bold,
-        letterSpacing = (-0.4).sp,
+        style = FirmaChrome.masthead,
     )
 }
 
 @Composable
 private fun SessionStatus(state: CertificateUiState, modifier: Modifier) {
-    val ready = state is CertificateUiState.Unlocked
-    val timer = LocalCountdown.current?.value
-    val status = stringResource(homeStatus(state).first)
-    // The clock isn't a live region: announcing every tick would interrupt screen reader users.
+    val (label, light) = homeStatus(state)
+    val timer = LocalCountdown.current?.value.takeIf { state is CertificateUiState.Unlocked }
+    val status = stringResource(label)
+    val dot = when (light) {
+        FirmaLedState.ON -> Firma.led
+        FirmaLedState.WARN -> Firma.ledWarn
+        FirmaLedState.BUSY -> Firma.ledBusy
+        FirmaLedState.ALERT -> Firma.ledAlert
+        FirmaLedState.OFF -> Firma.muted
+    }
+    val textColor = if (light == FirmaLedState.ON) Firma.statusText else Firma.muted
+    val type = FirmaChrome.caption
+    // Only state changes should interrupt a screen reader. A clock tick is never a live announcement.
+    val statusLabel: @Composable () -> Unit = {
+        Text(
+            status, Modifier.testTag("shell-status").semantics { liveRegion = LiveRegionMode.Polite },
+            style = type, color = textColor,
+        )
+    }
+    val timeLabel: @Composable () -> Unit = {
+        if (timer != null) {
+            Text(timer, Modifier.testTag("shell-timer"), style = type, color = textColor)
+        }
+    }
     Row(
         modifier = modifier,
         horizontalArrangement = Arrangement.spacedBy(5.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.size(7.dp).background(if (ready) Firma.led else Firma.muted, CircleShape))
-        val textColor = if (ready) Firma.statusText else Firma.muted
-        val type = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum")
-        val statusLabel: @Composable (Modifier) -> Unit = { label ->
-            Text(
-                status,
-                label.testTag("shell-status").semantics { liveRegion = LiveRegionMode.Polite },
-                style = type, color = textColor,
-            )
-        }
-        if (ready && timer != null && LocalDensity.current.fontScale >= LARGE_TEXT) {
-            Column(Modifier.weight(1f)) {
-                statusLabel(Modifier)
-                Text(timer, Modifier.testTag("shell-timer"), style = type, color = textColor)
-            }
-        } else {
-            statusLabel(Modifier.weight(1f, fill = false))
-            if (ready && timer != null) {
-                Text(timer, Modifier.testTag("shell-timer"), style = type, color = textColor)
+        Box(Modifier.size(7.dp).background(dot, CircleShape))
+        BoxWithConstraints(Modifier.weight(1f)) {
+            val measurer = rememberTextMeasurer()
+            val labelWidth = measurer.measure(status, type, softWrap = false).size.width
+            val clockWidth = measurer.measure("00:00:00", type, softWrap = false).size.width
+            val gap = with(LocalDensity.current) { 5.dp.roundToPx() }
+            if (timer != null && labelWidth + clockWidth + gap > constraints.maxWidth) {
+                Column {
+                    statusLabel()
+                    timeLabel()
+                }
+            } else {
+                Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    statusLabel()
+                    timeLabel()
+                }
             }
         }
     }
