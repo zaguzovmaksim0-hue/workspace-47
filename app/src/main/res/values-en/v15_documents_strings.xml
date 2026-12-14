@@ -1,12 +1,15 @@
 <resources>
     <string name="dv_documents">Documents</string>
     <string name="dv_sign">Sign PDF</string>
-    <string name="dv_sign_hint">Review the document and choose where to place the stamp.</string>
-    <string name="dv_verify">Check a signature</string>
+    <string name="dv_sign_hint">Choose a file and place the stamp.</string>
+    <string name="dv_unlock_hint">Unlock your certificate to sign.</string>
+    <string name="dv_verify">Check signature</string>
     <string name="dv_verify_hint">PDF, XML or a separate signature file.</string>
     <string name="dv_journal">Recent activity</string>
     <string name="dv_lab">PDF tools</string>
+    <string name="dv_lab_preview">Compress, compare and protect</string>
     <string name="dv_archive">Cases and archives</string>
+    <string name="dv_archive_preview">Create a ZIP, organise and search</string>
     <string name="dv_expanded">Expanded</string>
     <string name="dv_collapsed">Collapsed</string>
     <string name="dv_compress">Compress a scan</string>

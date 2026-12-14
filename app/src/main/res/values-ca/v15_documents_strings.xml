@@ -1,12 +1,15 @@
 <resources>
     <string name="dv_documents">Documents</string>
     <string name="dv_sign">Signa un PDF</string>
-    <string name="dv_sign_hint">Revisa el document i tria on posar el segell.</string>
-    <string name="dv_verify">Comprova una signatura</string>
-    <string name="dv_verify_hint">PDF, XML o signatura en un fitxer a part.</string>
+    <string name="dv_sign_hint">Tria el fitxer i col·loca el segell.</string>
+    <string name="dv_unlock_hint">Desbloqueja el certificat per signar.</string>
+    <string name="dv_verify">Comprova la signatura</string>
+    <string name="dv_verify_hint">PDF, XML o signatura en un altre fitxer.</string>
     <string name="dv_journal">Activitat recent</string>
     <string name="dv_lab">Laboratori PDF</string>
+    <string name="dv_lab_preview">Comprimir, comparar i protegir</string>
     <string name="dv_archive">Expedients i arxius</string>
+    <string name="dv_archive_preview">Crear un ZIP, ordenar i cercar</string>
     <string name="dv_expanded">Obert</string>
     <string name="dv_collapsed">Tancat</string>
     <string name="dv_compress">Redueix la mida d’un escaneig</string>

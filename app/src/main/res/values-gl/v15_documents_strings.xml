@@ -1,12 +1,15 @@
 <resources>
     <string name="dv_documents">Documentos</string>
     <string name="dv_sign">Asinar PDF</string>
-    <string name="dv_sign_hint">Revisa o documento e escolle onde poñer o selo.</string>
-    <string name="dv_verify">Comprobar unha sinatura</string>
-    <string name="dv_verify_hint">PDF, XML ou sinatura nun ficheiro á parte.</string>
+    <string name="dv_sign_hint">Escolle o ficheiro e coloca o selo.</string>
+    <string name="dv_unlock_hint">Desbloquea o certificado para asinar.</string>
+    <string name="dv_verify">Comprobar sinatura</string>
+    <string name="dv_verify_hint">PDF, XML ou sinatura noutro ficheiro.</string>
     <string name="dv_journal">Actividade recente</string>
     <string name="dv_lab">Laboratorio PDF</string>
+    <string name="dv_lab_preview">Comprimir, comparar e protexer</string>
     <string name="dv_archive">Expedientes e arquivos</string>
+    <string name="dv_archive_preview">Crear un ZIP, ordenar e buscar</string>
     <string name="dv_expanded">Aberto</string>
     <string name="dv_collapsed">Pechado</string>
     <string name="dv_compress">Reducir o tamaño dunha dixitalización</string>

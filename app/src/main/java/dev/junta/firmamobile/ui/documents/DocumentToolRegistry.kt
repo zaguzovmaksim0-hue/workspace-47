@@ -1,12 +1,13 @@
 package dev.junta.firmamobile.ui.documents
 
+import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import dev.junta.firmamobile.R
 
 private const val BATCH_LIMIT = 12
 private const val ROUTE_INPUTS = 3
 
-/** Only the four primary cards sit outside these two shelves. Each tool declares its real inputs. */
+/** Each tool declares its real inputs. Verification choices stay next to the verification flow. */
 internal enum class DocumentAction(
     @StringRes val title: Int,
     val slots: IntRange = 1..1,
@@ -30,7 +31,12 @@ internal enum class DocumentAction(
     ACTIVITY(R.string.dv_ledger, 0..0, R.string.dv_entries),
 }
 
-internal class DocumentGroup(@StringRes val title: Int, val actions: List<DocumentAction>)
+internal class DocumentGroup(
+    @StringRes val title: Int,
+    @StringRes val preview: Int,
+    @DrawableRes val icon: Int,
+    val actions: List<DocumentAction>,
+)
 
 internal object DocumentToolRegistry {
     val verification = listOf(
@@ -43,6 +49,8 @@ internal object DocumentToolRegistry {
     val groups = listOf(
         DocumentGroup(
             R.string.dv_lab,
+            R.string.dv_lab_preview,
+            R.drawable.ic_ui_document,
             listOf(
                 DocumentAction.COMPRESS,
                 DocumentAction.CHECK_PAGES,
@@ -54,6 +62,8 @@ internal object DocumentToolRegistry {
         ),
         DocumentGroup(
             R.string.dv_archive,
+            R.string.dv_archive_preview,
+            R.drawable.ic_ui_v15_doc_archive,
             listOf(
                 DocumentAction.ZIP,
                 DocumentAction.FILE_COPY,
