@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="catalog_refine_filters">Filters</string>
+    <string name="catalog_refine_topic">Topic</string>
+    <string name="catalog_refine_area">Area</string>
+    <string name="catalog_refine_access">Type of procedure</string>
+</resources>

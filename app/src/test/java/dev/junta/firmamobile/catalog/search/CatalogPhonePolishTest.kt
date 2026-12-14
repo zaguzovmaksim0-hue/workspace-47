@@ -87,7 +87,10 @@ class CatalogPhonePolishTest {
             "Title ${titleLayout.size}, end ${titleLayout.getLineRight(0)}, bottom ${titleLayout.getLineBottom(0)}",
             titleLayout.hasVisualOverflow,
         )
-        assertTrue("leave room for the list", bounds("catalog-scope-row").bottom < 430.dp)
+        rule.onNodeWithTag("catalog-topic-tools").assertDoesNotExist()
+        rule.onNodeWithTag("catalog-scope-row").assertDoesNotExist()
+        assertTrue("leave room for the list", bounds("catalog-segments").bottom < 300.dp)
+        rule.onNodeWithTag("catalog-toggle-filters").assertHeightIsAtLeast(48.dp).performClick()
         checkGroups("public-web-address")
         val field = rule.onNodeWithTag("public-web-address")
         field.performClick().performTextReplacement("vida")
@@ -102,10 +105,12 @@ class CatalogPhonePolishTest {
     }
 
     private fun checkGroups(previous: String) {
-        gap(previous, "catalog-topic-taxes", 10)
-        for (topic in CatalogTopic.entries) gap("catalog-topic-" + topic.key, "catalog-guided-scenarios", 10)
-        gap("catalog-guided-scenarios", "catalog-segments", 10)
-        gap("catalog-segments", "catalog-scope-row", 10)
+        gap(previous, "catalog-toggle-filters", 10)
+        gap(previous, "catalog-guided-scenarios", 10)
+        gap("catalog-guided-scenarios", "catalog-topic-taxes", 10)
+        for (topic in CatalogTopic.entries) gap("catalog-topic-" + topic.key, "catalog-scope-row", 10)
+        gap("catalog-scope-row", "catalog-access-row", 10)
+        gap("catalog-access-row", "catalog-segments", 10)
         val group = bounds("catalog-segments")
         val choice = bounds("catalog-filter-ALL")
         assertTrue(choice.left >= group.left + 4.dp && choice.top >= group.top + 4.dp)

@@ -88,13 +88,18 @@ class CatalogNationalJourneyTest {
             rule.onNode(hasScrollToIndexAction()).performScrollToNode(hasTestTag(tag))
             it.performScrollTo().assertIsDisplayed()
         }
+        show("catalog-toggle-filters").performClick()
         show("catalog-topic-work").performClick()
+        show("catalog-toggle-filters").performClick()
+        show("catalog-selection-summary").assertTextContains("Trabajo", substring = true)
+        rule.onNodeWithTag("catalog-topic-work").assertDoesNotExist()
         show("catalog-filter-VERIFIED").performClick()
         show("catalog-filter-VERIFIED").assertIsSelected()
         val result = rule.runOnIdle { vm.state.value }
         assertEquals(CatalogTopic.WORK, result.intent?.topic)
         assertEquals(true, result.intent?.verifiedOnly)
         show("catalog-filter-ALL").performClick()
+        show("catalog-toggle-filters").performClick()
         show("catalog-topic-work").assertIsSelected()
         show("catalog-guided-scenarios").performClick()
         rule.onNodeWithTag("scenario-tgss-vida-laboral").performScrollTo().performClick()
@@ -156,6 +161,7 @@ class CatalogNationalJourneyTest {
             it.performScrollTo().assertIsDisplayed()
         }
         node("public-web-address").performTextReplacement("Padrón")
+        node("catalog-toggle-filters").performClick()
         node("catalog-scope-SELECTED_AND_NATIONAL").performClick()
         if (filter != PortalCatalogFilter.ALL) node("catalog-filter-" + filter.name).performClick()
         val initial = rule.runOnIdle { vm.state.value }

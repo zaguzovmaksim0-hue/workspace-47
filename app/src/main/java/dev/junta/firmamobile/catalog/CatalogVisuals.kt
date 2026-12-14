@@ -21,7 +21,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -58,6 +57,7 @@ import dev.junta.firmamobile.ui.FirmaRuleLayout
 import dev.junta.firmamobile.ui.FirmaSectionRule
 import dev.junta.firmamobile.ui.firmaBodyRecess
 import dev.junta.firmamobile.ui.firmaMono
+import dev.junta.firmamobile.ui.shell.LocalReduceMotion
 import dev.junta.firmamobile.ui.theme.Firma
 import dev.junta.firmamobile.ui.theme.JuntaHairline
 import dev.junta.firmamobile.ui.theme.JuntaInk
@@ -86,7 +86,7 @@ internal fun CatalogSectionHeader(
             label = title,
             count = serviceCount.toString(),
             countSpoken = spokenCount,
-            modifier = Modifier.padding(top = 24.dp, bottom = 2.dp).heightIn(min = 32.dp),
+            modifier = Modifier.padding(top = 14.dp).heightIn(min = 32.dp),
         )
     } else {
         CatalogCollapsibleHeader(title, serviceCount, spokenCount, expanded, onToggle)
@@ -104,7 +104,8 @@ private fun CatalogCollapsibleHeader(
 ) {
     val expandedState = stringResource(R.string.catalog_section_expanded)
     val collapsedState = stringResource(R.string.catalog_section_collapsed)
-    val rotation by animateFloatAsState(if (expanded) EXPANDED_DEGREES else 0f, label = "section-chevron")
+    val angle = if (expanded) EXPANDED_DEGREES else 0f
+    val rotation = if (LocalReduceMotion.current) angle else animateFloatAsState(angle, label = "section-chevron").value
     val interaction = remember { MutableInteractionSource() }
     Column(modifier = Modifier.fillMaxWidth().padding(top = 10.dp)) {
         FirmaRuleLayout(
