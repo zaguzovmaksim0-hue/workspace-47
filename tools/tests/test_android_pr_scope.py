@@ -7,6 +7,8 @@ import sys
 import tempfile
 import unittest
 
+import yaml
+
 SCRIPT = Path(__file__).resolve().parents[2] / "scripts/ci/android-pr-scope.py"
 
 
@@ -53,6 +55,43 @@ class AndroidPrScopeTest(unittest.TestCase):
         self.assertEqual(0, result.returncode, result.stderr)
         self.assertEqual((expected + "\n").encode(), result.stdout, result.stderr)
         self.assertEqual(b"", result.stderr)
+
+    def test_workflow_uses_the_base_policy_even_if_the_pr_replaces_it(self):
+        workflow = SCRIPT.parents[2] / ".github/workflows/ci.yml"
+        jobs = yaml.load(workflow.read_text(), Loader=yaml.BaseLoader)["jobs"]
+        scope = jobs["android-scope"]
+        self.assertNotIn("if", scope)
+        self.assertEqual({"scope": "${{ steps.classify.outputs.scope }}"}, scope["outputs"])
+        checkout, classify = scope["steps"]
+        self.assertEqual("github.event_name == 'pull_request'", checkout["if"])
+        self.assertEqual("0", checkout["with"]["fetch-depth"])
+        self.assertEqual("classify", classify["id"])
+        self.assertNotIn("if", classify)
+        self.assertEqual("${{ github.event.pull_request.base.sha }}", classify["env"]["BASE_SHA"])
+
+        policy = "scripts/ci/android-pr-scope.py"
+        trusted = self.git("hash-object", "-w", "--stdin", data=SCRIPT.read_bytes())
+        unsafe = self.git("hash-object", "-w", "--stdin", data=b'print("non-android")')
+        base = self.commit({policy: trusted}, self.base)
+        docs = self.commit({policy: trusted, "docs/guide.md": self.blob}, base)
+        attack = self.commit({policy: unsafe, "app/build.gradle.kts": self.changed}, base)
+        for event, before, head, expected in (
+            ("pull_request", base, docs, "non-android"),
+            ("pull_request", base, attack, "full"),
+            ("pull_request", self.base, docs, "full"),
+            ("push", base, docs, "full"),
+            ("schedule", base, docs, "full"),
+            ("workflow_dispatch", base, docs, "full"),
+        ):
+            with self.subTest(event=event, head=head), tempfile.TemporaryDirectory() as temp:
+                self.git("reset", "--hard", head)
+                output = Path(temp) / "output"
+                subprocess.run(
+                    ["bash", "-c", classify["run"]], cwd=self.repo, check=True,
+                    env=dict(self.env, GITHUB_EVENT_NAME=event, BASE_SHA=before, VERIFY_REF=head,
+                             RUNNER_TEMP=temp, GITHUB_OUTPUT=str(output)), timeout=10,
+                )
+                self.assertEqual(f"scope={expected}\n", output.read_text())
 
     def test_allowlisted_additions_modifications_and_deletions_can_mix(self):
         files = dict.fromkeys((

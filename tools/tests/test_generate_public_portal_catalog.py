@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import importlib.util
 import hashlib
+from copy import deepcopy
 from datetime import datetime, timedelta, timezone
 import json
 import subprocess
@@ -43,6 +44,13 @@ SPEC.loader.exec_module(GENERATOR)
 
 
 class PublicPortalCatalogGeneratorTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        # All public projection assertions use identical committed inputs. Give
+        # each one a private copy; mutation and reproducibility tests still call
+        # the real generator independently with their own inputs.
+        cls._projection = GENERATOR.generate(SOURCE, SITE_PROFILES)
+
     def test_reviewed_origin_shares_do_not_change_the_public_projection(self) -> None:
         data = json.loads(SITE_PROFILES.read_text(encoding="utf-8"))
         data["reviewedOriginShares"] = []
@@ -90,7 +98,7 @@ class PublicPortalCatalogGeneratorTest(unittest.TestCase):
                 self.assertTrue(GENERATOR.generate(SOURCE, source)["entries"])
 
     def test_fondos_europeos_public_sede_binds_exact_qa_navigation(self) -> None:
-        catalog = GENERATOR.generate(SOURCE, SITE_PROFILES)
+        catalog = deepcopy(self._projection)
         target = next(entry for entry in catalog["entries"] if entry["inventoryId"] == "ES-PUB-0039")
         self.assertEqual("fondos-europeos-sede-public-home", target["profileId"])
         self.assertEqual("https://sedefondoscomunitarios.gob.es/", target["entryUrl"])
@@ -103,7 +111,7 @@ class PublicPortalCatalogGeneratorTest(unittest.TestCase):
         self.assertEqual([], target["observedSignatureFormats"])
 
     def test_cnmv_public_sede_binds_exact_qa_navigation_without_signing_capability(self) -> None:
-        catalog = GENERATOR.generate(SOURCE, SITE_PROFILES)
+        catalog = deepcopy(self._projection)
         target = next(entry for entry in catalog["entries"] if entry["inventoryId"] == "ES-PUB-0033")
         self.assertEqual("cnmv-sede-public-home", target["profileId"])
         self.assertEqual("https://sede.cnmv.gob.es/sedecnmv/sedeelectronica.aspx", target["entryUrl"])
@@ -115,7 +123,7 @@ class PublicPortalCatalogGeneratorTest(unittest.TestCase):
         self.assertEqual(["CERTIFICATE_ACCESS"], target["observedMechanisms"])
         self.assertEqual([], target["observedSignatureFormats"])
     def test_boe_public_sede_profile_binds_stable_qa_home_without_sensitive_mechanisms(self) -> None:
-        catalog = GENERATOR.generate(SOURCE, SITE_PROFILES)
+        catalog = deepcopy(self._projection)
         boe = next(entry for entry in catalog["entries"] if entry["inventoryId"] == "ES-PUB-0026")
         self.assertEqual("age-agencia-estatal-del-boletin-oficial-del-estado-boe", boe["portalId"])
         self.assertEqual("boe-sede-public-home", boe["profileId"])
@@ -131,7 +139,7 @@ class PublicPortalCatalogGeneratorTest(unittest.TestCase):
         self.assertIn("qa_only", boe["limitations"].lower())
 
     def test_cnmc_general_submission_page_binds_qa_navigation_without_sensitive_mechanisms(self) -> None:
-        catalog = GENERATOR.generate(SOURCE, SITE_PROFILES)
+        catalog = deepcopy(self._projection)
         target = next(entry for entry in catalog["entries"] if entry["inventoryId"] == "ES-PUB-0032")
         self.assertEqual("age-comision-nacional-de-los-mercados-y-la-competencia-cnmc", target["portalId"])
         self.assertEqual("cnmc-remision-solicitudes-public", target["profileId"])
@@ -146,7 +154,7 @@ class PublicPortalCatalogGeneratorTest(unittest.TestCase):
         self.assertIn("qa_only", target["limitations"].lower())
         self.assertIn("tramites.cnmc.gob.es", target["limitations"].lower())
     def test_ciudad_real_registro_telematico_binds_exact_public_boundary(self) -> None:
-        catalog = GENERATOR.generate(SOURCE, SITE_PROFILES)
+        catalog = deepcopy(self._projection)
         target = next(entry for entry in catalog["entries"] if entry["inventoryId"] == "ES-PUB-0150")
         self.assertEqual("diputacion-ciudad-real-portal", target["portalId"])
         self.assertEqual("diputacion-ciudad-real-registro-telematico", target["profileId"])
@@ -163,7 +171,7 @@ class PublicPortalCatalogGeneratorTest(unittest.TestCase):
         self.assertIn("qa", target["limitations"].lower())
 
     def test_aecid_reg_age_alias_binds_exact_qa_launch(self) -> None:
-        catalog = GENERATOR.generate(SOURCE, SITE_PROFILES)
+        catalog = deepcopy(self._projection)
         aecid = next(entry for entry in catalog["entries"] if entry["inventoryId"] == "ES-PUB-0022")
         self.assertEqual("age-agencia-espanola-de-cooperacion-internacional-para-el-desarrollo-aecid", aecid["portalId"])
         self.assertEqual("reg-age-redsara", aecid["profileId"])
@@ -180,7 +188,7 @@ class PublicPortalCatalogGeneratorTest(unittest.TestCase):
         self.assertIn("qa", aecid["limitations"].lower())
 
     def test_puertos_reg_age_alias_binds_exact_qa_launch(self) -> None:
-        catalog = GENERATOR.generate(SOURCE, SITE_PROFILES)
+        catalog = deepcopy(self._projection)
         puertos = next(
             entry for entry in catalog["entries"]
             if entry["portalId"] == "age-puertos-del-estado"
@@ -198,7 +206,7 @@ class PublicPortalCatalogGeneratorTest(unittest.TestCase):
         self.assertEqual([], puertos["observedSignatureFormats"])
 
     def test_girona_profile_binds_the_current_public_etram_navigation(self) -> None:
-        catalog = GENERATOR.generate(SOURCE, SITE_PROFILES)
+        catalog = deepcopy(self._projection)
         girona = next(
             entry for entry in catalog["entries"]
             if entry["portalId"] == "diputacion-girona-portal"
@@ -220,7 +228,7 @@ class PublicPortalCatalogGeneratorTest(unittest.TestCase):
         self.assertEqual("2026-08-21", girona["reviewedOn"])
 
     def test_formentera_profile_binds_exact_pending_qa_navigation_contract(self) -> None:
-        catalog = GENERATOR.generate(SOURCE, SITE_PROFILES)
+        catalog = deepcopy(self._projection)
         formentera = next(
             entry for entry in catalog["entries"]
             if entry["portalId"] == "formentera-sede-electronica"
@@ -239,7 +247,7 @@ class PublicPortalCatalogGeneratorTest(unittest.TestCase):
         self.assertEqual([], formentera["observedSignatureFormats"])
 
     def test_iac_profile_binds_exact_pending_qa_navigation_contract(self) -> None:
-        catalog = GENERATOR.generate(SOURCE, SITE_PROFILES)
+        catalog = deepcopy(self._projection)
         iac = next(
             entry for entry in catalog["entries"]
             if entry["portalId"] == "age-instituto-de-astrofisica-de-canarias-iac"
@@ -260,7 +268,7 @@ class PublicPortalCatalogGeneratorTest(unittest.TestCase):
         self.assertIn("e2e", iac["limitations"].lower())
 
     def test_icac_profile_binds_exact_pending_qa_navigation_contract(self) -> None:
-        catalog = GENERATOR.generate(SOURCE, SITE_PROFILES)
+        catalog = deepcopy(self._projection)
         icac = next(
             entry for entry in catalog["entries"]
             if entry["portalId"] == "age-instituto-de-contabilidad-y-auditoria-de-cuentas-icac"
@@ -281,7 +289,7 @@ class PublicPortalCatalogGeneratorTest(unittest.TestCase):
         self.assertIn("e2e", icac["limitations"].lower())
 
     def test_itj_profile_binds_exact_pending_qa_navigation_contract(self) -> None:
-        catalog = GENERATOR.generate(SOURCE, SITE_PROFILES)
+        catalog = deepcopy(self._projection)
         itj = next(
             entry for entry in catalog["entries"]
             if entry["portalId"] == "age-instituto-para-la-transicion-justa-itj"
@@ -302,7 +310,7 @@ class PublicPortalCatalogGeneratorTest(unittest.TestCase):
         self.assertIn("e2e", itj["limitations"].lower())
 
     def test_red_es_profile_binds_exact_pending_qa_navigation_contract(self) -> None:
-        catalog = GENERATOR.generate(SOURCE, SITE_PROFILES)
+        catalog = deepcopy(self._projection)
         red_es = next(
             entry for entry in catalog["entries"]
             if entry["portalId"] == "age-red-es"
@@ -323,7 +331,7 @@ class PublicPortalCatalogGeneratorTest(unittest.TestCase):
         self.assertIn("e2e", red_es["limitations"].lower())
 
     def test_formentera_institutional_profile_binds_separate_pending_qa_navigation_contract(self) -> None:
-        catalog = GENERATOR.generate(SOURCE, SITE_PROFILES)
+        catalog = deepcopy(self._projection)
         institutional = next(
             entry for entry in catalog["entries"]
             if entry["portalId"] == "formentera-portal-institucional"
@@ -348,7 +356,7 @@ class PublicPortalCatalogGeneratorTest(unittest.TestCase):
         self.assertIn("ovac", institutional["limitations"].lower())
 
     def test_ico_profile_binds_exact_pending_qa_navigation_contract(self) -> None:
-        catalog = GENERATOR.generate(SOURCE, SITE_PROFILES)
+        catalog = deepcopy(self._projection)
         ico = next(
             entry for entry in catalog["entries"]
             if entry["portalId"] == "age-instituto-de-credito-oficial-ico"
@@ -369,7 +377,7 @@ class PublicPortalCatalogGeneratorTest(unittest.TestCase):
         self.assertIn("e2e", ico["limitations"].lower())
 
     def test_el_hierro_profile_binds_session_backed_pending_qa_navigation_contract(self) -> None:
-        catalog = GENERATOR.generate(SOURCE, SITE_PROFILES)
+        catalog = deepcopy(self._projection)
         el_hierro = next(
             entry for entry in catalog["entries"]
             if entry["portalId"] == "el-hierro-sede-electronica"
@@ -391,7 +399,7 @@ class PublicPortalCatalogGeneratorTest(unittest.TestCase):
         self.assertIn("e2e", el_hierro["limitations"].lower())
 
     def test_la_gomera_profile_binds_session_backed_pending_qa_navigation_contract(self) -> None:
-        catalog = GENERATOR.generate(SOURCE, SITE_PROFILES)
+        catalog = deepcopy(self._projection)
         la_gomera = next(
             entry for entry in catalog["entries"]
             if entry["portalId"] == "la-gomera-sede-electronica"
@@ -413,7 +421,7 @@ class PublicPortalCatalogGeneratorTest(unittest.TestCase):
         self.assertIn("e2e", la_gomera["limitations"].lower())
 
     def test_lanzarote_profile_binds_redirect_and_session_backed_pending_navigation_contract(self) -> None:
-        catalog = GENERATOR.generate(SOURCE, SITE_PROFILES)
+        catalog = deepcopy(self._projection)
         lanzarote = next(
             entry for entry in catalog["entries"]
             if entry["portalId"] == "lanzarote-sede-electronica"
@@ -438,7 +446,7 @@ class PublicPortalCatalogGeneratorTest(unittest.TestCase):
         self.assertIn("e2e", lanzarote["limitations"].lower())
 
     def test_zamora_profile_binds_exact_session_backed_pending_navigation_contract(self) -> None:
-        catalog = GENERATOR.generate(SOURCE, SITE_PROFILES)
+        catalog = deepcopy(self._projection)
         zamora = next(
             entry for entry in catalog["entries"]
             if entry["portalId"] == "diputacion-zamora-sede"
@@ -466,7 +474,7 @@ class PublicPortalCatalogGeneratorTest(unittest.TestCase):
         self.assertIn("e2e", zamora["limitations"].lower())
 
     def test_zaragoza_profile_binds_exact_session_backed_pending_navigation_contract(self) -> None:
-        catalog = GENERATOR.generate(SOURCE, SITE_PROFILES)
+        catalog = deepcopy(self._projection)
         zaragoza = next(
             entry for entry in catalog["entries"]
             if entry["portalId"] == "diputacion-zaragoza-sede"
@@ -491,7 +499,7 @@ class PublicPortalCatalogGeneratorTest(unittest.TestCase):
         self.assertIn("e2e", zaragoza["limitations"].lower())
 
     def test_imserso_profile_binds_exact_pending_public_navigation_contract(self) -> None:
-        catalog = GENERATOR.generate(SOURCE, SITE_PROFILES)
+        catalog = deepcopy(self._projection)
         imserso = next(
             entry for entry in catalog["entries"]
             if entry["portalId"] == "age-instituto-de-mayores-y-servicios-sociales-imserso"
@@ -510,7 +518,7 @@ class PublicPortalCatalogGeneratorTest(unittest.TestCase):
         self.assertEqual([], imserso["observedSignatureFormats"])
 
     def test_ine_profile_binds_exact_pending_public_navigation_contract(self) -> None:
-        catalog = GENERATOR.generate(SOURCE, SITE_PROFILES)
+        catalog = deepcopy(self._projection)
         ine = next(
             entry for entry in catalog["entries"]
             if entry["portalId"] == "age-instituto-nacional-de-estadistica-ine"
@@ -529,7 +537,7 @@ class PublicPortalCatalogGeneratorTest(unittest.TestCase):
         self.assertEqual([], ine["observedSignatureFormats"])
 
     def test_seguridad_social_autofirma_profile_binds_external_android_handoff_without_local_sign_claim(self) -> None:
-        catalog = GENERATOR.generate(SOURCE, SITE_PROFILES)
+        catalog = deepcopy(self._projection)
         target = next(
             entry for entry in catalog["entries"]
             if entry["inventoryId"] == "ES-PUB-0005"
@@ -553,7 +561,7 @@ class PublicPortalCatalogGeneratorTest(unittest.TestCase):
         self.assertIn("sin capability sign", target["limitations"].lower())
 
     def test_isfas_profile_binds_exact_pending_public_navigation_contract(self) -> None:
-        catalog = GENERATOR.generate(SOURCE, SITE_PROFILES)
+        catalog = deepcopy(self._projection)
         isfas = next(
             entry for entry in catalog["entries"]
             if entry["portalId"] == "age-instituto-social-de-las-fuerzas-armadas-isfas"
@@ -574,7 +582,7 @@ class PublicPortalCatalogGeneratorTest(unittest.TestCase):
         self.assertIn("e2e", isfas["limitations"].lower())
 
     def test_madrid_gestiona2_profile_binds_exact_pending_public_navigation_contract(self) -> None:
-        catalog = GENERATOR.generate(SOURCE, SITE_PROFILES)
+        catalog = deepcopy(self._projection)
         madrid = next(
             entry for entry in catalog["entries"]
             if entry["inventoryId"] == "ES-PUB-0013"
@@ -601,7 +609,7 @@ class PublicPortalCatalogGeneratorTest(unittest.TestCase):
         self.assertIn("qa-only", madrid["limitations"].lower())
 
     def test_soria_profile_binds_exact_pending_public_navigation_contract(self) -> None:
-        catalog = GENERATOR.generate(SOURCE, SITE_PROFILES)
+        catalog = deepcopy(self._projection)
         soria = next(
             entry for entry in catalog["entries"]
             if entry["inventoryId"] == "ES-PUB-0171"
@@ -628,7 +636,7 @@ class PublicPortalCatalogGeneratorTest(unittest.TestCase):
         self.assertIn("e2e", soria["limitations"].lower())
 
     def test_ciencia_reg_age_alias_binds_exact_qa_launch(self) -> None:
-        catalog = GENERATOR.generate(SOURCE, SITE_PROFILES)
+        catalog = deepcopy(self._projection)
         ciencia = next(
             entry for entry in catalog["entries"]
             if entry["portalId"] == "age-ministerio-de-ciencia-innovacion-y-universidades"
@@ -649,7 +657,7 @@ class PublicPortalCatalogGeneratorTest(unittest.TestCase):
         self.assertIn("e2e", ciencia["limitations"].lower())
 
     def test_new_citizen_portals_are_public_only_and_searchable(self) -> None:
-        catalog = GENERATOR.generate(SOURCE, SITE_PROFILES)
+        catalog = deepcopy(self._projection)
         entries = {entry["portalId"]: entry for entry in catalog["entries"]}
         expected = {
             "age-mi-carpeta-ciudadana": ("ES", "https://carpetaciudadana.gob.es/"),
@@ -688,6 +696,7 @@ class PublicPortalCatalogGeneratorTest(unittest.TestCase):
 
     def test_committed_resource_is_byte_for_byte_reproducible(self) -> None:
         catalog = GENERATOR.generate(SOURCE, SITE_PROFILES)
+        self.assertEqual(self._projection, catalog)
         generated = json.dumps(
             catalog,
             ensure_ascii=False,
@@ -944,7 +953,7 @@ class PublicPortalCatalogGeneratorTest(unittest.TestCase):
         )
 
     def test_aragon_tramites_binds_exact_client_tls_qa_profile(self) -> None:
-        catalog = GENERATOR.generate(SOURCE, SITE_PROFILES)
+        catalog = deepcopy(self._projection)
         entry = next(item for item in catalog["entries"] if item["inventoryId"] == "ES-PUB-0094")
 
         self.assertEqual("aragon-tramites-sede", entry["portalId"])
@@ -962,7 +971,7 @@ class PublicPortalCatalogGeneratorTest(unittest.TestCase):
         self.assertIn("qa-only", entry["limitations"].lower())
 
     def test_transportes_qys_xades_profile_binds_exact_qa_launch(self) -> None:
-        catalog = GENERATOR.generate(SOURCE, SITE_PROFILES)
+        catalog = deepcopy(self._projection)
         entry = next(
             item for item in catalog["entries"]
             if item["portalId"] == "age-ministerio-de-transportes-y-movilidad-sostenible"
@@ -986,7 +995,7 @@ class PublicPortalCatalogGeneratorTest(unittest.TestCase):
         self.assertNotEqual("VERIFIED_E2E", entry["inventoryStatus"])
 
     def test_mites_certificate_login_binds_exact_qa_pending_contract(self) -> None:
-        catalog = GENERATOR.generate(SOURCE, SITE_PROFILES)
+        catalog = deepcopy(self._projection)
         mites = next(
             entry for entry in catalog["entries"]
             if entry["portalId"] == "age-ministerio-de-trabajo-y-economia-social"
@@ -1008,7 +1017,7 @@ class PublicPortalCatalogGeneratorTest(unittest.TestCase):
         self.assertNotEqual("VERIFIED_E2E", mites["inventoryStatus"])
 
     def test_melilla_batch_profile_binds_exact_qa_pending_contract(self) -> None:
-        catalog = GENERATOR.generate(SOURCE, SITE_PROFILES)
+        catalog = deepcopy(self._projection)
         melilla = next(
             entry for entry in catalog["entries"]
             if entry["portalId"] == "melilla-sede"
@@ -1032,7 +1041,7 @@ class PublicPortalCatalogGeneratorTest(unittest.TestCase):
         self.assertNotIn("VERIFIED_E2E", melilla["inventoryStatus"])
 
     def test_extremadura_sta_profile_binds_exact_qa_pending_contract(self) -> None:
-        catalog = GENERATOR.generate(SOURCE, SITE_PROFILES)
+        catalog = deepcopy(self._projection)
         extremadura = next(
             entry for entry in catalog["entries"]
             if entry["portalId"] == "extremadura-tramites"
@@ -1052,7 +1061,7 @@ class PublicPortalCatalogGeneratorTest(unittest.TestCase):
         self.assertNotEqual("VERIFIED_E2E", extremadura["inventoryStatus"])
 
     def test_extremadura_legacy_sede_alias_binds_existing_qa_profile(self) -> None:
-        catalog = GENERATOR.generate(SOURCE, SITE_PROFILES)
+        catalog = deepcopy(self._projection)
         legacy = next(
             entry for entry in catalog["entries"]
             if entry["portalId"] == "extremadura-sede-anterior"
@@ -1068,7 +1077,7 @@ class PublicPortalCatalogGeneratorTest(unittest.TestCase):
         self.assertNotEqual("VERIFIED_E2E", legacy["inventoryStatus"])
 
     def test_huesca_sta_profile_binds_exact_qa_pending_contract(self) -> None:
-        catalog = GENERATOR.generate(SOURCE, SITE_PROFILES)
+        catalog = deepcopy(self._projection)
         huesca = next(
             entry for entry in catalog["entries"]
             if entry["portalId"] == "diputacion-huesca-portal"
@@ -1096,7 +1105,7 @@ class PublicPortalCatalogGeneratorTest(unittest.TestCase):
         self.assertNotEqual("VERIFIED_E2E", huesca["inventoryStatus"])
 
     def test_burgos_sta_profile_binds_exact_qa_pending_contract(self) -> None:
-        catalog = GENERATOR.generate(SOURCE, SITE_PROFILES)
+        catalog = deepcopy(self._projection)
         burgos = next(
             entry for entry in catalog["entries"]
             if entry["portalId"] == "diputacion-burgos-portal"
@@ -1124,7 +1133,7 @@ class PublicPortalCatalogGeneratorTest(unittest.TestCase):
         self.assertNotEqual("VERIFIED_E2E", burgos["inventoryStatus"])
 
     def test_jccm_certificate_probe_binds_separate_public_catalog_surface(self) -> None:
-        catalog = GENERATOR.generate(SOURCE, SITE_PROFILES)
+        catalog = deepcopy(self._projection)
         broad = next(
             entry for entry in catalog["entries"]
             if entry["portalId"] == "castilla-la-mancha-sede"
@@ -1166,7 +1175,7 @@ class PublicPortalCatalogGeneratorTest(unittest.TestCase):
         self.assertIn("e2e pendiente", limitations)
 
     def test_sanidad_client_tls_profile_binds_exact_qa_pending_contract(self) -> None:
-        catalog = GENERATOR.generate(SOURCE, SITE_PROFILES)
+        catalog = deepcopy(self._projection)
         sanidad = next(
             entry for entry in catalog["entries"]
             if entry["portalId"] == "age-ministerio-de-sanidad"
@@ -1187,7 +1196,7 @@ class PublicPortalCatalogGeneratorTest(unittest.TestCase):
         self.assertIn("e2e", sanidad["limitations"].lower())
 
     def test_tea_client_tls_profile_binds_exact_qa_pending_contract(self) -> None:
-        catalog = GENERATOR.generate(SOURCE, SITE_PROFILES)
+        catalog = deepcopy(self._projection)
         tea = next(
             entry for entry in catalog["entries"]
             if entry["portalId"] == "age-sede-electronica-de-los-tribunales-economico-administrativos-tea"
@@ -1215,7 +1224,7 @@ class PublicPortalCatalogGeneratorTest(unittest.TestCase):
         self.assertIn("selector", tea["limitations"].lower())
 
     def test_menorca_client_tls_profile_binds_exact_qa_pending_contract(self) -> None:
-        catalog = GENERATOR.generate(SOURCE, SITE_PROFILES)
+        catalog = deepcopy(self._projection)
         menorca = next(
             entry for entry in catalog["entries"]
             if entry["portalId"] == "menorca-portal-institucional"
@@ -1240,7 +1249,7 @@ class PublicPortalCatalogGeneratorTest(unittest.TestCase):
         self.assertIn("e2e", menorca["limitations"].lower())
 
     def test_menorca_sede_alias_reuses_exact_generic_client_tls_profile(self) -> None:
-        catalog = GENERATOR.generate(SOURCE, SITE_PROFILES)
+        catalog = deepcopy(self._projection)
         menorca = next(
             entry for entry in catalog["entries"]
             if entry["portalId"] == "menorca-sede-electronica"
@@ -1265,7 +1274,7 @@ class PublicPortalCatalogGeneratorTest(unittest.TestCase):
         self.assertIn("e2e android pendiente", menorca["limitations"].lower())
 
     def test_canarias_certificate_login_profile_binds_exact_qa_pending_contract(self) -> None:
-        catalog = GENERATOR.generate(SOURCE, SITE_PROFILES)
+        catalog = deepcopy(self._projection)
         entry = next(
             item for item in catalog["entries"]
             if item["portalId"] == "canarias-sede"
@@ -1289,7 +1298,7 @@ class PublicPortalCatalogGeneratorTest(unittest.TestCase):
         self.assertIn("e2e", entry["limitations"].lower())
 
     def test_gran_canaria_institutional_alias_binds_exact_existing_sede_profile(self) -> None:
-        catalog = GENERATOR.generate(SOURCE, SITE_PROFILES)
+        catalog = deepcopy(self._projection)
         target = next(
             entry for entry in catalog["entries"]
             if entry["inventoryId"] == "ES-PUB-0137"
@@ -1313,7 +1322,7 @@ class PublicPortalCatalogGeneratorTest(unittest.TestCase):
         self.assertIn("e2e", target["limitations"].lower())
 
     def test_gran_canaria_pades_profile_binds_exact_qa_pending_contract(self) -> None:
-        catalog = GENERATOR.generate(SOURCE, SITE_PROFILES)
+        catalog = deepcopy(self._projection)
         entry = next(
             item for item in catalog["entries"]
             if item["portalId"] == "gran-canaria-sede-electronica"
@@ -1335,7 +1344,7 @@ class PublicPortalCatalogGeneratorTest(unittest.TestCase):
         self.assertIn("e2e", entry["limitations"].lower())
 
     def test_transparencia_pades_profile_binds_exact_qa_pending_contract(self) -> None:
-        catalog = GENERATOR.generate(SOURCE, SITE_PROFILES)
+        catalog = deepcopy(self._projection)
         entry = next(
             item for item in catalog["entries"]
             if item["portalId"] == "age-portal-de-la-transparencia"
@@ -1357,7 +1366,7 @@ class PublicPortalCatalogGeneratorTest(unittest.TestCase):
         self.assertIn("e2e", entry["limitations"].lower())
 
     def test_tenerife_autoscript_profile_binds_exact_qa_pending_contract(self) -> None:
-        catalog = GENERATOR.generate(SOURCE, SITE_PROFILES)
+        catalog = deepcopy(self._projection)
         tenerife = next(
             entry for entry in catalog["entries"]
             if entry["portalId"] == "tenerife-sede-electronica"
@@ -1377,7 +1386,7 @@ class PublicPortalCatalogGeneratorTest(unittest.TestCase):
         self.assertIn("e2e", tenerife["limitations"].lower())
 
     def test_toledo_client_tls_profile_binds_exact_qa_pending_contract(self) -> None:
-        catalog = GENERATOR.generate(SOURCE, SITE_PROFILES)
+        catalog = deepcopy(self._projection)
         toledo = next(
             entry for entry in catalog["entries"]
             if entry["portalId"] == "diputacion-toledo-sede"
@@ -1402,7 +1411,7 @@ class PublicPortalCatalogGeneratorTest(unittest.TestCase):
         self.assertIn("e2e", toledo["limitations"].lower())
 
     def test_policia_autoscript_profile_binds_exact_qa_pending_contract(self) -> None:
-        catalog = GENERATOR.generate(SOURCE, SITE_PROFILES)
+        catalog = deepcopy(self._projection)
         policia = next(
             entry for entry in catalog["entries"]
             if entry["portalId"] == "age-cuerpo-nacional-de-policia"
@@ -1422,7 +1431,7 @@ class PublicPortalCatalogGeneratorTest(unittest.TestCase):
         self.assertIn("e2e", policia["limitations"].lower())
 
     def test_ceuta_ani_profile_binds_exact_authenticated_form_boundary_without_signing_capability(self) -> None:
-        catalog = GENERATOR.generate(SOURCE, SITE_PROFILES)
+        catalog = deepcopy(self._projection)
         ceuta = next(entry for entry in catalog["entries"] if entry["portalId"] == "ceuta-sede")
 
         self.assertEqual("ceuta-sede", ceuta["profileId"])
@@ -1438,7 +1447,7 @@ class PublicPortalCatalogGeneratorTest(unittest.TestCase):
         self.assertIn("no_verificado", ceuta["limitations"].lower())
 
     def test_pattex_client_tls_profile_binds_exact_qa_pending_contract(self) -> None:
-        catalog = GENERATOR.generate(SOURCE, SITE_PROFILES)
+        catalog = deepcopy(self._projection)
         pattex = next(entry for entry in catalog["entries"] if entry["portalId"] == "extremadura-portal-tributario")
 
         self.assertEqual("extremadura-pattex-client-auth", pattex["profileId"])
@@ -1460,7 +1469,7 @@ class PublicPortalCatalogGeneratorTest(unittest.TestCase):
         self.assertIn("firma", pattex["limitations"].lower())
 
     def test_navarra_client_tls_profile_binds_exact_qa_pending_contract(self) -> None:
-        catalog = GENERATOR.generate(SOURCE, SITE_PROFILES)
+        catalog = deepcopy(self._projection)
         navarra = next(
             entry for entry in catalog["entries"]
             if entry["portalId"] == "navarra-sede-registro-general"
@@ -1485,7 +1494,7 @@ class PublicPortalCatalogGeneratorTest(unittest.TestCase):
         self.assertIn("e2e", navarra["limitations"].lower())
         self.assertIn("firma", navarra["limitations"].lower())
     def test_gva_client_tls_profile_binds_exact_qa_pending_contract(self) -> None:
-        catalog = GENERATOR.generate(SOURCE, SITE_PROFILES)
+        catalog = deepcopy(self._projection)
         gva = next(
             entry for entry in catalog["entries"]
             if entry["portalId"] == "gva-sede"
@@ -1510,7 +1519,7 @@ class PublicPortalCatalogGeneratorTest(unittest.TestCase):
         self.assertIn("e2e", gva["limitations"].lower())
 
     def test_jaen_client_tls_profile_binds_exact_qa_pending_contract(self) -> None:
-        catalog = GENERATOR.generate(SOURCE, SITE_PROFILES)
+        catalog = deepcopy(self._projection)
         jaen = next(
             entry for entry in catalog["entries"]
             if entry["portalId"] == "diputacion-jaen-sede"
@@ -1532,7 +1541,7 @@ class PublicPortalCatalogGeneratorTest(unittest.TestCase):
         self.assertIn("firma", jaen["limitations"].lower())
 
     def test_leon_client_tls_profile_binds_exact_qa_pending_contract(self) -> None:
-        catalog = GENERATOR.generate(SOURCE, SITE_PROFILES)
+        catalog = deepcopy(self._projection)
         leon = next(
             entry for entry in catalog["entries"]
             if entry["portalId"] == "diputacion-leon-sede"
@@ -1556,7 +1565,7 @@ class PublicPortalCatalogGeneratorTest(unittest.TestCase):
         self.assertIn("firma", leon["limitations"].lower())
 
     def test_mallorca_client_tls_profile_binds_exact_qa_pending_contract(self) -> None:
-        catalog = GENERATOR.generate(SOURCE, SITE_PROFILES)
+        catalog = deepcopy(self._projection)
         mallorca = next(
             entry for entry in catalog["entries"]
             if entry["portalId"] == "mallorca-sede-electronica"
@@ -1580,7 +1589,7 @@ class PublicPortalCatalogGeneratorTest(unittest.TestCase):
         self.assertIn("firma", mallorca["limitations"].lower())
 
     def test_albacete_client_tls_profile_binds_exact_qa_pending_contract(self) -> None:
-        catalog = GENERATOR.generate(SOURCE, SITE_PROFILES)
+        catalog = deepcopy(self._projection)
         entry = next(e for e in catalog["entries"] if e["portalId"] == "diputacion-albacete-portal")
         self.assertEqual("diputacion-albacete-portal", entry["profileId"])
         self.assertEqual("ES-PUB-0141", entry["inventoryId"])
@@ -1597,7 +1606,7 @@ class PublicPortalCatalogGeneratorTest(unittest.TestCase):
         self.assertIn("firma", entry["limitations"].lower())
 
     def test_cuenca_client_tls_profile_binds_exact_qa_pending_contract(self) -> None:
-        catalog = GENERATOR.generate(SOURCE, SITE_PROFILES)
+        catalog = deepcopy(self._projection)
         entry = next(e for e in catalog["entries"] if e["portalId"] == "diputacion-cuenca-portal")
         self.assertEqual("diputacion-cuenca-portal", entry["profileId"])
         self.assertEqual("ES-PUB-0153", entry["inventoryId"])
@@ -1618,7 +1627,7 @@ class PublicPortalCatalogGeneratorTest(unittest.TestCase):
         self.assertIn("firma", entry["limitations"].lower())
 
     def test_diputacion_lleida_implemented_not_e2e_profile_binds_exact_catalog_contract(self) -> None:
-        catalog = GENERATOR.generate(SOURCE, SITE_PROFILES)
+        catalog = deepcopy(self._projection)
         lleida = next(entry for entry in catalog["entries"] if entry["portalId"] == "diputacion-lleida-sede")
 
         self.assertEqual("diputacion-lleida-sede", lleida["profileId"])
@@ -1631,7 +1640,7 @@ class PublicPortalCatalogGeneratorTest(unittest.TestCase):
         self.assertEqual(["CADES"], lleida["observedSignatureFormats"])
 
     def test_diputacion_badajoz_implemented_not_e2e_profile_binds_exact_catalog_contract(self) -> None:
-        catalog = GENERATOR.generate(SOURCE, SITE_PROFILES)
+        catalog = deepcopy(self._projection)
         badajoz = next(entry for entry in catalog["entries"] if entry["portalId"] == "diputacion-badajoz-portal")
 
         self.assertEqual("diputacion-badajoz-portal", badajoz["profileId"])
@@ -1644,7 +1653,7 @@ class PublicPortalCatalogGeneratorTest(unittest.TestCase):
         self.assertEqual(["CADES"], badajoz["observedSignatureFormats"])
 
     def test_diputacion_barcelona_2057_profile_binds_exact_pending_contract(self) -> None:
-        catalog = GENERATOR.generate(SOURCE, SITE_PROFILES)
+        catalog = deepcopy(self._projection)
         target = next(entry for entry in catalog["entries"] if entry["inventoryId"] == "ES-PUB-0145")
 
         self.assertEqual("diputacion-barcelona-solicitud-generica-2057", target["profileId"])
@@ -1658,7 +1667,7 @@ class PublicPortalCatalogGeneratorTest(unittest.TestCase):
         self.assertEqual([], target["observedSignatureFormats"])
 
     def test_huelva_sede_public_profile_binds_exact_qa_launch_without_signing_claim(self) -> None:
-        catalog = GENERATOR.generate(SOURCE, SITE_PROFILES)
+        catalog = deepcopy(self._projection)
         target = next(entry for entry in catalog["entries"] if entry["inventoryId"] == "ES-PUB-0158")
 
         self.assertEqual("diputacion-huelva-portal", target["portalId"])
@@ -1676,7 +1685,7 @@ class PublicPortalCatalogGeneratorTest(unittest.TestCase):
         self.assertIn("client_tls_auth", target["limitations"].lower())
 
     def test_pontevedra_instancia_xenerica_binds_exact_qa_launch_without_signing_capability(self) -> None:
-        catalog = GENERATOR.generate(SOURCE, SITE_PROFILES)
+        catalog = deepcopy(self._projection)
         target = next(entry for entry in catalog["entries"] if entry["inventoryId"] == "ES-PUB-0167")
         profiles = json.loads(SITE_PROFILES.read_text(encoding="utf-8"))["profiles"]
         profile = next(item for item in profiles if item["profileId"] == "diputacion-pontevedra-instancia-xenerica")
@@ -1710,7 +1719,7 @@ class PublicPortalCatalogGeneratorTest(unittest.TestCase):
         self.assertIn("e2e", target["limitations"].lower())
 
     def test_diputacion_malaga_profile_binds_exact_clave_client_tls_contract(self) -> None:
-        catalog = GENERATOR.generate(SOURCE, SITE_PROFILES)
+        catalog = deepcopy(self._projection)
         target = next(entry for entry in catalog["entries"] if entry["inventoryId"] == "ES-PUB-0164")
         profiles = json.loads(SITE_PROFILES.read_text(encoding="utf-8"))["profiles"]
         profile = next(item for item in profiles if item["profileId"] == "diputacion-malaga-instancia-general")
@@ -1754,7 +1763,7 @@ class PublicPortalCatalogGeneratorTest(unittest.TestCase):
         self.assertIn("client tls", target["limitations"].lower())
         self.assertIn("no expone sign", target["limitations"].lower())
     def test_tarragona_valid_client_tls_profile_binds_exact_qa_pending_contract(self) -> None:
-        catalog = GENERATOR.generate(SOURCE, SITE_PROFILES)
+        catalog = deepcopy(self._projection)
         tarragona = next(
             entry for entry in catalog["entries"]
             if entry["portalId"] == "diputacion-tarragona-sede"
@@ -1780,7 +1789,7 @@ class PublicPortalCatalogGeneratorTest(unittest.TestCase):
         self.assertIn("firma", tarragona["limitations"].lower())
 
     def test_acceda_profile_binds_exact_catalog_contract(self) -> None:
-        catalog = GENERATOR.generate(SOURCE, SITE_PROFILES)
+        catalog = deepcopy(self._projection)
         acceda = next(entry for entry in catalog["entries"] if entry["portalId"] == "age-acceda")
 
         self.assertEqual("age-acceda", acceda["profileId"])
@@ -1801,7 +1810,7 @@ class PublicPortalCatalogGeneratorTest(unittest.TestCase):
 
 
     def test_every_profile_has_one_canonical_exact_entry_or_launch_owner(self) -> None:
-        catalog = GENERATOR.generate(SOURCE, SITE_PROFILES)
+        catalog = deepcopy(self._projection)
         entries = catalog["entries"]
         self.assertEqual(192, len(entries))
         self.assertEqual(len(entries), len({entry["entryUrl"] for entry in entries}))
@@ -1830,7 +1839,7 @@ class PublicPortalCatalogGeneratorTest(unittest.TestCase):
                 GENERATOR.generate(path, SITE_PROFILES)
 
     def test_airef_authenticated_xades_profile_binds_exact_qa_pending_contract(self) -> None:
-        catalog = GENERATOR.generate(SOURCE, SITE_PROFILES)
+        catalog = deepcopy(self._projection)
         airef = next(
             entry for entry in catalog["entries"]
             if entry["inventoryId"] == "ES-PUB-0027"
@@ -1866,7 +1875,7 @@ class PublicPortalCatalogGeneratorTest(unittest.TestCase):
         self.assertIn("e2e", airef["limitations"].lower())
 
     def test_mugeju_client_auth_profile_binds_only_the_bounded_qa_contract(self) -> None:
-        catalog = GENERATOR.generate(SOURCE, SITE_PROFILES)
+        catalog = deepcopy(self._projection)
         mugeju = next(
             entry for entry in catalog["entries"]
             if entry["inventoryId"] == "ES-PUB-0081"
@@ -1896,7 +1905,7 @@ class PublicPortalCatalogGeneratorTest(unittest.TestCase):
         self.assertIn("signatureserviceurl", mugeju["limitations"].lower())
 
     def test_dsca_reg_age_alias_binds_exact_qa_launch(self) -> None:
-        catalog = GENERATOR.generate(SOURCE, SITE_PROFILES)
+        catalog = deepcopy(self._projection)
         dsca = next(entry for entry in catalog["entries"] if entry["portalId"] == "age-ministerio-de-derechos-sociales-consumo-y-agenda-2030")
         self.assertEqual("reg-age-redsara", dsca["profileId"])
         self.assertEqual("ES-PUB-0064", dsca["inventoryId"])
@@ -1911,7 +1920,7 @@ class PublicPortalCatalogGeneratorTest(unittest.TestCase):
 
 
     def test_inclusion_reg_age_alias_binds_exact_qa_launch(self) -> None:
-        catalog = GENERATOR.generate(SOURCE, SITE_PROFILES)
+        catalog = deepcopy(self._projection)
         inclusion = next(entry for entry in catalog["entries"] if entry["portalId"] == "age-ministerio-de-inclusion-seguridad-social-y-migraciones")
         self.assertEqual("reg-age-redsara", inclusion["profileId"])
         self.assertEqual("ES-PUB-0068", inclusion["inventoryId"])
@@ -1928,7 +1937,7 @@ class PublicPortalCatalogGeneratorTest(unittest.TestCase):
 
 
     def test_dgoj_public_navigation_binds_exact_qa_pending_contract(self) -> None:
-        catalog = GENERATOR.generate(SOURCE, SITE_PROFILES)
+        catalog = deepcopy(self._projection)
         target = next(entry for entry in catalog["entries"] if entry["inventoryId"] == "ES-PUB-0041")
         self.assertEqual("age-direccion-general-de-ordenacion-del-juego", target["portalId"])
         self.assertEqual("dgoj-public-navigation", target["profileId"])
@@ -1986,7 +1995,7 @@ class PublicPortalCatalogGeneratorTest(unittest.TestCase):
         self.assertEqual(8, len(profile["evidence"]))
 
     def test_fogasa_reg_age_alias_binds_exact_qa_launch(self) -> None:
-        catalog = GENERATOR.generate(SOURCE, SITE_PROFILES)
+        catalog = deepcopy(self._projection)
         fogasa = next(entry for entry in catalog["entries"] if entry["portalId"] == "age-fondo-de-garantia-salarial-fogasa")
         self.assertEqual("ES-PUB-0046", fogasa["inventoryId"])
         self.assertEqual("reg-age-redsara", fogasa["profileId"])
@@ -2007,7 +2016,7 @@ class PublicPortalCatalogGeneratorTest(unittest.TestCase):
         self.assertIn("e2e", fogasa["limitations"].lower())
 
     def test_csic_reg_age_alias_binds_exact_qa_launch(self) -> None:
-        catalog = GENERATOR.generate(SOURCE, SITE_PROFILES)
+        catalog = deepcopy(self._projection)
         csic = next(
             entry for entry in catalog["entries"]
             if entry["portalId"] == "age-consejo-superior-de-investigaciones-cientificas-csic"
@@ -2032,7 +2041,7 @@ class PublicPortalCatalogGeneratorTest(unittest.TestCase):
 
 
     def test_cervantes_reg_age_alias_binds_exact_qa_launch(self) -> None:
-        catalog = GENERATOR.generate(SOURCE, SITE_PROFILES)
+        catalog = deepcopy(self._projection)
         cervantes = next(entry for entry in catalog["entries"] if entry["portalId"] == "age-instituto-cervantes")
         self.assertEqual("reg-age-redsara", cervantes["profileId"])
         self.assertEqual("ES-PUB-0049", cervantes["inventoryId"])
@@ -2049,7 +2058,7 @@ class PublicPortalCatalogGeneratorTest(unittest.TestCase):
 
 
     def test_reina_sofia_reg_age_alias_binds_exact_qa_launch(self) -> None:
-        catalog = GENERATOR.generate(SOURCE, SITE_PROFILES)
+        catalog = deepcopy(self._projection)
         reina = next(
             entry for entry in catalog["entries"]
             if entry["portalId"] == "age-museo-nacional-centro-de-arte-reina-sofia"
@@ -2071,7 +2080,7 @@ class PublicPortalCatalogGeneratorTest(unittest.TestCase):
 
 
     def test_inap_reg_age_alias_binds_exact_qa_launch(self) -> None:
-        catalog = GENERATOR.generate(SOURCE, SITE_PROFILES)
+        catalog = deepcopy(self._projection)
         inap = next(entry for entry in catalog["entries"] if entry["portalId"] == "age-instituto-nacional-de-administracion-publica-inap")
         self.assertEqual("reg-age-redsara", inap["profileId"])
         self.assertEqual("ES-PUB-0055", inap["inventoryId"])
@@ -2087,7 +2096,7 @@ class PublicPortalCatalogGeneratorTest(unittest.TestCase):
 
 
     def test_sepe_reg_age_alias_binds_exact_qa_launch(self) -> None:
-        catalog = GENERATOR.generate(SOURCE, SITE_PROFILES)
+        catalog = deepcopy(self._projection)
         sepe = next(entry for entry in catalog["entries"] if entry["portalId"] == "sepe-sede")
         self.assertEqual("ES-PUB-0007", sepe["inventoryId"])
         self.assertEqual("reg-age-redsara", sepe["profileId"])
@@ -2109,7 +2118,7 @@ class PublicPortalCatalogGeneratorTest(unittest.TestCase):
 
 
     def test_cultura_reg_age_alias_binds_exact_qa_launch(self) -> None:
-        catalog = GENERATOR.generate(SOURCE, SITE_PROFILES)
+        catalog = deepcopy(self._projection)
         cultura = next(entry for entry in catalog["entries"] if entry["portalId"] == "age-ministerio-de-cultura")
         self.assertEqual("reg-age-redsara", cultura["profileId"])
         self.assertEqual("ES-PUB-0062", cultura["inventoryId"])
@@ -2226,7 +2235,7 @@ records:
 
 
     def test_la_rioja_client_tls_profile_binds_exact_qa_launch(self) -> None:
-        catalog = GENERATOR.generate(SOURCE, SITE_PROFILES)
+        catalog = deepcopy(self._projection)
         target = next(entry for entry in catalog["entries"] if entry["inventoryId"] == "ES-PUB-0116")
 
         self.assertEqual("la-rioja-oficina-electronica", target["portalId"])
@@ -2248,7 +2257,7 @@ records:
 
 
     def test_bne_reg_age_alias_binds_exact_qa_launch(self) -> None:
-        catalog = GENERATOR.generate(SOURCE, SITE_PROFILES)
+        catalog = deepcopy(self._projection)
         bne = next(
             entry for entry in catalog["entries"]
             if entry["portalId"] == "age-biblioteca-nacional-de-espana"
@@ -2269,7 +2278,7 @@ records:
 
 
     def test_eivissa_institutional_alias_binds_exact_existing_sede_profile(self) -> None:
-        catalog = GENERATOR.generate(SOURCE, SITE_PROFILES)
+        catalog = deepcopy(self._projection)
         eivissa = next(
             entry for entry in catalog["entries"]
             if entry["portalId"] == "eivissa-portal-institucional"
@@ -2290,7 +2299,7 @@ records:
 
 
     def test_fuerteventura_institutional_alias_binds_exact_existing_sede_profile(self) -> None:
-        catalog = GENERATOR.generate(SOURCE, SITE_PROFILES)
+        catalog = deepcopy(self._projection)
         target = next(
             entry for entry in catalog["entries"]
             if entry["portalId"] == "fuerteventura-portal-institucional"
@@ -2314,7 +2323,7 @@ records:
 
 
     def test_mallorca_institutional_alias_binds_exact_existing_sede_operation(self) -> None:
-        catalog = GENERATOR.generate(SOURCE, SITE_PROFILES)
+        catalog = deepcopy(self._projection)
         mallorca = next(
             entry for entry in catalog["entries"]
             if entry["portalId"] == "mallorca-portal-institucional"
@@ -2337,7 +2346,7 @@ records:
         self.assertIn("e2e", mallorca["limitations"].lower())
 
     def test_tenerife_institutional_alias_binds_exact_qa_sede_launch(self) -> None:
-        catalog = GENERATOR.generate(SOURCE, SITE_PROFILES)
+        catalog = deepcopy(self._projection)
         tenerife = next(
             entry for entry in catalog["entries"]
             if entry["portalId"] == "tenerife-portal-institucional"
@@ -2357,7 +2366,7 @@ records:
         self.assertIn("e2e", tenerife["limitations"].lower())
 
     def test_cantabria_sede_alias_binds_exact_existing_rec_profile(self) -> None:
-        catalog = GENERATOR.generate(SOURCE, SITE_PROFILES)
+        catalog = deepcopy(self._projection)
         target = next(entry for entry in catalog["entries"] if entry["portalId"] == "cantabria-sede")
 
         self.assertEqual("cantabria-rec-cert-login", target["profileId"])
@@ -2369,7 +2378,7 @@ records:
         self.assertIn("e2e", target["limitations"].lower())
 
     def test_la_palma_institutional_alias_binds_exact_existing_sede_profile(self) -> None:
-        catalog = GENERATOR.generate(SOURCE, SITE_PROFILES)
+        catalog = deepcopy(self._projection)
         target = next(entry for entry in catalog["entries"] if entry["portalId"] == "la-palma-portal-institucional")
 
         self.assertEqual("la-palma-sede-electronica", target["profileId"])
@@ -2381,7 +2390,7 @@ records:
         self.assertIn("e2e", target["limitations"].lower())
 
     def test_mivau_reg_age_alias_binds_exact_qa_launch(self) -> None:
-        catalog = GENERATOR.generate(SOURCE, SITE_PROFILES)
+        catalog = deepcopy(self._projection)
         mivau = next(
             entry for entry in catalog["entries"]
             if entry["portalId"] == "age-ministerio-de-vivienda-y-agenda-urbana"
@@ -2406,7 +2415,7 @@ records:
 
 
     def test_miteco_reg_age_alias_binds_exact_qa_launch(self) -> None:
-        catalog = GENERATOR.generate(SOURCE, SITE_PROFILES)
+        catalog = deepcopy(self._projection)
         miteco = next(
             entry for entry in catalog["entries"]
             if entry["portalId"] == "age-ministerio-para-la-transicion-ecologica-y-el-reto-demografico"
@@ -2428,7 +2437,7 @@ records:
 
 
     def test_exteriores_reg_age_alias_binds_exact_qa_launch(self) -> None:
-        catalog = GENERATOR.generate(SOURCE, SITE_PROFILES)
+        catalog = deepcopy(self._projection)
         exteriores = next(
             entry for entry in catalog["entries"]
             if entry["portalId"] == "age-ministerio-de-asuntos-exteriores-union-europea-y-cooperacion"
@@ -2450,7 +2459,7 @@ records:
 
 
     def test_mapa_reg_age_alias_binds_exact_qa_launch(self) -> None:
-        catalog = GENERATOR.generate(SOURCE, SITE_PROFILES)
+        catalog = deepcopy(self._projection)
         mapa = next(
             entry for entry in catalog["entries"]
             if entry["portalId"] == "age-ministerio-de-agricultura-pesca-y-alimentacion"
@@ -2472,7 +2481,7 @@ records:
 
 
     def test_juventud_infancia_reg_age_alias_binds_exact_qa_launch(self) -> None:
-        catalog = GENERATOR.generate(SOURCE, SITE_PROFILES)
+        catalog = deepcopy(self._projection)
         target = next(entry for entry in catalog["entries"] if entry["portalId"] == "age-ministerio-de-juventud-e-infancia")
         self.assertEqual("reg-age-redsara", target["profileId"])
         self.assertEqual("ES-PUB-0070", target["inventoryId"])
@@ -2487,7 +2496,7 @@ records:
         self.assertIn("e2e", target["limitations"].lower())
 
     def test_igualdad_reg_age_alias_binds_exact_qa_launch(self) -> None:
-        catalog = GENERATOR.generate(SOURCE, SITE_PROFILES)
+        catalog = deepcopy(self._projection)
         igualdad = next(entry for entry in catalog["entries"] if entry["portalId"] == "age-ministerio-de-igualdad")
         self.assertEqual("reg-age-redsara", igualdad["profileId"])
         self.assertEqual("ES-PUB-0067", igualdad["inventoryId"])
@@ -2503,7 +2512,7 @@ records:
         self.assertIn("e2e", igualdad["limitations"].lower())
 
     def test_defensa_reg_age_alias_binds_exact_qa_launch(self) -> None:
-        catalog = GENERATOR.generate(SOURCE, SITE_PROFILES)
+        catalog = deepcopy(self._projection)
         defensa = next(entry for entry in catalog["entries"] if entry["portalId"] == "age-ministerio-de-defensa")
         self.assertEqual("reg-age-redsara", defensa["profileId"])
         self.assertEqual("ES-PUB-0063", defensa["inventoryId"])
@@ -2518,7 +2527,7 @@ records:
         self.assertIn("e2e", defensa["limitations"].lower())
 
     def test_mpr_reg_age_alias_binds_exact_qa_launch(self) -> None:
-        catalog = GENERATOR.generate(SOURCE, SITE_PROFILES)
+        catalog = deepcopy(self._projection)
         target = next(
             entry for entry in catalog["entries"]
             if entry["portalId"] == "age-ministerio-de-la-presidencia-justicia-y-relaciones-con-las-cortes"
@@ -2536,7 +2545,7 @@ records:
         self.assertIn("e2e", target["limitations"].lower())
 
     def test_mptmd_reg_age_alias_binds_exact_qa_launch(self) -> None:
-        catalog = GENERATOR.generate(SOURCE, SITE_PROFILES)
+        catalog = deepcopy(self._projection)
         target = next(
             entry for entry in catalog["entries"]
             if entry["portalId"] == "age-ministerio-de-politica-territorial-y-memoria-democratica"
@@ -2554,7 +2563,7 @@ records:
         self.assertIn("e2e", target["limitations"].lower())
 
     def test_industria_reg_age_alias_binds_exact_qa_launch(self) -> None:
-        catalog = GENERATOR.generate(SOURCE, SITE_PROFILES)
+        catalog = deepcopy(self._projection)
         industria = next(entry for entry in catalog["entries"] if entry["portalId"] == "age-ministerio-de-industria-y-turismo")
         self.assertEqual("reg-age-redsara", industria["profileId"])
         self.assertEqual("ES-PUB-0069", industria["inventoryId"])
@@ -2571,7 +2580,7 @@ records:
 
 
     def test_interior_reg_age_alias_binds_exact_qa_launch(self) -> None:
-        catalog = GENERATOR.generate(SOURCE, SITE_PROFILES)
+        catalog = deepcopy(self._projection)
         target = next(
             entry for entry in catalog["entries"]
             if entry["portalId"] == "age-ministerio-del-interior"
@@ -2590,7 +2599,7 @@ records:
 
 
     def test_transformacion_digital_reg_age_alias_binds_exact_qa_launch(self) -> None:
-        catalog = GENERATOR.generate(SOURCE, SITE_PROFILES)
+        catalog = deepcopy(self._projection)
         target = next(
             entry for entry in catalog["entries"]
             if entry["portalId"] == "age-ministerio-para-la-transformacion-digital-y-de-la-funcion-publica"
@@ -2612,7 +2621,7 @@ records:
 
 
     def test_la_gomera_instancia_general_profile_binds_exact_public_launch_without_sensitive_mechanisms(self) -> None:
-        catalog = GENERATOR.generate(SOURCE, SITE_PROFILES)
+        catalog = deepcopy(self._projection)
         target = next(
             entry for entry in catalog["entries"]
             if entry["inventoryId"] == "ES-PUB-0131"
@@ -2637,7 +2646,7 @@ records:
         self.assertIn("client_tls_auth", target["limitations"].lower())
 
     def test_lanzarote_instancia_general_profile_binds_exact_public_launch_without_sensitive_mechanisms(self) -> None:
-        catalog = GENERATOR.generate(SOURCE, SITE_PROFILES)
+        catalog = deepcopy(self._projection)
         target = next(
             entry for entry in catalog["entries"]
             if entry["inventoryId"] == "ES-PUB-0135"
@@ -2662,7 +2671,7 @@ records:
         self.assertIn("client_tls_auth", target["limitations"].lower())
 
     def test_alicante_solicitud_general_profile_binds_exact_public_launch_without_sensitive_mechanisms(self) -> None:
-        catalog = GENERATOR.generate(SOURCE, SITE_PROFILES)
+        catalog = deepcopy(self._projection)
         target = next(
             entry for entry in catalog["entries"]
             if entry["inventoryId"] == "ES-PUB-0139"
@@ -2687,7 +2696,7 @@ records:
         self.assertIn("client_tls_auth", target["limitations"].lower())
 
     def test_ctbg_solicitud_informacion_binds_exact_qa_launch_without_signing_capability(self) -> None:
-        catalog = GENERATOR.generate(SOURCE, SITE_PROFILES)
+        catalog = deepcopy(self._projection)
         target = next(entry for entry in catalog["entries"] if entry["inventoryId"] == "ES-PUB-0035")
         self.assertEqual("age-consejo-de-transparencia-y-buen-gobierno-ctbg", target["portalId"])
         self.assertEqual("ctbg-solicitud-informacion", target["profileId"])
@@ -2702,7 +2711,7 @@ records:
         self.assertIn("qa-only", target["limitations"].lower())
 
     def test_granada_public_sede_profile_binds_stable_qa_launch_without_sensitive_mechanisms(self) -> None:
-        catalog = GENERATOR.generate(SOURCE, SITE_PROFILES)
+        catalog = deepcopy(self._projection)
         target = next(entry for entry in catalog["entries"] if entry["inventoryId"] == "ES-PUB-0155")
         self.assertEqual("diputacion-granada-sede-public", target["profileId"])
         self.assertEqual("https://sede.dipgra.es/", target["entryUrl"])
@@ -2718,7 +2727,7 @@ records:
         self.assertIn("client_tls_auth", target["limitations"].lower())
 
     def test_castellon_instancia_general_binds_exact_public_launch_without_sensitive_capabilities(self) -> None:
-        catalog = GENERATOR.generate(SOURCE, SITE_PROFILES)
+        catalog = deepcopy(self._projection)
         target = next(entry for entry in catalog["entries"] if entry["inventoryId"] == "ES-PUB-0149")
         self.assertEqual("diputacion-castellon-portal", target["portalId"])
         self.assertEqual("diputacion-castellon-instancia-general", target["profileId"])
@@ -2735,7 +2744,7 @@ records:
         self.assertIn("client_tls_auth", target["limitations"].lower())
 
     def test_catastro_generic_submissions_binds_exact_qa_launch_without_signing_capability(self) -> None:
-        catalog = GENERATOR.generate(SOURCE, SITE_PROFILES)
+        catalog = deepcopy(self._projection)
         target = next(entry for entry in catalog["entries"] if entry["inventoryId"] == "ES-PUB-0043")
         self.assertEqual("age-direccion-general-del-catastro", target["portalId"])
         self.assertEqual("catastro-solicitudes-genericas", target["profileId"])
@@ -2753,7 +2762,7 @@ records:
         self.assertIn("sin e2e", target["limitations"].lower())
 
     def test_fega_solicitud_general_binds_exact_qa_launch_without_signing_capability(self) -> None:
-        catalog = GENERATOR.generate(SOURCE, SITE_PROFILES)
+        catalog = deepcopy(self._projection)
         target = next(entry for entry in catalog["entries"] if entry["inventoryId"] == "ES-PUB-0047")
         self.assertEqual("age-fondo-espanol-de-garantia-agraria-o-a-fega", target["portalId"])
         self.assertEqual("fega-solicitud-general-ofvsg02", target["profileId"])
@@ -2771,7 +2780,7 @@ records:
         self.assertIn("sin endpoint", target["limitations"].lower())
         self.assertIn("e2e", target["limitations"].lower())
     def test_almeria_solicitud_general_profile_binds_exact_qa_launch_without_sensitive_mechanisms(self) -> None:
-        catalog = GENERATOR.generate(SOURCE, SITE_PROFILES)
+        catalog = deepcopy(self._projection)
         target = next(entry for entry in catalog["entries"] if entry["inventoryId"] == "ES-PUB-0142")
 
         self.assertEqual("diputacion-almeria-portal", target["portalId"])
@@ -2796,7 +2805,7 @@ records:
         self.assertIn("firma", target["limitations"].lower())
 
     def test_cadiz_solicitud_generica_binds_exact_qa_launch_without_signing_capability(self) -> None:
-        catalog = GENERATOR.generate(SOURCE, SITE_PROFILES)
+        catalog = deepcopy(self._projection)
         target = next(
             entry for entry in catalog["entries"]
             if entry["inventoryId"] == "ES-PUB-0148"
@@ -2820,7 +2829,7 @@ records:
         self.assertIn("sin e2e", target["limitations"].lower())
 
     def test_caceres_instancia_general_binds_exact_qa_launch_without_signing_capability(self) -> None:
-        catalog = GENERATOR.generate(SOURCE, SITE_PROFILES)
+        catalog = deepcopy(self._projection)
         target = next(entry for entry in catalog["entries"] if entry["inventoryId"] == "ES-PUB-0147")
         self.assertEqual("diputacion-caceres-portal", target["portalId"])
         self.assertEqual("diputacion-caceres-instancia-general", target["profileId"])
@@ -2841,7 +2850,7 @@ records:
         self.assertIn("sin e2e", target["limitations"].lower())
 
     def test_diputacion_alava_binds_exact_registro_comun_qa_start_without_signer_capability(self) -> None:
-        catalog = GENERATOR.generate(SOURCE, SITE_PROFILES)
+        catalog = deepcopy(self._projection)
         target = next(entry for entry in catalog["entries"] if entry["inventoryId"] == "ES-PUB-0140")
         self.assertEqual("diputacion-alava-portal", target["portalId"])
         self.assertEqual("diputacion-alava-registro-comun", target["profileId"])
@@ -2859,7 +2868,7 @@ records:
         self.assertIn("e2e", target["limitations"].lower())
 
     def test_bizkaia_instancia_generica_binds_exact_giltza_qa_navigation_without_sensitive_capability(self) -> None:
-        catalog = GENERATOR.generate(SOURCE, SITE_PROFILES)
+        catalog = deepcopy(self._projection)
         target = next(entry for entry in catalog["entries"] if entry["inventoryId"] == "ES-PUB-0176")
         profiles = json.loads(SITE_PROFILES.read_text(encoding="utf-8"))["profiles"]
         profile = next(item for item in profiles if item["profileId"] == "diputacion-bizkaia-instancia-generica")
@@ -2888,7 +2897,7 @@ records:
 
 
     def test_aemet_profile_binds_only_the_local_certificate_login(self) -> None:
-        catalog = GENERATOR.generate(SOURCE, SITE_PROFILES)
+        catalog = deepcopy(self._projection)
         target = next(entry for entry in catalog["entries"] if entry["inventoryId"] == "ES-PUB-0024")
         self.assertEqual("age-agencia-estatal-de-meteorologia-aemet", target["portalId"])
         self.assertEqual("aemet-public-solicitud-navigation", target["profileId"])
@@ -2909,7 +2918,7 @@ records:
         self.assertIn("client_tls_auth", target["limitations"].lower())
 
     def test_oepm_protegeo_profile_binds_exact_public_launch_without_sensitive_mechanisms(self) -> None:
-        catalog = GENERATOR.generate(SOURCE, SITE_PROFILES)
+        catalog = deepcopy(self._projection)
         oepm = next(
             entry for entry in catalog["entries"]
             if entry["portalId"] == "age-oficina-espanola-de-patentes-y-marcas"
@@ -2933,7 +2942,7 @@ records:
 
 
     def test_cmt_public_navigation_binds_exact_qa_pending_contract(self) -> None:
-        catalog = GENERATOR.generate(SOURCE, SITE_PROFILES)
+        catalog = deepcopy(self._projection)
         target = next(
             entry for entry in catalog["entries"]
             if entry["inventoryId"] == "ES-PUB-0031"
@@ -2970,7 +2979,7 @@ records:
 
 
     def test_castilla_leon_quju_binds_exact_public_form_without_signing_capability(self) -> None:
-        catalog = GENERATOR.generate(SOURCE, SITE_PROFILES)
+        catalog = deepcopy(self._projection)
         quju = next(
             entry for entry in catalog["entries"]
             if entry["portalId"] == "castilla-leon-tramita"
@@ -2991,7 +3000,7 @@ records:
 
 
     def test_sepes_binds_current_transportes_public_page_without_signing_capability(self) -> None:
-        catalog = GENERATOR.generate(SOURCE, SITE_PROFILES)
+        catalog = deepcopy(self._projection)
         target = next(entry for entry in catalog["entries"] if entry["inventoryId"] == "ES-PUB-0045")
         self.assertEqual("sepes-transportes-public-complaints", target["profileId"])
         self.assertEqual(
@@ -3009,7 +3018,7 @@ records:
         self.assertIn("procedurekey=7601", target["limitations"].lower())
 
     def test_dgsfp_public_sede_binds_exact_qa_navigation(self) -> None:
-        catalog = GENERATOR.generate(SOURCE, SITE_PROFILES)
+        catalog = deepcopy(self._projection)
         target = next(entry for entry in catalog["entries"] if entry["inventoryId"] == "ES-PUB-0042")
         self.assertEqual("dgsfp-sede-public-home", target["profileId"])
         self.assertEqual("https://www.sededgsfp.gob.es/", target["entryUrl"])
@@ -3024,7 +3033,7 @@ records:
         self.assertIn("qa-only", target["limitations"].lower())
 
     def test_aesa_solicitud_general_binds_public_launch_without_unproven_signing_abi(self) -> None:
-        catalog = GENERATOR.generate(SOURCE, SITE_PROFILES)
+        catalog = deepcopy(self._projection)
         aesa = next(entry for entry in catalog["entries"] if entry["inventoryId"] == "ES-PUB-0025")
         self.assertEqual("age-agencia-estatal-de-seguridad-aerea-aesa", aesa["portalId"])
         self.assertEqual("aesa-solicitud-general-public", aesa["profileId"])
@@ -3048,7 +3057,7 @@ records:
         self.assertIn("formato", aesa["limitations"].lower())
 
     def test_adif_binds_exact_public_home_without_auth_or_signing_capability(self) -> None:
-        catalog = GENERATOR.generate(SOURCE, SITE_PROFILES)
+        catalog = deepcopy(self._projection)
         adif = next(
             entry for entry in catalog["entries"]
             if entry["inventoryId"] == "ES-PUB-0021"
@@ -3069,7 +3078,7 @@ records:
         self.assertIn("sign", adif["limitations"].lower())
 
     def test_portal_funciona_binds_exact_public_home_without_auth_or_signing_capability(self) -> None:
-        catalog = GENERATOR.generate(SOURCE, SITE_PROFILES)
+        catalog = deepcopy(self._projection)
         funciona = next(
             entry for entry in catalog["entries"]
             if entry["portalId"] == "age-portal-funciona"
@@ -3092,7 +3101,7 @@ records:
 
 
     def test_ourense_general_request_binds_exact_clave_client_tls_profile(self) -> None:
-        catalog = GENERATOR.generate(SOURCE, SITE_PROFILES)
+        catalog = deepcopy(self._projection)
         target = next(entry for entry in catalog["entries"] if entry["inventoryId"] == "ES-PUB-0165")
 
         self.assertEqual("diputacion-ourense-sede", target["portalId"])
@@ -3117,7 +3126,7 @@ records:
         self.assertIn("e2e", target["limitations"].lower())
 
     def test_diputacion_sevilla_clave_client_tls_profile_binds_exact_catalog_contract(self) -> None:
-        catalog = GENERATOR.generate(SOURCE, SITE_PROFILES)
+        catalog = deepcopy(self._projection)
         target = next(entry for entry in catalog["entries"] if entry["inventoryId"] == "ES-PUB-0170")
 
         self.assertEqual("diputacion-sevilla-sede", target["portalId"])
@@ -3136,7 +3145,7 @@ records:
         self.assertIn("autofirma", target["limitations"].lower())
 
     def test_diputacion_a_coruna_x004_clave_client_tls_profile_binds_exact_catalog_contract(self) -> None:
-        catalog = GENERATOR.generate(SOURCE, SITE_PROFILES)
+        catalog = deepcopy(self._projection)
         target = next(entry for entry in catalog["entries"] if entry["inventoryId"] == "ES-PUB-0152")
 
         self.assertEqual("diputacion-a-coruna-portal", target["portalId"])
@@ -3155,7 +3164,7 @@ records:
         self.assertIn("firma", target["limitations"].lower())
 
     def test_diputacion_palencia_solicitud_general_binds_exact_pending_preauth_contract(self) -> None:
-        catalog = GENERATOR.generate(SOURCE, SITE_PROFILES)
+        catalog = deepcopy(self._projection)
         target = next(entry for entry in catalog["entries"] if entry["inventoryId"] == "ES-PUB-0166")
         self.assertEqual("diputacion-palencia-sede", target["portalId"])
         self.assertEqual("diputacion-palencia-solicitud-general", target["profileId"])
@@ -3174,7 +3183,7 @@ records:
         self.assertEqual([], target["observedSignatureFormats"])
 
     def test_el_hierro_solicitud_general_binds_exact_pending_launch(self) -> None:
-        catalog = GENERATOR.generate(SOURCE, SITE_PROFILES)
+        catalog = deepcopy(self._projection)
         target = next(entry for entry in catalog["entries"] if entry["inventoryId"] == "ES-PUB-0125")
         self.assertEqual("el-hierro-portal-institucional", target["portalId"])
         self.assertEqual("el-hierro-solicitud-general", target["profileId"])
@@ -3195,7 +3204,7 @@ records:
 
 
     def test_diputacion_avila_instancia_general_binds_exact_pending_launch(self) -> None:
-        catalog = GENERATOR.generate(SOURCE, SITE_PROFILES)
+        catalog = deepcopy(self._projection)
         target = next(entry for entry in catalog["entries"] if entry["inventoryId"] == "ES-PUB-0143")
         self.assertEqual("diputacion-avila-portal", target["portalId"])
         self.assertEqual("diputacion-avila-instancia-general", target["profileId"])
@@ -3209,7 +3218,7 @@ records:
         self.assertEqual("2026-08-18", target["reviewedOn"])
 
     def test_diputacion_salamanca_profile_binds_exact_pending_navigation_contract(self) -> None:
-        catalog = GENERATOR.generate(SOURCE, SITE_PROFILES)
+        catalog = deepcopy(self._projection)
         target = next(entry for entry in catalog["entries"] if entry["inventoryId"] == "ES-PUB-0168")
 
         self.assertEqual("diputacion-salamanca-instancia-general", target["profileId"])
@@ -3227,7 +3236,7 @@ records:
         self.assertEqual(["CADES"], target["observedSignatureFormats"])
 
     def test_diputacion_teruel_profile_binds_exact_pending_navigation_contract(self) -> None:
-        catalog = GENERATOR.generate(SOURCE, SITE_PROFILES)
+        catalog = deepcopy(self._projection)
         target = next(entry for entry in catalog["entries"] if entry["inventoryId"] == "ES-PUB-0173")
 
         self.assertEqual("diputacion-teruel-instancia-general", target["profileId"])
@@ -3248,7 +3257,7 @@ records:
         self.assertIn("no_verificado", target["limitations"].lower())
 
     def test_diputacion_guadalajara_instancia_general_binds_exact_bounded_qa_launch(self) -> None:
-        catalog = GENERATOR.generate(SOURCE, SITE_PROFILES)
+        catalog = deepcopy(self._projection)
         target = next(entry for entry in catalog["entries"] if entry["inventoryId"] == "ES-PUB-0156")
         self.assertEqual("diputacion-guadalajara-sede", target["portalId"])
         self.assertEqual("diputacion-guadalajara-instancia-general", target["profileId"])
@@ -3269,7 +3278,7 @@ records:
         self.assertIn("client_tls_auth", target["limitations"].lower())
 
     def test_comercio_reg_age_alias_binds_exact_qa_launch(self) -> None:
-        catalog = GENERATOR.generate(SOURCE, SITE_PROFILES)
+        catalog = deepcopy(self._projection)
         target = next(
             entry for entry in catalog["entries"]
             if entry["portalId"] == "age-secretaria-de-estado-de-comercio"
@@ -3294,7 +3303,7 @@ records:
 
 
     def test_digital_sede_reg_age_alias_binds_exact_qa_launch(self) -> None:
-        catalog = GENERATOR.generate(SOURCE, SITE_PROFILES)
+        catalog = deepcopy(self._projection)
         target = next(
             entry for entry in catalog["entries"]
             if entry["portalId"] == "age-sede-electronica-de-la-s-e-de-digitalizacion-e-inteligencia-artificial-y-s-e-de-telecomunica"
@@ -3316,7 +3325,7 @@ records:
 
 
     def test_hacienda_central_reg_age_alias_binds_exact_qa_launch(self) -> None:
-        catalog = GENERATOR.generate(SOURCE, SITE_PROFILES)
+        catalog = deepcopy(self._projection)
         hacienda = next(
             entry for entry in catalog["entries"]
             if entry["portalId"] == "age-sede-electronica-central-del-ministerio"
@@ -3338,7 +3347,7 @@ records:
 
 
     def test_tesoro_reg_age_alias_binds_exact_qa_launch(self) -> None:
-        catalog = GENERATOR.generate(SOURCE, SITE_PROFILES)
+        catalog = deepcopy(self._projection)
         target = next(
             entry for entry in catalog["entries"]
             if entry["portalId"] == "age-tesoro-publico"
@@ -3363,7 +3372,7 @@ records:
 
 
     def test_comunidad_madrid_registro_general_binds_exact_qa_launch_only(self) -> None:
-        catalog = GENERATOR.generate(SOURCE, SITE_PROFILES)
+        catalog = deepcopy(self._projection)
         target = next(entry for entry in catalog["entries"] if entry["inventoryId"] == "ES-PUB-0012")
 
         self.assertEqual("comunidad-madrid-sede", target["portalId"])
@@ -3386,7 +3395,7 @@ records:
 
 
     def test_junta_andalucia_vea_peg_profile_binds_exact_public_start(self) -> None:
-        catalog = GENERATOR.generate(SOURCE, SITE_PROFILES)
+        catalog = deepcopy(self._projection)
         target = next(entry for entry in catalog["entries"] if entry["inventoryId"] == "ES-PUB-0093")
 
         self.assertEqual("junta-andalucia-sede", target["portalId"])
@@ -3419,7 +3428,7 @@ records:
 
 
     def test_fuerteventura_pades_profile_binds_exact_qa_pending_contract(self) -> None:
-        catalog = GENERATOR.generate(SOURCE, SITE_PROFILES)
+        catalog = deepcopy(self._projection)
         entry = next(item for item in catalog["entries"] if item["inventoryId"] == "ES-PUB-0134")
 
         self.assertEqual("fuerteventura-sede-electronica", entry["portalId"])
@@ -3440,7 +3449,7 @@ records:
 
 
     def test_asturias_sede_redirect_navigation_profile_binds_exact_public_start(self) -> None:
-        catalog = GENERATOR.generate(SOURCE, SITE_PROFILES)
+        catalog = deepcopy(self._projection)
         target = next(entry for entry in catalog["entries"] if entry["inventoryId"] == "ES-PUB-0096")
 
         self.assertEqual("asturias-sede-tramite-autofirma", target["portalId"])
@@ -3460,7 +3469,7 @@ records:
         self.assertIn("tramita.asturias.es", target["limitations"].lower())
 
     def test_mineco_instancia_generica_binds_exact_qa_profile(self) -> None:
-        catalog = GENERATOR.generate(SOURCE, SITE_PROFILES)
+        catalog = deepcopy(self._projection)
         target = next(entry for entry in catalog["entries"] if entry["inventoryId"] == "ES-PUB-0065")
 
         self.assertEqual("ministerio-economia-instancia-generica", target["profileId"])
@@ -3479,7 +3488,7 @@ records:
 
 
     def test_enaire_public_sede_binds_exact_qa_boundary_without_sensitive_capability(self) -> None:
-        catalog = GENERATOR.generate(SOURCE, SITE_PROFILES)
+        catalog = deepcopy(self._projection)
         target = next(entry for entry in catalog["entries"] if entry["inventoryId"] == "ES-PUB-0044")
 
         self.assertEqual("enaire-sede-public", target["profileId"])
@@ -3496,7 +3505,7 @@ records:
         self.assertIn("client_tls_auth", target["limitations"].lower())
 
     def test_fnmt_general_form_reg_age_alias_binds_exact_qa_launch(self) -> None:
-        catalog = GENERATOR.generate(SOURCE, SITE_PROFILES)
+        catalog = deepcopy(self._projection)
         target = next(entry for entry in catalog["entries"] if entry["inventoryId"] == "ES-PUB-0048")
 
         self.assertEqual("reg-age-redsara", target["profileId"])
@@ -3514,7 +3523,7 @@ records:
         self.assertIn("e2e", target["limitations"].lower())
 
     def test_guardia_civil_public_sede_binds_exact_qa_boundary_without_sensitive_capability(self) -> None:
-        catalog = GENERATOR.generate(SOURCE, SITE_PROFILES)
+        catalog = deepcopy(self._projection)
         target = next(entry for entry in catalog["entries"] if entry["inventoryId"] == "ES-PUB-0040")
 
         self.assertEqual("guardia-civil-sede-public", target["profileId"])
@@ -3531,7 +3540,7 @@ records:
         self.assertIn("client_tls_auth", target["limitations"].lower())
 
     def test_csd_public_sede_binds_exact_qa_boundary_without_sensitive_capability(self) -> None:
-        catalog = GENERATOR.generate(SOURCE, SITE_PROFILES)
+        catalog = deepcopy(self._projection)
         target = next(entry for entry in catalog["entries"] if entry["inventoryId"] == "ES-PUB-0036")
 
         self.assertEqual("csd-sede-public", target["profileId"])
@@ -3548,7 +3557,7 @@ records:
         self.assertIn("client_tls_auth", target["limitations"].lower())
 
     def test_csn_public_sede_profile_binds_exact_qa_launch_without_sensitive_capability(self) -> None:
-        catalog = GENERATOR.generate(SOURCE, SITE_PROFILES)
+        catalog = deepcopy(self._projection)
         target = next(entry for entry in catalog["entries"] if entry["inventoryId"] == "ES-PUB-0034")
 
         self.assertEqual("csn-sede-public", target["profileId"])
@@ -3565,7 +3574,7 @@ records:
         self.assertIn("client_tls_auth", target["limitations"].lower())
 
     def test_cordoba_solicitud_generica_binds_exact_public_form_without_signing_capability(self) -> None:
-        catalog = GENERATOR.generate(SOURCE, SITE_PROFILES)
+        catalog = deepcopy(self._projection)
         target = next(entry for entry in catalog["entries"] if entry["inventoryId"] == "ES-PUB-0151")
         self.assertEqual("diputacion-cordoba-portal", target["portalId"])
         self.assertEqual("diputacion-cordoba-solicitud-generica", target["profileId"])
@@ -3586,7 +3595,7 @@ records:
         self.assertIn("sin e2e", target["limitations"].lower())
 
     def test_gipuzkoa_registro_profile_binds_exact_public_start_without_sensitive_capability(self) -> None:
-        catalog = GENERATOR.generate(SOURCE, SITE_PROFILES)
+        catalog = deepcopy(self._projection)
         target = next(entry for entry in catalog["entries"] if entry["inventoryId"] == "ES-PUB-0157")
 
         self.assertEqual("diputacion-gipuzkoa-sede", target["portalId"])
@@ -3609,7 +3618,7 @@ records:
         self.assertIn("e2e", target["limitations"].lower())
 
     def test_segovia_registro_binds_exact_qa_clave_login_without_signing_capability(self) -> None:
-        catalog = GENERATOR.generate(SOURCE, SITE_PROFILES)
+        catalog = deepcopy(self._projection)
         target = next(entry for entry in catalog["entries"] if entry["inventoryId"] == "ES-PUB-0169")
         profiles = json.loads(SITE_PROFILES.read_text(encoding="utf-8"))["profiles"]
         profile = next(item for item in profiles if item["profileId"] == "diputacion-segovia-registro")
@@ -3638,7 +3647,7 @@ records:
 
 
     def test_importass_client_tls_profile_binds_exact_ipce_boundary(self) -> None:
-        catalog = GENERATOR.generate(SOURCE, SITE_PROFILES)
+        catalog = deepcopy(self._projection)
         target = next(entry for entry in catalog["entries"] if entry["inventoryId"] == "ES-PUB-0006")
 
         self.assertEqual("tgss-importass", target["portalId"])
