@@ -185,6 +185,46 @@ A problem occurred configuring root project 'JuntaFirmaMobile'.
         self.assertEqual((23, 3), (result.returncode, attempts))
         self.assertEqual(2, result.stderr.count("retrying"))
 
+    # Gradle 9.8.2, CI 49349497392 shard 10. There is no summary for a single failure.
+    rate_limited_manifest = """* What went wrong:
+Execution failed for task ':app:mergeQaAndroidTestManifest' (registered by plugin 'com.android.internal.application').
+> Could not resolve all files for configuration ':app:qaAndroidTestRuntimeClasspath'.
+   > Could not resolve com.google.errorprone:error_prone_annotations:2.30.0.
+     Required by:
+         project ':app' > androidx.test.espresso:espresso-intents:3.7.0
+         project ':app' > androidx.test.espresso:espresso-core:3.7.0
+      > Repository MavenRepo is disabled due to earlier error below:
+         > Could not resolve com.google.errorprone:error_prone_annotations:2.30.0.
+            > Could not get resource 'https://repo.maven.apache.org/maven2/org/example/a.pom'.
+               > Could not GET 'https://repo.maven.apache.org/maven2/org/example/a.pom'.
+                  > Received status code 429 from server: Too Many Requests
+* Try:"""
+
+    def test_manifest_maven_429_retries_only_a_proven_throttle(self):
+        msg = self.rate_limited_manifest
+        for method in ("GET", "HEAD"):
+            failure = f"cat >&2 <<'LOG'\n{msg.replace('GET', method)}\nLOG\nexit 19"
+            result, attempts = self.run_wrapper(failure)
+            self.assertEqual((19, 3), (result.returncode, attempts), result.stderr)
+            self.assertEqual(2, result.stderr.count("retrying"))
+        for malformed in (
+            msg.replace("429", "503"),
+            msg.replace("qaAndroidTestRuntimeClasspath", "runtimeClasspath"),
+            msg.replace("mergeQaAndroidTestManifest", "testQaUnitTest"),
+            msg.replace("MavenRepo", "OtherRepo"),
+            msg.replace("repo.maven.apache.org", "example.invalid"),
+            msg.replace("429", "404"),
+            msg.replace("* Try:", "> Unknown sibling cause\n* Try:"),
+            msg.replace("* Try:", "> There were failing tests.\n* Try:"),
+            msg.replace("* Try:", "> There are 52 more failures with identical causes.\n* Try:"),
+            msg + "\nDependency verification failed",
+            msg + "\nCould not find com.google.errorprone:error_prone_annotations:2.30.0.",
+        ):
+            with self.subTest(malformed=malformed):
+                result, attempts = self.run_wrapper(f"cat >&2 <<'LOG'\n{malformed}\nLOG\nexit 19")
+                self.assertEqual((19, 1), (result.returncode, attempts))
+                self.assertNotIn("retrying", result.stderr)
+
     def test_maven_summary_requires_the_transient_leaf_and_no_independent_failure(self):
         msg = self.rate_limited_classpath
         final = "> There are 52 more failures with identical causes."
@@ -381,7 +421,7 @@ A problem occurred configuring root project 'JuntaFirmaMobile'.
                 self.assertEqual(0, attempts)
 
     def test_workflows_wire_gradle_with_retry_wrapper(self):
-        for rel in (".github/workflows/ci.yml", ".github/workflows/manual-signed-apk.yml"):
+        for rel in (".github/workflows/ci.yml", ".github/workflows/security.yml", ".github/workflows/manual-signed-apk.yml"):
             text = (ROOT / rel).read_text()
             self.assertIn("scripts/ci/gradle-with-retry.sh", text)
             self.assertNotIn("./gradlew ", text)

@@ -100,6 +100,11 @@ class InstrumentationEvidenceTest(unittest.TestCase):
         self.assertEqual('python3 scripts/ci/verify-android-instrumentation.py >> "$GITHUB_STEP_SUMMARY"', probe["run"])
         self.assertNotIn("if", probe)
         self.assertNotIn("continue-on-error", probe)
+        failure = next(step for step in steps if step["name"] == "Upload instrumentation failure report")
+        reports = ["app/build/reports/androidTests/connected/qa/", f"{REPORT_DIR}/"]
+        self.assertEqual(reports, failure["with"]["path"].splitlines())
+        self.assertEqual(f"failure() && hashFiles('{reports[0]}**', '{reports[1]}**') != ''", failure["if"])
+        self.assertEqual("error", failure["with"]["if-no-files-found"])
         upload = next(step for step in steps if step["name"] == "Upload emulator precondition and window diagnostics")
         self.assertEqual("always()", upload["if"])
         paths = upload["with"]["path"].splitlines()

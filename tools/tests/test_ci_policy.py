@@ -292,7 +292,7 @@ class CiPolicyTest(unittest.TestCase):
         self.assertIn("github.com/google/osv-scanner/v2/cmd/osv-scanner@v2.3.8", source)
         self.assertIn('go-version: "1.26.10"', source)
         self.assertIn("android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd", source)
-        gradle_verify = "./gradlew :app:verifyRuntimeDependencyLocks --no-daemon"
+        gradle_verify = "bash scripts/ci/gradle-with-retry.sh :app:verifyRuntimeDependencyLocks --no-daemon"
         osv_install = "Install pinned OSV-Scanner"
         self.assertIn(gradle_verify, source)
         self.assertLess(source.index(gradle_verify), source.index(osv_install))
@@ -570,6 +570,24 @@ class CiPolicyTest(unittest.TestCase):
         )
         self.assertIsNotNone(pom, "Missing SHA-256 for the selected Compose compiler marker")
         self.assertRegex(pom.attrib["value"], r"^[0-9a-f]{64}$")
+
+    def test_central_mirror_is_scoped_to_verified_espresso_dependency(self) -> None:
+        deps = self.read(ROOT / "settings.gradle.kts").split("dependencyResolutionManagement")[1]
+        group, name, version = "com.google.errorprone", "error_prone_annotations", "2.30.0"
+        mirror = "https://maven-central.storage-download.googleapis.com/maven2"
+        expected = (
+            f'maven {{ url = uri("{mirror}") '
+            f'content {{ includeVersion("{group}", "{name}", "{version}") }} }}'
+        )
+        self.assertIn(expected, " ".join(deps.split()))
+        metadata = ET.parse(VERIFICATION_METADATA)
+        for suffix in ("pom", "jar"):
+            checksum = metadata.find(
+                f".//{{*}}component[@group='{group}'][@name='{name}'][@version='{version}']/"
+                f"{{*}}artifact[@name='{name}-{version}.{suffix}']/{{*}}sha256"
+            )
+            self.assertIsNotNone(checksum)
+            self.assertRegex(checksum.attrib["value"], r"^[0-9a-f]{64}$")
 
     def test_local_compose_marker_is_byte_identical_and_cannot_supply_the_compiler(self) -> None:
         catalog = tomllib.loads(self.read(ROOT / "gradle/libs.versions.toml"))
