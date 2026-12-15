@@ -25,11 +25,17 @@ if [[ "${GITHUB_EVENT_NAME:?}" == pull_request ]]; then
     fi
   done
   variant_tests=(
+    --tests AccedaProfileCatalogBindingTest
+    --tests AemetMiniAppletBridgeTest
     --tests AfirmaAdmissionAndRouterPropertyTest
     --tests AfirmaJavascriptShimAssemblerTest
     --tests AfirmaJavascriptShimFragmentTest
     --tests AfirmaJavascriptShimTest
+    --tests AfirmaUriInvariantsPropertyTest
+    --tests AfirmaUriParserTest
     --tests AppContainerConstructionTest
+    --tests AppNavigationHostTest
+    --tests AppNavigationStateTest
     --tests AppRootTest
     --tests ApplicationIdentityContractTest
     --tests Astra11CertificateHelpSaveableTest
@@ -45,6 +51,7 @@ if [[ "${GITHUB_EVENT_NAME:?}" == pull_request ]]; then
     --tests BuildVariantSecureTunnelRuntimeFactoryTest
     --tests CaibAfirmaJavascriptShimTest
     --tests CanariasAfirmaJavascriptShimTest
+    --tests CanariasMiniAppletBridgeTest
     --tests CatalogAddressScreenTest
     --tests CatalogBrowserHardeningTest
     --tests CatalogGoldenIntentTest
@@ -60,25 +67,60 @@ if [[ "${GITHUB_EVENT_NAME:?}" == pull_request ]]; then
     --tests ClientAuthNavigationAuthorizerTest
     --tests ClientAuthRequestHandlerTest
     --tests ClientAuthWebViewClientTest
+    --tests ClientCertPreferenceCoordinatorTest
     --tests CookieNetworkWebViewTest
     --tests CookiePortalFlowTest
+    --tests DesktopSitePreferencesTest
+    --tests DgtVerificationMiniAppletBridgeTest
+    --tests EducationClientAuthProfileTest
+    --tests ElHierroProfileCatalogBindingTest
     --tests EuskadiAfirmaJavascriptShimTest
+    --tests EuskadiClientAuthPostBridgeAdapterTest
+    --tests EuskadiClientAuthProfileTest
     --tests ExternalAfirmaEntryActivityTest
     --tests ExternalAppLinkTest
     --tests ExternalAppNavigationTest
     --tests ExternalEntryAndAddressPolicyPropertyTest
     --tests FirmaPhoneJourneyTest
+    --tests FirmaRootPolicyTest
     --tests FirmaShellPolicyTest
     --tests FirmaShellTest
     --tests FirstRunCopyTest
+    --tests FormenteraPortalProfileCatalogBindingTest
+    --tests FormenteraProfileCatalogBindingTest
+    --tests FuerteventuraMiniAppletBridgeTest
+    --tests FuerteventuraOriginSourceTest
+    --tests GranCanariaMiniAppletBridgeTest
+    --tests GranCanariaOriginSourceTest
+    --tests GvaClientAuthProfileTest
     --tests HomeCredentialSheetTest
     --tests HttpAuthAndTrustHardeningPropertyTest
     --tests HttpAuthDelegationTest
+    --tests IacProfileCatalogBindingTest
+    --tests IcacProfileCatalogBindingTest
+    --tests IcoProfileCatalogBindingTest
+    --tests IfefUniversalAfirmaE2ETest
+    --tests ImportassClientAuthProfileTest
+    --tests ImsersoProfileCatalogBindingTest
+    --tests IneProfileCatalogBindingTest
     --tests InteractiveClientAuthWiringTest
+    --tests IsciiiCertificateSelectionBridgeAdapterTest
+    --tests IsciiiCertificateSelectionOriginSourceTest
+    --tests IsfasProfileCatalogBindingTest
+    --tests ItjProfileCatalogBindingTest
+    --tests JccmProbeOriginSourceTest
+    --tests JccmRegistroOriginSourceTest
+    --tests JuntaNavigationDispatcherTest
+    --tests JuntaNavigationPolicyTest
+    --tests JuntaOriginPolicyTest
     --tests JuntaWebViewClientTest
+    --tests LaGomeraProfileCatalogBindingTest
     --tests LaRiojaTlsContractTest
+    --tests LanzaroteProfileCatalogBindingTest
     --tests LegalInformationDialogTest
     --tests LocalizedResourcesTest
+    --tests MadridGestiona2PublicNavigationProfileTest
+    --tests MadridSedeNavigationProfileTest
     --tests MainActivityCatalogStartupTest
     --tests MainActivityConfigurationContractTest
     --tests MainActivityDocumentEntryTest
@@ -87,8 +129,12 @@ if [[ "${GITHUB_EVENT_NAME:?}" == pull_request ]]; then
     --tests MainActivityNativeAfirmaSaveLifecycleTest
     --tests MainActivityRootNavigationTest
     --tests ManifestIpcHardeningTest
+    --tests MelillaBatchBridgeAdapterTest
     --tests MelillaBatchSigningAdapterTest
+    --tests MinecoMiniAppletBridgeTest
     --tests MiniAppletBridgeAdapterTest
+    --tests NativeAfirmaNavigationTest
+    --tests NativeAfirmaSaveFlowTest
     --tests NativeCadesPolicyConsentTest
     --tests NetworkPoliciesAndSocketFactoryPropertyTest
     --tests OfflineVerificationEntryTest
@@ -99,17 +145,23 @@ if [[ "${GITHUB_EVENT_NAME:?}" == pull_request ]]; then
     --tests PortalCatalogViewModelTest
     --tests PortalUnprofiledLaunchTest
     --tests ProfileRoutingInvariantPropertyTest
+    --tests PublicBrowserSessionTest
     --tests PublicPortalCatalogParserTest
+    --tests RedEsProfileCatalogBindingTest
     --tests RemainingStringsI18nRegressionTest
     --tests RuntimeProfilePolicyTest
     --tests RuntimeProfileScopeTest
     --tests SavedCertificatesKeystoreSectionTest
     --tests SavedCertificatesSectionTest
     --tests SecureTunnelBuildConfigurationTest
+    --tests SeguridadSocialAutoFirmaNavigationPolicyTest
     --tests SessionThirdPartyCookiesLifecycleTest
     --tests SharedOriginCharacterizationTest
     --tests ShimFeatureCatalogResolverScriptTest
     --tests ShimFeatureCatalogResolverTest
+    --tests SigningCoordinatorAndCodecsPropertyTest
+    --tests SigningCoordinatorSecurityInvariantsTest
+    --tests SigningCoordinatorTest
     --tests SigningModuleRegistryRegressionTest
     --tests SigningOrchestratorStateMachinePropertyTest
     --tests SigningOrchestratorTest
@@ -119,13 +171,21 @@ if [[ "${GITHUB_EVENT_NAME:?}" == pull_request ]]; then
     --tests SmartUploadCameraTest
     --tests SmartUploadChooserTest
     --tests SmartUploadReviewSheetTest
+    --tests SoriaClientAuthProfileTest
     --tests SpainRegionResolverAndPrefsPropertyTest
     --tests StaticBridgeJavascriptCacheTest
+    --tests ThirdPublicUniversalAfirmaE2ETest
+    --tests TransparenciaMiniAppletBridgeTest
+    --tests TransportesMiniAppletBridgeTest
     --tests TrustedJuntaWebViewTest
+    --tests UgrOriginSourceTest
+    --tests UnifiedNativeAfirmaRouteTest
     --tests UniversalAfirmaNavigationPolicyTest
     --tests UniversalAutoFirmaCatalogDispatchTest
     --tests UniversalCatalogLaunchTest
     --tests V15HealthUiTest
+    --tests ValenciaCertificateSelectionBridgeAdapterTest
+    --tests ValenciaCertificateSelectionOriginSourceTest
     --tests VerificationJournalSafTest
     --tests VisualResourceContractTest
     --tests Wave12HomeOnboardingTest
@@ -134,6 +194,7 @@ if [[ "${GITHUB_EVENT_NAME:?}" == pull_request ]]; then
     --tests Wave17PracticalHelpDialogTest
     --tests Wave22CookieCompatibilityPresentationTest
     --tests Wave26HomeOneScreenAndLocaleTest
+    --tests Wave27DesktopModeStartupTest
     --tests Wave37HomeOnboardingCompactFitTest
     --tests WebMessageBridgeBurgosBatchTest
     --tests WebMessageBridgeCaibBatchTest
@@ -143,6 +204,12 @@ if [[ "${GITHUB_EVENT_NAME:?}" == pull_request ]]; then
     --tests WebMessageBridgeLaPalmaBatchTest
     --tests WebMessageBridgeLugoBatchTest
     --tests WebMessageBridgeMelillaCancellationTest
+    --tests WebMessageProtocolTest
+    --tests XuntaCertificateSelectionBridgeAdapterTest
+    --tests XuntaOriginSourceTest
+    --tests ZamoraProfileCatalogBindingTest
+    --tests ZaragozaProfileCatalogBindingTest
+    --tests ZeroMatryoshkaNativeAcceptanceTest
   )
   if [[ "$1" == Debug || "$1" == Qa ]]; then
     variant_tests+=(

@@ -121,8 +121,11 @@ class AndroidCiJobsTest(unittest.TestCase):
         self.assertEqual({"test", "testDevelopment"}, {p.name for p in root.glob("test*")})
         # Also cover callers of production types whose defaults depend on
         # BuildConfig, not just assertions that mention the flag themselves.
-        sensitive_types = {path.stem for path in (root / "main").rglob("*.kt")
-                           if "BuildConfig." in path.read_text()}
+        sensitive_types = set()
+        for production in (root / "main").rglob("*.kt"):
+            source = production.read_text()
+            if "BuildConfig." in source or "BuiltInSiteProfiles.runtimeRegistry" in source:
+                sensitive_types.add(production.stem)
         self.assertTrue({"WebMessageBridge", "AfirmaJavascriptShim", "SiteProfileRegistry"} <= sensitive_types)
         uses_variant_defaults = re.compile(r"\b(?:" + "|".join(map(re.escape, sensitive_types)) + r")\b")
         contracts, development = set(), set()
@@ -150,7 +153,8 @@ class AndroidCiJobsTest(unittest.TestCase):
                          "AfirmaJavascriptShimAssemblerTest", "CatalogBrowserHardeningTest",
                          "PublicPortalCatalogParserTest", "AfirmaJavascriptShimTest", "EuskadiAfirmaJavascriptShimTest",
                          "WebMessageBridgeBurgosBatchTest", "FirstRunCopyTest",
-                         "SigningModuleRegistryRegressionTest"} <= contracts)
+                         "SigningModuleRegistryRegressionTest", "SigningCoordinatorTest",
+                         "JuntaOriginPolicyTest", "JuntaNavigationPolicyTest"} <= contracts)
         self.assertEqual({"ProtocolObservationRecorderTest", "QaOneShotTunnelCredentialProviderTest"}, development)
         for event, variant in itertools.product(
                 ("pull_request", "push", "schedule", "workflow_dispatch"), ("Debug", "Qa", "Optimized")):
