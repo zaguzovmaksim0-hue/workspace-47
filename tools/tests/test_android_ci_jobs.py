@@ -119,6 +119,12 @@ class AndroidCiJobsTest(unittest.TestCase):
     def test_only_pr_repetition_is_filtered_and_every_variant_contract_is_selected(self):
         root = ROOT / "app/src"
         self.assertEqual({"test", "testDevelopment"}, {p.name for p in root.glob("test*")})
+        # Also cover callers of production types whose defaults depend on
+        # BuildConfig, not just assertions that mention the flag themselves.
+        sensitive_types = {path.stem for path in (root / "main").rglob("*.kt")
+                           if "BuildConfig." in path.read_text()}
+        self.assertTrue({"WebMessageBridge", "AfirmaJavascriptShim", "SiteProfileRegistry"} <= sensitive_types)
+        uses_variant_defaults = re.compile(r"\b(?:" + "|".join(map(re.escape, sensitive_types)) + r")\b")
         contracts, development = set(), set()
         for path in root.glob("test*/**/*"):
             if path.suffix not in (".java", ".kt"):
@@ -130,7 +136,7 @@ class AndroidCiJobsTest(unittest.TestCase):
             if path.name == "PublicPortalCatalogTestData.kt":
                 self.assertNotRegex(source, r"@Test\b")
                 continue  # Fixture loader, not a test; alternate resources force a full run.
-            if dev or re.search(
+            if dev or uses_variant_defaults.search(source) or re.search(
                 r"\b(BuildConfig|Assume|assumeTrue|assumeFalse|requestedPermissions|FLAG_DEBUGGABLE|"
                 r"getActivityInfo|getApplicationInfo|getPackageInfo|getProviderInfo|resolveContentProvider|"
                 r"AndroidManifest\.xml|\w*Resources?Test|TrustedJuntaWebViewTest|openRawResource|"
@@ -142,7 +148,8 @@ class AndroidCiJobsTest(unittest.TestCase):
         self.assertTrue({"MainActivityHardeningTest", "RuntimeProfilePolicyTest", "ManifestIpcHardeningTest",
                          "CatalogLocationSecurityTest", "VisualResourceContractTest", "StaticBridgeJavascriptCacheTest",
                          "AfirmaJavascriptShimAssemblerTest", "CatalogBrowserHardeningTest",
-                         "PublicPortalCatalogParserTest"} <= contracts)
+                         "PublicPortalCatalogParserTest", "AfirmaJavascriptShimTest", "EuskadiAfirmaJavascriptShimTest",
+                         "WebMessageBridgeBurgosBatchTest"} <= contracts)
         self.assertEqual({"ProtocolObservationRecorderTest", "QaOneShotTunnelCredentialProviderTest"}, development)
         for event, variant in itertools.product(
                 ("pull_request", "push", "schedule", "workflow_dispatch"), ("Debug", "Qa", "Optimized")):
