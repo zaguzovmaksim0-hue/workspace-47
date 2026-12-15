@@ -30,51 +30,58 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ github.sha }}
           persist-credentials: false
       - name: Set up Java
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: ${{ env.JAVA_VERSION }}
+      - name: Check Kotlin sources against reviewed baseline
+        run: bash scripts/ci/detekt.sh
       - name: Set up Android SDK
         uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
         with:
           packages: platform-tools
           log-accepted-android-sdk-licenses: false
+      - name: Restore instrumented Android SDKs
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .gradle/robolectric-sdks
+          key: robolectric-sdks-${{ hashFiles('scripts/ci/robolectric-sdks.sha256') }}
+      - name: Verify SDK checksums and prepare offline Robolectric
+        run: bash scripts/ci/prepare-robolectric-sdks.sh
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
         with:
           cache-read-only: true
-      - name: Install Android API 36 toolchain
+      - name: Restore user-owned Android toolchain cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ runner.temp }}/firmamobile-android-sdk/platforms/android-37.0
+            ${{ runner.temp }}/firmamobile-android-sdk/build-tools/36.0.0
+          key: android-sdk-user-owned-${{ runner.os }}-${{ runner.arch }}-37.0-bt-36.0.0-v2
+      - name: Install Android API 37 toolchain in user-owned SDK
         shell: bash
-        run: |
-          set -euo pipefail
-          set +o pipefail
-          yes | sdkmanager --licenses >/dev/null
-          set -o pipefail
-          sdkmanager "platforms;android-37.0" "build-tools;36.0.0"
-      - name: Raise CI Gradle heap
-        shell: bash
-        run: |
-          set -euo pipefail
-          dir="${GRADLE_USER_HOME:-$HOME/.gradle}"
-          mkdir -p "$dir"
-          printf 'org.gradle.jvmargs=-Xmx4g -Dfile.encoding=UTF-8\n' >> "$dir/gradle.properties"
-      - name: Check Kotlin sources against reviewed baseline
-        run: bash scripts/ci/detekt.sh
-      - name: Verify dependency metadata and portable toolchain
-        run: ./gradlew verifyResolvedCoreVersion verifyPortableAapt2Configuration --no-daemon
-      - name: Release unit tests
+        run: bash scripts/ci/prepare-android-sdk.sh
+      - name: Configure bounded Gradle and test JVMs
+        run: python3 scripts/ci/configure-android-gradle.py
+      - name: Verify dependency metadata, portable toolchain, and release unit tests
         shell: bash
         env:
           TESTS: ${{ inputs.tests }}
         run: |
           set -euo pipefail
-          [[ "$TESTS" =~ ^[A-Za-z0-9_.,]*$ ]] || { echo "bad tests input"; exit 2; }
           args=()
-          IFS=',' read -ra names <<< "$TESTS"
-          for n in "${names[@]}"; do [ -n "$n" ] && args+=(--tests "*$n*"); done
-          ./gradlew :app:testReleaseUnitTest -x verifyReleaseSigning --no-daemon --console=plain "${args[@]}"
+          if [[ -n "$TESTS" ]]; then
+            [[ "$TESTS" =~ ^[A-Za-z0-9_.]+(,[A-Za-z0-9_.]+)*$ ]] || { echo "bad tests input" >&2; exit 2; }
+            IFS=',' read -ra names <<< "$TESTS"
+            for n in "${names[@]}"; do args+=(--tests "*$n*"); done
+          fi
+          # preReleaseBuild requires signing even for JVM tests. Never package an APK here.
+          bash scripts/ci/gradle-with-retry.sh verifyResolvedCoreVersion verifyPortableAapt2Configuration \
+            :app:testReleaseUnitTest "${args[@]}" -x :app:verifyReleaseSigning --no-daemon --console=plain
       - name: Retain release unit-test results
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
