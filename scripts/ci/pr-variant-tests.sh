@@ -8,15 +8,24 @@ case "$1" in
   *) echo "Unknown unit variant: $1" >&2; exit 64 ;;
 esac
 if [[ "${GITHUB_EVENT_NAME:?}" == pull_request ]]; then
-  # If variants ever package their own raw resources or assets, even indirect
-  # consumers (e.g. catalog binding tests) no longer share identical inputs.
-  for overlay in app/src/{debug,qa,optimized,release}/{assets,res/raw*,res/xml*}; do
+  # Only the reviewed debug probe IDs/strings are variant-specific. Compare
+  # the complete committed tree, including localized values, on this exact
+  # checkout. New overlays may change even indirect consumers of resources.
+  if [[ -d app/src/debug/res ]]; then
+    probe_tree=$(git rev-parse --verify HEAD:app/src/debug/res)
+    if [[ "$probe_tree" != 6f0879741c9015837f05780d3b7f00a21c7a57d8 ]]; then
+      echo "Changed debug resources: running the complete unit suite." >&2
+      return 0
+    fi
+  fi
+  for overlay in app/src/{debug,qa,optimized,release}/assets app/src/{qa,optimized,release}/res; do
     if [[ -e "$overlay" || -L "$overlay" ]]; then
       echo "Variant resource overlay: running the complete unit suite." >&2
       return 0
     fi
   done
   variant_tests=(
+    --tests AfirmaAdmissionAndRouterPropertyTest
     --tests AfirmaJavascriptShimAssemblerTest
     --tests AfirmaJavascriptShimFragmentTest
     --tests AfirmaJavascriptShimTest
@@ -27,6 +36,7 @@ if [[ "${GITHUB_EVENT_NAME:?}" == pull_request ]]; then
     --tests Astra11RetentionSelectorA11yTest
     --tests Astra12CookieCompatibilityDialogTest
     --tests BatchBridgeSigningRoutesTest
+    --tests BatchSigningCoordinatorTest
     --tests BrowserAddressResourcesTest
     --tests BrowserBatchSecurityRegressionTest
     --tests BrowserProfileSecurityRegressionTest
@@ -60,6 +70,7 @@ if [[ "${GITHUB_EVENT_NAME:?}" == pull_request ]]; then
     --tests FirmaPhoneJourneyTest
     --tests FirmaShellPolicyTest
     --tests FirmaShellTest
+    --tests FirstRunCopyTest
     --tests HomeCredentialSheetTest
     --tests HttpAuthAndTrustHardeningPropertyTest
     --tests HttpAuthDelegationTest
@@ -99,6 +110,9 @@ if [[ "${GITHUB_EVENT_NAME:?}" == pull_request ]]; then
     --tests SharedOriginCharacterizationTest
     --tests ShimFeatureCatalogResolverScriptTest
     --tests ShimFeatureCatalogResolverTest
+    --tests SigningModuleRegistryRegressionTest
+    --tests SigningOrchestratorStateMachinePropertyTest
+    --tests SigningOrchestratorTest
     --tests SiteProfileCatalogParserTest
     --tests SiteProfileCatalogResourceTest
     --tests SmartUploadAssistantSheetTest

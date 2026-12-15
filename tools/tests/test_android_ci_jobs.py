@@ -139,7 +139,7 @@ class AndroidCiJobsTest(unittest.TestCase):
             if dev or uses_variant_defaults.search(source) or re.search(
                 r"\b(BuildConfig|Assume|assumeTrue|assumeFalse|requestedPermissions|FLAG_DEBUGGABLE|"
                 r"getActivityInfo|getApplicationInfo|getPackageInfo|getProviderInfo|resolveContentProvider|"
-                r"AndroidManifest\.xml|\w*Resources?Test|TrustedJuntaWebViewTest|openRawResource|"
+                r"runtimeRegistry|FirstRunCopyTest|AndroidManifest\.xml|\w*Resources?Test|TrustedJuntaWebViewTest|openRawResource|"
                 r"R\.raw|assets\.open|AfirmaJavascriptShimAssemblerTest|AfirmaJavascriptShimFragmentTest)\b", source
             ):
                 classes = re.findall(r"\bclass\s+(\w+Test)\b", source)
@@ -149,7 +149,8 @@ class AndroidCiJobsTest(unittest.TestCase):
                          "CatalogLocationSecurityTest", "VisualResourceContractTest", "StaticBridgeJavascriptCacheTest",
                          "AfirmaJavascriptShimAssemblerTest", "CatalogBrowserHardeningTest",
                          "PublicPortalCatalogParserTest", "AfirmaJavascriptShimTest", "EuskadiAfirmaJavascriptShimTest",
-                         "WebMessageBridgeBurgosBatchTest"} <= contracts)
+                         "WebMessageBridgeBurgosBatchTest", "FirstRunCopyTest",
+                         "SigningModuleRegistryRegressionTest"} <= contracts)
         self.assertEqual({"ProtocolObservationRecorderTest", "QaOneShotTunnelCredentialProviderTest"}, development)
         for event, variant in itertools.product(
                 ("pull_request", "push", "schedule", "workflow_dispatch"), ("Debug", "Qa", "Optimized")):
@@ -169,9 +170,19 @@ class AndroidCiJobsTest(unittest.TestCase):
                 self.assertEqual([], args)
 
     def test_variant_resource_overrides_force_full_unit_suites_even_on_pr(self):
-        for overlay in ("debug/res/raw-es", "qa/assets", "optimized/res/xml", "release/res/raw"):
+        for overlay in ("debug/res/raw-es", "debug/res/values", "qa/assets", "optimized/res/values-es",
+                        "optimized/res/xml", "release/res/raw"):
             with self.subTest(overlay=overlay), tempfile.TemporaryDirectory() as temp:
-                (Path(temp) / "app/src" / overlay).mkdir(parents=True)
+                directory = Path(temp) / "app/src" / overlay
+                directory.mkdir(parents=True)
+                (directory / "strings.xml").write_text('<resources><string name="privacy_copy">X</string></resources>')
+                if overlay.startswith("debug/res/"):
+                    git_env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+                    git_env.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
+                    for args in (["init", "-q", "--template="], ["add", "."],
+                                 ["-c", "user.name=Fixture", "-c", "user.email=ci@example.invalid",
+                                  "commit", "-qm", "overlay"]):
+                        subprocess.run(["git", *args], cwd=temp, check=True, timeout=5, env=git_env)
                 proc = subprocess.run(
                     ["bash", "-euc", 'source "$1" Qa; echo "${#variant_tests[@]}"', "_",
                      str(ROOT / "scripts/ci/pr-variant-tests.sh")], cwd=temp, capture_output=True,
