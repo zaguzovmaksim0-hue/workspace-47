@@ -127,24 +127,32 @@ class AndroidCiJobsTest(unittest.TestCase):
             dev = path.is_relative_to(root / "testDevelopment")
             # Build flags can change behavior indirectly, as can merged manifest
             # overlays and resource sets. These checks must run against each one.
+            if path.name == "PublicPortalCatalogTestData.kt":
+                self.assertNotRegex(source, r"@Test\b")
+                continue  # Fixture loader, not a test; alternate resources force a full run.
             if dev or re.search(
                 r"\b(BuildConfig|Assume|assumeTrue|assumeFalse|requestedPermissions|FLAG_DEBUGGABLE|"
                 r"getActivityInfo|getApplicationInfo|getPackageInfo|getProviderInfo|resolveContentProvider|"
-                r"AndroidManifest\.xml|\w*Resources?Test|TrustedJuntaWebViewTest)\b", source
+                r"AndroidManifest\.xml|\w*Resources?Test|TrustedJuntaWebViewTest|openRawResource|"
+                r"R\.raw|assets\.open|AfirmaJavascriptShimAssemblerTest|AfirmaJavascriptShimFragmentTest)\b", source
             ):
                 classes = re.findall(r"\bclass\s+(\w+Test)\b", source)
                 self.assertTrue(classes, path)
                 (development if dev else contracts).update(classes)
         self.assertTrue({"MainActivityHardeningTest", "RuntimeProfilePolicyTest", "ManifestIpcHardeningTest",
-                         "CatalogLocationSecurityTest", "VisualResourceContractTest"} <= contracts)
+                         "CatalogLocationSecurityTest", "VisualResourceContractTest", "StaticBridgeJavascriptCacheTest",
+                         "AfirmaJavascriptShimAssemblerTest", "CatalogBrowserHardeningTest",
+                         "PublicPortalCatalogParserTest"} <= contracts)
         self.assertEqual({"ProtocolObservationRecorderTest", "QaOneShotTunnelCredentialProviderTest"}, development)
         for event, variant in itertools.product(
                 ("pull_request", "push", "schedule", "workflow_dispatch"), ("Debug", "Qa", "Optimized")):
-            proc = subprocess.run(
-                ["bash", "-euc", 'source scripts/ci/pr-variant-tests.sh "$1"; echo "${variant_tests[@]}"', "_", variant],
-                cwd=ROOT, env=dict(os.environ, GITHUB_EVENT_NAME=event), capture_output=True,
-                text=True, timeout=5, check=True,
-            )
+            with tempfile.TemporaryDirectory() as temp:
+                proc = subprocess.run(
+                    ["bash", "-euc", 'source "$1" "$2"; echo "${variant_tests[@]}"', "_",
+                     str(ROOT / "scripts/ci/pr-variant-tests.sh"), variant],
+                    cwd=temp, env=dict(os.environ, GITHUB_EVENT_NAME=event), capture_output=True,
+                    text=True, timeout=5, check=True,
+                )
             args = proc.stdout.split()
             if event == "pull_request":
                 expected = contracts if variant == "Optimized" else contracts | development
@@ -152,6 +160,17 @@ class AndroidCiJobsTest(unittest.TestCase):
                 self.assertEqual(expected, set(args[1::2]))
             else:
                 self.assertEqual([], args)
+
+    def test_variant_resource_overrides_force_full_unit_suites_even_on_pr(self):
+        for overlay in ("debug/res/raw-es", "qa/assets", "optimized/res/xml", "release/res/raw"):
+            with self.subTest(overlay=overlay), tempfile.TemporaryDirectory() as temp:
+                (Path(temp) / "app/src" / overlay).mkdir(parents=True)
+                proc = subprocess.run(
+                    ["bash", "-euc", 'source "$1" Qa; echo "${#variant_tests[@]}"', "_",
+                     str(ROOT / "scripts/ci/pr-variant-tests.sh")], cwd=temp, capture_output=True,
+                    env=dict(os.environ, GITHUB_EVENT_NAME="pull_request"), text=True, check=True, timeout=5,
+                )
+                self.assertEqual("0", proc.stdout.strip())
 
     def test_shards_never_write_gradle_cache_and_all_pr_gradle_jobs_are_read_only(self):
         shards = self.jobs["android-instrumented-shards"]
