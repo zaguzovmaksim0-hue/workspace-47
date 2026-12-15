@@ -571,48 +571,38 @@ class CiPolicyTest(unittest.TestCase):
         self.assertIsNotNone(pom, "Missing SHA-256 for the selected Compose compiler marker")
         self.assertRegex(pom.attrib["value"], r"^[0-9a-f]{64}$")
 
-    def test_compose_plugin_mirror_is_scoped_to_the_verified_implementation(self) -> None:
+    def test_ci_central_mirror_requires_strict_verification_in_both_repository_scopes(self) -> None:
         version = tomllib.loads(self.read(ROOT / "gradle/libs.versions.toml"))["versions"]["compose-compiler"]
-        plugins = self.read(ROOT / "settings.gradle.kts").split("dependencyResolutionManagement")[0]
+        settings = self.read(ROOT / "settings.gradle.kts")
         mirror = "https://maven-central.storage-download.googleapis.com/maven2"
-        name = "compose-compiler-gradle-plugin"
         expected = (
-            f'maven {{ url = uri("{mirror}") '
-            f'content {{ includeVersion("org.jetbrains.kotlin", "{name}", "{version}") }} }}'
+            'if (System.getenv("GITHUB_ACTIONS") == "true") { '
+            'check(gradle.startParameter.dependencyVerificationMode == DependencyVerificationMode.STRICT) '
+            'check(gradle.startParameter.writeDependencyVerifications.isEmpty()) '
+            f'maven {{ url = uri("{mirror}") }} }} mavenCentral()'
         )
-        self.assertEqual(1, plugins.count(mirror))
-        self.assertIn(expected, " ".join(plugins.split("mavenCentral()")[0].split()))
-        metadata = ET.parse(VERIFICATION_METADATA)
-        for suffix in (".module", "-gradle96.jar"):
-            checksum = metadata.find(
-                f".//{{*}}component[@group='org.jetbrains.kotlin'][@name='{name}'][@version='{version}']/"
-                f"{{*}}artifact[@name='{name}-{version}{suffix}']/{{*}}sha256"
-            )
-            self.assertIsNotNone(checksum)
-            self.assertRegex(checksum.attrib["value"], r"^[0-9a-f]{64}$")
-
-    def test_central_mirror_is_scoped_to_verified_espresso_and_utp_dependencies(self) -> None:
-        deps = self.read(ROOT / "settings.gradle.kts").split("dependencyResolutionManagement")[1]
+        for scope in settings.split("dependencyResolutionManagement"):
+            self.assertEqual(1, scope.count(mirror))
+            self.assertIn(expected, " ".join(scope.split()))
+            self.assertLess(scope.index("google"), scope.index(mirror))
+        # Require the reviewed checksums for both the buildscript and the device test runtime.
         coordinates = {
-            ("com.google.errorprone", "error_prone_annotations", "2.30.0"): ("pom", "jar"),
-            ("org.junit", "junit-bom", "5.13.3"): ("pom", "module"),
-            ("org.junit.platform", "junit-platform-launcher", "1.13.3"): ("module", "jar"),
-            ("org.junit.platform", "junit-platform-engine", "1.13.3"): ("module", "jar"),
-            ("org.junit.platform", "junit-platform-commons", "1.13.3"): ("module", "jar"),
-            ("org.opentest4j", "opentest4j", "1.3.0"): ("module", "jar"),
+            ("org.jetbrains.kotlin", "compose-compiler-gradle-plugin", version): (".module", "-gradle96.jar"),
+            ("org.jetbrains.kotlin", "kotlin-gradle-plugins-bom", version): (".pom", ".module"),
+            ("com.google.errorprone", "error_prone_annotations", "2.30.0"): (".pom", ".jar"),
+            ("org.junit", "junit-bom", "5.13.3"): (".pom", ".module"),
+            ("org.junit.platform", "junit-platform-launcher", "1.13.3"): (".module", ".jar"),
+            ("org.junit.platform", "junit-platform-engine", "1.13.3"): (".module", ".jar"),
+            ("org.junit.platform", "junit-platform-commons", "1.13.3"): (".module", ".jar"),
+            ("org.opentest4j", "opentest4j", "1.3.0"): (".module", ".jar"),
         }
-        mirror = "https://maven-central.storage-download.googleapis.com/maven2"
-        includes = " ".join(f'includeVersion("{g}", "{n}", "{v}")' for g, n, v in coordinates)
-        expected = f'maven {{ url = uri("{mirror}") content {{ {includes} }} }}'
-        self.assertEqual(1, deps.count(mirror))
-        self.assertIn(expected, " ".join(deps.split()))
         metadata = ET.parse(VERIFICATION_METADATA)
         for (group, name, version), suffixes in coordinates.items():
             for suffix in suffixes:
                 with self.subTest(name=name, suffix=suffix):
                     checksum = metadata.find(
                         f".//{{*}}component[@group='{group}'][@name='{name}'][@version='{version}']/"
-                        f"{{*}}artifact[@name='{name}-{version}.{suffix}']/{{*}}sha256"
+                        f"{{*}}artifact[@name='{name}-{version}{suffix}']/{{*}}sha256"
                     )
                     self.assertIsNotNone(checksum)
                     self.assertRegex(checksum.attrib["value"], r"^[0-9a-f]{64}$")
