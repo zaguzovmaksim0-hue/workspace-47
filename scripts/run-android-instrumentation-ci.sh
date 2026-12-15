@@ -53,8 +53,7 @@ trap finish EXIT
 } > "$state_dir/device-locale.txt" 2>&1 || true
 capture_state before
 
-# A build can leave the fresh AVD idle for several minutes. The subsequent
-# real-window tests require an awake, unlocked test device, not synthetic
+# Real-window tests require an awake, unlocked test device, not synthetic
 # gestures injected behind its lock screen. App lifecycle/consent tests remain
 # unchanged; no production permission or security check is disabled.
 adb -e shell svc power stayon true
@@ -106,12 +105,19 @@ check_emulator_focus ready
 ) > "$state_dir/launcher-monitor.txt" 2>&1 &
 launcher_monitor_pid=$!
 
+# The workflow verifies the APK pair against VERIFY_REF and SHA256SUMS before boot.
+apk_dir="${GITHUB_WORKSPACE:?}/ci-apks"
+adb -e install -t "$apk_dir/app-qa.apk"
+adb -e install -t "$apk_dir/app-qa-androidTest.apk"
+
 # AndroidJUnitRunner partitions the same complete suite over fresh devices. Only the
 # manual real-credential class is excluded. No failing test class or method is filtered.
 shard_args=()
 if [[ -n "${W47_INSTRUMENTATION_SHARD:-}" ]]; then
-  shard_args+=("-Pandroid.testInstrumentationRunnerArguments.numShards=12"
-    "-Pandroid.testInstrumentationRunnerArguments.shardIndex=$W47_INSTRUMENTATION_SHARD")
+  shard_args=(-e numShards 12 -e shardIndex "$W47_INSTRUMENTATION_SHARD")
 fi
 printf 'instrumentation_scope=full\n' >> "$state_dir/source.txt"
-./gradlew connectedQaAndroidTest -Pandroid.testInstrumentationRunnerArguments.notClass=dev.junta.firmamobile.RealE2eInstrumentedTest "${shard_args[@]}" --no-daemon --console=plain
+python3 "$(dirname "$0")/ci/prebuilt_instrumentation.py" "$state_dir/instrumentation.log" \
+  adb -e shell am instrument -w -r \
+  -e notClass dev.junta.firmamobile.RealE2eInstrumentedTest "${shard_args[@]}" \
+  dev.junta.firmamobile.test/androidx.test.runner.AndroidJUnitRunner

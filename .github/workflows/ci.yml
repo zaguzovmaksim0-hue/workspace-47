@@ -58,10 +58,45 @@ jobs:
           if-no-files-found: warn
           retention-days: 3
 
-  android-release:
-    name: Android release unit, lint, APK
+  android-scope:
+    name: Determine Android scope
     runs-on: ubuntu-24.04
-    timeout-minutes: 35
+    timeout-minutes: 5
+    outputs:
+      scope: ${{ steps.classify.outputs.scope }}
+    steps:
+      - name: Checkout
+        if: github.event_name == 'pull_request'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.VERIFY_REF }}
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Require Android unless the base policy proves a safe PR diff
+        id: classify
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          scope=full
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            policy=scripts/ci/android-pr-scope.py
+            # Never execute the PR's own scope policy. First rollout has no base copy.
+            if git cat-file -e "$BASE_SHA:$policy" 2>/dev/null; then
+              git show "$BASE_SHA:$policy" > "$RUNNER_TEMP/scope.py"
+              scope=$(python3 -I "$RUNNER_TEMP/scope.py" "$BASE_SHA" "$VERIFY_REF")
+            fi
+          fi
+          [[ "$scope" == full || "$scope" == non-android ]]
+          echo "scope=$scope" >> "$GITHUB_OUTPUT"
+
+  android-release-unit:
+    name: Android release unit
+    needs: android-scope
+    if: ${{ needs.android-scope.outputs.scope == 'full' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -101,6 +136,66 @@ jobs:
         run: bash scripts/ci/prepare-android-sdk.sh
       - name: Configure bounded Gradle and test JVMs
         run: python3 scripts/ci/configure-android-gradle.py
+      - name: Run the entire common suite with a disposable CI-only signer
+        shell: bash
+        run: |
+          set -euo pipefail
+          export JFM_RELEASE_STORE_FILE="$RUNNER_TEMP/ci-only-release.p12"
+          export JFM_RELEASE_STORE_PASSWORD=ci-only-not-a-production-secret
+          export JFM_RELEASE_KEY_PASSWORD=ci-only-not-a-production-secret
+          export JFM_RELEASE_KEY_ALIAS=ci-only
+          trap 'rm -f "$JFM_RELEASE_STORE_FILE"' EXIT
+          keytool -genkeypair -keystore "$JFM_RELEASE_STORE_FILE" -storetype PKCS12 -alias "$JFM_RELEASE_KEY_ALIAS" -keyalg RSA -keysize 3072 -validity 2 -dname "CN=CI ONLY NOT FOR DISTRIBUTION" -storepass:env JFM_RELEASE_STORE_PASSWORD -keypass:env JFM_RELEASE_KEY_PASSWORD -noprompt
+          bash scripts/ci/gradle-with-retry.sh testReleaseUnitTest --no-daemon
+      - name: Retain Android release unit reports
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: android-release-unit-${{ env.VERIFY_REF }}
+          path: |
+            app/build/test-results/testReleaseUnitTest/
+            app/build/test-results/consent-preview/
+          if-no-files-found: warn
+          retention-days: 3
+
+  android-release:
+    name: Android release lint, R8, APK
+    needs: android-scope
+    if: ${{ needs.android-scope.outputs.scope == 'full' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.VERIFY_REF }}
+          persist-credentials: false
+      - name: Set up Java
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: ${{ env.JAVA_VERSION }}
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+        with:
+          packages: platform-tools
+          log-accepted-android-sdk-licenses: false
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        with:
+          cache-read-only: ${{ github.event_name == 'pull_request' }}
+      - name: Restore user-owned Android toolchain cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ runner.temp }}/firmamobile-android-sdk/platforms/android-37.0
+            ${{ runner.temp }}/firmamobile-android-sdk/build-tools/36.0.0
+          key: android-sdk-user-owned-${{ runner.os }}-${{ runner.arch }}-37.0-bt-36.0.0-v2
+      - name: Install Android API 37 toolchain in user-owned SDK
+        shell: bash
+        run: bash scripts/ci/prepare-android-sdk.sh
+      - name: Configure bounded Gradle heap for lint and R8
+        run: python3 scripts/ci/configure-android-gradle.py
       - name: Verify dependency metadata, portable toolchain, and locked runtime licenses
         shell: bash
         run: |
@@ -134,7 +229,7 @@ jobs:
           retention-days: 7
       - name: Verify release signing fails closed without secrets
         run: scripts/ci/verify-release-fail-closed.sh
-      - name: Build and test actual release variant with a disposable CI-only signer
+      - name: Build actual release variant with a disposable CI-only signer
         shell: bash
         run: |
           set -euo pipefail
@@ -144,7 +239,6 @@ jobs:
           export JFM_RELEASE_KEY_ALIAS=ci-only
           trap 'rm -f "$JFM_RELEASE_STORE_FILE"' EXIT
           keytool -genkeypair -keystore "$JFM_RELEASE_STORE_FILE" -storetype PKCS12 -alias "$JFM_RELEASE_KEY_ALIAS" -keyalg RSA -keysize 3072 -validity 2 -dname "CN=CI ONLY NOT FOR DISTRIBUTION" -storepass:env JFM_RELEASE_STORE_PASSWORD -keypass:env JFM_RELEASE_KEY_PASSWORD -noprompt
-          bash scripts/ci/gradle-with-retry.sh testReleaseUnitTest --no-daemon
           bash scripts/ci/gradle-with-retry.sh lintRelease assembleRelease --no-daemon
           python3 tools/verify_legal_bundle.py --apk app/build/outputs/apk/release/app-release.apk
           printf '%s\n' "$VERIFY_REF" > app/build/outputs/apk/release/SOURCE_COMMIT.txt
@@ -157,20 +251,19 @@ jobs:
           path: app/build/outputs/apk/release/
           if-no-files-found: error
           retention-days: 3
-      - name: Retain Android release unit and lint reports
+      - name: Retain Android release lint reports
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: android-release-unit-lint-${{ env.VERIFY_REF }}
-          path: |
-            app/build/test-results/testReleaseUnitTest/
-            app/build/test-results/consent-preview/
-            app/build/reports/lint-results-release.xml
+          name: android-release-lint-${{ env.VERIFY_REF }}
+          path: app/build/reports/lint-results-release.xml
           if-no-files-found: warn
           retention-days: 3
 
   android-debug:
     name: Android debug unit, lint, APK
+    needs: android-scope
+    if: ${{ needs.android-scope.outputs.scope == 'full' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
@@ -214,7 +307,12 @@ jobs:
       - name: Configure bounded Gradle and test JVMs
         run: python3 scripts/ci/configure-android-gradle.py
       - name: Run debug metadata, unit tests, lint, and APK build
-        run: bash scripts/ci/gradle-with-retry.sh verifyResolvedCoreVersion verifyPortableAapt2Configuration testDebugUnitTest lintDebug assembleDebug --no-daemon
+        shell: bash
+        run: |
+          set -euo pipefail
+          source scripts/ci/pr-variant-tests.sh Debug
+          bash scripts/ci/gradle-with-retry.sh verifyResolvedCoreVersion verifyPortableAapt2Configuration \
+            testDebugUnitTest "${variant_tests[@]}" lintDebug assembleDebug --no-daemon
       - name: Verify Android debug artifacts
         run: scripts/ci/verify-android-artifacts.sh --variant debug
       - name: Retain Android debug unit and lint reports
@@ -230,7 +328,9 @@ jobs:
           retention-days: 3
 
   android-qa:
-    name: Android QA unit, lint, APK
+    name: Android QA unit and lint
+    needs: android-scope
+    if: ${{ needs.android-scope.outputs.scope == 'full' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
@@ -273,8 +373,63 @@ jobs:
         run: bash scripts/ci/prepare-android-sdk.sh
       - name: Configure bounded Gradle and test JVMs
         run: python3 scripts/ci/configure-android-gradle.py
-      - name: Run QA metadata, unit tests, lint, and APK builds
-        run: bash scripts/ci/gradle-with-retry.sh verifyResolvedCoreVersion verifyPortableAapt2Configuration testQaUnitTest lintQa assembleQa assembleQaAndroidTest --no-daemon
+      - name: Run QA metadata, unit tests and lint
+        shell: bash
+        run: |
+          set -euo pipefail
+          source scripts/ci/pr-variant-tests.sh Qa
+          bash scripts/ci/gradle-with-retry.sh verifyResolvedCoreVersion verifyPortableAapt2Configuration \
+            testQaUnitTest "${variant_tests[@]}" lintQa --no-daemon
+      - name: Retain Android unit and lint reports
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: android-qa-unit-lint-${{ env.VERIFY_REF }}
+          path: |
+            app/build/test-results/testQaUnitTest/
+            app/build/test-results/consent-preview/
+            app/build/reports/lint-results-qa.xml
+          if-no-files-found: warn
+          retention-days: 3
+
+  android-qa-apks:
+    name: Android QA APKs
+    needs: android-scope
+    if: ${{ needs.android-scope.outputs.scope == 'full' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.VERIFY_REF }}
+          persist-credentials: false
+      - name: Set up Java
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: ${{ env.JAVA_VERSION }}
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+        with:
+          packages: platform-tools
+          log-accepted-android-sdk-licenses: false
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        with:
+          cache-read-only: ${{ github.event_name == 'pull_request' }}
+      - name: Restore user-owned Android toolchain cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ runner.temp }}/firmamobile-android-sdk/platforms/android-37.0
+            ${{ runner.temp }}/firmamobile-android-sdk/build-tools/36.0.0
+          key: android-sdk-user-owned-${{ runner.os }}-${{ runner.arch }}-37.0-bt-36.0.0-v2
+      - name: Install Android API 37 toolchain in user-owned SDK
+        shell: bash
+        run: bash scripts/ci/prepare-android-sdk.sh
+      - name: Assemble QA and its instrumentation APK once
+        run: bash scripts/ci/gradle-with-retry.sh assembleQa assembleQaAndroidTest --no-daemon --console=plain
       - name: Verify Android artifacts
         run: scripts/ci/verify-android-artifacts.sh --variant qa
       - name: Record QA artifact provenance
@@ -293,20 +448,29 @@ jobs:
             app/build/outputs/apk/qa/SHA256SUMS
           if-no-files-found: error
           retention-days: 3
-      - name: Retain Android unit and lint reports
-        if: always()
+      - name: Stage the verified pair for synthetic tests
+        if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.run_instrumentation)
+        run: |
+          set -euo pipefail
+          mkdir ci-apks
+          cp app/build/outputs/apk/qa/{app-qa.apk,SOURCE_COMMIT.txt} ci-apks/
+          cp app/build/outputs/apk/androidTest/qa/app-qa-androidTest.apk ci-apks/
+          cd ci-apks
+          sha256sum app-qa.apk app-qa-androidTest.apk > SHA256SUMS
+      - name: Share only this run's synthetic pair
+        if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.run_instrumentation)
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: android-qa-unit-lint-${{ env.VERIFY_REF }}
-          path: |
-            app/build/test-results/testQaUnitTest/
-            app/build/test-results/consent-preview/
-            app/build/reports/lint-results-qa.xml
-          if-no-files-found: warn
-          retention-days: 3
+          name: android-instrumentation-apks-${{ env.VERIFY_REF }}
+          path: ci-apks/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
 
   android-optimized:
     name: Android optimized unit, lint, APK
+    needs: android-scope
+    if: ${{ needs.android-scope.outputs.scope == 'full' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
@@ -350,7 +514,12 @@ jobs:
       - name: Configure bounded Gradle and test JVMs
         run: python3 scripts/ci/configure-android-gradle.py
       - name: Run optimized metadata, unit tests, lint, and APK build
-        run: bash scripts/ci/gradle-with-retry.sh verifyResolvedCoreVersion verifyPortableAapt2Configuration testOptimizedUnitTest lintOptimized assembleOptimized --no-daemon
+        shell: bash
+        run: |
+          set -euo pipefail
+          source scripts/ci/pr-variant-tests.sh Optimized
+          bash scripts/ci/gradle-with-retry.sh verifyResolvedCoreVersion verifyPortableAapt2Configuration \
+            testOptimizedUnitTest "${variant_tests[@]}" lintOptimized assembleOptimized --no-daemon
       - name: Verify Android optimized artifacts
         run: scripts/ci/verify-android-artifacts.sh --variant optimized
       - name: Retain optimized candidate
@@ -375,7 +544,7 @@ jobs:
   android:
     # Preserve the required status check while independent builds run in parallel.
     name: Android unit, lint, APK
-    needs: [android-debug, android-qa, android-optimized, android-release]
+    needs: [android-scope, android-debug, android-qa, android-qa-apks, android-optimized, android-release, android-release-unit]
     if: ${{ always() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -383,19 +552,30 @@ jobs:
       - name: Require every Android check to succeed
         shell: bash
         env:
+          SCOPE_RESULT: ${{ needs.android-scope.result }}
+          SCOPE: ${{ needs.android-scope.outputs.scope }}
           ANDROID_DEBUG_RESULT: ${{ needs.android-debug.result }}
           ANDROID_QA_RESULT: ${{ needs.android-qa.result }}
+          ANDROID_QA_APKS_RESULT: ${{ needs.android-qa-apks.result }}
           ANDROID_OPTIMIZED_RESULT: ${{ needs.android-optimized.result }}
           ANDROID_RELEASE_RESULT: ${{ needs.android-release.result }}
+          ANDROID_RELEASE_UNIT_RESULT: ${{ needs.android-release-unit.result }}
         run: |
           set -euo pipefail
-          test "$ANDROID_DEBUG_RESULT" = success
-          test "$ANDROID_QA_RESULT" = success
-          test "$ANDROID_OPTIMIZED_RESULT" = success
-          test "$ANDROID_RELEASE_RESULT" = success
+          test "$SCOPE_RESULT" = success
+          case "$SCOPE" in
+            full) expected=success ;;
+            non-android) test "$GITHUB_EVENT_NAME" = pull_request; expected=skipped ;;
+            *) exit 1 ;;
+          esac
+          for result in "$ANDROID_DEBUG_RESULT" "$ANDROID_QA_RESULT" "$ANDROID_QA_APKS_RESULT" \
+                        "$ANDROID_OPTIMIZED_RESULT" "$ANDROID_RELEASE_RESULT" "$ANDROID_RELEASE_UNIT_RESULT"; do
+            test "$result" = "$expected"
+          done
 
   android-instrumented-shards:
     name: Android instrumentation shard ${{ matrix.shard }}
+    needs: android-qa-apks
     strategy:
       fail-fast: false
       max-parallel: 12
@@ -413,30 +593,21 @@ jobs:
         with:
           ref: ${{ env.VERIFY_REF }}
           persist-credentials: false
-      - name: Set up Java
-        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+      - name: Fetch this run's verified APK pair
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          distribution: temurin
-          java-version: ${{ env.JAVA_VERSION }}
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
-        with:
-          packages: platform-tools
-          log-accepted-android-sdk-licenses: false
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
-        with:
-          # Feature-branch shards build the same APKs. Only shard 0 publishes to that
-          # temporary cache namespace. All 12 still restore and verify independently.
-          cache-read-only: ${{ github.event_name == 'pull_request' || (github.ref != 'refs/heads/main' && matrix.shard != 0) }}
-      - name: Install Android API 36 toolchain
+          name: android-instrumentation-apks-${{ env.VERIFY_REF }}
+          path: ci-apks
+          digest-mismatch: error
+      - name: Verify APK provenance and exact contents
         shell: bash
         run: |
           set -euo pipefail
-          set +o pipefail
-          yes | sdkmanager --licenses >/dev/null
-          set -o pipefail
-          sdkmanager "platforms;android-37.0" "build-tools;36.0.0"
+          cd ci-apks
+          printf '%s\n' "$VERIFY_REF" | cmp - SOURCE_COMMIT.txt
+          test -s app-qa.apk
+          test -s app-qa-androidTest.apk
+          sha256sum app-qa.apk app-qa-androidTest.apk | cmp - SHA256SUMS
       - name: Enable KVM
         shell: bash
         run: |
@@ -444,10 +615,6 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules >/dev/null
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      # Compile while the emulator is absent. This avoids competing compiler
-      # and emulator memory on a cold runner; the harness still installs/tests.
-      - name: Build QA APKs before starting emulator
-        run: bash scripts/ci/gradle-with-retry.sh assembleQa assembleQaAndroidTest --no-daemon --console=plain
       - name: Run QA instrumentation on Android 16 emulator
         uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
@@ -489,7 +656,7 @@ jobs:
           if-no-files-found: warn
           retention-days: 1
       - name: Upload instrumentation failure report
-        # A pre-emulator build failure cannot produce a connected-test report.
+        # Pre-emulator failures cannot produce a test report.
         if: failure() && hashFiles('app/build/reports/androidTests/connected/qa/**', 'app/build/outputs/androidTest-results/connected/qa/**') != ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

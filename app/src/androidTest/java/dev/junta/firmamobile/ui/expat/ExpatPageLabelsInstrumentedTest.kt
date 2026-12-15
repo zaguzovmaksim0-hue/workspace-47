@@ -54,6 +54,7 @@ class ExpatPageLabelsInstrumentedTest {
             }
             try {
                 assertTrue(loaded.await(10, TimeUnit.SECONDS))
+                assertFixtureRendered(scenario, view)
                 assertEquals(listOf(1, 2, 6), read(scenario, view, origin))
                 assertNull(read(scenario, view, ExactOrigin.parse("https://other.test.invalid")))
             } finally {
@@ -63,6 +64,24 @@ class ExpatPageLabelsInstrumentedTest {
                 }
             }
         }
+    }
+
+    // A visual-state callback promises the *next* draw. Establish layout and
+    // hit testing before the production reader starts its 32 ms traversal.
+    // Never retry the reader or replace its clock, visibility or origin checks.
+    private fun assertFixtureRendered(scenario: ActivityScenario<ComponentActivity>, view: WebView) {
+        val done = CountDownLatch(1)
+        val rendered = AtomicReference<String>()
+        scenario.onActivity {
+            view.postOnAnimation {
+                view.evaluateJavascript(FIXTURE_RENDERED) { result ->
+                    rendered.set(result)
+                    done.countDown()
+                }
+            }
+        }
+        assertTrue(done.await(5, TimeUnit.SECONDS))
+        assertEquals("true", rendered.get())
     }
 
     private fun read(
@@ -84,6 +103,20 @@ class ExpatPageLabelsInstrumentedTest {
     }
 
     private companion object {
+        const val FIXTURE_RENDERED = """
+            (() => {
+                const elements = document.querySelectorAll("h2,button,label");
+                return elements.length >= 3 && [0, 1, 2].every(i => {
+                    const element = elements[i];
+                    const range = document.createRange();
+                    range.selectNodeContents(element.firstChild);
+                    const rect = range.getBoundingClientRect();
+                    return rect.width > 0 && rect.height > 0 &&
+                        element.contains(document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2));
+                });
+            })()
+        """
+
         const val HTML = """
             <!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">
             <style>h2,button,label {font:14px sans-serif;display:block;margin:5px}</style>

@@ -173,7 +173,9 @@ class UniversalCatalogBrowserInstrumentedTest {
             }
             rule.onNodeWithText(strings.getString(R.string.browse_without_certificate)).performScrollTo().performClick()
             rule.onNode(hasScrollToIndexAction()).performScrollToNode(hasTestTag("catalog-verification-copy"))
-            rule.onNodeWithTag("catalog-verification-copy").assertIsDisplayed()
+            // Lazy-list scrolling finds the footer as soon as it is composed.
+            // Its explanatory text is below the legend and may still be clipped.
+            rule.onNodeWithTag("catalog-verification-copy").performScrollTo().assertIsDisplayed()
             // The search field is a lazy header and may be composed out after scrolling to a card.
             rule.onNode(hasScrollToIndexAction()).performScrollToNode(hasTestTag("public-web-address"))
             if (typed) {

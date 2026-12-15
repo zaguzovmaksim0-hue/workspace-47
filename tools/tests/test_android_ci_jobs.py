@@ -2,6 +2,7 @@
 import itertools
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import tempfile
@@ -10,7 +11,8 @@ import unittest
 import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
-PARALLEL_ANDROID_JOBS = ("android-debug", "android-qa", "android-optimized", "android-release")
+UNIT_JOBS = ("android-debug", "android-qa", "android-optimized", "android-release-unit")
+PARALLEL_ANDROID_JOBS = (*UNIT_JOBS, "android-release", "android-qa-apks")
 
 
 class AndroidCiJobsTest(unittest.TestCase):
@@ -26,92 +28,86 @@ class AndroidCiJobsTest(unittest.TestCase):
     def test_required_check_preserves_its_name_and_requires_all_parallel_android_jobs(self):
         gate = self.jobs["android"]
         self.assertEqual("Android unit, lint, APK", gate["name"])
-        self.assertEqual(set(PARALLEL_ANDROID_JOBS), set(gate["needs"]))
+        self.assertEqual({"android-scope", *PARALLEL_ANDROID_JOBS}, set(gate["needs"]))
         self.assertEqual("${{ always() }}", gate["if"])
         self.assertNotIn("continue-on-error", gate)
         self.assertLessEqual(int(gate["timeout-minutes"]), 5)
 
     def test_aggregate_executes_failure_for_every_non_success_dependency(self):
         gate = self.jobs["android"]
-        checks = [step for step in gate["steps"] if "ANDROID_RELEASE_RESULT" in step.get("env", {})]
-        self.assertEqual(1, len(checks))
-        check = checks[0]
-        self.assertEqual("${{ needs.android-debug.result }}", check["env"]["ANDROID_DEBUG_RESULT"])
-        self.assertEqual("${{ needs.android-qa.result }}", check["env"]["ANDROID_QA_RESULT"])
-        self.assertEqual("${{ needs.android-optimized.result }}", check["env"]["ANDROID_OPTIMIZED_RESULT"])
-        self.assertEqual("${{ needs.android-release.result }}", check["env"]["ANDROID_RELEASE_RESULT"])
-        for debug, qa, optimized, release in itertools.product(
-            ("success", "failure", "cancelled", "skipped", ""), repeat=4
-        ):
-            with self.subTest(debug=debug, qa=qa, optimized=optimized, release=release):
+        check, = gate["steps"]
+        self.assertNotIn("if", check)
+        self.assertNotIn("continue-on-error", check)
+        env = check["env"]
+        self.assertEqual("${{ needs.android-scope.outputs.scope }}", env["SCOPE"])
+        self.assertEqual("${{ needs.android-scope.result }}", env["SCOPE_RESULT"])
+        keys = []
+        for job in PARALLEL_ANDROID_JOBS:
+            key = job.replace("-", "_").upper() + "_RESULT"
+            keys.append(key)
+            self.assertEqual("${{ needs." + job + ".result }}", env[key])
+
+        def verify(event, scope, status, results, success):
+            with self.subTest(event=event, scope=scope, status=status, results=results):
                 result = subprocess.run(
                     ["bash", "-c", check["run"]],
-                    env=dict(
-                        os.environ,
-                        ANDROID_DEBUG_RESULT=debug,
-                        ANDROID_QA_RESULT=qa,
-                        ANDROID_OPTIMIZED_RESULT=optimized,
-                        ANDROID_RELEASE_RESULT=release,
-                    ),
-                    text=True, capture_output=True, timeout=5,
+                    env=dict(os.environ, GITHUB_EVENT_NAME=event, SCOPE=scope,
+                             SCOPE_RESULT=status, **dict(zip(keys, results, strict=True))),
+                    capture_output=True, timeout=5,
                 )
-                expected_ok = debug == qa == optimized == release == "success"
-                self.assertEqual(expected_ok, result.returncode == 0)
+                self.assertEqual(success, result.returncode == 0, result.stderr)
+
+        states = ("success", "failure", "cancelled", "skipped", "")
+        for variants in itertools.product(states, repeat=4):
+            verify("push", "full", "success", [*variants, "success", "success"],
+                   all(state == "success" for state in variants))
+        for event in ("pull_request", "push", "schedule", "workflow_dispatch"):
+            for scope, expected in (("full", "success"), ("non-android", "skipped"), ("", "success")):
+                valid = scope == "full" or (scope == "non-android" and event == "pull_request")
+                for status in states:
+                    verify(event, scope, status, [expected] * len(keys), valid and status == "success")
+                for index, state in itertools.product(range(len(keys)), states):
+                    results = [expected] * len(keys)
+                    results[index] = state
+                    verify(event, scope, "success", results, valid and state == expected)
 
     def test_variant_and_release_gates_preserve_all_checks_and_remain_parallel(self):
-        debug = self.commands("android-debug")
-        qa = self.commands("android-qa")
-        optimized = self.commands("android-optimized")
+        for variant in ("Debug", "Qa", "Optimized"):
+            commands = self.commands("android-" + variant.lower())
+            self.assertIn("verifyResolvedCoreVersion verifyPortableAapt2Configuration", commands)
+            self.assertIn(f"source scripts/ci/pr-variant-tests.sh {variant}\n", commands)
+            self.assertIn(f'test{variant}UnitTest "${{variant_tests[@]}}" lint{variant}', commands)
+            packaging = self.commands("android-qa-apks") if variant == "Qa" else commands
+            self.assertIn("assemble" + variant, packaging)
+            self.assertIn("scripts/ci/verify-android-artifacts.sh --variant " + variant.lower(), packaging)
+            self.assertNotIn("testReleaseUnitTest", commands)
         release = self.commands("android-release")
-        for command in (
-            "verifyResolvedCoreVersion verifyPortableAapt2Configuration",
-            "testDebugUnitTest lintDebug assembleDebug",
-            "scripts/ci/verify-android-artifacts.sh --variant debug",
-        ):
-            self.assertIn(command, debug)
-        for command in (
-            "verifyResolvedCoreVersion verifyPortableAapt2Configuration",
-            "testQaUnitTest lintQa assembleQa assembleQaAndroidTest",
-            "scripts/ci/verify-android-artifacts.sh --variant qa",
-        ):
-            self.assertIn(command, qa)
-        for command in (
-            "verifyResolvedCoreVersion verifyPortableAapt2Configuration",
-            "testOptimizedUnitTest lintOptimized assembleOptimized",
-            "scripts/ci/verify-android-artifacts.sh --variant optimized",
-        ):
-            self.assertIn(command, optimized)
         for command in (
             "verifyResolvedCoreVersion verifyPortableAapt2Configuration",
             "verifyRuntimeDependencyLocks",
             "tools/collect_runtime_license_evidence.py",
             "scripts/ci/verify-release-fail-closed.sh",
-            "bash scripts/ci/gradle-with-retry.sh testReleaseUnitTest --no-daemon",
-            "bash scripts/ci/gradle-with-retry.sh lintRelease assembleRelease --no-daemon",
             "tools/verify_legal_bundle.py --apk app/build/outputs/apk/release/app-release.apk",
         ):
             self.assertIn(command, release)
-        release_steps = self.jobs["android-release"]["steps"]
-        signer_steps = [
-            step["run"] for step in release_steps
-            if "keytool -genkeypair" in step.get("run", "")
-        ]
-        self.assertEqual(1, len(signer_steps))
-        signer_lines = signer_steps[0].splitlines()
-        test_index = signer_lines.index("bash scripts/ci/gradle-with-retry.sh testReleaseUnitTest --no-daemon")
-        self.assertEqual("set -euo pipefail", signer_lines[0])
-        self.assertEqual(
-            "bash scripts/ci/gradle-with-retry.sh lintRelease assembleRelease --no-daemon",
-            signer_lines[test_index + 1],
-        )
-        self.assertTrue(any("keytool -genkeypair" in line for line in signer_lines[:test_index]))
-        for variant_cmds in (debug, qa, optimized):
-            self.assertNotIn("testReleaseUnitTest", variant_cmds)
+        self.assertLess(release.index("verify-release-fail-closed.sh"), release.index("keytool -genkeypair"))
+        self.assertNotIn("testReleaseUnitTest", release)
+        for job_id, tasks in (("android-release-unit", "testReleaseUnitTest"),
+                              ("android-release", "lintRelease assembleRelease")):
+            signup, = [s for s in self.jobs[job_id]["steps"] if "keytool -genkeypair" in s.get("run", "")]
+            self.assertNotIn("if", signup)
+            lines = signup["run"].splitlines()
+            self.assertEqual("set -euo pipefail", lines[0])
+            build = lines.index(f"bash scripts/ci/gradle-with-retry.sh {tasks} --no-daemon")
+            self.assertTrue(any("keytool -genkeypair" in line for line in lines[:build]))
+            self.assertIn("trap 'rm -f \"$JFM_RELEASE_STORE_FILE\"' EXIT", lines[:build])
+            self.assertNotIn("--tests", signup["run"])
+            self.assertNotIn(" -x ", signup["run"])
         for job_id in PARALLEL_ANDROID_JOBS:
             job = self.jobs[job_id]
-            self.assertNotIn("needs", job)
-            self.assertNotIn("if", job)
-            self.assertNotIn("continue-on-error", job)
+            self.assertEqual("android-scope", job["needs"])
+            self.assertEqual("${{ needs.android-scope.outputs.scope == 'full' }}", job["if"])
+            self.assertNotIn("continue-on-error", str(job))
             self.assertNotIn("environment", job)
             self.assertNotIn("secrets.", str(job))
             self.assertLessEqual(int(job["timeout-minutes"]), 35)
@@ -120,22 +116,95 @@ class AndroidCiJobsTest(unittest.TestCase):
             self.assertEqual("false", checkout["with"]["persist-credentials"])
             self.assertNotIn("connectedQaAndroidTest", self.commands(job_id))
 
-    def test_manual_feature_shards_reuse_one_gradle_cache_writer_without_serializing_tests(self):
+    def test_only_pr_repetition_is_filtered_and_every_variant_contract_is_selected(self):
+        root = ROOT / "app/src"
+        self.assertEqual({"test", "testDevelopment"}, {p.name for p in root.glob("test*")})
+        # Also cover callers of production types whose defaults depend on
+        # BuildConfig, not just assertions that mention the flag themselves.
+        sensitive_types = set()
+        for production in (root / "main").rglob("*.kt"):
+            source = production.read_text()
+            if "BuildConfig." in source or "BuiltInSiteProfiles.runtimeRegistry" in source:
+                sensitive_types.add(production.stem)
+        self.assertTrue({"WebMessageBridge", "AfirmaJavascriptShim", "SiteProfileRegistry"} <= sensitive_types)
+        uses_variant_defaults = re.compile(r"\b(?:" + "|".join(map(re.escape, sensitive_types)) + r")\b")
+        contracts, development = set(), set()
+        for path in root.glob("test*/**/*"):
+            if path.suffix not in (".java", ".kt"):
+                continue
+            source = path.read_text()
+            dev = path.is_relative_to(root / "testDevelopment")
+            # Build flags can change behavior indirectly, as can merged manifest
+            # overlays and resource sets. These checks must run against each one.
+            if path.name == "PublicPortalCatalogTestData.kt":
+                self.assertNotRegex(source, r"@Test\b")
+                continue  # Fixture loader, not a test; alternate resources force a full run.
+            if dev or uses_variant_defaults.search(source) or re.search(
+                r"\b(BuildConfig|Assume|assumeTrue|assumeFalse|requestedPermissions|FLAG_DEBUGGABLE|"
+                r"getActivityInfo|getApplicationInfo|getPackageInfo|getProviderInfo|resolveContentProvider|"
+                r"runtimeRegistry|FirstRunCopyTest|AndroidManifest\.xml|\w*Resources?Test|TrustedJuntaWebViewTest|openRawResource|"
+                r"R\.raw|assets\.open|AfirmaJavascriptShimAssemblerTest|AfirmaJavascriptShimFragmentTest)\b", source
+            ):
+                classes = re.findall(r"\bclass\s+(\w+Test)\b", source)
+                self.assertTrue(classes, path)
+                (development if dev else contracts).update(classes)
+        self.assertTrue({"MainActivityHardeningTest", "RuntimeProfilePolicyTest", "ManifestIpcHardeningTest",
+                         "CatalogLocationSecurityTest", "VisualResourceContractTest", "StaticBridgeJavascriptCacheTest",
+                         "AfirmaJavascriptShimAssemblerTest", "CatalogBrowserHardeningTest",
+                         "PublicPortalCatalogParserTest", "AfirmaJavascriptShimTest", "EuskadiAfirmaJavascriptShimTest",
+                         "WebMessageBridgeBurgosBatchTest", "FirstRunCopyTest",
+                         "SigningModuleRegistryRegressionTest", "SigningCoordinatorTest",
+                         "JuntaOriginPolicyTest", "JuntaNavigationPolicyTest"} <= contracts)
+        self.assertEqual({"ProtocolObservationRecorderTest", "QaOneShotTunnelCredentialProviderTest"}, development)
+        for event, variant in itertools.product(
+                ("pull_request", "push", "schedule", "workflow_dispatch"), ("Debug", "Qa", "Optimized")):
+            with tempfile.TemporaryDirectory() as temp:
+                proc = subprocess.run(
+                    ["bash", "-euc", 'source "$1" "$2"; echo "${variant_tests[@]}"', "_",
+                     str(ROOT / "scripts/ci/pr-variant-tests.sh"), variant],
+                    cwd=temp, env=dict(os.environ, GITHUB_EVENT_NAME=event), capture_output=True,
+                    text=True, timeout=5, check=True,
+                )
+            args = proc.stdout.split()
+            if event == "pull_request":
+                expected = contracts if variant == "Optimized" else contracts | development
+                self.assertEqual(["--tests"] * len(expected), args[::2])
+                self.assertEqual(expected, set(args[1::2]))
+            else:
+                self.assertEqual([], args)
+
+    def test_variant_resource_overrides_force_full_unit_suites_even_on_pr(self):
+        for overlay in ("debug/res/raw-es", "debug/res/values", "qa/assets", "optimized/res/values-es",
+                        "optimized/res/xml", "release/res/raw"):
+            with self.subTest(overlay=overlay), tempfile.TemporaryDirectory() as temp:
+                directory = Path(temp) / "app/src" / overlay
+                directory.mkdir(parents=True)
+                (directory / "strings.xml").write_text('<resources><string name="privacy_copy">X</string></resources>')
+                if overlay.startswith("debug/res/"):
+                    git_env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+                    git_env.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
+                    for args in (["init", "-q", "--template="], ["add", "."],
+                                 ["-c", "user.name=Fixture", "-c", "user.email=ci@example.invalid",
+                                  "commit", "-qm", "overlay"]):
+                        subprocess.run(["git", *args], cwd=temp, check=True, timeout=5, env=git_env)
+                proc = subprocess.run(
+                    ["bash", "-euc", 'source "$1" Qa; echo "${#variant_tests[@]}"', "_",
+                     str(ROOT / "scripts/ci/pr-variant-tests.sh")], cwd=temp, capture_output=True,
+                    env=dict(os.environ, GITHUB_EVENT_NAME="pull_request"), text=True, check=True, timeout=5,
+                )
+                self.assertEqual("0", proc.stdout.strip())
+
+    def test_shards_never_write_gradle_cache_and_all_pr_gradle_jobs_are_read_only(self):
         shards = self.jobs["android-instrumented-shards"]
-        self.assertNotIn("needs", shards)
+        self.assertEqual("android-qa-apks", shards["needs"])
         self.assertEqual([str(i) for i in range(12)], shards["strategy"]["matrix"]["shard"])
         self.assertEqual("12", shards["strategy"]["max-parallel"])
         self.assertEqual("false", shards["strategy"]["fail-fast"])
-        setup = [step for step in shards["steps"] if step.get("uses", "").startswith("gradle/actions/setup-gradle@")]
-        self.assertEqual(1, len(setup))
-        self.assertNotIn("if", setup[0])
-        self.assertEqual({
-            "cache-read-only": "${{ github.event_name == 'pull_request' || "
-            "(github.ref != 'refs/heads/main' && matrix.shard != 0) }}",
-        }, setup[0]["with"])
-        self.assertIn("assembleQa assembleQaAndroidTest", self.commands("android-instrumented-shards"))
+        for forbidden in ("setup-gradle", "setup-android", "sdkmanager", "gradlew", "assembleQa", "actions/cache"):
+            self.assertNotIn(forbidden, str(shards))
         for job in (*PARALLEL_ANDROID_JOBS, "android-release-r8-smoke"):
-            gradle = next(s for s in self.jobs[job]["steps"] if s.get("uses", "").startswith("gradle/actions/setup-gradle@"))
+            gradle, = [s for s in self.jobs[job]["steps"] if s.get("uses", "").startswith("gradle/actions/setup-gradle@")]
+            self.assertNotIn("if", gradle)
             self.assertEqual("${{ github.event_name == 'pull_request' }}", gradle["with"]["cache-read-only"])
 
     def test_runtime_graphs_share_the_lock_verification_without_losing_variant_evidence(self):
@@ -274,10 +343,12 @@ class AndroidCiJobsTest(unittest.TestCase):
 
     def test_split_jobs_retain_disjoint_failure_reports_and_cleanup_ci_signer(self):
         report_names = []
-        for job_id in PARALLEL_ANDROID_JOBS:
+        for job_id in (*UNIT_JOBS, "android-release"):
             reports = [
                 step for step in self.jobs[job_id]["steps"]
-                if step.get("if") == "always()" and "test-results/" in step.get("with", {}).get("path", "")
+                if step.get("if") == "always()" and (
+                    "test-results/" if job_id in UNIT_JOBS else "lint-results-release.xml"
+                ) in step.get("with", {}).get("path", "")
             ]
             self.assertEqual(1, len(reports), f"expected 1 test report upload in {job_id}")
             report_names.append(reports[0]["with"]["name"])
