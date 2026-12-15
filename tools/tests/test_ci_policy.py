@@ -571,6 +571,26 @@ class CiPolicyTest(unittest.TestCase):
         self.assertIsNotNone(pom, "Missing SHA-256 for the selected Compose compiler marker")
         self.assertRegex(pom.attrib["value"], r"^[0-9a-f]{64}$")
 
+    def test_compose_plugin_mirror_is_scoped_to_the_verified_implementation(self) -> None:
+        version = tomllib.loads(self.read(ROOT / "gradle/libs.versions.toml"))["versions"]["compose-compiler"]
+        plugins = self.read(ROOT / "settings.gradle.kts").split("dependencyResolutionManagement")[0]
+        mirror = "https://maven-central.storage-download.googleapis.com/maven2"
+        name = "compose-compiler-gradle-plugin"
+        expected = (
+            f'maven {{ url = uri("{mirror}") '
+            f'content {{ includeVersion("org.jetbrains.kotlin", "{name}", "{version}") }} }}'
+        )
+        self.assertEqual(1, plugins.count(mirror))
+        self.assertIn(expected, " ".join(plugins.split("mavenCentral()")[0].split()))
+        metadata = ET.parse(VERIFICATION_METADATA)
+        for suffix in (".module", "-gradle96.jar"):
+            checksum = metadata.find(
+                f".//{{*}}component[@group='org.jetbrains.kotlin'][@name='{name}'][@version='{version}']/"
+                f"{{*}}artifact[@name='{name}-{version}{suffix}']/{{*}}sha256"
+            )
+            self.assertIsNotNone(checksum)
+            self.assertRegex(checksum.attrib["value"], r"^[0-9a-f]{64}$")
+
     def test_central_mirror_is_scoped_to_verified_espresso_and_utp_dependencies(self) -> None:
         deps = self.read(ROOT / "settings.gradle.kts").split("dependencyResolutionManagement")[1]
         coordinates = {

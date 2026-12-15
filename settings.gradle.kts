@@ -17,6 +17,12 @@ pluginManagement {
                 excludeModule("org.jetbrains.kotlin.plugin.compose", "org.jetbrains.kotlin.plugin.compose.gradle.plugin")
             }
         }
+        // The marker above is local, but resolving its implementation can exhaust
+        // all bounded retries on Central before even the first Gradle task starts.
+        maven {
+            url = uri("https://maven-central.storage-download.googleapis.com/maven2")
+            content { includeVersion("org.jetbrains.kotlin", "compose-compiler-gradle-plugin", "2.4.21") }
+        }
         mavenCentral()
         gradlePluginPortal()
     }
