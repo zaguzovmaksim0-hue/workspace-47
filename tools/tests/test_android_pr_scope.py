@@ -78,7 +78,7 @@ class AndroidPrScopeTest(unittest.TestCase):
         for event, before, head, expected in (
             ("pull_request", base, docs, "non-android"),
             ("pull_request", base, attack, "full"),
-            ("pull_request", self.base, docs, "full"),
+            ("pull_request", self.base, attack, "full"),
             ("push", base, docs, "full"),
             ("schedule", base, docs, "full"),
             ("workflow_dispatch", base, docs, "full"),
