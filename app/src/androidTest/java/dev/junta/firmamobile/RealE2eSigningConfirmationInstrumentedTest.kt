@@ -151,6 +151,20 @@ class RealE2eSigningConfirmationInstrumentedTest {
                     if (!focused) android.os.SystemClock.sleep(30)
                 }
                 assertTrue("Fixture dialog did not receive focus: $case", focused)
+            } else if (case != "no-dialog") {
+                // SideEffect above runs in the Activity, before the separate consent window
+                // necessarily has focus. Establish the real dialog before changing or covering it.
+                val deadline = android.os.SystemClock.elapsedRealtime() + 8_000
+                var ready = false
+                while (!ready && android.os.SystemClock.elapsedRealtime() < deadline) {
+                    scenario.onActivity {
+                        ready = RealE2eSigningConfirmation.focusedDialogs(it)?.singleOrNull()
+                            ?.boundsInWindow?.isEmpty == false
+                    }
+                    if (!ready) android.os.SystemClock.sleep(30)
+                }
+                assertTrue("Consent dialog not focused and laid out: $case", ready)
+                assertEquals("Premature consent: $case", 0, calls.get())
             }
             // Changed before probing: a timed post raced the frame-clocked consent arming on slow emulators.
             when (case) {

@@ -8,6 +8,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsPropertiesAndroid
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
@@ -66,6 +69,8 @@ class ShellChromeAdaptiveTest {
         for (size in listOf(320, 360, 412)) {
             for (zoom in listOf(1f, 1.4f, 2f)) {
                 rule.runOnIdle { width = size; scale = zoom }
+                rule.onNodeWithTag("jfm-brand-title", useUnmergedTree = true).assertIsDisplayed()
+                    .assert(SemanticsMatcher.expectValue(SemanticsPropertiesAndroid.TestTagsAsResourceId, true))
                 val actions = listOf("shell-theme", "shell-language", "shell-settings").map { target(it) }
                 val tabs = FirmaTab.entries.map { target("shell-tab-" + it.name) }
                 for (row in listOf(actions, tabs)) {
