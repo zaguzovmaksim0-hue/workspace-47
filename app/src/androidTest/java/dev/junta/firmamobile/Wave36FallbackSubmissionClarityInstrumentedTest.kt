@@ -109,6 +109,7 @@ class Wave36FallbackSubmissionClarityInstrumentedTest {
     }
 
     private fun exerciseLocales() {
+        val fonts = InstrumentedFontMatrix { shell("settings put system font_scale $it") }
         for ((language, copy) in expectedCopy) {
             val locales = LocaleList.forLanguageTags(language)
             localeManager.applicationLocales = locales
@@ -116,8 +117,7 @@ class Wave36FallbackSubmissionClarityInstrumentedTest {
                 localeManager.applicationLocales.toLanguageTags() == locales.toLanguageTags()
             }
             assertEquals(locales.toLanguageTags(), localeManager.applicationLocales.toLanguageTags())
-            for (scale in listOf(1f, 2f)) {
-                shell("settings put system font_scale $scale")
+            fonts.visitBoth { scale ->
                 assertEquals(scale, shell("settings get system font_scale").trim().toFloat(), 0f)
                 // On API 36 an inactive application context can retain an old fontScale until an Activity launches.
                 for (case in Case.entries) {
