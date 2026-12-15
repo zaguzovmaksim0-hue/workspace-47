@@ -17,7 +17,7 @@ class TaskVerifyPolicyTest(unittest.TestCase):
         cls.workflow = yaml.load((WORKFLOWS / "task-verify.yml").read_text(), Loader=yaml.BaseLoader)
         cls.steps = cls.workflow["jobs"]["verify"]["steps"]
         ci = yaml.load((WORKFLOWS / "ci.yml").read_text(), Loader=yaml.BaseLoader)
-        cls.release = ci["jobs"]["android-release"]["steps"]
+        cls.release = ci["jobs"]["android-release-unit"]["steps"]
 
     def test_manual_only_exact_commit_and_no_credentials(self):
         self.assertEqual({"workflow_dispatch"}, set(self.workflow["on"]))

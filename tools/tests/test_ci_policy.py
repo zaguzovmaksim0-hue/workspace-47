@@ -119,6 +119,7 @@ class CiPolicyTest(unittest.TestCase):
             "gradle/actions/setup-gradle",
             "ReactiveCircus/android-emulator-runner",
             "actions/upload-artifact",
+            "actions/download-artifact",
         }
         for path in (CI, SECURITY):
             source = self.read(path)
@@ -135,6 +136,7 @@ class CiPolicyTest(unittest.TestCase):
     def test_workflows_gate_main_push_and_pull_requests_without_duplicate_branch_pushes(self) -> None:
         for path in (CI, SECURITY):
             source = self.read(path)
+            self.assertNotRegex(source, r"(?m)^\s*paths(?:-ignore)?:")
             push_start = source.index("  push:\n")
             pr_start = source.index("  pull_request:\n", push_start)
             push_block = source[push_start:pr_start]
@@ -187,34 +189,20 @@ class CiPolicyTest(unittest.TestCase):
         # excluding exactly the manual-only credential-gated
         # RealE2eInstrumentedTest. That credential-only E2E remains protected
         # by scripts/ci/run-real-e2e.sh and is not run by ordinary CI.
-        expected_gradlew_line = (
-            "./gradlew connectedQaAndroidTest "
-            "-Pandroid.testInstrumentationRunnerArguments.notClass="
-            "dev.junta.firmamobile.RealE2eInstrumentedTest "
-            '"${shard_args[@]}" --no-daemon --console=plain'
-        )
-        gradlew_lines = [
-            line for line in harness.splitlines()
-            if line.startswith("./gradlew connectedQaAndroidTest")
-        ]
-        self.assertEqual([expected_gradlew_line], gradlew_lines)
+        command = harness[harness.index("shard_args=()"):]
+        self.assertEqual(1, harness.count("adb -e shell am instrument"))
+        self.assertEqual(1, harness.count("-e notClass"))
+        self.assertNotIn("gradlew", harness)
+        self.assertIn('shard_args=(-e numShards 12 -e shardIndex "$W47_INSTRUMENTATION_SHARD")', command)
         self.assertEqual(
-            1,
-            harness.count(
-                "-Pandroid.testInstrumentationRunnerArguments.notClass="
-                "dev.junta.firmamobile.RealE2eInstrumentedTest"
-            ),
+            'adb -e shell am instrument -w -r '
+            '-e notClass dev.junta.firmamobile.RealE2eInstrumentedTest "${shard_args[@]}" '
+            'dev.junta.firmamobile.test/androidx.test.runner.AndroidJUnitRunner',
+            " ".join(command[command.index("adb -e shell am instrument"):].replace(chr(92) + "\n", "").split()),
         )
-        for forbidden_filter in (
-            ".class=",
-            ".notPackage=",
-            ".annotation=",
-            ".size=",
-            "-Pandroid.testInstrumentationRunnerArguments.package=",
-            "|| true",
-            "@Ignore",
-        ):
-            self.assertNotIn(forbidden_filter, gradlew_lines[0])
+        self.assertNotRegex(command, r"-e (?:class|notPackage|annotation|size|package) |\|\| true|@Ignore")
+        self.assertIn('adb -e install -t "$apk_dir/app-qa.apk"', harness)
+        self.assertIn('adb -e install -t "$apk_dir/app-qa-androidTest.apk"', harness)
         self.assertIn('[[ "${GITHUB_ACTIONS:-}" == "true" && "${CI:-}" == "true" ]]', harness)
         self.assertIn('getprop ro.kernel.qemu', harness)
         self.assertIn('exit "$status"', harness)
@@ -268,7 +256,7 @@ class CiPolicyTest(unittest.TestCase):
         source = self.read(CI)
         self.assertNotIn("/usr/local/lib/android/sdk/", source)
         self.assertNotIn("android-sdk-37.0-bt-36.0.0-v1", source)
-        self.assertEqual(4, source.count("run: bash scripts/ci/prepare-android-sdk.sh"))
+        self.assertEqual(6, source.count("run: bash scripts/ci/prepare-android-sdk.sh"))
         helper = self.read(ROOT / "scripts/ci/prepare-android-sdk.sh")
         self.assertIn('sdk_root="${RUNNER_TEMP:?}/firmamobile-android-sdk"', helper)
         self.assertIn('sdkmanager --sdk_root="$sdk_root" --licenses', helper)
@@ -289,7 +277,10 @@ class CiPolicyTest(unittest.TestCase):
         self.assertIn("gitleaks_8.30.1_linux_x64.tar.gz", source)
         self.assertIn("551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb", source)
         self.assertIn("gitleaks git --redact --no-banner", source)
-        self.assertIn("github.com/google/osv-scanner/v2/cmd/osv-scanner@v2.3.8", source)
+        self.assertIn("https://github.com/google/osv-scanner/releases/download/v2.3.8/osv-scanner_linux_amd64", source)
+        digest = "bc98e15319ed0d515e3f9235287ba53cdc5535d576d24fd573978ecfe9ab92dc  osv-scanner' | sha256sum -c -"
+        self.assertLess(source.index(digest), source.index("chmod 755 osv-scanner"))
+        self.assertLess(source.index("chmod 755 osv-scanner"), source.index('"$RUNNER_TEMP"/osv-scanner scan source'))
         self.assertIn('go-version: "1.26.10"', source)
         self.assertIn("android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd", source)
         gradle_verify = "bash scripts/ci/gradle-with-retry.sh :app:verifyRuntimeDependencyLocks --no-daemon"

@@ -1,4 +1,7 @@
 """Regression contract for nightly synthetic emulator verification."""
+import os
+import subprocess
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -67,13 +70,61 @@ class NightlyInstrumentationTest(unittest.TestCase):
         steps = self.workflow['jobs']['android-instrumented-shards']['steps']
         emulator = next(i for i, step in enumerate(steps)
                         if step.get('uses', '').startswith('ReactiveCircus/android-emulator-runner@'))
-        builds = [(i, step) for i, step in enumerate(steps)
+        self.assertEqual('android-qa-apks', self.workflow['jobs']['android-instrumented-shards']['needs'])
+        producer = self.workflow['jobs']['android-qa-apks']['steps']
+        builds = [(i, step) for i, step in enumerate(producer)
                   if 'assembleQa assembleQaAndroidTest' in step.get('run', '')]
         self.assertEqual(1, len(builds))
         index, step = builds[0]
-        self.assertLess(index, emulator)
         self.assertNotIn('continue-on-error', step)
         self.assertNotIn('connectedQaAndroidTest', step['run'])
+        self.assertEqual(1, self.source.count("assembleQa assembleQaAndroidTest"))
+        self.assertIn("verify-android-artifacts.sh --variant qa", producer[index + 1]["run"])
+        stage, upload = producer[-2:]
+        for item in (stage, upload):
+            self.assertEqual(self.workflow['jobs']['android-instrumented-shards']['if'],
+                             "${{ " + item['if'] + " }}")
+        self.assertTrue(upload['uses'].startswith('actions/upload-artifact@'))
+        self.assertEqual('ci-apks/', upload['with']['path'])
+        self.assertEqual('error', upload['with']['if-no-files-found'])
+        self.assertEqual('1', upload['with']['retention-days'])
+        download, verify = steps[1:3]
+        self.assertLess(steps.index(verify), emulator)
+        self.assertEqual("actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333", download['uses'])
+        self.assertEqual('android-instrumentation-apks-${{ env.VERIFY_REF }}', upload['with']['name'])
+        self.assertEqual({'name': upload['with']['name'], 'path': 'ci-apks', 'digest-mismatch': 'error'},
+                         download['with'])
+        for item in (step, producer[index + 1], download, verify):
+            self.assertNotIn('if', item)
+            self.assertNotIn('continue-on-error', item)
+
+    def test_shard_fails_closed_on_missing_or_tampered_pair_or_wrong_commit(self):
+        jobs = self.workflow["jobs"]
+        stage = jobs["android-qa-apks"]["steps"][-2]["run"]
+        verify = jobs["android-instrumented-shards"]["steps"][2]["run"]
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            outputs = root / "app/build/outputs/apk"
+            for path in ("qa/app-qa.apk", "androidTest/qa/app-qa-androidTest.apk", "qa/SOURCE_COMMIT.txt"):
+                path = outputs / path
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text("abc\n" if path.suffix == ".txt" else path.name)
+            def run(script):
+                return subprocess.run(["bash", "-c", script], cwd=root, timeout=5,
+                                      env=dict(os.environ, VERIFY_REF="abc"), capture_output=True)
+            self.assertEqual(0, run(stage).returncode)
+            pair = root / "ci-apks"
+            names = {"app-qa.apk", "app-qa-androidTest.apk", "SOURCE_COMMIT.txt", "SHA256SUMS"}
+            self.assertEqual(names, {p.name for p in pair.iterdir()})
+            self.assertEqual(0, run(verify).returncode)
+            for name in names:
+                path = pair / name
+                data = path.read_bytes()
+                path.unlink()
+                self.assertNotEqual(0, run(verify).returncode)
+                path.write_bytes(data + b"junk")
+                self.assertNotEqual(0, run(verify).returncode)
+                path.write_bytes(data)
 
 
 if __name__ == '__main__':

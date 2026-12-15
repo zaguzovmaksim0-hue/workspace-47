@@ -15,20 +15,29 @@ class OperatorVerificationScopeTest(unittest.TestCase):
             "android-qa",
             "android-optimized",
             "android-release",
+            "android-qa-apks",
+            "android-release-unit",
+            "android-scope",
             "detekt",
             "python",
             "go",
         ):
             self.assertNotIn("verification:no-e2e", sections[name])
-            self.assertIsNone(re.search(r"^    if:", sections[name], re.M))
+            if name.startswith("android-") and name != "android-scope":
+                self.assertEqual(["${{ needs.android-scope.outputs.scope == 'full' }}"],
+                                 re.findall(r"^    if: (.*)$", sections[name], re.M))
+            else:
+                self.assertIsNone(re.search(r"^    if:", sections[name], re.M))
         self.assertNotIn("verification:no-e2e", sections["android"])
         self.assertRegex(
             sections["android"],
             re.compile(r"^    if: \$\{\{ always\(\) \}\}$", re.M),
         )
-        self.assertIn("testDebugUnitTest lintDebug assembleDebug", sections["android-debug"])
-        self.assertIn("testQaUnitTest lintQa assembleQa assembleQaAndroidTest", sections["android-qa"])
-        self.assertIn("testOptimizedUnitTest lintOptimized assembleOptimized", sections["android-optimized"])
+        self.assertIn('testDebugUnitTest "${variant_tests[@]}" lintDebug assembleDebug', sections["android-debug"])
+        self.assertIn('testQaUnitTest "${variant_tests[@]}" lintQa', sections["android-qa"])
+        self.assertIn("assembleQa assembleQaAndroidTest", sections["android-qa-apks"])
+        self.assertIn('testOptimizedUnitTest "${variant_tests[@]}" lintOptimized assembleOptimized', sections["android-optimized"])
+        self.assertIn("testReleaseUnitTest --no-daemon", sections["android-release-unit"])
         self.assertIn("verify-release-fail-closed.sh", sections["android-release"])
         security = (ROOT / ".github/workflows/security.yml").read_text()
         self.assertNotIn("verification:no-e2e", security)

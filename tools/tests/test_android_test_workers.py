@@ -88,7 +88,7 @@ class AndroidTestWorkerBudgetTest(unittest.TestCase):
             self.assertEqual(["W47_ROBOLECTRIC_DIR=fixture", "W47_CI_TEST_FORKS=1"],
                              env_file.read_text().splitlines())
 
-    def test_only_the_four_android_unit_jobs_opt_in_before_running_gradle(self):
+    def test_four_android_unit_jobs_and_r8_opt_in_before_running_gradle(self):
         jobs = yaml.load((ROOT / ".github/workflows/ci.yml").read_text(), Loader=yaml.BaseLoader)["jobs"]
         selected = set()
         for name, job in jobs.items():
@@ -97,7 +97,11 @@ class AndroidTestWorkerBudgetTest(unittest.TestCase):
                 selected.add(name)
                 index = steps.index("python3 scripts/ci/configure-android-gradle.py")
                 self.assertLess(index, next(i for i, cmd in enumerate(steps) if "gradle-with-retry.sh" in cmd))
-        self.assertEqual({"android-release", "android-debug", "android-qa", "android-optimized"}, selected)
+        self.assertEqual({"android-release", "android-release-unit", "android-debug", "android-qa", "android-optimized"}, selected)
+        for name in selected:
+            commands = " ".join(step.get("run", "") for step in jobs[name]["steps"])
+            self.assertEqual(name != "android-release", "prepare-robolectric-sdks.sh" in commands)
+            self.assertEqual(name != "android-release", "UnitTest" in commands)
         gradle = (ROOT / "app/build.gradle.kts").read_text()
         self.assertIn('maxHeapSize = "2g"', gradle)
         self.assertIn('maxParallelForks = if (System.getenv("W47_CI_TEST_FORKS") == "2") 2 else 1', gradle)
