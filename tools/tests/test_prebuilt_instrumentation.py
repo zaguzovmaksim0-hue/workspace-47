@@ -48,6 +48,34 @@ class PrebuiltInstrumentationTest(unittest.TestCase):
                 self.assertEqual(i / 8, float(case.get("time")))
                 self.assertEqual(codes[i - 1] != 0, case.find("skipped") is not None)
 
+    def test_diagnostic_statuses_only_belong_to_their_active_test_and_cannot_end_it(self):
+        for subpackage, name, keys in (
+            ("network", "PublicIpAddressPolicyInstrumentedTest",
+             "iana_ipv6_registry_revision ordinary_global_ipv6 public_embedded_nat64 nonpublic_embedded_nat64"),
+            ("browser", "WebViewCapabilitiesInstrumentedTest",
+             "webview_provider_package webview_provider_version webview_multi_profile "
+             "webview_get_cookie_info webview_message_listener webview_document_start_script"),
+        ):
+            cls = f"dev.junta.firmamobile.{subpackage}.{name}"
+            lines = [(t, line.replace("example.Test", cls)) for t, line in transcript([0])]
+            start = lines.index((100, "INSTRUMENTATION_STATUS_CODE: 1")) + 1
+            stop = lines.index((100.125, "INSTRUMENTATION_STATUS_CODE: 0")) + 1
+            status = [(100.01, f"INSTRUMENTATION_STATUS: {key}=value") for key in keys.split()]
+            status.append((100.01, "INSTRUMENTATION_STATUS_CODE: 0"))
+            suite = report(lines[:start] + status + lines[start:])
+            self.assertEqual((1, 0, 0.125, 0.125), verify.measure(ET.tostring(suite)))
+            for bad in (
+                status + lines, lines[:start] + status + lines[stop:],
+                lines[:start] + status[1:] + lines[start:],
+                lines[:start] + status[:-1] + [(100.01, "INSTRUMENTATION_STATUS_CODE: -2")] + lines[start:],
+                lines[:start] + status + status + lines[start:],
+                lines[:start] + status[:-1] + [(100.01, "INSTRUMENTATION_STATUS: stack=error")] +
+                status[-1:] + lines[start:],
+                [(t, line.replace(cls, "other.Test")) for t, line in lines[:start] + status + lines[start:]],
+            ):
+                with self.assertRaises((KeyError, ValueError)):
+                    report(bad)
+
     def test_failure_and_error_cannot_hide_behind_success_footer(self):
         suite = report(transcript([-1, 0, -2]))
         for kind in ("error", "failure"):

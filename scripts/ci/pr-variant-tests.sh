@@ -13,13 +13,24 @@ if [[ "${GITHUB_EVENT_NAME:?}" == pull_request ]]; then
     --tests BrowserBatchSecurityRegressionTest
     --tests BrowserProfileSecurityRegressionTest
     --tests BrowserSecurityRegressionTest
+    --tests BrowserAddressResourcesTest
     --tests BuildVariantSecureTunnelRuntimeFactoryTest
+    --tests CatalogLocationSecurityTest
+    --tests LocalizedResourcesTest
     --tests MainActivityCatalogStartupTest
+    --tests MainActivityConfigurationContractTest
     --tests MainActivityHardeningTest
+    --tests ManifestIpcHardeningTest
     --tests RuntimeProfilePolicyTest
     --tests RuntimeProfileScopeTest
     --tests SecureTunnelBuildConfigurationTest
     --tests SiteProfileCatalogResourceTest
+    --tests SmartUploadAssistantSheetTest
+    --tests SmartUploadCameraTest
+    --tests SmartUploadChooserTest
+    --tests SmartUploadReviewSheetTest
+    --tests TrustedJuntaWebViewTest
+    --tests VisualResourceContractTest
   )
   if [[ "$1" == Debug || "$1" == Qa ]]; then
     variant_tests+=(

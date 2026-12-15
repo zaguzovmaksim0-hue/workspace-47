@@ -125,11 +125,18 @@ class AndroidCiJobsTest(unittest.TestCase):
                 continue
             source = path.read_text()
             dev = path.is_relative_to(root / "testDevelopment")
-            if dev or re.search(r"\b(BuildConfig|Assume|assumeTrue|assumeFalse)\b", source):
+            # Build flags can change behavior indirectly, as can merged manifest
+            # overlays and resource sets. These checks must run against each one.
+            if dev or re.search(
+                r"\b(BuildConfig|Assume|assumeTrue|assumeFalse|requestedPermissions|FLAG_DEBUGGABLE|"
+                r"getActivityInfo|getApplicationInfo|getPackageInfo|getProviderInfo|resolveContentProvider|"
+                r"AndroidManifest\.xml|\w*Resources?Test|TrustedJuntaWebViewTest)\b", source
+            ):
                 classes = re.findall(r"\bclass\s+(\w+Test)\b", source)
                 self.assertTrue(classes, path)
                 (development if dev else contracts).update(classes)
-        self.assertTrue({"MainActivityHardeningTest", "RuntimeProfilePolicyTest"} <= contracts)
+        self.assertTrue({"MainActivityHardeningTest", "RuntimeProfilePolicyTest", "ManifestIpcHardeningTest",
+                         "CatalogLocationSecurityTest", "VisualResourceContractTest"} <= contracts)
         self.assertEqual({"ProtocolObservationRecorderTest", "QaOneShotTunnelCredentialProviderTest"}, development)
         for event, variant in itertools.product(
                 ("pull_request", "push", "schedule", "workflow_dispatch"), ("Debug", "Qa", "Optimized")):

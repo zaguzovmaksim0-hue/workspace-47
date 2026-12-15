@@ -10,6 +10,20 @@ REPORT_DIR = Path("app/build/outputs/androidTest-results/connected/qa")
 OUTCOMES = {"0": None, "-1": "error", "-2": "failure", "-3": "skipped", "-4": "skipped"}
 
 
+# Two synthetic tests call Instrumentation.sendStatus(0, ...) while active.
+# These bundles are not runner results, despite sharing its success code.
+DIAGNOSTICS = {
+    "dev.junta.firmamobile.network.PublicIpAddressPolicyInstrumentedTest": {
+        "iana_ipv6_registry_revision", "ordinary_global_ipv6", "public_embedded_nat64", "nonpublic_embedded_nat64",
+    },
+    "dev.junta.firmamobile.browser.WebViewCapabilitiesInstrumentedTest": {
+        "webview_provider_package", "webview_provider_version", "webview_multi_profile",
+        "webview_get_cookie_info", "webview_message_listener", "webview_document_start_script",
+    },
+}
+RUNNER_FIELDS = {"id", "class", "test", "current", "numtests", "stack", "stream"}
+
+
 def bundles(lines):
     """Each STATUS_CODE closes one bundle. Leave the JUnit footer for the caller."""
     fields = {}
@@ -17,7 +31,7 @@ def bundles(lines):
     for when, line in lines:
         if line.startswith("INSTRUMENTATION_STATUS: "):
             key, sep, value = line.removeprefix("INSTRUMENTATION_STATUS: ").partition("=")
-            if not sep or key in fields or key not in {"id", "class", "test", "current", "numtests", "stack", "stream"}:
+            if not sep or key in fields:
                 raise ValueError("invalid status field")
             fields[key] = value
         elif line.startswith("INSTRUMENTATION_STATUS_CODE: "):
@@ -41,6 +55,11 @@ def report(lines):
     ignored = 0
     elapsed = 0.0
     for when, code, fields in bundles(lines):
+        if fields.keys() - RUNNER_FIELDS:
+            if not active or diagnostic or code != "0" or fields.keys() != DIAGNOSTICS.get(active[0]):
+                raise ValueError("unexpected diagnostic bundle")
+            diagnostic = True
+            continue
         identity = fields["class"], fields["test"]
         if total is None:
             total = int(fields["numtests"])
@@ -53,6 +72,7 @@ def report(lines):
             if active or identity in seen or "stack" in fields or stream not in ("", identity[0] + ":"):
                 raise ValueError("invalid or duplicate test start")
             active = identity
+            diagnostic = False
             seen.add(identity)
             start = when
             continue
