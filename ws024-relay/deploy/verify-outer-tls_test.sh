@@ -66,12 +66,14 @@ start_server() {
     local cert="$1"
     local key="$2"
     local alpn="$3"
+    shift 3
+    local -a extra_args=("$@")
     local attempt
     for attempt in $(seq 1 20); do
         port=$((20000 + (RANDOM % 30000)))
         openssl s_server -accept "$port" -quiet \
             -cert "$cert" -key "$key" -cert_chain "$tmp_dir/ca-cert.pem" \
-            -alpn "$alpn" >"$tmp_dir/server.log" 2>&1 &
+            -alpn "$alpn" "${extra_args[@]}" >"$tmp_dir/server.log" 2>&1 &
         server_pid=$!
         sleep 0.1
         if kill -0 "$server_pid" 2>/dev/null; then
@@ -266,6 +268,87 @@ stop_server
 start_server "$tmp_dir/current-cert.pem" "$tmp_dir/current-key.pem" h2
 expect_exit 70 env SSL_CERT_FILE="$tmp_dir/ca-cert.pem" "$verifier" --host localhost --port "$port" \
     --pin "$current_pin" --pin "$backup_pin"
+
+stop_server
+start_server "$tmp_dir/current-cert.pem" "$tmp_dir/current-key.pem" http/1.1 -num_tickets 0
+SSL_CERT_FILE="$tmp_dir/ca-cert.pem" "$verifier" --host localhost --port "$port" \
+    --pin "$current_pin" --pin "$backup_pin" >"$tmp_dir/stdout" 2>"$tmp_dir/stderr"
+assert_success_output
+
+stop_server
+start_server "$tmp_dir/current-cert.pem" "$tmp_dir/current-key.pem" http/1.1 -no_tls1_3
+SSL_CERT_FILE="$tmp_dir/ca-cert.pem" "$verifier" --host localhost --port "$port" \
+    --pin "$current_pin" --pin "$backup_pin" >"$tmp_dir/stdout" 2>"$tmp_dir/stderr"
+assert_success_output
+
+stop_server
+# Parameterized protocol-summary invariant checks independent of host OpenSSL
+# version (covers OpenSSL 3.0 ticketless TLS 1.3 output without a standalone
+# "Protocol :" line, plus downgraded/spoofed transcript rejections).
+readonly real_openssl="$(command -v openssl)"
+readonly shim_bin="$tmp_dir/shim-bin"
+mkdir -p "$shim_bin"
+cat >"$shim_bin/openssl" <<EOF
+#!/usr/bin/env bash
+set -euo pipefail
+if [[ "\${1:-}" == "s_client" ]]; then
+    cat "\$WS024_TEST_TRANSCRIPT"
+    exit 0
+fi
+exec "$real_openssl" "\$@"
+EOF
+chmod 700 "$shim_bin/openssl"
+
+write_transcript() {
+    local out="$1"
+    local summary_block="$2"
+    {
+        printf '%s\n' 'CONNECTED(00000003)'
+        printf '%s\n' '---'
+        printf '%s\n' 'Certificate chain'
+        printf '%s\n' ' 0 s:CN = localhost'
+        printf '%s\n' '   i:CN = ws024 synthetic test CA'
+        cat "$tmp_dir/current-cert.pem"
+        printf '%s\n' ' 1 s:CN = ws024 synthetic test CA'
+        printf '%s\n' '   i:CN = ws024 synthetic test CA'
+        cat "$tmp_dir/ca-cert.pem"
+        printf '%s\n' '---'
+        printf '%s\n' 'ALPN protocol: http/1.1'
+        printf '%s\n' "$summary_block"
+    } >"$out"
+}
+
+run_transcript_case() {
+    local expected="$1"
+    local summary_block="$2"
+    write_transcript "$tmp_dir/transcript.txt" "$summary_block"
+    if [[ "$expected" -eq 0 ]]; then
+        env PATH="$shim_bin:$PATH" WS024_TEST_TRANSCRIPT="$tmp_dir/transcript.txt" \
+            "$verifier" --host localhost --port 443 --pin "$current_pin" --pin "$backup_pin" \
+            >"$tmp_dir/stdout" 2>"$tmp_dir/stderr"
+        assert_success_output
+    else
+        expect_exit "$expected" env PATH="$shim_bin:$PATH" WS024_TEST_TRANSCRIPT="$tmp_dir/transcript.txt" \
+            "$verifier" --host localhost --port 443 --pin "$current_pin" --pin "$backup_pin"
+    fi
+}
+
+# Valid negotiated TLS 1.2 / TLS 1.3 transcripts (with and without session tickets)
+run_transcript_case 0 'New, TLSv1.3, Cipher is TLS_AES_256_GCM_SHA384'
+run_transcript_case 0 'New, TLSv1.2, Cipher is ECDHE-RSA-AES256-GCM-SHA384'
+run_transcript_case 0 $'New, TLSv1.3, Cipher is TLS_AES_256_GCM_SHA384\n    Protocol  : TLSv1.3'
+run_transcript_case 0 $'New, TLSv1.2, Cipher is ECDHE-RSA-AES256-GCM-SHA384\nProtocol: TLSv1.2'
+
+# Invalid, downgraded, missing, or contradictory protocol transcripts must fail closed (70)
+run_transcript_case 70 'New, TLSv1.1, Cipher is ECDHE-RSA-AES256-SHA'
+run_transcript_case 70 'New, TLSv1, Cipher is AES256-SHA'
+run_transcript_case 70 'New, SSLv3, Cipher is AES256-SHA'
+run_transcript_case 70 'New, (NONE), Cipher is (NONE)'
+run_transcript_case 70 'New, TLSv1.3, Cipher is (NONE)'
+run_transcript_case 70 '    Protocol  : TLSv1.1'
+run_transcript_case 70 $'New, TLSv1.3, Cipher is TLS_AES_256_GCM_SHA384\n    Protocol  : TLSv1.1'
+run_transcript_case 70 ' 0 s:CN = Protocol : TLSv1.3'
+run_transcript_case 70 ''
 
 stop_server
 dd if=/dev/zero bs=1024 count=96 status=none | tr '\0' 'A' >"$tmp_dir/oversize-payload"

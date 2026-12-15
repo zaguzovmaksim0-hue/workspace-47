@@ -164,8 +164,43 @@ fi
 
 grep -Eq '^[[:space:]]*ALPN protocol: http/1\.1[[:space:]]*$' "$session" || \
     die "$exit_tls_verification" 'TLS verification failed'
-grep -Eq '^[[:space:]]*Protocol[[:space:]]*:[[:space:]]*TLSv1\.[23][[:space:]]*$' "$session" || \
+# Validate negotiated TLS 1.2/1.3 from either the handshake summary ("New, TLSv1.3,
+# Cipher is ...") or optional session-ticket "Protocol :" lines outside PEM blocks,
+# failing closed if any non-TLSv1.2/1.3 or "(NONE)" negotiation appears.
+if ! awk '
+    /-----BEGIN CERTIFICATE-----/ { inside = 1; next }
+    /-----END CERTIFICATE-----/ { inside = 0; next }
+    inside { next }
+    /^[[:space:]]*(New|Reused),[[:space:]]*[^,]+,[[:space:]]*Cipher is[[:space:]]+/ {
+        line = $0
+        sub(/^[[:space:]]*(New|Reused),[[:space:]]*/, "", line)
+        proto = line
+        sub(/[[:space:]]*,[[:space:]]*Cipher is.*$/, "", proto)
+        cipher = line
+        sub(/^[^,]+,[[:space:]]*Cipher is[[:space:]]+/, "", cipher)
+        sub(/[[:space:]]*$/, "", cipher)
+        if ((proto == "TLSv1.2" || proto == "TLSv1.3") && cipher != "" && cipher != "(NONE)") {
+            valid++
+        } else {
+            invalid++
+        }
+        next
+    }
+    /^[[:space:]]*Protocol[[:space:]]*:[[:space:]]*/ {
+        proto = $0
+        sub(/^[[:space:]]*Protocol[[:space:]]*:[[:space:]]*/, "", proto)
+        sub(/[[:space:]]*$/, "", proto)
+        if (proto == "TLSv1.2" || proto == "TLSv1.3") {
+            valid++
+        } else {
+            invalid++
+        }
+        next
+    }
+    END { exit (valid > 0 && invalid == 0) ? 0 : 1 }
+' "$session" 2>/dev/null; then
     die "$exit_tls_verification" 'TLS verification failed'
+fi
 
 if ! awk -v output_dir="$temp_dir" '
     /-----BEGIN CERTIFICATE-----/ {
