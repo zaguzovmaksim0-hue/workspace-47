@@ -97,6 +97,9 @@ class Wave24CatalogReturnViewportInstrumentedTest {
                     androidx.compose.ui.test.hasClickAction()).performClick()
                 rule.waitUntil(TIMEOUT) { index(anchor) >= 0 }
                 val beforeIndex = index(anchor)
+                val national = index("section-NATIONAL")
+                assertTrue(national >= 0 && national < beforeIndex)
+                assertEquals(-1, index("section-RECENT"))
                 list.performScrollToIndex(beforeIndex)
                 rule.waitForIdle()
                 val beforeOffset = scrollWithinItem(beforeIndex)
@@ -104,14 +107,22 @@ class Wave24CatalogReturnViewportInstrumentedTest {
 
                 scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
                 rule.waitUntil(TIMEOUT) { !exists("catalog-list") && exists("browse-without-certificate") }
-                // Insert a recent section ahead of the saved regional anchor while away.
+                // v15 previews two national rows only while that section is first.
+                // One recent plus its heading would replace exactly those two rows,
+                // so restoring by stale index would pass. Insert two distinct recents.
+                val second = regional[1].portalId
+                store.record(second)
                 store.record(portal.portalId)
                 enterCatalog()
                 rule.waitUntil(TIMEOUT) {
                     index(anchor) > beforeIndex &&
                         scrollPosition() == CatalogViewportState.Position(index(anchor), beforeOffset)
                 }
-                assertTrue(index(anchor) > beforeIndex)
+                assertEquals(national, index("section-RECENT"))
+                assertEquals(national + 1, index("portal-RECENT-${portal.portalId.value}"))
+                assertEquals(national + 2, index("portal-RECENT-${second.value}"))
+                assertEquals(national + 3, index("section-NATIONAL"))
+                assertEquals(beforeIndex + 1, index(anchor))
                 assertEquals(CatalogViewportState.Position(index(anchor), beforeOffset), scrollPosition())
                 list.assertIsDisplayed()
             }
@@ -301,7 +312,8 @@ class Wave24CatalogReturnViewportInstrumentedTest {
             state.value = state.value.copy(favoritePortalIds = state.value.favoritePortalIds + portalId)
         }
         fun record(portalId: PortalId) {
-            state.value = state.value.copy(recentPortalIds = listOf(portalId))
+            val recent = listOf(portalId) + (state.value.recentPortalIds - portalId)
+            state.value = state.value.copy(recentPortalIds = recent)
         }
         override suspend fun recordRecent(portalId: PortalId) = record(portalId)
         override suspend fun sanitize(validPortalIds: Set<PortalId>) = Unit

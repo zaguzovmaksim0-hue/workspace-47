@@ -28,6 +28,7 @@ import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
@@ -122,8 +123,10 @@ class Wave29ReminderPermissionOfflineE2eInstrumentedTest {
             dialogNode(TOGGLE).assertDoesNotExist()
             dialogNode(CLOSE).assertDoesNotExist()
             // The reminder now lives inside Settings. Close both layers before checking the Activity.
-            rule.onNode(hasText(context.getString(R.string.v15_shell_close)))
-                .performScrollTo().assertIsDisplayed().performClick()
+            // SecureSheet pins dismissal in its header, outside the scrolling settings body.
+            val closeSettings = hasText(context.getString(R.string.v15_shell_close)) and
+                !hasAnyAncestor(hasScrollAction())
+            rule.onNode(closeSettings).assertIsDisplayed().assertIsEnabled().performClick()
             rule.onNodeWithTag("open-certificate-reminder-settings").assertDoesNotExist()
             rule.onNode(isDialog()).assertDoesNotExist()
             system.assertAppStaysForeground()
