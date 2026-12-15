@@ -571,23 +571,31 @@ class CiPolicyTest(unittest.TestCase):
         self.assertIsNotNone(pom, "Missing SHA-256 for the selected Compose compiler marker")
         self.assertRegex(pom.attrib["value"], r"^[0-9a-f]{64}$")
 
-    def test_central_mirror_is_scoped_to_verified_espresso_dependency(self) -> None:
+    def test_central_mirror_is_scoped_to_verified_espresso_and_utp_dependencies(self) -> None:
         deps = self.read(ROOT / "settings.gradle.kts").split("dependencyResolutionManagement")[1]
-        group, name, version = "com.google.errorprone", "error_prone_annotations", "2.30.0"
+        coordinates = {
+            ("com.google.errorprone", "error_prone_annotations", "2.30.0"): ("pom", "jar"),
+            ("org.junit", "junit-bom", "5.13.3"): ("pom", "module"),
+            ("org.junit.platform", "junit-platform-launcher", "1.13.3"): ("module", "jar"),
+            ("org.junit.platform", "junit-platform-engine", "1.13.3"): ("module", "jar"),
+            ("org.junit.platform", "junit-platform-commons", "1.13.3"): ("module", "jar"),
+            ("org.opentest4j", "opentest4j", "1.3.0"): ("module", "jar"),
+        }
         mirror = "https://maven-central.storage-download.googleapis.com/maven2"
-        expected = (
-            f'maven {{ url = uri("{mirror}") '
-            f'content {{ includeVersion("{group}", "{name}", "{version}") }} }}'
-        )
+        includes = " ".join(f'includeVersion("{g}", "{n}", "{v}")' for g, n, v in coordinates)
+        expected = f'maven {{ url = uri("{mirror}") content {{ {includes} }} }}'
+        self.assertEqual(1, deps.count(mirror))
         self.assertIn(expected, " ".join(deps.split()))
         metadata = ET.parse(VERIFICATION_METADATA)
-        for suffix in ("pom", "jar"):
-            checksum = metadata.find(
-                f".//{{*}}component[@group='{group}'][@name='{name}'][@version='{version}']/"
-                f"{{*}}artifact[@name='{name}-{version}.{suffix}']/{{*}}sha256"
-            )
-            self.assertIsNotNone(checksum)
-            self.assertRegex(checksum.attrib["value"], r"^[0-9a-f]{64}$")
+        for (group, name, version), suffixes in coordinates.items():
+            for suffix in suffixes:
+                with self.subTest(name=name, suffix=suffix):
+                    checksum = metadata.find(
+                        f".//{{*}}component[@group='{group}'][@name='{name}'][@version='{version}']/"
+                        f"{{*}}artifact[@name='{name}-{version}.{suffix}']/{{*}}sha256"
+                    )
+                    self.assertIsNotNone(checksum)
+                    self.assertRegex(checksum.attrib["value"], r"^[0-9a-f]{64}$")
 
     def test_local_compose_marker_is_byte_identical_and_cannot_supply_the_compiler(self) -> None:
         catalog = tomllib.loads(self.read(ROOT / "gradle/libs.versions.toml"))
