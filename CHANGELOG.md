@@ -2,6 +2,28 @@
 
 Cada versión es una actualización en desarrollo: consulta el resultado de CI del commit antes de instalar su APK. Los APK del canal diario se firman con la clave persistente `CN=Firma Mobile Daily APK` (SHA-256 `f1bcad77c90bab402ac9671b0ac6c034cc1d916d4561f65e480740021e5d6971`); consulta [la firma del APK y la migración desde otras firmas](docs/instalacion.md#firma-del-apk-y-actualizaciones).
 
+## 0.2.25 (27) — 2026-12-15
+
+- Inicio y navegación: cuatro pestañas (Inicio, Portales, Documentos y Asistente), acceso al certificado en dos pasos y controles adaptados a pantallas pequeñas y texto ampliado.
+- Catálogo: búsqueda por provincia y por trámite, tolerancia a erratas, explicación de coincidencias y ampliación a toda España sin perder los filtros. Se conservan favoritos y recientes al volver de una sede.
+- Documentos y portales: herramientas locales de firma y verificación, revisión de páginas antes de adjuntar un PDF y consentimiento explícito para seleccionar o guardar archivos en solicitudes interactivas de AutoFirma.
+- Seguridad: validación más estricta de respuestas de AutoFirma, revisiones incrementales de PDF y operaciones por lotes. El verificador del relé reconoce sesiones TLS 1.3 sin tickets.
+- Verificación: se vuelve a exponer el identificador de inicio al comprobar la aplicación minimizada con R8. Las pruebas de Android comprueban las cuatro pestañas, la lista completa del catálogo y el foco del diálogo de firma. CI y Seguridad aplican reintentos limitados ante errores transitorios de Maven Central.
+- Estas pruebas usan datos sintéticos; no acreditan autenticaciones ni firmas reales en las sedes.
+
+## 0.2.24 (26) — 2026-12-11
+
+- Certificado: el desbloqueo guardado respeta el plazo elegido y la protección de Android Keystore.
+- Navegación: ajustes de compatibilidad de WebView, preferencia por IPv4 e invalidación de conexiones al cambiar de VPN.
+- Pruebas: estabilización de los escenarios de Android 16 y distribución de las pruebas instrumentadas en doce grupos.
+
+## 0.2.23 (25) — 2026-12-11
+
+- Catálogo y navegador: búsqueda por varias palabras, filtros de favoritos y recientes, más sedes autonómicas y estatales, y mejoras en ventanas emergentes, recibos y descargas con certificado.
+- Firma y verificación: soporte de ECDSA, cofirma y contrafirma CAdES, colocación de firmas visibles en PDF y comprobaciones sin conexión de PAdES y XAdES/Facturae.
+- Accesibilidad: diálogos de consentimiento y controles para pantallas estrechas y texto al 200 %, modo oscuro y mejoras en los avisos de caducidad y el diario de verificaciones.
+- Distribución: el canal diario exige pruebas instrumentadas y arranque con R8 en el mismo commit de main, además de CI y Seguridad.
+
 ## 0.2.22 (24) — 2026-11-10
 
 - Catálogo: las sedes con un perfil activo y revisado se abren directamente en «Modo específico del portal». Las direcciones sin perfil y la navegación universal mantienen su modo durante toda la sesión.

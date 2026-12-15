@@ -115,7 +115,7 @@ jobs:
           set -o pipefail
           sdkmanager "platforms;android-37.0" "build-tools;36.0.0"
       - name: Verify Android runtime dependency lock
-        run: ./gradlew :app:verifyRuntimeDependencyLocks --no-daemon
+        run: bash scripts/ci/gradle-with-retry.sh :app:verifyRuntimeDependencyLocks --no-daemon
       - name: Set up Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:

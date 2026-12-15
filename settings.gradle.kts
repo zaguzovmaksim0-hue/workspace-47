@@ -26,6 +26,12 @@ dependencyResolutionManagement {
     repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
     repositories {
         google()
+        // Espresso's verified POM also returned a bare "not found" on Central.
+        // Use the same Central mirror as prepare-robolectric-sdks.sh for this coordinate only.
+        maven {
+            url = uri("https://maven-central.storage-download.googleapis.com/maven2")
+            content { includeVersion("com.google.errorprone", "error_prone_annotations", "2.30.0") }
+        }
         mavenCentral()
     }
 }

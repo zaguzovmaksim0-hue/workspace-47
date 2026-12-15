@@ -23,6 +23,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
@@ -39,6 +40,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import dev.junta.firmamobile.R
@@ -109,11 +111,15 @@ private fun needsSecondRow(width: Int, state: FirmaShellState): Boolean {
     }
 }
 
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 private fun ShellTitle() {
     Text(
         stringResource(R.string.app_name),
-        Modifier.testTag("jfm-brand-title").semantics { heading() },
+        Modifier.testTag("jfm-brand-title").semantics {
+            testTagsAsResourceId = true
+            heading()
+        },
         color = JuntaInk,
         style = FirmaChrome.masthead,
     )

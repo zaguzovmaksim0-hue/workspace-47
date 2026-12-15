@@ -326,12 +326,14 @@ class Wave19CatalogPersistenceE2eTest {
         // Unlike counting visible nodes, the lazy list's key indices describe the
         // full collection, even when a 200% font puts other rows off screen.
         val list = rule.onNodeWithTag("catalog-list")
+        val prefix = listOf("catalog-header", "catalog-search", "catalog-discovery", "catalog-filters")
+        val rows = prefix.size until prefix.size + ids.size
         rule.waitUntil(TIMEOUT) {
             val indexForKey = list.fetchSemanticsNode().config[SemanticsProperties.IndexForKey]
             rule.runOnIdle {
-                indexForKey("catalog-footer-copy") == 3 + ids.size &&
-                    ids.map { indexForKey("filtered-portal-$it") }.toSet() ==
-                    (3 until 3 + ids.size).toSet() &&
+                prefix.withIndex().all { (index, key) -> indexForKey(key) == index } &&
+                    indexForKey("catalog-footer-copy") == prefix.size + ids.size &&
+                    ids.map { indexForKey("filtered-portal-$it") }.toSet() == rows.toSet() &&
                     (SOCIAL in ids || indexForKey("filtered-portal-$SOCIAL") == -1)
             }
         }

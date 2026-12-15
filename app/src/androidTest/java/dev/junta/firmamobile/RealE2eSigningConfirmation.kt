@@ -143,13 +143,7 @@ internal object RealE2eSigningConfirmation {
                 else SignConfirmationOutcome.CALLBACK_NOT_ACCEPTED)
         }
         if (previous.callbackAccepted) return finish(SignConfirmationOutcome.STATE_UNCHANGED, terminal = false)
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return finish(SignConfirmationOutcome.UI_QUERY_FAILED)
-        val dialogNodes = WindowInspector.getGlobalWindowViews()
-            .filter { it.isAttachedToWindow && it.isShown && it.hasWindowFocus() && it.context.belongsTo(activity) }
-            .flatMap(::nativeRoots)
-            .filter { it.isLifecycleInResumedState && it.view.isAttachedToWindow && it.view.isShown }
-            .flatMap { descendants(it.semanticsOwner.unmergedRootSemanticsNode) }
-            .filter { it.config.getOrNull(SemanticsProperties.TestTag) == "signing-confirmation" }
+        val dialogNodes = focusedDialogs(activity) ?: return finish(SignConfirmationOutcome.UI_QUERY_FAILED)
         dialogs = dialogNodes.size
         if (dialogs == 0) return finish(SignConfirmationOutcome.NO_DIALOG, terminal = false)
         observed = true
@@ -178,6 +172,17 @@ internal object RealE2eSigningConfirmation {
             terminal = !callbackAccepted,
             accepted = callbackAccepted,
         )
+    }
+
+    /** Read-only readiness check. A composed Activity does not imply a focused dialog window. */
+    fun focusedDialogs(activity: Activity): List<SemanticsNode>? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return null
+        return WindowInspector.getGlobalWindowViews()
+            .filter { it.isAttachedToWindow && it.isShown && it.hasWindowFocus() && it.context.belongsTo(activity) }
+            .flatMap(::nativeRoots)
+            .filter { it.isLifecycleInResumedState && it.view.isAttachedToWindow && it.view.isShown }
+            .flatMap { descendants(it.semanticsOwner.unmergedRootSemanticsNode) }
+            .filter { it.config.getOrNull(SemanticsProperties.TestTag) == "signing-confirmation" }
     }
 
     private fun nativeRoots(view: View): List<ViewRootForTest> = when (view) {

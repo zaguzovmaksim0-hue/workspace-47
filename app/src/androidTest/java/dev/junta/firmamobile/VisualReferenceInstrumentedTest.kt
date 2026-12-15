@@ -5,8 +5,18 @@ import android.graphics.drawable.AdaptiveIconDrawable
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -27,19 +37,33 @@ class VisualReferenceInstrumentedTest {
     fun capturesSafeFirstRunReferenceScreen() {
         TestCertificateDependencies.install().use {
             ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-var activityContext: android.content.Context? = null
-scenario.onActivity { activityContext = it }
-val strings = checkNotNull(activityContext).resources
-                rule.onNodeWithText("Firma Mobile").assertIsDisplayed()
+                lateinit var strings: android.content.res.Resources
+                scenario.onActivity { strings = it.resources }
+                rule.waitUntil(20_000) {
+                    rule.onAllNodesWithTag("shell-dock").fetchSemanticsNodes().size == 1
+                }
+                rule.onNodeWithTag("jfm-brand-title").assertIsDisplayed().assert(hasText("Firma Mobile"))
+                rule.onNodeWithTag("shell-status").assertIsDisplayed()
+                    .assert(hasText(strings.getString(R.string.home_status_none)))
                 rule.onNodeWithText(strings.getString(R.string.select_certificate)).assertIsDisplayed()
-                rule.onNodeWithText("Inicio").assertDoesNotExist()
                 rule.onNodeWithText("Historial").assertDoesNotExist()
                 rule.onNodeWithText("Ajustes").assertDoesNotExist()
                 rule.onNodeWithText("Ayuda").assertDoesNotExist()
-                rule.onNode(
-                    SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab),
-                    useUnmergedTree = true,
-                ).assertDoesNotExist()
+                val tab = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)
+                val destinations = mapOf(
+                    "Home" to R.string.v15_shell_home,
+                    "Portals" to R.string.v15_shell_portals,
+                    "Documents" to R.string.v15_shell_documents,
+                    "Assistant" to R.string.v15_shell_assistant,
+                )
+                rule.onAllNodes(tab, useUnmergedTree = true).assertCountEquals(destinations.size)
+                for ((name, label) in destinations) {
+                    val title = strings.getString(label)
+                    val item = rule.onNode(tab and hasTestTag("shell-tab-$name"))
+                        .assertIsDisplayed().assertHasClickAction()
+                        .assert(hasText(title) or hasContentDescription(title))
+                    if (name == "Home") item.assertIsSelected() else item.assertIsNotSelected()
+                }
                 rule.waitForIdle()
 
                 val instrumentation = InstrumentationRegistry.getInstrumentation()
