@@ -1,5 +1,6 @@
 package dev.junta.firmamobile.ui.offlineverification
 
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -13,8 +14,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
@@ -48,8 +51,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import dev.junta.firmamobile.R
-import dev.junta.firmamobile.ui.JuntaFieldShape
 import dev.junta.firmamobile.ui.docintel.DocumentIntelligenceSheet
+import dev.junta.firmamobile.ui.shell.LocalReduceMotion
+import dev.junta.firmamobile.ui.theme.Firma
+import dev.junta.firmamobile.ui.theme.JuntaInk
+import dev.junta.firmamobile.ui.theme.JuntaMutedInk
+import dev.junta.firmamobile.ui.theme.cobrePress
 import dev.junta.firmamobile.verification.OfflineDocumentSignature
 
 @Suppress("FunctionNaming") // Unit-returning Compose UI follows the framework naming convention.
@@ -122,9 +129,11 @@ internal fun OfflineVerificationContent(
 @Composable
 private fun OfflineVerificationDetails(showScope: Boolean) {
     var visible by rememberSaveable { mutableStateOf(false) }
+    val description = stringResource(if (visible) R.string.dv_expanded else R.string.dv_collapsed)
     TextButton(
         onClick = { visible = !visible },
-        modifier = Modifier.heightIn(min = 48.dp).testTag("offline-verification-details"),
+        modifier = Modifier.heightIn(min = 48.dp).testTag("offline-verification-details").cobrePress()
+            .semantics { stateDescription = description },
     ) {
         Text(
             stringResource(
@@ -145,7 +154,7 @@ private fun OfflineVerificationDetails(showScope: Boolean) {
 private fun OfflineVerificationNote(text: String) {
     Text(
         text = text,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        color = JuntaMutedInk,
         style = MaterialTheme.typography.bodySmall,
     )
 }
@@ -219,8 +228,10 @@ private fun OfflineFileChoice(
         OutlinedButton(
             onClick = onClick,
             enabled = enabled,
-            shape = JuntaFieldShape,
+            shape = RoundedCornerShape(18.dp),
+            colors = ButtonDefaults.outlinedButtonColors(containerColor = Firma.elevated, contentColor = JuntaInk),
             modifier = Modifier
+                .cobrePress()
                 .fillMaxWidth()
                 .heightIn(min = 48.dp)
                 .testTag(testTag),
@@ -238,7 +249,7 @@ private fun OfflineFileChoice(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            val color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+            val color = if (selected) Firma.accentText else JuntaMutedInk
             if (selected) {
                 Icon(
                     painter = painterResource(R.drawable.ic_ui_check_circle),
@@ -279,7 +290,8 @@ private fun OfflineVerificationResult(
                 Button(
                     onClick = if (remove) onClearOriginal else onPickOriginal,
                     enabled = pickerEnabled,
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag(tag),
+                    colors = verificationButtonColors(),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag(tag).cobrePress(),
                 ) { OfflineOriginalLabel(label) }
             }
             if (presentation.showUnsignedChanges) {
@@ -335,16 +347,16 @@ private fun OfflineVerificationSummary(presentation: OfflineVerificationPresenta
 private fun OfflineResultSurface(tone: OfflineVerdictTone, content: @Composable ColumnScope.() -> Unit) {
     val colors = MaterialTheme.colorScheme
     val (container, onContainer) = when (tone) {
-        OfflineVerdictTone.VERIFIED -> colors.tertiaryContainer to colors.onTertiaryContainer
+        OfflineVerdictTone.VERIFIED -> Firma.status to Firma.statusText
         OfflineVerdictTone.INVALID -> colors.errorContainer to colors.onErrorContainer
-        OfflineVerdictTone.ACTION_REQUIRED -> colors.primaryContainer to colors.onPrimaryContainer
-        OfflineVerdictTone.NOT_CHECKED -> colors.surfaceVariant to colors.onSurfaceVariant
+        OfflineVerdictTone.ACTION_REQUIRED -> Firma.accentSoft to JuntaInk
+        OfflineVerdictTone.NOT_CHECKED -> Firma.elevated to JuntaInk
     }
     CompositionLocalProvider(LocalContentColor provides onContainer) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(container, JuntaFieldShape)
+                .background(container, RoundedCornerShape(22.dp))
                 .padding(horizontal = 14.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
             content = content,
@@ -365,8 +377,10 @@ private object OfflineSignerSection {
         val disclosureState = stringResource(
             if (expanded) R.string.wave17_signer_expanded else R.string.wave17_signer_collapsed,
         )
+        val target = if (expanded) EXPANDED_ROTATION else 0f
+        val angle = if (LocalReduceMotion.current) target else animateFloatAsState(target, label = "Signer").value
         Row(
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier.fillMaxWidth().cobrePress()
                 .clickable(role = Role.Button, onClickLabel = action) { expanded = !expanded }
                 .heightIn(min = 48.dp)
                 .testTag("offline-verification-signer-$number")
@@ -376,7 +390,7 @@ private object OfflineSignerSection {
             SignerHeader(number, signature, Modifier.weight(1f).padding(vertical = 6.dp))
             Icon(
                 painterResource(R.drawable.ic_ui_expand_more), contentDescription = null,
-                modifier = Modifier.size(24.dp).rotate(if (expanded) EXPANDED_ROTATION else 0f),
+                modifier = Modifier.size(24.dp).rotate(angle),
             )
         }
         if (expanded) {

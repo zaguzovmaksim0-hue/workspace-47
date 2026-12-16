@@ -7,8 +7,11 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -27,6 +30,8 @@ import androidx.compose.ui.unit.dp
 import dev.junta.firmamobile.R
 import dev.junta.firmamobile.pdfcompress.PdfUploadLimit
 import dev.junta.firmamobile.ui.LocalSigningOpenDocument
+import dev.junta.firmamobile.ui.theme.Firma
+import dev.junta.firmamobile.ui.theme.cobrePress
 import java.io.Closeable
 
 private const val MAX_TEXT = 4096
@@ -81,7 +86,8 @@ internal fun DocumentToolWindow(action: DocumentAction, close: () -> Unit) {
                 }
             }
             Button(
-                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                colors = documentButtonColors(),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).cobrePress(),
                 enabled = files.size in action.slots && (action.field == null || text.isNotBlank()) && !work.busy,
                 onClick = {
                     val task = DocumentTask(action, files, text, limit)
@@ -125,7 +131,7 @@ private fun ToolInstructions(action: DocumentAction) {
         DocumentAction.CERTIFICATE -> R.string.dv_cert_hint
         else -> R.string.dv_local
     }
-    Text(stringResource(label))
+    DocumentNote(stringResource(label))
 }
 
 @Composable
@@ -141,8 +147,9 @@ private fun ToolInput(action: DocumentAction, work: DocumentWork, ready: (Select
     }
     val one = rememberLauncherForActivityResult(LocalSigningOpenDocument) { pick(listOfNotNull(it)) }
     val many = rememberLauncherForActivityResult(PickSeveral, pick)
-    TextButton(
-        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+    OutlinedButton(
+        shape = RoundedCornerShape(18.dp),
+        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).cobrePress(),
         onClick = {
             if (!awaiting && !work.busy) {
                 awaiting = true
@@ -163,6 +170,11 @@ internal fun LimitPicker(selected: PdfUploadLimit, busy: Boolean, onChange: (Pdf
     PdfUploadLimit.entries.forEach { threshold ->
         FilterChip(
             selected = threshold == selected,
+            shape = RoundedCornerShape(16.dp),
+            colors = FilterChipDefaults.filterChipColors(
+                selectedContainerColor = Firma.accentSoft,
+                selectedLabelColor = Firma.accentText,
+            ),
             enabled = !busy,
             onClick = { onChange(threshold) },
             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),

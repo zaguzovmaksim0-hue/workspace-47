@@ -68,7 +68,9 @@ internal fun StampEditor(
     val view = rendered
     if (view == null) {
         Text(stringResource(if (failed) R.string.dv_unavailable else R.string.dv_loading))
-        TextButton(onClick = dismiss) { Text(stringResource(R.string.cancel)) }
+        TextButton(onClick = dismiss, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+            Text(stringResource(R.string.cancel))
+        }
     } else {
         var current by remember(view) { mutableStateOf(view.initial) }
         val callbacks = PdfStampSheetCallbacks(
@@ -107,7 +109,7 @@ internal fun SignedDocument(
     if (saved == null) {
         ExportDocument(signed.output, listOf(original), work, authorize = reviewed::authorize) { saved = it }
     } else {
-        Text(stringResource(R.string.dv_receipt_scope))
+        DocumentNote(stringResource(R.string.dv_receipt_scope))
         val ready = receipt
         if (ready == null) {
             TextButton(

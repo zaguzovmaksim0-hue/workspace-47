@@ -1,0 +1,8 @@
+<resources>
+    <string name="cobre_documents_copy">Còpia signada</string>
+    <string name="cobre_documents_home">Ves a Inici</string>
+    <string name="cobre_documents_offline">Sense connexió</string>
+    <string name="cobre_documents_journal">Diari</string>
+    <string name="cobre_documents_session">Aquesta sessió</string>
+    <string name="cobre_documents_tools">Eines</string>
+</resources>

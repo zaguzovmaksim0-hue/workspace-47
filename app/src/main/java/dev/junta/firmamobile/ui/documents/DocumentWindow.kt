@@ -5,14 +5,17 @@ import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -38,6 +41,9 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.SecureFlagPolicy
 import dev.junta.firmamobile.R
 import dev.junta.firmamobile.ui.FilterObscuredTouches
+import dev.junta.firmamobile.ui.theme.Firma
+import dev.junta.firmamobile.ui.theme.JuntaInk
+import dev.junta.firmamobile.ui.theme.cobrePress
 import java.io.Closeable
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -134,7 +140,9 @@ internal fun DocumentWindow(
         FilterObscuredTouches()
         Surface(
             modifier = Modifier.fillMaxWidth().padding(12.dp),
-            shape = MaterialTheme.shapes.extraLarge,
+            shape = RoundedCornerShape(28.dp),
+            color = Firma.surface,
+            contentColor = JuntaInk,
         ) {
             val scroll = rememberScrollState()
             LaunchedEffect(stage) { scroll.scrollTo(0) }
@@ -145,12 +153,17 @@ internal fun DocumentWindow(
                 Text(
                     stringResource(title),
                     Modifier.semantics { heading() },
-                    style = MaterialTheme.typography.titleLarge,
+                    style = MaterialTheme.typography.headlineSmall,
                 )
                 content()
                 val status = if (work.busy) R.string.dv_loading else work.notice
                 if (status != null) {
-                    Text(stringResource(status), Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                    Text(
+                        stringResource(status),
+                        Modifier.fillMaxWidth().background(Firma.elevated, RoundedCornerShape(16.dp))
+                            .padding(12.dp).semantics { liveRegion = LiveRegionMode.Polite },
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
                 }
                 TextButton(onClick = close, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
                     Text(stringResource(R.string.close))
@@ -158,6 +171,22 @@ internal fun DocumentWindow(
             }
         }
     }
+}
+
+@Composable
+internal fun documentButtonColors() = ButtonDefaults.buttonColors(
+    containerColor = Firma.keyOrange,
+    contentColor = Firma.keyOrangeInk,
+)
+
+@Composable
+internal fun DocumentNote(message: String) {
+    Text(
+        message,
+        modifier = Modifier.fillMaxWidth().background(Firma.accentSoft, RoundedCornerShape(18.dp)).padding(14.dp),
+        style = MaterialTheme.typography.bodyMedium,
+        color = JuntaInk,
+    )
 }
 
 private class LocalCreate(mime: String) : ActivityResultContracts.CreateDocument(mime) {
@@ -189,7 +218,8 @@ internal fun ExportDocument(
         pending = false
     }
     Button(
-        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).cobrePress(),
+        colors = documentButtonColors(),
         enabled = !pending && !work.busy,
         onClick = {
             if (!pending && !work.busy) {

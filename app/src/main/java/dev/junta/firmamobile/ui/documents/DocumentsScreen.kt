@@ -80,12 +80,9 @@ internal fun DocumentsScreen(
             .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 20.dp).testTag("v15-documents"),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        DocumentHeading { panel = Panel.History }
-        DocumentChoices(
-            unlocked = unlocked,
-            onSign = { if (unlocked) panel = Panel.Sign(null) else onUnlock() },
-            onVerify = { panel = Panel.Verify },
-        )
+        DocumentHeading()
+        DocumentDesk(unlocked) { if (unlocked) panel = Panel.Sign(null) else onUnlock() }
+        DocumentChoices(onVerify = { panel = Panel.Verify }, onJournal = { panel = Panel.History })
         certificateCard()
         DocumentShelves { panel = Panel.Tool(it) }
     }
@@ -119,24 +116,12 @@ private fun VerificationEntry(
             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("dv-more-checks")
                 .semantics { stateDescription = description },
         ) { Text(stringResource(R.string.browser_action_more)) }
-        if (expanded) ToolRows(DocumentToolRegistry.verification, open)
+        if (expanded) ShelfActions(DocumentToolRegistry.verification, open)
     }
     CompositionLocalProvider(LocalEvidenceChoices provides choices) {
         OfflineVerificationDialog(
             onTerminal = { journal.append(OperationKind.VERIFY, it, Instant.now()) },
             onDismiss = close,
         )
-    }
-}
-
-@Composable
-private fun ToolRows(actions: List<DocumentAction>, open: (DocumentAction) -> Unit) {
-    for (action in actions) {
-        TextButton(
-            onClick = { open(action) },
-            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("dv-${action.name}"),
-        ) {
-            Text(stringResource(action.title), Modifier.fillMaxWidth().padding(start = 12.dp))
-        }
     }
 }

@@ -3,9 +3,18 @@ package dev.junta.firmamobile.ui.documents
 import android.content.Context
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -18,6 +27,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import dev.junta.firmamobile.JuntaFirmaApplication
@@ -34,6 +44,9 @@ import dev.junta.firmamobile.ui.LocalSigningOpenDocument
 import dev.junta.firmamobile.ui.localFileSigningEntry
 import dev.junta.firmamobile.ui.pdfPreview
 import dev.junta.firmamobile.ui.rememberConsentArmed
+import dev.junta.firmamobile.ui.theme.Firma
+import dev.junta.firmamobile.ui.theme.JuntaMutedInk
+import dev.junta.firmamobile.ui.theme.cobrePress
 import kotlinx.coroutines.launch
 
 private val actionSize = Modifier.fillMaxWidth().heightIn(min = 48.dp)
@@ -126,9 +139,10 @@ private fun SelectDocument(desk: SigningDesk) {
         if (pending && uri != null) desk.prepare { selectFiles(desk.context, listOf(uri), 1..1).single() }
         pending = false
     }
-    Text(stringResource(R.string.dv_sign_scope))
+    DocumentNote(stringResource(R.string.dv_sign_scope))
     Button(
-        modifier = actionSize,
+        colors = documentButtonColors(),
+        modifier = actionSize.cobrePress(),
         onClick = {
             pending = true
             runCatching { pick.launch(arrayOf(PDF_TYPE)) }.onFailure {
@@ -137,7 +151,10 @@ private fun SelectDocument(desk: SigningDesk) {
             }
         },
         enabled = !pending && !desk.work.busy,
-    ) { Text(stringResource(R.string.dv_pick_pdf)) }
+    ) {
+        Icon(painterResource(R.drawable.ic_ui_v15_doc_sign), null, Modifier.size(22.dp))
+        Text(stringResource(R.string.dv_pick_pdf), Modifier.padding(start = 10.dp))
+    }
     if (!pending && !desk.work.busy) localFileSigningEntry(unlocked = true)
 }
 
@@ -148,12 +165,13 @@ private fun IncomingDocument(desk: SigningDesk, request: ShareSignRequest) {
     LaunchedEffect(request) {
         desk.work.run({ checkNotNull(request.review(resolver)) }) { incoming = it }
     }
-    Text(stringResource(R.string.dv_shared))
+    DocumentNote(stringResource(R.string.dv_shared))
     incoming?.let { document ->
-        Text(document.name)
+        Text(document.name, style = MaterialTheme.typography.titleMedium)
         Text(stringResource(R.string.signing_document_bytes, document.size))
         val armed = rememberConsentArmed(document)
         Button(
+            colors = documentButtonColors(),
             modifier = actionSize,
             onClick = {
                 desk.prepare {
@@ -171,22 +189,26 @@ private fun ConfirmDocument(desk: SigningDesk, review: DocumentApproval) {
     val stamp = desk.placement
     val armed = rememberConsentArmed(Triple(review, stamp, desk.editing))
     val active = !desk.work.busy && !desk.consumed
-    Text(review.file.name)
-    Text(stringResource(R.string.signing_certificate, review.owner))
-    Text(stringResource(R.string.signing_document_bytes, review.file.bytes.size))
-    Text(stringResource(R.string.signing_document_sha256, review.digest))
-    Text(review.pages)
-    if (!desk.editing) pdfPreview(review.preview)
+    DocumentFacts(review)
+    if (!desk.editing) {
+        Column(
+            Modifier.fillMaxWidth().background(Firma.elevated, RoundedCornerShape(22.dp)).padding(vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            pdfPreview(review.preview)
+        }
+    }
     if (review.permittedSize) {
         StampAction(desk, review, active)
-        Text(stringResource(R.string.dv_sign_scope))
+        DocumentNote(stringResource(R.string.dv_sign_scope))
         Button(
+            colors = documentButtonColors(),
             modifier = actionSize,
             onClick = { desk.sign(review, stamp) },
             enabled = armed && active && !desk.editing,
         ) { Text(stringResource(R.string.signing_confirm)) }
     } else {
-        Text(stringResource(R.string.dv_oversize))
+        DocumentNote(stringResource(R.string.dv_oversize))
     }
     val limit = PdfUploadLimit.MB_2
     if (!limit.fits(review.file.bytes.size)) {
@@ -205,8 +227,25 @@ private fun ConfirmDocument(desk: SigningDesk, review: DocumentApproval) {
 }
 
 @Composable
+private fun DocumentFacts(review: DocumentApproval) {
+    Column(
+        Modifier.fillMaxWidth().background(Firma.elevated, RoundedCornerShape(20.dp)).padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(review.file.name, style = MaterialTheme.typography.titleMedium)
+        Text(stringResource(R.string.signing_certificate, review.owner))
+        Text(stringResource(R.string.signing_document_bytes, review.file.bytes.size))
+        Text(
+            stringResource(R.string.signing_document_sha256, review.digest),
+            color = JuntaMutedInk, style = MaterialTheme.typography.bodySmall,
+        )
+        Text(review.pages, style = MaterialTheme.typography.bodyMedium)
+    }
+}
+
+@Composable
 private fun StampAction(desk: SigningDesk, review: DocumentApproval, enabled: Boolean) {
-    TextButton(modifier = actionSize, onClick = { desk.editing = true }, enabled = enabled) {
+    OutlinedButton(modifier = actionSize.cobrePress(), onClick = { desk.editing = true }, enabled = enabled) {
         Text(stringResource(R.string.dv_stamp))
     }
     desk.placement?.let { stamp ->

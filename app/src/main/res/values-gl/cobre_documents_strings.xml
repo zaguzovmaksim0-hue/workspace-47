@@ -1,0 +1,8 @@
+<resources>
+    <string name="cobre_documents_copy">Copia asinada</string>
+    <string name="cobre_documents_home">Ir a Inicio</string>
+    <string name="cobre_documents_offline">Sen conexión</string>
+    <string name="cobre_documents_journal">Diario</string>
+    <string name="cobre_documents_session">Esta sesión</string>
+    <string name="cobre_documents_tools">Ferramentas</string>
+</resources>
