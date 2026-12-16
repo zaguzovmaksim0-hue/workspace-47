@@ -102,16 +102,6 @@ internal fun FirmaKey(
     val colors = style.colors
     val pressed by interaction.collectIsPressedAsState()
     val focused by interaction.collectIsFocusedAsState()
-    val haptics = LocalHapticFeedback.current
-    val reduce = LocalReduceMotion.current
-    LaunchedEffect(pressed) {
-        if (pressed && enabled && !reduce) haptics.performHapticFeedback(HapticFeedbackType.VirtualKey)
-    }
-    val sunk by animateFloatAsState(
-        targetValue = if ((!reduce && pressed) || !enabled) 1f else 0f,
-        animationSpec = if (reduce) snap() else spring(KEY_DAMPING, Spring.StiffnessMedium),
-        label = "key-travel",
-    )
     val sheen = when (style) {
         FirmaKeyStyle.ORANGE -> FACE_SHEEN_ALPHA
         FirmaKeyStyle.GRAPHITE -> GRAPHITE_SHEEN_ALPHA
@@ -137,16 +127,31 @@ internal fun FirmaKey(
             )
             .keySide(shape, depth, side = colors.depth.takeIf { enabled })
             .padding(bottom = depth)
-            .graphicsLayer {
-                translationY = sunk * depth.toPx()
-                scaleX = if (enabled && !reduce) 1f - sunk * KEY_COMPRESSION else 1f
-                scaleY = scaleX
-            }
+            .keyTravel(pressed, enabled, depth)
             .firmaFocusRing(shape, Firma.accent, visible = focused)
             .keyFace(shape, Brush.verticalGradient(listOf(top, face)), sheen.takeIf { enabled }),
         contentAlignment = contentAlignment,
         content = content,
     )
+}
+
+@Composable
+private fun Modifier.keyTravel(pressed: Boolean, enabled: Boolean, depth: Dp): Modifier {
+    val haptics = LocalHapticFeedback.current
+    val reduce = LocalReduceMotion.current
+    LaunchedEffect(pressed) {
+        if (pressed && enabled && !reduce) haptics.performHapticFeedback(HapticFeedbackType.VirtualKey)
+    }
+    val sunk by animateFloatAsState(
+        targetValue = if ((!reduce && pressed) || !enabled) 1f else 0f,
+        animationSpec = if (reduce) snap() else spring(KEY_DAMPING, Spring.StiffnessMedium),
+        label = "key-travel",
+    )
+    return graphicsLayer {
+        translationY = sunk * depth.toPx()
+        scaleX = if (enabled && !reduce) 1f - sunk * KEY_COMPRESSION else 1f
+        scaleY = scaleX
+    }
 }
 
 /** The key's own darker side under the face, plus a faint contact shadow on the body. */

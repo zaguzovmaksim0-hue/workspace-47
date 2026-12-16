@@ -71,6 +71,7 @@ internal fun FirmaShell(
     }
     CompositionLocalProvider(
         LocalShellSlots provides slots,
+        LocalHomeNavigate provides onNavigate,
         LocalCountdown provides timer,
         LocalFavorites provides state.favorites,
     ) {

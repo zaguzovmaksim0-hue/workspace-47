@@ -18,6 +18,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.InlineTextContent
+import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -30,12 +32,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
-import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
@@ -44,8 +46,11 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.Placeholder
+import androidx.compose.ui.text.PlaceholderVerticalAlign
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Density
@@ -56,7 +61,9 @@ import dev.junta.firmamobile.R
 import dev.junta.firmamobile.ui.shell.LocalReduceMotion
 import dev.junta.firmamobile.ui.shell.LocalShellSlots
 import dev.junta.firmamobile.ui.theme.Firma
+import dev.junta.firmamobile.ui.theme.JuntaInk
 import dev.junta.firmamobile.ui.theme.JuntaMutedInk
+import dev.junta.firmamobile.ui.theme.JuntaPaper
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.drop
 
@@ -65,7 +72,7 @@ private const val SHINE_MILLIS = 820
 private const val BEAM_WIDTH = 0.32f
 private const val BEAM_SLOPE = 0.4f
 private const val MARK_TEXT_RATIO = 0.58f
-private const val MARK_EDGE_ALPHA = 0.16f
+private const val MARK_GLYPH_SCALE = 2.36f
 private const val MARK_RADIUS = 0.333f
 private val CardShape = RoundedCornerShape(25.dp)
 private const val RIM_LIGHT_ARGB = 0x63FFF5DF
@@ -134,8 +141,9 @@ internal fun FirmaCard(
         modifier.fillMaxWidth().shadow(9.dp, CardShape).clip(CardShape)
             .background(Firma.card).border(1.dp, MetalRim, CardShape),
     ) {
+        val face = if (JuntaPaper.luminance() < JuntaInk.luminance()) nightPlate(finish) else finish
         Image(
-            painterResource(finish), null, Modifier.matchParentSize(),
+            painterResource(face), null, Modifier.matchParentSize(),
             contentScale = ContentScale.FillBounds,
         )
         val minimum = if (shell) maxWidth / CARD_RATIO else 138.dp
@@ -147,6 +155,15 @@ internal fun FirmaCard(
             Column(Modifier.fillMaxWidth().padding(top = if (shell) 22.dp else 10.dp), content = content)
         }
     }
+}
+
+@DrawableRes
+private fun nightPlate(@DrawableRes face: Int): Int = when (face) {
+    R.drawable.cobre_closed -> R.drawable.cobre_night_closed
+    R.drawable.cobre_open -> R.drawable.cobre_night_open
+    R.drawable.cobre_soon -> R.drawable.cobre_night_soon
+    R.drawable.cobre_expired -> R.drawable.cobre_night_expired
+    else -> face
 }
 
 @Composable
@@ -164,26 +181,19 @@ internal fun firmaMarkTextStyle(size: Dp, density: Density): TextStyle {
     )
 }
 
-/** The black F badge printed in the card's corner. */
-@Suppress("FunctionNaming")
+/** Use the launcher glyph as the F in the header, without its adaptive-icon safety margins. */
 @Composable
 internal fun FirmaMark(size: Dp = 26.dp, onTextLayout: (TextLayoutResult) -> Unit = {}) {
-    val face = Firma.slot
     val style = firmaMarkTextStyle(size, LocalDensity.current)
-    Box(
-        modifier = Modifier
-            .size(size)
-            .drawBehind {
-                val corner = CornerRadius(this.size.minDimension * MARK_RADIUS)
-                drawRoundRect(face, cornerRadius = corner)
-                drawRoundRect(
-                    Color.White.copy(alpha = MARK_EDGE_ALPHA), cornerRadius = corner, style = Stroke(1.dp.toPx()),
-                )
-            },
-        contentAlignment = Alignment.Center,
-    ) {
+    val shape = RoundedCornerShape(size * MARK_RADIUS)
+    val glyph = InlineTextContent(Placeholder(style.fontSize, style.fontSize, PlaceholderVerticalAlign.Center)) {
+        Image(painterResource(R.drawable.ic_launcher_foreground), null, Modifier.scale(MARK_GLYPH_SCALE))
+    }
+    Box(Modifier.size(size).shadow(3.dp, shape), contentAlignment = Alignment.Center) {
+        Image(painterResource(R.drawable.ic_launcher_background), null, Modifier.matchParentSize())
         Text(
-            text = "F",
+            text = buildAnnotatedString { appendInlineContent("mark", "F") },
+            inlineContent = mapOf("mark" to glyph),
             style = style,
             maxLines = 1,
             onTextLayout = onTextLayout,

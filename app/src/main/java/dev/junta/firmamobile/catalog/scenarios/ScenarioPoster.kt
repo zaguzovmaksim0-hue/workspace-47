@@ -1,6 +1,5 @@
 package dev.junta.firmamobile.catalog.scenarios
 
-import android.content.res.Configuration
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -25,9 +24,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -36,10 +33,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -110,22 +104,11 @@ internal fun ScenarioPoster(modifier: Modifier, onClick: () -> Unit) {
 /** The app theme can override Android's night mode. Resolve the illustration in the same palette as its ink. */
 @Composable
 private fun VistaImage(dark: Boolean, modifier: Modifier) {
-    val context = LocalContext.current
-    val configuration = LocalConfiguration.current
-    val themed = remember(context, configuration, dark) {
-        val night = if (dark) Configuration.UI_MODE_NIGHT_YES else Configuration.UI_MODE_NIGHT_NO
-        context.createConfigurationContext(Configuration(configuration).apply {
-            uiMode = (uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or night
-        })
-    }
-    key(dark) {
-        CompositionLocalProvider(LocalContext provides themed, LocalResources provides themed.resources) {
-            Image(
-                painterResource(R.drawable.cobre_vista), contentDescription = null, modifier = modifier,
-                contentScale = ContentScale.Crop, alignment = Alignment.CenterStart,
-            )
-        }
-    }
+    Image(
+        painterResource(if (dark) R.drawable.cobre_night_vista else R.drawable.cobre_vista),
+        contentDescription = null, modifier = modifier,
+        contentScale = ContentScale.Crop, alignment = Alignment.CenterStart,
+    )
 }
 
 @Composable

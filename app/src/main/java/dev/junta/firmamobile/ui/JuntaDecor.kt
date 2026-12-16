@@ -28,17 +28,17 @@ private const val GLOW_WIDTH = 0.94f
 private const val GLOW_HEIGHT = 0.36f
 private const val LIGHT_OPACITY = 0.53f
 private const val NIGHT_OPACITY = 0.31f
-private val Indigo = Color(0xFFC8C6FF)
-private val NightIndigo = Color(0xFF6156AA)
-private val NightCopper = Color(0xFFB6552C)
+private const val INDIGO = 0xFFC8C6FF
+private const val NIGHT_INDIGO = 0xFF6156AA
+private const val NIGHT_COPPER = 0xFFB6552C
 
 /** The same light falls across the chrome and the reading surface. */
 @Suppress("FunctionNaming")
 @Composable
 internal fun JuntaBackdrop(modifier: Modifier = Modifier, cool: Boolean = false) {
     val dark = Firma === FirmaDarkColors
-    val copper = if (dark) NightCopper else Firma.highlight
-    val violet = if (dark) NightIndigo else Indigo
+    val copper = if (dark) Color(NIGHT_COPPER) else Firma.highlight
+    val violet = Color(if (dark) NIGHT_INDIGO else INDIGO)
     val quiet = LocalReduceMotion.current
     val glow by animateColorAsState(
         (if (cool) violet else copper).copy(alpha = if (dark) NIGHT_OPACITY else LIGHT_OPACITY),
