@@ -10,7 +10,7 @@
     <string name="v15_shell_dark">Dark theme</string>
     <string name="v15_shell_system">Use phone theme</string>
     <string name="v15_shell_motion">Reduce motion</string>
-    <string name="v15_shell_maintenance">Diagnostics and maintenance</string>
+    <string name="v15_shell_maintenance">Checks and help</string>
     <string name="v15_shell_privacy">Privacy</string>
     <string name="v15_shell_language_blocked">Finish the current task before changing language.</string>
     <string name="v15_shell_system_locale">On this phone, change the language in system settings.</string>
@@ -21,8 +21,8 @@
     <string name="v15_shell_step_unlock">Unlock</string>
     <string name="v15_shell_step_ready">Ready</string>
     <string name="v15_shell_step">Step %1$d: %2$s</string>
-    <string name="v15_shell_next">Choose how long to stay unlocked</string>
-    <string name="v15_shell_back">Edit entered password</string>
+    <string name="v15_shell_next">Choose how long to keep the certificate unlocked</string>
+    <string name="v15_shell_back">Edit the password you entered</string>
     <string name="v15_shell_long_access">Anyone using this phone could use your certificate for 24 hours. Lock it when done.</string>
     <string name="v15_shell_lock">Lock</string>
     <string name="v15_shell_remaining">%1$s left</string>

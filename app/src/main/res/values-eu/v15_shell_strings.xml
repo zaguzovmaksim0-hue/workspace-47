@@ -10,7 +10,7 @@
     <string name="v15_shell_dark">Gai iluna</string>
     <string name="v15_shell_system">Erabili telefonoaren gaia</string>
     <string name="v15_shell_motion">Murriztu mugimendua</string>
-    <string name="v15_shell_maintenance">Diagnostikoa eta mantentzea</string>
+    <string name="v15_shell_maintenance">Egiaztapenak eta laguntza</string>
     <string name="v15_shell_privacy">Pribatutasuna</string>
     <string name="v15_shell_language_blocked">Amaitu eragiketa hizkuntza aldatu aurretik.</string>
     <string name="v15_shell_system_locale">Telefono honetan, aldatu hizkuntza sistemaren ezarpenetan.</string>
@@ -21,8 +21,8 @@
     <string name="v15_shell_step_unlock">Sarbidea</string>
     <string name="v15_shell_step_ready">Prest</string>
     <string name="v15_shell_step">%1$d. urratsa: %2$s</string>
-    <string name="v15_shell_next">Aukeratu sarbidearen iraupena</string>
-    <string name="v15_shell_back">Aldatu sartutako pasahitza</string>
+    <string name="v15_shell_next">Aukeratu zenbat denboraz utzi ziurtagiria desblokeatuta</string>
+    <string name="v15_shell_back">Editatu idatzitako pasahitza</string>
     <string name="v15_shell_long_access">24 orduz, telefono hau erabiltzen duenak zure ziurtagiria erabil lezake. Blokeatu amaitzean.</string>
     <string name="v15_shell_lock">Blokeatu</string>
     <string name="v15_shell_remaining">%1$s geratzen da</string>

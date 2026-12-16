@@ -10,7 +10,7 @@
     <string name="v15_shell_dark">Tema fosc</string>
     <string name="v15_shell_system">Usa el tema del telèfon</string>
     <string name="v15_shell_motion">Redueix el moviment</string>
-    <string name="v15_shell_maintenance">Diagnòstic i manteniment</string>
+    <string name="v15_shell_maintenance">Comprovacions i ajuda</string>
     <string name="v15_shell_privacy">Privacitat</string>
     <string name="v15_shell_language_blocked">Acaba l\'operació abans de canviar d\'idioma.</string>
     <string name="v15_shell_system_locale">En aquest telèfon, canvia l\'idioma als ajustos del sistema.</string>
@@ -21,8 +21,8 @@
     <string name="v15_shell_step_unlock">Accés</string>
     <string name="v15_shell_step_ready">A punt</string>
     <string name="v15_shell_step">Pas %1$d: %2$s</string>
-    <string name="v15_shell_next">Tria la durada de l\'accés</string>
-    <string name="v15_shell_back">Edita la contrasenya introduïda</string>
+    <string name="v15_shell_next">Tria quant de temps vols deixar el certificat desbloquejat</string>
+    <string name="v15_shell_back">Edita la contrasenya que has escrit</string>
     <string name="v15_shell_long_access">Durant 24 hores, qui faci servir aquest telèfon podria usar el teu certificat. Bloqueja\'l quan acabis.</string>
     <string name="v15_shell_lock">Bloqueja</string>
     <string name="v15_shell_remaining">Queda %1$s</string>
