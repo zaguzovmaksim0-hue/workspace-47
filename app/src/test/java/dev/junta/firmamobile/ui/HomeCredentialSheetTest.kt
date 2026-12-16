@@ -90,6 +90,18 @@ class HomeCredentialSheetTest {
     }
 
     @Test
+    fun firstRunShowsIndependentStatusBeforeTheImportInstructionsWithoutScrolling() {
+        rule.setContent { InShell(320, 1f) { AppRoot(CertificateUiState.NoCertificate()) } }
+        val disclosure = rule.onNodeWithText("Aplicación no oficial para uso personal")
+            .assertIsDisplayed().getUnclippedBoundsInRoot()
+        val instruction = rule.onNodeWithText("Selecciona tu archivo .p12 o .pfx.")
+            .assertIsDisplayed().getUnclippedBoundsInRoot()
+        assertTrue(disclosure.top >= bounds("home-scroll").top)
+        assertTrue(disclosure.bottom <= instruction.top)
+        assertTrue(instruction.bottom <= bounds("home-scroll").bottom)
+    }
+
+    @Test
     fun credentialOwnsTheStatusAndPublicNavigationFitsBeforeScrolling() {
         rule.setContent { InShell(412, 1f) { AppRoot(locked, onRestoreSavedUnlock = {}) } }
         rule.onNodeWithTag("home-step-Unlock").assertIsSelected()

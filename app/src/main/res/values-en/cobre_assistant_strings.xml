@@ -2,5 +2,5 @@
     <string name="cobre_task_hint">Pay, benefits, rent…</string>
     <string name="cobre_quick_picks">Quick picks</string>
     <string name="cobre_benefit">Benefit duration</string>
-    <string name="cobre_register">Register address</string>
+    <string name="cobre_register">Town registration</string>
 </resources>

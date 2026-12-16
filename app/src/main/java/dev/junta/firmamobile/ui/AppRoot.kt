@@ -180,6 +180,11 @@ fun AppRoot(
 private fun ShellHomeTools(state: CertificateUiState, onContinue: () -> Unit) {
     SavedCertificateShelf(state, onContinue)
     if (state is CertificateUiState.Unlocked) HomeFavorites()
+    if (state !is CertificateUiState.NoCertificate) ShellDisclosure()
+}
+
+@Composable
+private fun ShellDisclosure() {
     Text(
         stringResource(R.string.unofficial_disclosure),
         modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
@@ -299,6 +304,7 @@ private fun HomeHeader(state: CertificateUiState, snapshot: CertificateClockSnap
     Column(modifier = Modifier.fillMaxWidth()) {
         if (LocalShellSlots.current != null) {
             HomeStepper(state)
+            if (state is CertificateUiState.NoCertificate) ShellDisclosure()
             return@Column
         }
         if (compact) {

@@ -74,17 +74,17 @@ internal fun ExampleTasks(choose: (AssistantTool) -> Unit) {
     }
 }
 
+internal fun shortcutTitle(label: Int) = when (label) {
+    S.va_example_benefit -> S.cobre_benefit
+    S.va_example_register -> S.cobre_register
+    else -> label
+}
+
 @Composable
 private fun Shortcut(label: Int, stacked: Boolean, modifier: Modifier, choose: () -> Unit) {
     val colors = LocalFirmaColors.current
     val art = painterResource(shortcutArt.getValue(label))
-    val text = stringResource(
-        when (label) {
-            S.va_example_benefit -> S.cobre_benefit
-            S.va_example_register -> S.cobre_register
-            else -> label
-        },
-    )
+    val text = stringResource(shortcutTitle(label))
     val style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold)
     val shape = RoundedCornerShape(22.dp)
     val target = modifier.cobrePress().shadow(2.dp, shape).background(colors.surface)

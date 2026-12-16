@@ -1,5 +1,6 @@
 package dev.junta.firmamobile.ui.assistant
 
+import android.content.res.Configuration
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertHeightIsAtLeast
@@ -17,12 +18,14 @@ import androidx.compose.ui.unit.dp
 import dev.junta.firmamobile.R
 import dev.junta.firmamobile.testing.createComposeRule
 import dev.junta.firmamobile.ui.theme.JuntaFirmaTheme
+import java.util.Locale
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.ConscryptMode
 import org.robolectric.annotation.GraphicsMode
@@ -35,6 +38,20 @@ import org.robolectric.annotation.SQLiteMode
 @Config(qualifiers = "es-w320dp-h600dp-port", sdk = [35])
 class AssistantScreenTest {
     @get:Rule val rule = createComposeRule()
+
+    @Test fun localizedQuickPickLabelsFindTheSameTasksAsTheirFullNames() {
+        val app = RuntimeEnvironment.getApplication()
+        for (language in listOf("es", "en", "ca", "eu", "gl")) {
+            val context = app.createConfigurationContext(Configuration(app.resources.configuration).apply {
+                setLocale(Locale.forLanguageTag(language))
+            })
+            val index = AssistantSearchIndex(AssistantToolRegistry.tools) { context.getString(it) }
+            for ((id, label) in assistantShortcuts) {
+                val title = context.getString(shortcutTitle(label))
+                assertEquals("$language: $title", id, index.find(title).first().id)
+            }
+        }
+    }
 
     @Test fun examplesGoToRealTasksWithoutOpeningAPortalAndEveryTopicShowsExamples() {
         rule.setContent { JuntaFirmaTheme { AssistantScreen(onOpenPortal = { error("unexpected portal") }) } }

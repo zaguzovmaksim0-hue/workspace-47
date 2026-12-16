@@ -35,8 +35,7 @@ internal val JuntaLightPalette = JuntaPalette(
 )
 
 // Graphite night variant: separate the body, plate and elevated Material containers.
-// #20231D belongs to bounded v15 cards. Unbounded Material surfaces need a further lift
-// for a >= 1.15:1 ramp between the canvas, surfaces, containers and outlines.
+// Keep at least a 1.15:1 ramp between the canvas, surfaces, raised containers and outlines.
 internal val JuntaDarkPalette = JuntaPalette(
     paper = 0xFF111117,
     paperElevated = 0xFF22222C,
@@ -116,8 +115,8 @@ internal val JuntaDarkExtras = JuntaSchemeExtras(
     surfaceContainerLowest = 0xFF101016,
     surfaceContainerLow = 0xFF1C1C25,
     surfaceContainer = JuntaDarkPalette.paperElevated,
-    surfaceContainerHigh = 0xFF2B2B35,
-    surfaceContainerHighest = 0xFF33333F,
+    surfaceContainerHigh = 0xFF2E2E39,
+    surfaceContainerHighest = 0xFF393946,
 )
 
 internal enum class JuntaThemeVariant(val dynamic: Boolean) {
