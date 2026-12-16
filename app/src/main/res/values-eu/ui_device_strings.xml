@@ -22,7 +22,7 @@
     <string name="home_key_journal">egunkaria</string>
     <string name="home_key_reminders">oharrak</string>
     <plurals name="certificate_validity_days_left">
-        <item quantity="one">Egun %1$d geratzen da</item>
+        <item quantity="one">%1$d egun geratzen da</item>
         <item quantity="other">%1$d egun geratzen dira</item>
     </plurals>
     <plurals name="catalog_services_unit">
@@ -34,6 +34,6 @@
     <string name="certificate_validity_not_yet_valid">Ziurtagiria oraindik ez da baliozkoa</string>
     <string name="certificate_validity_expired">Ziurtagiria iraungita dago</string>
     <string name="certificate_validity_expiring_soon">Ziurtagiria laster iraungiko da</string>
-    <string name="certificate_validity_valid">Ziurtagiria indarrean dago</string>
-    <string name="certificate_validity_starts_at">%1$s unetik aurrera baliozkoa.</string>
+    <string name="certificate_validity_valid">Ziurtagiria balio-epearen barruan dago</string>
+    <string name="certificate_validity_starts_at">Balio-epearen hasiera: %1$s.</string>
 </resources>

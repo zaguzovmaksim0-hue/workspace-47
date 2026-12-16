@@ -4,20 +4,20 @@
     <string name="document_download_server">Servidor: %1$s</string>
     <string name="document_download_inline_source">Generado por la página: %1$s</string>
     <string name="document_download_foreign">El archivo está en un sitio distinto del de la página. No se enviarán las cookies de la página.</string>
-    <string name="document_download_offer">Se volverá a solicitar el archivo al servidor. Se seguirán sus redirecciones HTTPS. Los enlaces de un solo uso pueden no funcionar. Límite: 32 MiB. Después podrás elegir dónde guardarlo.</string>
-    <string name="document_download_offer_form">Este archivo es la respuesta a un formulario. Para obtenerlo se volverá a ENVIAR ese formulario con los mismos datos. Si el formulario presenta una solicitud, un registro o un pago, podría quedar enviado dos veces: en ese caso cancela y descarga el justificante desde la propia sede. Límite: 32 MiB.</string>
-    <string name="document_download_session">Se utilizarán las cookies actuales de este sitio. No se transfiere una contraseña guardada.</string>
-    <string name="document_download_certificate">Se presentará tu certificado solo a este servidor, igual que en la sesión con certificado abierta.</string>
+    <string name="document_download_offer">La aplicación volverá a pedir el archivo al servidor y seguirá las direcciones HTTPS que este indique. Los enlaces de un solo uso pueden no funcionar. Límite: 32 MiB. Después podrás elegir dónde guardarlo.</string>
+    <string name="document_download_offer_form">Para descargar este archivo se volverá a ENVIAR el formulario con los mismos datos. Si es una solicitud, un registro o un pago, podrías hacerlo dos veces. En ese caso, cancela y descarga el justificante desde la propia sede. Límite: 32 MiB.</string>
+    <string name="document_download_session">Se usarán las cookies actuales de este sitio. No se enviará ninguna contraseña guardada.</string>
+    <string name="document_download_certificate">Como en la sesión actual, solo se mostrará tu certificado a este servidor.</string>
     <string name="document_download_fetching">Descargando una copia temporal privada…</string>
     <string name="document_download_ready">Copia preparada. Elige dónde guardar el documento.</string>
-    <string name="document_download_picking">Selecciona una ubicación en el selector de documentos de Android.</string>
+    <string name="document_download_picking">Elige dónde guardar el documento en la pantalla de Android.</string>
     <string name="document_download_copying">Guardando el documento…</string>
-    <string name="document_download_saved">Documento entregado a la ubicación elegida. La copia temporal se ha eliminado.</string>
+    <string name="document_download_saved">Documento guardado donde elegiste. La copia temporal se ha eliminado.</string>
     <string name="document_download_failed">No se pudo completar la operación. No se repetirá automáticamente. El enlace puede haber caducado o la conexión ha fallado. Vuelve a la página y pulsa de nuevo el enlace de descarga.</string>
     <string name="document_download_failed_authentication">El servidor ha rechazado la descarga (401/403). Es posible que la sesión haya caducado o que el servidor pida el certificado: vuelve a entrar y descarga de nuevo.</string>
     <string name="document_download_failed_not_document">El servidor ha devuelto una página web en lugar del documento, normalmente una página de acceso o de error. No se ha guardado.</string>
     <string name="document_download_failed_too_large">El documento supera el límite de 32 MiB.</string>
-    <string name="document_download_failed_redirect">El servidor ha redirigido a una dirección no segura o ha encadenado demasiadas redirecciones.</string>
+    <string name="document_download_failed_redirect">El servidor ha enviado la descarga a una dirección no segura o ha cambiado de dirección demasiadas veces.</string>
     <string name="document_download_expired">La descarga se canceló o ya no está disponible. Vuelve a la página y genera un enlace nuevo.</string>
     <string name="document_download_bytes">Recibidos: %1$d bytes</string>
     <string name="document_download_start">Descargar esta copia</string>
@@ -31,6 +31,6 @@
     <string name="document_download_preparing">Preparando el documento…</string>
     <string name="document_download_blob_unavailable">La página ya no conserva el documento generado. Vuelve a pulsar el botón de descarga de la página.</string>
     <string name="document_download_form_missing">No se pudieron recuperar los datos del formulario que generó el archivo. Vuelve a pulsar el botón de descarga de la página.</string>
-    <string name="document_download_form_files">El formulario que generó este archivo adjunta ficheros; no se puede volver a enviar para descargarlo.</string>
+    <string name="document_download_form_files">El formulario incluye archivos adjuntos. No se puede volver a enviar para descargar el documento.</string>
     <string name="document_download_save_failed">No se pudo guardar en esa ubicación. La copia temporal sigue disponible: puedes elegir otra ubicación sin volver a descargar.</string>
 </resources>

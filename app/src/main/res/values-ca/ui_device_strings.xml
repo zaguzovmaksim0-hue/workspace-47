@@ -33,7 +33,7 @@
     <string name="catalog_legend_unverified">sense verificar</string>
     <string name="certificate_validity_not_yet_valid">Certificat encara no vàlid</string>
     <string name="certificate_validity_expired">Certificat caducat</string>
-    <string name="certificate_validity_expiring_soon">Certificat a punt de caducar</string>
-    <string name="certificate_validity_valid">Certificat vigent</string>
+    <string name="certificate_validity_expiring_soon">El certificat caduca aviat</string>
+    <string name="certificate_validity_valid">Certificat dins del període de validesa</string>
     <string name="certificate_validity_starts_at">Vàlid a partir del %1$s.</string>
 </resources>

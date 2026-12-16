@@ -6,7 +6,7 @@
     </plurals>
     <string name="signing_batch_documents_show">Ver documentos</string>
     <string name="signing_batch_documents_hide">Ocultar documentos</string>
-    <string name="signing_batch_documents_explanation">Identificadores facilitados por el sitio; no son una vista previa del contenido de los documentos.</string>
+    <string name="signing_batch_documents_explanation">Aquí solo ves los identificadores que envía el sitio, no el contenido de los documentos.</string>
     <string name="signing_batch_document_number">Documento %1$d</string>
     <string name="signing_batch_document_identifier">Documento %1$d · ID: %2$s</string>
 </resources>

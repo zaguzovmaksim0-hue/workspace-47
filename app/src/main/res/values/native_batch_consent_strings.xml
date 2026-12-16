@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="native_batch_evidence_notice">El tamaño y la huella se calculan solo sobre el contenido local disponible; no verifican el nombre ni la aceptación del trámite.</string>
-    <string name="native_batch_evidence_unavailable">Tamaño y SHA-256 del documento no disponibles antes de firmar.</string>
-    <string name="native_batch_document_bytes">Datos locales del documento: %1$d bytes</string>
-    <string name="native_batch_document_sha256">SHA-256 calculado localmente: %1$s</string>
-    <string name="native_batch_descriptor_size">Descriptor del lote: %1$d bytes</string>
-    <string name="native_batch_descriptor_digest">SHA-256 del descriptor del lote (no de los documentos): %1$s</string>
+    <string name="native_batch_evidence_notice">Solo se mide el contenido disponible en este dispositivo. El tamaño y la huella digital no confirman el nombre del archivo ni que se haya aceptado el trámite.</string>
+    <string name="native_batch_evidence_unavailable">No se puede mostrar el tamaño ni la huella digital (SHA-256) del documento antes de firmar.</string>
+    <string name="native_batch_document_bytes">Datos del documento en este dispositivo: %1$d bytes</string>
+    <string name="native_batch_document_sha256">Huella digital (SHA-256) calculada en este dispositivo: %1$s</string>
+    <string name="native_batch_descriptor_size">Tamaño de la descripción del lote: %1$d bytes</string>
+    <string name="native_batch_descriptor_digest">Huella digital (SHA-256) de la descripción del lote, no de los documentos: %1$s</string>
 </resources>

@@ -1,17 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="signature_verification_title">Integridad de firmas CMS, PDF y XML</string>
-    <string name="signature_verification_scope">Comprobación criptográfica local de CMS/CAdES, PDF/PAdES y algunos formatos XML/XAdES. Se comprueba la integridad y la correspondencia con el certificado incluido, no la identidad ni la confianza o vigencia del certificado. Revocación no comprobada (sin OCSP/CRL). Las fechas declaradas y los sellos de tiempo no se acreditan. No se comprueba la validez jurídica ni todos los perfiles XAdES o PAdES-LTA.</string>
-    <string name="signature_verification_limits">Solo archivos locales: PDF hasta 10 MiB, CMS hasta 10 MiB, XML hasta 2 MiB, original hasta 8 MiB. Añade el original si la firma lo necesita; elimínalo para PDF. Hasta 8 firmas PDF. Los perfiles no compatibles no se pueden comprobar por completo.</string>
+    <string name="signature_verification_title">Comprobar firmas CMS, PDF y XML</string>
+    <string name="signature_verification_scope">El dispositivo comprueba si la firma coincide con el contenido firmado y el certificado incluido. No verifica quién firmó, si el certificado es de confianza, sigue vigente o se ha revocado (sin OCSP/CRL), ni las fechas, los sellos de tiempo o la validez legal. Admite CMS/CAdES, PDF/PAdES y algunos formatos XML/XAdES, pero no todas las variantes de XAdES o PAdES-LTA.</string>
+    <string name="signature_verification_limits">Solo archivos del dispositivo: PDF hasta 10 MiB, CMS hasta 10 MiB, XML hasta 2 MiB y original hasta 8 MiB. Hasta 8 firmas por PDF. Añade el original solo si se pide, nunca para PDF. Algunas variantes de firma no se pueden comprobar por completo.</string>
     <string name="signature_verification_pick">Seleccionar firma CMS, PDF o XML</string>
     <string name="signature_verification_limit_exceeded">Límite superado: PDF 10 MiB, CMS 10 MiB, XML 2 MiB, original 8 MiB. Integridad no comprobada.</string>
-    <string name="signature_verification_unsupported">Formato o perfil no compatible. Integridad no comprobada.</string>
-    <string name="signature_verification_invalid">Integridad no comprobada: firma inválida, contenido modificado u original incorrecto. Para PDF o CMS con contenido incluido, elimina el original opcional.</string>
+    <string name="signature_verification_unsupported">La aplicación no puede comprobar este tipo de firma.</string>
+    <string name="signature_verification_invalid">No se pudo comprobar la firma. Puede que no sea válida, que el contenido haya cambiado o que hayas elegido otro original. Si es un PDF o un CMS que ya incluye el contenido, quita el original de la selección.</string>
     <string name="signature_verification_no_signatures">No se encontraron firmas en este PDF.</string>
     <string name="signature_verification_signer">Firma %1$d · Certificado: %2$s</string>
-    <string name="signature_verification_date">Fecha declarada (no acreditada): %1$s</string>
-    <string name="signature_verification_valid">Integridad de la revisión firmada comprobada; confianza y revocación no comprobadas.</string>
-    <string name="signature_verification_unsigned_changes">Hay cambios o bytes sin firmar después de la última firma. La integridad del PDF actual no está comprobada.</string>
-    <string name="signature_verification_later_changes">Hay revisiones o bytes posteriores a esta firma; la firma solo cubre su revisión.</string>
+    <string name="signature_verification_date">Fecha indicada en la firma (sin verificar): %1$s</string>
+    <string name="signature_verification_valid">La firma coincide con esta versión. No se ha comprobado si el certificado es de confianza o se ha revocado.</string>
+    <string name="signature_verification_unsigned_changes">Hay cambios o datos sin firmar tras la última firma. No se ha podido comprobar el PDF actual en su totalidad.</string>
+    <string name="signature_verification_later_changes">Esta firma solo cubre la versión que se firmó. Después se añadieron datos o se hicieron cambios.</string>
     <string name="signature_verification_unknown_time">No disponible</string>
 </resources>

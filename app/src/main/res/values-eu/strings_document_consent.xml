@@ -2,6 +2,6 @@
 <resources>
     <string name="signing_document_name_unavailable">Dokumentuaren izena: ez dago erabilgarri</string>
     <string name="signing_document_bytes">Jasotako dokumentuaren tamaina: %1$d byte</string>
-    <string name="signing_document_sha256">Jasotako dokumentuaren SHA-256: %1$s</string>
-    <string name="signing_document_metadata_unavailable">Dokumentuaren izena, tamaina eta SHA-256 ez daude erabilgarri. Sarrera erronka bat, aztarna bat edo protokoloaren bilgarri bat izan daiteke; haren aztarnak ez du dokumentua identifikatzen.</string>
+    <string name="signing_document_sha256">Jasotako dokumentuaren aztarna digitala (SHA-256): %1$s</string>
+    <string name="signing_document_metadata_unavailable">Ez dakigu zein diren dokumentuaren izena, tamaina eta aztarna digitala (SHA-256). Baliteke egiaztapen-kode bat, aztarna bat edo eskaeraren datuak bakarrik jaso izana. Datu horien aztarnak ez du dokumentua identifikatzen.</string>
 </resources>

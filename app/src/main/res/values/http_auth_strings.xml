@@ -1,13 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="http_auth_title">Identificación del servidor</string>
+    <string name="http_auth_title">Iniciar sesión con usuario y contraseña</string>
     <string name="http_auth_server">Servidor: %1$s</string>
     <string name="http_auth_page">Página abierta: %1$s</string>
     <string name="http_auth_realm">Área indicada por el servidor: %1$s</string>
-    <string name="http_auth_explanation">El servidor solicita usuario y contraseña; puede ser un recurso de la página. No se usa el certificado ni se firma ningún documento. La aplicación no guarda estos datos, aunque el navegador puede mantener la sesión activa.</string>
+    <string name="http_auth_explanation">El servidor pide tus datos de acceso, quizá solo para mostrar una parte de la página. No se usa tu certificado ni se firma nada. La aplicación no guarda el usuario ni la contraseña, pero el navegador puede mantener la sesión abierta.</string>
     <string name="http_auth_username">Usuario</string>
     <string name="http_auth_password">Contraseña</string>
     <string name="http_auth_confirm">Continuar</string>
     <string name="http_auth_cancel">Cancelar</string>
-    <string name="http_auth_invalid_input">Revisa el usuario y la contraseña: el usuario no puede estar vacío ni superar 1024 caracteres; la contraseña admite hasta 4096.</string>
+    <string name="http_auth_invalid_input">Introduce un nombre de usuario de hasta 1024 caracteres. La contraseña admite hasta 4096 caracteres.</string>
 </resources>

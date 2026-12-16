@@ -1,13 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="http_auth_title">Server authentication</string>
+    <string name="http_auth_title">Sign in with a username and password</string>
     <string name="http_auth_server">Server: %1$s</string>
     <string name="http_auth_page">Open page: %1$s</string>
-    <string name="http_auth_realm">Realm specified by the server: %1$s</string>
-    <string name="http_auth_explanation">The server is requesting a username and password; it may be for a resource on the page. The certificate is not used and no document is signed. The app does not save these details, although the browser may keep the session active.</string>
+    <string name="http_auth_realm">Area named by the server: %1$s</string>
+    <string name="http_auth_explanation">The server is asking you to sign in, possibly just to show part of the page. Your certificate is not used and nothing is signed. The app does not save your username or password, but the browser may keep you signed in.</string>
     <string name="http_auth_username">Username</string>
     <string name="http_auth_password">Password</string>
     <string name="http_auth_confirm">Continue</string>
     <string name="http_auth_cancel">Cancel</string>
-    <string name="http_auth_invalid_input">Check the username and password: the username cannot be empty or exceed 1024 characters; the password allows up to 4096.</string>
+    <string name="http_auth_invalid_input">Enter a username of up to 1024 characters. The password can have up to 4096 characters.</string>
 </resources>

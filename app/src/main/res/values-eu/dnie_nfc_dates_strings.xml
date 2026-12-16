@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="dnie_nfc_title">NANe-aren datak</string>
-    <string name="dnie_nfc_purpose">Begiratu NFC bidez noiz iraungiko diren bi ziurtagiriak. Ez da ezer gordeko. Ez duzu sinatuko edo saioa hasiko.</string>
-    <string name="dnie_nfc_can_help">Sartu NANe-an inprimatutako CAN kodearen 6 digituak. Ez erabili PINa.</string>
+    <string name="dnie_nfc_purpose">Telefonoak NANe-a NFC bidez irakurriko du eta bi ziurtagiriak noiz iraungiko diren erakutsiko dizu. Ez da ezer gordeko. Ez duzu sinatuko edo saioa hasiko.</string>
+    <string name="dnie_nfc_can_help">Sartu NANe-an inprimatutako 6 digituko kodea (CAN). Ez erabili PINa.</string>
     <string name="dnie_nfc_count">6 digitutik %1$d</string>
     <string name="dnie_nfc_erase">Ezabatu digitua</string>
     <string name="dnie_nfc_read">Irakurri datak</string>
@@ -10,8 +10,8 @@
     <string name="dnie_nfc_close">Itxi</string>
     <string name="dnie_nfc_waiting">Hurbildu NANe-a telefonoaren atzealdera eta eutsi geldirik.</string>
     <string name="dnie_nfc_reading">Ziurtagiriak irakurtzen. Ez mugitu NANe-a.</string>
-    <string name="dnie_nfc_auth">Autentifikazioa</string>
-    <string name="dnie_nfc_sign">Sinadura</string>
+    <string name="dnie_nfc_auth">Zure burua identifikatzeko ziurtagiria</string>
+    <string name="dnie_nfc_sign">Sinatzeko ziurtagiria</string>
     <string name="dnie_nfc_expires">Iraungitze-data: %1$s</string>
     <string name="dnie_nfc_expired">Iraungita: %1$s</string>
     <string name="dnie_nfc_future">Hasiera-data: %1$s</string>

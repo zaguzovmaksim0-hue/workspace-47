@@ -5,14 +5,14 @@
     <string name="invoice_review_series">Serie: %1$s</string>
     <string name="invoice_review_seller">Emisor: %1$s\nNIF: %2$s</string>
     <string name="invoice_review_buyer">Destinatario: %1$s\nNIF: %2$s</string>
-    <string name="invoice_review_centre">%1$s · Centro (DIR3 se procede) · Rol %2$s: %3$s</string>
+    <string name="invoice_review_centre">NIF: %1$s · Función do centro: %2$s · Código (DIR3 se procede): %3$s</string>
     <string name="invoice_review_no_centre">A factura non indica centros administrativos do destinatario.</string>
-    <string name="invoice_review_base">Base: %1$s %2$s</string>
+    <string name="invoice_review_base">Importe antes de impostos: %1$s %2$s</string>
     <string name="invoice_review_vat">IVE (IVA): %1$s %2$s</string>
     <string name="invoice_review_retained">IRPF retido: %1$s %2$s</string>
     <string name="invoice_review_total">Total: %1$s %2$s</string>
-    <string name="invoice_review_role">Papel declarado na sinatura: %1$s</string>
-    <string name="invoice_review_authority">Comproba a quen representa o certificado. Se asinas en nome do emisor, o teu NIF pode ser distinto. A aplicación non verifica a túa autorización.</string>
+    <string name="invoice_review_role">Na sinatura figurarás como: %1$s</string>
+    <string name="invoice_review_authority">Comproba a quen representa o certificado. Se asinas en nome do emisor, o teu NIF pode ser distinto do seu. A aplicación non comproba se tes permiso para asinar no seu nome.</string>
     <string name="invoice_review_return">Ao confirmar, autorizas o envío da factura completa e do teu certificado ao destino indicado.</string>
     <string name="document_stage_open">Escoller documento</string>
     <string name="document_stage_open_body">Escolle un ficheiro deste dispositivo. Pedirémosche permiso antes de lelo. Escollelo non autoriza a sinatura nin o envío.</string>
@@ -38,7 +38,7 @@
     <string name="document_stage_not_sent">Non se enviou ningunha resposta ao servizo.</string>
     <string name="document_stage_open_cancelled">Cancelaches a selección do documento.</string>
     <string name="document_stage_open_failed">Non se puido ler o ficheiro completo. Non se asinou.</string>
-    <string name="document_stage_save_cancelled">Cancelaches a gravación da copia.</string>
+    <string name="document_stage_save_cancelled">Cancelaches o gardado da copia.</string>
     <string name="document_stage_save_failed">Non se puido comprobar a copia. Pode quedar un ficheiro incompleto.</string>
     <string name="document_stage_saved">Copia gardada e comprobada no destino escollido.</string>
     <string name="document_stage_external">Solicitude externa de orixe sen verificar. Continúa só se agardabas esta operación e recoñeces o destino.</string>

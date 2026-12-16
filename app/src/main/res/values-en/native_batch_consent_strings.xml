@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="native_batch_evidence_notice">Size and fingerprint are computed only from available local content; they do not verify a filename or acceptance of the procedure.</string>
-    <string name="native_batch_evidence_unavailable">Document size and SHA-256 unavailable before signing.</string>
-    <string name="native_batch_document_bytes">Local document data: %1$d bytes</string>
-    <string name="native_batch_document_sha256">Locally computed SHA-256: %1$s</string>
-    <string name="native_batch_descriptor_size">Batch descriptor: %1$d bytes</string>
-    <string name="native_batch_descriptor_digest">Batch descriptor SHA-256 (not the documents): %1$s</string>
+    <string name="native_batch_evidence_notice">The size and digital fingerprint cover only the content available on this device. They do not confirm the file name or whether your submission was accepted.</string>
+    <string name="native_batch_evidence_unavailable">The document size and digital fingerprint (SHA-256) are not available before signing.</string>
+    <string name="native_batch_document_bytes">Document data on this device: %1$d bytes</string>
+    <string name="native_batch_document_sha256">Digital fingerprint (SHA-256) calculated on this device: %1$s</string>
+    <string name="native_batch_descriptor_size">Size of the batch description: %1$d bytes</string>
+    <string name="native_batch_descriptor_digest">Digital fingerprint (SHA-256) of the batch description, not the documents: %1$s</string>
 </resources>

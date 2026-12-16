@@ -2,7 +2,7 @@
 <resources>
     <string name="docintel_entry">Entendre aquest PDF</string>
     <string name="docintel_title">Què diu el document</string>
-    <string name="docintel_privacy">El fitxer pot haver canviat. Aquesta lectura local no verifica la signatura ni acredita la notificació.</string>
+    <string name="docintel_privacy">El fitxer pot haver canviat. Llegir-lo en aquest dispositiu no comprova la signatura ni demostra que hagis rebut la notificació.</string>
     <string name="docintel_reading">S’està llegint el PDF…</string>
     <string name="docintel_no_text">No trobo text que pugui llegir. Pot ser un escaneig.</string>
     <string name="docintel_encrypted">El PDF està protegit. No hi introdueixis la contrasenya.</string>
@@ -13,7 +13,7 @@
     <string name="docintel_no_fields">No he identificat referències ni terminis clars. Revisa l’original.</string>
     <string name="docintel_page">Pàgina %1$d</string>
     <string name="docintel_copy_csv">Copia el CSV</string>
-    <string name="docintel_csv_note">El CSV pot donar accés al document. Copia’l només si et cal.</string>
+    <string name="docintel_csv_note">El codi CSV pot donar accés al document. Copia’l només si et cal.</string>
     <string name="docintel_copied">CSV copiat</string>
     <string name="docintel_terms">Termini que consta al PDF</string>
     <string name="docintel_business">Dies hàbils: no compten els dissabtes, els diumenges ni els festius aplicables.</string>
@@ -32,7 +32,7 @@
     <string name="docintel_authority">Municipi de l’òrgan responsable</string>
     <string name="docintel_registry_basis">S’aplica el calendari d’Andalusia, sense festius locals.</string>
     <string name="docintel_counter_basis">S’hi inclouen els festius locals dels dos municipis.</string>
-    <string name="docintel_estimate_blocked">No puc confirmar quines regles o dates s’apliquen. Revisa la notificació.</string>
+    <string name="docintel_estimate_blocked">No s’ha pogut confirmar quines regles o dates s’apliquen. Revisa la notificació.</string>
     <string name="docintel_save_ics">Desa un recordatori (.ics)</string>
     <string name="docintel_ics_note">Només es desa la data estimada amb un títol genèric. El fitxer no s’afegeix al calendari.</string>
     <string name="docintel_saved">Recordatori desat</string>

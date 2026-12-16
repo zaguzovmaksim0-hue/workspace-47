@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="offline_verification_entry">Comprovar la integritat de la signatura</string>
-    <string name="offline_verification_title">Integritat de signatures CMS, PDF i XML</string>
-    <string name="offline_verification_scope">Comprovació criptogràfica local de CMS/CAdES, PDF/PAdES i alguns formats XML/XAdES. Es comproven la integritat i la correspondència amb el certificat inclòs, no la identitat ni la confiança o vigència del certificat. Revocació no comprovada (sense OCSP/CRL). No s’acrediten les dates declarades ni els segells de temps. No es comprova la validesa jurídica ni tots els perfils XAdES o PAdES-LTA.</string>
-    <string name="offline_verification_limits">Només fitxers locals: PDF fins a 10 MiB, CMS fins a 10 MiB, XML fins a 2 MiB, original fins a 8 MiB. Afegeix l’original si la signatura el necessita; elimina’l per a PDF. Fins a 8 signatures PDF. Els perfils no compatibles no es poden comprovar completament.</string>
-    <string name="offline_verification_original_hint">Algunes signatures necessiten el fitxer original corresponent. Selecciona’l si es demana; elimina’l per a PDF. Un fitxer buit seleccionat compta com a contingut. Si el CMS inclou el contingut, no afegeixis un original.</string>
+    <string name="offline_verification_entry">Comprovar una signatura</string>
+    <string name="offline_verification_title">Comprovar signatures CMS, PDF i XML</string>
+    <string name="offline_verification_scope">El dispositiu comprova si la signatura coincideix amb el contingut signat i el certificat inclòs. No verifica qui ha signat, si el certificat és de confiança, continua vigent o s’ha revocat (sense OCSP/CRL), ni les dates, els segells de temps o la validesa legal. Admet CMS/CAdES, PDF/PAdES i alguns formats XML/XAdES, però no totes les variants de XAdES o PAdES-LTA.</string>
+    <string name="offline_verification_limits">Només fitxers locals: PDF fins a 10 MiB, CMS fins a 10 MiB, XML fins a 2 MiB, original fins a 8 MiB. Fins a 8 signatures per PDF. Afegeix l’original només si se’t demana, mai per a un PDF. Algunes variants de signatura no es poden comprovar del tot.</string>
+    <string name="offline_verification_original_hint">Selecciona l’original només si se’t demana. No l’afegeixis si és un PDF o un CMS que ja inclou el document. Fins i tot un fitxer buit compta com a original.</string>
     <string name="offline_verification_pick_cms">Seleccionar signatura CMS, PDF o XML</string>
     <string name="offline_verification_cms_selected">Signatura seleccionada</string>
     <string name="offline_verification_cms_missing">Cap signatura seleccionada</string>
@@ -15,17 +15,17 @@
     <string name="offline_verification_verify">Verificar</string>
     <string name="offline_verification_close">Tancar</string>
     <string name="offline_verification_cancel">Cancel·lar i esborrar la selecció</string>
-    <string name="offline_verification_progress">Comprovant la integritat…</string>
-    <string name="offline_verification_cancellation_note">En cancel·lar es descarta el resultat i s’eliminen les dades temporals d’aquesta comprovació quan acabi. Algunes lectures de fitxers o càlculs poden trigar a aturar-se i retardar la comprovació següent.</string>
-    <string name="offline_verification_verified">Integritat de signatura comprovada. No implica confiança ni validesa del certificat.</string>
-    <string name="offline_verification_signer_count">Signatures amb integritat comprovada: %1$d</string>
-    <string name="offline_verification_invalid">Integritat no comprovada: signatura invàlida, contingut modificat o original incorrecte. Per a PDF o CMS amb contingut inclòs, elimina l’original opcional.</string>
-    <string name="offline_verification_unsupported">Format o perfil no compatible. Integritat no comprovada.</string>
+    <string name="offline_verification_progress">S’està comprovant la signatura…</string>
+    <string name="offline_verification_cancellation_note">Si cancel·les, es descarta el resultat. La comprovació pot trigar a aturar-se. Quan acabi, s’esborraran les dades temporals i podràs començar-ne una altra.</string>
+    <string name="offline_verification_verified">La signatura coincideix amb el contingut signat. Això no garanteix que el certificat sigui vàlid ni de confiança.</string>
+    <string name="offline_verification_signer_count">Signatures que coincideixen amb el contingut signat: %1$d</string>
+    <string name="offline_verification_invalid">No s’ha pogut comprovar la signatura. Pot ser que no sigui vàlida, que el contingut hagi canviat o que hagis triat un altre original. Si és un PDF o un CMS que ja inclou el contingut, treu l’original de la selecció.</string>
+    <string name="offline_verification_unsupported">L’aplicació no pot comprovar aquest tipus de signatura.</string>
     <string name="offline_verification_limit_exceeded">Límit superat: PDF 10 MiB, CMS 10 MiB, XML 2 MiB, original 8 MiB. Integritat no comprovada.</string>
-    <string name="offline_verification_detached_required">Aquesta signatura separada necessita el contingut original. Selecciona’l i prem Verificar.</string>
+    <string name="offline_verification_detached_required">La signatura no inclou el document. Necessites el fitxer original.</string>
     <string name="offline_verification_read_failed">No s’han pogut llegir o comprovar els fitxers. Torna a seleccionar fitxers locals.</string>
-    <string name="offline_verification_pdf_signer_count">Signatures compatibles amb integritat de la revisió comprovada: %1$d de %2$d</string>
-    <string name="offline_verification_pdf_count_unavailable">No es disposa d’un recompte fiable de signatures.</string>
+    <string name="offline_verification_pdf_signer_count">Signatures que coincideixen amb la seva versió del document: %1$d de %2$d</string>
+    <string name="offline_verification_pdf_count_unavailable">No s’ha pogut determinar quantes signatures hi ha.</string>
     <string name="offline_verification_next_detached">
         Selecciona el fitxer original corresponent i prem Verificar.
     </string>
@@ -36,7 +36,7 @@
         Selecciona un fitxer dins dels límits indicats; no modifiquis el document signat.
     </string>
     <string name="offline_verification_next_unsupported">
-        Fes servir un verificador compatible amb el format i el perfil de signatura.
+        Fes servir una eina que admeti aquest tipus de signatura.
     </string>
     <string name="offline_verification_next_invalid">
         Comprova que has triat el fitxer correcte. Si cal, demana una nova còpia signada.
@@ -44,7 +44,7 @@
     <string name="offline_verification_next_verified">
         Per acreditar la validesa jurídica, fes servir un servei de validació que també comprovi el certificat.
     </string>
-    <string name="offline_verification_revision_invalid">Integritat d’aquesta revisió no comprovada.</string>
+    <string name="offline_verification_revision_invalid">No s’ha pogut comprovar la signatura d’aquesta versió.</string>
     <string name="offline_verification_pdf_only">Per comprovar un PDF, selecciona només el PDF signat.</string>
     <string name="offline_verification_pdf_remove">Treu l’original i prem Verificar. No s’esborrarà cap fitxer.</string>
 </resources>

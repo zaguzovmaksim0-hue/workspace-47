@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="offline_verification_entry">Comprobar integridad de firma</string>
-    <string name="offline_verification_title">Integridad de firmas CMS, PDF y XML</string>
-    <string name="offline_verification_scope">Comprobación criptográfica local de CMS/CAdES, PDF/PAdES y algunos formatos XML/XAdES. Se comprueba la integridad y la correspondencia con el certificado incluido, no la identidad ni la confianza o vigencia del certificado. Revocación no comprobada (sin OCSP/CRL). Las fechas declaradas y los sellos de tiempo no se acreditan. No se comprueba la validez jurídica ni todos los perfiles XAdES o PAdES-LTA.</string>
-    <string name="offline_verification_limits">Solo archivos locales: PDF hasta 10 MiB, CMS hasta 10 MiB, XML hasta 2 MiB, original hasta 8 MiB. Añade el original si la firma lo necesita; elimínalo para PDF. Hasta 8 firmas PDF. Los perfiles no compatibles no se pueden comprobar por completo.</string>
-    <string name="offline_verification_original_hint">Algunas firmas necesitan el archivo original correspondiente. Selecciónalo si se solicita; para PDF, quítalo. Un archivo vacío seleccionado cuenta como contenido. Si el CMS incluye el contenido, no añadas un original.</string>
+    <string name="offline_verification_entry">Comprobar una firma</string>
+    <string name="offline_verification_title">Comprobar firmas CMS, PDF y XML</string>
+    <string name="offline_verification_scope">El dispositivo comprueba si la firma coincide con el contenido firmado y el certificado incluido. No verifica quién firmó, si el certificado es de confianza, sigue vigente o se ha revocado (sin OCSP/CRL), ni las fechas, los sellos de tiempo o la validez legal. Admite CMS/CAdES, PDF/PAdES y algunos formatos XML/XAdES, pero no todas las variantes de XAdES o PAdES-LTA.</string>
+    <string name="offline_verification_limits">Solo archivos del dispositivo: PDF hasta 10 MiB, CMS hasta 10 MiB, XML hasta 2 MiB y original hasta 8 MiB. Hasta 8 firmas por PDF. Añade el original solo si se pide, nunca para PDF. Algunas variantes de firma no se pueden comprobar por completo.</string>
+    <string name="offline_verification_original_hint">Selecciona el original solo si se pide. No lo añadas si es un PDF o un CMS que ya incluye el documento. Incluso un archivo vacío cuenta como original.</string>
     <string name="offline_verification_pick_cms">Seleccionar firma CMS, PDF o XML</string>
     <string name="offline_verification_cms_selected">Firma seleccionada</string>
     <string name="offline_verification_cms_missing">Ninguna firma seleccionada</string>
@@ -15,17 +15,17 @@
     <string name="offline_verification_verify">Verificar</string>
     <string name="offline_verification_close">Cerrar</string>
     <string name="offline_verification_cancel">Cancelar y borrar selección</string>
-    <string name="offline_verification_progress">Comprobando integridad…</string>
-    <string name="offline_verification_cancellation_note">Al cancelar se descarta el resultado y se eliminan los datos temporales de esta comprobación cuando termine. Algunas lecturas de archivos o cálculos pueden tardar en detenerse y retrasar la siguiente comprobación.</string>
-    <string name="offline_verification_verified">Integridad de firma comprobada. No implica confianza ni validez del certificado.</string>
-    <string name="offline_verification_signer_count">Firmas con integridad comprobada: %1$d</string>
-    <string name="offline_verification_invalid">Integridad no comprobada: firma inválida, contenido modificado u original incorrecto. Para PDF o CMS con contenido incluido, elimina el original opcional.</string>
-    <string name="offline_verification_unsupported">Formato o perfil no compatible. Integridad no comprobada.</string>
+    <string name="offline_verification_progress">Comprobando la firma…</string>
+    <string name="offline_verification_cancellation_note">Si cancelas, se descarta el resultado. La comprobación puede tardar en detenerse. Cuando termine, se borrarán los datos temporales y podrás empezar otra.</string>
+    <string name="offline_verification_verified">La firma coincide con el contenido firmado. Esto no garantiza que el certificado sea válido ni de confianza.</string>
+    <string name="offline_verification_signer_count">Firmas que coinciden con el contenido firmado: %1$d</string>
+    <string name="offline_verification_invalid">No se pudo comprobar la firma. Puede que no sea válida, que el contenido haya cambiado o que hayas elegido otro original. Si es un PDF o un CMS que ya incluye el contenido, quita el original de la selección.</string>
+    <string name="offline_verification_unsupported">La aplicación no puede comprobar este tipo de firma.</string>
     <string name="offline_verification_limit_exceeded">Límite superado: PDF 10 MiB, CMS 10 MiB, XML 2 MiB, original 8 MiB. Integridad no comprobada.</string>
-    <string name="offline_verification_detached_required">Esta firma separada necesita el contenido original. Selecciónalo y pulsa Verificar.</string>
+    <string name="offline_verification_detached_required">La firma no incluye el documento. Necesitas el archivo original.</string>
     <string name="offline_verification_read_failed">No se han podido leer o comprobar los archivos. Vuelve a seleccionar archivos locales.</string>
-    <string name="offline_verification_pdf_signer_count">Firmas compatibles con integridad de la revisión comprobada: %1$d de %2$d</string>
-    <string name="offline_verification_pdf_count_unavailable">No se dispone de un recuento fiable de firmas.</string>
+    <string name="offline_verification_pdf_signer_count">Firmas que coinciden con su versión del documento: %1$d de %2$d</string>
+    <string name="offline_verification_pdf_count_unavailable">No se ha podido determinar cuántas firmas hay.</string>
     <string name="offline_verification_next_detached">
         Selecciona el archivo original correspondiente y pulsa Verificar.
     </string>
@@ -36,7 +36,7 @@
         Selecciona un archivo dentro de los límites indicados; no modifiques el documento firmado.
     </string>
     <string name="offline_verification_next_unsupported">
-        Usa un verificador compatible con el formato y perfil de firma.
+        Usa una herramienta que admita este tipo de firma.
     </string>
     <string name="offline_verification_next_invalid">
         Comprueba que has elegido el archivo correcto. Si procede, pide una nueva copia firmada.
@@ -44,7 +44,7 @@
     <string name="offline_verification_next_verified">
         Para acreditar la validez jurídica, utiliza un servicio de validación que compruebe también el certificado.
     </string>
-    <string name="offline_verification_revision_invalid">Integridad de esta revisión no comprobada.</string>
+    <string name="offline_verification_revision_invalid">No se pudo comprobar la firma de esta versión.</string>
     <string name="offline_verification_pdf_only">Para comprobar un PDF, selecciona solo el PDF firmado.</string>
     <string name="offline_verification_pdf_remove">Quita el original y pulsa Verificar. No se borrará ningún archivo.</string>
 </resources>
