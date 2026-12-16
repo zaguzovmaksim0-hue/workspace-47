@@ -2,7 +2,7 @@
 <resources>
     <string name="native_multiphase_service">Signing service: %1$s</string>
     <string name="native_multiphase_count">Documents in the batch: %1$d</string>
-    <string name="native_multiphase_delegated">When you confirm, you send your public certificate and the data or references to the service shown. The service prepares the data you will sign with your key. If your phone cannot interpret those data, it cannot check that it matches the document you see. Continue only if you trust the service. Only part of a batch may be signed, or the service may save it before replying.</string>
+    <string name="native_multiphase_delegated">When you confirm, you send your public certificate and the data or references to the service shown. The service prepares the data you will sign with your key. If your phone cannot read the data, it cannot check whether they match the document you see. Continue only if you trust the service. Only part of a batch may be signed, or the service may save it before replying.</string>
     <string name="native_multiphase_cosign">Add a signature to the document</string>
     <string name="native_multiphase_countersign">Add my signature to confirm previous signatures through the service</string>
     <string name="native_multiphase_batch">Batch signing</string>

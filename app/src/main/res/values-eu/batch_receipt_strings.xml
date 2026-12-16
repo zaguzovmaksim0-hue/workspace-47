@@ -7,7 +7,7 @@
     <string name="native_batch_id">%1$d. Dokumentua: %2$s</string>
     <string name="native_batch_status">Emaitzaren kodea: %1$s</string>
     <string name="native_batch_description">Jasotako deskribapena: %1$s</string>
-    <string name="native_batch_status_done">Jasotako emaitzaren arabera, sinadura osatu eta gorde da.</string>
+    <string name="native_batch_status_done">Sinadura osatu da. Telefonoaren emaitzak ez du baieztatzen egoitzak sinadura gorde duenik.</string>
     <string name="native_batch_status_pending_save">Sinadura sortu da; ez da gorde denik baieztatu.</string>
     <string name="native_batch_status_save_skipped">Sinadura sortu da; gordetzeko urratsa saltatu da.</string>
     <string name="native_batch_status_save_failed">Errorea emaitza gordetzean.</string>

@@ -1,6 +1,6 @@
 # Instalación y primeros pasos
 
-Firma Mobile funciona en **Android 8.0 o posterior**. Es compatible con AutoFirma, pero es una aplicación independiente y no oficial. No pertenece a ninguna administración pública.
+Firma Mobile funciona en **Android 8.0 o posterior**. Es compatible con AutoFirma, pero es una aplicación independiente y no oficial. No pertenece a ninguna administración pública. Está en pruebas.
 
 ## Instalar la aplicación
 
@@ -18,7 +18,7 @@ En **Inicio**, elige tu archivo `.p12` o `.pfx`, escribe su contraseña y elige 
 - **Para hacer un trámite**, abre **Portales**, busca el servicio y comprueba la dirección de la sede. Puedes elegir tu región sin dar permiso de ubicación. Confirma solo las solicitudes que esperabas.
 - **Para firmar un PDF**, abre **Documentos** y pulsa **Firmar PDF**. Revisa el documento, confirma y guarda la copia firmada. No se envía a ninguna sede por el hecho de firmarla.
 
-Si una página quiere abrir otra ventana sin que lo hayas pedido, puedes cancelarlo. Abrirla no da permiso para usar tu certificado. Comprueba el destino antes de autorizar el acceso o la firma.
+Si una página intenta abrir otra ventana sin que lo hayas pedido, puedes cancelarlo. La petición caduca a los 15 segundos y se cancela si cambias de página o sales de la aplicación. La nueva ventana no recibe los permisos de la anterior. Abrirla no autoriza el uso de tu certificado.
 
 Si presentas una solicitud, **guarda el justificante que te dé la sede**. Si la conexión se corta, comprueba si la solicitud figura como presentada antes de volver a enviarla.
 
@@ -39,6 +39,9 @@ Si necesitas cambiar a una versión con otra firma, confirma primero el origen d
 <details>
 <summary>Comprobación técnica del archivo</summary>
 
-Para comprobar la firma y la suma de verificación antes de instalar, consulta la [guía de verificación del APK diario](daily-apk-signing.md#verifying-an-apk) y la [clave de distribución](release-signing.md). Comprueba que coincidan tanto la firma como la suma. Si no coinciden, no instales el archivo. Las versiones de prueba no sirven para actualizar el APK diario.
+- **Versión pública 0.2.12**: compara la suma SHA-256 del APK y la huella del certificado de firma con los campos `apk_sha256` y `signer_sha256` de [VERIFICATION.json](https://github.com/zaguzovmaksim0-hue/workspace-47/releases/tag/v0.2.12). La huella corresponde a la [clave de publicación](release-signing.md#legacy-release-key).
+- **APK diario**: sigue la [guía de verificación del APK diario](daily-apk-signing.md#verifying-an-apk). Usa otra clave y no sirve para actualizar la versión pública 0.2.12.
+
+Si la firma o la suma no coinciden con las de tu versión, no instales el archivo.
 
 </details>

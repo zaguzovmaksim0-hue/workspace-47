@@ -294,8 +294,8 @@
     <string name="legal_about">Información de la versión</string>
     <string name="legal_back">Volver</string>
     <string name="legal_load_error">No se pudo abrir el documento en este dispositivo. Consulta la documentación en la página oficial del proyecto.</string>
-    <string name="compatibility_unverified_operation">Antes de repetir el trámite, comprueba el resultado y busca el justificante en la sede.</string>
-    <string name="compatibility_operation_notice">Cada trámite tiene sus requisitos. Comprueba siempre el resultado en la sede.</string>
+    <string name="compatibility_unverified_operation">Puede que el trámite no se complete. Antes de repetirlo, consulta su estado y busca el justificante en la sede.</string>
+    <string name="compatibility_operation_notice">No todos los trámites se pueden completar desde el móvil. Comprueba siempre el resultado en la sede.</string>
     <string name="certificate_retention_label">Plazo de desbloqueo: %1$s</string>
     <string name="certificate_retention_fifteen_minutes">15 minutos</string>
     <string name="certificate_retention_one_hour">1 hora</string>

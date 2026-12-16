@@ -6,7 +6,7 @@ Firma Mobile is an Android app compatible with AutoFirma. Use your digital certi
 
 Services include the Spanish tax agency (AEAT), Social Security, the Junta de Andalucía, the Comunidad de Madrid, the Xunta de Galicia and other public authorities.
 
-**Independent, unofficial project.** Firma Mobile is not affiliated with any public authority and is not the official AutoFirma app.
+**Independent, unofficial project.** Firma Mobile is not affiliated with any public authority and is not the official AutoFirma app. It’s still in testing, and not every service works on a phone.
 
 [Installation and first steps (Spanish)](docs/instalacion.md) · [Privacy (Spanish)](docs/privacidad.md) · [What’s new](CHANGELOG.md)
 
@@ -19,7 +19,7 @@ These steps are for **0.2.25**. The [public release, 0.2.12](https://github.com/
 - **Sign a PDF.** In **Documents**, choose **Sign PDF**. Review the document, confirm and save the signed copy. The original stays unchanged.
 - **Check a signature.** You can check a PDF offline to see whether its signed content has changed. This does not prove the signer’s identity.
 
-**Signing a document does not submit it.** Each service has its own requirements. If you submit an application, save the receipt from the website. If you don’t see a receipt, check the status before trying again.
+**Signing alone does not confirm submission.** If you submit an application, save the receipt from the website. If you don’t see a receipt, check the status before trying again.
 
 ## What do you need?
 

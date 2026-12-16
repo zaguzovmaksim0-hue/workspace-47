@@ -4,7 +4,7 @@
     <string name="v15_portal_verified">Selección</string>
     <string name="v15_portal_legend">Para buscar en todos los portales, pulsa «Todos».</string>
     <string name="v15_portal_step">%1$d. %2$s</string>
-    <string name="v15_portal_listed">La dirección figura en la lista de sedes. Revisa la solicitud antes de firmar.</string>
+    <string name="v15_portal_listed">El dominio figura en la lista de sedes. Revisa la página y la solicitud antes de firmar.</string>
     <string name="v15_portal_unlisted">La aplicación no reconoce esta dirección. Compruébala en una fuente oficial antes de introducir datos.</string>
     <string name="v15_portal_idn">Algunos caracteres de la dirección se parecen a otros. Compruébala en una fuente oficial.</string>
     <string name="v15_portal_print">Guardar o imprimir como PDF</string>

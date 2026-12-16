@@ -4,7 +4,7 @@
     <string name="v15_portal_verified">Selecció</string>
     <string name="v15_portal_legend">Per cercar a tots els portals, prem «Tots».</string>
     <string name="v15_portal_step">%1$d. %2$s</string>
-    <string name="v15_portal_listed">L’adreça figura a la llista de seus. Revisa la sol·licitud abans de signar.</string>
+    <string name="v15_portal_listed">El domini figura a la llista de seus. Revisa la pàgina i la sol·licitud abans de signar.</string>
     <string name="v15_portal_unlisted">L’aplicació no reconeix aquesta adreça. Comprova-la en una font oficial abans d’introduir dades.</string>
     <string name="v15_portal_idn">Alguns caràcters de l’adreça s’assemblen a d’altres. Comprova-la en una font oficial.</string>
     <string name="v15_portal_print">Desa o imprimeix com a PDF</string>

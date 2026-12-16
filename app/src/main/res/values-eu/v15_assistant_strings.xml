@@ -131,7 +131,7 @@
     <string name="va_debit_by">Helbideratzeko azken eguna</string>
     <string name="va_file">Aurkezteko azken eguna</string>
     <string name="va_models">130 eta 303 ereduak · 2026ko lehen hiruhilekoa</string>
-    <string name="va_business">Enpresa-jarduera bakarra duzu eta zuzeneko zenbatespen arruntaren bidez ordaintzen dituzu zergak araubide erkidean (Penintsulan edo Balear Uharteetan)?</string>
+    <string name="va_business">Enpresa-jarduera bakarra duzu eta zuzeneko zenbatespen arruntaren bidez ordaintzen dituzu zergak araubide erkidean?</string>
     <string name="va_income">Diru-sarrerak (€)</string>
     <string name="va_costs">Gastu kengarriak (€)</string>
     <string name="va_net_previous">2025eko etekin garbia murrizketak baino lehen (€)</string>

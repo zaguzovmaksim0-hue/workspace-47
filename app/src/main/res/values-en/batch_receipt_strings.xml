@@ -7,7 +7,7 @@
     <string name="native_batch_id">%1$d. Document: %2$s</string>
     <string name="native_batch_status">Result code: %1$s</string>
     <string name="native_batch_description">Received description: %1$s</string>
-    <string name="native_batch_status_done">Reported as signed and saved.</string>
+    <string name="native_batch_status_done">Signing complete. A result from your phone does not confirm that the website saved the signature.</string>
     <string name="native_batch_status_pending_save">Signature created. Saving was not confirmed.</string>
     <string name="native_batch_status_save_skipped">Signature created. The save step was skipped.</string>
     <string name="native_batch_status_save_failed">Error saving the result.</string>

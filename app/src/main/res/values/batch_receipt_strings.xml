@@ -7,7 +7,7 @@
     <string name="native_batch_id">%1$d. Documento: %2$s</string>
     <string name="native_batch_status">Código de resultado: %1$s</string>
     <string name="native_batch_description">Descripción recibida: %1$s</string>
-    <string name="native_batch_status_done">Según el resultado recibido, la firma se ha creado y guardado.</string>
+    <string name="native_batch_status_done">Firma completada. Si el resultado viene del móvil, no confirma que la sede haya guardado la firma.</string>
     <string name="native_batch_status_pending_save">Firma creada. No se ha confirmado que se haya guardado.</string>
     <string name="native_batch_status_save_skipped">Firma creada. Se ha omitido el paso de guardarla.</string>
     <string name="native_batch_status_save_failed">Error al guardar el resultado.</string>

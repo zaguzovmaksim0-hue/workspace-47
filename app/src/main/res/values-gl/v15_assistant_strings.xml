@@ -131,7 +131,7 @@
     <string name="va_debit_by">Último día para domiciliar</string>
     <string name="va_file">Último día para presentar</string>
     <string name="va_models">Modelos 130 e 303 · primeiro trimestre de 2026</string>
-    <string name="va_business">Tes unha soa actividade empresarial e tributas por estimación directa normal en réxime común (Península ou Baleares)?</string>
+    <string name="va_business">Tes unha soa actividade empresarial e tributas por estimación directa normal en réxime común?</string>
     <string name="va_income">Ingresos (€)</string>
     <string name="va_costs">Gastos deducibles (€)</string>
     <string name="va_net_previous">Rendemento neto de 2025 antes de reducións (€)</string>

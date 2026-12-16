@@ -4,7 +4,7 @@
     <string name="v15_portal_verified">Selection</string>
     <string name="v15_portal_legend">Choose All to search all sites.</string>
     <string name="v15_portal_step">%1$d. %2$s</string>
-    <string name="v15_portal_listed">The address is on the list of public services. Review the request before signing.</string>
+    <string name="v15_portal_listed">The domain is on the list of public services. Review the page and the request before signing.</string>
     <string name="v15_portal_unlisted">The app does not recognise this address. Check it against an official source before entering any details.</string>
     <string name="v15_portal_idn">Some characters in the address look like others. Check the address against an official source.</string>
     <string name="v15_portal_print">Save or print as PDF</string>

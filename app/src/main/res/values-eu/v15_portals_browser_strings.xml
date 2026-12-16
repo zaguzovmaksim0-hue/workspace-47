@@ -4,7 +4,7 @@
     <string name="v15_portal_verified">Aukeraketa</string>
     <string name="v15_portal_legend">Atari guztietan bilatzeko, sakatu «Guztiak».</string>
     <string name="v15_portal_step">%1$d. %2$s</string>
-    <string name="v15_portal_listed">Helbidea egoitzen zerrendan dago. Berrikusi eskaera sinatu aurretik.</string>
+    <string name="v15_portal_listed">Domeinua egoitzen zerrendan dago. Berrikusi orria eta eskaera sinatu aurretik.</string>
     <string name="v15_portal_unlisted">Aplikazioak ez du helbide hau ezagutzen. Datuak sartu aurretik, egiaztatu helbidea iturri ofizial batean.</string>
     <string name="v15_portal_idn">Helbideko karaktere batzuk beste batzuen antzekoak dira. Egiaztatu helbidea iturri ofizial batean.</string>
     <string name="v15_portal_print">Gorde edo inprimatu PDF gisa</string>

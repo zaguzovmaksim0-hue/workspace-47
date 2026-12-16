@@ -294,8 +294,8 @@
     <string name="legal_about">Informació de la versió</string>
     <string name="legal_back">Torna</string>
     <string name="legal_load_error">No s’ha pogut obrir el document en aquest dispositiu. Consulta la documentació a la pàgina oficial del projecte.</string>
-    <string name="compatibility_unverified_operation">Abans de repetir el tràmit, comprova el resultat i busca el justificant a la seu.</string>
-    <string name="compatibility_operation_notice">Cada tràmit té els seus requisits. Comprova sempre el resultat a la seu.</string>
+    <string name="compatibility_unverified_operation">Pot ser que el tràmit no es completi. Abans de repetir-lo, consulta’n l’estat i busca el justificant a la seu.</string>
+    <string name="compatibility_operation_notice">No tots els tràmits es poden completar des del mòbil. Comprova sempre el resultat a la seu.</string>
     <string name="certificate_retention_label">Termini de desbloqueig: %1$s</string>
     <string name="certificate_retention_fifteen_minutes">15 minuts</string>
     <string name="certificate_retention_one_hour">1 hora</string>

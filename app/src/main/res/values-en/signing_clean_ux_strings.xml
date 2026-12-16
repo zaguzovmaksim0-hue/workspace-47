@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="signing_clean_compatibility_notice">Signing does not submit your application. Check the result on the website.</string>
+    <string name="signing_clean_compatibility_notice">Signing alone does not confirm submission. Check the result on the website.</string>
     <string name="signing_clean_policy_notice">Your signature will include the ID and digital fingerprint of signing rules the app has not checked. This does not prove the rules are met. Review the details before confirming.</string>
     <string name="signing_clean_hash_notice">The site sent a digital fingerprint, not the original document. You will sign that fingerprint. The app will not recalculate it and cannot check which document it belongs to. Review the request before confirming.</string>
 </resources>

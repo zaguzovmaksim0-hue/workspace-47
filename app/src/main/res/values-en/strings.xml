@@ -294,8 +294,8 @@
     <string name="legal_about">Version information</string>
     <string name="legal_back">Back</string>
     <string name="legal_load_error">Could not open the document on this device. See the documentation on the official project page.</string>
-    <string name="compatibility_unverified_operation">Before trying again, check the result and look for the receipt on the website.</string>
-    <string name="compatibility_operation_notice">Each service has its own requirements. Always check the result on the website.</string>
+    <string name="compatibility_unverified_operation">The request may not go through. Before trying again, check its status and look for a receipt on the website.</string>
+    <string name="compatibility_operation_notice">You may not be able to finish every step on your phone. Always check the result on the website.</string>
     <string name="certificate_retention_label">Unlock period: %1$s</string>
     <string name="certificate_retention_fifteen_minutes">15 minutes</string>
     <string name="certificate_retention_one_hour">1 hour</string>

@@ -7,7 +7,7 @@
     <string name="native_batch_id">%1$d. Documento: %2$s</string>
     <string name="native_batch_status">Código de resultado: %1$s</string>
     <string name="native_batch_description">Descrición recibida: %1$s</string>
-    <string name="native_batch_status_done">Segundo o resultado recibido, a sinatura creouse e gardouse.</string>
+    <string name="native_batch_status_done">Sinatura completada. Se o resultado vén do móbil, non confirma que a sede gardase a sinatura.</string>
     <string name="native_batch_status_pending_save">Sinatura creada. Non se confirmou que se gardase.</string>
     <string name="native_batch_status_save_skipped">Sinatura creada. Omitiuse o paso de gardala.</string>
     <string name="native_batch_status_save_failed">Erro ao gardar o resultado.</string>

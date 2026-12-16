@@ -4,7 +4,7 @@
     <string name="wave25_journal_kind_all">Eragiketa guztiak</string>
     <string name="wave25_journal_kind_sign">Sinadura</string>
     <string name="wave25_journal_kind_cosign">Beste sinadura bat gehitzea</string>
-    <string name="wave25_journal_kind_countersign">Aurreko sinadurak berrestea</string>
+    <string name="wave25_journal_kind_countersign">Aurreko sinadurak sinatzea</string>
     <string name="wave25_journal_kind_batch">Hainbat dokumentu sinatzea</string>
     <string name="wave25_journal_kind_verify">Egiaztapena</string>
     <string name="wave25_journal_kind_identify">Identifikazioa</string>

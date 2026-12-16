@@ -6,7 +6,7 @@ Firma Mobile es un cliente para Android compatible con AutoFirma. Usa tu certifi
 
 Puedes acceder a servicios de la Agencia Tributaria (AEAT), la Seguridad Social, la Junta de Andalucía, la Comunidad de Madrid, la Xunta de Galicia y otras administraciones españolas.
 
-**Proyecto independiente y no oficial.** No pertenece a ninguna administración pública ni es la aplicación oficial AutoFirma.
+**Proyecto independiente y no oficial.** No pertenece a ninguna administración pública ni es la aplicación oficial AutoFirma. Está en pruebas: no todos los trámites se pueden completar desde el móvil.
 
 [Instalación y primeros pasos](docs/instalacion.md) · [Privacidad](docs/privacidad.md) · [Cambios de versión](CHANGELOG.md)
 
@@ -19,7 +19,7 @@ Estos pasos corresponden a **0.2.25**. En la [versión pública 0.2.12](https://
 - **Firmar un PDF.** En **Documentos**, elige **Firmar PDF**. Revisa el documento y confirma la firma. Guarda la copia firmada: el original no cambia.
 - **Comprobar una firma.** Puedes revisar sin conexión si ha cambiado el contenido firmado de un PDF. Esta comprobación no acredita la identidad del firmante.
 
-**Firmar no es presentar.** Cada trámite tiene sus requisitos. Si envías una solicitud, guarda el justificante de la sede. Si no lo ves, consulta el estado del trámite antes de repetirlo.
+**La firma por sí sola no confirma la presentación.** Si envías una solicitud, guarda el justificante de la sede. Si no lo ves, consulta el estado del trámite antes de repetirlo.
 
 ## ¿Qué necesitas?
 

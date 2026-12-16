@@ -131,7 +131,7 @@
     <string name="va_debit_by">Últim dia per domiciliar</string>
     <string name="va_file">Últim dia per presentar</string>
     <string name="va_models">Models 130 i 303 · primer trimestre del 2026</string>
-    <string name="va_business">Tens una sola activitat empresarial i tributes per estimació directa normal en règim comú (Península o Balears)?</string>
+    <string name="va_business">Tens una sola activitat empresarial i tributes per estimació directa normal en règim comú?</string>
     <string name="va_income">Ingressos (€)</string>
     <string name="va_costs">Despeses deduïbles (€)</string>
     <string name="va_net_previous">Rendiment net del 2025 abans de reduccions (€)</string>

@@ -131,7 +131,7 @@
     <string name="va_debit_by">Last day to request direct debit</string>
     <string name="va_file">Last filing day</string>
     <string name="va_models">Forms 130 and 303 · first quarter of 2026</string>
-    <string name="va_business">Do you have just one business activity taxed under normal direct assessment in the common tax area (mainland Spain or the Balearic Islands)?</string>
+    <string name="va_business">Do you have just one business activity taxed under normal direct assessment in the common tax area?</string>
     <string name="va_income">Revenue (€)</string>
     <string name="va_costs">Deductible costs (€)</string>
     <string name="va_net_previous">2025 net earnings before reductions (€)</string>
