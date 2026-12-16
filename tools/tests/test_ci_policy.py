@@ -278,10 +278,13 @@ class CiPolicyTest(unittest.TestCase):
         self.assertIn("551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb", source)
         self.assertIn("gitleaks git --redact --no-banner", source)
         self.assertIn("https://github.com/google/osv-scanner/releases/download/v2.3.8/osv-scanner_linux_amd64", source)
-        digest = "bc98e15319ed0d515e3f9235287ba53cdc5535d576d24fd573978ecfe9ab92dc  osv-scanner' | sha256sum -c -"
-        self.assertLess(source.index(digest), source.index("chmod 755 osv-scanner"))
-        self.assertLess(source.index("chmod 755 osv-scanner"), source.index('"$RUNNER_TEMP"/osv-scanner scan source'))
-        self.assertIn('go-version: "1.26.10"', source)
+        self.assertIn("curl --proto '=https' --proto-redir '=https' --tlsv1.2", source)
+        digest = "bc98e15319ed0d515e3f9235287ba53cdc5535d576d24fd573978ecfe9ab92dc  osv-scanner' | sha256sum --check --strict"
+        self.assertLess(source.index(digest), source.index("chmod 700 osv-scanner"))
+        self.assertLess(source.index("chmod 700 osv-scanner"), source.index('"$RUNNER_TEMP"/osv-scanner scan source'))
+        self.assertNotIn("actions/setup-go@", source)
+        self.assertNotIn("go install", source)
+        self.assertIn('GO_VERSION: "1.26.10"', self.read(CI))
         self.assertIn("android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd", source)
         gradle_verify = "bash scripts/ci/gradle-with-retry.sh :app:verifyRuntimeDependencyLocks --no-daemon"
         osv_install = "Install pinned OSV-Scanner"

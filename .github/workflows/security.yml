@@ -116,20 +116,15 @@ jobs:
           sdkmanager "platforms;android-37.0" "build-tools;36.0.0"
       - name: Verify Android runtime dependency lock
         run: bash scripts/ci/gradle-with-retry.sh :app:verifyRuntimeDependencyLocks --no-daemon
-      - name: Set up Go
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version: "1.26.10"
-          cache: false
       - name: Install pinned OSV-Scanner
         shell: bash
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP"
-          curl --proto '=https' --proto-redir '=https' -fsSL --retry 3 --max-time 90 \
+          curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fsSL --retry 3 --max-time 90 \
             https://github.com/google/osv-scanner/releases/download/v2.3.8/osv-scanner_linux_amd64 -o osv-scanner
-          echo 'bc98e15319ed0d515e3f9235287ba53cdc5535d576d24fd573978ecfe9ab92dc  osv-scanner' | sha256sum -c -
-          chmod 755 osv-scanner
+          echo 'bc98e15319ed0d515e3f9235287ba53cdc5535d576d24fd573978ecfe9ab92dc  osv-scanner' | sha256sum --check --strict
+          chmod 700 osv-scanner
       - name: Scan explicit source dependency locks
         run: >-
           "$RUNNER_TEMP"/osv-scanner scan source

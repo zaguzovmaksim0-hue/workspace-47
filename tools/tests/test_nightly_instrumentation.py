@@ -104,19 +104,27 @@ class NightlyInstrumentationTest(unittest.TestCase):
         verify = jobs["android-instrumented-shards"]["steps"][2]["run"]
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
+            expected_sha = "a" * 40
+            different_sha = "a" * 39 + "b"
             outputs = root / "app/build/outputs/apk"
             for path in ("qa/app-qa.apk", "androidTest/qa/app-qa-androidTest.apk", "qa/SOURCE_COMMIT.txt"):
                 path = outputs / path
                 path.parent.mkdir(parents=True, exist_ok=True)
-                path.write_text("abc\n" if path.suffix == ".txt" else path.name)
-            def run(script):
+                path.write_text(expected_sha + "\n" if path.suffix == ".txt" else path.name)
+
+            def run(script, verify_ref=expected_sha):
                 return subprocess.run(["bash", "-c", script], cwd=root, timeout=5,
-                                      env=dict(os.environ, VERIFY_REF="abc"), capture_output=True)
+                                      env=dict(os.environ, VERIFY_REF=verify_ref), capture_output=True)
+
             self.assertEqual(0, run(stage).returncode)
             pair = root / "ci-apks"
             names = {"app-qa.apk", "app-qa-androidTest.apk", "SOURCE_COMMIT.txt", "SHA256SUMS"}
             self.assertEqual(names, {p.name for p in pair.iterdir()})
+            # A valid, intact pair from a different commit must still fail.
+            self.assertEqual(0, run("cd ci-apks && sha256sum --check --strict SHA256SUMS").returncode)
             self.assertEqual(0, run(verify).returncode)
+            self.assertNotEqual(0, run(verify, different_sha).returncode)
+            self.assertEqual(0, run(verify, expected_sha).returncode)
             for name in names:
                 path = pair / name
                 data = path.read_bytes()
