@@ -11,12 +11,11 @@ if [[ "${GITHUB_EVENT_NAME:?}" == pull_request ]]; then
   # Only the reviewed debug probe IDs/strings are variant-specific. Compare
   # the complete committed tree, including localized values, on this exact
   # checkout. New overlays may change even indirect consumers of resources.
-  if [[ -d app/src/debug/res ]]; then
-    probe_tree=$(git rev-parse --verify HEAD:app/src/debug/res)
-    if [[ "$probe_tree" != 6f0879741c9015837f05780d3b7f00a21c7a57d8 ]]; then
-      echo "Changed debug resources: running the complete unit suite." >&2
-      return 0
-    fi
+  if [[ ! -d app/src/debug/res || -L app/src/debug/res ]] ||
+     ! probe_tree=$(git rev-parse --verify --quiet HEAD:app/src/debug/res) ||
+     [[ "$probe_tree" != 6f0879741c9015837f05780d3b7f00a21c7a57d8 ]]; then
+    echo "Missing or changed debug resources: running the complete unit suite." >&2
+    return 0
   fi
   for overlay in app/src/{debug,qa,optimized,release}/assets app/src/{qa,optimized,release}/res; do
     if [[ -e "$overlay" || -L "$overlay" ]]; then

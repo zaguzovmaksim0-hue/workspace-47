@@ -15,6 +15,41 @@ UNIT_JOBS = ("android-debug", "android-qa", "android-optimized", "android-releas
 PARALLEL_ANDROID_JOBS = (*UNIT_JOBS, "android-release", "android-qa-apks")
 
 
+def reviewed_variant_checkout(temp):
+    # Recreate the exact reviewed probe tree even in a shallow checkout
+    # where the candidate has changed or deleted all debug resources.
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    env.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
+
+    def git(*args):
+        subprocess.run(["git", "-c", "user.name=Fixture", "-c", "user.email=ci@example.invalid",
+                        *args], cwd=temp, check=True, timeout=5, env=env)
+
+    git("init", "-q", "--template=", "--object-format=sha1")
+    debug = Path(temp) / "app/src/debug/res"
+    header = '<?xml version="1.0" encoding="utf-8"?>\n<resources>\n'
+    for suffix, show, hide in (
+        ("", "Detalles", "Ocultar detalles"),
+        ("-ca", "Detalls", "Amaga els detalls"),
+        ("-en", "Details", "Hide details"),
+        ("-eu", "Xehetasunak", "Ezkutatu xehetasunak"),
+        ("-gl", "Detalles", "Agochar os detalles"),
+    ):
+        folder = debug / f"values{suffix}"
+        folder.mkdir(parents=True)
+        (folder / "strings.xml").write_text(
+            header + f'    <string name="browser_probe_details">{show}</string>\n'
+            f'    <string name="browser_probe_hide_details">{hide}</string>\n</resources>\n'
+        )
+    (debug / "values/ids.xml").write_text(
+        header + "".join(f'    <item name="protocol_probe_{name}" type="id" />\n'
+                         for name in ("root", "status", "webview")) + "</resources>\n"
+    )
+    git("add", ".")
+    git("commit", "-qm", "reviewed resources")
+    return git, env
+
+
 class AndroidCiJobsTest(unittest.TestCase):
     def setUp(self):
         self.workflow = yaml.load(
@@ -122,11 +157,15 @@ class AndroidCiJobsTest(unittest.TestCase):
         # Also cover callers of production types whose defaults depend on
         # BuildConfig, not just assertions that mention the flag themselves.
         sensitive_types = set()
-        for production in (root / "main").rglob("*.kt"):
-            source = production.read_text()
-            if "BuildConfig." in source or "BuiltInSiteProfiles.runtimeRegistry" in source:
-                sensitive_types.add(production.stem)
-        self.assertTrue({"WebMessageBridge", "AfirmaJavascriptShim", "SiteProfileRegistry"} <= sensitive_types)
+        for source_set in ("main", "debug", "qa", "optimized", "release"):
+            for production in (root / source_set).rglob("*"):
+                if production.suffix not in (".kt", ".java"):
+                    continue
+                source = production.read_text()
+                if "BuildConfig." in source or "BuiltInSiteProfiles.runtimeRegistry" in source:
+                    sensitive_types.add(production.stem)
+        self.assertTrue({"WebMessageBridge", "AfirmaJavascriptShim", "SiteProfileRegistry",
+                         "BuildVariantSecureTunnelRuntimeFactory"} <= sensitive_types)
         uses_variant_defaults = re.compile(r"\b(?:" + "|".join(map(re.escape, sensitive_types)) + r")\b")
         contracts, development = set(), set()
         for path in root.glob("test*/**/*"):
@@ -156,43 +195,48 @@ class AndroidCiJobsTest(unittest.TestCase):
                          "SigningModuleRegistryRegressionTest", "SigningCoordinatorTest",
                          "JuntaOriginPolicyTest", "JuntaNavigationPolicyTest"} <= contracts)
         self.assertEqual({"ProtocolObservationRecorderTest", "QaOneShotTunnelCredentialProviderTest"}, development)
-        for event, variant in itertools.product(
-                ("pull_request", "push", "schedule", "workflow_dispatch"), ("Debug", "Qa", "Optimized")):
-            with tempfile.TemporaryDirectory() as temp:
+        with tempfile.TemporaryDirectory() as temp:
+            _, env = reviewed_variant_checkout(temp)
+            for event, variant in itertools.product(
+                    ("pull_request", "push", "schedule", "workflow_dispatch"), ("Debug", "Qa", "Optimized")):
                 proc = subprocess.run(
                     ["bash", "-euc", 'source "$1" "$2"; echo "${variant_tests[@]}"', "_",
                      str(ROOT / "scripts/ci/pr-variant-tests.sh"), variant],
-                    cwd=temp, env=dict(os.environ, GITHUB_EVENT_NAME=event), capture_output=True,
+                    cwd=temp, env=dict(env, GITHUB_EVENT_NAME=event), capture_output=True,
                     text=True, timeout=5, check=True,
                 )
-            args = proc.stdout.split()
-            if event == "pull_request":
-                expected = contracts if variant == "Optimized" else contracts | development
-                self.assertEqual(["--tests"] * len(expected), args[::2])
-                self.assertEqual(expected, set(args[1::2]))
-            else:
-                self.assertEqual([], args)
+                args = proc.stdout.split()
+                if event == "pull_request":
+                    expected = contracts if variant == "Optimized" else contracts | development
+                    self.assertEqual(["--tests"] * len(expected), args[::2])
+                    self.assertEqual(expected, set(args[1::2]))
+                else:
+                    self.assertEqual([], args)
 
     def test_variant_resource_overrides_force_full_unit_suites_even_on_pr(self):
         for overlay in ("debug/res/raw-es", "debug/res/values", "qa/assets", "optimized/res/values-es",
-                        "optimized/res/xml", "release/res/raw"):
+                        "optimized/res/xml", "release/res/raw", "deleted-debug-res"):
             with self.subTest(overlay=overlay), tempfile.TemporaryDirectory() as temp:
-                directory = Path(temp) / "app/src" / overlay
-                directory.mkdir(parents=True)
-                (directory / "strings.xml").write_text('<resources><string name="privacy_copy">X</string></resources>')
-                if overlay.startswith("debug/res/"):
-                    git_env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
-                    git_env.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
-                    for args in (["init", "-q", "--template="], ["add", "."],
-                                 ["-c", "user.name=Fixture", "-c", "user.email=ci@example.invalid",
-                                  "commit", "-qm", "overlay"]):
-                        subprocess.run(["git", *args], cwd=temp, check=True, timeout=5, env=git_env)
-                proc = subprocess.run(
-                    ["bash", "-euc", 'source "$1" Qa; echo "${#variant_tests[@]}"', "_",
-                     str(ROOT / "scripts/ci/pr-variant-tests.sh")], cwd=temp, capture_output=True,
-                    env=dict(os.environ, GITHUB_EVENT_NAME="pull_request"), text=True, check=True, timeout=5,
-                )
-                self.assertEqual("0", proc.stdout.strip())
+                git, env = reviewed_variant_checkout(temp)
+
+                def filter_count():
+                    result = subprocess.run(
+                        ["bash", "-euc", 'source "$1" Qa; echo "${#variant_tests[@]}"', "_",
+                         str(ROOT / "scripts/ci/pr-variant-tests.sh")], cwd=temp, capture_output=True,
+                        env=dict(env, GITHUB_EVENT_NAME="pull_request"), text=True, check=True, timeout=5,
+                    )
+                    return int(result.stdout)
+
+                self.assertGreater(filter_count(), 0)
+                if overlay == "deleted-debug-res":
+                    git("rm", "-qr", "app/src/debug/res")
+                else:
+                    directory = Path(temp) / "app/src" / overlay
+                    directory.mkdir(parents=True, exist_ok=True)
+                    (directory / "strings.xml").write_text('<resources><string name="privacy_copy">X</string></resources>')
+                    git("add", ".")
+                git("commit", "-qm", "changed resources")
+                self.assertEqual(0, filter_count())
 
     def test_shards_never_write_gradle_cache_and_all_pr_gradle_jobs_are_read_only(self):
         shards = self.jobs["android-instrumented-shards"]
