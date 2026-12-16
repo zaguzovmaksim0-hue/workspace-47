@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
@@ -33,6 +35,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import dev.junta.firmamobile.R
 import dev.junta.firmamobile.R.string as S
+import dev.junta.firmamobile.ui.theme.JuntaInk
 import dev.junta.firmamobile.ui.theme.LocalFirmaColors
 
 /** Only a catalog ID crosses the tab boundary, never an entered value or a destination URL. */
@@ -51,12 +54,21 @@ internal fun AssistantScreen(onOpenPortal: (String) -> Unit, modifier: Modifier 
     val tools = AssistantToolRegistry.tools
     Box(modifier.fillMaxWidth().imePadding().testTag("assistant"), contentAlignment = Alignment.TopCenter) {
         val scroll = rememberScrollState()
-        LaunchedEffect(topic, query) { scroll.scrollTo(0) }
+        val search = remember { BringIntoViewRequester() }
+        LaunchedEffect(topic, query) {
+            if (query.isEmpty()) scroll.scrollTo(0) else search.bringIntoView()
+        }
         Column(
             Modifier.widthIn(max = 640.dp).fillMaxWidth().verticalScroll(scroll).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            TaskSearch(query) { query = it; topic = null }
+            Text(
+                stringResource(S.v15_shell_assistant), Modifier.semantics { heading() },
+                style = MaterialTheme.typography.headlineLarge, color = JuntaInk,
+            )
+            AssistantHero {
+                TaskSearch(query, Modifier.bringIntoViewRequester(search)) { query = it; topic = null }
+            }
             when {
                 query.isNotBlank() -> TaskMatches(query, tools, choose) {
                     focus.clearFocus()
@@ -64,9 +76,9 @@ internal fun AssistantScreen(onOpenPortal: (String) -> Unit, modifier: Modifier 
                 }
                 topic != null -> TopicTasks(requireNotNull(topic), choose) { topic = null }
                 else -> {
-                    ExampleTasks(choose)
                     val items = recent.mapNotNull { id -> tools.find { it.id == id } }
                     if (items.isNotEmpty()) TaskList(S.va_recent, items, choose)
+                    ExampleTasks(choose)
                     CategoryList {
                         focus.clearFocus()
                         topic = it
@@ -102,7 +114,8 @@ private fun PrivacyNote() {
 @Composable
 internal fun SectionTitle(label: Int) {
     Text(
-        stringResource(label), Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium,
+        stringResource(label), Modifier.semantics { heading() }, color = JuntaInk,
+        style = MaterialTheme.typography.titleLarge,
     )
 }
 

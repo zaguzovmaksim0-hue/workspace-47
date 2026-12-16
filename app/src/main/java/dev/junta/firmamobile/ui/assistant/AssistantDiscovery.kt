@@ -1,12 +1,13 @@
 package dev.junta.firmamobile.ui.assistant
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -25,49 +26,46 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import dev.junta.firmamobile.R
 import dev.junta.firmamobile.R.string as S
+import dev.junta.firmamobile.ui.theme.JuntaInk
 import dev.junta.firmamobile.ui.theme.LocalFirmaColors
+import dev.junta.firmamobile.ui.theme.cobrePress
+
+private val shortcutArt = mapOf(
+    S.va_example_pay to R.drawable.cobre_coins,
+    S.va_example_benefit to R.drawable.cobre_calendar,
+    S.va_example_rent to R.drawable.cobre_key,
+    S.va_example_register to R.drawable.cobre_cards,
+)
 
 @Composable
 internal fun ExampleTasks(choose: (AssistantTool) -> Unit) {
-    val colors = LocalFirmaColors.current
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val columns = if (maxWidth >= 320.dp * LocalDensity.current.fontScale) 2 else 1
-        Surface(shape = RoundedCornerShape(20.dp), color = colors.surface) {
-            Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        SectionTitle(S.cobre_quick_picks)
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val scale = LocalDensity.current.fontScale
+            val columns = if (maxWidth >= 280.dp * scale) 2 else 1
+            val stacked = columns == 2 && maxWidth < 350.dp * scale
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 assistantShortcuts.chunked(columns).forEach { pair ->
                     Row(
                         Modifier.fillMaxWidth().height(IntrinsicSize.Min),
-                        horizontalArrangement = Arrangement.spacedBy(1.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         pair.forEach { (id, label) ->
                             val tool = AssistantToolRegistry.tools.single { it.id == id }
-                            Row(
-                                Modifier.weight(1f).fillMaxHeight().heightIn(min = 52.dp)
-                                    .background(colors.accentSoft).testTag("assistant-example-" + id)
-                                    .clickable(role = Role.Button) { choose(tool) }
-                                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
-                                    stringResource(label), Modifier.weight(1f), color = colors.accentText,
-                                    style = MaterialTheme.typography.labelLarge,
-                                )
-                                Icon(
-                                    painterResource(R.drawable.ic_ui_arrow_forward), null,
-                                    Modifier.size(18.dp), tint = colors.accentText,
-                                )
-                            }
+                            val tile = Modifier.weight(1f).fillMaxHeight().testTag("assistant-example-" + id)
+                            Shortcut(label, stacked, tile) { choose(tool) }
                         }
                     }
                 }
@@ -77,24 +75,45 @@ internal fun ExampleTasks(choose: (AssistantTool) -> Unit) {
 }
 
 @Composable
-internal fun CategoryList(choose: (Topic) -> Unit) {
+private fun Shortcut(label: Int, stacked: Boolean, modifier: Modifier, choose: () -> Unit) {
     val colors = LocalFirmaColors.current
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        FlowRow(
-            Modifier.fillMaxWidth().semantics(mergeDescendants = true) { heading() },
-            horizontalArrangement = Arrangement.SpaceBetween,
+    val art = painterResource(shortcutArt.getValue(label))
+    val text = stringResource(
+        when (label) {
+            S.va_example_benefit -> S.cobre_benefit
+            S.va_example_register -> S.cobre_register
+            else -> label
+        },
+    )
+    val style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold)
+    val shape = RoundedCornerShape(22.dp)
+    val target = modifier.cobrePress().shadow(2.dp, shape).background(colors.surface)
+        .border(1.dp, colors.subtle, shape).clickable(role = Role.Button, onClick = choose)
+        .padding(horizontal = 11.dp, vertical = 13.dp)
+    if (stacked) {
+        Column(
+            target, horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(7.dp, Alignment.CenterVertically),
         ) {
-            Text(stringResource(S.va_categories), style = MaterialTheme.typography.titleMedium)
-            Text(
-                stringResource(S.va_tool_count, AssistantToolRegistry.tools.size),
-                style = MaterialTheme.typography.bodySmall, color = colors.secondary,
-                modifier = Modifier.padding(top = 2.dp),
-            )
+            Image(art, null, Modifier.size(52.dp))
+            Text(text, color = JuntaInk, style = style, textAlign = TextAlign.Center)
         }
+    } else {
+        Row(target, Arrangement.spacedBy(7.dp), Alignment.CenterVertically) {
+            Image(art, null, Modifier.size(52.dp))
+            Text(text, Modifier.weight(1f), color = JuntaInk, style = style)
+        }
+    }
+}
+
+@Composable
+internal fun CategoryList(choose: (Topic) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        SectionTitle(S.va_categories)
         Directory {
             Topic.entries.forEachIndexed { index, topic ->
-                if (index != 0) HorizontalDivider(Modifier.padding(start = 48.dp), color = colors.subtle)
-                DirectoryRow(topic.title, "topic-" + topic.name, topic) { choose(topic) }
+                if (index != 0) DirectoryDivider()
+                DirectoryRow(topic.title, "topic-" + topic.name, topic, topic.hint) { choose(topic) }
             }
         }
     }
@@ -111,14 +130,12 @@ internal fun TopicTasks(topic: Topic, choose: (AssistantTool) -> Unit, back: () 
 
 @Composable
 internal fun TaskList(heading: Int, tools: List<AssistantTool>, choose: (AssistantTool) -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         SectionTitle(heading)
         Directory {
             tools.forEachIndexed { index, tool ->
-                if (index != 0) {
-                    HorizontalDivider(Modifier.padding(start = 14.dp), color = LocalFirmaColors.current.subtle)
-                }
-                DirectoryRow(tool.title, tool.id) { choose(tool) }
+                if (index != 0) DirectoryDivider()
+                DirectoryRow(tool.title, tool.id, tool.topic) { choose(tool) }
             }
         }
     }
@@ -128,31 +145,35 @@ internal fun TaskList(heading: Int, tools: List<AssistantTool>, choose: (Assista
 private fun Directory(content: @Composable () -> Unit) {
     val colors = LocalFirmaColors.current
     Surface(
-        modifier = Modifier.fillMaxWidth(), color = colors.surface,
-        shape = RoundedCornerShape(20.dp), border = BorderStroke(1.dp, colors.border),
+        modifier = Modifier.fillMaxWidth(), color = colors.surface, shadowElevation = 2.dp,
+        shape = RoundedCornerShape(22.dp), border = BorderStroke(1.dp, colors.subtle),
     ) {
         Column { content() }
     }
 }
 
 @Composable
-private fun DirectoryRow(title: Int, tag: String, topic: Topic? = null, press: () -> Unit) {
+private fun DirectoryDivider() {
+    HorizontalDivider(Modifier.padding(start = 62.dp), color = LocalFirmaColors.current.subtle)
+}
+
+@Composable
+private fun DirectoryRow(title: Int, tag: String, topic: Topic, hint: Int? = null, press: () -> Unit) {
     val colors = LocalFirmaColors.current
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag("assistant-" + tag)
+        Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag("assistant-" + tag).cobrePress()
             .clickable(role = Role.Button, onClick = press)
             .padding(horizontal = 14.dp, vertical = 11.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (topic != null) {
-            Icon(painterResource(topic.icon()), null, Modifier.size(24.dp), tint = colors.accentText)
-        }
+        Icon(
+            painterResource(topic.icon()), null, tint = colors.accentText,
+            modifier = Modifier.size(38.dp).background(colors.accentSoft, RoundedCornerShape(13.dp)).padding(8.dp),
+        )
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(stringResource(title), style = MaterialTheme.typography.titleMedium)
-            if (topic != null) {
-                Text(stringResource(topic.hint), style = MaterialTheme.typography.bodySmall, color = colors.secondary)
-            }
+            Text(stringResource(title), style = MaterialTheme.typography.titleMedium, color = JuntaInk)
+            hint?.let { Text(stringResource(it), style = MaterialTheme.typography.bodySmall, color = colors.secondary) }
         }
         Icon(painterResource(R.drawable.ic_ui_chevron_right), null, Modifier.size(18.dp), tint = colors.secondary)
     }

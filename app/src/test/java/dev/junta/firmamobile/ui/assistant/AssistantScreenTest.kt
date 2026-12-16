@@ -5,6 +5,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -45,6 +47,26 @@ class AssistantScreenTest {
             rule.onNodeWithTag("assistant-next").assertExists()
             click("close")
         }
+    }
+
+    @Test fun salaryStepsRetainAnswersOnBackButRecentReopensAnEmptyFormAboveQuickPicks() {
+        rule.setContent { JuntaFirmaTheme { AssistantScreen(onOpenPortal = { error("unexpected portal") }) } }
+        val month = rule.onNodeWithTag("assistant-input-" + R.string.va_month)
+        click("example-nominacheck")
+        month.performScrollTo().performTextInput("11")
+        rule.onNodeWithTag("assistant-input-" + R.string.va_group).performScrollTo().performTextInput("2")
+        click("next")
+        rule.onNodeWithText("Paso 2").performScrollTo().assertIsDisplayed()
+        month.assertDoesNotExist()
+        click("previous")
+        month.assertTextContains("11")
+        click("close")
+        val recent = rule.onNodeWithTag("assistant-nominacheck").getUnclippedBoundsInRoot()
+        val quick = rule.onNodeWithTag("assistant-example-nominacheck").getUnclippedBoundsInRoot()
+        assertTrue(recent.bottom <= quick.top)
+        click("nominacheck")
+        month.assertTextContains("")
+        rule.onNodeWithTag("assistant-next").assertIsNotEnabled()
     }
 
     @Test fun searchCalculateAndOpenOnlyTheFixedPortalWithoutSendingEntries() {

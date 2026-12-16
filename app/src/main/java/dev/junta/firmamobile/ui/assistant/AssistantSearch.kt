@@ -1,6 +1,6 @@
 package dev.junta.firmamobile.ui.assistant
 
-import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
@@ -22,6 +22,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -29,7 +30,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
@@ -42,15 +43,13 @@ private const val SEARCH_LIMIT = 96
 private const val RESULTS_PAGE = 5
 
 @Composable
-internal fun TaskSearch(text: String, edit: (String) -> Unit) {
+internal fun TaskSearch(text: String, modifier: Modifier = Modifier, edit: (String) -> Unit) {
     val colors = LocalFirmaColors.current
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text(
-            stringResource(S.va_search_prompt), Modifier.semantics { heading() },
-            style = MaterialTheme.typography.headlineSmall,
-        )
+    val label = stringResource(S.va_search)
+    BoxWithConstraints(modifier.fillMaxWidth()) {
+        val compact = maxWidth < 230.dp * LocalDensity.current.fontScale
         OutlinedTextField(
             value = text,
             onValueChange = { if (it.length <= SEARCH_LIMIT) edit(it) },
@@ -65,7 +64,10 @@ internal fun TaskSearch(text: String, edit: (String) -> Unit) {
             } else {
                 null
             },
-            placeholder = { Text(stringResource(S.va_search), style = MaterialTheme.typography.bodyMedium) },
+            placeholder = {
+                val hint = if (compact) label else stringResource(S.cobre_task_hint)
+                Text(hint, style = MaterialTheme.typography.bodyMedium)
+            },
             keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Search),
             keyboardActions = KeyboardActions(
                 onSearch = {
@@ -80,7 +82,7 @@ internal fun TaskSearch(text: String, edit: (String) -> Unit) {
                 unfocusedBorderColor = colors.control, focusedBorderColor = colors.accentText,
                 unfocusedPlaceholderColor = colors.secondary, focusedPlaceholderColor = colors.secondary,
             ),
-            modifier = Modifier.fillMaxWidth().testTag("assistant-search"),
+            modifier = Modifier.fillMaxWidth().testTag("assistant-search").semantics { contentDescription = label },
         )
     }
 }
