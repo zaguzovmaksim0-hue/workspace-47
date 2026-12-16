@@ -38,8 +38,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import dev.junta.firmamobile.R
-import dev.junta.firmamobile.ui.theme.JuntaPaperElevated
-import dev.junta.firmamobile.ui.theme.JuntaTeal
+import dev.junta.firmamobile.ui.theme.Firma
 
 private const val COMPACT_SITE_INFO_HEIGHT_DP = 320
 private const val WIDE_SITE_INFO_WIDTH_DP = 480
@@ -60,9 +59,8 @@ internal fun BrowserSiteInformationDialog(
     AccessibleConsentDialog(
         onDismissRequest = onDismiss,
         modifier = Modifier.testTag("browser-site-information"),
-        containerColor = JuntaPaperElevated,
         icon = {
-            Icon(painterResource(R.drawable.ic_ui_shield), contentDescription = null, tint = JuntaTeal)
+            Icon(painterResource(R.drawable.ic_ui_shield), contentDescription = null, tint = Firma.accentText)
         },
         title = {
             Text(

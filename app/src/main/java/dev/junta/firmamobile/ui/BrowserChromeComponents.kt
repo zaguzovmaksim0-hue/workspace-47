@@ -2,7 +2,6 @@ package dev.junta.firmamobile.ui
 
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -53,13 +52,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import dev.junta.firmamobile.R
+import dev.junta.firmamobile.ui.theme.Firma
 import dev.junta.firmamobile.ui.theme.JuntaHairline
 import dev.junta.firmamobile.ui.theme.JuntaInk
 import dev.junta.firmamobile.ui.theme.JuntaMutedInk
 import dev.junta.firmamobile.ui.theme.JuntaPaper
-import dev.junta.firmamobile.ui.theme.JuntaPaperElevated
-import dev.junta.firmamobile.ui.theme.JuntaTeal
-import dev.junta.firmamobile.ui.theme.JuntaTealDark
+import dev.junta.firmamobile.ui.theme.cobrePress
 
 internal val BrowserIndustrialToolbarHeight = 56.dp
 internal const val BROWSER_PROFILE_TITLE_TAG = "browser_profile_title"
@@ -157,25 +155,19 @@ private fun browserToolbarSurface(
             .windowInsetsPadding(windowInsets),
     ) {
         Surface(
-            color = JuntaPaperElevated,
+            color = JuntaPaper,
             contentColor = JuntaInk,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(BrowserIndustrialToolbarHeight - 3.dp),
+                .height(BrowserIndustrialToolbarHeight - 1.dp),
         ) {
             content()
         }
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(2.dp)
-                .background(JuntaTeal),
-        )
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
                 .height(1.dp)
-                .background(JuntaInk.copy(alpha = 0.42f)),
+                .background(JuntaHairline),
         )
     }
 }
@@ -199,20 +191,7 @@ private fun browserToolbarControls(
             contentDescription = stringResource(R.string.browser_action_back),
             onClick = onBack,
         )
-        Box(
-            modifier = Modifier
-                .weight(1f)
-                .padding(horizontal = 4.dp),
-        ) {
-            Text(
-                text = host,
-                color = JuntaTealDark,
-                style = MaterialTheme.typography.titleSmall,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.testTag(BROWSER_ADDRESS_LABEL_TAG),
-            )
-        }
+        BrowserAddressPill(host, Modifier.weight(1f))
         BrowserChromeIconButton(
             iconRes = R.drawable.ic_browser_home,
             contentDescription = stringResource(R.string.browser_action_home),
@@ -235,7 +214,7 @@ internal fun BrowserServiceIdentity(
     modifier: Modifier = Modifier,
 ) {
     Column(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth().background(Firma.surface, RoundedCornerShape(18.dp)).padding(12.dp),
         verticalArrangement = Arrangement.Center,
     ) {
         Text(
@@ -279,7 +258,7 @@ internal fun BrowserOverflowMenu(
         onDismissRequest = onDismissRequest,
         modifier = Modifier.widthIn(min = 232.dp, max = 280.dp),
         shape = BrowserMenuShape,
-        containerColor = JuntaPaperElevated,
+        containerColor = Firma.surface,
         tonalElevation = 0.dp,
         shadowElevation = 6.dp,
     ) {
@@ -372,10 +351,10 @@ internal fun BrowserCertificateStrip(
     windowInsets: WindowInsets = WindowInsets(0, 0, 0, 0),
 ) {
     Surface(
-        color = JuntaPaperElevated,
+        color = Firma.surface,
         contentColor = JuntaInk,
         shape = BrowserCertificateShape,
-        shadowElevation = 8.dp,
+        shadowElevation = 3.dp,
         modifier = modifier
             .fillMaxWidth()
             .windowInsetsPadding(windowInsets),
@@ -384,15 +363,16 @@ internal fun BrowserCertificateStrip(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = 56.dp)
-                .padding(horizontal = 14.dp, vertical = 7.dp),
+                .padding(horizontal = 10.dp, vertical = 7.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(
-                painter = painterResource(R.drawable.ic_jfm_shield_check),
+                painter = painterResource(R.drawable.ic_ui_certificate),
                 contentDescription = null,
-                tint = Color.Unspecified,
-                modifier = Modifier.size(28.dp),
+                tint = if (certificateAvailable) Firma.accentText else JuntaMutedInk,
+                modifier = Modifier.size(36.dp)
+                    .background(Firma.elevated, RoundedCornerShape(12.dp)).padding(6.dp),
             )
             Column(modifier = Modifier.weight(1f)) {
                 Text(
@@ -423,8 +403,8 @@ internal fun BrowserLoadingIndicator(
 ) {
     if (visible) {
         LinearProgressIndicator(
-            color = JuntaTeal,
-            trackColor = JuntaHairline.copy(alpha = 0.55f),
+            color = Firma.accentText,
+            trackColor = JuntaHairline,
             modifier = modifier
                 .fillMaxWidth()
                 .height(3.dp)
@@ -442,11 +422,11 @@ internal fun BrowserNoticeBanner(
     informational: Boolean = false,
 ) {
     val colors = MaterialTheme.colorScheme
-    val accent = if (informational) colors.onSurfaceVariant else colors.error
+    val accent = if (informational) Firma.accentText else colors.onErrorContainer
     Surface(
-        color = if (informational) colors.surfaceVariant else colors.errorContainer,
-        contentColor = if (informational) colors.onSurfaceVariant else colors.onErrorContainer,
-        shape = JuntaPanelShape,
+        color = if (informational) Firma.elevated else colors.errorContainer,
+        contentColor = if (informational) JuntaInk else colors.onErrorContainer,
+        shape = RoundedCornerShape(18.dp),
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 8.dp, vertical = 6.dp)
@@ -573,12 +553,13 @@ private fun BrowserChromeIconButton(
     @DrawableRes iconRes: Int,
     contentDescription: String,
     onClick: () -> Unit,
-    tint: Color = JuntaTealDark,
+    tint: Color = JuntaInk,
 ) {
     IconButton(
         onClick = onClick,
         modifier = Modifier
             .size(48.dp)
+            .cobrePress()
             .semantics { this.contentDescription = contentDescription },
     ) {
         Icon(
@@ -590,7 +571,7 @@ private fun BrowserChromeIconButton(
     }
 }
 
-private val BrowserMenuShape = RoundedCornerShape(14.dp)
+private val BrowserMenuShape = RoundedCornerShape(24.dp)
 
 private val BrowserCertificateShape = RoundedCornerShape(
     topStart = 20.dp,

@@ -3,6 +3,9 @@ package dev.junta.firmamobile.ui.settings
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -12,8 +15,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import dev.junta.firmamobile.R
 import dev.junta.firmamobile.devicecheck.NfcStatus
 import dev.junta.firmamobile.devicecheck.Signal
@@ -22,6 +27,8 @@ import dev.junta.firmamobile.diagnostics.HealthDoctor
 import dev.junta.firmamobile.diagnostics.examineDevice
 import dev.junta.firmamobile.ui.dnie.DnieCertificateEntry
 import dev.junta.firmamobile.ui.openNotificationSettings
+import dev.junta.firmamobile.ui.theme.JuntaHairline
+import dev.junta.firmamobile.ui.theme.JuntaMutedInk
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -74,12 +81,18 @@ private fun DeviceFindings(report: HealthDoctor) {
         null -> R.string.v15_cert_unknown
     }
     val browser = report.browserVersion ?: stringResource(R.string.v15_cert_unknown)
-    Text(stringResource(R.string.v15_cert_browser, browser))
-    Text(stringResource(R.string.v15_cert_nfc, stringResource(report.nfc.summary())))
-    Text(stringResource(R.string.v15_cert_hardware, stringResource(hardware)))
-    Text(stringResource(R.string.v15_cert_notifications, stringResource(notices)))
-    Text(stringResource(links))
-    Text(stringResource(R.string.v15_cert_doctor_scope))
+    Column(Modifier.maintenanceNote(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(stringResource(R.string.v15_cert_browser, browser))
+        HorizontalDivider(color = JuntaHairline)
+        Text(stringResource(R.string.v15_cert_nfc, stringResource(report.nfc.summary())))
+        HorizontalDivider(color = JuntaHairline)
+        Text(stringResource(R.string.v15_cert_hardware, stringResource(hardware)))
+        HorizontalDivider(color = JuntaHairline)
+        Text(stringResource(R.string.v15_cert_notifications, stringResource(notices)))
+        HorizontalDivider(color = JuntaHairline)
+        Text(stringResource(links))
+    }
+    Text(stringResource(R.string.v15_cert_doctor_scope), color = JuntaMutedInk)
 }
 
 private fun NfcStatus.summary() = when (this) {

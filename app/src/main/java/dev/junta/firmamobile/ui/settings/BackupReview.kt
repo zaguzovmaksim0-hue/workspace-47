@@ -69,7 +69,7 @@ internal fun BackupReview() {
             busy = false
         }
     }
-    Text(stringResource(R.string.v15_cert_backup_scope))
+    Text(stringResource(R.string.v15_cert_backup_scope), Modifier.maintenanceNote())
     OutlinedTextField(
         value = minimum,
         onValueChange = { raw ->
@@ -115,7 +115,7 @@ private fun BackupAction(
     onStep: (BackupStep) -> Unit,
 ) {
     val step = if (selected) BackupStep.KEY else BackupStep.ARCHIVE
-    Button({ onStep(step) }, actionLine, enabled = !busy && ready) {
+    Button({ onStep(step) }, actionLine, enabled = !busy && ready, colors = maintenanceButtonColors()) {
         Text(stringResource(if (selected) R.string.v15_cert_key else R.string.v15_cert_archive))
     }
     if (!busy && selected) TextButton({ onStep(BackupStep.RESET) }, actionLine) {

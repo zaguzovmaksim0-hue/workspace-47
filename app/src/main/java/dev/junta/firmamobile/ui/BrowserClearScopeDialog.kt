@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -42,6 +43,9 @@ import androidx.compose.ui.window.Dialog
 import dev.junta.firmamobile.R
 import dev.junta.firmamobile.browser.CookiePortalOrigin
 import dev.junta.firmamobile.browser.PublicBrowserAddress
+import dev.junta.firmamobile.ui.theme.Firma
+import dev.junta.firmamobile.ui.theme.JuntaInk
+import dev.junta.firmamobile.ui.theme.JuntaPaper
 
 private const val COMPACT_FONT_SCALE = 1.5f
 private const val COMPACT_WIDTH_DP = 360
@@ -143,8 +147,9 @@ private fun ClearScopeScrollableDialog(
     Dialog(onDismissRequest = dismiss) {
         Surface(
             modifier = Modifier.fillMaxWidth().testTag("browser-clear-scope-dialog"),
-            shape = MaterialTheme.shapes.extraLarge,
-            color = MaterialTheme.colorScheme.surface,
+            shape = ConsentPanelShape,
+            color = JuntaPaper,
+            contentColor = JuntaInk,
         ) {
             Column(Modifier.fillMaxWidth()) {
                 val scrollTag = if (compact) Modifier.testTag("browser-clear-scope-scroll") else Modifier
@@ -191,6 +196,10 @@ private fun ClearScopeAction(
             .testTag(if (isConfirm) "browser-clear-scope-confirm" else "browser-clear-scope-cancel"),
         enabled = enabled,
         onClick = onClick,
+        colors = ButtonDefaults.textButtonColors(
+            containerColor = if (isConfirm) MaterialTheme.colorScheme.errorContainer else JuntaPaper,
+            contentColor = if (isConfirm) MaterialTheme.colorScheme.onErrorContainer else Firma.accentText,
+        ),
         contentPadding = PaddingValues(horizontal = 12.dp),
     ) {
         // Size the clickable surface itself, not just Material's outer touch-target reservation.

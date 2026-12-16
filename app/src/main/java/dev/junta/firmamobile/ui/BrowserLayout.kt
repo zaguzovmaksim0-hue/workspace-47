@@ -16,8 +16,9 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
-import dev.junta.firmamobile.ui.theme.JuntaPaperElevated
-import dev.junta.firmamobile.ui.theme.JuntaTealDark
+import dev.junta.firmamobile.ui.theme.Firma
+import dev.junta.firmamobile.ui.theme.JuntaPaper
+import dev.junta.firmamobile.ui.theme.cobrePress
 import android.net.Uri
 import android.view.ViewGroup
 import android.webkit.ClientCertRequest
@@ -355,7 +356,7 @@ private fun viewportToolbar(
 ) {
     BoxWithConstraints(
         modifier = Modifier.fillMaxWidth().testTag(BROWSER_TOOLBAR_TAG)
-            .background(JuntaPaperElevated)
+            .background(JuntaPaper)
             .windowInsetsPadding(insets.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)),
     ) {
         val showSiteInfo = BrowserViewportPolicy.showCompactSiteInfoButton(compact, maxWidth)
@@ -364,12 +365,12 @@ private fun viewportToolbar(
             if (showSiteInfo) {
                 IconButton(
                     onClick = onCertificateInfo,
-                    modifier = Modifier.size(48.dp).testTag("browser-certificate-site-information"),
+                    modifier = Modifier.size(48.dp).cobrePress().testTag("browser-certificate-site-information"),
                 ) {
                     Icon(
                         painter = painterResource(R.drawable.ic_ui_shield),
                         contentDescription = stringResource(R.string.browser_site_information),
-                        tint = JuntaTealDark,
+                        tint = Firma.accentText,
                     )
                 }
             }

@@ -1,8 +1,11 @@
 package dev.junta.firmamobile.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -22,6 +25,8 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.SecureFlagPolicy
 import dev.junta.firmamobile.R
 import dev.junta.firmamobile.afirma.AfirmaRequest
+import dev.junta.firmamobile.ui.theme.Firma
+import dev.junta.firmamobile.ui.theme.JuntaMutedInk
 
 @Suppress("LongParameterList")
 @Composable
@@ -50,6 +55,7 @@ internal fun CertificateSelectionConfirmationDialog(
         confirmButton = {
             Button(
                 onClick = onContinue,
+                colors = consentButtonColors(),
                 enabled = confirmArmed,
                 modifier = consentActionModifier(Modifier.testTag("certificate-selection-confirm")),
             ) {
@@ -71,12 +77,16 @@ internal fun CertificateSelectionConfirmationDialog(
 private fun ConsentSiteLine(host: String) {
     val address = BrowserAddressPresentation.hostForConfirmation(host)
         ?: stringResource(R.string.browser_address_unavailable)
-    Text(stringResource(R.string.certificate_selection_domain, address), style = MaterialTheme.typography.titleMedium)
+    Text(
+        stringResource(R.string.certificate_selection_domain, address),
+        modifier = Modifier.fillMaxWidth().background(Firma.surface, RoundedCornerShape(18.dp)).padding(12.dp),
+        style = MaterialTheme.typography.titleMedium,
+    )
 }
 
 @Composable
 private fun ConsentNote(text: String) {
-    Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Text(text, style = MaterialTheme.typography.bodyMedium, color = JuntaMutedInk)
 }
 
 internal data class ClientAuthConsentIdentity(val owner: String, val fingerprint: String?)
@@ -117,12 +127,14 @@ internal fun ClientAuthConfirmationDialog(
             if (certificate.fingerprint == null) {
                 Button(
                     onClick = actions.onUnlock,
+                    colors = consentButtonColors(),
                     modifier = consentActionModifier(Modifier.testTag("client-auth-confirmation-unlock")),
                 ) {
                     ConsentActionLabel(AnnotatedString(stringResource(R.string.interactive_tls_unlock)))
                 }
             } else Button(
                 onClick = actions.onContinue,
+                colors = consentButtonColors(),
                 enabled = confirmArmed,
                 modifier = consentActionModifier(Modifier.testTag("client-auth-confirmation-continue")),
             ) {
@@ -172,7 +184,7 @@ internal fun AfirmaObservationDialog(
             }
         },
         confirmButton = {
-            Button(onClick = onOpenOfficial, modifier = consentActionModifier()) {
+            Button(onClick = onOpenOfficial, colors = consentButtonColors(), modifier = consentActionModifier()) {
                 Text(stringResource(R.string.open_official_autofirma))
             }
         },

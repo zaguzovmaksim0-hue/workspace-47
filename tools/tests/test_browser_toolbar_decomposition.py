@@ -12,13 +12,14 @@ BASELINE = ROOT / "config/detekt/baseline.xml"
 # Byte contracts were pinned to accepted main 54bf22e51225622ba4b9252cd781f8168958b8b3 and re-pinned
 # for the 0.2.18 visual refresh, session desktop mode, cookie compatibility toolbar slots,
 # and nullable external-action rendering (no menu item when the callback is absent).
-PREFIX_SHA256 = "9dbddb0539fe24a38cc557bfc972e353c6bb720b81466194d40c48b01a1e770c"
+# Cobre changes the palette and press imports; the owner API and callbacks are unchanged.
+PREFIX_SHA256 = "032d2d46d730eaa5212a4b0fc45cb55df8b1d2df97bdc89620d13f890cc80de1"
 # PR #695 adds the informational slow-load style; W19-01 (7f546e2d)
 # intentionally updates imports, menu wrapping and adaptive notice layout.
 # API 36 emulator layout fixes adjust menu text measurement and wrap the certificate label.
 # Wave 38 accessibility updates adjust suffix components while keeping the toolbar owner intact.
-# The toolbar owner and its adjacent helpers remain byte-identical.
-SUFFIX_SHA256 = "0834c652359b3f1aa8a8bb60f947d68eea1a2c0174ecdccc7660c9135041b64c"
+# Cobre re-pins the identity, overflow, certificate, notice and icon presentation.
+SUFFIX_SHA256 = "5910a6e50d128cfaf80e0b84f32a6197e30aea2e28878448a456c68eb4f021e8"
 TOOLBAR_BASELINE_IDS_SHA256 = "9ca0193c52e0b4cf91c6d0be793d7f0df36f816a068a0abcb6c00261f6a0d06a"
 OWNER = "IndustrialBrowserTopBar"
 HELPERS = ("browserToolbarSurface", "browserToolbarControls")
@@ -221,7 +222,7 @@ class BrowserToolbarDecompositionTest(unittest.TestCase):
         self.assertTrue(compact(item).startswith("if(onClick==null)returnDropdownMenuItem("))
         self.assertEqual(call_arguments(item, "DropdownMenuItem")["onClick"], "onClick")
 
-    def test_surface_insets_colors_height_and_separator_order_are_preserved(self) -> None:
+    def test_cobre_surface_insets_height_and_separator_order_are_preserved(self) -> None:
         _, body = function_parts(self.source, "browserToolbarSurface")
         # Literal layout contract taken from the accepted toolbar, not a generated snapshot.
         self.assertEqual(compact(body), compact("""
@@ -229,16 +230,15 @@ class BrowserToolbarDecompositionTest(unittest.TestCase):
                 modifier = modifier.fillMaxWidth().background(JuntaPaper).windowInsetsPadding(windowInsets),
             ) {
                 Surface(
-                    color = JuntaPaperElevated,
+                    color = JuntaPaper,
                     contentColor = JuntaInk,
-                    modifier = Modifier.fillMaxWidth().height(BrowserIndustrialToolbarHeight - 3.dp),
+                    modifier = Modifier.fillMaxWidth().height(BrowserIndustrialToolbarHeight - 1.dp),
                 ) { content() }
-                Box(modifier = Modifier.fillMaxWidth().height(2.dp).background(JuntaTeal),)
-                Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(JuntaInk.copy(alpha = 0.42f)),)
+                Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(JuntaHairline),)
             }
         """))
 
-    def test_controls_keep_row_weight_box_and_button_accessibility_order(self) -> None:
+    def test_controls_keep_row_weight_pill_and_button_accessibility_order(self) -> None:
         _, body = function_parts(self.source, "browserToolbarControls")
         self.assertEqual(compact(body), compact("""
             Row(
@@ -249,11 +249,7 @@ class BrowserToolbarDecompositionTest(unittest.TestCase):
                     iconRes = R.drawable.ic_browser_back,
                     contentDescription = stringResource(R.string.browser_action_back), onClick = onBack,
                 )
-                Box(modifier = Modifier.weight(1f).padding(horizontal = 4.dp),) {
-                    Text(text = host, color = JuntaTealDark, style = MaterialTheme.typography.titleSmall,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.testTag(BROWSER_ADDRESS_LABEL_TAG),)
-                }
+                BrowserAddressPill(host, Modifier.weight(1f))
                 BrowserChromeIconButton(
                     iconRes = R.drawable.ic_browser_home,
                     contentDescription = stringResource(R.string.browser_action_home), onClick = onHome,
@@ -265,6 +261,16 @@ class BrowserToolbarDecompositionTest(unittest.TestCase):
                 overflowMenu()
             }
         """))
+
+    def test_address_pill_keeps_original_host_and_accessibility_tag(self) -> None:
+        pill = SOURCE.with_name('BrowserAddressPill.kt').read_text(encoding='utf-8')
+        _, body = function_parts(pill, 'BrowserAddressPill')
+        self.assertEqual(call_arguments(body, 'Text'), {
+            'text': 'host', 'color': 'JuntaInk', 'style': 'style', 'maxLines': '1',
+            'overflow': 'TextOverflow.Ellipsis', 'modifier': 'Modifier.testTag(BROWSER_ADDRESS_LABEL_TAG)',
+        })
+        self.assertEqual(call_arguments(body, 'Icon')['contentDescription'], 'null')
+        self.assertNotRegex(code_mask(body), r'\b(clickable|pointerInput|clearAndSetSemantics|BasicTextField)\b')
 
     def test_only_toolbar_long_method_baseline_id_is_removed(self) -> None:
         data = BASELINE.read_bytes()

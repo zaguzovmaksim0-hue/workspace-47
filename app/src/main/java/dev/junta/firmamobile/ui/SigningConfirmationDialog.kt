@@ -1,13 +1,17 @@
 package dev.junta.firmamobile.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -31,6 +35,8 @@ import androidx.compose.ui.window.SecureFlagPolicy
 import dev.junta.firmamobile.R
 import dev.junta.firmamobile.profile.CompatibilityStatus
 import dev.junta.firmamobile.signing.SigningUiState
+import dev.junta.firmamobile.ui.theme.JuntaHairline
+import dev.junta.firmamobile.ui.theme.JuntaInk
 
 @Composable
 internal fun SigningConfirmationDialog(
@@ -51,6 +57,7 @@ internal fun SigningConfirmationDialog(
         confirmButton = {
             Button(
                 onClick = onConfirm,
+                colors = consentButtonColors(),
                 enabled = confirmArmed,
                 modifier = consentActionModifier(Modifier.testTag("signing-confirmation-confirm"))
                     .width(IntrinsicSize.Max),
@@ -77,10 +84,17 @@ private fun SigningReviewBody(state: SigningUiState.AwaitingConfirmation) {
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         SigningSummaryCard {
-            SigningReviewText(stringResource(R.string.signing_site, state.siteHost))
+            Text(
+                stringResource(R.string.signing_site, state.siteHost),
+                modifier = Modifier.fillMaxWidth(),
+                style = MaterialTheme.typography.titleMedium,
+                color = JuntaInk,
+            )
+            HorizontalDivider(color = JuntaHairline)
             SigningReviewText(stringResource(
                 R.string.signing_operation, signingOperationText(state.operationDescription),
             ))
+            HorizontalDivider(color = JuntaHairline)
             SigningReviewText(stringResource(
                 R.string.signing_certificate, certificateDisplayNameText(state.certificateOwner),
             ))
@@ -91,8 +105,9 @@ private fun SigningReviewBody(state: SigningUiState.AwaitingConfirmation) {
         if (state.requiresLegacySha1Warning) {
             Text(
                 text = stringResource(R.string.signing_sha1_warning),
-                modifier = Modifier.fillMaxWidth(),
-                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.fillMaxWidth()
+                    .background(MaterialTheme.colorScheme.errorContainer, RoundedCornerShape(18.dp)).padding(12.dp),
+                color = MaterialTheme.colorScheme.onErrorContainer,
             )
         }
         if (state.batchDocumentReview == null) {

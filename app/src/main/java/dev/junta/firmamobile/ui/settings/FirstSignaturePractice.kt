@@ -32,6 +32,7 @@ import dev.junta.firmamobile.firstsign.FirstSign
 import dev.junta.firmamobile.firstsign.PracticePage
 import dev.junta.firmamobile.firstsign.Step
 import dev.junta.firmamobile.ui.primaryLocale
+import dev.junta.firmamobile.ui.theme.Firma
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -60,8 +61,9 @@ internal fun FirstSignaturePractice() {
         stringResource(R.string.v15_cert_step, page.step.ordinal + 1, Step.entries.size, page.step.title.text(locale)),
         Modifier.semantics { liveRegion = LiveRegionMode.Polite },
         style = MaterialTheme.typography.titleMedium,
+        color = Firma.accentText,
     )
-    Text(page.prompt.text(locale))
+    Text(page.prompt.text(locale), Modifier.maintenanceNote())
     page.document?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
     page.advice?.let { Text(it.text(locale), Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
     page.answers.forEach { answer ->
@@ -75,7 +77,10 @@ internal fun FirstSignaturePractice() {
         }
     }
     page.confirmation?.let {
-        Button({ respond(Action.SignSample) }, actionLine.testTag("v15-sample"), enabled = !busy) {
+        Button(
+            { respond(Action.SignSample) }, actionLine.testTag("v15-sample"),
+            enabled = !busy, colors = maintenanceButtonColors(),
+        ) {
             Text(it.text(locale))
         }
     }
