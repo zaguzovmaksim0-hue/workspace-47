@@ -25,6 +25,7 @@
 
 ## Registros históricos
 
+- [Informes y planes técnicos de octubre de 2026](archive/README.md), trasladados desde `handoffs/` sin modificar su contenido.
 - [Archivo acotado de registros de agentes](archive/agent-records/README.md): copias íntegras con manifiesto SHA-256 y enlaces desde las rutas anteriores.
 
 `autonomous/`, `superpowers/` y los informes antiguos conservan sus fechas y evidencias por commit. No indican que deban retomarse ramas obsoletas. La documentación técnica e histórica puede permanecer en inglés; se conservan sus rutas para no romper enlaces.
